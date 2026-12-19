@@ -15,7 +15,6 @@ export function DetailDrawer({
   section,
   detail,
 }: {
-  /** ResizablePanel persistence key - one per page so widths don't couple. */
   storageKey: string;
   detailKey?: string;
   section: ReactNode;

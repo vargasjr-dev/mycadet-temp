@@ -1,17 +1,3 @@
-/**
- * Tests for the chat pull-to-refresh hook.
- *
- * The repo's runner (bun:test) has no DOM environment. The hook itself
- * is a thin wiring layer over a few pure helpers - this file targets
- * those helpers directly. Each test maps to one of the acceptance
- * criteria in the PR plan.
- *
- * The transcript uses plain `flex-col` (latest at the visual bottom),
- * so PTR follows the standard iOS pattern: pull DOWN at the bottom to
- * refresh. `distanceFromBottom = max(0, scrollHeight − clientHeight −
- * scrollTop)` is the eligibility metric.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import {

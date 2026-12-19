@@ -1,17 +1,3 @@
-/**
- * `useMessageReconciliation` - the reconcile path adopts the daemon's
- * authoritative `processing` flag.
- *
- * The load-bearing behavior for the "stuck on thinking until refresh" bug: when
- * the reconcile fetch reports `processing: false` but the local rolling snapshot
- * still shows the turn processing, the reconcile must reseed the snapshot
- * (history invalidation) so the fresh `processing: false` reaches the
- * `snapshotProcessing` CLOSE-gate in `shouldShowThinkingIndicator`. Content diffs
- * are mocked out here so these tests isolate the processing-flag gate; the
- * content-diff detection and the close-gate itself are covered by
- * `reconcile-detection.test.ts` and `turn-selectors.test.ts`.
- */
-
 import {
   afterEach,
   beforeEach,
@@ -37,8 +23,6 @@ mock.module("@/domains/chat/utils/map-runtime-message", () => ({
   mapRuntimeToDisplayMessage: (m: unknown) => m,
 }));
 
-// Server fetch is driven per-test - spied (not module-mocked) so the rest of
-// the messages module's exports stay real for other importers in the graph.
 import * as messagesApi from "@/domains/chat/api/messages";
 import * as eventsTailApi from "@/domains/chat/api/events-tail";
 let fetchResult: unknown = undefined;
@@ -171,7 +155,6 @@ describe("useMessageReconciliation - server processing flag drives reseed", () =
   });
 
   test("does not reseed when the snapshot already reflects the idle turn", async () => {
-    // Turn already idle locally - no stale spinner to clear, so no refetch.
     seedSnapshotProcessing(false);
     seedServerFetch(false);
     const { result, invalidateSpy } = renderReconciliation();
@@ -249,8 +232,6 @@ describe("startReconciliationLoop - off above the floor, poll loop below", () =>
       .setIdentity("Ada", TAIL_CAPABLE_VERSION);
     const { result } = renderReconciliation();
 
-    // WHEN cancel is invoked (as the stream handlers do on live events)
-    // THEN it does not throw and there is nothing to cancel - no loop runs.
     expect(() => result.current.cancelReconciliation()).not.toThrow();
   });
 
@@ -269,8 +250,6 @@ describe("startReconciliationLoop - off above the floor, poll loop below", () =>
     await Promise.resolve();
     await Promise.resolve();
 
-    // THEN nothing fetched yet - the first tick is behind the 5s debounce
-    // timer, the legacy poll-until-stable path.
     expect(fetchSpy).not.toHaveBeenCalled();
 
     // Clean up the pending timer so it can't fire against a torn-down store.

@@ -50,9 +50,6 @@ export function invalidatePluginQueries(
     });
     return;
   }
-  // No name: invalidate every by-name detail + drift inspect for this assistant
-  // via partial-key match (the generated keys are `[{ _id, baseUrl, path }]`;
-  // omitting `name`/`baseUrl` matches all names - mirrors the schedules sync).
   void queryClient.invalidateQueries({
     queryKey: [
       { _id: "pluginsByNameGet", path: { assistant_id: assistantId } },

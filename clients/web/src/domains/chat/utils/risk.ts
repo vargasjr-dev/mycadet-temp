@@ -29,7 +29,6 @@ export function getRiskBadgeStyle(riskLevel?: string): {
         label: "Low",
       };
     case "medium":
-      // Amber background is light - use dark text for contrast (matches macOS RiskBadgeView).
       return {
         bg: "bg-[var(--system-mid-strong)]",
         text: "text-black",
@@ -76,12 +75,6 @@ export function getRiskToleranceHint(riskLevel?: string): string | undefined {
   }
 }
 
-/**
- * Weak-background / strong-text variant of the risk badge styling, matching the
- * macOS `RiskBadgeView` convention (Figma node 5010-103197). This is the style
- * used by the inline pill + drawer header - distinct from the filled
- * `getRiskBadgeStyle` that the confirmation chip depends on.
- */
 export function getRiskBadgeWeakStyle(riskLevel?: string): {
   bg: string;
   text: string;
@@ -138,12 +131,6 @@ const THRESHOLD_ORDINAL: Record<string, number> = {
   high: 2,
 };
 
-/**
- * Returns false when an auto-approved tool call exceeded the configured threshold -
- * i.e., the outcome looks surprising and warrants an inline explanation.
- * Returns true for all other approval modes (prompted/blocked are always expected).
- * Returns true when any field is missing (backward compat: no provenance for legacy records).
- */
 export function wasExpected(
   approvalMode: string | undefined,
   riskLevel: string | undefined,

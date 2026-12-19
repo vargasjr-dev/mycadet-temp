@@ -1,42 +1,3 @@
-/**
- * `useLiveVoiceSessionController()` - persistent owner of the live-voice
- * session controller.
- *
- * Mounted once by `ChatLayout`, which stays mounted across every chat-side
- * child route (conversations, home, library, identity, documents, the
- * fullscreen app viewer, …). Because {@link useLiveVoice} tears the session
- * down when its owner unmounts, the hook must live at this layout scope - a
- * composer-owned controller would kill the mic/socket on exactly the
- * navigations the title-bar session pill exists for.
- *
- * Routes outside the chat layout (settings, logs, account) unmount this hook
- * and therefore end any active session. That is deliberate: no session
- * control surface (composer bar or title-bar pill) exists there, and a live
- * microphone must never outlive its last visible control.
- *
- * The hook renders nothing and exposes nothing. Surfaces interact with the
- * session exclusively through `useLiveVoiceStore`:
- *
- * - `starter` - registered here for the lifetime of the mount; the composer's
- *   entry-point mic calls it to start a session. Registering it also drains any
- *   start-voice deep link parked before this mount (see
- *   `start-voice-request.ts`), as does a change of active assistant, which is
- *   the other thing that can make a parked request drainable.
- * - `controls` (stop/release/interrupt) - registered per-session by
- *   {@link useLiveVoice} itself.
- * - `state`/`error`/transcripts/amplitude - observable session state.
- *
- * It is also where optional native voice accessories are bound to the session:
- * audio focus ({@link useNativeAudioSessionLifecycle}) and both halves of the
- * platform status surface - what it shows ({@link useLiveActivityMirror}) and
- * what its buttons do ({@link useLiveActivityControls}).
- *
- * And it is where duties that must outlive the room UI live, because this
- * mount does: {@link useSightFrameReclaimer} gives back camera-frame uploads
- * an assistant refused, which the room cannot be trusted to do while it is
- * minimized and therefore unmounted.
- */
-
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 
@@ -176,9 +137,6 @@ function useNativeAudioSessionLifecycle(): void {
 export function useLiveVoiceSessionController(
   options: UseLiveVoiceSessionControllerOptions = {},
 ): void {
-  // `observeAudioState: false` - the controller consumes nothing reactive
-  // beyond the low-frequency `state`/`error` fields, so high-frequency
-  // amplitude/transcript updates must not re-render the mounting layout.
   const { start, sendText, prewarmPlayback, cancelPrewarmedPlayback } =
     useLiveVoice({
       ...options,
@@ -200,11 +158,6 @@ export function useLiveVoiceSessionController(
       prewarm: prewarmPlayback,
       cancelPrewarm: cancelPrewarmedPlayback,
       start: (assistantId, conversationId, options) =>
-        // Hands-free (server-side turn detection) is the only mode the voice
-        // button starts - it keeps one socket open across turns so the
-        // assistant's TTS drains instead of the session tearing down each
-        // turn. Manual single-turn survives only as the version-skew fallback
-        // when the daemon's `ready` doesn't echo `server_vad`.
         void start(assistantId, conversationId ?? undefined, {
           handsFree: true,
           ...(options?.entry ? { entry: options.entry } : {}),

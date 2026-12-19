@@ -70,16 +70,6 @@ function readProvenance(
 /** Host segment shared with `VoiceModeDeepLink.swift` on the native side. */
 const START_VOICE_DEEP_LINK_HOST = "voice";
 
-/**
- * What a `<scheme>://voice` deep link asks the app to do.
- *
- * - `mode: "new"` - start a fresh live-voice session (default).
- * - `mode: "resume"` - bring an already-running session back on screen; falls
- *   back to `new` when nothing is running.
- * - `prompt` - free-form text the user already spoke before the app was up
- *   (Siri's `AskCadetIntent`). `null` whenever the link carries no usable
- *   prompt, which includes every prompt this parser rejects.
- */
 interface StartVoiceDeepLinkPayload {
   mode: "new" | "resume";
   prompt: string | null;
@@ -146,27 +136,6 @@ function sanitizeDeepLinkText(
   return text;
 }
 
-/**
- * Parse a `cadet://voice?mode=new|resume&prompt=...` deep link - the
- * single native→SPA channel for "start talking".
- *
- * Every native producer targets this one URL shape: App Intents (Siri and the
- * Action Button), the Dynamic Island Live Activity's `widgetURL`, and manual
- * test links opened from Safari. New capabilities extend this parser rather
- * than adding a second mechanism - `prompt` is the first of them.
- *
- * Strict like the sibling parsers: the scheme must be an exact match against
- * {@link NATIVE_URL_SCHEME_BY_HOST}'s values - a `startsWith` check would let
- * `mycadet-evil://voice` through, and the host must be exactly
- * `voice`. A missing or unrecognized `mode` degrades to `"new"`, the safe
- * interpretation of "the user asked for voice".
- *
- * `prompt` gets the strictest treatment of anything in this module because it
- * is the only free-form text on the surface, and a custom URL scheme is
- * openable by any other app or any web page. Bounds and character rules live
- * here rather than at the consumer so there is exactly one place where an
- * untrusted prompt becomes a trusted one; see {@link sanitizeDeepLinkText}.
- */
 export function parseStartVoiceDeepLink(
   rawUrl: string,
   options?: DeepLinkParseOptions,

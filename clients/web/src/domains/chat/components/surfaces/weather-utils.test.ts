@@ -152,7 +152,6 @@ describe("parseWeatherData", () => {
     });
     const hourly = result!.hourly!;
     expect(hourly).toHaveLength(3);
-    // tempC takes precedence - temp field gets the tempC value
     expect(hourly[0].temp).toBe(22);
     expect(hourly[0].tempC).toBe(22);
     // Falls back to temp

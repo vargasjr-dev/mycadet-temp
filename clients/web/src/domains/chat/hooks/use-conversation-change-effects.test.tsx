@@ -1,31 +1,3 @@
-/**
- * Tests for `useConversationChangeEffects`:
- *
- * 1. Effect-phase ordering of the store reset relative to a child card's
- *    hydration. A workflow/subagent card hydrates from a passive `useEffect`,
- *    capturing the store's `generation` before its network await. The
- *    conversation-change reset must run *before* that capture; as a passive
- *    effect it would run *after* the child (effects fire children-first), so the
- *    card would capture a stale generation and then discard its own hydration as
- *    invalidated - leaving the card blank. Running the reset as a layout effect
- *    closes that race because every layout effect fires before any passive one.
- *
- * 2. The conversation-switch reset clears a still-running subagent. Reconcile-
- *    on-hydration (`reconcileSubagentStoreFromNotifications`) is a pure upsert
- *    that never deletes, it is one additive evidence source among SSE and the
- *    reconcile snapshot, so this reset is the *only* thing that stops a
- *    subagent in conversation A from leaking into conversation B.
- *
- * 3. The auto-fetch reaches a stub recovered from a missed `subagent_spawned`
- *    that only knows its parent conversation. Such a stub defers live events
- *    until its backfill lands, so nothing else would ever un-stick it.
- *
- * 4. The auto-fetch is bounded to rows that can't wait: live ones, and stubs
- *    deferring their events. Reconcile materializes every subagent the
- *    conversation ever ran, and a GET per settled row would turn a busy chat's
- *    load into a request burst; the detail panel fetches those on open.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
@@ -112,8 +84,6 @@ describe("useConversationChangeEffects - subagent reset on conversation switch",
     });
     expect(useSubagentStore.getState().byId["sa-running"]).toBeDefined();
 
-    // Switching the active conversation must wipe the live subagent - otherwise
-    // reconcile-on-hydration would preserve it into conversation B's store.
     rerender(<Harness conversationId="conv-B" />);
 
     expect(useSubagentStore.getState().byId["sa-running"]).toBeUndefined();

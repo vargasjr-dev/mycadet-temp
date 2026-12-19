@@ -1,26 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * `LiveVoiceButton` - composer entry point for a live-voice conversation.
- *
- * Distinct from the dictation {@link import("./voice-input-button").VoiceInputButton}:
- * that one records a single utterance and drops a transcript into the composer,
- * while this one starts a full-duplex live-voice session (mic streaming + TTS
- * playback + barge-in).
- *
- * Purely presentational: the `useLiveVoice` controller lives in the
- * layout-mounted `useLiveVoiceSessionController`; the composer binds the
- * assistant/conversation into `onStart`, which drives the store-registered
- * session starter. While a session is active the owning composer swaps its
- * whole action row (this button included) for the `VoiceComposerBar`, whose
- * ✕ owns ending the session; in non-owning composers the button stays visible
- * but disabled, so this control never needs a stop affordance.
- *
- * The hover label says what the mode is *for* rather than repeating the
- * control's name: the glyph alone does not tell a first-time user that this
- * opens a spoken conversation rather than the dictation the mic beside it
- * does. It rides the design library's `Tooltip`, which never mounts where the
- * device cannot hover, so the accessible name stays on the control itself.
- */
 
 import { AudioLines } from "lucide-react";
 

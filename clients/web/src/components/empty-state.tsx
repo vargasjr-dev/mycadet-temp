@@ -12,11 +12,6 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-/**
- * Centered placeholder for a surface with nothing to show yet: an optional
- * icon well, a short title, a one-line description, and an action slot.
- * Domain-agnostic - callers supply all content via props.
- */
 export function EmptyState({
   icon,
   title,

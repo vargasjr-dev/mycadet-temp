@@ -1,19 +1,3 @@
-/**
- * The web bundle's one raw-fetch dial. Every hand-rolled same-origin
- * caller (email, domains, push tokens, the voice catalog, the device
- * probe) used to keep its own `fetch` + error-shaping wrapper - this is
- * the consolidation point until generated clients cover these routes.
- *
- * The core only fetches and shapes; adapters in each caller keep their
- * own result contracts. A path argument never trips the raw-`/v1` fetch
- * lint - the ban exists to stop literals skipping the generated
- * clients' interceptors, and this module is the deliberate host-plane
- * exception the adapters route through.
- *
- * The serving host's chain (gateway proxy, then whatever it forwards)
- * carries these calls - the browser itself holds no auth-header logic.
- */
-
 export interface DialOutcome {
   /** The response, or `null` when the fetch itself threw. */
   response: Response | null;
@@ -34,10 +18,6 @@ function readDetail(data: unknown): string | null {
   return typeof detail === "string" ? detail : null;
 }
 
-/**
- * Dial the path at the serving origin and normalize the outcome - the
- * one place the web bundle touches raw `fetch` for API paths.
- */
 export async function dial(
   path: string,
   init?: RequestInit,
@@ -53,8 +33,6 @@ export async function dial(
       networkError,
     };
   }
-  // One body read: JSON-parse it once, then shape `detail` from the same
-  // parsed value - a Response body can't be consumed twice.
   const bodyText = await response.text().catch(() => null);
   let data: unknown = null;
   if (bodyText !== null) {

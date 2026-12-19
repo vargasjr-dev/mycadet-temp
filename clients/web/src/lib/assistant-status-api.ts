@@ -1,10 +1,3 @@
-/**
- * The assistant's status dials (healthz and the pressure pair) at the
- * daemon sdk's scoped paths. The daemon sdk is a legal import; the legacy
- * `assistant/api.ts` compatibility module this replaces was not (it mixed
- * these with the cloud sdk's dials).
- */
-
 import type { ZodType } from "zod";
 
 import {

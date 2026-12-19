@@ -143,9 +143,6 @@ describe("useMessageQueue", () => {
   });
 
   test("omits daemon-injected notification rows from the queue", () => {
-    // A subagent completion summary queued behind an in-flight turn is
-    // internal scaffolding: the transcript already drops it, and the queue
-    // drawer (steer/cancel over the user's own pending prompts) must too.
     useChatSessionStore.setState({
       snapshot: {
         messages: [

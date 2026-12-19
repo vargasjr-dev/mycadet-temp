@@ -1,15 +1,5 @@
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
-/**
- * Identity helpers shared by the snapshot/stream reconcilers.
- *
- * A message can be known by more than one id: its own `id` plus any
- * `mergedMessageIds` the daemon collapsed into it. Matching a local row to
- * a server row, or detecting whether a local row is reflected on the
- * server, must consider all of those keys - comparing only `id` misses
- * rows that were merged after the local copy was built.
- */
-
 export type MessageIdentity = {
   id?: string;
   mergedMessageIds?: string[];

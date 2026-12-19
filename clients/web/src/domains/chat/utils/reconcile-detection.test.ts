@@ -28,10 +28,6 @@ function withPhoto(message: DisplayMessage, id: string): DisplayMessage {
   };
 }
 
-// ---------------------------------------------------------------------------
-// serverSnapshotHasNewContent - the structural "is there anything new?" half.
-// ---------------------------------------------------------------------------
-
 describe("serverSnapshotHasNewContent", () => {
   test("true when the server has a row absent from the local view", () => {
     expect(
@@ -89,10 +85,6 @@ describe("serverSnapshotHasNewContent", () => {
     ).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// serverHasAssistantProgress - the assistant-output half of the rescue gate.
-// ---------------------------------------------------------------------------
 
 describe("serverHasAssistantProgress", () => {
   test("true when the server has an assistant reply the local turn lacks", () => {

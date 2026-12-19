@@ -31,14 +31,8 @@ export function classifySlackChannelKind(
   return channel.isPrivate ? "private" : "public";
 }
 
-/** Room kinds the presence list renders - 1:1 DMs are person-scoped, not rooms. */
 export type SlackRoomKind = Exclude<SlackChannelKind, "dm">;
 
-/**
- * The presence list is rooms only: channels and group DMs. 1:1 DMs are
- * person-scoped - how the assistant interacts with a person lives on their
- * contact, not on a room row.
- */
 export function roomsOnly(channels: SlackChannel[]): SlackChannel[] {
   return channels.filter(
     (channel) => classifySlackChannelKind(channel) !== "dm",
@@ -130,12 +124,6 @@ export interface SlackChannelListProps {
    * the owner's global interactive threshold ({@link defaultTier}).
    */
   tierOverrides?: Record<string, RiskThreshold>;
-  /**
-   * The resolved default for cell-less rows: the gateway-resolved
-   * broader-scope cell, else the owner's global interactive threshold.
-   * `null` while unknown (loading/error) - rows then show a plain
-   * "Default" badge rather than guessing a tier.
-   */
   defaultTier?: RiskThreshold | null;
   /**
    * False when the connected assistant predates the channel-permission
@@ -143,17 +131,8 @@ export interface SlackChannelListProps {
    * card is hidden (see `lib/backwards-compat/channel-access-controls.ts`).
    */
   accessControlsSupported?: boolean;
-  /**
-   * True until persisted overrides have loaded - expanded rows hold their
-   * tier picker disabled so stored overrides can't be misread as defaults.
-   */
   tierOverridesLoading?: boolean;
-  /**
-   * True when persisted overrides failed to load. The picker stays disabled
-   * - writing over unknown stored cells could silently clobber them.
-   */
   tierOverridesError?: boolean;
-  /** Channels with a tier write in flight - the row shows a saving hint. */
   pendingChannelIds?: ReadonlySet<string>;
   onTierChange?: (channelId: string, tier: RiskThreshold) => void;
   /** Deletes the channel's persisted cells so the default wins again. */
@@ -162,18 +141,6 @@ export interface SlackChannelListProps {
 
 const EMPTY_PENDING_IDS: ReadonlySet<string> = new Set();
 
-/**
- * Presence channel list for the Slack sub-tab: every Slack channel the
- * assistant is a member of, each with an inline Assistant Access picker
- * ({@link TierPicker}) that names the effective level and marks the one it
- * inherits. Search and the kind chips narrow the list client-side; the
- * membership filter itself is server-side (`?memberOnly=true`) with no toggle.
- *
- * Renders bare - presence hint, search, chips, and rows, no card of its own -
- * because it only ever mounts inside the "Per-channel overrides" collapsible
- * card in {@link SlackChannelSection}, whose header is the toggle. The Assistant
- * Access key lives in the sibling default-access card, not here.
- */
 export function SlackChannelList({
   assistantDisplayName,
   slackHandle,
@@ -377,8 +344,6 @@ function SlackChannelRow({
   const metaLabel = slackChannelMetaLabel(channel);
   const rowClassName = "[&+&]:border-t [&+&]:border-[var(--border-base)]";
 
-  // Older assistant without the channel-permission routes: a plain presence
-  // row - no picker, nothing to configure.
   if (!accessControls) {
     return (
       <ListRow

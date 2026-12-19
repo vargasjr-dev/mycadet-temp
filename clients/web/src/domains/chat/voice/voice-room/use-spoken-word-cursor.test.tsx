@@ -227,11 +227,6 @@ describe("useSpokenWordCursor - rate cap", () => {
     raf.pumpFrame();
     expect(result.current).toBe(20);
 
-    // A 2s gap between frames (throttled tab while audio plays on) earns
-    // 2 × 5 = 10 words, all spendable in the frame that observes it - even
-    // against a near-1 fraction (candidate bounded to the spoken ceiling 33)
-    // the cursor advances by the full earned allowance instead of crawling at
-    // the stored-bank ceiling.
     progress = { playedSeconds: 10, totalSeconds: 10.4 };
     raf.pumpFrame();
     expect(result.current).toBe(30);

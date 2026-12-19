@@ -1,14 +1,3 @@
-/**
- * Renames the assistant from the identity overview page.
- *
- * There is no identity write endpoint - the assistant's name lives on
- * IDENTITY.md's `- **Name:** …` line, which feeds every conversation's
- * system prompt. So a rename is a targeted rewrite turn on a throwaway side
- * conversation (see `runIdentityRewrite`): the message pins the exact line
- * format so the onboarding name-seeder's regex keeps matching on later
- * rewrites, and scopes the edit to the name alone.
- */
-
 import { t } from "@/i18n";
 
 import { runIdentityRewrite } from "./run-identity-rewrite";

@@ -34,21 +34,6 @@ interface UseSwipeVerticalResult {
   onTouchCancel: () => void;
 }
 
-/**
- * Vertical swipe gesture detector for touch devices. On release it commits to a
- * downward or upward swipe if travel passed the commit threshold, else springs
- * back. Horizontal-dominant gestures are ignored so horizontal pans and the
- * browser's own scrolling are never hijacked.
- *
- * Complements on-screen buttons - this is the touch-first path (primarily iOS).
- * Only active on coarse-pointer (touch) devices; on desktop the handlers are
- * inert no-ops.
- *
- * Thin wrapper over {@link useSwipeEngine} (the shared single-touch swipe state
- * machine): maps the signed commit delta on release to down (positive) / up
- * (negative) callbacks and supplies haptics, exactly as `use-swipe-horizontal`
- * maps it to right / left.
- */
 export function useSwipeVertical({
   enabled,
   onSwipeDown,

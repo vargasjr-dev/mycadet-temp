@@ -118,10 +118,7 @@ const PEEK_EXPOSED_MAX_PX = 52;
 const PEEK_EYE_PAD_FRAC = 0.03;
 /** Fallback exposure when metrics can't resolve (custom avatars). */
 const PEEK_EXPOSED_FRAC_FALLBACK = 0.46;
-/** Clip-container headroom above the exposed avatar - room for the idle
- *  breathing pulse. */
 const CLIP_HEADROOM = 14;
-/** Avatar anchor along the input's width - off toward the left side. */
 const PEEK_X_FRACTION = 0.15;
 /** Exit choreography length before the input-peek overlay unmounts. */
 const EXIT_MS = 300;
@@ -172,9 +169,6 @@ export function ComposerPeek({
   active,
 }: ComposerPeekProps) {
   const reduce = useReducedMotion();
-  // The onboarding tour floods the composer itself - never compete with it.
-  // Native shells can place the system status area over the top perch.
-  // Browsers keep it; native mobile gets the bottom-edge hello instead.
   const nativeMobile = useIsNativeMobile();
   // The window-size axis, for the banner rule below: it is a question of the
   // room left over the card, and the settings row that competes for the same
@@ -198,8 +192,6 @@ export function ComposerPeek({
 
   const runnable = active && !reduce && !!components && !!traits;
 
-  // Where this avatar's eye ink sits in its rendered square - drives the
-  // per-shape crop/size below so the eyes always ride the edge.
   const metrics = useMemo(
     () => (components && traits ? avatarPeekMetrics(components, traits) : null),
     [components, traits],
@@ -232,10 +224,6 @@ export function ComposerPeek({
     let exiting = false;
     let heldControlsClearance = 0;
 
-    // Re-queried on every measure, never captured: the composer form
-    // remounts (e.g. as a draft conversation settles), and a held
-    // reference would go stale - a detached node measures 0×0 and the
-    // overlay would freeze on the pre-remount rect.
     const measure = (): TargetRect | null => {
       const element =
         document.querySelector<HTMLElement>(COMPOSER_SELECTOR) ?? null;
@@ -312,16 +300,6 @@ export function ComposerPeek({
         leave();
       }
     };
-    // The composer moves and resizes under the peeks without firing any
-    // event we could subscribe to - the centered empty-state group reflows
-    // as the greeting streams in, the textarea autogrows, slots settle.
-    // Track its rect every frame, scheduling an update only on a frame where
-    // the rect actually moved. An unconditional per-frame `setRect` still
-    // enters the commit stream whenever the fiber already has pending lanes
-    // (React's eager bailout only applies to an idle fiber), which is exactly
-    // the traffic that trips the nested-update limit. See
-    // docs/CONVENTIONS.md, "Keep decorative animation out of the commit
-    // stream".
     let raf = 0;
     let last: TargetRect | null = null;
     const track = () => {
@@ -348,9 +326,6 @@ export function ComposerPeek({
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("focusout", onFocusOut);
 
-    // The composer may already hold focus when the act arms (it autofocuses
-    // on a fresh chat) - surface immediately instead of waiting for a blur
-    // round-trip.
     if (withinComposer(document.activeElement)) {
       enter();
     }
@@ -390,7 +365,6 @@ export function ComposerPeek({
     };
   }, [introReady]);
 
-  // `components`/`traits` re-checked for narrowing - `runnable` implies both.
   if (!runnable || drawerPresented || !rect || !components || !traits) {
     return null;
   }

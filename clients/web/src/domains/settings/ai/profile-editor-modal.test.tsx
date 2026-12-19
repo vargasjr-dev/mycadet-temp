@@ -1,25 +1,3 @@
-/**
- * Tests for the create-mode `ProfileEditorModal` - the provider-first reorder
- * + pre-fill + inline provider create flow (PR 3 of the
- * provider-first-profile-quick-add plan).
- *
- * We mock the generated daemon SDK (sdk.gen) the same way
- * `provider-create-form.test.tsx` does so the inline `ProviderCreateForm`
- * sub-form can run its create sequence without real network calls, and stub
- * its credential hooks so render doesn't fan out daemon queries.
- *
- * Coverage:
- *  - Name and Key live under the create flow's Advanced disclosure,
- *  - selecting a model pre-fills Name + Key from the model display name,
- *  - editing Name then selecting another model does NOT clobber Name/Key,
- *  - "+ Create new provider" mounts the inline ProviderCreateForm, and a
- *    successful create selects that provider + enables Save once a model is
- *    chosen,
- *  - every supported provider is offered, unconnected ones chipped with what
- *    they still need and routed into the inline create form preselected,
- *  - a rejected activation surfaces the server's own reason.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -45,10 +23,6 @@ import { ApiError } from "@/utils/api-errors";
 let createdConnection: ProviderConnection;
 let toastSuccessCalls: string[] = [];
 
-// Spy on the design-library toast so we can assert the shared ProfileEditorModal
-// does NOT fire a profile-create success toast itself - that toast belongs to
-// the surrounding surface (Settings via ProfileDetailPanel, composer via its
-// own quick-add), preventing a double-fire.
 mock.module("@mycadet/design-library/components/toast", () => ({
   toast: {
     success: (message: string) => {
@@ -581,8 +555,6 @@ describe("ProfileEditorModal create mode - model-first", () => {
     };
     renderCreate([lmStudio, vllmBox], onSave);
 
-    // The shared model list files each endpoint's models under it; picking
-    // the model implies its endpoint route - no second field to answer.
     selectModel("Model 1");
     await waitFor(() => {
       expect(getSaveBtn().disabled).toBe(false);
@@ -688,9 +660,6 @@ describe("ProfileEditorModal create mode - model-first", () => {
       return Promise.resolve();
     };
 
-    // Start with zero connections so the route arrives unconnected (the
-    // parent prop never refetches in this test - the binding must be valid
-    // purely from the optimistic local merge).
     renderCreate([], onSave);
 
     selectModel("Claude Opus 5.5");
@@ -764,8 +733,6 @@ describe("ProfileEditorModal create mode - model-first", () => {
   });
 
   test("the modal itself does NOT fire a profile-create success toast", async () => {
-    // The success toast belongs to the surrounding surface (Settings/composer),
-    // not the shared modal - this guards against a double-fire regression.
     let resolved = false;
     const onSave = () => {
       resolved = true;
@@ -810,10 +777,6 @@ describe("ProfileEditorModal create mode - model-first", () => {
     expect(saveCalls[0].entry.effort).toBe("none");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Edit mode - a bound model that isn't in the static catalog (JARVIS-1180)
-// ---------------------------------------------------------------------------
 
 describe("ProfileEditorModal edit mode - catalog-absent bound model", () => {
   function renderEdit(
@@ -883,7 +846,6 @@ describe("ProfileEditorModal edit mode - catalog-absent bound model", () => {
       makeConnection("cadet", "cadet"),
     );
 
-    // The binding resolves - the stale "(not found)" marker is absent.
     expect(document.body.textContent).not.toContain("cadet (not found)");
     expect(getSaveBtn().disabled).toBe(false);
   });
@@ -1032,9 +994,6 @@ describe("ProfileEditorModal edit mode - catalog-absent bound model", () => {
   });
 
   test("withholds the custom-model option from a subscription-restricted connection", () => {
-    // A ChatGPT-subscription OpenAI connection only accepts the Codex model
-    // set, so the free-text escape hatch must not appear - a typed id the
-    // endpoint rejects would otherwise be saveable.
     const subscriptionConnection = {
       name: "openai-chatgpt",
       label: null,
@@ -1262,7 +1221,6 @@ describe("ProfileEditorModal - Top P wiring", () => {
 
     renderEdit(balancedProfile, onSave);
 
-    // Toggle Top P off, then save - edit mode clears it explicitly with null.
     fireEvent.click(topPSwitch());
     fireEvent.click(getSaveBtn());
 
@@ -1272,10 +1230,6 @@ describe("ProfileEditorModal - Top P wiring", () => {
     expect(saveCalls[0].entry.topP).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Invariant (managed) profiles - locked by their managed `source`
-// ---------------------------------------------------------------------------
 
 describe("ProfileEditorModal - invariant cloud profiles in view mode", () => {
   // A managed cloud profile. Anthropic opus → visibility.topP is
@@ -1330,8 +1284,6 @@ describe("ProfileEditorModal - invariant cloud profiles in view mode", () => {
     expect(activeSwitch).not.toBeNull();
     expect(getSaveBtn().disabled).toBe(true);
 
-    // Flip to active: Save arms, and the toggle disappears (the flip is
-    // one-directional - an active invariant profile can't be disabled).
     fireEvent.click(activeSwitch!);
     expect(getSaveBtn().disabled).toBe(false);
     expect(findSwitchByLabel("Active")).toBeNull();
@@ -1341,7 +1293,6 @@ describe("ProfileEditorModal - invariant cloud profiles in view mode", () => {
     await waitFor(() => {
       expect(saveCalls.length).toBe(1);
     });
-    // The body is exactly {status:"active"} - no label, no topP.
     expect(saveCalls[0].entry).toEqual({ status: "active" });
     expect(saveCalls[0].options?.mode).toBe("merge");
   });
@@ -1390,8 +1341,6 @@ describe("ProfileEditorModal - invariant cloud profiles in view mode", () => {
     await waitFor(() => {
       expect(saveCalls.length).toBe(1);
     });
-    // The body is exactly {status:"active"} as a merge - the replace path
-    // (delete/recreate) is never taken for invariant profiles.
     expect(saveCalls[0].entry).toEqual({ status: "active" });
     expect(saveCalls[0].options?.mode).toBe("merge");
   });
@@ -1421,7 +1370,6 @@ describe("ProfileEditorModal - invariant cloud profiles in view mode", () => {
   });
 
   test("a non-400 failure keeps the generic retry copy", async () => {
-    // A 500 carries internal detail - the modal must not leak it.
     const onSave = () => Promise.reject(new ApiError(500, "boom: db offline"));
 
     renderView({ ...invariantProfile, status: "disabled" }, onSave);

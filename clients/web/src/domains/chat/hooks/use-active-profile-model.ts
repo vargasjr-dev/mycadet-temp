@@ -8,27 +8,6 @@ import {
 } from "@/generated/daemon/@tanstack/react-query.gen";
 import type { InferenceProfileSummary } from "@/generated/daemon/types.gen";
 
-/**
- * Resolves the (provider, model) pair currently in effect for a chat
- * conversation by reading the assistant's LLM config for the active-profile
- * selection and the profiles API for the effective profile body.
- *
- * The queries share their respective TanStack Query cache entries with
- * the rest of the app (settings domain, composer settings menu, etc.) so
- * invalidating any of them from a consumer also refreshes this hook's
- * derivation.
- *
- * Used by the chat composer to gate behaviors that depend on model
- * capabilities (e.g. image attachments require a vision-capable model).
- * Returns `null` when the data isn't loaded yet or the active profile
- * doesn't declare a provider/model.
- *
- * The profile body comes from `GET /inference/profiles` - the effective
- * view the daemon resolves from its model catalog - because managed
- * profiles persist in the config as thin stubs. `supportsVision` is
- * resolved server-side on that same view: the catalog's answer, with the
- * profile's `inputModalities.image` override winning.
- */
 export interface ActiveProfileModel {
   provider: string;
   model: string;

@@ -27,9 +27,6 @@ export function deriveDisplayUrls(
   hasResolvableId: boolean,
 ): { previewUrl: string | null; thumbnailUrl: string | null } {
   const isVideo = mimeType.toLowerCase().startsWith("video/");
-  // For videos with a storage id, force null so the modal lazy-fetches a
-  // CSP-safe blob URL. For videos without one (in-memory drafts), keep the
-  // inline data - it's the only playable source.
   const useInlineVideoData = isVideo && !hasResolvableId;
   const previewUrl =
     data && (!isVideo || useInlineVideoData)

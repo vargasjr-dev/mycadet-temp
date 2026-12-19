@@ -1,11 +1,3 @@
-/**
- * Form controls shared by every provider-configuration form: the Save and
- * Reset actions, and the "where do I get a key" guide that sits above them.
- *
- * Domain-agnostic on purpose - the settings AI page and the live-voice
- * first-run card both render provider forms built from these.
- */
-
 import { ExternalLink, Info } from "lucide-react";
 
 import { Button } from "@mycadet/design-library/components/button";
@@ -14,15 +6,6 @@ import { ExternalAnchor } from "@/components/external-anchor";
 import { useTranslation } from "@/i18n";
 import type { ProviderCredentialsGuide } from "@/lib/provider-catalogs";
 
-/**
- * A provider form's save state, published to a parent that renders the Save
- * action itself. Lets one Save commit several forms - the live-voice first-run
- * card drives its speech-to-text and text-to-speech forms from a single button.
- *
- * `save` resolves `true` when the write succeeded, so the parent can decide
- * what to do next (navigate away only on success, keeping a rejected key on
- * screen). Forms report their own failures.
- */
 export interface ProviderFormSaveHandle {
   hasChanges: boolean;
   saving: boolean;

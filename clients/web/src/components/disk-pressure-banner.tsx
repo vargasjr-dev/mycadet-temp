@@ -14,12 +14,6 @@ export type DiskPressureBannerMode =
 export interface DiskPressureBannerProps {
   status: DiskPressureStatus;
   mode: DiskPressureBannerMode;
-  /**
-   * Called when the user dismisses the warning banner. The `permanent` flag is
-   * true when the user also checked "Don't show again" - in that case the
-   * caller should suppress the warning across state transitions, not just
-   * until the next escalation.
-   */
   onDismissWarning?: (permanent: boolean) => void;
   onReviewWorkspaceData?: () => void;
 }

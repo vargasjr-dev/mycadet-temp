@@ -121,7 +121,6 @@ afterEach(() => {
   }
 });
 
-/** The config query settled - the draft-init effect's hard input is ready. */
 async function configSettled(hook: ReturnType<typeof setup>) {
   await waitFor(() =>
     expect(
@@ -207,8 +206,6 @@ test("existing conversations never inherit last-used settings on open", async ()
   expect(setOverride).not.toHaveBeenCalled();
 });
 test("the send gate's selection counter floors at zero per scope", () => {
-  // Pure store mechanics - co-run sibling files reset the shared stores
-  // between awaits, so this asserts the counter, not a rendered gate.
   const store = useComposerStore.getState();
   store.bumpSelectionSaving("send-gate-test-scope", 1);
   expect(

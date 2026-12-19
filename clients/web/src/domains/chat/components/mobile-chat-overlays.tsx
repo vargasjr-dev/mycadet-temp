@@ -85,8 +85,6 @@ export function MobileChatOverlays() {
   }, []);
 
   const handleAppAction = useCallback(
-    // This portal only mounts on mobile (useMobileOverlayTarget), so
-    // side-by-side never applies - `set_view: "split"` is a no-op here.
     (actionId: string, data?: Record<string, unknown>) =>
       handleAppViewerAction(
         { navigate, isMobile: true, state: location.state },

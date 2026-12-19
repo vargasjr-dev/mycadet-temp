@@ -1,10 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-// The `.voice-avatar-*` / `.voice-room-*` / `.voice-listening-waves` keyframes
-// are hand-written rules in the app's global stylesheet, not Tailwind utilities
-// - Storybook's preview.css only pulls Tailwind + tokens, so import the app CSS
-// here to get the loops.
 import "@/index.css";
 
 import { BUNDLED_COMPONENTS } from "@/utils/avatar-bundled-components";
@@ -89,8 +85,6 @@ const VISUALS: VoiceAvatarVisual[] = [
   "reconnecting",
 ];
 
-// Bundled trait ids for the color-look knobs - the same palette the picker
-// draws from, so every avatar the app can render is scrubbable here.
 const COLOR_IDS = BUNDLED_COMPONENTS.colors.map((c) => c.id);
 const EYE_IDS = BUNDLED_COMPONENTS.eyeStyles.map((e) => e.id);
 const BODY_IDS = BUNDLED_COMPONENTS.bodyShapes.map((b) => b.id);
@@ -231,7 +225,6 @@ function RoomScene({
   );
 }
 
-/** Measure a box with a ResizeObserver - the color look sizes against it. */
 function useBoxSize() {
   const ref = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -444,29 +437,8 @@ export default meta;
 type Story = StoryObj<typeof ColorLookScene>;
 type RoomStory = StoryObj<typeof RoomScene>;
 
-/**
- * Playground for the room's color-with-eyes look - every knob live. Change any
- * trait (or bump Replay) to replay the entrance: the body springs to fill, the
- * color fades in, and the eyes grow into place. The eyes stay centered and
- * change *size* per state; in `listening`, the mic waveform sweeps in from the
- * top edge with the simulated-speech driver and a state caption fades in below.
- */
 export const Playground: Story = {};
 
-/**
- * Every session state, all sharing the simulated-speech driver. The eyes stay
- * centered throughout and express the state by size (a smooth scale tween);
- * a soft caption names the beat below them:
- * - `idle` - eyes centered at a resting size, no treatment or caption.
- * - `listening`: eyes wide ("all ears"), the band rising from the floor,
- *   "Listening" below.
- * - `thinking` - eyes small, the dot triad just above them, "Thinking" below.
- * - `responding`: eyes medium, the assistant's band answering from that same
- *   floor in the opposite ink, "Speaking" below.
- * - `reconnecting` - eyes at the resting size but dimmed.
- *
- * Scrub `visual` in the Playground to watch the size + caption cross-fade.
- */
 export const States: Story = {
   render: (args) => (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -480,8 +452,6 @@ export const States: Story = {
             visual={visual}
             eyePlacement="center"
             wavePlacement={VOICE_ROOM_WAVE_PLACEMENT}
-            // Tall enough that the lower zone's caption clears the eyes in a
-            // grid cell - the zone anchors off the frame, not the centerpiece.
             minHeight={320}
           />
         </div>
@@ -506,12 +476,6 @@ export const Colors: Story = {
   ),
 };
 
-/**
- * Responding-state sketches, all in the responding state on the same
- * simulated-TTS driver - the eyes back up at center (engaged), each option a
- * different way of radiating the assistant's voice outward. Pick one; the rest
- * come out.
- */
 export const RespondingSketches: Story = {
   name: "Responding - Sketches",
   args: { ...colorArgs, visual: "responding" },
@@ -609,8 +573,6 @@ export const CustomImageStates: RoomStory = {
           <span className="text-body-small-default text-[var(--content-tertiary)]">
             {visual}
           </span>
-          {/* Tall enough that the lower zone's caption clears the avatar in a
-              grid cell - the zone anchors off the frame, not the centerpiece. */}
           <RoomScene {...args} visual={visual} size={140} minHeight={360} />
         </div>
       ))}

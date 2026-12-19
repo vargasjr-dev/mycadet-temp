@@ -123,8 +123,6 @@ describe("isAboutAssistantPath", () => {
   });
 
   test("every registry section counts as an About Assistant path", () => {
-    // Chrome and sidebar highlight derive from the same registry - this
-    // guards the wiring, so a new section can't get one without the other.
     for (const { to } of ABOUT_ASSISTANT_SECTIONS) {
       expect(isAboutAssistantPath(to)).toBe(true);
     }

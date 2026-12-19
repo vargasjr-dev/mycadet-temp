@@ -46,7 +46,6 @@ export function parseCredentialEntries(
 
 interface UseProviderCredentialsListOptions {
   assistantId: string;
-  /** Extra guard - the query only fires when true. */
   enabled?: boolean;
 }
 

@@ -135,7 +135,6 @@ export function ScheduleRow({
   usage: ScheduleRowUsage;
   selected?: boolean;
   onClick: () => void;
-  /** Omit for read-only rows (past one-shots) - hides the enable/disable toggle. */
   onToggle?: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation("schedules");

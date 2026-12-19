@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ---------------------------------------------------------------------------
-// Tests for listConversationIdsWithPendingInteractions - the bulk helper
-// used by use-attention-tracking to avoid one HTTP request per conversation.
-// ---------------------------------------------------------------------------
-
 function mockFetch(status: number, body: unknown): void {
   globalThis.fetch = mock(async () =>
     Response.json(body, {
@@ -35,7 +30,6 @@ describe("listConversationIdsWithPendingInteractions", () => {
       interactions: [
         { requestId: "req-1", conversationId: "conv-A", kind: "secret" },
         { requestId: "req-2", conversationId: "conv-B", kind: "confirmation" },
-        // Same conversation twice - must dedupe via Set semantics.
         { requestId: "req-3", conversationId: "conv-A", kind: "confirmation" },
       ],
     });

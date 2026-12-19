@@ -1,16 +1,3 @@
-/**
- * Tests for `AddCredentialModal`:
- *
- *   1. The entered service / field / secret value / label reach the
- *      credentials-set mutation - service and field trimmed, the secret
- *      value verbatim, and a successful save fires `onSaved` + `onClose`.
- *   2. An empty label is omitted from the payload rather than sent as "".
- *   3. `initialValues` pre-populates every input (the prefill surface a
- *      chat-domain consumer uses).
- *   4. Cancel closes without saving.
- *
- * All credential values are synthetic fixtures.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   QueryClient,

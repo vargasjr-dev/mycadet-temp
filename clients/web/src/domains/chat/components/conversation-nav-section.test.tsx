@@ -1,18 +1,3 @@
-/**
- * The load-more seam of `ConversationRowList`: `onEndReached` present means
- * a windowed list, and a windowed list carries a sentinel that pages more
- * in when scrolled to; absent means the list is complete and must not.
- *
- * Asserted at the DOM through the sentinel's `data-slot`, on the
- * direct-render path (rows under the virtualize threshold), where the
- * sentinel is the trigger. The virtualized path wires the same callback to
- * `VirtualList.endReached` and needs no DOM sentinel.
- *
- * The expand seam is gone: sections do not cap and do not fold. The tests
- * below pin the cap's absence - every section renders all of its rows and
- * the sidebar body does the scrolling.
- */
-
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";

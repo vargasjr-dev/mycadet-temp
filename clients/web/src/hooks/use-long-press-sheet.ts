@@ -46,11 +46,6 @@ import {
 import { useLongPress } from "@/hooks/use-long-press";
 
 export interface UseLongPressSheetOptions {
-  /**
-   * Touch targets that should not arm the gesture - typically nested controls
-   * that own their own taps. Define it at module scope so the returned
-   * handlers stay referentially stable across renders.
-   */
   shouldSkip?: (target: Element | null) => boolean;
 }
 

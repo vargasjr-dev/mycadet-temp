@@ -118,10 +118,6 @@ async function waitForUploadsSettled(expectedCount: number): Promise<void> {
   throw new Error("Attachments never settled");
 }
 
-// ---------------------------------------------------------------------------
-// handleConversationSwitch - save outgoing / restore incoming
-// ---------------------------------------------------------------------------
-
 describe("handleConversationSwitch", () => {
   test("saves outgoing draft and restores incoming draft", () => {
     // Load drafts for assistant-1, seed a draft for conv-B.
@@ -168,7 +164,6 @@ describe("handleConversationSwitch", () => {
       nextKey: "conv-B",
     });
 
-    // Switch back to conv-A - should be empty (deleted, not "old draft").
     getStore().handleConversationSwitch({
       previousKey: "conv-B",
       nextKey: "conv-A",
@@ -202,10 +197,6 @@ describe("handleConversationSwitch", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// loadAssistantDrafts - assistant switch
-// ---------------------------------------------------------------------------
-
 describe("loadAssistantDrafts", () => {
   test("loading the same assistant is a no-op (no input change)", () => {
     getStore().loadAssistantDrafts("assistant-1");
@@ -226,7 +217,6 @@ describe("loadAssistantDrafts", () => {
     // Input should be cleared (incoming assistant has no draft).
     expect(getStore().input).toBe("");
 
-    // Switch back to assistant-1 - draft should be restored.
     getStore().loadAssistantDrafts("assistant-1", null);
     // The draft was persisted to localStorage for assistant-1.
     const stored = localSettingsStore.get("cadet:chatDrafts:assistant-1");
@@ -256,7 +246,6 @@ describe("loadAssistantDrafts", () => {
     getStore().loadAssistantDrafts("assistant-1");
     getStore().setInput("will be lost without key");
 
-    // Switch without providing a conversation key - can't save.
     getStore().loadAssistantDrafts("assistant-2");
 
     expect(getStore().input).toBe("");
@@ -303,10 +292,6 @@ describe("saveDraft and clearDraft", () => {
     expect(JSON.parse(stored!)["conv-A"]).toBeUndefined();
   });
 });
-
-// ---------------------------------------------------------------------------
-// restoreDraftIfEmpty - cold-load restore (page reload)
-// ---------------------------------------------------------------------------
 
 describe("restoreDraftIfEmpty", () => {
   beforeEach(() => {
@@ -407,15 +392,10 @@ describe("resetAttachments vs fullReset", () => {
 
     getStore().fullReset();
 
-    // Input is NOT cleared - only loadAssistantDrafts resets input.
     expect(getStore().input).toBe("hello");
     expect(getStore().attachments).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// setInput - functional updater
-// ---------------------------------------------------------------------------
 
 describe("setInput", () => {
   test("accepts a string value", () => {
@@ -429,10 +409,6 @@ describe("setInput", () => {
     expect(getStore().input).toBe("hello world");
   });
 });
-
-// ---------------------------------------------------------------------------
-// addFiles - server-canonical upload metadata
-// ---------------------------------------------------------------------------
 
 describe("addPathReferences", () => {
   test("queues a folder path as a path-reference attachment without triggering an upload", () => {

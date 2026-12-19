@@ -1,25 +1,8 @@
-/**
- * Tests for the channel-setup close/hand-off notify helpers.
- *
- * `buildChannelSetupClosedMessage` / `buildChannelSetupHandedOffMessage` are
- * pure and cover the marker shapes the slack-app-setup skill keys off.
- * `notifyChannelSetupClosed` must send a hidden user message to the
- * originating conversation, fail closed when the payload has none, skip
- * daemons that predate end-to-end hidden-send handling, leave the turn store
- * untouched, and swallow every failure - a lost notification only means the
- * user reports back themselves (the skill keeps its manual fallback).
- *
- * NOTE: `bun mock.module` can leak across files - run this file singly:
- *   bun test src/domains/chat/channel-setup-close-notify.test.ts
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import * as sdkGen from "@/generated/daemon/sdk.gen";
 import type { MessagesPostData } from "@/generated/daemon/types.gen";
 
-// The generated request type is the source of truth for the wire shape the
-// mock receives - no handwritten duplicate to drift.
 type MessagesPostCall = Pick<MessagesPostData, "path" | "body"> & {
   throwOnError: false;
 };
@@ -122,8 +105,6 @@ describe("notifyChannelSetupClosed", () => {
   });
 
   test("fails closed when the payload has no originating conversation", async () => {
-    // Guessing a target (e.g. the close-time active conversation) could wake
-    // an unrelated chat or mint a phantom conversation - skip instead.
     await notifyChannelSetupClosed({
       channel: "slack",
       assistantId: "a1",

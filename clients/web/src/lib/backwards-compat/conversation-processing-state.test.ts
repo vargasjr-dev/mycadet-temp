@@ -111,8 +111,6 @@ describe("useActiveConversationIsProcessing", () => {
       }),
     ).toBe(true);
 
-    // AND when the server reports NOT processing, a stale client mirror
-    // can no longer keep the indicator stuck on - this is the bug fix.
     expect(
       await isProcessing({
         serverIsProcessing: false,

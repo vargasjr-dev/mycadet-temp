@@ -9,7 +9,6 @@ import {
   SEARCH_PROVIDER_CATALOG,
 } from "@mycadet/assistant-api";
 
-/** Ordered list of provider ids - drives the picker option order. */
 export const WEB_SEARCH_PROVIDER_IDS: readonly string[] =
   SEARCH_PROVIDER_CATALOG.map((entry) => entry.id);
 

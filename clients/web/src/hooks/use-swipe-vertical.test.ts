@@ -4,10 +4,6 @@ import { renderHook, act } from "@testing-library/react";
 
 import { useSwipeVertical } from "@/hooks/use-swipe-vertical";
 
-// ---------------------------------------------------------------------------
-// Helpers - synthesize React-style TouchEvent objects for the hook handlers.
-// ---------------------------------------------------------------------------
-
 interface FakeTouch {
   identifier: number;
   clientX: number;
@@ -28,8 +24,6 @@ function makeTouchEvent(
     touches: makeTouchList(touches),
     changedTouches: makeTouchList(changedTouches),
     targetTouches: makeTouchList(touches),
-    // touchmove/touchend carry the standard Event fields but the hook never
-    // reads them - stub enough to satisfy the type.
     preventDefault: () => {},
     stopPropagation: () => {},
     nativeEvent: {} as TouchEvent,
@@ -46,10 +40,6 @@ function makeTouchEvent(
     target: null,
   } as unknown as React.TouchEvent;
 }
-
-// ---------------------------------------------------------------------------
-// Test setup - force isPointerCoarse to return true so the hook arms.
-// ---------------------------------------------------------------------------
 
 beforeEach(() => {
   // The hook gates on isPointerCoarse(). happy-dom's matchMedia doesn't
@@ -204,7 +194,6 @@ describe("useSwipeVertical", () => {
         ]),
       ),
     );
-    // Only moved 50px - below the 80px threshold.
     act(() =>
       result.current.onTouchEnd(
         makeTouchEvent(
@@ -232,7 +221,6 @@ describe("useSwipeVertical", () => {
         ]),
       ),
     );
-    // Mostly horizontal movement - should bail.
     act(() =>
       result.current.onTouchMove(
         makeTouchEvent("touchmove", [
@@ -267,7 +255,6 @@ describe("useSwipeVertical", () => {
         ]),
       ),
     );
-    // Second finger lands - two touches.
     act(() =>
       result.current.onTouchMove(
         makeTouchEvent("touchmove", [
@@ -311,7 +298,6 @@ describe("useSwipeVertical", () => {
       ),
     );
 
-    // 50px down, below 100px threshold - should be 1:1.
     expect(result.current.dragOffset).toBe(50);
     expect(result.current.isDragging).toBe(true);
   });
@@ -336,7 +322,6 @@ describe("useSwipeVertical", () => {
       ),
     );
 
-    // 150px drag, threshold 100 - damped: 100 + (150 - 100) * 0.35 = 117.5
     expect(result.current.dragOffset).toBe(117.5);
   });
 

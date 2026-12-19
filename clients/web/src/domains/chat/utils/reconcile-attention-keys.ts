@@ -21,7 +21,7 @@ export async function reconcileAttentionKeys(
   try {
     pendingKeys = await listConversationIdsWithPendingInteractions(assistantId);
   } catch {
-    return; // Best-effort - SSE events will catch subsequent transitions.
+    return;
   }
 
   // Read activeConversationId AFTER the await so we use the current

@@ -60,17 +60,7 @@ interface ProfileAdvancedParamsProps {
     maxOutputTokens?: number;
     contextWindowTokens?: number;
   } | null;
-  /**
-   * Resolved `llm.default.maxTokens` from the loaded config - the output
-   * budget a profile inherits when it leaves `maxTokens` unset. Undefined when
-   * the config omits it, in which case the daemon applies its schema default.
-   */
   defaultMaxOutputTokens?: number;
-  /**
-   * Resolved `llm.default.contextWindow.maxInputTokens` from the loaded config
-   * - the input budget a profile inherits when it leaves the context window
-   * unset. Undefined when the config omits it.
-   */
   defaultContextWindowMaxInputTokens?: number;
 
   // Value + setter pairs for each advanced param
@@ -109,18 +99,10 @@ interface TokenBudgetFieldProps {
   onChange: (next: number | null) => void;
   /** Value the daemon applies when no override is set. */
   defaultValue: number;
-  /** Upper bound the model supports - the slider max and clamp ceiling. */
   max: number;
   disabled: boolean;
 }
 
-/**
- * A token-budget control: a fine-grained slider paired with a numeric input for
- * typing an exact limit, plus a Reset that clears the override. When no override
- * is set the field reads as the resolved default - shown both as a compact label
- * and as the input's placeholder, so the effective value is never hidden behind
- * the bare word "Default".
- */
 function TokenBudgetField({
   label,
   value,
@@ -139,9 +121,6 @@ function TokenBudgetField({
   const [draft, setDraft] = useState(isDefault ? "" : String(value));
   const [syncedValue, setSyncedValue] = useState(value);
   if (value !== syncedValue) {
-    // The slider, Reset, or a model switch changed the value out from under the
-    // field - adopt it as the new baseline.
-    // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
     setSyncedValue(value);
     setDraft(value === null ? "" : String(value));
   }
@@ -281,13 +260,6 @@ export function ProfileAdvancedParams({
 }: ProfileAdvancedParamsProps) {
   const { t } = useTranslation("settings");
 
-  // Each model's hard ceiling doubles as that field's slider/input max. The
-  // resolved runtime defaults, however, are what a profile inherits when it
-  // omits the override: `llm.default.maxTokens` and
-  // `llm.default.contextWindow.maxInputTokens` from the loaded config (or their
-  // schema defaults (64000 / 200000) when the config omits them). Each is
-  // clamped to its model ceiling so the displayed default never advertises a
-  // budget the model can't honor.
   const maxOutputCeiling =
     selectedModel?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
   const contextWindowCeiling =

@@ -1,27 +1,3 @@
-/**
- * App-root wiring for the in-app sound system.
- *
- * Mounted once from `root-layout` so the shared `SoundManager` singleton is
- * live on every route, not only the Settings → Sounds page. Without this the
- * manager has no config/identity and `play()` short-circuits everywhere except
- * the settings preview buttons. Three responsibilities:
- *
- *  1. Identity/config sync - pushes the active assistant id, the workspace
- *     `data/sounds/config.json` payload, and the feature-enabled flag into the
- *     manager so `play(event)` can resolve a sound from anywhere in the app.
- *  2. Turn-outcome chimes - subscribes to the turn store and plays
- *     `task_complete` / `task_failed` / `needs_input` on the matching phase
- *     transitions. Only the local user's send drives the turn store through a
- *     sending phase, so background (Slack/scheduler) turns stay silent -
- *     matching the macOS app's user-initiated-only gating.
- *  3. Random ambient timer - re-creates the macOS `RandomSoundTimer`: plays the
- *     `random` event on a jittered 5–30 minute interval. The manager applies the
- *     global/per-event enabled checks internally, so the timer just ticks.
- *
- * The manager no-ops `play()` when sounds are globally disabled or the event is
- * unconfigured, so the subscription and timer can stay mounted unconditionally.
- */
-
 import { useEffect } from "react";
 
 import { useQuery } from "@tanstack/react-query";

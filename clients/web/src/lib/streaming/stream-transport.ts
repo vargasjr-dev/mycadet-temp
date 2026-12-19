@@ -54,27 +54,7 @@ export interface EventStreamOptions {
    * ended via a transport error or because the idle watchdog fired.
    */
   onReconnect?: (cause: StreamReconnectCause) => void | Promise<void>;
-  /**
-   * Fired when an SSE connection is genuinely established - the first frame
-   * (a data event or a heartbeat comment) has arrived, proving the lazily
-   * started fetch actually connected and bytes are flowing - for both the
-   * initial connect and every internal reconnect attempt. Pairs with
-   * {@link onStreamClose}.
-   *
-   * This is deliberately later than both the handle returned by
-   * {@link subscribeEvents} (which exists synchronously, while the fetch is
-   * still in flight and across every backoff retry) and the `client.sse.get`
-   * await (which only builds the lazy generator - the fetch fires on the
-   * first iterator pull). Keying off either would report "connected"
-   * throughout a failing initial connect, when nothing is open.
-   */
   onStreamOpen?: () => void;
-  /**
-   * Fired when an established connection attempt ends - transport error,
-   * idle-watchdog abort, natural close, or cancel - before any reconnect
-   * backoff begins. Pairs with {@link onStreamOpen}; only fires for attempts
-   * that previously opened.
-   */
   onStreamClose?: () => void;
   /**
    * Maximum interval, in milliseconds, with no SSE traffic from the
@@ -95,23 +75,6 @@ export interface EventStreamOptions {
    * a watchdog-driven stall. Mainly exposed for tests.
    */
   reconnectBaseDelayMs?: number;
-  /**
-   * Snapshot whether the caller-owned turn state machine is currently in
-   * a sending phase. When provided, the result is recorded in diagnostics on
-   * watchdog fires as the `wasTurnSending` tag and extra so the
-   * `sse_watchdog_fired` event count can be split into
-   * user-harming (`true`: a stall while the user is waiting for an
-   * in-flight assistant turn) vs benign (`false`: a stall on an idle
-   * stream after a turn completed). Without this split, the 100%
-   * `messagesAddedBucket=0` fleet reading collapses both populations and
-   * is uninterpretable for the Layer 2 / Layer 3 decision. Optional;
-   * defaults to omitting the tag entirely (absent tags read as
-   * `"<absent>"` in Discover grouping).
-   *
-   * Implementations should be cheap and synchronous - the callback fires
-   * inside the watchdog `setTimeout` handler, before the abort cascade,
-   * and must never throw.
-   */
   getActiveTurnSending?: () => boolean;
 }
 
@@ -137,22 +100,6 @@ const STREAM_IDLE_TIMEOUT_MS = 45_000;
 // assistant/src/runtime/routes/events-routes.ts.
 const LAST_SEEN_SEQ_WIRE_FIELD = "lastSeenSeq";
 
-/**
- * Build the query params for the events SSE connection.
- *
- * When a resumable cursor exists, attaches it
- * ({@link LAST_SEEN_SEQ_WIRE_FIELD}) so the daemon replays every
- * buffered event with `seq > cursor` from its global ring before going
- * live, rather than forcing a refetch. This applies to both a reconnect
- * (cursor = highest global seq received so far) and a cold connect that
- * has been anchored at a snapshot watermark `S` (see `cold-anchor.ts`):
- * the latter opens `/events?lastSeenSeq=S` so the gap between the
- * `/messages` snapshot and the stream attaching is replayed.
- *
- * A fresh page load with no cursor seeded yet has nothing to resume -
- * the cursor is `null` and the param is omitted, byte-identical to a
- * cursor-less cold connect.
- */
 function buildEventsQuery(): Record<string, string> {
   const query: Record<string, string> = {};
   const cursor = getReconnectCursor();
@@ -162,16 +109,6 @@ function buildEventsQuery(): Record<string, string> {
   return query;
 }
 
-/**
- * Open an SSE connection to the assistant's events endpoint and emit typed
- * events via the provided callback.  Automatically reconnects with
- * exponential backoff when the stream drops (up to
- * {@link STREAM_MAX_RECONNECT_ATTEMPTS} times).  Falls back silently if
- * all attempts are exhausted - callers should use the existing polling
- * path as a fallback when `onError` fires.
- *
- * Returns a handle with a `cancel()` method to tear down the stream.
- */
 export function subscribeEvents(
   assistantId: string,
   onEvent: (envelope: AssistantEventEnvelope) => void,
@@ -249,22 +186,11 @@ export function subscribeEvents(
             ...getClientRegistrationHeaders(),
           },
           signal: abortController.signal,
-          // All reconnect behavior is owned by this function's
-          // reconnect() loop - SDK-level retries would bypass the
-          // watchdog, debug registry, reconnect cursor, and the
-          // onReconnect reconciliation callback.
           sseMaxRetryAttempts: 0,
           onSseError: (error) => {
             streamError = toError(error, "Stream disconnected");
           },
           onSseEvent: (event) => {
-            // Fires for every parsed SSE chunk including heartbeat
-            // comments (which the SDK surfaces with `data === undefined`
-            // because comment frames have no `data:` line).
-            // The first frame of any kind proves the stream is genuinely
-            // live (the lazy fetch connected and bytes are flowing) so
-            // this, not handle creation or the generator-setup await, is
-            // the real "connected" boundary. Pairs with onStreamClose.
             if (!cancelled && !streamOpened) {
               streamOpened = true;
               options.onStreamOpen?.();
@@ -293,14 +219,6 @@ export function subscribeEvents(
         }
       }
 
-      // Arm the watchdog after the onReconnect callback resolves and
-      // immediately before the for-await loop pulls the first chunk.
-      // client.sse.get returns a lazy async generator - the
-      // underlying fetch only kicks off on the first iterator pull -
-      // and onReconnect performs an HTTP reconcile roundtrip that can
-      // take several seconds. Arming the timer earlier would charge
-      // that reconcile time against idleTimeoutMs and could abort
-      // the new attempt before any SSE traffic ever started.
       if (!cancelled) {
         watchdog.arm(abortController, reconnectCount);
       }
@@ -323,8 +241,6 @@ export function subscribeEvents(
             continue;
           }
 
-          // Stream proved healthy - reset the reconnect counter so transient
-          // drops after a long-lived connection get a fresh budget.
           if (!receivedEvent) {
             receivedEvent = true;
             reconnectCount = 0;
@@ -340,20 +256,7 @@ export function subscribeEvents(
           }
         }
       } finally {
-        // The watchdog only protects the for-await read loop. Clear
-        // here so any timer still armed when the loop exits - via
-        // natural end, abort, SDK transport error, or cancel - cannot
-        // fire after the attempt has ended. Without this, a non-stall
-        // teardown that happens close to the idle deadline lets the
-        // timer run during the reconnect backoff and falsely set
-        // lastAbortCause = "watchdog" on a recoverable error path.
         watchdog.clear();
-        // An attempt that actually opened has now ended (drop, error,
-        // watchdog abort, natural close, or cancel) - fired before
-        // reconnect() schedules the next attempt, so a backoff window
-        // reads as disconnected. Gated on streamOpened so a connect that
-        // never received a frame doesn't emit a spurious close. Pairs
-        // with onStreamOpen.
         if (streamOpened) {
           options.onStreamClose?.();
         }

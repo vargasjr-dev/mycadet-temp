@@ -1,13 +1,3 @@
-/**
- * Tests for the incremental step projector (`createIncrementalStepProjection`).
- *
- * The core safety net is the **no-drift property test**: it drives the projector
- * one store-mutation at a time (append vs text-coalesce mutate-last, exactly as
- * `subagent-store.receiveEvent` does) and asserts the incremental output always
- * deep-equals a full `computeSubagentSteps` rebuild, so the O(Δ) replay can
- * never diverge from the O(n) source of truth.
- */
-
 import { describe, expect, test } from "bun:test";
 
 import { createIncrementalStepProjection } from "@/domains/chat/subagent-step-projection";
@@ -35,9 +25,6 @@ function nextEventId(): string {
 
 const makeEvent = createMakeEvent(nextEventId);
 
-// Bind the shared simulator/generator to this suite's `makeEvent` so each test
-// file keeps its own id sequence. The step suite emits BARE error rows when an
-// error closes a tool (no tool metadata) - the default `generateStream` shape.
 function coalesceText(
   events: SubagentTimelineEvent[],
   delta: string,
@@ -124,9 +111,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
 
   test("append-1 tool_result closes an EARLIER in-flight tool (not the tail)", () => {
     const p = createIncrementalStepProjection();
-    // tool_call, then a trailing text event, then the tool_result lands, so the
-    // result must close the tool at an earlier index, exercising the
-    // append-MOSTLY path through the real reducer.
     let events: SubagentTimelineEvent[] = [
       makeEvent({
         type: "tool_call",
@@ -212,7 +196,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
       makeEvent({ type: "text", content: "y".repeat(300) }),
     ];
     const a = p.project(events);
-    // Append more identical chars - the clamped 160-char preview is unchanged.
     events = coalesceText(events, "y".repeat(50), events[0]!.timestamp);
     const b = p.project(events);
     expect(b.steps).toBe(a.steps);
@@ -235,7 +218,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
   test("full-replace (history hydration) falls back to a full rebuild", () => {
     const p = createIncrementalStepProjection();
     p.project([makeEvent({ type: "text", content: "live" })]);
-    // A wholesale swap - entirely new array, no shared prefix.
     const hydrated: SubagentTimelineEvent[] = [
       makeEvent({ type: "text", content: "hydrated-1" }),
       makeEvent({
@@ -286,8 +268,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
 
   test("parallel same-name tool calls: result closes the correct match index", () => {
     const p = createIncrementalStepProjection();
-    // Two concurrent bash calls; the result for tu-2 must close the SECOND, not
-    // the first - exercises `findMatchingInFlightToolIndex` through the append.
     let events: SubagentTimelineEvent[] = [
       makeEvent({
         type: "tool_call",
@@ -328,12 +308,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
   });
 
   test("cross-subagent id collision (detail-1 reused) is NOT misclassified as mutate-last", () => {
-    // `mapDetailEvents` restarts event ids at `detail-1` for EACH subagent. When
-    // the panel is reused across a subagent switch and both subagents have
-    // exactly ONE event, the last ids collide on `detail-1`. The previous (tool)
-    // step must NOT survive into subagent B's steps - only id equality would have
-    // let it through; the text-coalescing content-shape guards force a full
-    // rebuild instead.
     const p = createIncrementalStepProjection();
     // Subagent A: a single tool_call (web payload).
     const subagentA: SubagentTimelineEvent[] = [
@@ -347,7 +321,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
       },
     ];
     p.project(subagentA);
-    // Subagent B: a single text event - SAME id `detail-1`, different object.
     const subagentB: SubagentTimelineEvent[] = [
       {
         id: "detail-1",
@@ -357,7 +330,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
       },
     ];
     const out = p.project(subagentB);
-    // Must deep-equal a full rebuild of B - no stale tool step from A.
     expect(out).toEqual(computeSubagentSteps(subagentB));
     expect(out.steps.some((s) => s.kind === "tool")).toBe(false);
   });
@@ -420,10 +392,6 @@ describe("createIncrementalStepProjection - per-diff-class", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// No-drift property test - the core safety net.
-// ---------------------------------------------------------------------------
-
 describe("createIncrementalStepProjection - no-drift property", () => {
   const seeds = [1, 7, 42, 1337, 99999];
   for (const seed of seeds) {
@@ -444,10 +412,6 @@ describe("createIncrementalStepProjection - no-drift property", () => {
     });
   }
 });
-
-// ---------------------------------------------------------------------------
-// Incremental-work guard - reducer invocations must be ~O(N), not O(N²).
-// ---------------------------------------------------------------------------
 
 describe("createIncrementalStepProjection - incremental-work guard", () => {
   function countReducerCalls(n: number): {

@@ -71,10 +71,6 @@ beforeEach(() => {
   addListener.mockClear();
 });
 
-// ---------------------------------------------------------------------------
-// Off-native - the browser and Electron paths
-// ---------------------------------------------------------------------------
-
 describe("outside a native mobile shell", () => {
   beforeEach(() => {
     onNativeIOS = false;
@@ -145,10 +141,6 @@ describe("with the plugin present", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// On the iOS shell, older shell without the plugin - the skew case
-// ---------------------------------------------------------------------------
-
 describe("with an older shell that has no plugin", () => {
   // What `registerPlugin` produces for a plugin the shell never registered:
   // every method rejects rather than being absent.
@@ -169,10 +161,6 @@ describe("with an older shell that has no plugin", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Island buttons - the one inbound path that acts on the session
-// ---------------------------------------------------------------------------
-
 describe("control events", () => {
   test("subscribes on the plugin's own event name", () => {
     const handler = mock((_event: { action: string }) => undefined);
@@ -185,10 +173,6 @@ describe("control events", () => {
   });
 
   test("a shell too old to send them is silent, not broken", () => {
-    // `addListener` is one of the few names the Capacitor plugin Proxy does
-    // not trap into a fabricated native method, so this is a subscription that
-    // simply never fires - the correct degradation for a shell whose island
-    // has no buttons on it.
     addListener.mockImplementation(async () => {
       throw new Error("VoiceLiveActivity does not have web implementation.");
     });

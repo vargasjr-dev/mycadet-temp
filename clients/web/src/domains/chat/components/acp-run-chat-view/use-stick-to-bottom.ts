@@ -1,23 +1,3 @@
-/**
- * Small local stick-to-bottom coordinator for the ACP chat view.
- *
- * The shared `useTranscriptScroll` is built around the paginated
- * `TranscriptHandle` / `TranscriptItem` contract (load-older anchoring,
- * conversationId reset). The ACP chat view has none of that - no pagination,
- * no transcript handle, so wiring the full contract would be heavier than the
- * behavior warrants. This hook covers exactly what the chat view needs:
- *
- *   1. Pin the scroll container to the bottom as content streams in, but only
- *      while the user is already near the bottom (so a user who scrolled up to
- *      read isn't yanked back down).
- *   2. Surface a "Go to newest" affordance (`showScrollToLatest`) when the user
- *      has scrolled away from the bottom.
- *
- * happy-dom has no layout, so `scrollHeight`/`clientHeight` are 0 in tests -
- * the math degrades gracefully (everything reads as "pinned"), which is the
- * intended default.
- */
-
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 /** Distance (px) from the bottom within which we treat the user as "pinned". */
@@ -66,11 +46,6 @@ export function useStickToBottom(contentKey: unknown): UseStickToBottomReturn {
     setShowScrollToLatest(false);
   }, [pinToBottom]);
 
-  // Callback ref so the scroll listener always tracks the mounted node. When
-  // the conversation div unmounts (a file diff opens) React calls this with
-  // null - detach; when it remounts on Back, React calls it with the new node -
-  // reattach and re-pin. A stable ref + effect wouldn't rerun, stranding the
-  // listener on the detached node.
   const scrollRef = useCallback(
     (node: HTMLDivElement | null) => {
       const prev = nodeRef.current;

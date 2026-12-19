@@ -224,7 +224,6 @@ describe("CollapsedGroupIcon", () => {
         <div>content</div>
       </CollapsedGroupIcon>,
     );
-    // Pin icon renders as an SVG - check for the aria-label on the button
     expect(html).toContain('aria-label="Pinned"');
     // The SVG from lucide should be present
     expect(html).toContain("<svg");

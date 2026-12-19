@@ -158,8 +158,6 @@ describe("navigateToConversation", () => {
     const navigate = mock((_to: string) => {});
     navigateToConversation(navigate as unknown as NavigateFunction, "conv-1");
 
-    // Still returns to the chat view and navigates, but must NOT wipe the
-    // process stores - running subagents only repopulate from live SSE.
     expect(useViewerStore.getState().mainView).toBe("chat");
     expect(useSubagentStore.getState().byId["sub-1"]).toBeDefined();
     expect(navigate).toHaveBeenCalledWith(routes.conversation("conv-1"));

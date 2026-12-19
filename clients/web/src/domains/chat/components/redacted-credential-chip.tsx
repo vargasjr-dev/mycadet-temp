@@ -1,27 +1,3 @@
-/**
- * Inline chip for redacted-credential sentinels in chat transcripts
- * (LUM-2768).
- *
- * The daemon persists detected secrets as sentinels (see
- * `rehype-redacted-credential.ts`), which reach this component in two
- * shapes:
- *
- * - **Enriched** (`service` + `field` present): the daemon byte-matched the
- *   redacted span to a stored credential at persist time, so the chip offers
- *   click-to-reveal - the plaintext is re-fetched from the vault on demand
- *   and never persisted. Mirrors the settings-page `CredentialValue`
- *   interaction (blur → reveal → copy/hide) with the same stale-response
- *   guard.
- * - **Plain** (type only): the secret could not be proven to be any stored
- *   credential (hand-typed keys, parse failures, value drift). Renders a
- *   static badge - by design there is nothing to reveal, and no fuzzy
- *   fallback is attempted.
- *
- * The reveal interaction is intentionally kept in sync with the settings
- * page's `CredentialValue` (`credentials-page.tsx`) but not yet shared;
- * extract a common primitive when unifying the two surfaces.
- */
-
 import { Check, Copy, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
@@ -45,25 +21,9 @@ const ICON_BUTTON_CLASS =
 export interface RedactedCredentialChipProps {
   /** Secret type label from the scanner, e.g. "Anthropic API Key". */
   type?: string;
-  /** Vault service namespace - present only on enriched sentinels. */
   service?: string;
-  /** Vault field name - present only on enriched sentinels. */
   field?: string;
-  /**
-   * Assistant that owns the transcript this chip lives in. When present, the
-   * reveal request is scoped to this assistant rather than whichever one is
-   * globally active - a transcript rendered for assistant B (inspector,
-   * document view, etc.) must never reveal against assistant A just because A
-   * happens to be active. Falls back to the active assistant only when the
-   * caller has no explicit id to thread (pre-active render paths).
-   */
   assistantId?: string | null;
-  /**
-   * The span was a NEUTRALIZED sentinel - sentinel-shaped text the daemon's
-   * forgery guard refused to vouch for. Renders a generic inert badge with
-   * none of the span's own (unverified) labels, so the transcript neither
-   * shows bare marker glyphs nor lends a forgery the daemon's voice.
-   */
   neutralized?: boolean;
 }
 

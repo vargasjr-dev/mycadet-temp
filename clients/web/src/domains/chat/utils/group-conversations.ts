@@ -9,47 +9,6 @@ import {
   isScheduledConversation,
 } from "@/utils/conversation-predicates";
 import { isChannelConversation } from "@/domains/chat/utils/conversation-channel";
-/**
- * Pure helper for splitting the sidebar's conversation list into system
- * category buckets (`pinned`, `channelSections`, `recents`) and optional
- * user-defined custom groups.
- *
- * These buckets are the derived fallback, not the sidebar's contents: each
- * section fetches its own rows (`useSectionConversations`) and falls back to
- * what is here while a section's query is gated off, pending, or failed.
- * Which sections exist is still read from these buckets.
- *
- * Categorization (mirrors backend conventions in `web/src/lib/chat/api.ts`):
- *
- * - `pinned` - `isPinned === true`. Takes priority over every other bucket.
- * - `channelSections` - conversations that originate from an external channel
- *   (Slack, Telegram, WhatsApp, phone, …) with no explicit group assignment
- *   (or legacy `groupId === "system:all"`). Each origin channel is a
- *   first-class collapsible section, not a foreground/background status; one
- *   `ChannelSection` is produced per channel that has conversations, ordered
- *   by channel id. With `groupByChannel: false` no channel sections are
- *   produced at all and those conversations go to `recents` instead, at the
- *   same point in the precedence chain, so which bucket a conversation is
- *   visible in changes but whether it is visible does not.
- * - `recents` - everything else (foreground, non-pinned), sorted by
- *   `lastMessageAt` descending.
- *
- * Excluded from every bucket, because no section renders them:
- *
- * - archived conversations (`archivedAt != null`), which live in their own view
- * - scheduled threads (`conversationType === "scheduled"` or legacy
- *   `groupId === "system:scheduled"`)
- * - background threads (`conversationType === "background"` or legacy
- *   `groupId === "system:background"`), including auto-analysis reflections
- *
- * A scheduled or background conversation with a non-null `surfacedAt` has
- * been explicitly promoted through the daemon's surface API, and reaches
- * `recents` like any foreground thread.
- *
- * Kept deliberately in its own file (no React, no icons) so it can be unit
- * tested without a DOM and reused by other surfaces if a compact recent-list
- * ever appears elsewhere in the app.
- */
 
 export interface CustomGroup {
   id: string;
@@ -108,14 +67,6 @@ export function isInCustomGroup(conversation: Conversation): boolean {
   return isCustomGroupId(conversation.groupId);
 }
 
-/**
- * Build the "Move to group" targets for a conversation: every custom
- * (non-system) group except the one it already belongs to.
- *
- * System buckets (Pinned, Recents, channel sections) are intentionally
- * excluded - Pinning has its own menu item, and the rest are derived sections,
- * not folders an arbitrary conversation can be filed into.
- */
 export function buildMoveToGroupTargets(
   conversation: Conversation,
   groups?: ConversationGroup[],
@@ -164,7 +115,6 @@ export function groupConversations(
   }
 
   for (const c of conversations) {
-    // Skip archived - they live in a separate view, not the sidebar.
     if (c.archivedAt != null) {
       continue;
     }
@@ -175,10 +125,6 @@ export function groupConversations(
       continue;
     }
 
-    // Explicit custom group assignment wins over system-type routing -
-    // a scheduled conversation moved to a custom group should stay
-    // there because the server-provided groupId takes precedence over
-    // deriveGroupId() heuristics.
     if (isCustomGroupId(c.groupId)) {
       const bucket = groupLookup.get(c.groupId);
       if (bucket) {

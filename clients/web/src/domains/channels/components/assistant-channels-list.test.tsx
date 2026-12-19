@@ -77,7 +77,6 @@ function renderList(
   );
 }
 
-/** The left-rail adapter row whose label matches - the master-detail selector. */
 function adapterRow(label: string): HTMLElement {
   const row = Array.from(
     document.querySelectorAll<HTMLElement>('[data-slot="panel-item"]'),
@@ -130,9 +129,6 @@ describe("assistant channels list", () => {
     expect(document.body.textContent).toContain("Disconnect");
     expect(document.body.textContent).toContain("Thread Behavior");
 
-    // No trust-floor dropdown even with a policy handler wired - Slack has
-    // no channel-wide floor control. And no duplicated wrapper header or
-    // "Connected as" subline.
     expect(document.body.textContent).not.toContain("Who can message");
     expect(document.body.textContent).not.toContain("Slack settings");
     expect(document.body.textContent).not.toContain("Connected as");
@@ -195,8 +191,6 @@ describe("assistant channels list", () => {
 
     fireEvent.click(adapterRow("Telegram"));
     expect(document.body.textContent).toContain("Who can message Vex");
-    // A connected credential channel shows no token field - parity with
-    // Slack's connected card. The credential form belongs to the connect flow.
     expect(document.body.textContent).not.toContain("Bot Token");
   });
 
@@ -241,7 +235,6 @@ describe("assistant channels list", () => {
     expect(document.body.textContent).toContain("Disconnect");
     expect(document.body.textContent).not.toContain("Bot Token");
 
-    // Connected Phone: same - no Twilio credential fields.
     fireEvent.click(adapterRow("Phone"));
     expect(document.body.textContent).toContain("Disconnect");
     expect(document.body.textContent).not.toContain("Account SID");
@@ -367,9 +360,6 @@ describe("assistant channels list", () => {
   });
 
   test("a setup deep link selects that adapter and opens the setup wizard directly", () => {
-    // The mobile chat-drawer handoff navigates to `?setup=<channel>` to
-    // continue setup here - it must land on the wizard, not the empty state
-    // whose Set up button would start another conversation.
     renderList({ initialChannel: "telegram" });
     expect(setupWizardShown()).toBe(true);
     expect(document.body.textContent).not.toContain("Telegram isn't connected");

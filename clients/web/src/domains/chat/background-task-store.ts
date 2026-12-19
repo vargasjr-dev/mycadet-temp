@@ -61,20 +61,8 @@ export interface BackgroundTaskState {
 // ---------------------------------------------------------------------------
 
 export interface BackgroundTaskActions {
-  /**
-   * Record a started background task. Inserts a "running" entry and appends its
-   * id to `orderedIds`. Idempotent - a replayed start for a known id is ignored
-   * so the entry's original metadata and ordering are preserved.
-   */
   startTask: (event: BackgroundToolStartedEvent) => void;
 
-  /**
-   * Settle a background task from its terminal event - status, exit code,
-   * captured output, and completion time. No-op for an unknown id. Never
-   * regresses an optimistically-cancelled entry to "failed": the daemon's
-   * cancellation still emits a `background_tool_completed` with a non-zero
-   * status, which would otherwise flash the card from "cancelled" to "failed".
-   */
   completeTask: (event: BackgroundToolCompletedEvent) => void;
 
   /**
@@ -85,27 +73,8 @@ export interface BackgroundTaskActions {
    */
   cancelTask: (id: string) => void;
 
-  /**
-   * Roll back an optimistic {@link cancelTask} when the cancel request fails -
-   * restore the prior status and clear `completedAt`. No-op unless the task is
-   * still in the optimistic "cancelled" state, so a real terminal that already
-   * landed is never regressed back to active.
-   */
   restoreTaskStatus: (id: string, prev: BackgroundTaskStatus) => void;
 
-  /**
-   * Retire running tasks absent from an authoritative active-task snapshot -
-   * the daemon restarted and lost the subprocess before persisting a terminal
-   * row, so no completion event will ever settle them. Marks each still-running
-   * task "cancelled".
-   *
-   * `knownIds` is the snapshot of task ids that existed when the active-task
-   * fetch was issued. A running task is retired only if it IS in `knownIds` AND
-   * NOT in `activeIds`, so a task that started while the fetch was in flight (in
-   * `byId` but absent from both sets) is left untouched. Callers must capture
-   * the id snapshot before issuing the fetch and pass it here. No-op for tasks
-   * already terminal or present in the snapshot.
-   */
   retireMissing: (
     activeIds: string[] | Set<string>,
     knownIds: Iterable<string>,

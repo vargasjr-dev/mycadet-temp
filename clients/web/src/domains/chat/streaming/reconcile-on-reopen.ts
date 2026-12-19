@@ -1,33 +1,3 @@
-/**
- * Post-reconnect reconciliation handoff for the bus-owned SSE stream.
- *
- * Listens to `sse.opened` and runs the reconcile pass for the active
- * conversation. `cause` discriminates the path:
- *
- *   - `"fresh"`  - first open per assistant; the regular history-load
- *                  path owns the initial fetch, no reconcile here.
- *   - `"anchor"` - cold-start anchored-replay reopen (see
- *                  `cold-anchor.ts`); the connection re-attaches at the
- *                  snapshot watermark `S` so the daemon ring-replays the
- *                  snapshot→attach gap. No reconcile here: the ring
- *                  replay is the catch-up, and ring eviction falls back
- *                  to the consumer's seq-gap reconcile.
- *   - `"resume"` - visibility-driven reopen; standalone reconcile +
- *                  start the reconciliation loop on the new epoch.
- *   - `"debug"`  - manual `_cadetDebug.events.reconnectClient()`
- *                  trigger; takes the same standalone-reconcile path as
- *                  `"resume"` so QA can exercise post-reconnect catch-up.
- *   - `"watchdog"` / `"error"` - transport-level recovery; runs
- *                  `reconcileActive()` to refresh the active
- *                  conversation's messages.
- *                  `"watchdog"` additionally records the rescue
- *                  outcome so stalled-turn recoveries are observable.
- *
- * Stateless module - every input is passed in via deps. The epoch
- * lives in a caller-owned ref so a later reopen can bump it and
- * stale completions self-cancel.
- */
-
 import { captureError } from "@/lib/error-reporting/capture-error";
 
 import { useStreamStore } from "@/domains/chat/stream-store";
@@ -84,14 +54,6 @@ export function createReconcileOnReopen(
         void runTransportRecoveryReconcile(deps, epoch, cause);
         return;
       }
-      // `"resume"` and any future non-fresh cause. Reconcile and
-      // loop-start fire in parallel: the loop's polling is the
-      // primary catch-up mechanism, so we don't gate it on the
-      // best-effort one-shot reconcile. A rejected reconcile gets
-      // logged + dropped - without the `.catch` it would surface
-      // as an unhandled promise rejection (same shape as the
-      // transport-recovery hardening in this module, just with
-      // parallel-fire instead of sequential).
       void deps.reconcileActive().catch((err) => {
         recordDiagnostic("sse_post_reconnect_reconcile_failed", {
           assistantId,
@@ -126,11 +88,6 @@ async function runTransportRecoveryReconcile(
   });
   const startedAt = Date.now();
   let reconcileResult: ReconcileActiveConversationResult;
-  // The reconcile can reject (daemon unreachable, network error).
-  // Failure here is a transport-recovery failure - log it and bail.
-  // Without the catch, the rejection would surface as an unhandled
-  // promise rejection because the bus subscriber that calls us is
-  // `void`-firing this fn.
   try {
     reconcileResult = await deps.reconcileActive();
   } catch (err) {
@@ -147,9 +104,6 @@ async function runTransportRecoveryReconcile(
       tags: { cause, platform: resolvePlatformTag() },
       extra: { assistantId, conversationId, epoch },
     });
-    // Still start the polling loop - it's the primary catch-up mechanism
-    // and shouldn't be blocked by a transient fetch failure. The loop
-    // will independently retry via fetchConversationMessages.
     const currentEpoch = useStreamStore.getState().streamEpoch;
     if (epoch === currentEpoch) {
       deps.startReconciliationLoop(epoch);
@@ -157,13 +111,6 @@ async function runTransportRecoveryReconcile(
     return;
   }
 
-  // Stale-epoch guard: two close-together reopens can race - if a
-  // newer sse.opened has bumped the epoch while we were awaiting,
-  // this completion is for a superseded epoch and must not touch the
-  // reconciliation loop or emit diagnostics that would mislead
-  // the rescue metric. Without this, calling
-  // startReconciliationLoop(staleEpoch) would cancel the newer loop
-  // and then exit as stale, leaving no active loop running.
   const currentEpoch = useStreamStore.getState().streamEpoch;
   if (epoch !== currentEpoch) {
     recordDiagnostic("sse_post_reconnect_stale", {
@@ -205,7 +152,4 @@ function recordWatchdogRescue(
     messagesAdded: reconcileResult.messagesAdded,
     assistantProgress: reconcileResult.assistantProgress,
   });
-  // captureMessage removed - 94% of events had rescued=false (watchdog
-  // reconnected but no messages were lost), providing no actionable
-  // signal. See LUM-2190.
 }

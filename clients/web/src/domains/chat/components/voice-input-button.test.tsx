@@ -1,14 +1,3 @@
-/**
- * Tests for `VoiceInputButton`'s session-termination behavior:
- *
- *   1. Esc during recording discards the session - the captured audio is
- *      never transcribed and no transcript is delivered.
- *
- * The browser capture surface (`MediaRecorder` + `getUserMedia`) is faked at
- * the global level since happy-dom provides neither; the fake recorder fires
- * `ondataavailable` + `onstop` synchronously from `stop()` so the discard /
- * transcribe branching is observable without timer games.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   act,
@@ -39,17 +28,12 @@ const postSttTranscribeSpy = mock(
     text: "hello world",
   }),
 );
-// Flipped on by the forced-native tests - mirrors the user picking
-// "macOS Native Dictation" as the STT provider in Settings.
 let prefersNativeStt = false;
 mock.module("@/domains/chat/voice/stt-api", () => ({
   postSttTranscribe: postSttTranscribeSpy,
   prefersMacosNativeStt: () => prefersNativeStt,
 }));
 
-// The daemon stream defaults to unavailable (null) - live interim text from
-// that source is not under test; the fallback tests swap in a fake handle to
-// drive the stream-death path.
 interface FakeDictationStreamArgs {
   onPartial: (text: string) => void;
 }
@@ -136,9 +120,6 @@ Object.defineProperty(navigator, "mediaDevices", {
   },
 });
 
-// Imported after the mocks so the component resolves against them. The
-// recording store is intentionally real - phase transitions are part of the
-// behavior under test.
 const { VoiceInputButton } =
   await import("@/domains/chat/components/voice-input-button");
 const { useVoiceRecordingStore } =
@@ -439,8 +420,6 @@ describe("VoiceInputButton - native partials fallback", () => {
     const onTranscript = mock(async (_text: string) => {});
     await startSession(onTranscript);
 
-    // The recognizer started eagerly - its text is already live even though
-    // the stream handle exists.
     await waitFor(() => {
       expect(useVoiceRecordingStore.getState().interimTranscript).toBe(
         "offline transcript",

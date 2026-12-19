@@ -1,32 +1,3 @@
-/**
- * Tests for the skill detail route (`/assistant/skills/:skillId`) - the
- * page-level branching, not the detail rendering:
- *
- * - the not-found guard waits for an in-flight list refetch before declaring
- *   a skill missing (a fresh skill can be absent from a cached list),
- * - the page forces that refetch itself even when the cached list is still
- *   fresh under the app QueryClient's `staleTime` (the test client mirrors
- *   the production value so this can't silently regress),
- * - a failed mount revalidation degrades to the cached render only when the
- *   cached list resolves the skill - with the skill unresolved (no cached
- *   list, or a cached list that lacks it) the full-page error state renders
- *   instead of a false "Skill not found",
- * - the back button restores the My Superpowers list's query string passed
- *   as router state (search/filter/category survive detail navigation),
- * - a chat origin passed as `backTo` router state wins over the list
- *   fallback, so Back returns to the conversation the skill was opened
- *   from (and a malformed value degrades to the list),
- * - the desktop Files/History tab rides `?tab=`: a `?tab=history` deep link
- *   opens on History, and a tab change writes the param back (deleting it
- *   for the default Files tab).
- *
- * The generated SDK's `skillsGet` is mocked with a per-test deferred so a
- * case can hold the list refetch pending; the heavy `SkillDetail` /
- * `SkillDetailMobile` views are stubbed with light stand-ins exposing the
- * `onBack` and tab wiring. Mounted via `@testing-library/react` (happy-dom,
- * see `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -46,13 +17,6 @@ import type { SkillsGetResponse } from "@/generated/daemon/types.gen";
 const ASSISTANT_ID = "asst-1";
 const okResponse = { response: new Response(), error: undefined };
 
-/**
- * Mirrors the app QueryClient's `staleTime` (`components/providers.tsx`) so
- * the suite exercises production mount-refetch semantics: a <10s-old cached
- * list is fresh and would NOT refetch on mount by default - the page must
- * force revalidation itself (`refetchOnMount: "always"`) for the not-found
- * guard to ever see a refetch.
- */
 const PRODUCTION_STALE_TIME_MS = 10_000;
 
 function makeQueryClient() {
@@ -301,10 +265,6 @@ describe("SkillDetailPage stale-list guard", () => {
 
 describe("SkillDetailPage revalidation failure", () => {
   test("keeps the cached detail rendered when the mount revalidation fails", async () => {
-    // Every mount revalidates (`refetchOnMount: "always"`), and in TanStack
-    // v5 a failed refetch sets `isError` while KEEPING the cached data - a
-    // brief daemon blip must not replace an already-rendered detail with the
-    // full-page error state.
     listError = new Error("daemon unavailable");
 
     const client = makeQueryClient();

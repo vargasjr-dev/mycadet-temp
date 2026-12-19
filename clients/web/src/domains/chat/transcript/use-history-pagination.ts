@@ -1,22 +1,3 @@
-/**
- * TanStack Query wrapper for paginated conversation history.
- *
- * Replaces the manual `conversationCacheRef` LRU map and `loadEpochRef`
- * cancellation token with `useInfiniteQuery`. TanStack Query provides:
- *
- * - **Automatic per-conversation caching** via the query key - no manual
- *   LRU rotation needed.
- * - **Automatic cancellation** via AbortController when the query key
- *   changes (conversation switch) - no epoch-gating needed.
- * - **Stale-while-revalidate** - cached conversations render instantly
- *   while the background refetch picks up any messages added since.
- * - **Pagination** via `fetchNextPage` / `hasNextPage` / `isFetchingNextPage`.
- *
- * References:
- * - https://tanstack.com/query/latest/docs/framework/react/guides/infinite-queries
- * - https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation
- */
-
 import {
   useInfiniteQuery,
   useQueryClient,
@@ -51,10 +32,6 @@ export function conversationHistoryQueryKey(
   ] as const;
 }
 
-// Subagent notifications across all loaded pages, oldest-first. Hydration reads
-// this rather than only the latest page, so a subagent whose notification is in
-// an older page still gets a store entry (otherwise it shows an avatar badge
-// with no inline row, e.g. a subagent aborted early in a long conversation).
 export function aggregateSubagentNotifications(
   pages: readonly PaginatedHistoryResult[] | undefined,
 ): NonNullable<PaginatedHistoryResult["subagentNotifications"]> | undefined {
@@ -71,11 +48,6 @@ export function aggregateSubagentNotifications(
   return acc.length > 0 ? acc : undefined;
 }
 
-// Background-task completions across all loaded pages, oldest-first. Seeding
-// reads this rather than only the latest page so a card that completed in an
-// older page still gets re-seeded into the store after a daemon restart.
-// Dedupe is unnecessary (the store's `seedFromHistory` is idempotent) so we
-// just preserve first-seen (oldest-first) order.
 export function aggregateBackgroundToolCompletions(
   pages: readonly PaginatedHistoryResult[] | undefined,
 ): BackgroundTaskEntry[] | undefined {
@@ -136,9 +108,7 @@ export interface HistoryPaginationResult {
   invalidate: () => Promise<void>;
   /** Remove cached data for this conversation (used before a destructive refresh). */
   removeCache: () => void;
-  /** Oldest timestamp from the initial (latest) page - reconciliation boundary. */
   latestPageOldestTimestamp: number | null;
-  /** Oldest timestamp across all loaded pages - pagination cursor. */
   oldestLoadedTimestamp: number | null;
   /** Monotonic counter that increments on each data update. */
   dataUpdatedAt: number;
@@ -181,8 +151,6 @@ export function useHistoryPagination({
       return undefined;
     },
     enabled: enabled && !!assistantId && !!conversationId,
-    // Always refetch in the background - mirrors the existing
-    // "restore from cache then fetch latest and reconcile" pattern.
     staleTime: 0,
     // Keep data for unmounted queries for 5 minutes. With an average
     // of ~10 active conversations, this is the rough equivalent of the
@@ -194,21 +162,6 @@ export function useHistoryPagination({
     retry: shouldRetryDaemonError,
   });
 
-  // Flatten pages into a single chronological array.
-  // pages[0] = latest page (newest messages), pages[1] = older, etc.
-  // Within each page, messages are already oldest-first.
-  // Result: [...oldest-page.messages, ..., ...latest-page.messages]
-  //
-  // After flattening, fold any adjacent `role: "assistant"` rows that
-  // landed on opposite sides of a page boundary back into a single
-  // display message. The backend already merges consecutive assistants
-  // within a single page (`mergeConsecutiveAssistantMessages` at query
-  // time in conversation-routes.ts), but each page runs that merge in
-  // isolation, anchoring on its own oldest row. A long agent loop that
-  // straddles N pages comes back as N split client objects, each with a
-  // distinct anchor id, which dedupe-by-id can't reconcile. The fold
-  // here closes that gap on the read path so a long turn renders as one
-  // bubble regardless of how scroll-to-load chunked it.
   const messages = useMemo(() => {
     if (!query.data?.pages?.length) {
       return EMPTY_MESSAGES;

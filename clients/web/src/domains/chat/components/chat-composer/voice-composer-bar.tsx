@@ -1,62 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * Minimized live-voice surface: while a session is active and the room is
- * dismissed, this bar sits directly above the chat input on the owning thread.
- *
- * It sits *above* the composer rather than inside it, and the composer stays a
- * working composer underneath: the textarea is live, and attach / model picker
- * / send all work, so a user can type mid-session without ending it. That is
- * what fixes the bar's height: it no longer stands in for the composer's own
- * footprint, so it takes a single control row.
- *
- * Its corners are the chat input's ({@link COMPOSER_RADIUS_CLASS}), not the
- * capsule the header pill wears. The two radii carry a meaning: the pill is
- * round because it appears on pages the session did not start on and has to
- * read as "not from here", a visitor from another thread. On the session's own
- * conversation there is nothing foreign to announce - the bar belongs to the
- * composer it is stacked on, so it takes that card's corners and the two read
- * as one control area. That is per width, not once: the card is a deep pill at
- * mobile widths, and the bar wears the pill's radius there.
- *
- * It paints itself (the session assistant's avatar color, or
- * {@link VOICE_SURFACE_DARK} for an assistant with no character color), with the
- * mesh band running through it, so the room, this bar and the header pill are
- * one surface at three sizes. The composer under it keeps the app's normal card
- * surface: it is an input the user is expected to type into, not part of the
- * room.
- *
- * The band is the bar's whole readout. It is inked the way the room inks its
- * two: the user lifts a pale sheet off the floor while the mic is live, the
- * assistant answers in a darker one, and in silence the floor is empty. Nothing
- * is painted over it, so the bar says what it is doing by moving; the state
- * string reaches assistive tech through an `sr-only` live region instead.
- *
- * Because the bar is painted in an arbitrary avatar color, its chrome cannot use
- * theme tokens: the paint publishes `--room-*` (the same contract the room and
- * the pill use) and everything here reads those. The band cannot take the avatar
- * accent for the same reason. It would be the fill's own hue and paint nothing
- * at all.
- *
- * The controls sit quiet at the edges so the color and the band hold the middle,
- * and they are the room's own set at bar scale: mute the mic on the left, and on
- * the right mute the assistant and end. The two mutes are a symmetric pair, one
- * per direction of the conversation, and every control is persistent, so none of
- * them moves out from under a reaching finger mid-turn.
- *
- * **Returning to the room is the band itself**, not a fourth icon: tapping the
- * centre reopens it. That region is the bar's largest by a wide margin, and
- * "show me the session again" is the most likely thing to want from a minimized
- * one, so it gets the target that needs no aim - the same trade the title-bar
- * pill already makes with its own centre.
- *
- * Purely presentational: the composer observes the live-voice store and wires
- * `state`, the two amplitude poll functions, and the callbacks. Ending is
- * always available.
- *
- * There is no manual "send now": turns release themselves (server VAD
- * hands-free, auto-release in the manual fallback), so a send button would
- * advertise an action the user never needs.
- */
 
 import type { CSSProperties } from "react";
 
@@ -115,11 +57,9 @@ export interface VoiceComposerBarProps {
    * turn the mic is silent for, exactly as the room's two bands do.
    */
   getOutputAmplitude: () => number;
-  /** Whether the mic is muted - drives the left-side mute toggle. */
   muted: boolean;
   /** Toggle the mic mute without ending the session. */
   onToggleMute: () => void;
-  /** Red ✕ - end the voice session. */
   onEnd: () => void;
   /** Whether the assistant's audio is muted. Drives the right-side toggle. */
   outputMuted: boolean;
@@ -136,12 +76,6 @@ export interface VoiceComposerBarProps {
    * nothing.
    */
   onExpand?: () => void;
-  /**
-   * The room's fill and its foreground tones. Null until the session
-   * assistant's avatar resolves, which is when the bar holds the app's own
-   * lift surface instead, so it changes color once rather than flashing
-   * through the ambient dark.
-   */
   paint?: VoiceSurfacePaint | null;
 }
 
@@ -257,22 +191,6 @@ export function VoiceComposerBar({
         />
       </div>
 
-      {/* The band holds the middle, and the middle is the way back into the
-          room. Nothing is painted over it: the bar says what it is doing by
-          moving, and the state string reaches assistive tech through the live
-          region below.
-
-          It is the bar's largest region by a wide margin, sitting between two
-          clusters of 16px icons, so making it the target for the single most
-          likely thing to want from a minimized session (see it again) beats
-          a fourth icon competing for the same rail. The same reasoning the
-          title-bar pill already follows for its own centre.
-
-          A real `button`, not a click handler on the band: this is the one
-          affordance here with no glyph to announce it, so it needs a role and
-          a name or it exists for pointers only. Inert in pop-out windows,
-          where there is no room to open - a `div` then, rather than a button
-          that does nothing. */}
       {onExpand ? (
         <button
           type="button"

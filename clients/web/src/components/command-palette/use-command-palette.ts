@@ -188,7 +188,6 @@ export function useCommandPalette({
     [triggerSearch],
   );
 
-  // Cleanup on unmount - cancel in-flight searches.
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();

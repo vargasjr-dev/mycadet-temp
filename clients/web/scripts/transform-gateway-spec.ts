@@ -1,20 +1,3 @@
-/**
- * Transforms the gateway's OpenAPI spec for web app codegen.
- *
- * The gateway serves endpoints at `/v1/{path}`, but the web app calls them
- * through the cloud gateway at `/v1/assistants/{assistant_id}/{path}`.
- * This script rewrites gateway spec paths to match the proxied URLs
- * and adds `assistant_id` as a required path parameter to every operation.
- *
- * Output is JSON since openapi-ts accepts both formats and JSON avoids
- * needing a YAML serializer dependency.
- *
- * Usage: bun run scripts/transform-gateway-spec.ts
- * Output: openapi-schemas/gateway.json (gitignored, consumed by openapi-ts)
- * Source: gateway/openapi.json - itself generated on the fly by the
- * `openapi-ts` script (nothing spec-shaped is checked in).
- */
-
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +22,6 @@ const ASSISTANT_ID_PARAM = {
 const raw = readFileSync(GATEWAY_SPEC_PATH, "utf-8");
 const spec = JSON.parse(raw) as Record<string, unknown>;
 
-// Override server URL - the web app calls the same-origin gateway.
 spec.servers = [{ url: "", description: "Same-origin (platform gateway)" }];
 
 const sourcePaths = (spec.paths ?? {}) as Record<
@@ -50,8 +32,6 @@ const transformedPaths: Record<string, unknown> = {};
 let included = 0;
 
 for (const [path, methods] of Object.entries(sourcePaths)) {
-  // The /v1 version prefix is optional on the gateway (#524) - the spec
-  // emits the unversioned spelling, but tolerate either when consuming.
   if (!path.startsWith("/")) {
     continue;
   }

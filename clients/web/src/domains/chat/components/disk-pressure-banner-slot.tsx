@@ -1,18 +1,3 @@
-/**
- * Disk-pressure banner slot - owns per-assistant localStorage-backed
- * dismiss / suppress flags and renders the appropriate {@link DiskPressureBanner}
- * variant based on the current monitor status.
- *
- * The "dismissed" flag clears automatically when the disk-pressure state
- * transitions away from `"warning"`, while the "suppressed" flag
- * ("Don't show again") persists across state transitions.
- *
- * The dismissal logic lives in {@link useDiskPressureBannerVisibility} so
- * callers that need to know whether the banner actually renders (e.g. the
- * chat route's banner precedence gate) share the exact rules the slot uses
- * instead of re-deriving them from the raw monitor mode.
- */
-
 import { useCallback, useEffect, useState } from "react";
 
 import { useNavigate } from "react-router";

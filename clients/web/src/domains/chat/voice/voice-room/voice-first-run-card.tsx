@@ -28,62 +28,6 @@ import { useAssistantAvatar } from "@/hooks/use-assistant-avatar";
 import { useAssistantName } from "@/hooks/use-assistant-name";
 import { useTranslation } from "@/i18n";
 
-/**
- * One-time welcome card shown the first time a user enters voice mode, before
- * the live session starts.
- *
- * Deliberately NOT a settings quiz: the preferences live in Settings → Voice
- * (the assistant's voice hot-applies from there on the next reply, so a user
- * can pick while actually hearing it), and front-loading choices
- * before the user has ever experienced voice mode is the wrong moment. The card
- * just sets expectations and starts.
- *
- * The one exception is the voice settings behind the footer link: the
- * assistant's voice, the one thing most people come here to change. It hides
- * itself for assistants on a bring-your-own provider, whose full config
- * (providers, transcription, keys) lives in Settings → Models & Services - a
- * quiet link points there. The label names a destination rather than an action:
- * the defaults work untouched, and a link reading like a task would imply setup
- * is owed. Quiet by design so it never competes with "Start talking".
- *
- * The second sanctioned exception is the listening-language row: a wrong STT
- * language is broken rather than suboptimal (the assistant would mishear every
- * turn), so it is the one default worth surfacing before the first session.
- * The row appears only where the daemon's own default leaves the user broken:
- * on locale evidence for a language that default cannot follow, only when the
- * daemon reports the configured STT provider as language-selectable, and only
- * when that provider's option set actually offers the suggested language (a
- * Tamil locale under xai has nothing valid to suggest, so no row). A Hindi
- * locale under Deepgram sees no row either, because code-switching covers
- * it, and proposing a setting that is already in effect reads as an
- * unfinished task. It is a surfaced smart default, not a question: nothing is
- * written unless the user explicitly picks, and a pick hot-applies from the
- * next spoken turn (no Save, matching the voice picker's semantics).
- *
- * Those settings are a **view within this one modal**, not a modal stacked on
- * it: entering swaps the card's header and body, and a back arrow returns to the
- * intro. The voice hot-applies on the next reply, so there's no Save. Width is
- * held constant across views so navigating doesn't resize the dialog under the
- * cursor.
- *
- * The card does NOT persist `firstRunSeen` itself: dismissing it (Escape /
- * backdrop / ✕) is a plain cancel and must leave the first run un-consumed so
- * the card returns on the next entry. Only committing via "Start" advances the
- * first-run flag, and that lives in the caller's `onStart` handler (the
- * composer) alongside actually starting the session. Escape inside a sub-view
- * navigates back to the intro rather than cancelling, so a stray keypress
- * can't discard a half-entered API key.
- *
- * Dismissible on every platform, Capacitor iOS included. The card precedes the
- * live-voice `getUserMedia` alert, so `docs/CAPACITOR.md` § OS permission
- * requests governs it: dismissing cancels without reaching `getUserMedia`, so
- * it is not a permission pre-prompt. The one path that does reach the alert
- * ("Start talking") still leads straight to it. A widget, Siri, or Action
- * Button launch can open this card by accident; a locked card would have no
- * way out. The sub-view back arrow is in-modal navigation, not a cancel.
- */
-
-/** Mini idle avatar diameter - a quiet, in-context echo of the room avatar. */
 const AVATAR_SIZE = 44;
 
 /**
@@ -185,9 +129,6 @@ export function VoiceFirstRunCard({
         // shift the back arrow and ✕ out from under the pointer.
         className="max-w-[520px]"
         onEscapeKeyDown={
-          // Inside a sub-view Escape is "go back", never "cancel" - it must not
-          // discard a half-entered key. On the intro it keeps its normal
-          // meaning (cancel).
           view !== "intro"
             ? (event) => {
                 event.preventDefault();
@@ -307,12 +248,6 @@ export function VoiceFirstRunCard({
               )}
             </Modal.Body>
             <Modal.Footer className="items-center justify-between">
-              {/* A destination, not a task: the defaults work, so this names
-                  a place to change them rather than asking for setup. The gear
-                  is the same control the voice room uses for its in-session
-                  settings, so the card previews the affordance the user meets
-                  a moment later. Quiet by design - it must not compete with
-                  "Start talking". */}
               <button
                 type="button"
                 onClick={() => setView("settings")}
@@ -388,12 +323,6 @@ export function VoiceFirstRunCard({
   );
 }
 
-/**
- * The "Voices" view reached from the intro's "Voice settings" link: pick the
- * assistant's voice, then start. Split into its own component so the cloud-
- * voice query runs only when this view is open, not on the intro (which would
- * pull the React Query graph into every first-run render).
- */
 function VoiceSettingsView({
   onStart,
   onBack,
@@ -500,7 +429,6 @@ function VoiceSettingsView({
   );
 }
 
-/** Back to the intro view. In-modal navigation - never a cancel. */
 function BackButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation("chat");
   return (

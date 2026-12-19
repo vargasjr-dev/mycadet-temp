@@ -1,26 +1,3 @@
-// Scroll coordinator hook for the chronological-order transcript. Owns:
-//
-//   1. Pinned-to-latest detection + "Go to Newest" affordance visibility.
-//   2. Anchor-preserving older-page prepends.
-//   3. Conversation-switch reset: scroll the reused container back to the
-//      latest message so the new conversation does not inherit the
-//      previous conversation's scrollTop.
-//
-// The coordinator deliberately does NOT auto-follow streaming growth.
-// As a response streams in, the viewport stays put and the "Go to Newest"
-// pill surfaces so the user can catch up on their own - see the
-// `LatestTurnRow` min-height spacer for the layout half of this pattern.
-//
-// The transcript uses plain `flex-col` (NOT column-reverse): oldest items
-// first, latest at the bottom. scrollTop = 0 is the visual top (oldest);
-// scrollTop = scrollHeight − clientHeight is the visual bottom (latest).
-// Switching off column-reverse is what makes the "stay put while streaming"
-// behavior possible - column-reverse's intrinsic bottom-anchoring fights
-// every attempt to keep the viewport still.
-//
-// The hook only issues scroll commands through the `TranscriptHandle`
-// interface - it never touches `scrollIntoView` directly.
-
 import type { RefObject } from "react";
 import {
   startTransition,
@@ -93,18 +70,6 @@ export function useTranscriptScroll(
   const [isPinnedToLatest, setIsPinnedToLatest] = useState(true);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
-  // ---------- Latest-props ref (ref-backed fresh-closure pattern) ---------
-  // Synced in useLayoutEffect (declared BEFORE the items-effect below)
-  // so the items-effect - whose deps are intentionally narrow
-  // (`items` + `conversationId` + transcriptRef + engageAutoPin) -
-  // reads fresh values for everything else via latestRef without
-  // forcing those values into its dep array. Putting them in the
-  // items-effect deps would cause it to re-run on transitions that
-  // shouldn't trigger items-change work, with two real consequences:
-  // (1) the `decideItemsChangeAction` branch consumes `savedAnchorRef`
-  // on a heightDelta=0 no-op, and (2) the chain-load branch re-fires
-  // `onLoadOlder()` on a just-released lock while items haven't yet
-  // prepended. See the dedicated lock-release effect below.
   // TODO: migrate to useEffectEvent once it's stable in React.
   const latestRef = useRef({
     items,
@@ -141,25 +106,6 @@ export function useTranscriptScroll(
   // ---------- Saved anchor for prepend preservation ---------------------
   const savedAnchorRef = useRef<AnchorSnapshot | null>(null);
 
-  // ---------- Synchronous load-older in-flight lock ---------------------
-  //
-  // The `isLoadingOlder` prop is the source of truth, but it propagates
-  // through React state: parent calls `setIsLoadingOlder(true)` inside
-  // `onLoadOlder`, React commits, then a `useLayoutEffect` mirrors the
-  // new value into `latestRef`. Between the firing scroll event and the
-  // latestRef refresh, ~5–20 more scroll events can fire - every one
-  // sees the stale `isLoadingOlder=false` and re-fires `onLoadOlder`.
-  // Even though React Query dedupes the underlying fetch, the rapid
-  // re-fires overwrite `savedAnchorRef` with progressively different
-  // scrollTop values mid-gesture, producing jittery scroll restoration
-  // after the prepend.
-  //
-  // The fix: a ref that flips to `true` SYNCHRONOUSLY at the moment we
-  // call `onLoadOlder`. Subsequent scroll events within the same burst
-  // see `true` and skip. The lock is released by the dedicated
-  // `isLoadingOlder` transition effect below - declared BEFORE the
-  // items-effect so it fires first in the commit phase when both
-  // change together (the underfilled-viewport chain-load case).
   const loadOlderInFlightRef = useRef(false);
   const prevIsLoadingOlderRef = useRef(isLoadingOlder);
 
@@ -190,18 +136,6 @@ export function useTranscriptScroll(
     findLatestUserAnchorKey(items),
   );
 
-  // ---------- Auto-pin window --------------------------------------------
-  // While `shouldAutoPinRef` is true, every layout change of the scroll
-  // content re-pins the viewport to the bottom. This is what makes the
-  // initial render of a new conversation land at the latest message
-  // even when content height keeps growing across multiple frames -
-  // `useViewportMinHeight`'s deferred `setHeight`, late image/font
-  // loads, etc. The flag is engaged briefly on intentful events
-  // (conversation switch, "Go to Newest", user submit) and auto-
-  // disengages on a 500 ms timer or on the first user-input scroll -
-  // whichever comes first. The window is intentionally short so a
-  // streaming response (which takes the HTTP round-trip plus first
-  // token to *start*) does not trigger auto-follow.
   const shouldAutoPinRef = useRef(false);
   const autoPinTimeoutRef = useRef<number | null>(null);
   const previousVisibilityRef = useRef(isVisible);
@@ -295,22 +229,6 @@ export function useTranscriptScroll(
     engageAutoPin();
   }, [conversationId, engageAutoPin]);
 
-  // -----------------------------------------------------------------------
-  // Items change handler - runs in useLayoutEffect so the anchor correction
-  // happens before the browser paints.
-  //
-  // Deps are intentionally narrow: `items`, `conversationId` and visibility
-  // (hidden updates are processed on reveal), plus the two
-  // stable refs (`transcriptRef`, `engageAutoPin`). Everything else
-  // that the body reads - `hasMore`, `isLoadingOlder`, `onLoadOlder`,
-  // `isPinnedToLatest`, `showScrollToLatest` - comes from `latestRef`,
-  // which is synced in the useLayoutEffect declared above this one.
-  // Listing those values directly in this effect's deps would cause it
-  // to re-run for transitions that didn't change items, and the
-  // anchor-correct + chain-load branches would fire against stale
-  // assumptions (e.g. the `isLoadingOlder` true→false → premature
-  // chain-load bug).
-  // -----------------------------------------------------------------------
   useLayoutEffect(() => {
     if (!isVisible) {
       return;
@@ -347,25 +265,6 @@ export function useTranscriptScroll(
         break;
     }
 
-    // New-submit detection. When the latest user-message anchor changes
-    // (typically because the user just submitted a new message and the
-    // optimistic add landed in `messages`), the new `LatestTurnRow`
-    // expands to viewport min-height. We need to re-pin to the bottom so
-    // the new anchor sits at the top of the viewport.
-    //
-    // Why this is a separate code path from the existing `shouldAutoPinRef`
-    // block below: the upstream `scrollToLatest()` call in
-    // `handleSubmit` engages the auto-pin window BEFORE the optimistic
-    // user message is added. By the time the items-effect runs, layout
-    // can still be in flux (composer textarea resetting to one-line
-    // height changes scroll-container clientHeight; new LatestTurnRow's
-    // `viewportMinHeight` state may lag behind the underlying
-    // ResizeObserver tick). Re-engaging the auto-pin window from
-    // here (gated specifically on "anchor changed") extends the
-    // content-ResizeObserver re-pin window so it covers the post-submit
-    // layout-settling phase, and the unconditional `scrollToLatest`
-    // below guarantees we hit the latest bottom even if the upstream
-    // window already lapsed.
     const newAnchorKey = findLatestUserAnchorKey(items);
     const prevAnchorKey = previousAnchorKeyRef.current;
     previousAnchorKeyRef.current = newAnchorKey;
@@ -485,26 +384,6 @@ export function useTranscriptScroll(
     disengageAutoPin,
   ]);
 
-  // -----------------------------------------------------------------------
-  // Container resize re-pin. When the scroll container resizes (e.g. the
-  // document panel opens and squeezes the chat pane), `scrollHeight −
-  // clientHeight` shifts and the max scrollTop changes. Re-pin to the
-  // bottom when the user was already pinned so the "Go to Newest" pill
-  // doesn't appear spuriously after a layout change the user didn't
-  // initiate.
-  //
-  // The observer lifecycle is managed via refs so that we only
-  // disconnect/reconnect when the underlying DOM node actually changes
-  // (e.g. Transcript remounts inside ResizablePanel). `conversationId`
-  // is the dep-array signal for remounts - it corresponds directly to
-  // the `key={conversationId}` prop on the scroll container.
-  //
-  // `hasItems` covers the deferred-mount case: `Transcript` only
-  // renders when `messageCount > 0`, so on initial conversation load
-  // `conversationId` fires before the element exists. The boolean
-  // flips once on the 0→N transition, re-running the effect after
-  // the element mounts, without re-running on every TQ refetch.
-  // -----------------------------------------------------------------------
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const observedElRef = useRef<HTMLElement | null>(null);
 
@@ -607,19 +486,6 @@ export function useTranscriptScroll(
     [],
   );
 
-  // -----------------------------------------------------------------------
-  // User-input scroll cancels the auto-pin window. Any of these gestures
-  // means the user has taken control of the viewport - we stop fighting
-  // them. We listen on the scroll element rather than the scroll event
-  // because the scroll event also fires from our own programmatic pins,
-  // which would otherwise disengage their own window mid-pin.
-  //
-  // History-seeking gestures also page in older history when the element is
-  // underfilled: an underfilled element is pinned at scrollTop 0 and never
-  // fires `scroll`, so the scroll-handler load path cannot reach it, and the
-  // items-effect's no-progress guard has deliberately stopped the automatic
-  // chain. One fetch per gesture, gated by the same in-flight lock.
-  // -----------------------------------------------------------------------
   const maybeGestureLoadOlder = useCallback(() => {
     clearDisclosureSuppression();
     const el = transcriptRef.current?.getScrollElement();
@@ -766,11 +632,6 @@ export function useTranscriptScroll(
     [clearDisclosureSuppression],
   );
 
-  // -----------------------------------------------------------------------
-  // Exposed scrollToLatest - engages the auto-pin window so any async
-  // layout settling after the scroll (image loads, etc.) stays anchored
-  // at the bottom too.
-  // -----------------------------------------------------------------------
   const scrollToLatest = useCallback(
     (opts?: { behavior?: "auto" | "smooth" }) => {
       savedAnchorRef.current = null;

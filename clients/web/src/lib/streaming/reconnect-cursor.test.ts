@@ -64,7 +64,6 @@ describe("reconnect-cursor", () => {
     // WHEN it is reset (e.g. attaching a connection for a new assistant)
     resetReconnectCursor();
 
-    // THEN it reads null again - the next connect starts cold
     expect(getReconnectCursor()).toBeNull();
   });
 });
@@ -104,7 +103,6 @@ describe("reconnect-cursor - abandoned generation ceiling", () => {
     // WHEN the connection resets for a new assistant
     resetReconnectCursor();
 
-    // THEN the ceiling clears too - the old seq space is gone
     expect(getAbandonedGenerationCeiling()).toBeNull();
   });
 });
@@ -132,7 +130,6 @@ describe("reconnect-cursor - seq generation", () => {
     // WHEN the connection resets for a new assistant
     resetReconnectCursor();
 
-    // THEN the generation clears too - the old seq space is gone
     expect(getSeqGeneration()).toBe(0);
   });
 });

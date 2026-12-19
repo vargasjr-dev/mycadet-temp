@@ -5,12 +5,6 @@ import type { SetupChannelId } from "@/types/channel-types";
 
 import { AssistantChannelsList } from "./assistant-channels-list";
 
-/**
- * The standalone Channels tab composition (`ChannelsPage` minus its data
- * wiring): the adapter master-detail - a left rail of adapters beside the
- * selected adapter's detail panel, matching the sibling Contacts tab's
- * Entries + detail shape.
- */
 // The Slack panel owns its own queries (`SlackChannelSection`), so stories
 // need a query cache. Requests fail in Storybook (no daemon), so the Slack
 // panel's channel list renders its error state; the list's full visuals live
@@ -103,12 +97,6 @@ export const ChannelsTab: Story = {
   parameters: selectedAdapter("slack"),
 };
 
-/**
- * Connected Slack: the consolidated connection card (logo, @handle, Connected
- * chip, low-weight Disconnect) with Thread Behavior in the body, over the
- * channel presence list. Slack shows no trust-floor dropdown even with a
- * policy handler wired - its floors are managed per conversation type.
- */
 export const ChannelsTabSlackConnected: Story = {
   parameters: selectedAdapter("slack"),
   args: {
@@ -177,11 +165,6 @@ export const ChannelsTabPhoneDisconnected: Story = {
   parameters: selectedAdapter("phone"),
 };
 
-/**
- * Connected Telegram: the connection header (Connected chip, @handle,
- * Disconnect) and the trust-floor control, and no credential form. Parity
- * with Slack's connected card: the token field belongs to the connect flow.
- */
 export const ChannelsTabTelegramConnected: Story = {
   parameters: selectedAdapter("telegram"),
   args: {

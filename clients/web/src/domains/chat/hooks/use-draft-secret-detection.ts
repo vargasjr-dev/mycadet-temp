@@ -34,10 +34,6 @@ import { useComposerStore } from "@/domains/chat/composer-store";
 // Pure scan policy (DOM-free, exported for tests)
 // ---------------------------------------------------------------------------
 
-/**
- * Drafts shorter than this are skipped without invoking the detector - no
- * detectable token pattern fits in fewer characters.
- */
 export const SECRET_SCAN_MIN_DRAFT_LENGTH = 16;
 
 /** Debounce between a draft keystroke and the scan it triggers. */
@@ -98,11 +94,6 @@ export interface DraftSecretDetectionResult {
    * conversation changes.
    */
   dismiss: () => void;
-  /**
-   * True when the most recent {@link checkBeforeSend} blocked a send.
-   * Cleared as soon as the draft changes - an edited draft always earns a
-   * fresh scan and a fresh explicit confirmation.
-   */
   sendBlocked: boolean;
   /**
    * Pre-send gate: scans the outgoing text and returns whether the send may
@@ -152,13 +143,6 @@ export function useDraftSecretDetection({
     setDismissedValues(EMPTY_VALUE_SET);
   }, [conversationId]);
 
-  // Conversation switches swap the draft in a parent post-render effect,
-  // after this effect runs - the composer store still holds the outgoing
-  // conversation's draft here, so scanning it would resurrect the old
-  // matches. Instead: drop the stale matches before the new route paints
-  // (layout effect - the previous conversation's notice must never be
-  // visible over the new composer, even for one frame) and arm the
-  // immediate scan of the incoming draft when the swap lands.
   useLayoutEffect(() => {
     if (prevConversationIdRef.current === conversationId) {
       return;
@@ -199,12 +183,6 @@ export function useDraftSecretDetection({
       if (state.input === prevState.input && !scanImmediately) {
         return;
       }
-      // Any draft edit invalidates an armed send bypass AND the blocked
-      // state - "Send anyway" approved the content as it stood, not
-      // whatever it becomes, and an edited draft must earn a fresh scan
-      // and a fresh explicit confirmation. The normal bypass flow consumes
-      // the ref synchronously before the send clears the input, so this
-      // only disarms genuinely stale state.
       allowOnceContentRef.current = null;
       blockedContentRef.current = null;
       setSendBlocked(false);
@@ -235,10 +213,6 @@ export function useDraftSecretDetection({
 
   const dismiss = useCallback(() => {
     setDismissedValues(new Set(matches.map((m) => m.value)));
-    // Dismissing the blocked-send notice acknowledges the interception;
-    // the block state is per-attempt and re-arms on the next send. The
-    // recorded blocked content goes with it - a dismissed block can no
-    // longer be approved via allowOnce.
     blockedContentRef.current = null;
     setSendBlocked(false);
   }, [matches]);

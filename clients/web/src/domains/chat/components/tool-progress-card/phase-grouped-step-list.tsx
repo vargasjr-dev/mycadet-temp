@@ -1,20 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * Phase-grouped step list for the expanded body of the unified tool-call
- * progress card. Collapses contiguous same-phase steps under a single
- * phase header row (with the section's status icon + total duration) and
- * renders each step beneath the header as a pill chip.
- *
- * Matches Figma node `5010-103135` - per-phase header + indented pill rows,
- * no priority pills (the daemon doesn't surface High/Low priority signals
- * today; deferred per the unify-tool-cards plan).
- *
- * Pure presentational. Drives all three consumers of the unified card
- * (web search, unified tool group, inline subagent) so the visual language
- * stays consistent. Callers that need per-kind chip overrides (e.g. the
- * web-search card preserving its favicon chips) supply a `renderStep`
- * function to bypass the default pill rendering for that step.
- */
 
 import {
   Bolt,
@@ -164,10 +148,6 @@ function formatStartTime(ms: number): string {
   });
 }
 
-/**
- * Phase duration label. When the phase carries a known start time, the duration
- * becomes a tooltip trigger - hovering "3s" reveals when the work began.
- */
 function PhaseDurationLabel({
   durationLabel,
   startedAt,
@@ -220,18 +200,6 @@ export function sumDurationLabels(labels: string[]): string {
 /** Header status states a phase can render. */
 type PhaseHeaderStatus = "completed" | "running";
 
-/**
- * Classify a phase's overall status for header icon rendering: any running
- * step → "running"; otherwise → "completed". Failures (`tool_error` /
- * `web_search_error` / `tool` status `error`|`denied`) intentionally read as
- * "completed" - error chrome carries no value for the user, so settled phases
- * all render the same regardless of outcome.
- *
- * `web_search` steps carry no explicit status field - `useToolCallCardData`
- * encodes "in-flight" via the present-tense title ("Searching the web" vs
- * "Searched the web"), so we treat any `web_search` step with that title
- * as in-flight. `thinking` is always neutral (no in-flight signal carried).
- */
 export function phaseHeaderStatus(
   steps: ToolCallCardStep[],
 ): PhaseHeaderStatus {
@@ -246,8 +214,6 @@ export function phaseHeaderStatus(
       continue;
     }
     if (step.kind === "web_search") {
-      // Title is the canonical in-flight signal - see `webSearchStepTitle`
-      // in `use-tool-call-card-data.ts`.
       if (step.title === "Searching the web") {
         return "running";
       }
@@ -287,15 +253,6 @@ export interface PhaseGroupedStepListProps {
   renderStep?: (step: ToolCallCardStep) => ReactNode;
   /** Optional content rendered after the final step in each phase section. */
   renderPhaseFooter?: (section: PhaseSection) => ReactNode;
-  /**
-   * When `true`, render the sections as a vertical timeline: each phase's
-   * status icon sits in a left node column with a connector line running
-   * continuously down to the next phase's icon, and the header + steps flow
-   * in a right content column. Defaults to `false`, in which case the list
-   * renders exactly as before (flat phase-header rows + `pl-[24px]`-indented
-   * step pills) - the web-search and subagent inline cards rely on this
-   * unchanged layout.
-   */
   timeline?: boolean;
 }
 
@@ -332,12 +289,6 @@ export function PhaseGroupedStepList({
       );
     });
 
-  // Timeline mode: a vertical run of circular status nodes joined by a
-  // continuous connector line, each paired with its phase header + steps in a
-  // right-hand content column. The list owns no inter-section `gap` - each
-  // non-last `TimelinePhaseSection` carries its own `pb-3` so the connector
-  // line runs unbroken from one circle down to the next (a list-level `gap`
-  // would split the line into visible segments between circles).
   if (timeline) {
     return (
       <div className="flex w-full flex-col">
@@ -388,21 +339,6 @@ export function PhaseGroupedStepList({
   );
 }
 
-/**
- * One phase section in the vertical timeline: the connector line, the circular
- * status node, the phase header row, and the indented step pills.
- *
- * Timeline mechanics:
- *  - A connector line per non-last section sits at the node's center x
- *    (`left-[6.5px]`: the 14px icon at the section's left → center ≈ 7px). It
- *    starts BELOW this node (`top-6`) and runs to the section bottom
- *    (`bottom-0`), leaving a small, even gap before the next node, so the
- *    timeline reads as evenly-spaced segments rather than one unbroken line.
- *  - The LAST section renders no line, so nothing trails below the final node.
- *  - The FIRST section renders no lead-in: the expanded card header omits its
- *    status icon, so the timeline starts cleanly at the first node rather than
- *    trailing a connector up to empty space.
- */
 function TimelinePhaseSection({
   section,
   baseIndex,
@@ -420,9 +356,6 @@ function TimelinePhaseSection({
     section.steps.map((s) => ("durationLabel" in s ? s.durationLabel : "")),
   );
   const status = phaseHeaderStatus(section.steps);
-  // A thinking phase carries no real "completed" semantics - swap the green
-  // status check for the brain glyph so the node reads as a reasoning step
-  // (grouping guarantees a thinking section holds only thinking steps).
   const isThinking = section.steps[0]?.kind === "thinking";
 
   return (
@@ -473,17 +406,6 @@ function TimelinePhaseSection({
   );
 }
 
-/**
- * The vertical connector line joining one timeline node down to the next. Sits
- * at the node's center x (`left-[6.5px]`: the 14px icon at the section's left →
- * center ≈ 7px). It starts BELOW this node (`top-6`) and runs to the section
- * bottom (`bottom-0`), landing a small, consistent gap before the next node -
- * the timeline reads as evenly-spaced segments rather than one line touching
- * every circle. Render only for non-last sections (nothing trails below the
- * final circle). Shared by the main-chat timeline and the subagent timeline so
- * the geometry stays in one place; callers may pass `className` to tweak it
- * (e.g. the subagent timeline extends the bottom for a tighter segment gap).
- */
 export function TimelineConnector({ className }: { className?: string }) {
   return (
     <div
@@ -496,11 +418,6 @@ export function TimelineConnector({ className }: { className?: string }) {
   );
 }
 
-/**
- * A timeline status node - the circular status icon. The connector lines start
- * below / end above each node (with a small gap), so the icon never needs to
- * mask the line passing behind it.
- */
 export function TimelineNode({
   status,
   isThinking,
@@ -521,13 +438,6 @@ export function TimelineNode({
   return <TimelineNodeIcon status={status} testId="phase-header-status-icon" />;
 }
 
-/**
- * Circular status node for the vertical timeline. Mirrors the card header's
- * iconography for visual harmony - a green `CheckCircle2` when the phase
- * settled and the animated `ThreeDotIndicator` while running. Keeps the
- * `data-testid` / `data-status` attributes the flat `PhaseHeaderRow` stamps
- * so existing status-icon assertions resolve against either layout.
- */
 function TimelineNodeIcon({
   status,
   testId,
@@ -559,13 +469,6 @@ function TimelineNodeIcon({
   );
 }
 
-/**
- * Stable per-step key - a tool step's non-empty `toolCallId`, else the
- * positional `${kind}-${idx}` fallback. Historical/older subagent events can
- * carry an empty `toolCallId` (see `use-subagent-card-data.ts`), so guarding on
- * a non-empty string keeps keys unique instead of collapsing every empty-id
- * tool step onto the same `""` key. Shared with the subagent phase timeline.
- */
 export function stepKey(step: ToolCallCardStep, idx: number): string {
   if (step.kind === "tool" && step.toolCallId) {
     return step.toolCallId;
@@ -598,12 +501,6 @@ function PhaseHeaderRow({
         ) : (
           <ThreeDotIndicator
             data-testid="phase-header-status-icon"
-            // `shrink-0` with no fixed width: the dots keep their natural 8px
-            // footprint (matching the card header) and own their full width in
-            // the flex row, so the row's `gap-1` always separates them from the
-            // label. A fixed `w-[14px]` here let the wider dots overflow onto
-            // the label (flex overflow ignores the gap) which is the overlap
-            // this replaces.
             className="shrink-0"
           />
         )}
@@ -626,17 +523,6 @@ function PhaseHeaderRow({
   );
 }
 
-/**
- * Whether {@link DefaultStepPill} renders a non-null body for a step - the
- * single source of truth for "does this step produce a pill". Consumers that
- * gate UI on whether a step is worth revealing (e.g. row expandability in the
- * subagent timeline) call this so they can never drift from the rendering:
- *
- *  - `thinking` → always renders a pill.
- *  - `tool` → renders only when its resolved label is non-empty.
- *  - `tool_error` / `web_search_error` → always render a message.
- *  - `web_search` → always renders its title.
- */
 export function stepRendersPill(
   step: ToolCallCardStep,
   resolveActionDisplayLabel: ReturnType<typeof useActionDisplayLabel>,
@@ -659,16 +545,6 @@ export function stepRendersPill(
   }
 }
 
-/**
- * Default per-step pill rendering - a single bordered pill containing the
- * step's icon (when available) and its primary text. Matches Figma
- * `5010-103135` - 100px radius, 10px/6px padding, `--surface-base` border.
- *
- * Exported so consumers that need to interleave extra UI (e.g. the
- * unified card's "Create a rule" nudge under a step) can render the
- * default pill alongside their own children inside a `renderStep`
- * override.
- */
 export function DefaultStepPill({ step }: { step: ToolCallCardStep }) {
   const resolveActionDisplayLabel = useActionDisplayLabel();
   if (step.kind === "thinking") {
@@ -680,11 +556,6 @@ export function DefaultStepPill({ step }: { step: ToolCallCardStep }) {
   }
   if (step.kind === "tool") {
     const Glyph = ICON_MAP[step.iconName] ?? Bolt;
-    // `info` is the canonical per-tool detail (file basename, bash command,
-    // skill name, etc). When the labeler couldn't extract one, suppress the
-    // pill entirely rather than duplicating the phase header's title - e.g.
-    // a skill call with no skill name shouldn't render a literal "Using a
-    // skill" pill underneath a "Using a skill" phase header.
     if (!stepRendersPill(step, resolveActionDisplayLabel)) {
       return null;
     }
@@ -718,8 +589,6 @@ export function DefaultStepPill({ step }: { step: ToolCallCardStep }) {
       </StepPill>
     );
   }
-  // step.kind === "web_search" - default rendering just shows the title;
-  // consumers that need favicons supply a `renderStep` override.
   return (
     <StepPill>
       <PillText>{step.title}</PillText>

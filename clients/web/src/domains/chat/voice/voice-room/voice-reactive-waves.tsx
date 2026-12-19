@@ -1,39 +1,3 @@
-/**
- * Signal-driven listening waves - the reactive replacement for the fixed sine
- * geometry in `voice-listening-waves.tsx`.
- *
- * The original band authors three sine paths *once at mount* from constant
- * amplitudes and cycle counts, then slides them sideways with a CSS keyframe.
- * Live amplitude only reaches `translateY` / `opacity` on the whole layer, so
- * the silhouette itself is frozen: the band reads as a picture on a conveyor
- * belt, not as a voice. That is the "looks like a PNG" complaint, precisely.
- *
- * Here the geometry *is* the signal. Each layer keeps a rolling history of the
- * amplitude it has been fed and rebuilds its path every frame from that
- * history, so the terrain is a scrolling record of what was actually said: a
- * loud syllable raises a crest that then travels left and decays off the edge,
- * and silence flattens the band within a second. Nothing is pre-authored, so
- * nothing can look pre-rendered.
- *
- * Depth comes from the history itself rather than from parallax speeds: each
- * layer samples at its own cadence (back slow and broad, front fast and
- * crisp), so the same speech writes a wide swell behind and a tight ripple in
- * front. Because the layers scroll by regenerating geometry, the CSS drift
- * keyframe is switched off (`--reactive`); leaving it on would double the
- * motion.
- *
- * Rendering discipline matches the rest of the voice surfaces: amplitude is
- * polled inside a rAF loop and written straight to the DOM (`setAttribute` on
- * the path, `--voice-amp` on the container) - never through React state, which
- * would re-render the tree 60 times a second.
- *
- * The container reuses `voice-listening-waves`' class names, so every existing
- * palette (`aurora` / `accent` / `tone`), style (`fill` / `line`), and
- * placement (`top` / `bottom` / `center` / `inline`) applies unchanged. The two
- * components are prop-compatible: swapping one for the other is an import
- * change.
- */
-
 import { useEffect, useRef } from "react";
 
 import { createAmplitudeSmoother } from "./voice-motion";
@@ -108,13 +72,6 @@ const WAVE_LAYERS: ReactiveWaveLayer[] = [
   },
 ];
 
-/**
- * Inline strips (the composer bar, the title-bar pill) squeeze the 200-unit
- * viewBox into ~24 px, which flattens the room's crests into hairlines. Same
- * cadences and character - only the gains and sway are steepened so the
- * ripple stays legible at strip height, mirroring what `WAVE_LAYERS_INLINE`
- * does for the sine band.
- */
 const WAVE_LAYERS_INLINE: ReactiveWaveLayer[] = WAVE_LAYERS.map((layer) => ({
   ...layer,
   gain: layer.gain * 1.6,
@@ -187,7 +144,6 @@ export function VoiceReactiveWaves({
   palette = "aurora",
   placement = "bottom",
 }: {
-  /** Amplitude source (0–1), polled in a rAF loop - mic while listening, TTS output while responding. */
   getAmplitude: () => number;
   waveStyle?: VoiceWaveStyle;
   palette?: VoiceWavePalette;
@@ -221,8 +177,6 @@ export function VoiceReactiveWaves({
       return;
     }
 
-    // Same VU ballistic as the sine band - fast attack so speech onset lands
-    // immediately, slower release so crests decay instead of snapping flat.
     const smoother = createAmplitudeSmoother({ attackMs: 80, releaseMs: 350 });
     const histories = layers.map((layer) =>
       createAmplitudeHistory({ size: HISTORY, periodMs: layer.periodMs }),

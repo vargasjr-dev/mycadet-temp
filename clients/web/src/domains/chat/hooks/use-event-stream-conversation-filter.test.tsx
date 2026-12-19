@@ -103,12 +103,6 @@ describe("useEventStream - conversation-switch filtering", () => {
   });
 
   test("rejects conversation-scoped events that omit conversationId (no implicit broadcast)", () => {
-    // Regression coverage: before the fix, conversation-scoped events
-    // arriving without a conversationId were treated as broadcast and
-    // forwarded to whichever conversation was active - causing
-    // cross-conversation jumbling. The new filter rejects them: a
-    // conversation-scoped event without an explicit key is treated as
-    // "unknown conversation", not "broadcast".
     const handler = mock(() => {});
     renderEventStream("conv-A", handler);
     publish("sse.event", {

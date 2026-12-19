@@ -1,85 +1,3 @@
-/**
- * `useLiveVoice()` - session controller for the browser live-voice channel.
- *
- * It wires the three merged primitives - {@link LiveVoiceChannelClient}
- * (transport), {@link LiveVoiceAudioCapture} (mic → PCM), {@link
- * LiveVoiceAudioPlayer} (TTS playback) - into the session state machine and
- * projects observable state into
- * {@link useLiveVoiceStore}.
- *
- * The state machine is held in `useLiveVoiceStore`; this module owns the imperative
- * glue (event wiring, barge-in, automatic push-to-talk release, teardown). One
- * controller instance drives at most one session at a time; `start()` while a
- * session is live is a no-op.
- *
- * ## Session modes
- * A session runs in one of two modes, chosen at `start()`:
- *
- * **Manual (push-to-talk, default)** - exactly one utterance → one response.
- * The runtime (and the macOS reference) treat `ptt_release` as terminal: once
- * released, the session never re-accepts audio (sending more yields
- * `invalid_audio_payload`). So this controller does NOT keep one socket open
- * across turns - after the assistant finishes speaking it ends the session
- * (→ idle), and the user starts a fresh one for the next turn. Barge-in is the
- * one case that reconnects automatically (see below).
- *
- * **Hands-free (`handsFree` start option - how the voice button always starts
- * sessions)** - the session connects with `turnDetection: "server_vad"` and runs
- * many turns on one socket. Mic audio is forwarded for the entire session
- * (full duplex; echo cancellation is requested on capture) and the *server*
- * owns utterance boundaries and barge-in: `speech_started` flushes local TTS
- * playback and opens the next utterance, `utterance_end` marks transcription,
- * and `turn_cancelled` drops a barged-in turn's playback. That flush is
- * reversible (see {@link HELD_PLAYBACK_TIMEOUT_MS}): server VAD fires on room
- * noise as well as on speech, and a barge-in it later retracts with
- * `utterance_discarded` puts the flushed audio back. The client-local
- * silence auto-release and amplitude barge-in below are disabled in this mode.
- * The session ends only on user toggle-off, `busy`, a terminal `error`, or
- * socket close - errors the daemon marks `recoverable` (transient transcriber
- * or per-segment TTS failures) keep the conversation alive. If the daemon's
- * `ready` does not echo `turnDetection: "server_vad"` (older daemon that
- * ignored the request), the session falls back to full manual behavior so it
- * still works instead of hanging.
- *
- * ## State transitions
- * Manual (one session = one turn): `idle → connecting` (start) → `listening`
- * (ready + capture started) → `transcribing` (ptt released) → `thinking`
- * (server response) → `speaking` (tts_audio) → `idle` (tts_done drained →
- * session ended). Hands-free cycles instead of ending: `speaking` →
- * (tts_done drained) → `listening` → `transcribing` (utterance_end) → … .
- * The mic keeps capturing for the whole session; `stop()`, teardown, an error,
- * a server `archived`/`closed`, or (manual) end-of-response returns to
- * `idle`/`failed`.
- *
- * ## Mic forwarding
- * The mic is *acquired* at connect time - `capture.start()` (getUserMedia +
- * worklet load) is kicked off inside the mic-button gesture, concurrently with
- * the token mint / WS connect / server `ready` chain, so permission and device
- * spin-up overlap the network handshake instead of serializing after it. The
- * `ready` handler awaits that acquisition before flipping forwarding on, so no
- * audio is ever sent pre-`ready`. Once running, the capture graph stays open
- * for the entire active session so amplitude keeps flowing for barge-in even
- * while the assistant is thinking/speaking. Audio
- * *forwarding* (`session.forwardingAudio`) is gated to the user's turn in
- * manual mode: captured PCM is streamed only while forwarding is on.
- * Push-to-talk release flips forwarding off (without stopping the mic); it is
- * not re-opened within a manual session (single-utterance - see above). In
- * hands-free mode forwarding stays on for the whole session.
- *
- * ## Barge-in (manual mode)
- * While `speaking`, a captured amplitude over {@link BARGE_IN_AMPLITUDE_THRESHOLD}
- * stops playback, sends `interrupt` (once per response), and ends the session
- * (→ idle) - the interrupted session is terminal on the runtime, so the user
- * starts a fresh session to respond. (Seamless reconnect-on-barge-in is a
- * follow-up.) In hands-free mode the server detects barge-in instead.
- *
- * ## Automatic push-to-talk release (manual mode)
- * While `listening`, sustained speech (≥ {@link MINIMUM_SPEECH_DURATION_BEFORE_RELEASE_MS})
- * followed by {@link SILENCE_DURATION_BEFORE_RELEASE_MS} of silence releases
- * push-to-talk and moves to `transcribing` (mic stays open). In hands-free
- * mode the server VAD owns utterance boundaries.
- */
-
 import { useCallback, useEffect, useRef } from "react";
 import { recordVoiceInputDiagnostic } from "@/domains/chat/voice/live-voice/input-diagnostics";
 
@@ -168,13 +86,6 @@ const HELD_PLAYBACK_TIMEOUT_MS = 6_000;
 // (RETRYABLE_LIVE_VOICE_CLOSE_CODES) and shared here so the transport's
 // pre-`ready` handling and this controller's reconnect gate stay in lockstep.
 
-/**
- * Backoff before each hands-free reconnect attempt. The first delay clears the
- * gateway's tunnel-tunnel re-registration window (~0.8s observed) so the retry
- * doesn't race ahead of the tunnel and fail pre-`ready`; later attempts back
- * off to ride out a longer outage. The array length caps the number of
- * attempts - after the last one the session fails.
- */
 const RECONNECT_BACKOFF_MS = [1200, 3000, 6000];
 
 // ---------------------------------------------------------------------------
@@ -275,21 +186,6 @@ export interface UseLiveVoiceOptions {
   createPlayer?: () => LiveVoiceAudioPlayer;
   /** Plays the end tone. Overridable in tests. */
   playEndTone?: () => void;
-  /**
-   * When `false`, this hook instance does not subscribe to the high-frequency
-   * audio/transcript store fields - `inputAmplitude` (updated on every mic
-   * amplitude sample), `partialTranscript`, `finalTranscript`, and
-   * `assistantTranscript`, so those updates never re-render the consumer. The
-   * corresponding returned fields are pinned at their idle defaults (`0` /
-   * `""`); read them via `useLiveVoiceStore` (selectors or `getState()`)
-   * instead. The low-frequency `state`/`error` fields and the actions are
-   * unaffected.
-   *
-   * For consumers that only need the session phase + actions, e.g. the
-   * composer, whose voice bar polls amplitude with `getState()` inside its
-   * canvas draw loop. Must be stable for the lifetime of the hook instance.
-   * Defaults to `true` (subscribe to everything, the original behavior).
-   */
   observeAudioState?: boolean;
   /**
    * Override the hands-free reconnect backoff schedule (ms per attempt; length
@@ -333,26 +229,9 @@ interface SessionContext {
   handsFree: boolean;
   /** Where the session was started from; reused verbatim on reconnect. */
   entry: LiveVoiceEntry | undefined;
-  /**
-   * In-flight (or settled) mic acquisition - `capture.start()` kicked off at
-   * connect time by {@link beginCaptureStartup} so getUserMedia + the worklet
-   * load overlap the WS connect / server `ready` chain. The `ready` handler
-   * awaits it ({@link finishCaptureStartup}) before flipping
-   * `forwardingAudio` on, so no audio is ever sent pre-`ready`.
-   */
   capturePromise: Promise<LiveVoiceCaptureResult>;
   /** Whether the mic capture graph is running (open for the whole session). */
   captureRunning: boolean;
-  /**
-   * Whether captured PCM is currently streamed to the server. In hands-free
-   * mode it stays on for the entire session (full duplex). In manual mode it is
-   * on while the user is speaking (`listening`) and turned off after an
-   * automatic push-to-talk release; a manual session is single-utterance (the
-   * runtime treats `ptt_release` as terminal - it never re-accepts audio), so
-   * forwarding is not re-opened within a session: the session ends after the
-   * response, and a fresh session is started for the next turn. Amplitude keeps
-   * flowing regardless so barge-in works while not forwarding.
-   */
   forwardingAudio: boolean;
   /** Whether the assistant has sent any TTS audio for the current response. */
   responseAudioStarted: boolean;
@@ -382,16 +261,6 @@ interface SessionContext {
   speechMs: number;
   /** Accumulated trailing silence (ms) after speech in the current utterance. */
   silenceMs: number;
-  /**
-   * `performance.now()` stamp of the most recent end-of-speech - the
-   * `utterance_end` frame (hands-free) or the `ptt_release` send (manual).
-   * Pending until a `thinking` frame binds it to that turn (see
-   * `turnHeardStampMs`); cleared on `utterance_discarded` (and dies with
-   * the session context on teardown) so a stale stamp never pairs across
-   * turns. Hands-free allows a new utterance to end while the previous
-   * response is still thinking, so the pending stamp must stay unbound
-   * until its own turn starts.
-   */
   speechEndedAtMs: number | null;
   /**
    * Whether a hands-free utterance is open (a `speech_started` arrived with
@@ -401,13 +270,6 @@ interface SessionContext {
    * already finalized for it must not be cleared as if a new turn began.
    */
   utteranceOpen: boolean;
-  /**
-   * The end-of-speech stamp bound to the in-flight response - moved from
-   * `speechEndedAtMs` when that response's `thinking` frame arrives.
-   * Consumed by the response's FIRST `tts_audio` frame to derive
-   * `clientHeardLatencyMs`; cleared on `turn_cancelled` so a cancelled
-   * turn's stamp can't pair with a later response's audio.
-   */
   turnHeardStampMs: number | null;
   /**
    * Client-perceived end-of-speech → first-TTS-audio latency for the current
@@ -416,13 +278,6 @@ interface SessionContext {
    * `metrics` frame always pairs with its own turn's measurement.
    */
   clientHeardLatencyMs: number | null;
-  /**
-   * Pending idle-check timer for the store's `assistantAudioActive` flag. Armed
-   * on each `tts_audio` frame and re-armed while the player is still draining;
-   * fires once audio has stopped flowing to mark the assistant silent (so a
-   * mid-turn tool run reads as `thinking`, not `speaking` - JARVIS-1279).
-   * Cleared on teardown/flush.
-   */
   assistantAudioIdleTimer: ReturnType<typeof setTimeout> | null;
   /**
    * Deadline after which a barge-in's held playback is dropped rather than
@@ -472,10 +327,6 @@ export function useLiveVoice(
 ): UseLiveVoiceResult {
   const observeAudioState = options.observeAudioState ?? true;
   const state = useLiveVoiceStore.use.state();
-  // High-frequency / transcript fields are read through conditional selectors:
-  // when the consumer opted out, the selector returns the idle default, so the
-  // subscription exists but never produces a changed value - i.e. amplitude
-  // ticks and transcript deltas cannot re-render the consumer.
   const partialTranscript = useLiveVoiceStore((s) =>
     observeAudioState ? s.partialTranscript : "",
   );
@@ -492,20 +343,6 @@ export function useLiveVoice(
 
   const sessionRef = useRef<SessionContext | null>(null);
 
-  // Monotonic count of `start()` calls for this hook instance. `stop()`
-  // captures it before its awaits and skips its trailing store reset when a
-  // newer session started in the meantime - the per-session `generation`
-  // can't cover this because `stop()` nulls `sessionRef` synchronously, so
-  // the racing session is a different context object entirely.
-  //
-  // Considered and rejected: guarding the trailing reset with
-  // `if (sessionRef.current !== null)` instead. That is behaviorally
-  // equivalent *today* only because `start()` assigns `sessionRef`
-  // synchronously; a refactor that introduces an await before that
-  // assignment would silently reopen the race - the null-check would see no
-  // session yet and wrongly reset the newer session's store state. The
-  // counter increments synchronously at `start()`'s entry, so it stays
-  // correct regardless of where awaits land later.
   const startGenerationRef = useRef(0);
 
   // Keep the factories in a ref so start()/stop() stay stable across renders
@@ -533,15 +370,6 @@ export function useLiveVoice(
   // reach its gain stage mid-session. `standbyPlayerRef` cannot serve: it is
   // deliberately emptied the moment a session adopts the player.
   const activePlayerRef = useRef<LiveVoiceAudioPlayer | null>(null);
-  // Initial-connect resilience (JARVIS-1282). `hasReadyRef` records whether the
-  // current session lifecycle ever reached `ready` - false during the very
-  // first connect, so a transient pre-`ready` connection failure (cold tunnel
-  // tunnel, token-mint blip) is retried within the backoff budget instead of
-  // flashing `failed` while the room's avatar is still animating in.
-  // `initialConnectAttemptRef` counts those first-connect retries (distinct
-  // from `reconnectAttemptRef` so the room shows "Connecting…", not
-  // "Reconnecting…"), sharing `reconnectTimerRef` for cancellation. Both reset
-  // on a fresh `start()`, on `ready`, and on teardown/stop.
   const hasReadyRef = useRef(false);
   const initialConnectAttemptRef = useRef(0);
   // The seed turn a caller asked for (see `LiveVoiceStartOptions.seedText`),
@@ -610,20 +438,12 @@ export function useLiveVoice(
           optionsRef.current.playEndTone ?? playVoiceEndTone,
         );
       }
-      // Cancel any pending hands-free reconnect first - teardown is terminal, so
-      // a queued reconnect must not resurrect the session behind idle UI.
       cancelPendingConnection();
       reconnectAttemptRef.current = 0;
       initialConnectAttemptRef.current = 0;
       hasReadyRef.current = false;
       const session = sessionRef.current;
       if (!session) {
-        // During the reconnect backoff gap `sessionRef` is null while the store
-        // still shows an active (`connecting`) session with live controls. An
-        // unmount here (its cleanup calls teardown) must still reset the store,
-        // or it strands non-idle with stale controls - dictation stays disabled
-        // and a phantom session lingers after navigation. Guard on non-idle so a
-        // teardown with nothing to do doesn't churn the store.
         if (useLiveVoiceStore.getState().state !== "idle") {
           useLiveVoiceStore.getState().reset();
         }
@@ -637,8 +457,6 @@ export function useLiveVoice(
   );
 
   const stop = useCallback(async () => {
-    // A user-initiated stop ends the session outright - drop any pending
-    // reconnect and its attempt budget.
     playEndToneIfLive(
       hasReadyRef.current,
       optionsRef.current.playEndTone ?? playVoiceEndTone,
@@ -675,22 +493,6 @@ export function useLiveVoice(
     useLiveVoiceStore.getState().reset();
   }, [cancelPendingConnection]);
 
-  /**
-   * Manual turn release ("send now"). Guarded to `listening` so a stray click
-   * (or the store-registered control firing late) can't disturb another phase.
-   *
-   * Hands-free: the daemon honors `ptt_release` as a manual override of the
-   * server VAD - it forces the detector's utterance boundary and runs the
-   * standard release path (see `releaseFromClient` in
-   * `assistant/src/live-voice/live-voice-session.ts`). Send the frame ALONE:
-   * `forwardingAudio` must stay on (the hands-free return to `listening`
-   * never re-enables it - flipping it off strands the session), and the state
-   * transition is frame-driven - the daemon's `utterance_end` moves us to
-   * `transcribing` and stamps client-heard latency.
-   *
-   * Manual mode: the classic push-to-talk release (closes the forwarding
-   * gate; single-utterance semantics).
-   */
   const release = useCallback(() => {
     const session = sessionRef.current;
     if (!session) {
@@ -706,13 +508,6 @@ export function useLiveVoice(
     releasePushToTalk(session);
   }, []);
 
-  /**
-   * Stop in-flight assistant playback. Hands-free: turn-scoped - the daemon
-   * cancels the turn and re-arms the next utterance cycle, so the session
-   * survives and returns to `listening`. Manual mode: the barge-in interrupt
-   * path without the amplitude gate, which ends the session (V1 semantics -
-   * the interrupted manual session is terminal on the runtime).
-   */
   const interrupt = useCallback(() => {
     const session = sessionRef.current;
     if (!session) {
@@ -725,15 +520,6 @@ export function useLiveVoice(
     interruptIfSpeaking(session, teardown);
   }, [teardown]);
 
-  /**
-   * Mute/unmute the mic without ending the session. The capture graph keeps
-   * running; `handleChunk` substitutes silence for captured PCM while muted
-   * (an absent audio stream can starve the server VAD / STT keepalive, silence
-   * cannot) and `handleAmplitude` pins the published amplitude to 0. Store-
-   * backed rather than session-context state so the muted flag survives the
-   * hands-free reconnect gap (where no session context exists) - a user who
-   * muted must never come back from a transient reconnect with a hot mic.
-   */
   const setMuted = useCallback((muted: boolean) => {
     const s = useLiveVoiceStore.getState();
     s.setMuted(muted);
@@ -863,21 +649,11 @@ export function useLiveVoice(
 
       const isReconnect = reconnectAttemptRef.current > 0;
       const store = useLiveVoiceStore.getState();
-      // A muted user must stay muted across a transient reconnect - the reset
-      // below clears the flag, so carry it over (a fresh start() always
-      // begins live: attempt 0 ⇒ wasMuted is not re-applied).
       const wasMuted = store.muted;
       // Same reasoning as `wasMuted`: a user who silenced the assistant must
       // not have it start talking again because the socket blipped.
       const wasOutputMuted = store.outputMuted;
-      // The entry origin (the tapped control's position, published by the
-      // composer just before start) also lives in the session state the reset
-      // below clears - carry it across so the room's entrance grows from it.
       const entryOrigin = store.entryOrigin;
-      // A minimized room must stay minimized across a transient reconnect -
-      // the same logical session is continuing, and remounting the full-screen
-      // room would cover whatever the user minimized it to look at. A fresh
-      // start (attempt 0) always reopens in the room.
       const wasRoomMinimized = store.roomMinimized;
       // The same logical voice entry continues across a mid-session reconnect
       // and across a pre-ready connect retry alike, so the session generation
@@ -1102,9 +878,6 @@ export function useLiveVoice(
             // turn-scoped ■ stop) must not render against a manual session.
             useLiveVoiceStore.getState().setHandsFree(false);
           }
-          // A `ready` means the (re)connection succeeded - clear the reconnect
-          // budget so a later, unrelated tunnel drop gets its full retry set,
-          // and drop the reconnect label so the surface stops showing a retry.
           reconnectAttemptRef.current = 0;
           // The session has connected at least once: retire the initial-connect
           // resilience (a later drop reconnects via `reconnectAttemptRef`) and
@@ -1113,13 +886,6 @@ export function useLiveVoice(
           hasReadyRef.current = true;
           initialConnectAttemptRef.current = 0;
           useLiveVoiceStore.getState().setReconnecting(false);
-          // When started from a new/empty conversation, `conversationId` was
-          // undefined at start() and the store published `null`. The server
-          // assigns (or confirms) the attached conversation on `ready`, so
-          // republish the authoritative id. `setConversationId` (not
-          // `setSessionContext`) so `startedConversationId` keeps its
-          // start-time value - session ownership for a draft-started session
-          // hinges on it (see `isLiveVoiceSessionOwnedBy`).
           useLiveVoiceStore.getState().setConversationId(frame.conversationId);
           // The seed turn waits for the microphone, and is spent only by a
           // session that got one.
@@ -1188,11 +954,6 @@ export function useLiveVoice(
             playbackActive: session.responseAudioStarted,
             alreadyHoldingPlayback: session.player.hasHeldPlayback(),
           });
-          // Server VAD heard the user: flush tail playback unconditionally
-          // (even mid-`thinking`, when no cancellation follows) and open the
-          // next utterance. Speech resuming inside a HELD utterance (semantic
-          // endpointing suppressed the boundary) re-fires speech_started for
-          // the same utterance - its finalized transcript prefix must stay.
           const s = useLiveVoiceStore.getState();
           if (!session.utteranceOpen) {
             s.clearUserTranscripts();
@@ -1301,11 +1062,6 @@ export function useLiveVoice(
             if (frame.text.trim().length === 0) {
               return;
             }
-            // Semantic endpointing can hold the
-            // utterance open past a final: the daemon suppresses
-            // `utterance_end`, so we never left `listening`. Only a closed
-            // utterance (`transcribing`) advances to `thinking` - a held
-            // pause must keep reading as "still your turn".
             if (s.state !== "transcribing") {
               return;
             }
@@ -1350,9 +1106,6 @@ export function useLiveVoice(
           // put after it are the ones that stand. Either way there is
           // nothing left to put again.
           clearBusyRetry(session);
-          // The previous response's measurement is spent - a `metrics` frame
-          // for THIS turn must pair with this turn's own first audio (or
-          // null, for a response that produces none).
           session.clientHeardLatencyMs = null;
           // Bind the pending end-of-speech stamp to this turn. An utterance
           // that ends while a previous response is still thinking keeps its
@@ -1373,14 +1126,6 @@ export function useLiveVoice(
           if (!live()) {
             return;
           }
-          // Stored verbatim. The daemon composes this wording precisely so
-          // that this driver and the APNs push carry the same string, and
-          // rewording it here would break the equality it exists to provide.
-          //
-          // A frame with no `approvalRequestId` clears the pending one rather
-          // than leaving it - the daemon retires a wait by sending the line
-          // without it, so treating absence as "unchanged" would strand the
-          // island's Approve/Deny buttons on a decision already made.
           const s = useLiveVoiceStore.getState();
           s.setActivityLabel(frame.label, frame.approvalRequestId ?? null);
           // Ordinary tool and approval activity temporarily overlays the
@@ -1426,9 +1171,6 @@ export function useLiveVoice(
             mimeType: frame.mimeType,
           };
           session.player.enqueue(chunk);
-          // Mark audio flowing before the phase flip so no render observes
-          // `speaking` without `assistantAudioActive` (which would blink the
-          // avatar to `thinking` at the top of every response - JARVIS-1279).
           markAssistantAudioActive(session);
           useLiveVoiceStore.getState().setState("speaking");
         }),
@@ -1444,20 +1186,10 @@ export function useLiveVoice(
           if (!live()) {
             return;
           }
-          // Assistant asked to reveal the screen behind the room, but only
-          // once the user has actually HEARD the reply: the daemon sends this
-          // right after tts_done (synthesis delivered), while local playback
-          // usually lags real time, so an immediate minimize would drop the
-          // room mid-sentence. Defer behind the same local drain the
-          // response-finish path waits on; `live()` re-checks after the wait
-          // so a torn-down or reconnected session never minimizes late.
           void session.player.waitUntilDrained().then(() => {
             if (!live()) {
               return;
             }
-            // Advisory: if the room isn't up (already minimized, pop-out,
-            // other route) this is a no-op - minimizeVoiceRoom() is an
-            // idempotent store write.
             minimizeVoiceRoom();
           });
         }),
@@ -1481,10 +1213,6 @@ export function useLiveVoice(
           // A cancelled turn's control goes with it.
           session.pendingSessionControl = null;
           useLiveVoiceStore.getState().setResponsePhase(null);
-          // Drop the cancelled turn's bound stamp so the next response's
-          // audio can't pair against it. The unbound `speechEndedAtMs` is
-          // left alone - it belongs to a newer overlapping utterance whose
-          // own `thinking` will bind it.
           session.turnHeardStampMs = null;
           // Barge-in aborted the turn; no tts_done follows a cancelled turn.
           // This lands right behind the `speech_started` that already flushed,
@@ -1502,10 +1230,6 @@ export function useLiveVoice(
           if (frame.event !== undefined && frame.event !== "turn_completed") {
             return;
           }
-          // Turn completion: pair the server's metrics with the client-side
-          // measurement for the same turn. `roundTripMs` is absent on frames
-          // from older daemons - normalize to null (read fallback, no compat
-          // gate for a read-only debug surface; see docs/BACKWARDS_COMPAT.md).
           const lastTurnLatency = {
             server: { ...frame, roundTripMs: frame.roundTripMs ?? null },
             clientHeardLatencyMs: session.clientHeardLatencyMs,
@@ -1582,15 +1306,6 @@ export function useLiveVoice(
             }
             return;
           }
-          // Initial-connect resilience (JARVIS-1282): a hands-free session's
-          // very first connect can transiently fail before `ready` - a cloud
-          // assistant's tunnel is briefly cold, or the token mint blips -
-          // and finishing with that error flashes the failure surface while the
-          // room's avatar is still animating in. Retry within the backoff
-          // budget instead, holding the room in `connecting` (a first connect,
-          // so NOT the "Reconnecting…" label), and only surface `failed` once
-          // the budget is spent. Scoped to connection-level failures pre-`ready`
-          // so a mid-session fatal error still fails immediately as before.
           if (
             session.handsFree &&
             !hasReadyRef.current &&
@@ -1603,8 +1318,6 @@ export function useLiveVoice(
               initialConnectAttemptRef.current = attempt + 1;
               const delayMs = backoff[attempt] ?? 0;
               const assistantId = session.assistantId;
-              // The session hasn't reached `ready`, so no server-assigned id
-              // exists yet - re-attach to whatever it was started with.
               const conversationId =
                 useLiveVoiceStore.getState().startedConversationId ?? undefined;
               // Drop the dead primitives but hold the UI in `connecting` with a
@@ -1650,14 +1363,6 @@ export function useLiveVoice(
           if (!live()) {
             return;
           }
-          // Hands-free resilience: tunnel tears down a proxied session with a
-          // retryable close code (1013 "assistant tunnel disconnected") when
-          // its tunnel to the assistant drops mid-conversation (deploy, key
-          // rotation, network blip). The runtime session is gone, but the
-          // conversation persists, so reconnect a fresh session to the same
-          // conversation instead of silently ending (which reads to the user
-          // as an unexplained cancel). Bounded by the backoff table; a manual
-          // (non-server_vad) session and a locally-initiated close never retry.
           const backoff =
             optionsRef.current.reconnectBackoffMs ?? RECONNECT_BACKOFF_MS;
           if (
@@ -1718,14 +1423,6 @@ export function useLiveVoice(
         }),
       );
 
-      // The pause + interrupt-sensitivity settings only apply to hands-free
-      // (server_vad) sessions - server VAD owns endpointing and barge-in. Read
-      // from the store (not the `.use.*` hook) since this is a callback, so a
-      // mid-session settings change also takes effect on the next reconnect.
-      // Each override is sent ONLY when the user has explicitly set it (non-null):
-      // otherwise it is omitted so the daemon's configured `liveVoice.vad`
-      // defaults govern, rather than a web-client default silently clobbering a
-      // self-hosted workspace's configuration.
       const voicePrefs = useVoicePrefsStore.getState();
       const pauseMs = voicePrefs.pauseBeforeReplyMs;
       const sensitivity = voicePrefs.interruptSensitivity;
@@ -1775,13 +1472,6 @@ export function useLiveVoice(
       conversationId?: string,
       startOptions?: LiveVoiceStartOptions,
     ) => {
-      // A live session (anything but idle/failed) blocks a new start. Keyed
-      // on the store phase alone (NOT on `sessionRef`) because during
-      // `ending` stop() has already nulled the ref while its async teardown
-      // is still in flight; a start() admitted in that window would be wiped
-      // by stop()'s trailing reset (hot mic behind idle UI). `connecting`
-      // also covers an in-flight reconnect, so a mic click during the backoff
-      // gap doesn't spawn a second session.
       if (isLiveVoiceSessionActive(useLiveVoiceStore.getState().state)) {
         return;
       }
@@ -1849,13 +1539,6 @@ export function useLiveVoice(
 // Session helpers (operate on the session context; never re-render directly)
 // ---------------------------------------------------------------------------
 
-/**
- * Release a session's primitives and bump its generation so any in-flight
- * async callbacks become stale no-ops. A reconnect keeps the prewarmed player
- * alive but stops queued audio; terminal disposal releases its AudioContext.
- * Does NOT touch the store - callers set the next store phase themselves
- * (`teardown()` → idle; the reconnect path → `connecting`).
- */
 function disposeSessionPrimitives(
   session: SessionContext,
   options?: { keepPlayerAlive?: boolean },
@@ -1877,20 +1560,6 @@ function disposeSessionPrimitives(
   void session.capture.shutdown();
 }
 
-/**
- * Kick off mic acquisition (getUserMedia + worklet load) without awaiting it,
- * so it runs concurrently with the WS connect / server `ready` chain. The
- * result is only *applied* by {@link finishCaptureStartup} on `ready`, so no
- * audio is forwarded early. Each (re)connect attempt owns a fresh session
- * context (and `ready` no longer starts the capture) so this runs exactly
- * once per attempt (no double-start on reconnect).
- *
- * The settle hook releases a MediaStream that resolves after the session died
- * (stop()/teardown/reconnect bumped the generation, so `ready` may never
- * come): `disposeSessionPrimitives`'s `shutdown()` ran before there were
- * tracks to stop. The real capture also self-cancels an in-flight start via
- * its cancel epoch; the explicit stop keeps the contract independent of that.
- */
 function beginCaptureStartup(session: SessionContext): void {
   const generation = session.generation;
   session.capturePromise = session.capture.start().then((result) => {
@@ -1905,11 +1574,6 @@ function beginCaptureStartup(session: SessionContext): void {
   });
 }
 
-/**
- * Await the concurrently-started mic acquisition and begin streaming PCM -
- * runs from the `ready` handler (fast when the mic already resolved during
- * connect). Failure transitions to `failed`.
- */
 async function finishCaptureStartup(
   session: SessionContext,
   teardown: () => void,
@@ -1953,21 +1617,10 @@ function rebindOutputRouteToCapture(session: SessionContext): void {
   void session.player.restartOutputRoute();
 }
 
-/**
- * Forward a captured PCM chunk to the server and drive silence detection.
- *
- * The mic stays open across the whole session, but PCM is only streamed while
- * `forwardingAudio` is on (always, in hands-free mode; during the user's turn
- * in manual mode). Client-local silence detection is manual-mode only - in
- * hands-free the server VAD owns utterance boundaries.
- */
 function handleChunk(session: SessionContext, buf: ArrayBuffer): void {
   if (!session.captureRunning || !session.forwardingAudio) {
     return;
   }
-  // Muted: substitute silence rather than skipping the send - an absent audio
-  // stream can starve the server VAD / streaming-STT keepalive, silence
-  // cannot. A fresh ArrayBuffer is zero-filled, and Int16 zeros are silence.
   const muted = useLiveVoiceStore.getState().muted;
   session.client.sendAudio(muted ? new ArrayBuffer(buf.byteLength) : buf);
   if (!session.handsFree) {
@@ -1975,15 +1628,6 @@ function handleChunk(session: SessionContext, buf: ArrayBuffer): void {
   }
 }
 
-/**
- * Apply the latest amplitude to the store and run barge-in detection.
- *
- * Runs whenever the mic is open (including while not forwarding) so a loud
- * amplitude can interrupt the assistant mid-response (barge-in). Amplitude
- * barge-in is manual-mode only: in hands-free the server VAD detects speech
- * over the forwarded audio and drives barge-in via `speech_started` /
- * `turn_cancelled`.
- */
 function handleAmplitude(
   session: SessionContext,
   amplitude: number,
@@ -2052,11 +1696,6 @@ function releasePushToTalk(session: SessionContext): void {
     return;
   }
   session.releaseInFlight = true;
-  // Drain the capture's sub-batch tail while the forwarding gate is still
-  // open: the last <50ms of the utterance may sit in the batch accumulator,
-  // and the daemon rejects audio that arrives after the release frame.
-  // Synchronous - the flushed chunk passes through handleChunk before the
-  // gate closes below (re-entry is blocked by releaseInFlight above).
   session.capture.flush();
   session.forwardingAudio = false;
   session.client.pttRelease();
@@ -2153,13 +1792,6 @@ function clearBusyRetry(session: SessionContext): void {
   session.busyRetry = null;
 }
 
-/**
- * Barge-in (manual mode): stop playback and interrupt the server once per
- * response, then end the session (→ idle). The interrupted MANUAL session is
- * terminal on the runtime (it won't accept more audio) so we can't keep
- * forwarding on it; the user starts a fresh session to respond. (Seamless
- * reconnect-on-barge-in is a follow-up.)
- */
 function interruptIfSpeaking(
   session: SessionContext,
   teardown: () => void,
@@ -2176,23 +1808,6 @@ function interruptIfSpeaking(
   teardown();
 }
 
-/**
- * Turn-scoped stop for a hands-free session: cancel the in-flight response
- * without ending the session. The daemon treats a client `interrupt` in
- * server-VAD mode as turn-scoped - it cancels the assistant turn and re-arms
- * the next utterance cycle, so locally we mirror the server-barge-in path:
- * flush playback and return to `listening` on the same socket. `interruptSent`
- * doubles as the straggler guard: `tts_audio` frames already in transit are
- * dropped until the next turn lifts it (see the `ttsAudio` handler).
- *
- * Unlike the manual barge-in above this does not require `player.isPlaying`:
- * `speaking` can hold between chunks with more audio still inbound, and the
- * cancel must land regardless.
- *
- * `whileThinking` also cuts in on a reply that has not started speaking. The
- * daemon cancels any turn that is not yet final either way; the default
- * leaves a thinking turn alone because the stop control is about playback.
- */
 function interruptTurnHandsFree(
   session: SessionContext,
   options?: { whileThinking?: boolean },
@@ -2214,22 +1829,11 @@ function interruptTurnHandsFree(
   flushPlaybackToListening(session);
 }
 
-/**
- * First TTS frame of a response: reset playback flags for the new utterance
- * and resolve the client-heard latency - the end-of-speech stamp → first
- * audio enqueue delta the user actually perceives (network + queueing
- * included, which the server-side `roundTripMs` can't see). The stamp is
- * consumed here so no later frame or turn can pair against it again.
- */
 function beginAssistantAudioIfNeeded(session: SessionContext): void {
   if (session.responseAudioStarted) {
     return;
   }
   session.responseAudioStarted = true;
-  // `interruptSent` is deliberately NOT reset here: it clears on the next
-  // turn (`thinking` / hands-free stt-final) so it can double as the
-  // straggler-frame guard after a client-initiated interrupt - a reset on
-  // first audio would let the second straggler frame through.
   if (session.turnHeardStampMs === null) {
     return;
   }
@@ -2264,12 +1868,6 @@ function markAssistantAudioActive(session: SessionContext): void {
   scheduleAssistantAudioIdleCheck(session);
 }
 
-/**
- * Arm (replacing any prior) the timer that marks the assistant silent once
- * audio stops flowing. If the player is still draining its buffered tail when
- * the timer fires, re-arm rather than blinking to silence over audible audio -
- * only a genuinely idle player flips the flag false.
- */
 function scheduleAssistantAudioIdleCheck(session: SessionContext): void {
   if (session.assistantAudioIdleTimer !== null) {
     clearTimeout(session.assistantAudioIdleTimer);
@@ -2370,27 +1968,6 @@ function clearHeldPlaybackTimer(session: SessionContext): void {
   }
 }
 
-/**
- * After `tts_done`, await playback drain, then finish the turn.
- *
- * Hands-free: the session is multi-turn, so the turn's end is not the
- * session's - forwarding stays on and the session returns to `listening` on
- * the same socket. A `speech_started`/`turn_cancelled` during the drain
- * already flushed playback and moved the state onward, so only a
- * still-completing turn (`speaking`, or `thinking` when the turn produced no
- * audio) cycles back to `listening`. A *newer* turn's `thinking` arriving
- * mid-drain bumps `responseEpoch`; that turn owns the state, so the post-drain
- * transition is skipped rather than clobbering it back to `listening`.
- *
- * Manual mode: the session is single-utterance - once `ptt_release` fires the
- * runtime won't accept more audio on it, so we don't resume listening on the
- * same socket - we tear the session down and the user starts a fresh one for
- * the next turn (mirrors the macOS `closeCompletedUtteranceSessionAfterPlayback`).
- * Forwarding is suspended during the drain so playback audio captured by the
- * (still-open) mic isn't streamed back. A barge-in during the drain already
- * tore this session down and reconnected (generation bumped / state no longer
- * `speaking`), so we leave that fresh session alone.
- */
 async function finishResponseAfterPlayback(
   session: SessionContext,
   teardown: () => void,
@@ -2406,8 +1983,6 @@ async function finishResponseAfterPlayback(
   if (session.generation !== generation) {
     return;
   }
-  // Audio has fully drained - the assistant is no longer speaking regardless of
-  // where the turn goes next (a newer turn re-marks it on its own tts_audio).
   clearAssistantAudioActive(session);
 
   const state = useLiveVoiceStore.getState().state;

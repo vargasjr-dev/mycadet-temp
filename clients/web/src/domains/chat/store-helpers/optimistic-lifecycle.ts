@@ -1,24 +1,4 @@
 /**
- * Generic optimistic cancel / restore / retire lifecycle for entry-map stores
- * (used by the acp-run and background-task stores):
- *
- * - **cancel** - optimistically mark an active entry "cancelling/cancelled"
- *   (user pressed Stop). No-op for unknown or already-terminal entries so a
- *   finished entry is never regressed.
- * - **restore** - roll back that optimistic cancel when the cancel request
- *   fails, reverting to the prior status. No-op unless the entry is still in
- *   the optimistic cancelled state (and, where applicable, not yet settled by
- *   a real terminal), so a landed terminal is never regressed back to active.
- * - **retire** - mark active entries that an authoritative daemon snapshot no
- *   longer reports as cancelled (the daemon restarted and lost the subprocess
- *   before persisting a terminal row, so no event will ever settle them).
- *
- * These pure transforms are parameterized by the status values each store uses
- * for the optimistic transition and by its terminal-state predicate. Each store
- * wraps them in its own zustand setters; entry shapes stay domain-specific.
- */
-
-/**
  * Per-store configuration for the optimistic lifecycle transforms.
  *
  * @typeParam Entry - the store's entry record.
@@ -47,13 +27,6 @@ export interface OptimisticLifecycleConfig<Entry, Status> {
    * `daemon_restarted` stop reason).
    */
   applyRetire: (entry: Entry) => Entry;
-  /**
-   * Whether an entry already settled by a real terminal (so restore must not
-   * revive it) - even one that preserved the cancelled status via a racing
-   * failed completion. Defaults to always-false: stores whose optimistic cancel
-   * is indistinguishable from a settled terminal rely solely on the status
-   * guard.
-   */
   isSettled?: (entry: Entry) => boolean;
 }
 
@@ -71,11 +44,6 @@ export function optimisticCancel<Entry, Status>(
   return config.applyCancel(entry);
 }
 
-/**
- * Roll back an optimistic cancel, reverting to `prev`. Returns the restored
- * entry, or `null` when there is no change - unknown entry, not in the
- * optimistic cancelled state, or already settled by a real terminal.
- */
 export function optimisticRestore<Entry, Status>(
   entry: Entry | undefined,
   prev: Status,

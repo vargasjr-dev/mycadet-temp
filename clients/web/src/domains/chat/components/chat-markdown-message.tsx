@@ -271,25 +271,7 @@ export interface ChatMarkdownMessageProps extends Omit<
   assistantId?: string | null;
   /** File actions use product copy; user-authored links keep their captions. */
   fileLinkLabels?: "action" | "markdown";
-  /**
-   * Streamed-text reveal sweep (see `rehypeStreamWordFade`): each word is
-   * wrapped in a fade span, and while `"revealing"` the words nearest the
-   * reveal edge are graded toward transparent so the text appears through a
-   * soft left-to-right gradient wipe. Pass `"caughtUp"` once the reveal has
-   * drained the stream backlog so the tail lifts to full opacity (spans stay
-   * mounted, ready for the next chunk). Only enable for the actively-growing
-   * text of a streaming message - the spans cost DOM weight, so settled
-   * content should render plain (`undefined`).
-   */
   streamWordFade?: "revealing" | "caughtUp";
-  /**
-   * Render redacted-credential sentinels as interactive chips (see
-   * `rehypeRedactedCredential`). Enable ONLY for daemon-persisted content
-   * (assistant text, tool results) - the persist seams neutralize forged
-   * sentinel strings there, so surviving sentinels are redactor-authored.
-   * Never enable for user-authored content: a pasted sentinel-shaped string
-   * must render as literal text, not manufacture a reveal affordance.
-   */
   redactedCredentialChips?: boolean;
   /**
    * Resolve inline code spans that hold a workspace file path into file links
@@ -407,17 +389,9 @@ export const ChatMarkdownMessage = memo(function ChatMarkdownMessage({
 
   const extraRehypePlugins = useMemo(
     () => [
-      // Upgrade redacted-credential sentinels into chip elements - only for
-      // content the daemon persisted (assistant text, tool results), where
-      // forged sentinel strings are neutralized at the persist seams. User
-      // messages never enable this, so pasted sentinel-shaped text renders
-      // as literal text instead of manufacturing a reveal affordance.
       ...(redactedCredentialChips
         ? [rehypeRedactedCredential as import("unified").Pluggable]
         : []),
-      // Only worth running when a click handler exists to receive the
-      // resolved path - without one the upgraded span renders as plain code
-      // anyway.
       ...(workspacePathLinks && onCadetLinkClick
         ? [rehypeWorkspacePath as import("unified").Pluggable]
         : []),
@@ -480,20 +454,6 @@ export const ChatMarkdownMessage = memo(function ChatMarkdownMessage({
     [attachments, assistantId, openPreview],
   );
 
-  // Built per-render (not module-level) so the chip's reveal request is scoped
-  // to THIS transcript's assistant. A static map would leave the chip reading
-  // the globally active assistant, which can differ from the transcript owner
-  // (inspector, document view, multi-assistant surfaces) and reveal the wrong
-  // assistant's credential for a colliding service:field name.
-  //
-  // The chip is keyed by its full identity (assistant + vault coordinates):
-  // when a re-render puts a DIFFERENT sentinel at the same tree position
-  // (transcript snapshot replacing streamed content, edited history), React
-  // would otherwise preserve the old instance's state by position - leaving
-  // a revealed plaintext, or an in-flight reveal response, attached to the
-  // new credential's label. The key change remounts the chip with fresh
-  // state, and any in-flight reveal resolves against the unmounted instance
-  // as a no-op.
   const extraComponents = useMemo(
     () => ({
       [REDACTED_CREDENTIAL_TAG]: (props: RedactedCredentialChipProps) => (

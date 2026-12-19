@@ -9,10 +9,6 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 
 import { isCameraFrameRow } from "./camera-frame-rows";
 
-// ---------------------------------------------------------------------------
-// Thresholds (load-bearing - keep exact).
-// ---------------------------------------------------------------------------
-
 /** Distance from bottom (in px) at or below which the transcript is
  *  considered pinned to latest. In flex-col, this is
  *  `scrollHeight − clientHeight − scrollTop`. */
@@ -206,12 +202,6 @@ export function isStandaloneCameraFramePrepend(
   );
 }
 
-/** Walk the items list backward and return the key of the most recent
- *  user-role message item - the `LatestTurnRow` "anchor". Returns `null`
- *  when the transcript has no user message (e.g. assistant-only history,
- *  pure trailers, or an empty list). Mirrors `partitionLatestTurn`'s
- *  anchor lookup so the items-effect can detect a new submit without
- *  doing the full partition itself. */
 export function findLatestUserAnchorKey(
   items: readonly TranscriptItem[],
 ): string | null {
@@ -288,17 +278,6 @@ function hasPrependedItems(
   );
 }
 
-/** Whether some old row beyond the first still exists in `items` at a
- *  strictly higher index than it held before.
- *
- *  This is the prepend signal when the old first row's key is gone.
- *  The page-boundary assistant fold (`mergeAdjacentAssistantMessages`)
- *  removes exactly that row: the older page's last assistant message
- *  folds into it and keeps the older page's identity, so the row the
- *  scroll coordinator saved as its anchor vanishes even though a page
- *  was prepended. The last old row is probed first - a fold chain
- *  cannot cross the latest user anchor, so the tail always survives
- *  and its shift isolates the prepend from consumed rows. */
 function hasShiftedSurvivor(
   previousItems: readonly TranscriptItem[],
   items: readonly TranscriptItem[],

@@ -1,9 +1,3 @@
-/**
- * The archive wording every surface shares - the row menu, the header
- * dropdown, the swipe action, the bulk confirmation - read from one place so
- * the wording cannot drift.
- */
-
 import { Archive, ArchiveRestore, type LucideIcon } from "lucide-react";
 
 import { useTranslation, type TFunction } from "@/i18n";

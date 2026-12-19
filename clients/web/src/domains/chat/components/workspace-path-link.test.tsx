@@ -1,15 +1,3 @@
-/**
- * Integration tests for workspace-path spans rendered through
- * ChatMarkdownMessage.
- *
- * The span renders as a link unconditionally: no listing query backs it and
- * no existence check runs, so the tests assert the render itself plus the one
- * global invariant - that rendering a transcript never requests
- * `workspace/tree` (the old existence check was the only API reader here).
- * Click-through behavior is shared with explicit file links, so it is
- * asserted once.
- */
-
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -81,10 +69,6 @@ describe("workspace path spans", () => {
   });
 
   test("a path whose file does not exist still renders as a link", () => {
-    // The "I'll write it to X" case: the span is path-shaped, but nothing is
-    // there yet. It links anyway - the check moved to click time, where the
-    // drawer shows its not-found state, because render-time verification cost
-    // a listing per directory (and polls for paths that could never resolve).
     renderMessage("I'll write it to `/workspace/drafts/notes.md`.");
 
     const button = screen.getByRole("button", {
@@ -110,9 +94,6 @@ describe("workspace path spans", () => {
   });
 
   test("rendering a transcript never requests the workspace tree", () => {
-    // The old existence check listed every span's parent directory - deduped
-    // per directory, polled while unresolved. Links are now unconditional, so
-    // even a transcript full of path spans must fetch nothing.
     const { urls, restore } = spyFetch();
     try {
       renderMessage(
@@ -132,7 +113,6 @@ describe("workspace path spans", () => {
   });
 
   test("user-authored content is never upgraded", () => {
-    // A path the user typed is their own prose - it renders as written.
     renderMessage("See `/workspace/drafts/notes.md`.", {
       workspacePathLinks: false,
     });

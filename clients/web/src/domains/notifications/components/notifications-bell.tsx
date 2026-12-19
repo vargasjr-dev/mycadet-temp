@@ -86,19 +86,6 @@ const PANEL_LIST_MAX_HEIGHT = `min(${PANEL_LIST_CONTENT_HEIGHT}, ${PANEL_LIST_VI
 const MOBILE_PANEL_CONTENT_HEIGHT = "60dvh";
 const MOBILE_PANEL_LIST_MAX_HEIGHT = "calc(60dvh + 65px)";
 
-/**
- * Notification bell for the top nav: a ghost icon button with an unread dot
- * that opens the latest notifications in a popover (desktop) or bottom sheet
- * (mobile) - the same split the sidebar preferences menu uses. Rows reuse
- * `HomeRecapRow`, so mark-read and dismiss work inline; selecting one swaps
- * the panel to that notification's detail, which a back control returns from.
- *
- * Owned by the home domain (it renders the notification inbox), so the chat layout
- * can't import it directly (cross-domain); `routes.tsx` injects it into
- * `ChatLayout` as `topBarAccessory` instead. Self-contained: reads the
- * active assistant from the resolved-assistants store - same source as
- * ChatLayout, so the injection site needs no wiring.
- */
 export function NotificationsBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);

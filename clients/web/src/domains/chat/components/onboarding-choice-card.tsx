@@ -1,14 +1,4 @@
 import { useTranslation } from "@/i18n";
-/**
- * In-chat onboarding card that morphs between two phases:
- *
- * 1. **choice** - Two buttons: "I have something specific" (calls
- *    `onSelectSpecific`) and "Let's chat" (transitions to task selection).
- * 2. **taskSelection** - Multi-select grid of task categories from the
- *    `PRECHAT_TASKS` catalog with a "Continue" submit button.
- *
- * Rendered in the chat transcript after the canned greeting on iOS.
- */
 
 import { MessageSquare } from "lucide-react";
 import {

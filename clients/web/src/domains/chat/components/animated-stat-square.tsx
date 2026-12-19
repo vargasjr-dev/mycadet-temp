@@ -44,8 +44,6 @@ export function useAnimatedNumber(target: number): number {
       return;
     }
 
-    // Already at the target, or a loop is already running toward the
-    // (just-updated) target - nothing new to start.
     if (displayedRef.current === target || rafRef.current) {
       return;
     }

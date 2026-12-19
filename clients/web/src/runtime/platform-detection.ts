@@ -21,16 +21,6 @@ const isKnownUnsupportedDesktopBrowser = (): boolean => {
   return /\b(?:CrOS|Linux|X11|FreeBSD|OpenBSD|NetBSD)\b/i.test(platformSignals);
 };
 
-/**
- * Returns true when the current browser is running on iOS (iPhone, iPod, or iPad).
- *
- * iPadOS 13+ sends a macOS user agent by default ("Request Desktop Website"),
- * so `navigator.userAgent` alone misses iPads. We detect them via
- * `navigator.maxTouchPoints > 1` combined with a Mac platform string -
- * real Macs report 0 or 1 touch points.
- *
- * Ref: https://developer.apple.com/forums/thread/119186
- */
 export function isIOSBrowser(): boolean {
   const ua = navigator.userAgent;
   if (/iPhone|iPod/.test(ua)) {
@@ -161,11 +151,6 @@ export function clientOsDisplayName(clientOs: ClientOs): string {
   return CLIENT_OS_DISPLAY_NAMES[clientOs];
 }
 
-/**
- * Detect the Electron host OS from the renderer's navigator. The bridge
- * carries no host marker - the desktop shell always runs on its own OS, so
- * the platform string is the single source.
- */
 export function detectElectronHostOS(): ElectronHostOS | null {
   if (!isElectron()) {
     return null;
@@ -185,30 +170,6 @@ export function resolveDesktopHostOS(): ElectronHostOS {
   return detectElectronHostOS() ?? "macos";
 }
 
-/**
- * Detect the client's OS surface at runtime.
- *
- * This feeds the message body's `clientOs` field ONLY
- * (`domains/chat/api/messages.ts`), which the assistant renders as the
- * per-turn `client_os` context line
- * (`assistant/src/daemon/conversation-runtime-assembly.ts`).
- *
- * It must NOT drive the message body's `interface` field or the
- * `X-Cadet-Interface-Id` registration header - those are the *transport*
- * surface and are intentionally hardcoded to `"web"` (the web/native/macOS
- * apps all run this one renderer = one transport). The daemon keys host-proxy
- * and transport capabilities off that transport interface, so reporting the OS
- * there would mis-tag a renderer turn as a host-proxy transport. Keep OS
- * detection on `clientOs` only; do not re-couple it to interface/header
- * identity.
- *
- * Order matters: an Electron shell also satisfies browser heuristics, so the
- * bridge host is checked first. A native Capacitor shell (`isNativePlatform()`,
- * true for iOS AND Android) is resolved via `Capacitor.getPlatform()` so the
- * wrapper reports its real OS. The remaining browser surfaces use
- * `isIOSBrowser()` / `isAndroidBrowser()`; everything else is `web`.
- *
- */
 export function detectClientOs(): ClientOs {
   const electronHostOS = detectElectronHostOS();
   if (electronHostOS) {
@@ -228,19 +189,6 @@ export function detectClientOs(): ClientOs {
   return "web";
 }
 
-/**
- * True only on the native Capacitor iOS runtime (the WKWebView shell) -
- * `Capacitor.isNativePlatform()` AND `Capacitor.getPlatform() === "ios"`.
- *
- * Distinct from `isIOSBrowser()` (iOS mobile Safari/Chrome, NOT the shell) and
- * from `isNativePlatform()` (true for the iOS AND Android shells). Use this to
- * gate iOS-shell-only behavior - most notably any pre-permission UI before an
- * OS permission alert (`getUserMedia`, `Notification.requestPermission`, etc.),
- * which per `docs/CAPACITOR.md` § OS permission requests must be skipped (or
- * carry zero exit affordances) so it leads directly to the system alert per
- * Apple HIG / App Store Review 5.1.1(iv). Safe server-side: falls through to
- * `false` before hydration.
- */
 export function isNativeIOS(): boolean {
   return isNativePlatform() && Capacitor.getPlatform() === "ios";
 }
@@ -293,13 +241,6 @@ function browserFromBrands(
   return null;
 }
 
-/**
- * Detect the browser from the UA string (Safari and Firefox never expose
- * `userAgentData`). Order matters: Edge UAs contain "Chrome/", Chrome and
- * Firefox UAs contain "Safari/", so Safari's `Version/` pattern goes last.
- * iOS third-party browsers use injected engine tokens (EdgiOS / CriOS /
- * FxiOS - same token set as `isSafariBrowser`).
- */
 function browserFromUserAgent(ua: string): BrowserInfo | null {
   const patterns = [
     { family: "edge", pattern: /(?:Edg|EdgiOS|EdgA)\/(\d+)/ },
@@ -333,10 +274,6 @@ export function detectBrowserInfo(): BrowserInfo {
     {}
   );
 }
-
-// ---------------------------------------------------------------------------
-// React hooks - safe thin wrappers for use in component render bodies
-// ---------------------------------------------------------------------------
 
 const noop = () => () => {};
 

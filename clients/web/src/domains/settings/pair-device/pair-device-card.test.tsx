@@ -308,7 +308,6 @@ describe("PairDeviceCard", () => {
         "This is Tailscale's website, not your assistant's address. Start a tunnel on the host to get one; `cadet tunnel --help` lists the providers.",
       ),
     ).toBeTruthy();
-    // The bad URL is refused client-side - no challenge is ever minted.
     expect(mintCalls()).toHaveLength(0);
   });
 

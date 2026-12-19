@@ -156,9 +156,6 @@ describe("postChatMessage onboarding payload", () => {
   });
 
   test("preserves empty-string userName/assistantName on the wire (matches macOS `if let` non-nil semantics)", async () => {
-    // Codex P2 regression guard: a caller that intentionally sends "" to
-    // represent a blank-but-present name must reach the wire untouched -
-    // truthy checks would silently drop these and diverge from macOS.
     await postChatMessage("asst-1", "K", "hello", {
       onboarding: {
         tools: ["github"],
@@ -201,14 +198,6 @@ describe("postChatMessage onboarding payload", () => {
 });
 
 describe("postChatMessage wire-field bilingual cutover", () => {
-  // Verifies the assistant-version gate picks exactly ONE wire field
-  // on `POST /v1/messages`:
-  //   - 0.8.6+ assistants: `conversationId` only (strict internal-id
-  //     lookup; the server-mint path takes the null branch).
-  //   - pre-0.8.6 assistants: `conversationKey` only (legacy
-  //     create-or-lookup), always sent, including `conversationKey:
-  //     null`, so the legacy path is always exercised.
-  // See `lib/backwards-compat/conversation-id-wire-field.ts`.
   let originalFetch: typeof fetch;
   let originalDocument: unknown;
   let capturedRequests: Array<{ url: string; body: string }> = [];
@@ -419,10 +408,6 @@ describe("postChatMessage server-minted conversation flow", () => {
   });
 
   test("returns the assistant's conversationId even when caller supplied one (server is authoritative)", async () => {
-    // Even on the non-null path, `result.conversationId` reflects what
-    // the assistant returned on the wire, not what the caller passed
-    // in. This makes the result shape uniform and lets downstream code
-    // trust the single field as the source of truth.
     useAssistantIdentityStore.getState().setIdentity("Vel", "0.8.6");
     nextResponseBody = {
       accepted: true,
@@ -443,10 +428,6 @@ describe("postChatMessage server-minted conversation flow", () => {
 
   test("fails with 422 when caller asks for server-mint but assistant does not return a conversation id", async () => {
     useAssistantIdentityStore.getState().setIdentity("Vel", "0.8.6");
-    // Assistant accepted the message but returned no conversationId -
-    // a broken contract for the server-mint path. The caller would
-    // have no id to navigate to, so this must surface as a failure
-    // rather than silently propagating an empty value downstream.
     nextResponseBody = { accepted: true, messageId: "msg-3" };
 
     const result = await postChatMessage("asst-1", null, "hi");
@@ -459,9 +440,6 @@ describe("postChatMessage server-minted conversation flow", () => {
   });
 
   test("still uses conversationKey wire field when conversationId is provided (legacy non-null path unchanged)", async () => {
-    // On assistants older than 0.8.6, the wire-field gate still picks
-    // `conversationKey` only - the `conversationId` field is not added
-    // because pre-0.8.6 assistants don't read it.
     useAssistantIdentityStore.getState().setIdentity("Vel", "0.8.5");
 
     await postChatMessage("asst-1", "conv-existing", "hi");
@@ -473,10 +451,6 @@ describe("postChatMessage server-minted conversation flow", () => {
 });
 
 describe("postChatMessage clientTimezone payload", () => {
-  // Every message carries the live effective timezone so the assistant's
-  // per-turn time awareness stays current as the OS/browser zone changes.
-  // The daemon route (`conversation-routes.ts`) consumes `clientTimezone`
-  // in its turn-timezone cascade - no backend change is needed here.
   let originalFetch: typeof fetch;
   let originalDocument: unknown;
   let capturedRequests: Array<{ url: string; body: string }> = [];

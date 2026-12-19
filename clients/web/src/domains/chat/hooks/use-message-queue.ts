@@ -1,14 +1,3 @@
-/**
- * Queue management for user messages waiting to be sent.
- *
- * When the assistant is already processing a turn, new user messages are
- * queued (posted to the daemon with `queued` status). This hook owns the
- * derived queue list and cancel/edit operations - keeping queue concerns
- * separate from the core send flow.
- *
- * @see useSendMessage - the orchestrator that composes this hook
- */
-
 import { useCallback, useMemo } from "react";
 
 import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
@@ -77,13 +66,6 @@ export function useMessageQueue({
           (m) =>
             m.role === "user" &&
             m.queueStatus === "queued" &&
-            // Daemon-injected run lifecycle notifications are internal
-            // scaffolding, not something the user typed: the transcript already
-            // drops them (see `buildTranscriptItems`), and the queue drawer -
-            // which offers steer/cancel on a person's own pending prompts -
-            // must drop them for the same reason. The daemon keeps them out of
-            // its queued snapshot too; this is the client-side half of that
-            // invariant.
             !m.isSubagentNotification &&
             !m.isAcpNotification &&
             !m.isBackgroundEventNotification,

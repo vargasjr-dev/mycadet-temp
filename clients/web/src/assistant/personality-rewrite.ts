@@ -1,39 +1,7 @@
-/**
- * Shared pieces of the personality-rewrite flow - used by research
- * onboarding's "Create my personality" step and the About Assistant
- * personality page.
- *
- * Both surfaces collect five 0–100 trait sliders and hand them to the
- * assistant as a system-message asking it to rewrite its own identity
- * files (IDENTITY.md / SOUL.md) in a voice matching the new personality -
- * the durable way to reshape its persona, since those files feed every
- * future conversation's system prompt. `buildPersonalityMessage` renders
- * that message; `shouldSettlePersonalityPoll` decides when the rewrite
- * turn has finished.
- */
-
 import { PERSONALITY_AXIS_IDS } from "@mycadet/assistant-api";
 
-/**
- * Consecutive identical assistant reads that mark the rewrite turn settled -
- * fallback only, for daemons that predate the `processing` flag.
- */
 const STABLE_READS_TO_SETTLE = 2;
 
-/**
- * Decide whether the rewrite turn is finished. The daemon's `processing` flag
- * is authoritative (`true` while the turn is mid-flight), so prefer it: the
- * rewrite typically emits a "rewriting now…" preamble and then spends most of
- * the turn on file_write calls, during which the visible text is stable -
- * text-stability alone settles ~3s into a turn that runs for tens of seconds,
- * releasing the caller before IDENTITY.md is actually written. A turn
- * counts as finished once `processing` is false AND it has produced evidence
- * of running at all - a visible reply, or an earlier read that caught
- * `processing: true` (`sawProcessing`, which covers a turn whose final
- * message is all tool calls with no text). Requiring that evidence keeps a
- * still-queued turn (`processing` not yet flipped on) from reading as already
- * finished. Daemons that omit the flag settle on text-stability instead.
- */
 export function shouldSettlePersonalityPoll({
   processing,
   sawProcessing,

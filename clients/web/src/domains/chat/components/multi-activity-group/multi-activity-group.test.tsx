@@ -113,8 +113,6 @@ describe("MultiActivityGroup - non-web tool group", () => {
     expect(getByText("Running a command")).toBeTruthy();
     expect(getByRole("button", { name: /view steps/i })).toBeTruthy();
     expect(queryByTestId("tool-step-pill")).toBeNull();
-    // Single-step groups suppress the count pill - it would just duplicate
-    // the carousel title. Pill returns at 2+ steps.
     expect(queryByText("1 step")).toBeNull();
   });
 
@@ -132,7 +130,6 @@ describe("MultiActivityGroup - non-web tool group", () => {
     // localized terminal action label.
     expect(getByText("Working")).toBeTruthy();
     expect(getByText("Running a command")).toBeTruthy();
-    // The timeline lives in the side panel - no step rows inline.
     expect(queryByTestId("tool-step-pill")).toBeNull();
   });
 
@@ -384,7 +381,6 @@ describe("MultiActivityGroup - mixed group", () => {
       }),
     ];
     const { getByText, getByTestId } = renderCard(toolCalls);
-    // Unified shell - the legacy web-search card bails on mixed groups.
     expect(getByTestId("tool-progress-card-shell")).toBeTruthy();
     expect(getByText("2 steps")).toBeTruthy();
   });
@@ -525,9 +521,6 @@ describe("MultiActivityGroup - subagent_spawn filtering", () => {
   });
 
   test("renders null for a multi subagent_spawn group (no double render)", () => {
-    // 2+ spawn-only calls reduce to zero renderable steps - the data layer
-    // filters `subagent_spawn`, so nothing renders here on top of the
-    // transcript-level inline cards.
     const toolCalls = [
       makeToolCall({
         id: "tc-1",

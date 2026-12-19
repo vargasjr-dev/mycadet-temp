@@ -1,30 +1,3 @@
-/**
- * Incremental chat-block projection for an ACP run's detail view.
- *
- * Sibling to `acp-run-step-projection.ts`: where the step projection folds the
- * raw ACP event buffer into a timeline of agent steps (user echoes dropped),
- * this projection folds the same `AcpRunRawEvent[]` (from `acp-run-store.ts`)
- * into an ordered `AcpChatBlock[]` for a Devin-style chat transcript - user
- * turns INCLUDED, rendered as their own bubbles.
- *
- * The store appends each event to `entry.events` (see `acp-run-store.ts`
- * `appendEvent`) without coalescing message/thought chunks, so the live shape
- * is always a plain **append** - `[...events, ev]`, a new array with every
- * prior element reference-equal and one new element at the tail. Coalescing
- * same-`messageId` chunks into a single block happens here, mirroring the step
- * projection so the two never drift on chunk handling.
- *
- * `computeAcpRunChatBlocks(events)` is O(n); running it on every streamed event
- * is O(n^2) over a run. The incremental projector replays only the diff vs the
- * previous call through the same `applyAcpChatEvent` reducer the full rebuild
- * uses, so the two paths can't drift. Any diff that isn't a plain append falls
- * back to a full O(n) rebuild, which is always correct.
- *
- * `isComplete` rule for agent/thinking blocks: a block flips to `isComplete:
- * true` once any later block is appended after it. The trailing block is left
- * `isComplete: false` until the run produces a subsequent block or terminates.
- */
-
 import { useRef } from "react";
 
 import {
@@ -266,9 +239,6 @@ export function applyAcpChatEvent(
         return;
       }
       const target = blocks[index] as Extract<AcpChatBlock, { kind: "tool" }>;
-      // A valid `locations` array (including `[]`) REPLACES the snapshot; an
-      // empty array clears stale locations. `undefined` means the field is
-      // absent/malformed - preserve the previous value.
       const parsedLocations = parseLocations(event);
       blocks[index] = {
         ...target,
@@ -304,15 +274,6 @@ export function applyAcpChatEvent(
   }
 }
 
-/**
- * Normalize a tool event's typed `locations` field for a chat block.
- *
- * Returns `undefined` when the field is ABSENT or not an array (the caller
- * treats this as "no change"). A VALID array (including an empty one) returns
- * a parsed array (possibly `[]`), so an ACP `locations: []` update can clear
- * stale locations rather than preserving the previous value. The runtime guard
- * tolerates off-wire shapes that don't match the declared type.
- */
 function parseLocations(
   event: AcpRunRawEvent,
 ): { path: string; line?: number }[] | undefined {
@@ -389,15 +350,6 @@ export function computeAcpRunChatBlocks(
 // Incremental projector
 // ---------------------------------------------------------------------------
 
-/**
- * Classify how `next` differs from `prev` at the raw-event-array level.
- *  - `identity` - same array reference.
- *  - `first` - no previous (cold cache).
- *  - `append` - `prev` is a strict prefix of `next`; replay from `prev.length`.
- *  - `mutate-last` - same length, last element changed; full rebuild (a grown
- *    coalesced block can't be cheaply re-derived).
- *  - `fallback` - anything else (full-replace, truncation, reorder).
- */
 function classifyAcpDiff(
   prev: AcpRunRawEvent[] | null,
   next: AcpRunRawEvent[],
@@ -429,15 +381,6 @@ function classifyAcpDiff(
   return { kind: "append", from: prev.length };
 }
 
-/**
- * Create a stateful incremental projector. `project(events)` returns the
- * `AcpChatBlock[]` for `events`, replaying only the diff vs the previous call.
- * Returns the cached array by reference when the input is unchanged so
- * `React.memo` consumers can bail.
- *
- * One projector instance owns one cache slot - hold it per component instance
- * (see `useAcpRunChatBlocks`), never module-global.
- */
 export function createAcpRunChatProjection() {
   let prevEvents: AcpRunRawEvent[] | null = null;
   let blocks: AcpChatBlock[] = [];
@@ -477,12 +420,6 @@ export function createAcpRunChatProjection() {
   return { project };
 }
 
-/**
- * Hook wrapper: holds an incremental projector per component instance (in a
- * `useRef`, tied to the component lifecycle - never a module-global cache).
- * Returns a referentially-stable array across renders when the input events
- * are unchanged.
- */
 export function useAcpRunChatBlocks(events: AcpRunRawEvent[]): AcpChatBlock[] {
   const projectorRef = useRef<ReturnType<
     typeof createAcpRunChatProjection

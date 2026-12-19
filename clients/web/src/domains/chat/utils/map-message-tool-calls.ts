@@ -1,14 +1,3 @@
-/**
- * Lockstep helper for client-side tool-call state mutations.
- *
- * The transcript renders tool activity straight off the `tool_use` blocks in
- * `contentBlocks`, so any client-side change to a tool call's state
- * (confirmation attach/clear, risk stamping, dangling/stale repair,
- * force-complete) must patch the block copy too - otherwise the change never
- * reaches the screen. This mirrors the streaming-side `upsertToolUseBlock`
- * lockstep, applied to whole-message lifecycle/repair transforms.
- */
-
 import type { ConversationContentBlock } from "@mycadet/assistant-api";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";

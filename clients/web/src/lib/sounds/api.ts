@@ -1,12 +1,3 @@
-/**
- * Sounds API - binary file download via the generic workspace endpoint.
- *
- * Config and available-sounds listing use the generated SDK directly
- * (`soundsConfigGetOptions`, `soundsAvailableGetOptions`, etc.).
- * Individual sound file download still uses the generic workspace
- * content endpoint since the dedicated route returns metadata, not bytes.
- */
-
 import { workspaceFileContentGet } from "@/generated/daemon/sdk.gen";
 import { assertHasResponse } from "@/utils/api-errors";
 

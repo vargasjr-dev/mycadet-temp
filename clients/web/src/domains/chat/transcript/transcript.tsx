@@ -63,9 +63,6 @@ export interface TranscriptProps {
    *  different lifecycle than interaction prompts, so it stays as a
    *  render-prop for now. */
   renderOnboardingChoice?: () => ReactNode;
-  /** Click handler on a tool-call risk badge - opens the rule editor. The
-   *  ToolCallChip forwards the active tool-call's metadata so the modal can
-   *  pre-fill its fields. */
   onOpenRuleEditor?: (context: {
     toolName: string;
     riskLevel?: string;
@@ -102,14 +99,6 @@ export interface TranscriptProps {
   onWorkflowClick?: (runId: string) => void;
   /** Callback to abort/stop a running workflow from an inline card. */
   onStopWorkflow?: (runId: string) => void;
-  /** Optional render-prop that produces the chat avatar element to mount
-   *  at the bottom of the conversation. Rendered inside the latest-edge
-   *  region so the avatar pins to the bottom of the viewport while the
-   *  anchor user message pins to the top - regardless of whether the
-   *  latest turn has an anchor message at all. A function - rather than
-   *  a `ReactNode` - lets callers compute lazily and gives them a stable
-   *  identity via `useCallback`. Called once per render inside
-   *  `Transcript`. */
   renderAvatar?: () => ReactNode;
   /** Optional async refresh hook. When provided AND
    *  `pullRefreshEnabled` is `true`, mounts a pull-to-refresh
@@ -122,10 +111,6 @@ export interface TranscriptProps {
    *  gated). When `false`, no spinner element renders and no touch
    *  listeners attach. */
   pullRefreshEnabled?: boolean;
-  /** Scroll coordinator state snapshot for debug API inspection. Optional -
-   *  when omitted, getScrollState() falls back to defaults. `isPinned`
-   *  is derived from scroll geometry inside `getScrollState()` rather
-   *  than passed in. */
   scrollCoordinatorState?: {
     showScrollToLatest: boolean;
     shouldLoadOlder: boolean;
@@ -430,11 +415,6 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
             : ""
         }`}
       >
-        {/* Inner content wrapper - observed by the scroll coordinator's
-         *  ResizeObserver so we can re-pin to bottom when scroll content
-         *  height changes (async min-height settle, late image loads,
-         *  streaming growth). Wrapping all rows in a single observed
-         *  element is cheaper than observing each row individually. */}
         <div ref={contentRef} className="flex w-full flex-col">
           {showTopFade && (
             /* One line's worth of the canvas over the top edge, so the lines
@@ -449,45 +429,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
               className="pointer-events-none sticky top-0 z-10 -mb-7 h-7 w-full shrink-0 bg-gradient-to-b from-[var(--surface-base)] to-transparent"
             />
           )}
-          {/* History items in chronological order - oldest at top. In the
-           *  no-anchor mode (assistant-only history, e.g. recovered
-           *  conversation) the avatar renders directly below the history
-           *  list, so its last message-kind item is the "latest message"
-           *  (Retry attaches there). Trailing non-message rows (thinking
-           *  slot, pending prompts, ephemeral meta) carry no trailer, so
-           *  the flag skips past them. With an anchor present the latest
-           *  turn owns the flag instead (see `LatestTurnRow`). */}
           {grouped.history.map(renderGroupedHistoryItem)}
-          {/* Latest-edge region: contains the latest-turn cluster and the
-           *  assistant avatar. Two layout modes:
-           *
-           *  1. Anchor visible: `minHeight: viewportMinHeight` pins the
-           *     anchor user message to the viewport top. The avatar
-           *     renders directly below the response items so it follows
-           *     the conversation flow visually. The `flex-1` spacer then
-           *     fills the remaining vertical space so the latest-edge
-           *     sentinel sits at the bottom of the viewport (preserving
-           *     the bottom-pin scroll target).
-           *  2. No anchor (assistant-only history, e.g. recovered
-           *     conversation or first paint before a submit) - neither
-           *     the viewport-height min-height NOR the flex-1 spacer
-           *     render. The avatar appears inline directly below the
-           *     last history item.
-           *
-           *  Key invariant: the avatar always sits directly below the
-           *  most recent assistant content. No giant empty gap between
-           *  the response and the avatar. The spacer is purely a layout
-           *  device to keep the latest-edge sentinel at the viewport
-           *  bottom for the anchor-pinning UX - it must NOT push the
-           *  avatar away from its content.
-           *
-           *  The avatar is intentionally decoupled from `partition.anchorMessage`
-           *  so it persists across the user-send → response gap AND across the
-           *  "no user message yet" case. The wrapper renders whenever either
-           *  the anchor or avatar slot is active; DOM identity (and ChatAvatar
-           *  entrance-spring state) is preserved across the no-anchor → anchor
-           *  transition because React's reconciler tracks `fiber.index` (see
-           *  the `transcript.test.tsx` regression test). */}
           {(partition.anchorMessage || rest.renderAvatar) && (
             <TranscriptColumn
               className="flex flex-col"

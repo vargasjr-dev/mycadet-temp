@@ -34,12 +34,6 @@ const fetchSchedulesMock = mock(
   async (): Promise<AssistantSchedule[]> => schedulesResponse,
 );
 
-// ---------------------------------------------------------------------------
-// SDK mocks - each returns { data: T } matching throwOnError: true shape.
-// The generated options factories call these internally; the breakdown query
-// calls usageBreakdownGet directly.
-// ---------------------------------------------------------------------------
-
 function sdkScheduleId(opts: {
   query?: { scheduleId?: string };
 }): string | undefined {
@@ -167,11 +161,6 @@ const usageSeriesGetMock = mock(
 const usageDailyGetMock = mock(async (_opts: Record<string, unknown>) => ({
   data: { buckets: [] },
 }));
-
-// ---------------------------------------------------------------------------
-// Mock generated options factories - replaces @tanstack/react-query.gen
-// so it never imports from sdk.gen (avoids ESM named-export validation issue)
-// ---------------------------------------------------------------------------
 
 function createQueryKeyMock(id: string, options: unknown) {
   const opts = options as Record<string, unknown> | undefined;

@@ -1,10 +1,3 @@
-/**
- * Tests for `prefersMacosNativeStt` - the forced-native gate must require
- * BOTH the persisted provider choice and a live helper dictation bridge. A
- * stale "macos-native" value in a renderer without the bridge (older
- * Electron preload, web/iOS) must not suppress the daemon STT paths, or
- * dictation would be left with no transcript source at all.
- */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 let nativeDictationSupported = false;

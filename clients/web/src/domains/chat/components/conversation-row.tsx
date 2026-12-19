@@ -1,22 +1,3 @@
-/**
- * A single conversation row in the assistant sidebar: the title, a
- * trailing status indicator (attention / processing / unread), one
- * trailing control, an optional right-click context menu, and optional
- * drag-reorder. Action callbacks, active/processing state, and the drag
- * controller come from {@link useConversationListContext}.
- *
- * The trailing control is the actions ellipsis. It
- * is the actions "…", and pin/unpin lives in that menu and in the context
- * menu. On, it is a Done check: the row's one command is "I am finished with
- * this", and every other action is on the right-click menu and the chat
- * header's title dropdown. Both draw in the same box, so the row's geometry
- * does not depend on the flag.
- *
- * Rendered in every list surface - Pinned, Recents, channel sections,
- * custom groups, and the collapsed-rail flyout. The flyout passes
- * `withContextMenu={false}` (no right-click menu) and `marquee={false}`.
- */
-
 import { Pin, PinOff } from "lucide-react";
 
 import { ContextMenu, PanelItem } from "@mycadet/design-library";
@@ -182,10 +163,6 @@ function buildSwipeActions(
     });
   }
 
-  // Trailing (swipe left): Archive / Unarchive. Available for channel
-  // conversations too - archive is an organizational action that doesn't write
-  // to the source channel (matches the row menu, which keeps archive available
-  // for read-only channel threads). Only Pin above is channel-excluded.
   const isArchived = conversation.archivedAt != null;
   if (isArchived && ctx.onUnarchive) {
     trailingActions.push({
@@ -324,11 +301,6 @@ export function ConversationRow({
     <SwipeActionReveal {...swipeProps}>{rowBody}</SwipeActionReveal>
   );
 
-  // Touch: replace the right-click ContextMenu with a long-press → bottom sheet.
-  // The gesture wrapper adds no layout box (`display: contents`) so the
-  // swipe-to-reveal geometry is unaffected, and the sheet is its sibling - see
-  // {@link useLongPressSheet}. Gated on `withContextMenu` so the rail flyout,
-  // which opts out of the row menu on desktop, stays consistent on touch.
   if (isTouch && withContextMenu) {
     return (
       <>

@@ -1,23 +1,3 @@
-/**
- * Brand-font bridge for sandboxed widget iframes.
- *
- * A `srcdoc` iframe without `allow-same-origin` has an opaque origin, so it
- * cannot load the app's font files by URL - a cross-origin font fetch needs
- * CORS headers the app's asset server does not send. The workable path is to
- * inline the fonts as `data:` URIs inside the widget document.
- *
- * The font URLs are discovered from the host's own `@font-face` rules rather
- * than imported by path, so the bundler's asset hashing (and any future
- * change of font format or location) is picked up automatically. The result is
- * fetched and encoded once per session and cached module-level; every widget
- * reuses the same CSS string.
- *
- * The snapshot resolves asynchronously. Callers read it through
- * {@link getWidgetFontCss} - an empty string until the fonts are ready, and
- * an empty string forever if discovery or fetching fails, in which case
- * widgets fall back to the `system-ui` tail of `--font-sans`.
- */
-
 import { encodeBase64Bytes } from "@/utils/base64";
 
 /** Font families inlined into widgets. Anything else the host loads is ignored. */
@@ -44,7 +24,6 @@ let cachedCss = "";
 let loadPromise: Promise<string> | null = null;
 const listeners = new Set<() => void>();
 
-/** The cached font CSS - empty until {@link ensureWidgetFontCss} resolves. */
 export function getWidgetFontCss(): string {
   return cachedCss;
 }
@@ -57,10 +36,6 @@ export function subscribeWidgetFontCss(listener: () => void): () => void {
   };
 }
 
-/**
- * Kick off (or join) the font snapshot. Safe to call on every widget mount -
- * the work happens once.
- */
 export function ensureWidgetFontCss(): Promise<string> {
   if (!loadPromise) {
     loadPromise = loadWidgetFontCss().then((css) => {

@@ -1,20 +1,3 @@
-/**
- * Resolve the metadata row for the currently-open conversation.
- *
- * The foreground list query holds only foreground conversations, while the
- * Background and Scheduled lists load lazily through separate queries - only
- * once the user reveals their sidebar sections. A background or scheduled
- * thread opened directly (by URL or a deep link) is therefore absent from
- * every loaded list, which would leave the chat header, action menu,
- * read-state, and the SSE subscription (gated on `conversationExistsOnServer`)
- * without a row to work from.
- *
- * This hook reads the row from whichever list cache already holds it and,
- * when it is in none, fetches that single row into the cache. Fetching one
- * row keeps the active thread fully functional without pulling the entire
- * background or scheduled backlog onto the initial-render path.
- */
-
 import { useEffect, useMemo, useRef } from "react";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { useQueryClient } from "@tanstack/react-query";
@@ -38,9 +21,6 @@ export function useActiveConversation(
 ): Conversation | undefined {
   const queryClient = useQueryClient();
   const { conversations: foreground } = useConversationListQuery(assistantId);
-  // Read-only subscriptions (`enabled: false`): reflect background, scheduled,
-  // and archived rows already in cache, including the single row fetched below
-  // - without triggering any lazy list fetch.
   const { conversations: background } = useBackgroundConversationListQuery(
     assistantId,
     false,

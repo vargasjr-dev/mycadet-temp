@@ -17,8 +17,6 @@ export interface ProfileParamVisibility {
   temperature: boolean;
   topP: boolean;
   thinking: boolean;
-  /** Gemini's reasoning-depth knob (`thinking.level`). Distinct from `thinking`
-   * (Anthropic/OpenRouter enable + stream toggles) - Gemini uses a level. */
   thinkingLevel: boolean;
 }
 
@@ -64,13 +62,6 @@ function findCatalogModel(
   return getModelsForProvider(provider).find((m) => m.id.toLowerCase() === id);
 }
 
-/**
- * Models flagged `adaptiveThinkingOnly` in the catalog always reason with
- * adaptive (always-on) thinking and reject an explicit "disable thinking"
- * request, so the enable/disable toggle must not be shown - effort stays
- * adjustable. Mirrors the daemon's `isAdaptiveThinkingOnlyModel` in
- * `assistant/src/providers/model-catalog.ts`.
- */
 function isAdaptiveThinkingOnlyModel(
   provider: string,
   modelId: string,
@@ -189,12 +180,6 @@ function supportsEffort(
   return false;
 }
 
-// Native `openai` is intentionally excluded: it uses the Responses API, which
-// doesn't forward sampling params - reasoning models reject `top_p`/`temperature`
-// with HTTP 400, and resolved `effort` defaults to a reasoning effort, so the
-// control would silently no-op. This mirrors how `temperature` is gated to the
-// Anthropic wire only. OpenAI-compatible connections use the chat-completions
-// client, which forwards `top_p`.
 const TOP_P_OPENAI_COMPAT_PROVIDERS = new Set([
   "openai-compatible",
   "fireworks",
@@ -208,12 +193,6 @@ const TOP_P_OPENAI_COMPAT_PROVIDERS = new Set([
   "vercel-ai-gateway",
 ]);
 
-/**
- * `topP` is gated to providers whose clients actually forward it: the Anthropic
- * wire and OpenAI-compatible providers (which use the chat-completions client).
- * Native `openai` (Responses API) and Gemini are excluded - neither forwards
- * `top_p`.
- */
 function supportsTopP(providerId: string, usesAnthropicWire: boolean): boolean {
   return usesAnthropicWire || TOP_P_OPENAI_COMPAT_PROVIDERS.has(providerId);
 }

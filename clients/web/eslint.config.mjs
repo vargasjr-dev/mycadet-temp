@@ -22,14 +22,6 @@ import { preferDesignLibraryControls } from "./eslint-rules/prefer-design-librar
 // ---------------------------------------------------------------------------
 
 /**
- * `dark:`-paired color-scale utilities - protects the velvet theme.
- *
- * The `dark:` custom variant only matches `[data-theme=dark]`, not
- * `[data-theme=velvet]`, so any paired utility silently breaks velvet
- * contrast. Use semantic tokens (`--surface-*`, `--content-*`,
- * `--border-*`) instead.
- */
-/**
  * Typography variant names that do not exist.
  *
  * `packages/design-library/src/tokens.css` defines the typography utilities
@@ -118,34 +110,13 @@ const darkPairedColorScaleRules = [
   },
 ];
 
-/**
- * Universal auth-boundary rules - apply EVERYWHERE, including inside
- * `lib/auth/` and `lib/api-interceptors.ts`. These guardrails have no
- * legitimate exception:
- *
- * - A duplicate HeyAPI client instance inside `lib/auth/` would silently
- *   bypass the interceptors just as badly as one outside it.
- * - Tokens, credentials, and secrets do not belong in JS-readable
- *   storage anywhere, regardless of which module is doing the writing.
- */
 const universalAuthRules = [
-  // No new `createClient(...)` outside generated/. There must be exactly
-  // one HeyAPI client instance per app - the generated singleton. Hand-
-  // written wrappers import `client` from `@/generated/api/client.gen`.
-  // Note: `src/generated/**` is globally ignored, so this effectively
-  // means "no createClient anywhere we lint".
   {
     selector: "CallExpression[callee.name='createClient']",
     message:
       'Do not call createClient(...) outside src/generated/. Import the singleton: `import { client } from "@/generated/api/client.gen"`. A second instance does not inherit the auth-header interceptors and silently sends unauthenticated requests.',
   },
 
-  // No `localStorage.setItem(key, …)` / `sessionStorage.setItem(key, …)`
-  // where the literal key looks like a token / credential / session /
-  // secret / JWT / bearer / password / api-key. Browser-readable storage
-  // is XSS-exposed and the wrong place for any of those - even inside
-  // auth code, which should use HttpOnly cookies or platform-secure
-  // storage instead.
   {
     selector:
       "CallExpression[callee.object.name='localStorage'][callee.property.name='setItem'][arguments.0.value=/(?:token|credential|secret|jwt|bearer|password|api[_-]?key|session[_-]?token)/i]",
@@ -173,23 +144,15 @@ const universalAuthRules = [
   },
 ];
 
-/**
- * Raw `/v1` fetch ban - the generated HeyAPI client is the only
- * transport for API paths. A raw `fetch("/v1/...")` skips the auth
- * interceptors on the generated singleton, so the request silently
- * ships without the session token / CSRF headers.
- */
 const rawApiFetchMessage =
   "Raw fetch to /v1 bypasses the generated client's auth interceptors (session token/CSRF). Use the generated SDK function; if the endpoint has no generated type, it's missing from cloud.yaml (tag it with CLOUD_API_CLIENT_EXTENSION in the cloud repo).";
 
 const rawApiFetchRules = [
-  // fetch("/v1/...") - string-literal first argument.
   {
     selector:
       "CallExpression[callee.name='fetch'][arguments.0.value=/^\\/v1\\//]",
     message: rawApiFetchMessage,
   },
-  // fetch(`/v1/...`) - template literal starting with /v1/.
   {
     selector:
       "CallExpression[callee.name='fetch'][arguments.0.quasis.0.value.raw=/^\\/v1\\//]",
@@ -209,16 +172,6 @@ const rawApiFetchRules = [
   },
 ];
 
-/**
- * Header-literal rules - apply OUTSIDE the auth boundary only.
- *
- * The `lib/auth/` directory and `lib/api-interceptors.ts` are the only
- * places that legitimately set these headers. Restricting them to that
- * boundary keeps auth-header drift from spreading back across the
- * codebase.
- *
- * Path-scoped via the override block below.
- */
 const headerLiteralRules = [
   // No literal `X-Session-Token` strings outside the auth/interceptor
   // surface. It is the native-client session auth header; keep it centralized.
@@ -246,34 +199,12 @@ const headerLiteralRules = [
   },
 ];
 
-// Paths that legitimately produce/consume the auth headers.
-// Exempt from `headerLiteralRules` but still subject to
-// `universalAuthRules` and `darkPairedColorScaleRules`.
-//
-// `api-interceptors.test.ts` lives inside the auth boundary by design - it
-// exercises the central interceptor and must assert on the exact header
-// names. Centralizing the test next to the implementation it tests does
-// not weaken the guardrail.
 const authBoundaryAllowedPaths = [
   "src/lib/auth/**",
   "src/lib/api-interceptors.ts",
   "src/lib/api-interceptors.test.ts",
 ];
 
-/**
- * Paths that legitimately raw-fetch the local host's `/v1` routes.
- *
- * The local-mode seam talks to the local assistant HOST (the Vite dev
- * middleware, the Electron IPC bridge) at the conductor's route shapes -
- * lifecycle, pairing, devices, lockfile, readyz. Those endpoints are served
- * by the host on this machine, never by the cloud API, so they will never
- * appear in platform.yaml and carry no generated client. Their
- * authentication is the host's loopback/origin boundary, not the session
- * interceptors the raw-fetch ban exists to protect.
- *
- * Exempt from `rawApiFetchRules` only; still subject to the auth-header and
- * storage rules.
- */
 const localModeHostAllowedPaths = [
   "src/lib/local-mode.ts",
   "src/lib/devices/my-device.ts",
@@ -375,28 +306,13 @@ const eslintConfig = defineConfig([
       // See https://react.dev/reference/eslint-plugin-react-hooks
       // -----------------------------------------------------------------------
 
-      // 69 pre-existing violations - synchronous setState inside
-      // useEffect bodies. Many are legitimate "reset state when key
-      // changes" patterns that require restructuring (React 19 key-based
-      // reset, useSyncExternalStore, or effect → event handler lift).
       "react-hooks/set-state-in-effect": "off",
 
-      // 34 pre-existing violations - many intentional (mount-only
-      // effects, stable-ref deps). Warn gives visibility in editor
-      // without blocking CI while the codebase is incrementally fixed.
       "react-hooks/exhaustive-deps": "warn",
 
-      // 11 pre-existing violations - React Compiler can't preserve
-      // existing manual memoization because inferred deps differ from
-      // specified deps. Requires case-by-case analysis.
       "react-hooks/preserve-manual-memoization": "off",
     },
   },
-  // Override: files inside the auth boundary may use the auth-header
-  // literals. The `createClient` ban and the storage-of-credentials
-  // bans still apply - they have no legitimate exception anywhere.
-  // Restate `no-restricted-syntax` with everything EXCEPT the header
-  // literal rules, since flat-config replaces the array on override.
   {
     files: authBoundaryAllowedPaths,
     rules: {
@@ -409,10 +325,6 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  // Override: the local-mode seam raw-fetches the local host's `/v1` routes
-  // (see `localModeHostAllowedPaths`). Restate `no-restricted-syntax` with
-  // everything EXCEPT the raw-fetch rules - the host's endpoints are not
-  // platform-API surfaces and never gain a generated client.
   {
     files: localModeHostAllowedPaths,
     rules: {

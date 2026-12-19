@@ -168,16 +168,6 @@ export interface BuildInspectorExportBatchedOptions {
   signal?: AbortSignal;
 }
 
-/**
- * Concurrency-limited variant of {@link buildInspectorExportZipBlob}.
- *
- * The original export issued one `Promise.all` over every log for provider
- * payloads and a second over every log for normalized sections, so a
- * conversation with N calls fired up to 2·N simultaneous requests (≈2k for a
- * 1k-call conversation), hammering the daemon. This version pulls both phases
- * through a fixed-size worker pool (default 10) and reports progress so the UI
- * can show a determinate progress bar instead of an open-ended spinner.
- */
 export async function buildInspectorExportZipBlobBatched(
   context: LlmContextResponse,
   {
@@ -202,7 +192,6 @@ export async function buildInspectorExportZipBlobBatched(
   };
   onProgress?.({ completed, total });
 
-  // Phase 1 - raw provider payloads, one per log.
   const payloads = await mapWithConcurrency(
     context.logs,
     concurrency,
@@ -214,7 +203,6 @@ export async function buildInspectorExportZipBlobBatched(
     signal,
   );
 
-  // Phase 2 - normalized sections, only for logs that lack them inline.
   const sectionsByLogId = new Map<
     string,
     Pick<LLMRequestLogEntry, "requestSections" | "responseSections">

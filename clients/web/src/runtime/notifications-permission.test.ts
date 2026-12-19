@@ -1,13 +1,3 @@
-/**
- * `ensureNotificationPermission` concurrency, on the desktop-browser branch.
- *
- * The prompt is answered by a human who is (by construction) in another
- * app when the first notification intent lands, so intents keep arriving
- * while it sits open. They must queue behind that one prompt and post once
- * it resolves, rather than each resolving to `"prompt"` and dropping its
- * banner.
- */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // Force the desktop-browser branch: both guards must report false or
@@ -125,7 +115,6 @@ describe("ensureNotificationPermission single-flight", () => {
 
     await reachPrompt();
 
-    // Nothing can post yet - the prompt is still open.
     expect(posted).toEqual([]);
 
     // The user returns and clicks Allow.

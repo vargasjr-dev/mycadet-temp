@@ -14,13 +14,6 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import { Button, Card, Input } from "@mycadet/design-library";
 import { useTranslation } from "@/i18n";
 
-/**
- * Mechanically humanize a structured identifier like `slack_channel` or
- * `app_token` into "Slack channel" / "App token" - split on underscores and
- * capitalize the first letter of the first word. Intentionally generic: no
- * per-service or per-field lookup table. Credential-specific naming is the
- * model/skill's job, not this shared component's.
- */
 function humanizeIdentifier(raw: string): string {
   const words = raw.split("_").filter(Boolean);
   if (words.length === 0) {

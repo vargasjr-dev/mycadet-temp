@@ -1,21 +1,3 @@
-/**
- * composer-store - Zustand store for chat composer state.
- *
- * Owns:
- * - Draft text input (per-conversation persistence to localStorage)
- * - File attachments (upload lifecycle, error state, blob URL management)
- * - "Draft restored" notice signal
- *
- * Both `ActiveChatView` (orchestration) and `ChatMainPanel` (rendering)
- * access this store directly - eliminating the 14-prop relay that previously
- * threaded draft + attachment state between them.
- *
- * Conversation-switch coordination is triggered by `chat-session-store`'s
- * `switchToConversation` action, which calls `handleConversationSwitch` (draft
- * save/restore) and either `resetAttachments` or `fullReset` (attachment
- * cleanup, with blob URL revocation on assistant switches).
- */
-
 import { create } from "zustand";
 
 import { createSelectors } from "@/utils/create-selectors";
@@ -38,8 +20,6 @@ import { sniffBlobMimeType } from "@/utils/mime-sniff";
 // Types
 // ---------------------------------------------------------------------------
 
-/** Attachment metadata known before the upload completes - same server-canonical
- *  fields as {@link AttachmentMetadata} minus the server-assigned `id`. */
 type LocalAttachmentMetadata = Omit<AttachmentMetadata, "id">;
 
 /** Attachment that is currently being uploaded. */
@@ -61,12 +41,6 @@ export interface FailedAttachmentUpload extends LocalAttachmentMetadata {
   error: string;
 }
 
-/**
- * Reference to a native filesystem path (e.g. a dropped folder in the Electron
- * desktop app). Unlike file attachments, nothing is uploaded - the path is
- * inserted into the sent message as textual context so the assistant knows
- * which folder to work with. The renderer only holds the path string.
- */
 export interface PathReferenceAttachment {
   kind: "path-reference";
   localId: string;
@@ -102,12 +76,6 @@ export type ChatAttachment =
 
 const STORAGE_KEY_PREFIX = "cadet:chatDrafts:";
 
-/**
- * Size limit enforced on the client before we attempt an upload. The cloud
- * backend caps attachments at 50 MB (`_MAX_ATTACHMENT_BYTES`) - we use the same
- * value here so the UI can reject oversized files immediately instead of
- * round-tripping the upload just to surface an error.
- */
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
@@ -242,11 +210,6 @@ export interface ComposerState {
 }
 
 export interface ComposerActions {
-  /**
-   * Count a selection write starting (delta +1) or settling (delta -1) for a
-   * composer scope - the send gate reads it to hold sending while a mode
-   * selection is still in flight.
-   */
   bumpSelectionSaving: (scope: string, delta: number) => void;
   // --- Draft input actions ---
   setInput: (value: string | ((prev: string) => string)) => void;
@@ -312,21 +275,10 @@ export interface ComposerActions {
   ) => void;
   /** Clear the restored draft notice. */
   clearRestoredDraftNotice: () => void;
-  /**
-   * Restore the saved draft for `key` into the composer, but only when the
-   * composer is empty, so cold-load restore (page reload) never clobbers text
-   * already present from a deep link or starter prefill. Surfaces the "Draft
-   * restored" notice when it acts.
-   */
   restoreDraftIfEmpty: (key: string) => void;
 
   // --- Attachment actions ---
   addFiles: (files: FileList | File[], assistantId: string | null) => void;
-  /**
-   * Queue one or more native filesystem paths as `path-reference` attachments.
-   * Nothing is uploaded - the path is included in the sent message content so
-   * the assistant can operate against the folder in place.
-   */
   addPathReferences: (paths: string[]) => void;
   /**
    * Stage inbox emails as `email-reference` attachments. Nothing is uploaded;
@@ -335,8 +287,6 @@ export interface ComposerActions {
    */
   addEmailReferences: (emails: EmailReference[]) => void;
   removeAttachment: (localId: string) => void;
-  /** Clear all attachments (e.g. after successful send). Does NOT revoke
-   * preview URLs - sent message bubbles still need them. */
   resetAttachments: () => void;
   /** Clear all attachments AND revoke preview URLs (e.g. on assistant switch). */
   fullReset: () => void;
@@ -347,15 +297,9 @@ export interface ComposerActions {
 
 type ComposerStore = ComposerState & ComposerActions;
 
-// ---------------------------------------------------------------------------
-// Internal mutable state (not reactive - never triggers re-renders)
-// ---------------------------------------------------------------------------
-
-/** In-memory draft map - survives renders without causing them. */
 let draftsMap = new Map<string, string>();
 /** The assistant ID whose drafts are currently loaded. */
 let currentAssistantId: string | null = null;
-/** Blob URLs for preview images - revoked on assistant switch or unmount. */
 const previewUrls = new Map<string, string>();
 /** Set of local IDs whose uploads have been cancelled. */
 const cancelledUploads = new Set<string>();
@@ -471,8 +415,6 @@ const useComposerStoreBase = create<ComposerStore>()((set, get) => ({
         }
       }
       persistDrafts(currentAssistantId, draftsMap);
-      // Reset input - the correct incoming draft (if any) will be restored
-      // by handleConversationSwitch when it fires in the post-render effect.
       set({ input: "", restoredDraftConversationId: null });
     }
     draftsMap = loadDrafts(assistantId);
@@ -611,9 +553,6 @@ const useComposerStoreBase = create<ComposerStore>()((set, get) => ({
           const storedMime = result.mimeType ?? localMime;
           const storedSize = result.sizeBytes ?? uploadFile.size;
 
-          // When the assistant stores a different image format than the local
-          // file (HEIC normalized to JPEG), the local bytes may not be
-          // decodable by this renderer - preview the stored bytes instead.
           let previewSource: Blob = uploadFile;
           if (storedMime.startsWith("image/") && storedMime !== localMime) {
             const storedBlob = await fetchAttachmentContentBlob(
@@ -794,8 +733,6 @@ function markFailed(
 ) {
   set((s) => ({
     attachments: s.attachments.map((att) => {
-      // Only uploading attachments can transition to failed - path-references
-      // and already-uploaded rows aren't part of the upload flow.
       if (att.localId !== localId || att.kind !== "uploading") {
         return att;
       }
@@ -818,10 +755,6 @@ function revokePreview(localId: string) {
     previewUrls.delete(localId);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Derived selectors (not reactive state - compute in consumers)
-// ---------------------------------------------------------------------------
 
 /** Number of attachments currently uploading. */
 export function selectUploadingCount(attachments: ChatAttachment[]): number {

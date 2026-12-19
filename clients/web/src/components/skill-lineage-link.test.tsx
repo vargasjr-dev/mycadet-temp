@@ -1,12 +1,3 @@
-/**
- * Tests for `SkillLineageLink` - the quiet "Learned from this conversation"
- * link on skill detail surfaces. The component owns the render gate: only
- * assistant-memory skills with a recorded source conversation get a link.
- *
- * Rendered inside a `MemoryRouter` (the component emits a react-router
- * `<Link>`), via `@testing-library/react` on happy-dom.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";

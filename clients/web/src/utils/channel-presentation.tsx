@@ -1,18 +1,3 @@
-/**
- * Channel presentation registry - the single source of truth for how an
- * external messaging channel (Slack, Telegram, WhatsApp, phone, …) is
- * labelled and iconified across the web client.
- *
- * The chat surface tags conversations that originate from an external
- * channel (in the header and channel footer) with the channel's human
- * label and an icon so they read as distinct from native Cadet
- * conversations. This module is the "adapter" layer for that presentation:
- * add a channel here once and every surface picks it up.
- *
- * Channel ids match the daemon's `channelBinding.sourceChannel` /
- * `originChannel` values (see gateway `CHANNEL_IDS`).
- */
-
 import { createElement } from "react";
 import {
   Bot,

@@ -17,10 +17,6 @@ import { WebFetchCard } from "@/domains/settings/ai/web-fetch-card";
 import { WebSearchCard } from "@/domains/settings/ai/web-search-card";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 
-// ---------------------------------------------------------------------------
-// AiPage - layout shell
-// ---------------------------------------------------------------------------
-
 export function AiPage() {
   const assistantId = useActiveAssistantId();
   const isMobile = useIsMobile();

@@ -1,17 +1,6 @@
 import { isElectron } from "@/runtime/is-electron";
 import { type UpdateState } from "@mycadet/ipc-contract";
 
-/**
- * Per-capability wrapper for the Electron host's auto-update bridge.
- * Matches the established shape (`app-info.ts`, `power-events.ts`,
- * `connectivity.ts`): feature code never touches `window.cadet.*`
- * directly, and the cross-platform branch lives here.
- *
- * Off Electron (web build, Capacitor iOS): all functions are safe
- * no-ops - `getUpdateState` returns idle, subscriptions return
- * unsubscribe-noops, and imperative triggers are swallowed.
- */
-
 /** Snapshot the current update state. Returns idle off Electron. */
 export async function getUpdateState(): Promise<UpdateState> {
   if (!isElectron()) {

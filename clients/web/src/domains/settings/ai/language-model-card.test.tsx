@@ -1,12 +1,3 @@
-/**
- * Tests for `LanguageModelCard` - the default-provider availability notice
- * (M7 PR 3).
- *
- * Mocks the generated SDK boundary; the availability GET flows through the
- * real generated react-query wrappers, and the server's message renders
- * verbatim (the daemon owns the explainable wording).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

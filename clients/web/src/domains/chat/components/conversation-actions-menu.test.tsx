@@ -761,10 +761,6 @@ describe("ConversationActionsMenu - mobile panel details", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ConversationActionsSheet - shared controlled sheet (row long-press + ellipsis)
-// ---------------------------------------------------------------------------
-
 describe("ConversationActionsSheet", () => {
   test("renders the actions title and the provided items", () => {
     const html = renderToStaticMarkup(

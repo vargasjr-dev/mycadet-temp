@@ -1,10 +1,3 @@
-/**
- * Tests for `createAmplitudeSmoother` - the VU-meter ballistic behind the
- * listening waves. The contract that matters: fast attack / slow release
- * asymmetry, and frame-rate independence (same elapsed time → same value,
- * regardless of how many frames it was split across).
- */
-
 import { describe, expect, test } from "bun:test";
 
 import { createAmplitudeSmoother } from "@/domains/chat/voice/voice-room/voice-motion";

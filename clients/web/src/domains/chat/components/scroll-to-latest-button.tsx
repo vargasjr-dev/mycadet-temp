@@ -4,17 +4,6 @@ import { useTranslation } from "@/i18n";
 
 import { ChatPill } from "@/components/chat-pill";
 
-/**
- * Pill-shaped "Go to Newest" affordance shown above the composer when the
- * user has scrolled far enough up that the scroll coordinator reports
- * `showScrollToLatest`. Clicking pins the transcript back to the latest
- * message.
- *
- * When `isAssistantBusy` is true, a 3-dot pulse animation renders at the start
- * of the pill to signal that more content is still arriving out of view -
- * matches the macOS TypingIndicatorView phase pattern used by the inline
- * "thinking" row in `TranscriptRow`.
- */
 export function ScrollToLatestButton({
   onClick,
   isAssistantBusy = false,

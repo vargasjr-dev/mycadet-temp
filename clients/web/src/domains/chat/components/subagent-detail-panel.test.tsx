@@ -235,11 +235,6 @@ describe("SubagentDetailPanel - timeline empty state", () => {
   });
 
   test("non-empty events that project to zero steps do NOT render 'No events yet'", () => {
-    // A lone `tool_result` with no preceding in-flight `tool_call` is
-    // intentionally dropped by `computeSubagentCardData`, so `steps` is
-    // empty while `entry.events` is non-empty. The empty state must gate on
-    // raw events, so "No events yet" must NOT appear (and the timeline
-    // renders - a no-op for zero steps).
     render(
       <SubagentDetailPanel
         entry={makeEntry({
@@ -720,16 +715,12 @@ describe("SubagentDetailPanel - nested tool detail", () => {
   test("clicking a timeline tool pill swaps the body to the tool detail while keeping the header", () => {
     render(<SubagentDetailPanel entry={entryWithTool(true)} onClose={noop} />);
 
-    // Timeline view first - the subagent avatar leads the header.
     expect(screen.getByTestId("timeline")).toBeDefined();
     expect(screen.queryByLabelText("Back to timeline")).toBeNull();
     expect(screen.getByTestId("avatar")).toBeDefined();
 
     fireEvent.click(screen.getByTestId("timeline-pill"));
 
-    // Detail body is shown (tool input + Output sections). The nested view
-    // omits the "Technical details" label - redundant under the subagent
-    // header + "Back" affordance, so it must NOT appear.
     expect(screen.queryByText("Technical details")).toBeNull();
     expect(screen.getByText("Output")).toBeDefined();
     expect(screen.getByText("file-listing-output")).toBeDefined();
@@ -807,8 +798,6 @@ describe("SubagentDetailPanel - nested tool detail", () => {
     expect(screen.getByText("Output")).toBeDefined();
     fireEvent.click(screen.getByLabelText("Back to timeline"));
 
-    // The group the user had open is still expanded - the lifted expand state
-    // survived the timeline unmounting.
     expect(screen.getByTestId("timeline-expand").textContent).toBe(
       "group-open",
     );

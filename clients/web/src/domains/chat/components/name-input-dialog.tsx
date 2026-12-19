@@ -11,32 +11,12 @@ import {
   GROUP_ICON_NAMES,
 } from "@/domains/chat/utils/group-icon-registry";
 
-/**
- * In-app dialog for entering or editing a name - used to rename a conversation,
- * create a group ("New group"), and rename a group. Replaces the browser's
- * native `window.prompt`, which renders as an OS-themed "www.mycadet.ai says"
- * alert that doesn't match the app's chrome, has no consistent keyboard / focus
- * behavior on macOS Safari + iOS, and is disabled entirely in the Electron
- * desktop client.
- *
- * Fully controlled: the caller owns `open`, `initialValue`, and the labels, and
- * routes submit / cancel back. State is intentionally local (there's no
- * server-side draft to mirror), which keeps the component trivially testable.
- *
- * Group dialogs may additionally opt into an icon picker via `iconPicker`;
- * the chosen icon name rides along as `onSubmit`'s second argument.
- */
 interface NameInputDialogProps {
   open: boolean;
   /** Dialog heading, e.g. "Rename conversation", "New group", "Rename group". */
   title: string;
   /** Confirm-button label, e.g. "Save" or "Create". */
   submitLabel: string;
-  /**
-   * Initial input value - empty when creating, the current name when renaming
-   * (pre-selected so typing replaces it in one motion, matching the native
-   * prompt's behavior).
-   */
   initialValue: string;
   /**
    * When set, renders a group-icon picker below the name field, seeded with
@@ -181,16 +161,11 @@ export function NameInputDialog({
         // `aria-describedby` requirement rather than adding a throwaway
         // description sentence.
         aria-describedby={undefined}
-        // Radix would otherwise leave the cursor at the start of the
-        // pre-filled value - select-all so typing replaces it in one motion,
-        // the same UX as `window.prompt`.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const input = inputRef.current;
           if (input) {
             input.focus();
-            // iOS Safari/WKWebView ignores selection APIs called
-            // synchronously during focus - defer to the next frame.
             requestAnimationFrame(() => {
               input.setSelectionRange(0, input.value.length);
             });

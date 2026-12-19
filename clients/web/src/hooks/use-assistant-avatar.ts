@@ -222,12 +222,6 @@ export interface AvatarReadWithState extends AvatarRead {
   state: AvatarState;
 }
 
-/**
- * Resolve the avatar render mode from the authoritative `/avatar/state`
- * manifest (assistants on `MIN_VERSION`+). Throws on a null state so React
- * Query keeps the previously cached avatar instead of blanking out - see
- * the `retry` / `staleTime` options below.
- */
 export async function fetchAvatarViaManifest(
   assistantId: string,
 ): Promise<AvatarReadWithState> {
@@ -251,21 +245,10 @@ export interface LegacyAvatarRead extends AvatarRead {
   conclusive: boolean;
 }
 
-/**
- * Pre-manifest render-mode inference for assistants without `/avatar/state`:
- * a custom image exists ⇒ render it; otherwise read the character-traits
- * sidecar. Mirrors the daemon's legacy file-precedence ordering and is kept
- * alive behind the version gate - see
- * `lib/backwards-compat/avatar-state-manifest.ts`.
- */
 export async function readAvatarViaLegacyFiles(
   assistantId: string,
 ): Promise<LegacyAvatarRead> {
   const image = await fetchAvatarImageUrlResult(assistantId);
-  // Skip the traits fetch when a custom image exists - the traits file is
-  // intentionally deleted on the daemon side in that case, so requesting it
-  // just generates 404s. `AvatarRenderer` only reads `traits` when there is
-  // no `customImageUrl`.
   if (image.status === "found") {
     return { traits: null, imageUrl: image.value, conclusive: true };
   }
@@ -345,7 +328,6 @@ export async function fetchAvatarViaLegacyFiles(
  * assistant version resolves.
  */
 export function useAssistantAvatar(options?: AssistantAvatarOptions) {
-  // The web bundle has one assistant loaded - the active one.
   const assistantId = useActiveAssistantId();
   const queryClient = useQueryClient();
   const activeSupportsManifest = useSupportsAvatarStateManifest();
@@ -437,10 +419,6 @@ export function useAssistantAvatar(options?: AssistantAvatarOptions) {
           : fetchAvatarViaLegacyFiles(id),
       ]);
 
-      // Character components are needed for the animated SVG avatar but NOT
-      // for custom uploaded images - ChatAvatar renders those via a plain
-      // <img> tag. Only treat null components as a failure when there is no
-      // image to fall back on; otherwise the partial result is usable.
       if (!components && !imageUrl) {
         throw new Error("Failed to fetch character components");
       }

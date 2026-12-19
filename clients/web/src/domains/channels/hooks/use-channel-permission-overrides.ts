@@ -155,20 +155,6 @@ function cellsForBucket(
   }));
 }
 
-/**
- * Per-channel capabilities-tier persistence for a channel adapter's room
- * list: reads the gateway's channel-permission cells and writes/deletes
- * channel-ID-tier cells (one per non-guardian contact-type), plus the two
- * broader-scope default buckets (`channels` → adapter cell, `dm` →
- * channel_type:dm cell). Optimistic - the cell cache is patched immediately,
- * rolled back and toasted on failure, and revalidated on settle. Gated on the
- * version gate in `lib/backwards-compat/channel-access-controls.ts` (whether the
- * connected assistant can serve it); when off it reports `supported: false` with
- * no overrides or handlers.
- *
- * `adapter` filters the gateway's cell list, which returns every adapter's
- * cells (only caller today is Slack).
- */
 export function useChannelPermissionOverrides({
   assistantId,
   adapter,
@@ -188,10 +174,6 @@ export function useChannelPermissionOverrides({
     () => assistantChannelPermissionOverridesListQueryKey(pathOptions),
     [pathOptions],
   );
-  // The resolve query (the cell-less fall-through) is keyed separately and
-  // caches for 30s. A `channels`-bucket write changes an adapter-scope cell,
-  // which the resolve reads, so bucket writes must invalidate it too, or the
-  // per-channel rows keep their stale `defaultTier`.
   const resolveQueryKey = useMemo(
     () => ["channel-permission-resolve", assistantId, adapter] as const,
     [assistantId, adapter],
@@ -220,19 +202,6 @@ export function useChannelPermissionOverrides({
     [cells, adapter],
   );
 
-  // The default a cell-less room falls through to, resolved by the gateway
-  // (the same resolver the runtime evaluator uses over IPC) with the same
-  // coordinates the evaluator queries for this adapter's rooms - no
-  // conversation type, so broader-scope cells apply exactly as they would
-  // at tool time. A successful resolve with no cell returns null; the
-  // section composes the owner's global interactive threshold as the
-  // fall-through, mirroring the runtime's room default, and the display
-  // layer collapses it to the channel's two levels. POST-with-body read;
-  // the generated SDK has no query factory for it, so the queryFn calls
-  // the SDK directly. Fail-soft with no retries: the resolve route ships
-  // after the rest of the surface (0.10.7 gateways 404 it
-  // deterministically), and an errored query just leaves the badge at a
-  // plain "Default".
   const defaultQuery = useQuery({
     queryKey: resolveQueryKey,
     queryFn: async () => {

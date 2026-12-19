@@ -463,8 +463,6 @@ describe("RecentRunsCard", () => {
       "Skipped - outside active hours",
     );
     expect(document.body.textContent).not.toContain("$0.00");
-    // The reason is already inline - no expandable details affordance, so
-    // the row renders non-interactive.
     expect(document.querySelector('[role="button"]')).toBeNull();
   });
 
@@ -685,7 +683,6 @@ describe("SystemTasksSection", () => {
       }),
     );
 
-    // System jobs are collapsed by default - expand the disclosure first.
     fireEvent.click(screen.getByRole("button", { name: /System/i }));
 
     expect(screen.queryByLabelText("Toggle Heartbeat")).toBeNull();
@@ -717,7 +714,6 @@ describe("SystemTasksSection", () => {
       }),
     );
 
-    // System jobs are collapsed by default - expand the disclosure first.
     fireEvent.click(screen.getByRole("button", { name: /System/i }));
 
     expect(screen.queryByLabelText("Toggle Consolidation")).toBeNull();
@@ -780,13 +776,10 @@ describe("SystemTasksSection", () => {
       }),
     );
 
-    // System jobs are collapsed by default - expand the disclosure first.
     fireEvent.click(screen.getByRole("button", { name: /System/i }));
 
     expect(screen.getByText("Memory retrospective")).toBeTruthy();
     expect(screen.getByText("After conversation activity")).toBeTruthy();
-    // Event-driven: nextRunAt is always null and must render nothing -
-    // no "Next: -" placeholder.
     expect(document.body.textContent).not.toContain("Next:");
     expect(document.body.textContent).toContain(
       `Last: ${formatTimestamp(1_761_792_000_000)}`,

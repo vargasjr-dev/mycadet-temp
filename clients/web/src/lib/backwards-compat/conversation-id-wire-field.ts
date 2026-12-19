@@ -1,26 +1,3 @@
-/**
- * Backwards-compat gate: conversation-id wire field on POST /v1/messages
- * and GET /v1/events.
- *
- * The daemon's `handleSendMessage` and `handleSubscribeAssistantEvents`
- * accept either `conversationKey` (external-key lookup; materializes a
- * row on first use) or `conversationId` (direct internal-id lookup;
- * 404 on miss). Web mints draft conversation ids locally - see
- * `createDraftConversationId()` in
- * `domains/chat/utils/conversation-selection.ts`, and uses them as URL
- * keys before the daemon has minted anything, so the strict-lookup
- * `conversationId` path is unsafe for the first message of a new chat.
- * The gate stays parked above the current daemon version until the
- * draft-id flow moves to "daemon mints on first send, UI navigates on
- * the response"; at that point this whole module is removable.
- *
- * NOTE: this helper reads the version snapshot via
- * `useAssistantIdentityStore.getState()` rather than the `use.version()`
- * hook selector, so it's safe to call from non-hook contexts (event
- * handlers, async ops like `postChatMessage`).
- * For React-render paths that should re-render when the version flips,
- * use `useAssistantSupports(MIN_VERSION)` from `./utils.ts` directly.
- */
 import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { compareParsed, parseSemver } from "@/utils/semver";
 

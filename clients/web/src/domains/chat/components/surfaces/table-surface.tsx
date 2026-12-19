@@ -87,12 +87,6 @@ interface TableSurfaceProps {
 }
 
 export function TableSurface({ surface, onAction }: TableSurfaceProps) {
-  // The wire keeps surface `data` opaque; narrow it with the canonical schema
-  // (tolerant - malformed deliveries with no `rows`/`columns` collapse to
-  // empty arrays instead of crashing on `data.rows.filter`, and a near-empty
-  // container is the right shape for "we don't know what to show"). Memoized
-  // on the payload identity because `useSelectionState` keys its optimistic
-  // overrides on the rows array's reference.
   const data = useMemo<TableSurfaceData>(() => {
     const parsed = TableSurfaceDataSchema.safeParse(surface.data);
     return parsed.success ? parsed.data : { columns: [], rows: [] };

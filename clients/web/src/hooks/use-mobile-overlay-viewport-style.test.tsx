@@ -1,11 +1,3 @@
-/**
- * Tests for `useMobileOverlayViewportStyle` - the keyboard-aware positioning
- * style shared by the mobile full-screen overlays.
- *
- * The hook composes `useIsMobile` + `useVisibleViewport`; both are mocked so
- * each test drives an explicit platform / viewport state.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 

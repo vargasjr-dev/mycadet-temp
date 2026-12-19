@@ -1,19 +1,9 @@
-/**
- * Pure interface types consumed by the interaction state machine and
- * other state-management modules. Framework-agnostic - no routing or
- * SSR dependencies.
- */
-
 import type {
   AllowlistOption,
   DirectoryScopeOption,
   QuestionEntry,
   ScopeOption,
 } from "@mycadet/assistant-api";
-
-// ---------------------------------------------------------------------------
-// Chat UI state types - used by interaction store and chat domain
-// ---------------------------------------------------------------------------
 
 export interface PendingSecretState {
   requestId: string;
@@ -131,9 +121,3 @@ export interface PendingAcpConnectState {
    */
   conversationId?: string | null;
 }
-
-// ---------------------------------------------------------------------------
-// Subagent event types - canonical types now live in
-// `@mycadet/assistant-api` (see `subagent-event.ts` /
-// `subagent-status-changed.ts`). Re-imported by consumers from
-// that package directly.

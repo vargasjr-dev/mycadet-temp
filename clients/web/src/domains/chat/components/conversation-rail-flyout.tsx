@@ -1,18 +1,3 @@
-/**
- * Flyout body shown when a collapsed-rail group icon is opened.
- *
- * Rows here are deliberately lighter than the full sidebar: no right-click
- * context menu, no hover marquee, no drag, but they keep the trailing
- * actions menu. Selecting a row closes the flyout popover and then runs the
- * normal select (which also closes the overlay sidebar on mobile).
- *
- * A section can hold an unbounded number of conversations (Chats, or the All
- * view's whole list), and a popover that mounts every one of them would jank
- * on open. Past {@link CONVERSATION_LIST_VIRTUALIZE_THRESHOLD} rows the list
- * windows instead, against the popover's own scrollport rather than a box of
- * its own, so the flyout keeps a single scrollbar and its full height.
- */
-
 import { VirtualList } from "@mycadet/design-library/components/virtual-list";
 
 import { CONVERSATION_LIST_VIRTUALIZE_THRESHOLD } from "@/domains/chat/components/conversation-nav-section";

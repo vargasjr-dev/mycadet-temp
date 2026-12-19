@@ -76,10 +76,6 @@ export const Active: Story = {
   },
 };
 
-/**
- * Thinking pill - the new brain-branded, clickable reasoning step. Opens the
- * full reasoning in the shared tool-detail drawer when clicked.
- */
 export const Thinking: Story = {
   args: {
     iconName: "brain",
@@ -100,12 +96,6 @@ export const ThinkingActive: Story = {
   },
 };
 
-/**
- * Web variant - the same pill chrome with the site favicon as the glyph,
- * rendered as an anchor that opens the source in a new tab. Used for
- * web-search result sources. (Storybook shows the monogram fallback since the
- * sandbox can't reach external favicons.)
- */
 export const Web: Story = {
   args: {
     variant: "web",
@@ -115,11 +105,6 @@ export const Web: Story = {
   },
 };
 
-/**
- * Several web pills laid out the way `WebSearchStepRow` renders them - a
- * `flex flex-wrap` row. The 240px per-pill cap (with truncation) lets 2–3
- * pills sit on each row instead of one-per-row even with long page titles.
- */
 export const WebResults: Story = {
   parameters: {
     controls: { disable: true },

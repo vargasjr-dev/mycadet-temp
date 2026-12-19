@@ -2,9 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// The transcript reveal leans on the app's global CSS (content tokens, the
-// `--room-*` vars) - Storybook's preview.css only pulls Tailwind, so import the
-// app stylesheet to get them.
 import "@/index.css";
 
 import { BUNDLED_COMPONENTS } from "@/utils/avatar-bundled-components";
@@ -18,22 +15,6 @@ import {
   VOICE_ASSISTANT_CAPTION_CLASS,
   VoiceTranscriptText,
 } from "./voice-transcript-text";
-
-/**
- * Iteration harness for the voice room's live captions - the room's two text
- * zones streaming the current turn word-by-word: the user's speech as a small
- * pill above the eyes, the assistant's as large untreated text below them.
- *
- * The scenes simulate a live session by streaming a canned utterance into the
- * real live-voice store one word at a time (no mic / STT / TTS), so the reveal,
- * leading-edge tone, and partial→final hand-off all behave exactly as in the
- * app. Scrub `wordMs` for the pace of speech and bump `replay` to run the
- * utterance again.
- *
- * The scene frame stands in for the room box: the zones anchor off *it*, not
- * the window, so keep `minHeight` in the range of a real viewport or the two
- * zones will crowd the centerpiece.
- */
 
 // A sample avatar color so the room tone (and the `--room-*` caption vars)
 // resolve as they would over a real character look.
@@ -49,11 +30,6 @@ const ASSISTANT_LINE =
 
 type Role = "user" | "assistant" | "both";
 
-/**
- * Stream `text` into a setter one word at a time, restarting whenever `replay`
- * or the pace changes. Returns nothing - it drives the store the component under
- * test reads from.
- */
 function useWordStream(
   words: string[],
   wordMs: number,
@@ -74,9 +50,6 @@ function useWordStream(
       i += 1;
       onWordRef.current(words.slice(0, i).join(" "));
     };
-    // Land the first word synchronously so the scene never renders an empty
-    // frame - screenshots and visual sweeps otherwise capture a blank panel
-    // during the first interval tick.
     if (words.length > 0) {
       step();
     }
@@ -202,20 +175,8 @@ const meta: Meta<typeof AmbientTranscriptScene> = {
 export default meta;
 type Story = StoryObj<typeof AmbientTranscriptScene>;
 
-/**
- * The ambient captions over a live-streamed turn: each word fades + rises +
- * de-blurs in and the newest word carries the brighter leading-edge tone. The
- * two zones frame the centerpiece - your speech in a small pill above it, the
- * assistant's at full size below - sharing one centered measure so neither
- * pulls the room off its spine. Scrub `role` and `wordMs`.
- */
 export const Playground: Story = {};
 
-/**
- * The reveal mechanics in isolation - `VoiceTranscriptText` fed a plain growing
- * string, no store, on a neutral surface. Useful for tuning the per-word
- * entrance and the leading-edge tone without the room plumbing.
- */
 export const Reveal: Story = {
   argTypes: {
     role: { table: { disable: true } },
@@ -228,12 +189,6 @@ export const Reveal: Story = {
   render: (args) => <RevealScene wordMs={args.wordMs} replay={args.replay} />,
 };
 
-/**
- * The spoken-word cursor look: the full sentence has already
- * streamed in, but a static mid-sentence `highlightIndex` keeps the bright
- * leading-edge tone on the word currently being spoken - the text ahead of the
- * cursor stays muted instead of the highlight parking on the final word.
- */
 export const SpokenWordHighlight: Story = {
   argTypes: {
     role: { table: { disable: true } },

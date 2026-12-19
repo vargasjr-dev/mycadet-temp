@@ -1,19 +1,3 @@
-/**
- * Generates the web's API clients - the one script `openapi-ts` runs.
- *
- * Pipeline:
- *   1. Ensure the source specs are current: each generator's `--check` mode
- *      byte-compares against the spec on disk, so a rerun only writes when
- *      the route tables actually changed.
- *   2. Transform the specs for web consumption (proxied paths, assistant_id).
- *   3. Run hey-api's codegen - skipped entirely when a content hash of the
- *      three specs + the transform/config inputs matches the last run's
- *      stamp, so repeated installs don't re-churn `src/generated`.
- *
- * Inputs are hashed, not mtime-dated: the transforms rewrite their outputs
- * on every run, so wall-clock freshness is meaningless here.
- */
-
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,17 +12,6 @@ const GENERATORS: Array<[string, string]> = [
   ["../../gateway", "generate:openapi"], // → gateway/openapi.json
 ];
 
-// The generated builders interpolate path params verbatim: a missing or
-// empty id interpolates `/v1/assistants/{assistant_id}/config` down to
-// `/v1/assistants/config` (PLURAL) - a different route that 404s far from
-// the bug's source. hey-api's template skips such params, so the generation
-// pipeline rewrites the skip into the singular resolution: strip the
-// placeholder and singularize the collection segment, landing on the
-// unscoped "current assistant" dial (`/v1/assistant/config`, SINGULAR) -
-// the shape every server already speaks for the assistantless call. The
-// Singularization is hyperspecific to `assistants` - the only noun whose
-// singular spelling is a real route shape, and doubles as the canary: a
-// hey-api template change fails loudly here instead of regressing silently.
 const PATH_PARAM_SKIP = `      if (value === undefined || value === null) {
         continue;
       }`;
@@ -112,7 +85,6 @@ function outputsExist(): boolean {
   );
 }
 
-// 1. Source specs - regenerate only when stale (missing or content-drifted).
 for (const [pkgDir, script] of GENERATORS) {
   const cwd = resolve(WEB_ROOT, pkgDir);
   const check = spawnSync("bun", ["run", script, "--", "--check"], {
@@ -127,12 +99,9 @@ for (const [pkgDir, script] of GENERATORS) {
   }
 }
 
-// 2. Web-facing transforms - top-level scripts, executed in-process in
-// sequence (literal dynamic imports keep knip's dependency graph honest).
 await import("./transform-daemon-spec.ts");
 await import("./transform-gateway-spec.ts");
 
-// 3. hey-api codegen - skip when the inputs match the last generation.
 const hash = hashInputs();
 if (outputsExist() && existsSync(STAMP_PATH)) {
   try {

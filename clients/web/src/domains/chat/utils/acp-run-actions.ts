@@ -56,8 +56,6 @@ export async function stopAcpRun(acpSessionId: string): Promise<void> {
       throw new Error(`Failed to stop ACP run: ${response?.status}`);
     }
   } catch (err) {
-    // The cancel didn't land - roll back the optimistic `cancelled` so the run
-    // and its Stop control reappear (the subprocess may still be streaming).
     if (prevStatus !== undefined) {
       useAcpRunStore
         .getState()

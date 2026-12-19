@@ -37,10 +37,6 @@ export function composerModelProfileSelectionFixture(): ModelProfileSelection {
   };
 }
 
-/**
- * The daemon's composer preferences the selection legs record - the wire
- * keys stay mode-named (`lastModeId`/`favoriteModeIds`), a daemon contract.
- */
 export function composerPreferencesFixture() {
   return {
     favoriteModeIds: [] as string[],

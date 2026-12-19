@@ -25,30 +25,10 @@ export interface UseEdgeSwipeDrawerArgs {
   enabled: boolean;
   /** Fired when the gesture confirms, so the caller can mount the panel to drag. */
   onDragStart: () => void;
-  /** Fired when the swipe is released past the commit threshold - open the drawer. */
   onOpen: () => void;
-  /** Fired once a non-committed gesture has snapped closed - the caller can unmount. */
   onSettle: () => void;
 }
 
-/**
- * Left-edge swipe-to-open-menu for the mobile chat shell - the opening
- * counterpart to `useEdgeSwipeBack`, sharing the same `useEdgeSwipe`
- * detection engine.
- *
- * The panel tracks the finger from off-screen-left, its right edge anchored to
- * the finger's absolute position so it stays under the finger wherever in the
- * activation band the swipe began; releasing past the commit threshold hands
- * off to a short slide-to-open animation, and releasing short snaps it back
- * closed. Because detection lives in the shared engine and this hook
- * suppresses itself whenever a back-swipe owner is active (via the caller's
- * `enabled`), a single left-edge swipe never both opens the menu and
- * navigates back.
- *
- * Like `useEdgeSwipeBack`, the drag transform is applied imperatively (React
- * state can't keep up with a 60fps drag); React owns the resting transform,
- * and this hook clears its inline styles once each animation settles.
- */
 export function useEdgeSwipeDrawer({
   panelRef,
   enabled,

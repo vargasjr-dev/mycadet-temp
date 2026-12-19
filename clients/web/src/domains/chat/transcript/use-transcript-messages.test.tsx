@@ -61,11 +61,6 @@ describe("useTranscriptMessages reference stability", () => {
     expect(first.map((m) => m.id)).toEqual(["a1"]);
     const snapshotBefore = useChatSessionStore.getState().snapshot;
 
-    // A turn-lifecycle event mints a new snapshot object but leaves `messages`
-    // (transcript content) untouched. The reducer reuses the same `messages`
-    // array reference for these events, so the derived transcript must stay
-    // referentially stable - this is what keeps the SSE burst that accompanies
-    // an app surface arriving mid-stream from thrashing every downstream memo.
     act(() => {
       useChatSessionStore
         .getState()

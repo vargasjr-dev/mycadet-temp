@@ -74,8 +74,6 @@ export function getDiskPressureChatBlockReason({
     return null;
   }
 
-  // Do not block while the status is still loading - let the user type freely
-  // until we know acknowledgement is actually required.
   if (!hasResolvedStatus) {
     return null;
   }

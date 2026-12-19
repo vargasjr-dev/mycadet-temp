@@ -1,16 +1,3 @@
-/**
- * The personality page - drilled into from the assistant overview. Same
- * avatar-tinted stage (eyes peeking from the bottom) with the five trait
- * sliders from research onboarding; "Update personality" composes the
- * slider values into the personality system-message and runs it as an
- * identity rewrite turn, so the assistant rewrites its own identity files
- * in the new voice.
- *
- * The dial positions persist in a workspace sidecar
- * (`data/personality-sliders.json`): saved after a successful rewrite,
- * read back to seed the sliders so they reopen where the user left them.
- */
-
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { Fragment, useState } from "react";

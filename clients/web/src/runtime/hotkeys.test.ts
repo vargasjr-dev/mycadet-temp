@@ -55,10 +55,6 @@ describe("onHotkeysChange", () => {
   });
 });
 
-// Version skew: a newer web bundle can run against an older preload whose
-// platform is still "electron" but which predates the hotkeys channel. Every
-// wrapper must degrade to its safe fallback rather than throw - the settings
-// route mounts these on navigation.
 describe("older preload lacking the hotkeys channel", () => {
   test("getHotkeys resolves empty, setHotkey no-ops, onChange returns no-op", async () => {
     runningInElectron = true;

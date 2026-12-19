@@ -1,25 +1,3 @@
-/**
- * Consolidates onboarding state, refs, and effects that previously lived
- * as scattered pieces in ActiveChatView.
- *
- * Owns:
- * - `pendingOnboardingContextRef` - pre-chat context for the first send
- * - `onboardingDraftConversationIdRef` - draft conversation created during onboarding
- * - `didOnboarding` / `onboardingConversationId` / `onboardingChoiceEligible` - lifecycle flags
- * - `?onboarding=1` search-param signal consumption effect
- * - choice-card eligibility derivation from the pending pre-chat context
- *
- * Does NOT own:
- * - Auto-send of the initial message (depends on `sendMessage` from `useSendMessage`,
- *   which itself consumes the refs this hook creates - keeping auto-send here
- *   would create a circular initialization dependency)
- * - Reachability probe (same reason - depends on reachability from a sibling hook)
- *
- * Returns:
- * - Refs consumed by `useSendMessage` and `useConversationLoader` (shared ownership)
- * - Flags consumed by `ChatMainPanel` via props
- */
-
 import { type MutableRefObject, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -42,7 +20,6 @@ export interface UseOnboardingOrchestratorResult {
   onboardingChoiceEligible: boolean;
   /** The draft conversation created for the onboarding flow. */
   onboardingConversationId: string | null;
-  /** Shared with `useSendMessage` - pre-chat context for the first send. */
   pendingOnboardingContextRef: MutableRefObject<PreChatOnboardingContext | null>;
   /** Shared with `useSendMessage` + `useConversationLoader`. */
   onboardingDraftConversationIdRef: MutableRefObject<string | null>;

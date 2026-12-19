@@ -1,32 +1,3 @@
-/**
- * Zustand store for viewer UI state.
- *
- * Manages panel navigation and the app/document viewer lifecycle as
- * direct named actions.
- *
- * **State managed:**
- * - `mainView`, which top-level panel is displayed
- * - `activeAppId` / `openedAppState` - app viewer
- * - `appLoad`: the app request in flight, owning which settlement may write
- * - `activeDocumentTarget` / `openedDocumentState` - document viewer, holding
- *   a document surface or a read-only preview of a workspace file
- * - `isAppMinimized` - mobile-only: app viewer minimized
- * - `intelligenceTab` - sub-tab inside the intelligence panel
- * - `viewBeforeDocument` / `viewBeforeSubagentDetail` / `viewBeforeToolDetail` / `viewBeforeWorkflowDetail` / `viewBeforeAcpRunDetail` - previous view for restoration
- * - `activeSubagentId` - subagent detail panel
- * - `activeToolDetail` - tool-call detail drawer payload
- * - `activeActivitySteps` - activity-steps side panel payload (a group's full timeline)
- * - `activeMessageFiles` - message-files side panel payload (one message's attachments)
- * - `activeWorkflowRunId` - workflow detail panel
- * - `activeAcpRunId` - ACP run detail panel
- * - `activeBackgroundTaskId` - background-task detail panel
- * - `activeSkillDetailId` - skill detail panel
- *
- * App share/deploy lifecycle lives in `domains/chat/deploy-store.ts`.
- *
- * Reference: {@link https://zustand.docs.pmnd.rs/}
- */
-
 import type { AnsweredQuestion } from "@mycadet/assistant-api";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { create } from "zustand";
@@ -75,40 +46,6 @@ type OverlayView =
  * the previous non-overlay view is preserved so the close action can restore
  * it. If already inside an overlay, the existing saved view is kept rather
  * than capturing the current overlay as the "back" destination.
- */
-/**
- * The daemon returns app-load failures as a structured error envelope
- * (`{ error: { code: "NOT_FOUND", message } }`) when the app reference
- * has been deleted server-side - that's the shape produced by
- * `httpError(...)` in `assistant/src/runtime/http-errors.ts`. The HeyAPI
- * client's `throwOnError: true` then throws that envelope as the catch
- * value. Treat it as an expected condition - the UI falls back to chat
- *, rather than a crash.
- *
- * **Narrow to the app-missing case via the message.** A bare `code:
- * "NOT_FOUND"` match would also swallow route-mismatch / version-skew
- * 404s (the daemon's catch-all returns `{ error: { code: "NOT_FOUND",
- * message: "Not found" } }`), and *those* are real telemetry we want
- * surfaced. The app-open handlers throw `NotFoundError("App not
- * found")` or `NotFoundError("App not found: ${appId}")` (see
- * `assistant/src/runtime/routes/app-routes.ts` and `app-management-routes.ts`),
- * so a `startsWith("App not found")` check matches the deleted-app case
- * specifically without swallowing routing bugs.
- *
- * **Two assumptions, both verified by `viewer-store.test.ts`:**
- *
- * 1. The daemon wraps the body in an `error` key (`assistant/src/runtime/http-errors.ts`).
- * 2. HeyAPI's `throwOnError: true` throws that body verbatim, not wrapped in
- *    an `Error` subclass (current behavior of `@hey-api/client-fetch`,
- *    bundled inline by `@hey-api/openapi-ts`).
- *
- * If a future HeyAPI upgrade wraps errors in an `Error` instance with the
- * body on a `.data` (or similar) property, this check silently stops
- * matching and NOT_FOUND noise comes back - graceful degradation,
- * not a crash. The accompanying test will still pass (it tests our helper's
- * contract, not HeyAPI's). The signal to update is the contract test
- * failing, at which point this function and its test get adjusted to the
- * new envelope shape.
  */
 export function isAppNotFoundError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) {
@@ -559,15 +496,6 @@ type ThinkingTarget = Pick<
   "messageId" | "thinkingGroupIndex" | "thinkingItemIndex" | "thinkingText"
 >;
 
-/**
- * Whether `active` addresses the same reasoning as `target`. Keys on the stable
- * (message, group, segment) identity when `target` carries one, so the match
- * holds while the reasoning text streams, and falls back to text equality for
- * identity-less targets (web-synthesized "Reading…" steps, stories/tests).
- *
- * Single source of truth for the inline thinking affordances' selected state
- * (`SingleActivity`, `MultiActivityGroup`) and the drawer toggle below.
- */
 export function sameThinkingTarget(
   active: ThinkingTarget,
   target: ThinkingTarget,
@@ -712,12 +640,6 @@ export interface ViewerActions {
    */
   toggleToolDetail: (payload: ToolDetailPayload) => void;
   closeToolDetail: () => void;
-  /**
-   * Ask the chat panel to open the trust-rule editor for `toolCallId`.
-   * Callable from any surface showing a tool call's detail (the tool-detail
-   * drawer, the activity-steps drill-in), including portal subtrees that
-   * can't reach the rule-editor state directly.
-   */
   requestRuleEditor: (toolCallId: string) => void;
 
   // --- Activity steps panel ---
@@ -1526,11 +1448,6 @@ const useViewerStoreBase = create<ViewerStore>()((set, get) => ({
 
   // --- Reset ---
 
-  /**
-   * Restore viewer state to its initial value. Does NOT reset share/deploy
-   * state - that lives in `useDeployStore` and has its own `reset()`.
-   * Callers that want a full UI reset should call both.
-   */
   reset: () => set({ ...INITIAL_STATE }),
 }));
 

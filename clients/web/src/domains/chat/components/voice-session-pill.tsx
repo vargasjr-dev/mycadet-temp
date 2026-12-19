@@ -339,15 +339,6 @@ export interface VoiceSessionErrorChipProps {
   onDismiss: () => void;
 }
 
-/**
- * Compact failed-session chip rendered in the pill's slot when a session
- * fails while no composer (and thus no composer failure `Notice`) is on
- * screen - Home, Library, the inspector, the fullscreen app viewer. Composes
- * the design-library `Tag` in its dismissible-chip form (negative tone,
- * `onRemove`), overriding only what the title-bar slot demands: the pill's
- * `h-8` height budget, pill radius, a subtle negative border, and the
- * Electron `no-drag` opt-out.
- */
 export function VoiceSessionErrorChip({
   message,
   onDismiss,

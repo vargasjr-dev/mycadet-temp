@@ -67,15 +67,8 @@ export function AppNavBar({
 }: AppNavBarProps) {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  // While the bar is acting as the minimized strip on mobile, tapping the
-  // title is the primary "open app" affordance - same callback as the
-  // chevron-up icon next to it.
   const titleClickEnabled = isMobile && isEditing === true && onEdit != null;
 
-  // When both share and deploy are available, collapse them into a single
-  // dropdown trigger so the right-side button group stays compact and the
-  // two actions live behind one affordance - matching the library card's
-  // `...` menu shape.
   const showShareDeployMenu = onShare != null && onDeploy != null;
 
   // An app is only treated as deployed when the caller can also hand the link
@@ -202,15 +195,6 @@ export function AppNavBar({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Share + Deploy to Vercel dropdown
-//
-// Single trigger that opens a dropdown listing both actions. Used whenever
-// both `onShare` and `onDeploy` are provided to the nav bar - collapses two
-// adjacent icon buttons into one affordance. Matches the library card's
-// `...` menu shape (desktop dropdown + mobile bottom sheet).
-// ---------------------------------------------------------------------------
 
 interface ShareDeployMenuTriggerProps {
   onShare: () => void;

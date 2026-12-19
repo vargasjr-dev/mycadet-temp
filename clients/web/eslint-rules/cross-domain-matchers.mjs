@@ -1,9 +1,3 @@
-/**
- * Shared helpers for the cross-domain-imports rule and the audit
- * script. Centralized so the lint gate and the snapshot generator
- * can never drift apart - if you add a new import form here, both
- * consumers pick it up.
- */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,23 +55,5 @@ export function targetDomainFor(source, importerFile) {
   return null;
 }
 
-/**
- * Regex capturing the module source from every import-like form
- * we need to scan in raw text (audit script). The captured group
- * is the specifier between the quotes. The lint rule does not
- * need this - it visits AST nodes directly.
- *
- * Forms covered:
- *   - `import x from "..."`
- *   - `import "..."` (side-effect)
- *   - `import("...")` (dynamic, including inline type imports)
- *   - `export ... from "..."`
- *   - `export * from "..."`
- *
- * Note: this is intentionally permissive - false positives only
- * cause harmless allow-list bloat (the rule won't fire on
- * non-imports), while false negatives let real violations slip
- * past the audit.
- */
 export const IMPORT_SOURCE_RE =
   /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;

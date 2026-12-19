@@ -1,18 +1,3 @@
-/**
- * Tests for `BACKGROUND_TASK_DESCRIPTOR` - the count-less background-process
- * descriptor for bash / host_bash tasks.
- *
- * Drives the real background-task store and asserts:
- *  - `useCardSummary` projects a seeded entry into `{ state, title, info }`
- *    with NO `count` (the defining trait of this kind), and passes `null`
- *    through when the entry is missing (the start race).
- *  - the static metadata (kind, pill variant, overlay/aria copy) matches the
- *    existing background-task overlay surface.
- *
- * `background-task-actions` is mocked so importing the descriptor (which wires
- * `onStop` to `stopBackgroundTask`) doesn't pull in the daemon SDK.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, renderHook } from "@testing-library/react";
 
@@ -100,8 +85,6 @@ describe("BACKGROUND_TASK_DESCRIPTOR - metadata", () => {
 
 describe("BACKGROUND_TASK_DESCRIPTOR - onOpenDetail", () => {
   test("opens the background-task detail panel through the openProcessDetail facade", () => {
-    // The descriptor routes through `openProcessDetail({ kind, id })`, which
-    // delegates to `openBackgroundTaskDetail` - assert the resulting state.
     BACKGROUND_TASK_DESCRIPTOR.onOpenDetail("bg-1");
 
     const state = useViewerStore.getState();

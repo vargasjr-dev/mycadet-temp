@@ -1,15 +1,3 @@
-/**
- * The assistant overview - the landing page of the About Assistant
- * section. A bento mosaic on a surface lightly tinted with the avatar's
- * color: the avatar and a typewritten "Hi, I'm {name}" greeting (with
- * inline rename) sit in the center cell, surrounded by organically-rounded
- * drill-down cards (Personality, Schedules, My Superpowers, Workspace,
- * Contacts, Channels - the replacement for the old tab bar), each carrying
- * one glanceable stat. On narrow or short viewports the mosaic collapses
- * to a stacked avatar + card grid of uniform tiles (icon, title, subtitle,
- * small stat line).
- */
-
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
@@ -119,10 +107,6 @@ const MINI_SECTION_KEYS = [
   "channels",
 ];
 
-/**
- * In-character center-text lines while the avatar is off hugging a card -
- * the greeting becomes his commentary on whatever you're pointing at.
- */
 const CARD_HOVER_LINE_KEY: Record<
   string,
   `identityOverview.cardHoverLine.${
@@ -164,7 +148,6 @@ const SCHEDULE_GHOSTS = [
   },
 ] as const;
 
-/** "14 Jul, 9:00 am" - compact next-fire time for the schedules preview. */
 function formatNextRun(nextRunAt: number): string {
   const date = new Date(nextRunAt);
   // A non-positive timestamp means no next run, and one outside Date's range
@@ -201,14 +184,6 @@ const BG_TINT_PERCENT = 14;
 const CARD_TINT_PERCENT = 5;
 const HOVER_TINT_PERCENT = 22;
 
-/**
- * Overlay palette for the custom-photo backdrop (Figma: New-App
- * 7219-160935). With a custom avatar the page floats on the user's
- * blurred photo, so surfaces and text are fixed light-on-dark values -
- * the photo, not the theme, is the background in every theme. The values
- * are the dark theme's content/surface set; the feature cards go
- * translucent (they additionally get a backdrop blur via `photoBackdrop`).
- */
 const PHOTO_OVERLAY_STYLE = {
   "--card-bg": "#24292e",
   // Glassy per Figma; legibility on bright photos comes from the
@@ -331,11 +306,6 @@ export function IdentityPage() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
         >
-          {/* Scaled up so the blur never bleeds transparent edges in.
-              Dimmed via brightness (not a flat scrim) so bright photos
-              darken naturally - highlights keep their hue, like the dark
-              reference backdrop in Figma (7219-160942), and the white
-              overlay text and translucent cards stay readable. */}
           <img
             src={customImageUrl}
             alt=""
@@ -478,7 +448,6 @@ export function SectionCard({
   gridArea?: string;
   /** Extra card-root styles (e.g. self-sizing within a taller area). */
   cardStyle?: CSSProperties;
-  /** Tint the card itself on hover - off when the amoeba avatar reacts instead. */
   hoverFill: boolean;
   /** Compact one-row variant for the bottom-strip and stacked-grid
    *  sections. */
@@ -495,8 +464,6 @@ export function SectionCard({
    * link: the Email pill on the Channels tile.
    */
   aside?: ReactNode;
-  /** The avatar has poured itself over this card - fill it with the
-   *  avatar color and flip the content to the contrast tone. */
   flooded?: boolean;
   /** Where the flood enters, in percent of the card box. */
   floodOrigin?: { x: number; y: number };
@@ -610,12 +577,6 @@ export function SectionCard({
     );
   }
 
-  // The feature cards (Personality, Schedules) wear a stronger wash of the
-  // avatar color - lighter than the avatar itself, darker than the page
-  // tint (Figma: New-App 6944-89250). `--card-feature-bg` collapses to the
-  // plain card surface when there's no character color (custom image), so
-  // they flow with the regular theme. A class (not inline style) so the
-  // hover fill can still win.
   const isFeatureCard =
     section.key === "personality" || section.key === "schedules";
 
@@ -685,12 +646,6 @@ export function SectionCard({
                 : undefined
             }
           >
-            {/* The mark rests on the bottom inset, but only while the gap it
-                leaves under the header stays inside this spacer. The mark's
-                height follows its WIDTH, so a narrow card makes a short one -
-                and without the cap that whole surplus collected under the
-                header and pushed the mark to the floor of the card. Past the
-                cap the surplus falls below the mark instead. */}
             <span aria-hidden className="max-h-10 flex-1" />
             {/* Nothing ties the mark's width-derived height to a box sized by
                 the card's HEIGHT, so a wide, short window makes it the taller
@@ -704,8 +659,6 @@ export function SectionCard({
           </span>
         )}
         {isFeatureCard ? (
-          // Compact header (Figma 6944-89250): icon beside the title, no
-          // description - the content is the card's whole story.
           <span className="relative flex items-center gap-2">
             <Icon
               className={`h-5 w-5 transition-colors duration-300 ${fg}`}
@@ -856,8 +809,6 @@ function CenterCell({
         className="avatar-edit-cursor outline-none keyboard-focus:ring-2 keyboard-focus:ring-[var(--ring)]"
       >
         {customImageUrl && !traits ? (
-          // Custom image: a plain static rounded square (Figma
-          // 7259-169118) - no entrance or bounce.
           <img
             src={customImageUrl}
             alt=""
@@ -912,7 +863,6 @@ function OverviewBento({
   emailTrailing?: ReactNode;
   stats: Record<string, IdentitySectionStat | undefined>;
   avatarHex: string | null;
-  /** The page sits on the blurred custom photo - use the overlay palette. */
   photoBackdrop: boolean;
   isRenaming: boolean;
   onOpenAvatarModal: () => void;
@@ -929,9 +879,6 @@ function OverviewBento({
     ),
   );
 
-  // Character avatars get the theatrics - the giant bottom-anchored hero,
-  // the color tints, the amoeba hover act. A custom image (or no avatar)
-  // stays calm: a static circle under the greeting on regular theme colors.
   const hasCharacter = Boolean(avatarHex && components && traits);
 
   /* Email lives inside the Channels tile as a pill, the way the side menu
@@ -1010,8 +957,6 @@ function OverviewBento({
         width: r.width,
         height: r.height,
       };
-      // The eyes peek from the card edge that faces the page center -
-      // whichever axis the card sits furthest out on wins.
       const dx = (rect.left + rect.width / 2 - cr.width / 2) / (cr.width / 2);
       const dy = (rect.top + rect.height / 2 - cr.height / 2) / (cr.height / 2);
       const facing: AmoebaFacing =
@@ -1049,11 +994,6 @@ function OverviewBento({
     : undefined;
   const greetingOverride = activeHoverLineKey ? t(activeHoverLineKey) : null;
 
-  // Without a character color (custom image / not loaded) every surface
-  // falls back to the regular theme tokens - no forced white/black card
-  // faces, no accent wash, so the page reads like the rest of the app.
-  // Exception: on the blurred-photo backdrop the fixed overlay palette
-  // takes over so cards and text read on the photo in every theme.
   const tintStyle = photoBackdrop
     ? PHOTO_OVERLAY_STYLE
     : ({
@@ -1072,8 +1012,6 @@ function OverviewBento({
           : "var(--content-default)",
       } as CSSProperties);
 
-  // The avatar is a background element positioned against the full page -
-  // cards overlap it freely; cap only so his head stays inside the frame.
   const heroHeadroomCap = (size.h - 8) / (1 - HERO_AVATAR_CUT_FRACTION);
   const heroAvatarSize = Math.round(
     Math.min(
@@ -1272,12 +1210,6 @@ function OverviewBento({
     MINI_SECTION_KEYS.includes(s.key),
   );
 
-  // Top row is a centered trio - Personality, the greeting, Schedules -
-  // and the rows below stay open so the page-anchored avatar shows
-  // through behind everything.
-  // Schedules' AREA runs a row deeper than Personality, but the card
-  // self-sizes from the top with Personality's row height as its minimum
-  //, so the two match until the schedule tiles (3 max) need more room.
   const BENTO_ROWS = [1.15, 1, 0.45, 0.3];
   const BENTO_GAP_PX = 12;
   const rowUnit =
@@ -1382,9 +1314,6 @@ function OverviewBento({
           </div>
         </motion.div>
       ) : (
-        /* Custom image (or no avatar): a calm, static circle centered
-           under the greeting - no entrance, no hover act. Still the edit
-           trigger. */
         <div
           className="relative z-[1] flex items-start justify-center"
           style={{ gridArea: "avatar" }}
@@ -1416,10 +1345,6 @@ function OverviewBento({
           </button>
         </div>
       )}
-      {/* Greeting: the middle of the top-row trio, center-aligned with the
-          two feature cards. Its own layer (not inside the fading hero) so
-          the name never blinks out while the avatar dives into a card -
-          instead it becomes his commentary on the hovered card. */}
       <div
         className="relative z-[1] flex items-center justify-center"
         style={{ gridArea: "greeting" }}
@@ -1446,10 +1371,6 @@ function OverviewBento({
           cardStyle={
             section.key === "schedules"
               ? {
-                  // The card's `h-full` class resolves against the full
-                  // two-row grid area - inline `auto` restores content
-                  // sizing so `alignSelf: start` + the min-height (one
-                  // personality-row) actually govern the height.
                   alignSelf: "start",
                   height: "auto",
                   minHeight: personalityRowHeight,

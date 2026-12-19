@@ -1,17 +1,3 @@
-/**
- * The web bundle's write side of the doctor hand-off contract.
- *
- * The chat's `/doctor <message>` slash command and the doctor deep links
- * live here (the assistant frame), but the Doctor itself lives on the
- * app's `/account/doctor` page - a different bundle. The hand-off crosses
- * over same-origin sessionStorage (the prompt never rides the URL) and
- * the navigation crosses over the frame's host-navigation message, which
- * the app shell honors only for `/account/*` paths.
- *
- * The storage key and JSON shape are the contract with the app side's
- * `doctor-handoff.ts`; keep the two in lockstep.
- */
-
 import { requestHostNavigation } from "./host-navigate";
 
 const HANDOFF_KEY = "mycadet-doctor-handoff";

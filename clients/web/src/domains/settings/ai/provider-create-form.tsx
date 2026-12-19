@@ -49,20 +49,6 @@ import { selectableConnectionProvidersForAssistant } from "@/domains/settings/ai
 import { secretPlaceholder } from "@/domains/settings/ai/secret-placeholder";
 import { useProviderCredentialsList } from "@/domains/settings/ai/use-provider-credentials-list";
 
-// ---------------------------------------------------------------------------
-// ProviderCreateForm
-// ---------------------------------------------------------------------------
-//
-// Controlled presentational form for the CREATE path of a provider
-// connection. Lifted out of `ProviderEditorContent` so both the standalone
-// "Add Provider" modal (`variant="modal"`) and inline embeddings such as the
-// provider-first profile quick-add flow (`variant="inline"`) share the exact
-// same create UX, validation strings, and submit sequence
-// (`secretsPost` → `inferenceProviderconnectionsPost`).
-//
-// Edit lives in `ProviderEditorContent` and is intentionally NOT handled
-// here - this component is create-only.
-
 export interface ProviderCreateFormProps {
   assistantId: string;
   existingNames: string[];
@@ -212,9 +198,6 @@ export function ProviderCreateForm({
     enabled: true,
   });
 
-  // A custom provider must not take a built-in provider's name or another
-  // custom provider's - entries share one flat list. Mirrors the daemon's
-  // route-side validation for inline feedback.
   const nameConflict = isOpenAICompatible
     ? customProviderNameConflict(label, connections)
     : null;
@@ -351,11 +334,6 @@ export function ProviderCreateForm({
     (c) => c.service === provider,
   );
 
-  // Show the Advanced credential-reference disclosure only when there's at
-  // least one stored credential for the provider. In the create-mode empty
-  // state the API Key field above is the only path needed - saving a key
-  // auto-creates `credential/<provider>/api_key` under the hood, so the
-  // disclosure has nothing meaningful to offer.
   const shouldShowAdvancedSection = providerCredentials.length > 0;
   const apiKeyPlaceholder = secretPlaceholder(
     t("providerCreateForm.apiKeyPlaceholder"),
@@ -394,7 +372,6 @@ export function ProviderCreateForm({
 
   const body = (
     <div className="space-y-4">
-      {/* Provider - omitted when the host's own picker already fixed it. */}
       {!hideProviderSelect && (
         <div className="space-y-1">
           <label className="block text-body-small-default text-[var(--content-tertiary)]">
@@ -416,9 +393,6 @@ export function ProviderCreateForm({
                 existingNames,
               );
               if (!isLabelDirty.current) {
-                // A custom provider's name is the user's identity for it -
-                // seeding the protocol's display name would produce
-                // "Add OpenAI-compatible".
                 setLabel(newSelected === "openai-compatible" ? "" : seedName);
               }
               setName(seedKey);
@@ -549,7 +523,6 @@ export function ProviderCreateForm({
         </div>
       )}
 
-      {/* API Key + Advanced disclosure - only shown for key-based providers */}
       {authType === "api_key" && (
         <ProviderEditorApiKeySection
           apiKeyValue={apiKeyValue}
@@ -575,7 +548,6 @@ export function ProviderCreateForm({
         </Typography>
       ) : null}
 
-      {/* ChatGPT Subscription OAuth - shown when auth type is oauth_subscription */}
       {authType === "oauth_subscription" && (
         <ChatgptOAuthSection
           assistantId={assistantId}

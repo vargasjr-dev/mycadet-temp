@@ -11,17 +11,6 @@ import {
 } from "@/domains/chat/composer-store";
 import { useConversationStore } from "@/stores/conversation-store";
 
-/**
- * Composer-owned notice stack, rendered at the top of the composer above the
- * orchestration banners. Self-sources everything it needs from `composer-store`
- * (plus the active conversation id) so the chat orchestrator never subscribes to
- * draft/attachment state - attaching a file or restoring a draft re-renders only
- * this component, not the transcript.
- *
- * Owns the restored-draft notice lifecycle: it auto-dismisses after a few
- * seconds and clears when the active conversation no longer matches the
- * conversation whose draft was restored.
- */
 export function ComposerDraftNotices() {
   const { t } = useTranslation("chat");
   const hasText = useComposerStore((s) => s.input.trim().length > 0);

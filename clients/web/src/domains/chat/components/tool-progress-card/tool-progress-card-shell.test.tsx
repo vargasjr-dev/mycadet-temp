@@ -153,8 +153,6 @@ describe("ToolProgressCardShell - expand/collapse", () => {
     );
     expect(queryByTestId("shell-body")).toBeNull();
 
-    // External toggle expands - onExpandChange is NOT fired (parent flipped
-    // its own state directly).
     fireEvent.click(getByTestId("external-toggle"));
     expect(getByTestId("shell-body")).toBeTruthy();
     expect(seen).toEqual([]);
@@ -179,9 +177,6 @@ describe("ToolProgressCardShell - leading icon slot", () => {
       leadingIcon: <span data-testid="leading-icon">LI</span>,
     });
     expect(getByTestId("leading-icon")).toBeTruthy();
-    // The icon sits inside the header label cluster, after the status
-    // indicator. Sanity-check the indicator is also present (terminal state -
-    // loading renders no indicator at all).
     expect(getByTestId("tool-progress-card-status-indicator")).toBeTruthy();
     // The wrapper exists in the rendered DOM.
     expect(
@@ -277,8 +272,6 @@ describe("ToolProgressCardShell - bare variant", () => {
   test("drops the boxed card chrome on the outer wrapper", () => {
     const { getByTestId } = renderShell({ bare: true });
     const wrapper = getByTestId("tool-progress-card-shell");
-    // The bare wrapper keeps only the flex column - no rounded surface,
-    // border, or overlay background.
     expect(wrapper.className).toContain("flex");
     expect(wrapper.className).toContain("flex-col");
     expect(wrapper.className).not.toContain("rounded-[var(--radius-lg)]");
@@ -331,12 +324,6 @@ describe("ToolProgressCardShell - props interface export", () => {
     expect(allStates).toHaveLength(4);
   });
 });
-
-// Terminal-state header bypass - the shell forwards `bypassDwell` whenever
-// `state !== "loading"` so the final `(title, info)` lands in sync with
-// the status-icon swap instead of trailing the 400ms throttle. We
-// monkey-patch `setTimeout` / `Date.now` to drive virtual time (same
-// pattern as `web-search-progress-card.test`).
 
 interface TimerHandle {
   id: number;
@@ -442,9 +429,6 @@ describe("ToolProgressCardShell - terminal-state header bypass", () => {
     // assertion below catches the regression directly.
     expect(getByText("Searched the web")).toBeTruthy();
     expect(getByText("2 sources")).toBeTruthy();
-    // No live throttle timer should remain - bypass cancels any prior
-    // dwell and never schedules a new one. (Without the bypass, the dwell
-    // would queue a setTimeout here that we'd see in the queue.)
     expect(timers.filter((h) => !h.cleared && !h.fired)).toEqual([]);
   });
 

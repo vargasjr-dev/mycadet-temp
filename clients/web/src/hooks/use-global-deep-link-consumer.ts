@@ -21,98 +21,6 @@ import {
 } from "@/utils/conversation-navigation";
 import { conversationIdForPath, routes } from "@/utils/routes";
 
-/**
- * Global deep-link consumer - mounted at `RootLayout` so it's alive
- * for every authenticated assistant route, not just `/assistant`
- * (`ChatPage`). Without it, a `cadet://thread/...` click while the
- * user is on `/assistant/settings` would be dropped.
- *
- * Responsibilities:
- *
- * - `deeplink.openThread` → `ensureMainWindowVisible()` +
- *   `navigateToConversation()`
- * - `deeplink.sendToThread` → same navigation into the *target* thread.
- *   With proven provenance the message is parked as a send request the
- *   chat domain fulfils on arrival; otherwise it is parked as a composer
- *   pre-fill with focus requested. See the provenance note below.
- * - `deeplink.send` → `ensureMainWindowVisible()` + navigate to
- *   `/assistant` + park the message in `usePendingDeepLinkStore`
- *   for `ChatPage`'s composer-domain hook to consume on mount.
- * - `deeplink.startVoice` → `ensureMainWindowVisible()` + navigate,
- *   then hand the request to the live-voice starter (parked for the
- *   cold-launch case, see `start-voice-request.ts`). `mode: "resume"`
- *   just navigates back to a running session's conversation. A `prompt`
- *   (Siri's "Ask …" intent, which collects the question before the app is
- *   up) is asked as a text turn when its provenance is proven and
- *   pre-fills the composer otherwise; no session starts for it either
- *   way. See below.
- * - `deeplink.newChat` → `ensureMainWindowVisible()` +
- *   `navigateToNewConversation()`, the Home Screen widgets' New Chat button.
- * - `deeplink.openCamera` → `ensureMainWindowVisible()`, then reveal the chat
- *   and stay put on a conversation route, or land on a fresh draft from
- *   anywhere else, and park the request in `usePendingDeepLinkStore` addressed
- *   to whichever conversation that was, for its composer's attachment layer to
- *   drain (`useCameraDeepLink`).
- * - `deeplink.openConversations` → `ensureMainWindowVisible()`, then land on
- *   the chat if the current route is not already a conversation, and park the
- *   request for `ChatLayout` to drain into the conversation list (the mobile
- *   drawer, or the sidebar on a wider window).
- * - `deeplink.share` → consume the App Group inbox (by id, or the newest
- *   item when the command URL never arrived), then park a send for
- *   `useShareInboxSend` and land on a new draft or the chosen thread.
- *   Inbox existence is the send-authorization.
- * - `deeplink.unknown` → ignored (logged by the bus subscriber).
- *
- * ## Deep-link text: proven provenance sends, anything else pre-fills
- *
- * A custom URL scheme carries no caller identity: any installed app or web
- * page can open `<scheme>://voice?prompt=…` or `<scheme>://thread/<id>?message=…`,
- * so acting on such text automatically would let an arbitrary link put words
- * in the user's mouth and run a tool-capable turn with them. The parser
- * bounds the *shape* of the text (`sanitizeDeepLinkText`); it cannot vouch
- * for its *intent*. So by default deep-linked text lands visibly in the
- * composer (the `deeplink.send` park) with focus requested, one tap from
- * sent, and only the user sends it.
- *
- * The iOS shell can prove one origin, though. App Intents (a Shortcut, Siri,
- * the Action Button) run in-process on the user's explicit action and hand
- * their URL to the delegate directly; every URL from outside the process
- * enters through two methods where the shell strips the provenance marker
- * (`CommandURLProvenance.swift`, LUM-3281). The Capacitor source honors the
- * marker only on iOS, so `provenance: "intent"` on a payload means exactly
- * "the user ran an intent". That text may be sent for them: a voice prompt
- * as a text turn in a fresh conversation, a thread message into its thread
- * once the chat domain confirms the target exists (`useDeepLinkThreadSend`).
- * Everything with `provenance: null` keeps the pre-fill contract.
- *
- * ## Why a start-voice `prompt` starts no session, even when proven
- *
- * A live-voice session has no
- * representation of a *text* user turn. Its wire protocol
- * (`domains/chat/voice/live-voice/protocol.ts`, mirroring
- * `assistant/src/live-voice/protocol.ts`) carries control frames plus raw PCM
- * on binary frames. A user turn *is* the audio: the daemon's server-VAD turn
- * detector segments the PCM stream and transcribes it. There is no seam that
- * accepts words, and the `start` frame carries no seed prompt (JARVIS-1522
- * tracks adding one). Routing the text through `processMessage` into the
- * conversation a live session owns is not an option either: it widens the
- * very divergence that live voice deliberately avoids and that has produced
- * a bug class of its own (missing `user_message_echo`, an unpersisted
- * conversation row, a missing `trustContext`). A session started alongside
- * the prompt could not hear the question, and its full-screen room would
- * hide the pre-fill. So a proven prompt is asked as a *text* turn; the
- * spoken answer waits on JARVIS-1522's seed-turn seam, and the
- * `deeplink.startVoice` handler marks the line that changes when it lands.
- *
- * A prompt arriving while a call is already live parks as a pre-fill
- * regardless of provenance, minus the navigation and focus: the call is
- * surfaced and the text waits in the owning composer, because there is no
- * way to hand it to the running session. The composer pre-fill itself stays in the chat domain
- * (`useDeepLinkConsumer`) because it owns `setInput`. This hook stays
- * generic; chat-specific store handling lives in the shared
- * `navigateToConversation` util.
- */
-
 export function useGlobalDeepLinkConsumer(): void {
   const navigate = useNavigate();
   const { pathname, search, hash, state } = useLocation();
@@ -128,7 +36,6 @@ export function useGlobalDeepLinkConsumer(): void {
   });
 
   const openThread = (threadId: string) => {
-    // Same thread: skip store resets - the id doesn't change, so re-seed effects wouldn't re-run and live cards would vanish.
     if (threadId === useConversationStore.getState().activeConversationId) {
       revealConversationView(threadId);
       navigateRef.current(routes.conversation(threadId, keptAppId()));
@@ -168,30 +75,9 @@ export function useGlobalDeepLinkConsumer(): void {
     },
   );
 
-  // `mode` is deliberately not read. The two modes have collapsed onto the
-  // same behavior - `resume` degrades to `new` with nothing running, and `new`
-  // degrades to surfacing the call with something running, so consulting it
-  // today would only look like a distinction the code does not make. It comes
-  // back the moment there is a product answer for what "new conversation"
-  // should do to a call in progress; the field stays on the payload for that,
-  // and because the URL contract is shared with the native producers.
   useBusSubscription("deeplink.startVoice", ({ prompt, provenance }) => {
     void ensureMainWindowVisible();
     const session = useLiveVoiceStore.getState();
-    // A running session is surfaced, never doubled - for *either* mode. The
-    // room renders itself off `useIsVoiceRoomVisible` once the owning composer
-    // is on screen, so landing on the right conversation is the whole job.
-    //
-    // `resume` is the Live Activity's tap-to-return, and with nothing running
-    // it degrades to `new`. `new` degrades the other way: the starter already
-    // returns early for any active phase (`use-live-voice.ts`), so falling
-    // through to it mid-call would navigate the user *away* from the
-    // conversation that owns their live session and then start nothing - the
-    // Action Button and the Control Center control would read as broken. Until
-    // there is a product answer for what "new conversation" should do to a call
-    // in progress (end and replace it, or refuse), surfacing the session the
-    // user is already in is the honest behavior: nothing is lost and the
-    // command visibly did something.
     if (isLiveVoiceSessionActive(session.state)) {
       // Text cannot become a turn in the running session (see the note above
       // the hook), and tearing the user out of their call over it would be
@@ -201,28 +87,11 @@ export function useGlobalDeepLinkConsumer(): void {
       if (prompt !== null) {
         usePendingDeepLinkStore.getState().setPendingComposerMessage(prompt);
       }
-      // Un-minimize first. The room is what the user tapped the island *for*,
-      // and `useIsVoiceRoomVisible` gates on `!roomMinimized`, so without this
-      // a session minimized before the phone was locked lands back on the
-      // composer's voice bar and the tap reads as doing nothing at all (worse
-      // on the same-conversation path, where the navigation below is a no-op
-      // and nothing on screen changes). Tapping the island is an explicit
-      // "show me the call", which outranks a minimize from before the lock.
       restoreVoiceRoom();
-      // `startedConversationId` first - ownership is a *composer binding*, not
-      // wire identity, and this is the id the owning composer is bound to. A
-      // composer that started the session on a client-side draft id keeps that
-      // id here while `conversationId` becomes the server's, so landing on the
-      // latter would navigate away from the composer that owns the session.
-      // (`use-live-voice`'s reconnect paths take the opposite precedence: they
-      // need the conversation the *transport* reattaches to.) `conversationId`
-      // is the fallback for a session started without one, where `ready`
-      // assigns it and `startedConversationId` stays `null`.
       const target = session.startedConversationId ?? session.conversationId;
       if (target !== null) {
         openThread(target);
       } else {
-        // Pre-`ready` draft session - the draft composer owns it.
         navigateRef.current(routes.assistant);
       }
       return;

@@ -1,13 +1,3 @@
-/**
- * Controller for a channel's "Link account" flow on the contact detail page:
- * owns the picker dialog state and the link mutation (gateway upsert of the
- * channel + manual verify).
- *
- * Channel-agnostic - the adapter's roster query stays with the page (queries
- * live at the page layer), gated on `dialogOpen` so the roster is only
- * fetched while the picker is open. See `domains/contacts/channel-linking.ts`
- * for the adapter seam.
- */
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 

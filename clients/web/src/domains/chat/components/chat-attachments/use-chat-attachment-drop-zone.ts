@@ -3,12 +3,6 @@ import { useCallback, useMemo, useRef, useState, type DragEvent } from "react";
 interface UseChatAttachmentDropZoneOptions {
   /** Callback that receives regular (non-directory) files dropped on the zone. */
   onFiles: (files: File[]) => void;
-  /**
-   * Callback fired when directories are dropped. Directories are surfaced
-   * separately from files because a browser can't read their contents - the
-   * caller decides how to handle them (Electron: resolve the native path via
-   * `webUtils.getPathForFile`; web: reject with a clear error).
-   */
   onDirectories?: (directories: File[]) => void;
   /** When true, drops are ignored and no visual feedback is shown. */
   disabled?: boolean;
@@ -52,14 +46,6 @@ interface ExtractedDrop {
   directories: File[];
 }
 
-/**
- * Collects dropped files and directories. Prefers `DataTransferItemList` so we
- * can inspect each entry via `webkitGetAsEntry` and split directory drops out
- * of the plain-file stream - the browser hands directories back as zero-byte
- * `File` objects that would otherwise be queued as failed uploads. Falls back
- * to `DataTransfer.files` when items aren't exposed; the fallback can't
- * distinguish directories, so everything there is treated as a file.
- */
 function extractDrop(dataTransfer: DataTransfer): ExtractedDrop {
   const files: File[] = [];
   const directories: File[] = [];

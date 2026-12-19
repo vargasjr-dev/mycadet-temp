@@ -1,14 +1,3 @@
-/**
- * Tests for `inspector-api.ts` - primarily the 404 fallback path that
- * keeps the inspector working against older daemons that don't yet
- * expose `GET /v1/conversations/llm-context`.
- *
- * We mock the generated daemon `client` (the generated SDK functions
- * call `client.get` under the hood) so we can stage a precise sequence
- * of HTTP responses and assert request shape (URL template + path
- * params).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type {
@@ -227,7 +216,6 @@ describe("fetchConversationLlmContext - legacy fallback (404)", () => {
           conversationKey: null,
           conversationId: null,
           conversationKind: "user",
-          // Same turn returns the same logs - dedup should collapse this.
           conversationTotalEstimatedCostUsd: 0.5,
           logs: [staticLog("log-b", 2), staticLog("log-c", 3)],
           memoryRecall: null,
@@ -296,7 +284,6 @@ describe("fetchConversationLlmContext - legacy fallback (404)", () => {
     mockMessages = [
       { id: "raw-1" },
       { id: "raw-2" },
-      // Duplicate of #2 - should be deduped, not refetched.
       { id: "raw-2" },
     ];
 
@@ -316,7 +303,6 @@ describe("fetchConversationLlmContext - legacy fallback (404)", () => {
   test("tolerates per-message 404s without aborting the merge", async () => {
     nextResponses = [
       { status: 404, body: null }, // new endpoint absent
-      // First message returns 404 - should contribute zero logs.
       { status: 404, body: null },
       {
         status: 200,
@@ -388,8 +374,6 @@ describe("fetchMessageLlmContextOrThrow - message mode", () => {
     expect(caught).toBeDefined();
     expect((caught as { status: number }).status).toBe(404);
     expect((caught as { name: string }).name).toBe("LlmContextRequestError");
-    // No fallback fetch - message mode is a hard error if the daemon
-    // can't find the message.
     expect(requests).toHaveLength(1);
   });
 });

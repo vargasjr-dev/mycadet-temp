@@ -1,17 +1,3 @@
-/**
- * Agent-count chip for the workflow inline card - the workflow kind's custom
- * `renderCount` slot. Renders a rounded `--surface-overlay` pill with an
- * overlapping stack of decorative subagent avatars followed by the formatted
- * count ("N agents").
- *
- * Self-contained: reads the avatar seeds (`useWorkflowAgentAvatarSeeds`) and the
- * formatted count label (`useWorkflowCardData(runId).stepCount`) off the
- * workflow store for `runId`, so the descriptor can wire it with just an id.
- * Renders nothing when the run has no card-worthy state yet, or when the count
- * is "0 …"/"1 …" - a workflow with fewer than two agents doesn't warrant the
- * avatar-stack chip.
- */
-
 import { Typography } from "@mycadet/design-library";
 
 import { SubagentAvatarChip } from "@/components/avatar/subagent-avatar-chip";

@@ -1,28 +1,3 @@
-/**
- * Backwards-compat gate: source of truth for the active conversation's
- * "assistant is responding" (processing) state.
- *
- * Cadet 0.8.8 makes the daemon's `Conversation.isProcessing()`
- * flag the single source of truth on the wire: it ships on every
- * conversation row as `isProcessing`, and the web app keeps that cached
- * value fresh from the SSE turn lifecycle - patched `true` on
- * `assistant_turn_start` / the first `assistant_text_delta` and `false`
- * on the terminal complete / cancelled / error events (see
- * `domains/chat/utils/stream-handlers/message-handlers.ts`).
- * Reconnect/resume catch-up refetches the row, so a dropped terminal
- * event self-heals instead of latching the indicator on.
- *
- * Assistants on 0.8.7 or older may omit `isProcessing` on the wire, so
- * the web app also maintains a client-side optimistic mirror
- * (`processingConversationIds` in `conversation-store`) marked from the
- * same SSE turn events. That mirror has to be hand-cleared on every
- * terminal path; a single missed clear latches the loading spinner on
- * forever - the exact bug class this gate retires for 0.8.8+.
- *
- * Once 0.8.8 is the minimum supported assistant version, delete this
- * module along with `processingConversationIds` and its writers/clearers,
- * and read `conversation.isProcessing` directly.
- */
 import { useActiveConversation } from "@/domains/chat/hooks/use-active-conversation";
 import { useAssistantSupports } from "@/lib/backwards-compat/utils";
 import { useConversationStore } from "@/stores/conversation-store";

@@ -1,10 +1,3 @@
-/**
- * Tests for `ACP_RUN_DESCRIPTOR` - the registry projection of the ACP-run
- * surface. Asserts the static descriptor metadata and the `useCardSummary`
- * field rename, including the `warning` state a cancelled-completed run maps to
- * (parity with the inline card).
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -57,8 +50,6 @@ describe("ACP_RUN_DESCRIPTOR - static metadata", () => {
 
 describe("ACP_RUN_DESCRIPTOR - onOpenDetail", () => {
   test("opens the acp-run detail panel through the openProcessDetail facade", () => {
-    // The descriptor routes through `openProcessDetail({ kind, id })`, which
-    // delegates to `openAcpRunDetail` - assert the resulting viewer state.
     ACP_RUN_DESCRIPTOR.onOpenDetail("run-1");
 
     const state = useViewerStore.getState();
@@ -97,8 +88,6 @@ describe("ACP_RUN_DESCRIPTOR - useCardSummary", () => {
   test("a cancelled-completed run maps to the warning state", () => {
     act(() => {
       seedRun("run-1");
-      // A `completed` run whose stop reason is `cancelled` reads as partial
-      // work (`warning`) not `complete`.
       useAcpRunStore.getState().setTerminal({
         acpSessionId: "run-1",
         status: "completed",

@@ -164,21 +164,6 @@ const MobileSheet: FC<MobileSheetProps> = ({ onKeyDown, children }) => {
 // Component
 // ---------------------------------------------------------------------------
 
-/**
- * macOS Spotlight-style command palette overlay on desktop, swapping to a
- * full-area inline overlay on mobile (`max-width: 767px`). Dismissable by
- * Escape or backdrop click.
- *
- * Two independent questions, two signals. How much room there is decides the
- * container (`useIsMobile()`); whether a chord can be pressed at all decides
- * the keyboard hints, per-item and the ⌘K cap (`usePointerCoarse()`). They come
- * apart on shipped hardware in both directions: a tablet is roomy with no ⌘
- * key, and a desktop window narrowed past the breakpoint still has the whole
- * keyboard. See `docs/CLOUD_ADAPTATION.md`, and `docs/CAPACITOR.md`
- * § Keyboard-only affordances for why the pointer is the signal for the second.
- *
- * Accepts items/sections as props - no data fetching is performed internally.
- */
 export const CommandPalette: FC<CommandPaletteProps> = ({
   isOpen,
   onClose,

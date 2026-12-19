@@ -1,16 +1,3 @@
-/**
- * Tests for `VoiceMeshWaves`.
- *
- * The mesh draws to a canvas, so there is no DOM geometry to inspect the way
- * the SVG band's `d` attribute can be. Instead the canvas context is replaced
- * with a recorder and the assertions are made against the path the component
- * actually walks, which is the same question either way: does the shape the
- * user sees depend on the audio, or not?
- *
- * happy-dom has no real 2D context, so the recorder is required for these to
- * run at all; it doubles as the instrument.
- */
-
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { cleanup, render, waitFor } from "@testing-library/react";
@@ -116,7 +103,6 @@ afterEach(() => {
  */
 const HISTORY_FILL_MS = 4_000;
 
-/** Peak-to-peak spread of the drawn sheet - how far it displaced. */
 function spread(ys: number[]): number {
   return ys.length > 0 ? Math.max(...ys) - Math.min(...ys) : 0;
 }
@@ -142,8 +128,6 @@ describe("VoiceMeshWaves", () => {
     await waitFor(() => {
       expect(recorder.strokes).toBeGreaterThan(30);
     });
-    // The glow is entirely emergent from overlapping strokes - if this ever
-    // reverts to source-over, the woven ridges go flat.
     expect(recorder.composite).toBe("lighter");
     // Each depth line gets its own alpha, so the sheet has a front and back.
     expect(new Set(recorder.strokeStyles).size).toBeGreaterThan(1);
@@ -181,11 +165,6 @@ describe("VoiceMeshWaves", () => {
   );
 
   test("dark ink composites normally, light ink additively", async () => {
-    // Not a style preference. `lighter` is additive, so a black stroke
-    // contributes zero and the whole sheet renders invisible - the room's
-    // assistant band is black. Getting this wrong does not look worse, it
-    // looks like nothing, which is why the mode follows luminance rather than
-    // being a caller's choice.
     render(<VoiceMeshWaves getAmplitude={() => 0.5} color="#000000" />);
     await waitFor(() => {
       expect(recorder.strokes).toBeGreaterThan(30);
@@ -219,8 +198,6 @@ describe("VoiceMeshWaves", () => {
   });
 
   test("fades out entirely as the voice stops", async () => {
-    // Opacity is a ceiling reached at full amplitude, scaled from zero - so
-    // silence leaves nothing on screen rather than an idling decoration.
     const { container } = render(
       <VoiceMeshWaves getAmplitude={() => 0} peakOpacity={0.4} />,
     );
@@ -248,14 +225,6 @@ describe("VoiceMeshWaves", () => {
   });
 });
 
-/**
- * The weave's shape, tested through `meshDisplacement` rather than the canvas.
- *
- * The property at issue - that the pinches where depth lines converge into a
- * "twist" travel across the band rather than sitting in fixed spots - only
- * shows up when averaged over ten-odd seconds of motion, which a component
- * test cannot wait for. Against the pure function it is a few milliseconds.
- */
 describe("meshDisplacement", () => {
   /**
    * Spread of the sheet across depth at each x: the pinches are its minima.
@@ -269,8 +238,6 @@ describe("meshDisplacement", () => {
       let hi = -Infinity;
       for (let line = 0; line < lines; line++) {
         const depth = line / (lines - 1);
-        // A flat envelope, so the only thing that can move the pinches is the
-        // wave math itself, not the amplitude history scrolling underneath.
         const swirl = u * 0.4 * DEFAULT_MESH_TUNING.swirl;
         const v = meshDisplacement(
           u,
@@ -319,12 +286,6 @@ describe("meshDisplacement", () => {
   }
 
   test("the twists do not stay in the same place", () => {
-    // Measured over the window a viewer actually perceives. The original
-    // counter-propagating formula scored ~0.22 here - deep dips at fixed x,
-    // which is exactly the "why are the twists always in the same spot"
-    // report. Co-propagating the two ripples plus the slow wander takes it
-    // to ~0.06. The threshold sits well below the old value and well above
-    // the new one, so it fails if either mechanism is removed.
     expect(persistentStructure(12)).toBeLessThan(0.12);
   });
 

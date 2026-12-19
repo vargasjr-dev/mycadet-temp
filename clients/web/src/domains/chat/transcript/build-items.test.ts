@@ -490,7 +490,6 @@ describe("buildTranscriptItems", () => {
       isThinking: true,
     });
 
-    // message, thinking - thinking is the FIRST trailer.
     expect(items.map((i) => i.kind)).toEqual(["message", "thinking"]);
     expect(items[1]).toEqual({
       kind: "thinking",
@@ -506,8 +505,6 @@ describe("buildTranscriptItems", () => {
       turnActive: true,
     });
 
-    // The slot exists for the whole in-flight turn (fixed height, no reflow)
-    // but is inactive - the render layer fades the label out.
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       kind: "thinking",
@@ -651,15 +648,6 @@ describe("buildTranscriptItems", () => {
     const messageItem = items[0] as MessageItem;
     expect(messageItem.message).toBe(user);
   });
-
-  // ---------------------------------------------------------------------------
-  // Phantom tool-only message filter (ATL-659) - pass-through behaviour only
-  //
-  // The drop-the-phantom logic now lives in `sanitizeDisplayMessages` and is
-  // exercised by `sanitize-display-messages.test.ts`. The tests below
-  // confirm that `buildTranscriptItems` does NOT mistakenly drop legitimate
-  // mixed-tool messages - the positive half of the original spec.
-  // ---------------------------------------------------------------------------
 
   test("mixed messages with unknown tool calls alongside content are kept", () => {
     const mixed = makeMessage({
@@ -809,19 +797,7 @@ describe("buildTranscriptItems", () => {
     expect((items[0] as MessageItem).message).toBe(realTool);
   });
 
-  // ---------------------------------------------------------------------------
-  // Blank user-row filter - pass-through behaviour only
-  //
-  // The drop-blank-rows logic now lives in `sanitizeDisplayMessages` and is
-  // exercised by `sanitize-display-messages.test.ts`. The tests below
-  // confirm that `buildTranscriptItems` does NOT mistakenly drop legitimate
-  // user rows whose `content` is empty but which carry segments, surfaces,
-  // attachments, or are in a queued state - the positive half of the spec.
-  // ---------------------------------------------------------------------------
-
   test("user rows with non-empty textSegments are kept (even if content is empty)", () => {
-    // Some history paths populate textSegments instead of (or in addition to)
-    // the flat content field - those rows are meaningful and must render.
     const segmentsOnly = makeMessage({
       role: "user",
       id: "s-segments-only",
@@ -879,9 +855,6 @@ describe("buildTranscriptItems", () => {
   });
 
   test("assistant blank rows are NOT dropped (filter is user-only)", () => {
-    // Assistant rows can legitimately be empty during streaming setup -
-    // the streaming layer fills them in. The blank-row filter must not
-    // touch them.
     const blankAssistant = makeMessage({
       role: "assistant",
       ...textBody(""),
@@ -921,7 +894,6 @@ describe("buildTranscriptItems", () => {
 
     const first = buildTranscriptItems({ ...emptyInput(), messages: [m1, m2] });
 
-    // Simulate a streaming token appending to m2 - creates a new object
     const m2Updated = { ...m2, content: "Hi there" };
     const second = buildTranscriptItems({
       ...emptyInput(),
@@ -930,7 +902,6 @@ describe("buildTranscriptItems", () => {
 
     // m1's item is still the same reference (cache hit)
     expect(second[0]).toBe(first[0]);
-    // m2's item is a new reference (cache miss - different object)
     expect(second[1]).not.toBe(first[1]);
     expect((second[1] as MessageItem).message).toBe(m2Updated);
   });

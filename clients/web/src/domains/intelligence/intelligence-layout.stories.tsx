@@ -50,12 +50,6 @@ export const SectionChrome: Story = {
   decorators: [inDesktopFrame],
 };
 
-/**
- * At a non-section path the layout renders bare - no back link, no heading -
- * and passes the outlet through untouched. A stub child route stands in for
- * the overview stage so the story renders visible content (an empty outlet
- * makes the story a blank page that can't distinguish working from broken).
- */
 export const BareOverview: Story = {
   decorators: [inDesktopFrame],
   render: () => (

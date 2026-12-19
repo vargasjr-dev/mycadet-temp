@@ -109,13 +109,6 @@ function createPublisherSessionId(): string {
 
 const publisherSessionId = createPublisherSessionId();
 
-/**
- * The notification identity scope: one assistant viewed from one app
- * install. The origin namespaces the assistant id per bundle surface, so
- * the same assistant opened from two hosts keeps two independent identity
- * snapshots. The active assistant is the whole fact - callers never thread
- * the id in.
- */
 export function resolveNotificationIdentityScope(): string | null {
   return deriveNotificationIdentityScope(getActiveAssistantId());
 }
@@ -246,9 +239,6 @@ export function createNotificationIdentity(
   return {
     scopeId: normalizedScopeId,
     assistantId: normalizedAssistantId,
-    // The scope already namespaces per assistant and origin, so the native
-    // sender is the assistant id itself - no separate platform/cloud id and
-    // no local re-derivation.
     nativeSenderId: normalizedAssistantId,
   };
 }

@@ -84,7 +84,6 @@ interface SuperpowersTabProps {
 const SEARCH_DEBOUNCE_MS = 300;
 const TIP_STORAGE_KEY = "cadet:superpowers:tipDismissed";
 
-/** One merged, sortable row - a skill or a plugin. */
 type SuperpowerRow =
   | {
       type: "skill";
@@ -101,7 +100,6 @@ type SuperpowerRow =
       item: PluginListItem;
     };
 
-/** Installed first, then alphabetical by name - skills and plugins interleaved. */
 function sortRows(rows: SuperpowerRow[]): SuperpowerRow[] {
   return [...rows].sort((a, b) => {
     if (a.installed !== b.installed) {
@@ -189,14 +187,9 @@ export function SuperpowersTab({ assistantId }: SuperpowersTabProps) {
     searchValue.trim(),
     SEARCH_DEBOUNCE_MS,
   );
-  // Last `q` this component reconciled with the URL - distinguishes our own
-  // writes (echoed back through `useSearchParams`) from external changes
-  // (re-clicking the nav link, back/forward, in-app filtered links).
   const lastSyncedQ = useRef(q);
   useEffect(() => {
     if (q !== lastSyncedQ.current) {
-      // `?q=` changed externally without a remount - adopt it instead of
-      // debounce-writing the stale local value back over it.
       lastSyncedQ.current = q;
       if (q !== searchValue.trim()) {
         setSearchValue(q);
@@ -229,9 +222,6 @@ export function SuperpowersTab({ assistantId }: SuperpowersTabProps) {
     setLocalBool(TIP_STORAGE_KEY, true);
   }, []);
 
-  // A `plugins` filter carried into an assistant without the plugin surface
-  // would leave the list unreachable-empty - coerce to All. The raw URL value
-  // is preserved, so the filter revives if the surface appears.
   const effectiveFilter: SuperpowerFilter =
     !pluginsSupported && filter === "plugins" ? "all" : filter;
 
@@ -325,9 +315,6 @@ export function SuperpowersTab({ assistantId }: SuperpowersTabProps) {
     unfilteredInstalledNames,
   } = usePluginsList(assistantId, category, pluginsSupported);
 
-  // Older daemons ignore the installed read's `?category=` param, so under a
-  // selected category they'd surface every plugin in every bucket - hide
-  // plugins there instead.
   const pluginsVisible =
     pluginsInScope && (category === null || pluginCategorySupported);
 
@@ -572,13 +559,6 @@ export function SuperpowersTab({ assistantId }: SuperpowersTabProps) {
   }
 
   if (selectedPluginName && pluginsSupported) {
-    // Seed the detail header icon + auto-include toggle from the already-loaded
-    // list row: catalog rows are known-external (📦 immediately, no load-time
-    // flash). Installed rows and unmatched deep-links are `undefined` (origin
-    // unknown), so the header shows a glyph-less placeholder until the detail
-    // query resolves. `enabled` is likewise sourced from the row - the detail
-    // GET carries no enablement, and is `undefined` for available/deep-link
-    // rows, which hides the toggle.
     const selectedRow = pluginItems.find((p) => p.name === selectedPluginName);
     const detailProps = {
       assistantId,
@@ -817,9 +797,6 @@ function useMergedPluginCounts(
     let catalogTotal = 0;
     if (includeCatalog) {
       for (const match of catalogMatches) {
-        // An installed marketplace plugin also appears in the catalog; counting
-        // it here would double it against the installed counts, so dedup against
-        // the unfiltered installed names - it already counts under installed.
         if (unfilteredInstalledNames.has(match.name)) {
           continue;
         }

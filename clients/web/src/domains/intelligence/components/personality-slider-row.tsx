@@ -1,12 +1,3 @@
-/**
- * One personality trait row on the personality page: left label, a thick
- * tinted slider track with a large white thumb, right label. Mirrors the
- * research-onboarding personality step's slider styling (Figma 6279-576) -
- * built from Radix primitives rather than the design-library `Slider`
- * because it renders on the avatar-tinted stage, where the library's
- * token-colored track/thumb don't read.
- */
-
 import * as SliderPrimitive from "@radix-ui/react-slider";
 
 import { useTranslation } from "@/i18n";
@@ -17,7 +8,6 @@ import {
   type PersonalityAxisDefinition,
 } from "../identity-actions/personality-axes";
 
-/** Uniformly-tinted track - darkens whatever avatar color sits behind it. */
 const TRACK_COLOR = "rgba(36, 41, 46, 0.25)";
 const THUMB_COLOR = "#FDFDFC";
 

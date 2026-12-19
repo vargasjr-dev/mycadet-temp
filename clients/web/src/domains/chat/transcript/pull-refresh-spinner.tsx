@@ -43,10 +43,6 @@ export function PullRefreshSpinner({
   const { t } = useTranslation("chat");
   const reduceMotion = usePrefersReducedMotion();
 
-  // Only animate height transitions when not actively dragging - the
-  // drag itself must follow the finger 1:1, but the snap-back to 0
-  // (after a sub-threshold release) and the lock-in to the refreshing
-  // height should be a smooth ease-out.
   const animateHeight = phase !== "dragging";
 
   // The progress dial fills counter-clockwise from the top as drag

@@ -23,13 +23,6 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 import { messageMatchKeys } from "@/domains/chat/utils/message-identity";
 import type { ToolCallCardItem } from "@/domains/chat/utils/tool-call-card-utils";
 
-/**
- * The store slices that decide whether a process tool call (`run_workflow`,
- * `acp_spawn`, backgrounded `bash`) is "card-backed" - rendered by its own
- * inline process card at the transcript level, and therefore suppressed from
- * the activity group's steps. Membership-only reads; the full stores satisfy
- * the shapes structurally.
- */
 export interface ProcessCardBacking {
   workflow: WorkflowCardBackingState;
   acpById: Record<string, unknown>;
@@ -149,19 +142,6 @@ export function mergeTurnActivity(groups: readonly ContentBlockGroup[]): {
   return { cardItems, toolCalls };
 }
 
-/**
- * The ordered card items + tool calls of one activity group, re-derived from
- * the rendered transcript (server history ⊕ the in-flight turn) on every
- * render so an OPEN activity-steps panel streams - new steps append, running
- * steps settle - instead of freezing the snapshot captured when the panel was
- * opened. The group-level sibling of {@link useLiveThinkingText} /
- * {@link useLiveToolCall}, sharing {@link activityItemsToCardData} and the
- * card-backed process suppression with the transcript's `MultiActivityGroup`
- * props so the panel cannot drift from the inline view it mirrors.
- *
- * Returns `null` when the message or group can't be found (e.g. paged out of
- * the loaded transcript) so callers fall back to the open-time snapshot.
- */
 export function useLiveActivityGroup(
   messageId: string | undefined,
   groupIndex: number | undefined,

@@ -45,9 +45,6 @@ describe("handleAssistantTurnStart", () => {
       ctx,
     );
 
-    // THEN the cached server-snapshot flag is brought fresh to true - the
-    // symmetric counterpart to the terminal handlers' false-patch - so
-    // clients reading `conversation.isProcessing` see the live turn
     expect(
       findConversation(ctx.queryClient, "ast-1", "conv-1")?.isProcessing,
     ).toBe(true);
@@ -347,11 +344,6 @@ describe("handleMessageComplete", () => {
   });
 
   it("prefers event.conversationId over streamContext when both differ", () => {
-    // streamContext is a mirror that may be cleared by a stream
-    // teardown that races the terminal event. When the event itself
-    // carries the canonical conversationId, the handler must use it
-    // - otherwise the processing key for the conversation that
-    // actually completed would never clear.
     const ctx = makeCtx({
       streamContext: null,
     });
@@ -528,9 +520,6 @@ describe("handleUserMessageEcho", () => {
   });
 
   it("keeps an attachment-carrying send, upgraded to the server id", () => {
-    // The echo event has no attachment payload, so the snapshot row it folds
-    // is text-only - the optimistic row holds the only copy of the previews
-    // and must survive until the reseed carries the hydrated server row.
     const next = applyEcho(
       {
         type: "user_message_echo",
@@ -616,8 +605,6 @@ describe("handleUserMessageEcho", () => {
   });
 
   it("retires the most recent optimistic user send when the echo carries no nonce", () => {
-    // No nonce to correlate on - the updater drops the last optimistic user
-    // row, leaving others intact.
     const next = applyEcho(
       { type: "user_message_echo", text: "Hello", messageId: "msg-1" },
       [

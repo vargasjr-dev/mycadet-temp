@@ -1,13 +1,3 @@
-/**
- * Publish an app to Vercel and enrich the response with publish-status data.
- *
- * When the publish endpoint returns `success: true` but omits `publicUrl`,
- * performs a best-effort follow-up call to the publish-status endpoint to
- * retrieve the deployed URL and deployment ID. This enrichment is
- * transparent to callers - the returned result always has the most
- * complete data available.
- */
-
 import {
   appsByIdPublishPost,
   appsByIdPublishstatusGet,
@@ -36,7 +26,6 @@ export async function publishApp(
         result.deploymentId = status.deploymentId;
       }
     } catch {
-      // Best-effort - still return the publish result even if status lookup fails
     }
   }
 

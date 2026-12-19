@@ -1,26 +1,3 @@
-/**
- * Tests for `PluginListRow` action controls.
- *
- * The row is a `role="button"` whose primary click fires `onSelect`. The
- * trailing icon-only action button (install for catalog entries, upgrade
- * when an installed copy is behind the marketplace pin, otherwise remove)
- * must:
- *   - expose the correct `aria-label`
- *   - fire its own handler (`onInstall` / `onUpgrade` / `onRemove`)
- *   - NOT also bubble up to `onSelect` (stopPropagation)
- *
- * The Upgrade affordance is gated on `update-available` drift, so it only
- * appears when that signal is passed in.
- *
- * The bundled icon is fetched through the authenticated daemon client (see
- * `usePluginIconSrc`), so the rows are wrapped in a `QueryClientProvider` and
- * the icon test seeds the fetched blob into the cache; object URLs are stubbed
- * (happy-dom has none).
- *
- * Mounted via `@testing-library/react` (happy-dom - see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -273,7 +250,6 @@ describe("PluginListRow", () => {
     );
 
     expect(getByText("Enabled")).toBeTruthy();
-    // The row carries no interactive toggle - changing it happens on detail.
     expect(document.querySelector('button[role="switch"]')).toBeNull();
     expect(
       document.querySelector('button[aria-label="Remove plugin"]'),
@@ -313,7 +289,6 @@ describe("PluginListRow", () => {
     expect(
       document.querySelector('button[aria-label="Remove plugin"]'),
     ).not.toBeNull();
-    // The chip shows regardless of the enablement state - here it's Disabled.
     expect(getByText("Disabled")).toBeTruthy();
   });
 
@@ -372,7 +347,6 @@ describe("PluginListRow", () => {
   });
 
   test("gate off (older daemon) renders no <img> even with hasIcon", () => {
-    // Version stays null (default) - the daemon doesn't serve the icon endpoint.
     const { container } = renderRow(
       <PluginListRow
         assistantId={ASSISTANT_ID}

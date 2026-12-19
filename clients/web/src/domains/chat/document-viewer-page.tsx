@@ -78,9 +78,6 @@ export function DocumentViewerPage() {
     setState({ kind: "loading" });
     preparingRef.current = false;
     setPreparing(false);
-    // The viewer is a user-opened surface - it mounts after the shell has
-    // stamped the assistant, so a missing id here means the assistant is
-    // gone, the same settled answer as a missing surface.
     if (!surfaceId || !assistantId) {
       setState({ kind: "error" });
       return;

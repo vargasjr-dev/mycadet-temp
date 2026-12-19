@@ -1,27 +1,3 @@
-/**
- * Applies the assistant's workspace theme (design-token overrides authored in
- * `ui/theme.json`) on top of the active light/dark base theme, and
- * keeps it live across multi-client edits.
- *
- * Mounted once from the root layout. Three responsibilities:
- *
- *  1. Fetch the validated theme from `GET /v1/workspace/theme` and push its
- *     token overrides onto the document root. Deliberately not version-gated:
- *     an assistant without the route (older, or rolled back from a themed
- *     version) 404s the read, which `fetchWorkspaceTheme` maps to the unthemed
- *     state so a rollback clears any applied theme rather than stranding a
- *     stale one - see "When a gate is unnecessary" in BACKWARDS_COMPAT.md.
- *  2. Refetch on the `assistant:self:theme` sync tag and on non-fresh SSE
- *     reconnect, so a theme the assistant (or another client) writes shows up
- *     without a reload - the daemon's config watcher emits the invalidation.
- *     Focus refetches are disabled: those are the only two change vectors.
- *  3. Surface a change made elsewhere as a small toast, the way an avatar or
- *     identity change is announced.
- *
- * References:
- * - EVENT_BUS.md - bus subscription contract
- */
-
 import { useEffect } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,17 +17,6 @@ import {
   type WorkspaceTheme,
 } from "@/domains/settings/utils/workspace-theme-tokens";
 
-/**
- * Read the validated workspace theme, mapping a 404 to the unthemed state.
- *
- * An assistant that lacks the route 404s this read, which resolves to `null` so
- * a refetch overwrites the last-applied theme instead of stranding it. Other
- * HTTP failures throw a status-carrying error via {@link toApiError} - the
- * `throwOnError: false` read bypasses the client's error interceptor, so the
- * status must be attached here for the global retry predicate to honour the
- * no-retry-4xx policy (e.g. a 429 from the request limiter). A network error
- * (no response) rethrows raw so it retries as a transient failure.
- */
 export async function fetchWorkspaceTheme(
   assistantId: string,
   signal?: AbortSignal,

@@ -1,12 +1,3 @@
-/**
- * Conversation secondary actions - fork, inspect, open-in-new-window,
- * copy transcript, and share-feedback modal state.
- *
- * These are the "utility" actions surfaced in the conversation header chevron
- * menu and sidebar context menu. The primary CRUD-like actions (archive,
- * unarchive, delete, pin, rename, mark read/unread) live in `useConversationActions`.
- */
-
 import { copyToClipboard } from "@/lib/copy-to-clipboard";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { useCallback, useEffect, useRef } from "react";
@@ -86,10 +77,6 @@ export function useConversationSecondaryActions({
 }: UseConversationSecondaryActionsParams): UseConversationSecondaryActionsReturn {
   const navigate = useNavigate();
 
-  // Fork / inspect / copy operate on the whole conversation. Mirror the derived
-  // transcript into a ref so these callbacks can read the latest at call time
-  // without taking it as a dependency (that would re-create them - and
-  // re-register the header menu - on every streamed token).
   const transcript = useTranscriptMessages();
   const transcriptRef = useRef(transcript);
   useEffect(() => {
@@ -142,15 +129,6 @@ export function useConversationSecondaryActions({
     }
   }, []);
 
-  // Navigate to the per-conversation LLM context inspector. The
-  // conversation lives in the path; `?messageId=` scopes to one turn. A turn
-  // is headed by its user message, so we always seed the scope with a user
-  // message id - the inspector's filter dropdown only lists user-headed
-  // turns. We default to the most recent turn, but only when the target
-  // conversation is the currently active one - the chat session store always
-  // holds the active transcript, so using it for a different conversation
-  // would produce a mismatched (conversationId, messageId) pair and show the
-  // wrong LLM context in the inspector.
   const handleInspectConversation = useCallback(
     (conversation: Conversation) => {
       const params = new URLSearchParams();

@@ -61,11 +61,6 @@ function deriveUsage(
   };
 }
 
-/**
- * Composes all TanStack Query state + mutations for system tasks (heartbeat,
- * consolidation, memory retrospective). Uses generated SDK options for both
- * query keys and query functions - no custom fetch wrappers or hand-rolled keys.
- */
 export function useSystemTasks(assistantId: string | undefined, tz: string) {
   const queryClient = useQueryClient();
   const pathOpts = { path: { assistant_id: assistantId ?? "" } };

@@ -43,7 +43,6 @@ export function parseInlineSurfaces(text: string): InlineSegment[] | null {
     try {
       templateData = JSON.parse(jsonBody) as Record<string, unknown>;
     } catch {
-      // Malformed JSON - skip this tag, emit it as text
       segments.push({ type: "text", content: match[0] });
       lastIndex = UI_SHOW_RE.lastIndex;
       continue;

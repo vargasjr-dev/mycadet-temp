@@ -11,7 +11,6 @@ import { ClampedContent, SectionLabel } from "@/components/detail-primitives";
 import type { WorkflowLeaf } from "@/domains/chat/workflow-store";
 import { useTranslation } from "@/i18n";
 
-/** A labeled text block in the leaf detail - the prompt or the result. */
 function DetailSection({
   title,
   body,
@@ -41,12 +40,6 @@ function DetailSection({
   );
 }
 
-/**
- * Nested detail view for a single workflow leaf (subagent), shown when its row
- * in the list is clicked. Token metrics plus the prompt and result summaries as
- * two separate, labeled sections - never blended into one line. The result is
- * empty until the leaf finishes, so a running leaf shows a "Running…" state.
- */
 export function WorkflowLeafDetail({ leaf }: { leaf: WorkflowLeaf }) {
   const { t } = useTranslation("chat");
   const resultEmptyText =

@@ -184,10 +184,6 @@ describe("handleStreamEvent - defense-in-depth conversation routing guard", () =
       0,
       undefined,
     );
-    // sync_changed is a no-op in the stream handler (bus subscribers
-    // own it). The global event passing the guard is the key point.
-    // No "wrong_conversation" diagnostic should be recorded - implicit
-    // assertion that we got here without an early return.
     expect(true).toBe(true);
   });
 

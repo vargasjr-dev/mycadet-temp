@@ -176,8 +176,6 @@ describe("useStickToBottom", () => {
     ) as HTMLDivElement;
     stubLayout(el, { scrollTop: 0, scrollHeight: 5000, clientHeight: 800 });
 
-    // Scrolling the REMOUNTED node must still drive the affordance - the
-    // listener has to have rebound to the new node, not the detached one.
     act(() => {
       el.dispatchEvent(new Event("scroll"));
     });

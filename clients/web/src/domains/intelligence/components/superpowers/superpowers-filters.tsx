@@ -312,12 +312,6 @@ interface FilterSheetProps extends FilterControlProps {
   trigger: ReactNode;
 }
 
-/**
- * Touch bottom sheet. Status/Type/Source and Categories are independent axes
- * that both stay applied, so selecting a row updates the results live behind
- * the sheet without closing it - the user dials in both, then taps Done (or
- * outside) to dismiss.
- */
 function FilterSheet({
   filter,
   onFilterChange,

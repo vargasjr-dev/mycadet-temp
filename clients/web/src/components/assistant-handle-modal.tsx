@@ -49,7 +49,6 @@ export function AssistantHandleModal({
 }
 
 export interface AssistantHandleModalControl {
-  /** The assistant's current handle - the id is the handle. */
   handle: string;
   /** Opens the modal; `null` when the handle is not this user's to edit here. */
   openModal: (() => void) | null;
@@ -66,7 +65,6 @@ export interface AssistantHandleModalControl {
  */
 export function useAssistantHandleModal(): AssistantHandleModalControl {
   const [open, setOpen] = useState(false);
-  // The store IS the record - the handle is the entry's id.
   const handle = getActiveAssistantId();
 
   const openModal = useCallback(() => setOpen(true), []);

@@ -23,10 +23,6 @@ import { useInteractionStore } from "@/domains/chat/interaction-store";
 import type { ChatBodyProps } from "@/domains/chat/components/chat-body";
 import { useBannerVisibilityStore } from "@/stores/banner-visibility-store";
 
-// Stub child components that require browser APIs or complex hooks.
-// NOTE: Do NOT mock chat-scroll-area itself - that leaks across test
-// files via bun's shared module registry and breaks chat-scroll-area's
-// own tests. Instead, mock ChatScrollArea's deep dependencies.
 mock.module("@/domains/chat/transcript/transcript", () => ({
   Transcript: () => <div data-testid="transcript">TRANSCRIPT</div>,
 }));
@@ -334,8 +330,6 @@ describe("ChatBody - banner overlay suppression (LUM-1566)", () => {
         })}
       />,
     );
-    // The banner node is passed but the overlay container should not
-    // render it on the empty state - it would overlap the greeting.
     expect(html).not.toContain("BANNER_CONTENT");
   });
 

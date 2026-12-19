@@ -1,26 +1,3 @@
-/**
- * Directional page transitions for the native mobile shells, driven by the
- * View Transitions API.
- *
- * A router navigation is asynchronous: middleware runs, lazy chunks resolve,
- * and React renders the new subtree before anything can paint. Animating
- * around that by hand means hiding the outgoing page first and exposing the
- * whole wait as an empty screen. `document.startViewTransition` inverts it -
- * React Router calls it at the *commit* point, and the browser holds a
- * snapshot of the outgoing page until the incoming one has rendered, so the
- * wait is covered rather than displayed.
- *
- * The motion itself is CSS: `::view-transition-old(root)` and
- * `::view-transition-new(root)` in `index.css`, keyed off the
- * `data-page-transition` attribute this module writes. Both snapshots exist at
- * once, so the two pages move together rather than one after the other.
- *
- * Degrades silently. Off the mobile shells, and on any engine without the API
- * (it needs iOS 18), the navigation runs exactly as it does today: React
- * Router checks for `startViewTransition` itself and falls back to a plain
- * state update.
- */
-
 import type { NavigateFunction, NavigateOptions, To } from "react-router";
 
 import { EDGE_SWIPE_SLIDE_MS } from "@/hooks/edge-swipe-motion";

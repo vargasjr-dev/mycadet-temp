@@ -489,9 +489,6 @@ describe("useAssistantAvatar", () => {
     });
     first.unmount();
 
-    // Now the daemon goes away / version-skews: `/avatar/state` returns null.
-    // Refetching must NOT blank the avatar - the queryFn throws so React
-    // Query retains the previously cached data.
     fetchAvatarState.mockResolvedValue(null);
     await queryClient.invalidateQueries({ queryKey: avatarQueryKey("asst-1") });
 
@@ -593,7 +590,6 @@ describe("useAssistantAvatar", () => {
       expect(result.current.customImageUrl).toBe("blob:avatar-image");
     });
 
-    // AND components is null but that's fine - ChatAvatar renders via <img>
     expect(result.current.components).toBeNull();
     expect(result.current.traits).toBeNull();
   });

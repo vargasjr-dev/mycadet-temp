@@ -1,8 +1,3 @@
-/**
- * The settings usage page is a plain page: the tab content renders directly -
- * no billing sub-tab, no billing hand-off links. Billing management lives on
- * the cloud's account pages now.
- */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";

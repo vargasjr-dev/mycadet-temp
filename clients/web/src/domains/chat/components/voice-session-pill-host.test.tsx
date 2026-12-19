@@ -1,22 +1,3 @@
-/**
- * Tests for `VoiceSessionPillHost`.
- *
- * The host wires real Zustand stores (live-voice, conversation) to the
- * presentational `VoiceSessionPill`, so tests drive those stores directly and
- * mock only the modules with heavy dependency graphs: router hooks (mutable
- * pathname + navigate spy), `useActiveConversation` (TanStack Query), the
- * avatar hook feeding the wave accent (React Query), the viewer store
- * (generated SDK imports), the `useIsMobile` media-query hook, and the
- * imperative `navigateToConversation` util (haptics/sounds).
- *
- * Visibility is asserted as the exact complement of the composer's voice bar
- * (`isLiveVoiceSessionOwnedBy`): for any active session exactly one of
- * {composer bar, title-bar pill} renders.
- *
- * The embedded `VoiceReactiveWaves` is SVG + a rAF loop writing a CSS var -
- * inert under happy-dom, so no harness is needed.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -41,9 +22,6 @@ const OTHER_CONVERSATION_ID = "conv-other";
 const ASSISTANT_ID = "assistant-1";
 
 let mockPathname = routes.conversation(OTHER_CONVERSATION_ID);
-// The pill's visibility is popout-independent by design (it keys off the
-// room's popout-free owning-surface core), so `search` never changes what the
-// pill sees - it exists here only to exercise that invariant explicitly.
 let mockSearch = "";
 const navigateFn = mock(() => {});
 mock.module("react-router", () => ({
@@ -195,10 +173,6 @@ describe("VoiceSessionPillHost - visibility", () => {
   });
 
   test("shows the pill for a not-yet-attached session when away from the owning composer", () => {
-    // A live mic must always have a visible control: a session still in its
-    // pre-`ready` window (no conversation yet) shows the pill - without a
-    // thread name or navigation target - whenever another composer is the
-    // current surface.
     startSession("connecting", null);
     render(<VoiceSessionPillHost />);
     expect(pill()).not.toBeNull();
@@ -312,10 +286,6 @@ describe("VoiceSessionPillHost - standalone variant (headerless pop-outs)", () =
   });
 
   test("in a pop-out, still hides while the composer owns the session (no double control with its voice bar)", () => {
-    // The room is gated off in pop-outs, but the composer's voice bar still
-    // renders there and owns the session, so the standalone pill must keep
-    // deferring to it. The pill's owning-surface complement is popout-free, so
-    // `?popout=1` does not resurrect it.
     startSession("listening");
     useConversationStore
       .getState()

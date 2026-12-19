@@ -33,11 +33,7 @@ interface InstalledResult {
 // drive the catalog query into its failure (degrade-to-installed) branch.
 let installedResult: InstalledResult;
 let catalogResult: PluginsSearchGetResponse | Error;
-// When set, the catalog mock awaits this gate before resolving - lets a test
-// hold the catalog query pending while the installed query resolves.
 let catalogGate: Promise<unknown> | null = null;
-// When set, the installed mock awaits this gate before resolving - lets a test
-// hold a category-filtered installed read pending after the initial load.
 let installedGate: Promise<unknown> | null = null;
 
 const sdkActual = await import("@/generated/daemon/sdk.gen");
@@ -289,10 +285,6 @@ describe("usePluginsList", () => {
 
     await waitFor(() => expect(result.current.categorySupported).toBe(true));
 
-    // Hold every subsequent installed read pending, then select a category. The
-    // filtered main read is now in flight (as is any uncached unfiltered
-    // re-read), so the unfiltered source is momentarily undefined - yet support
-    // must NOT regress to false, which would collapse the category rail.
     let releaseInstalled: () => void = () => {};
     installedGate = new Promise<void>((resolve) => {
       releaseInstalled = resolve;
@@ -333,9 +325,6 @@ describe("usePluginsList", () => {
 
     await waitFor(() => expect(result.current.categorySupported).toBe(true));
 
-    // Switching to an assistant whose daemon omits categoryCounts must drop the
-    // sticky latch - otherwise the rail would render (and `?category=` would be
-    // sent) for an assistant that does not support the category surface.
     installedResult = {
       data: { plugins: [installed()] } as PluginsGetResponse,
       response: { ok: true, status: 200 },
@@ -393,9 +382,6 @@ describe("usePluginsList", () => {
       expect(result.current.pluginToggleSupported).toBe(true),
     );
 
-    // Switching to an assistant whose daemon omits `enabled` must drop the
-    // sticky latch - otherwise the toggle would render for an assistant whose
-    // daemon has no enable/disable surface.
     installedResult = installedOk([installed({ id: "beta", name: "beta" })]);
     rerender({ assistantId: "asst-b" });
 

@@ -545,7 +545,6 @@ describe("appendLocalMarker", () => {
   it("appends a marker without advancing the high-water mark", () => {
     spawn();
     const store = getState();
-    // Catch the client up to seq N - the normal steer-time case.
     store.receiveEvent({
       acpSessionId: "acp-1",
       event: event({ seq: 5, content: "a" }),
@@ -689,7 +688,6 @@ describe("removeLocalMarker", () => {
       markerId: "x",
     });
 
-    // Same array reference - no state churn when nothing matched.
     expect(getState().byId["acp-1"]!.events).toBe(before);
   });
 });

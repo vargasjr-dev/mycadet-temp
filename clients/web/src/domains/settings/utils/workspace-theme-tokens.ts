@@ -70,17 +70,10 @@ const TOKEN_TO_CSS_VARS: Record<keyof WorkspaceThemeTokens, readonly string[]> =
     assistantBubbleText: [],
   };
 
-/**
- * The design-library text color that renders on top of `--primary-base`
- * (e.g. the Button primary label, via `--content-inset`). When `accent`
- * recolors the primary fill, this is re-derived to stay legible - the daemon
- * does not contrast-check `accent` against the fixed on-primary text.
- */
 const ON_ACCENT_VAR = "--content-inset";
 const ON_ACCENT_DARK = "#17191c";
 const ON_ACCENT_LIGHT = "#fdfdfc";
 
-/** The full set of CSS variables this layer may set - used to clear cleanly. */
 export const WORKSPACE_THEME_CSS_VARS: readonly string[] = [
   ...Object.values(TOKEN_TO_CSS_VARS).flat(),
   ON_ACCENT_VAR,

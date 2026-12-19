@@ -1,23 +1,3 @@
-/**
- * Tests for `SpeechToTextCard`'s "macOS Native Dictation" provider option:
- *
- *   1. The option only appears when the renderer can reach the mac helper's
- *      recognizer (the macOS Electron shell) - never on web/iOS.
- *   2. Selecting it hides the API-key field and shows the System Settings →
- *      Keyboard → Dictation prerequisite warning; Save persists the choice.
- *   3. A persisted native choice on a build without the capability falls
- *      back to the default provider instead of an empty dropdown.
- *
- * Plus the "Spoken language" control: a trigger row opening the shared
- * search-first picker, shown only when the daemon reports the configured
- * provider as manually language-selectable, hidden for auto-detecting
- * providers and old daemons that omit the capability field.
- *
- * The native-dictation runtime module is mocked (its real implementation
- * imports a Vite `?worker&url` asset and probes `window.cadet`); the
- * design-library Select is real, driven via its combobox trigger like
- * `provider-create-form.test.tsx`.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ElectronHostOS } from "@mycadet/ipc-contract";
@@ -198,7 +178,6 @@ describe("SpeechToTextCard - macOS Native Dictation option", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(localStorage.getItem(LS_STT_PROVIDER)).toBe("macos-native");
-    // macOS native dictation is client-only - Save must not touch the daemon.
     expect(credentialsSetCalls.length).toBe(0);
     expect(configPatchCalls.length).toBe(0);
   });
@@ -262,9 +241,6 @@ describe("SpeechToTextCard - macOS Native Dictation option", () => {
     );
     expect(trigger?.textContent).toContain("Deepgram");
     expect(screen.getByText("API Key")).toBeTruthy();
-    // The fallback must also self-heal the persisted value - leaving
-    // "macos-native" behind would diverge from what the UI shows, with
-    // Save disabled so the user couldn't persist the correction.
     expect(localStorage.getItem(LS_STT_PROVIDER)).toBe("deepgram");
   });
 
@@ -343,7 +319,6 @@ describe("SpeechToTextCard - Cadet provider", () => {
       'button[role="combobox"][aria-label="STT provider"]',
     );
     expect(trigger?.textContent).toContain("Cadet");
-    // Cadet authenticates via the cloud connection - there is no key.
     expect(screen.queryByText("API Key")).toBeNull();
     expect(
       screen.getByText(/Transcription runs through your Cadet account/),

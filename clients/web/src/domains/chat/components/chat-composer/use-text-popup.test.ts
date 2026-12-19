@@ -1,16 +1,3 @@
-/**
- * Tests for the text-triggered popup derivation and navigation helpers.
- *
- * The web workspace lacks @testing-library/react (no jsdom/happy-dom), so we
- * exercise behavior through pure helpers and local mirrors of the hook's
- * derivation logic:
- *   - `listIndexUp` / `listIndexDown` - local mirrors of the wrapping
- *     navigation arithmetic the hook uses internally.
- *   - `filteredCommands` / `selectedInputText` - slash command catalog
- *   - `derivePopupState` - mirrors the hook's inline derivation so the
- *     regex + search + suppress composition can be tested without a React
- *     render cycle.
- */
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -107,10 +94,6 @@ describe("selectedInputText", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// derivePopupState - slash command derivation
-// ---------------------------------------------------------------------------
-
 function deriveSlash(text: string, suppressed = false) {
   return derivePopupState(text, SLASH_PREFIX_RE, filteredCommands, suppressed);
 }
@@ -164,10 +147,6 @@ describe("derivePopupState - slash commands", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// derivePopupState - suppress behavior
-// ---------------------------------------------------------------------------
-
 describe("derivePopupState - suppress", () => {
   test("when suppressed, show is false even with matching items", () => {
     const { show, filter, items } = deriveSlash("/", true);
@@ -189,10 +168,6 @@ describe("derivePopupState - suppress", () => {
     expect(show).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Keyboard navigation - listIndexUp / listIndexDown
-// ---------------------------------------------------------------------------
 
 describe("listIndexUp", () => {
   test("moves up from middle of list", () => {
@@ -247,16 +222,13 @@ describe("scenario: dismiss + retype suppression", () => {
   });
 
   test("dismiss + typing filter tracks filter while suppressed", () => {
-    // User types / - menu opens
     expect(deriveSlash("/", false).show).toBe(true);
 
-    // User dismisses, then types /m - suppressed, but filter tracks
     const suppressed = deriveSlash("/m", true);
     expect(suppressed.show).toBe(false);
     expect(suppressed.filter).toBe("m");
     expect(suppressed.items.length).toBeGreaterThan(0);
 
-    // Next keystroke /mo - suppress cleared, menu reopens with correct filter
     const reopened = deriveSlash("/mo", false);
     expect(reopened.show).toBe(true);
     expect(reopened.filter).toBe("mo");
@@ -295,10 +267,6 @@ describe("scenario: keyboard navigation wraps at boundaries", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// EMOJI_TRIGGER_RE - regex matching
-// ---------------------------------------------------------------------------
-
 describe("EMOJI_TRIGGER_RE", () => {
   test("matches basic shortcode like :thumbsup", () => {
     const match = EMOJI_TRIGGER_RE.exec("hello :thumbsup");
@@ -329,10 +297,6 @@ describe("EMOJI_TRIGGER_RE", () => {
     expect(match).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// derivePopupState - emoji derivation
-// ---------------------------------------------------------------------------
 
 function deriveEmoji(textBeforeCursor: string, suppressed = false) {
   return derivePopupState(

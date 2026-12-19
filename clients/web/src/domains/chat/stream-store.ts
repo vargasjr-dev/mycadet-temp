@@ -1,24 +1,3 @@
-/**
- * Zustand store for SSE stream infrastructure state.
- *
- * Owns the stream presence bit, epoch counter, and stream context
- * (assistantId + conversationId anchor) that were previously held as
- * `useRef` in ChatPage and drilled through ~30 consumer files.
- *
- * All state is imperative-only - read via `getState()` in async
- * callbacks, stream handlers, and effects. No field here drives
- * React re-renders directly; consumers that need reactive reads
- * (none currently expected) can subscribe via `.use.*` selectors.
- *
- * `streamEpoch` is a monotonic counter bumped on every SSE lifecycle
- * transition (subscribe, unsubscribe, reconnect, cancel). In-flight
- * async work captures the epoch at dispatch time and compares against
- * the current value to detect staleness.
- *
- * @see {@link https://zustand.docs.pmnd.rs/}
- * @see {@link https://zustand.docs.pmnd.rs/guides/auto-generating-selectors}
- */
-
 import { create } from "zustand";
 
 import { createSelectors } from "@/utils/create-selectors";

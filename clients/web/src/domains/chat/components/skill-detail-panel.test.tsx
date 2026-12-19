@@ -1,21 +1,3 @@
-/**
- * Tests for the chat `SkillDetailPanel`'s skill-query branching - the
- * stale-while-revalidate error gate, not the detail rendering:
- *
- * - a failed revalidation of a CACHED skill degrades to the cached render
- *   (TanStack v5 keeps `data` when a refetch fails, so `isError` alone must
- *   not replace a usable detail view with the error state),
- * - an error with no cached skill shows the panel's error state,
- * - the happy path renders the fetched skill.
- *
- * The generated SDK's `skillsByIdGet` is mocked with a per-test failure knob
- * and the test client mirrors the production `staleTime` - both following
- * `skill-detail-page.test.tsx`, which covers the same gate on the dedicated
- * page. The files-list query resolves empty so the SKILL.md chain stays out
- * of the way. Mounted via `@testing-library/react` (happy-dom - see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -40,12 +22,6 @@ const SKILL_DESCRIPTION = "A skill used in panel tests";
 const ERROR_COPY = "This skill could not be loaded. It may have been removed.";
 const okResponse = { response: new Response(), error: undefined };
 
-/**
- * Mirrors the app QueryClient's `staleTime` (`components/providers.tsx`) so
- * the suite exercises production mount-refetch semantics - the revalidation
- * cases below must backdate their seeded cache entries past this window for
- * a mount to kick off the background refetch under test.
- */
 const PRODUCTION_STALE_TIME_MS = 10_000;
 
 function makeQueryClient() {
@@ -141,9 +117,6 @@ describe("SkillDetailPanel skill query states", () => {
   });
 
   test("keeps the cached skill rendered when a revalidation fails", async () => {
-    // In TanStack v5 a failed refetch sets `isError` while KEEPING the cached
-    // data - a brief daemon blip must not replace an already-rendered skill
-    // with the error state.
     skillError = new Error("daemon unavailable");
 
     const client = makeQueryClient();

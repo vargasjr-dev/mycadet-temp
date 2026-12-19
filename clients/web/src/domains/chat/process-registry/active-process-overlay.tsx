@@ -90,8 +90,6 @@ export function ActiveProcessOverlay({
             ariaExpanded={expanded}
             size="compact"
           >
-            {/* pointer-events-none so the ChatPill button owns clicks + cursor -
-                clicking anywhere toggles. */}
             <span className="pointer-events-none inline-flex items-center gap-1.5">
               {pill.glyph}
               <Typography

@@ -34,20 +34,6 @@ interface PluginDetailProps {
   enabled?: boolean;
 }
 
-/**
- * In-tab detail panel for a single plugin, mirroring the Skills tab's
- * `SkillDetail` chrome (a back-button header + a `Card` body). It is
- * callback-driven with no routing: the parent owns selection and passes
- * `onBack` to close the panel. Removal closes via `usePluginDetail`'s
- * `onRemoved` hook.
- *
- * Renders the plugin's README plus the metadata we track (source, homepage,
- * license, contributed surfaces) and Install / Download / Upgrade / Remove
- * actions. The metadata table, state views, and action set come from
- * `plugin-detail-shared` so they stay in lockstep with the mobile detail.
- * Plugins have no file-list endpoint, so there is no file tree -
- * README + metadata only.
- */
 export function PluginDetail({
   assistantId,
   name,

@@ -1,10 +1,3 @@
-/**
- * Tests for the live-voice store's session context, shared controls, and
- * starter - the seams that let globally mounted surfaces (the title-bar
- * session pill) and the composer observe and drive a session owned by the
- * layout-mounted controller - plus the session-ownership predicates.
- */
-
 import {
   afterEach,
   beforeEach,
@@ -444,11 +437,6 @@ describe("subscribeSettledLiveVoiceState", () => {
       seen.push(s.state),
     );
 
-    // The reconnect burst: `connectSession` resets (landing on `idle`) and
-    // immediately rebuilds the session as `connecting`. A raw
-    // `useLiveVoiceStore.subscribe` would report the `idle`, and the consumers
-    // that drive the native audio session and the Live Activity would act on
-    // it - tearing both down and re-creating them on every retry.
     useLiveVoiceStore.getState().setState("listening");
     useLiveVoiceStore.getState().reset();
     useLiveVoiceStore.getState().setState("connecting");
@@ -550,8 +538,6 @@ describe("isLiveVoiceSessionOwnedBy", () => {
     expect(
       isLiveVoiceSessionOwnedBy(session("connecting", null, null), undefined),
     ).toBe(true);
-    // After `ready`: authoritative id assigned, started id stays null - the
-    // draft composer (still bound to no conversation) keeps owning it.
     expect(
       isLiveVoiceSessionOwnedBy(
         session("listening", "conv-server", null),

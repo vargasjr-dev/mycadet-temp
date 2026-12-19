@@ -1,23 +1,3 @@
-/**
- * Subscribe a React component / hook to a typed event-bus channel.
- *
- * Wraps the standard pattern:
- *
- * ```ts
- * useEffect(() => {
- *   const unsubscribe = subscribe(event, handler);
- *   return unsubscribe;
- * }, [...]);
- * ```
- *
- * The handler is wrapped in a ref so consumers don't need to memoize
- * it: passing an inline arrow function is fine - the subscription is
- * not torn down and re-registered on every render. The subscription's
- * effect-lifecycle deps are exactly `[event]`; pass nothing else here.
- *
- * For imperative call sites outside the React tree, import `subscribe`
- * from `@/lib/event-bus` directly.
- */
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { subscribe, type BusEventName, type BusHandler } from "@/lib/event-bus";

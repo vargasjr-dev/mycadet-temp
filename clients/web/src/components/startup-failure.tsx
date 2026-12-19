@@ -11,16 +11,6 @@ export const STARTUP_FAILURE_TITLE = "Cadet couldn't start";
 export const STARTUP_FAILURE_MESSAGE =
   "Reload the app to try again. If this keeps happening, update or reinstall the app.";
 
-/**
- * The boot-failure floor, shared by the `ErrorBoundary` fallback and
- * `boot`'s pre-render catch. Visual language matches the assistant
- * resolution error (`ActiveAssistantError`): icon, honest copy, retry -
- * the same failure, one step earlier in the boot.
- *
- * `error` is the thrown value that sank the boot, when one exists: its
- * message renders under the generic copy so the screen carries signal for
- * support instead of a dead end.
- */
 export function StartupFailure({ error }: { error?: unknown }) {
   const { t } = useTranslation();
   const detail = error instanceof Error ? error.message : undefined;

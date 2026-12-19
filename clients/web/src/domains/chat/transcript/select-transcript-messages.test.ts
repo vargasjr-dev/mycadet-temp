@@ -26,7 +26,6 @@ describe("selectTranscriptMessages", () => {
 
     const result = selectTranscriptMessages(history, []);
 
-    // Same reference - no allocation, render stays stable.
     expect(result).toBe(history);
   });
 

@@ -1,32 +1,9 @@
-/**
- * Tests for `VoiceFirstRunCard`.
- *
- * The card is exercised in isolation: `onStart` is a spy, and the assistant
- * avatar / voice-list dependencies are stubbed so the card renders without the
- * React Query graph - they are chrome around the card's own behavior, and each
- * has its own tests.
- *
- * Load-bearing behavior:
- *   - the card renders on first run and does NOT start on its own,
- *   - it carries no settings quiz - captions, voice, and the rest are
- *     in-session and in Settings, not front-loaded here,
- *   - "Start" invokes the caller's `onStart`; wiring that `onStart` to
- *     `markFirstRunSeen` (as the composer does) consumes the first run so a
- *     second entry would skip the card,
- *   - the voice-settings detour is a VIEW of this one modal, not a modal
- *     stacked on it, and returns to the intro,
- *   - the listening-language row renders only on locale evidence plus daemon
- *     capability, never writes without an explicit pick, and holds Start
- *     while a pick's write is in flight.
- */
 import { type ReactNode } from "react";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
 
-// Stub the avatar hook so the card renders without the assistant-avatar React
-// Query graph - irrelevant to the card's preference behavior.
 mock.module("@/hooks/use-assistant-avatar", () => ({
   useAssistantAvatar: () => ({
     components: null,
@@ -37,10 +14,6 @@ mock.module("@/hooks/use-assistant-avatar", () => ({
   }),
 }));
 
-// The voice list owns the daemon config graph and is covered by its own tests.
-// Here it stands in as a marker so the settings view renders without the React
-// Query graph - the card's own behavior (view swap, back, lock) is what's under
-// test, not the picker.
 mock.module("@/components/speech/voice-list", () => ({
   VoiceList: () => <div data-testid="voice-list" />,
 }));
@@ -93,11 +66,6 @@ const { VoiceFirstRunCard } =
 
 const SETTINGS_LINK = "Voice settings";
 
-/**
- * The dialog's current title. Read the heading specifically rather than matching
- * text anywhere - the intro's "Voice settings" link would otherwise satisfy a
- * loose text match for the settings-view assertions.
- */
 function dialogTitle(): string {
   return document.querySelector('[data-slot="modal-title"]')?.textContent ?? "";
 }
@@ -134,7 +102,6 @@ afterEach(() => {
   restoreLocale();
 });
 beforeEach(() => {
-  // Fresh first run, both transcripts off - the real first-entry state.
   useVoicePrefsStore.setState({
     showUserTranscript: false,
     showAssistantTranscript: false,
@@ -282,9 +249,6 @@ describe("VoiceFirstRunCard", () => {
       // where advanced/BYO provider and API-key config lives.
       expect(getByTestId("voice-list")).toBeTruthy();
       expect(getByText("Models & Services")).toBeTruthy();
-      // The voice hot-applies, so there's no Save. "Start talking" moves into
-      // this view so a pick flows straight in, and it's a view swap, not an
-      // overlay - one dialog.
       expect(queryByText("Save")).toBeNull();
       expect(getByText("Start talking")).toBeTruthy();
       expect(baseElement.querySelectorAll('[role="dialog"]').length).toBe(1);

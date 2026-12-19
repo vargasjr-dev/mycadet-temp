@@ -1,14 +1,3 @@
-// The LLM provider/model catalog, derived at import time from the
-// assistant's canonical catalog (assistant/src/providers/model-catalog.ts)
-// via the @mycadet/assistant-api package - the same public API surface the
-// web client already imports CODEX_SUBSCRIPTION_MODEL_IDS from. There is no
-// mirror to keep in sync: model ids, context windows, output caps, thinking
-// and text flags all come from the daemon's own catalog.
-//
-// What the web layer adds on top is presentation metadata only - the
-// vendor/family overlays below - plus the web-only pickers (the chatgpt
-// subscription identity and the Cadet union) that live beside it.
-
 import { CODEX_SUBSCRIPTION_MODEL_IDS } from "@mycadet/assistant-api";
 import {
   PROVIDER_CATALOG,
@@ -181,11 +170,6 @@ const CADET_MODELS: readonly LlmCatalogModel[] = (() => {
   const union: LlmCatalogModel[] = [];
   for (const provider of CADET_SERVED_PROVIDERS) {
     for (const model of MODELS_BY_PROVIDER[provider]) {
-      // Dedupe by display label as well as id: two upstreams can host the
-      // same model under different ids (e.g. MiniMax M3 on Fireworks and
-      // Together), and the provider-agnostic picker renders labels only -
-      // duplicate labels would be indistinguishable options. First provider
-      // in CADET_SERVED_PROVIDERS order wins.
       if (seenIds.has(model.id) || seenLabels.has(model.displayName)) {
         continue;
       }
@@ -197,12 +181,6 @@ const CADET_MODELS: readonly LlmCatalogModel[] = (() => {
   return union;
 })();
 
-/**
- * The cloud upstream that serves a model picked under the Cadet entry -
- * the first CADET_SERVED_PROVIDERS member whose catalog lists the id. Used
- * at profile-save time to derive the wire-shape provider for
- * provider_connection: "cadet" profiles.
- */
 /**
  * Decode a `<provider>/<model>` Cadet routing string (mirrors the daemon's
  * parseCadetModel): the prefix names the upstream, the remainder is the
@@ -233,11 +211,6 @@ export function getCloudUpstreamForModel(
     MODELS_BY_PROVIDER[provider].some((m) => m.id === modelId),
   );
 }
-
-// The Codex allowlist is the daemon's own set, imported from
-// @mycadet/assistant-api (top of file) - one source, no drift. It lives in
-// the catalog so the "chatgpt" identity's model list resolves here like
-// every provider's; the settings domain imports it from the api package too.
 
 /**
  * Whether a catalog model produces free-form chat text. Unlisted providers

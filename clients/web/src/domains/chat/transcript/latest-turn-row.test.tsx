@@ -1,26 +1,3 @@
-/**
- * Static-markup tests for `LatestTurnRow`'s render structure.
- *
- * The repo doesn't run DOM-based tests (no `@testing-library/react`). We
- * exercise the component via `renderToStaticMarkup` and mock the LEAF
- * rendering deps (`ChatMarkdownMessage`, `MessageHoverActions`, `ToolCallChip`,
- * `surfaces`, `ChatAttachments`) so the real `TranscriptRow` runs and
- * produces queryable text content. We deliberately do NOT mock
- * `./TranscriptRow` - `// The Inspect-availability gate reads live daemon config over react-query;
-// this suite pins the row's render order, not the gate, so hold the door open.
-mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
-  useInspectAvailable: () => true,
-}));
-
-mock.module()` is process-global in bun:test and
- * stubbing TranscriptRow at the module level here leaks into other test
- * files (e.g. `Transcript.test.tsx`) that still need the real component.
- *
- * The latest-edge region's avatar slot, flex-1 spacer, and
- * `data-latest-edge` sentinel all live in `Transcript` itself - see
- * `transcript.test.tsx` for their tests.
- */
-
 import { describe, expect, mock, test } from "bun:test";
 
 mock.module("@/domains/chat/components/chat-markdown-message", () => ({
@@ -50,10 +27,6 @@ mock.module(
     MessageAttachments: () => <div data-testid="message-attachments" />,
   }),
 );
-
-// ---------------------------------------------------------------------------
-// Subjects under test - imported AFTER mocks are registered.
-// ---------------------------------------------------------------------------
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

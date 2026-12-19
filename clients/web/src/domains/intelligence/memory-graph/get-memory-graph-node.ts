@@ -1,8 +1,3 @@
-/**
- * TanStack Query options for `GET /memory-graph-node` - the on-demand content
- * of a single concept node, fetched when a user opens a node in the graph.
- */
-
 import { queryOptions } from "@tanstack/react-query";
 
 import { memorygraphnodeGet } from "@/generated/daemon/sdk.gen";

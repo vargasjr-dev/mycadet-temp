@@ -11,15 +11,6 @@ import {
   resolveComment,
 } from "@/domains/chat/api/document-comments";
 
-// ---------------------------------------------------------------------------
-// Test helpers
-//
-// The generated daemon SDK functions call `client.get` / `client.post` /
-// `client.patch` / `client.delete` on the daemon client, so mock those
-// methods directly rather than globalThis.fetch - same pattern as
-// conversation-starters.test.ts.
-// ---------------------------------------------------------------------------
-
 interface CapturedOptions {
   url: string;
   path: Record<string, string>;

@@ -1,31 +1,6 @@
-/**
- * Rolling amplitude history - the shared substrate under every reactive voice
- * visual.
- *
- * The point of the reactive surfaces is that their geometry is a *record* of
- * what was said rather than a shape authored ahead of time, and that record is
- * this: a fixed-size ring buffer of the amplitude, advanced on a wall-clock
- * cadence so the terrain scrolls at the same rate regardless of display
- * refresh. `voice-reactive-waves.tsx` keeps one per layer (differing cadences
- * are what turn one signal into a layered band); `voice-mesh-waves.tsx` keeps a
- * single one shared across all of its depth lines.
- *
- * Deliberately allocation-free after construction: `read` fills a caller-owned
- * array, so a 60 Hz draw loop can run without producing garbage.
- */
-
 /** A fixed-size, time-paced ring buffer of amplitude samples. */
 export interface AmplitudeHistory {
-  /** Number of samples retained - the horizontal resolution of the terrain. */
   readonly size: number;
-  /**
-   * Advance by `dtMs`, appending `amp` once per elapsed sample period.
-   *
-   * A long frame gap (a backgrounded tab, a dropped frame) can span several
-   * periods; appending all of them keeps the scroll honest to wall-clock time.
-   * The catch-up is capped at one full buffer - past that the whole window is
-   * the same value anyway.
-   */
   push(amp: number, dtMs: number): void;
   /**
    * Read oldest-first into `out`, applying a centred moving average of width
@@ -39,7 +14,6 @@ export function createAmplitudeHistory({
   periodMs,
 }: {
   size: number;
-  /** Milliseconds per sample - sets both scroll speed and window length. */
   periodMs: number;
 }): AmplitudeHistory {
   const samples = new Float32Array(size);

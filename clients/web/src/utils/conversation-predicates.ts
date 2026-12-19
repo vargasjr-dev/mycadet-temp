@@ -36,10 +36,6 @@ export function isBackgroundConversation(
     "surfacedAt" | "conversationType" | "groupId"
   >,
 ): boolean {
-  // Surfaced conversations (`surfacedAt != null`) are explicitly promoted
-  // into the Recents grouping, so they get full foreground treatment -
-  // unread badges, mark read/unread, next-conversation selection - even
-  // though their underlying type is still background/scheduled.
   if (conversation.surfacedAt != null) {
     return false;
   }
@@ -51,18 +47,6 @@ export function isBackgroundConversation(
   );
 }
 
-/**
- * Whether this conversation is a scheduled job specifically (as opposed to
- * the broader background umbrella). Used to keep the scheduled-only cache
- * disjoint from the background-only cache: the daemon's `background` filter
- * still returns scheduled rows for back-compat, so the background list is
- * filtered through `!isScheduledConversation` before it is cached.
- *
- * Unlike `isBackgroundConversation`, this is a *type* classifier, not a
- * foreground-visibility predicate - it intentionally ignores `surfacedAt`.
- * A surfaced scheduled row is still a scheduled job (it stays in the
- * scheduled filtered listing/cache); surfacing only adds Recents visibility.
- */
 export function isScheduledConversation(conversation: Conversation): boolean {
   return (
     conversation.conversationType === "scheduled" ||
@@ -87,21 +71,6 @@ export function canMarkRead(conversation: Conversation): boolean {
   );
 }
 
-/**
- * Whether this conversation should be reflected in user-visible unread
- * counters (sidebar attention, Dock badge, etc.). Excludes archived
- * threads and automated background / scheduled threads - those have
- * their own surfaces and don't represent attention the user is
- * expected to clear.
- *
- * The daemon applies the same rules in SQL to serve
- * `GET /v1/conversations/unread-count` (`countUnreadConversations` in
- * `assistant/src/persistence/conversation-queries.ts`). **Changing the rules
- * here means changing them there too**, or the badge and the sidebar's unread
- * dots disagree. `conversation-predicates.test.ts` and the daemon's
- * `conversation-list-routes.test.ts` assert the same scenario matrix on
- * either side of that boundary.
- */
 export function contributesToUnreadCount(conversation: Conversation): boolean {
   return (
     conversation.hasUnseenLatestAssistantMessage === true &&

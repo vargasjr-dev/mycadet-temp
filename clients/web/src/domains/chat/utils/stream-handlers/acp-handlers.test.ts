@@ -110,9 +110,6 @@ describe("handleAcpSessionUpdate", () => {
 
   it("keeps multiple seqless updates and never advances the high-water mark", () => {
     spawn();
-    // Older assistants omit `seq`. Two seqless chunks (same receive tick) must
-    // both land - appended without dedup, and the replay mark stays unset so a
-    // later seqless chunk is never gated out.
     handleAcpSessionUpdate({
       type: "acp_session_update",
       acpSessionId: "acp-1",

@@ -274,7 +274,6 @@ describe("runStorageMigrations", () => {
     // gateway-session cache are removed outright, not renamed.
     // eslint-disable-next-line no-restricted-syntax -- test: seeding a legacy gateway token to verify removal
     localStorage.setItem("gw:token", "jwt-abc");
-    // generic-examples:ignore-next-line - reason: epoch timestamp, not a phone number
     localStorage.setItem("gw:expiresAt", "1700000000");
     // eslint-disable-next-line no-restricted-syntax -- test: seeding a legacy gateway token to verify removal
     localStorage.setItem("gw:tokenSource", "/auth/token");

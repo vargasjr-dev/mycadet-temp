@@ -1,8 +1,3 @@
-// Pure projection from chat state onto the flat `TranscriptItem[]` list
-// the virtualized transcript consumes. No React, no DOM - takes chat
-// messages + interaction state and emits a flat item array that the
-// Transcript component renders via a virtualised list.
-
 import { getDesktopHelpEntry } from "@/domains/chat/desktop/desktop-help";
 import type { PendingQuestionState } from "@/types/interaction-ui-types";
 import type {
@@ -34,15 +29,6 @@ export interface BuildTranscriptItemsInput {
   } | null;
   pendingContactRecordRequest?: { requestId: string } | null;
   isThinking: boolean;
-  /**
-   * Whether the assistant is busy on an in-flight turn at all (from
-   * `isAssistantBusy`). While true, the thinking item is kept in the list even
-   * when `isThinking` is false - rendered as an invisible fixed-height slot -
-   * so the shimmering indicator fades in/out in place across the turn's
-   * signal-ownership handoffs instead of inserting/removing a row (which read
-   * as the transcript jumping). Omitted/false preserves the legacy behavior:
-   * the item exists only while `isThinking`.
-   */
   turnActive?: boolean;
   /** Daemon-provided activity label for the thinking indicator. */
   thinkingLabel?: string | null;
@@ -52,19 +38,6 @@ export interface BuildTranscriptItemsInput {
   showOnboardingChoice?: boolean;
 }
 
-/**
- * Memoize the transcript item wrapper for a message by object identity.
- *
- * `buildTranscriptItems` re-runs on every streaming token (~20/sec). Without
- * memoization it mints a fresh `{ kind, key, message }` for every message,
- * defeating `TranscriptRow`'s `memo()` and re-rendering the entire list per
- * token. Caching by message ref means only the row whose message object
- * actually changed gets a new item - unchanged rows keep a stable reference
- * and skip rendering. Weak keys release naturally with their messages.
- *
- * The React `key` uses `clientMessageId ?? id` so the optimistic→server id
- * swap doesn't remount the row.
- */
 const messageItemCache = new WeakMap<DisplayMessage, MessageItem>();
 const cameraFrameItemCache = new WeakMap<DisplayMessage, MessageItem>();
 
@@ -135,12 +108,6 @@ export function buildTranscriptItems(
   }
 
   for (const message of messages) {
-    // Daemon-injected run lifecycle notifications (subagent + ACP + any wake
-    // trigger, i.e. user-role messages carrying subagentNotification /
-    // acpNotification / backgroundEventNotification metadata) stay in `messages`
-    // state so the LLM transcript and store rehydration still see them, but they
-    // are internal scaffolding and are never rendered in the transcript - the run
-    // surfaces through its inline card instead.
     if (
       message.isSubagentNotification ||
       message.isAcpNotification ||

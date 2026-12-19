@@ -67,8 +67,6 @@ export function OverridesDetailPanel({
     () => daemonConfig?.llm?.callSites ?? {},
     [daemonConfig?.llm?.callSites],
   );
-  // The summaries are the effective catalog in the daemon's presentation
-  // order - the same rows the pickers show.
   const { data: profilesData } = useQuery({
     ...inferenceProfilesGetOptions({ path: { assistant_id: assistantId } }),
     staleTime: 30_000,

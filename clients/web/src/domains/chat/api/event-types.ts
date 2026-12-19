@@ -12,29 +12,7 @@ import type {
   QuestionRequestEvent,
 } from "@mycadet/assistant-api";
 
-/**
- * A tool call as rendered in the transcript. Extends the canonical wire
- * `ConversationMessageToolCall` (carrying `name`, `input`, `result`, the
- * risk/approval fields, the `risk*Options` rule-editor ladders, the
- * `confirmationDecision` outcome, the activity metadata, the confirmation
- * `scopeOptions`, and (as of daemon v0.8.8) the in-flight
- * `pendingConfirmation` read from the pending-interactions registry at render
- * time). The client clears `pendingConfirmation` by setting it back to
- * `undefined` once a prompt resolves, matching the wire's optional shape.
- * Execution state (`running`/`completed`/`error`) is not stored: derive it on
- * demand from `isError`/`result`/`completedAt` via the predicates in
- * `tool-call-status.ts` (`isToolCallRunning`/`isToolCallCompleted`).
- */
 export interface ChatMessageToolCall extends ConversationMessageToolCall {
-  /**
-   * Stable tool-call id, required for the client's keying (React keys, the
-   * `expandedToolCallIds` set, the `liveWebActivity` map, reconcile's
-   * snapshot/stream match). The daemon guarantees an id on every wire tool call
-   * as of v0.8.8 (the provider tool-use id, or a synthesized positional id), so
-   * this narrows the inherited optional wire `id` to required at the ingest
-   * boundary - `mapRuntimeToolCalls` only re-synthesizes for daemons `< 0.8.8`.
-   * Drop this narrowing once the wire `id` graduates to non-optional.
-   */
   id: string;
   /**
    * Live, incremental tool output accumulated from `tool_output_chunk` events

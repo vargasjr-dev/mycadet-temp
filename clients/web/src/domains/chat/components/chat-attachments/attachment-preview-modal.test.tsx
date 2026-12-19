@@ -244,8 +244,6 @@ describe("AttachmentPreviewModal content loading", () => {
     };
     renderModal(videoAttachment);
 
-    // The <video> element should appear with the thumbnail as its poster and
-    // the fetched blob URL as its src - NOT the thumbnail as src (the bug).
     const video = await screen.findByTestId("video-preview");
     expect(video.getAttribute("poster")).toBe("data:image/jpeg;base64,AAAA");
     expect(video.getAttribute("src")).toBe("blob:preview-mock");
@@ -267,7 +265,6 @@ describe("AttachmentPreviewModal content loading", () => {
     renderModal(smallVideo);
 
     const video = await screen.findByTestId("video-preview");
-    // src must be a blob URL, not a data: URI - CSP-safe for Electron.
     expect(video.getAttribute("src")).toBe("blob:preview-mock");
     expect(video.getAttribute("poster")).toBe("data:image/jpeg;base64,BBBB");
     expect(attachmentsByIdContentGet).toHaveBeenCalledTimes(1);

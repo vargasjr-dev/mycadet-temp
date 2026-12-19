@@ -226,7 +226,6 @@ export function CallSiteOverrideRow({
     <div className="rounded-lg border border-[var(--border-base)] bg-[var(--surface-overlay)] p-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          {/* typography: off-scale - call-site name uses medium weight for visual hierarchy within card */}
           <p className="text-body-medium-default font-medium text-[var(--content-default)]">
             {displayName}
           </p>

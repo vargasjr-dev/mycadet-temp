@@ -324,8 +324,6 @@ describe("getSseEnvelopesSince", () => {
   test("returns null when the ring no longer covers the cursor (eviction gap)", () => {
     const ctrl = new AbortController();
     const id = registerSseClient(ctrl.signal);
-    // Oldest retained seq (50) is well past sinceSeq+1 - seqs 4..49 were
-    // evicted, so a replay would be a partial tail. Signal a gap instead.
     pushSseEvent(
       id,
       makeEnvelope(makeTextDeltaEvent("a50"), { seq: 50, conversationId: "A" }),
@@ -546,9 +544,6 @@ describe("recordSseTraffic connect-latency and keepalive cadence", () => {
 
 describe("ingestReplayedEnvelopes", () => {
   test("bridges an eviction gap so the reseed replay can serve the tail", () => {
-    // GIVEN a live buffer whose oldest retained seq (50) is past the
-    // snapshot anchor (3) - a delivery gap: getSseEnvelopesSince signals
-    // "no safe replay"
     const ctrl = new AbortController();
     const id = registerSseClient(ctrl.signal);
     pushSseEvent(

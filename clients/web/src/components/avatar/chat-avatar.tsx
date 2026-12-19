@@ -31,23 +31,6 @@ export interface ChatAvatarProps {
   originAnchor?: boolean;
 }
 
-/**
- * Displays the assistant's avatar in chat messages.
- *
- * Priority:
- * 1. Animated character avatar from saved traits
- * 2. Custom uploaded image
- * 3. Default animated character avatar from first component of each type
- * 4. Cadet "C" fallback
- *
- * Animation:
- *   - Mount plays an entrance spring (scale 0.6 → 1, opacity 0 → 1).
- *   - When `interactive`, click triggers a spring bounce.
- *   - `prefers-reduced-motion` short-circuits both.
- *   - `isAssistantBusy` only affects character avatars, which signal streaming
- *     via their morph animation. Custom uploaded images stay static - the
- *     transcript's thinking indicator carries that state instead.
- */
 function ChatAvatarComponent({
   components,
   traits,
@@ -181,13 +164,4 @@ function ChatAvatarComponent({
   );
 }
 
-/**
- * Memoized so the avatar subtree only re-renders when its own props change
- * (components/traits/image, size, the streaming/processing flags) rather than
- * on every parent transcript re-render. `Transcript` is a `forwardRef` (not
- * memoized) and re-renders frequently during streaming, while the avatar runs
- * per-frame animation work, so skipping unrelated re-renders matters. All
- * props are primitives or stable references (avatar data is React-Query-cached
- * with `staleTime: Infinity`), so the default shallow comparison is correct.
- */
 export const ChatAvatar = memo(ChatAvatarComponent);

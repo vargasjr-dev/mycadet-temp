@@ -136,9 +136,6 @@ export function EmailCloudContent({ emailRootDomain }: EmailCloudContentProps) {
         queryKey: emailKeys.emailAddressStatus(assistantId, address.id),
       });
     }
-    // Domain registration can change the assistant's handle; invalidate the
-    // assistant list so the cached handle stays fresh. Matched by the
-    // generated cache's id field - the sdk's key helper is not imported.
     void queryClient.invalidateQueries({
       queryKey: [{ _id: "assistantsList" }],
     });

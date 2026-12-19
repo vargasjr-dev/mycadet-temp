@@ -38,27 +38,6 @@ const SECTION_LABEL_KEY: Record<
   channels: "sections.channels",
 };
 
-/**
- * Shared layout for the "About Assistant" pages. The overview
- * (`/assistant/identity`) and the personality page render full-bleed -
- * they own their avatar-tinted stage chrome - while every other section
- * (Schedules, My Superpowers, Memory, Workspace, Contacts, Channels,
- * Library) renders inside the standard page shell with a back button to the
- * overview where the old tab bar used to be. The section registry lives in
- * `utils/routes.ts` (`ABOUT_ASSISTANT_SECTIONS`) - shared with the
- * sidebar's active-section highlight and the overview strip.
- *
- * Mounted as a pathless layout route in `routes.tsx` so the child routes
- * keep their existing URL paths (`/assistant/identity`, etc.) while
- * inheriting the shared chrome.
- *
- * On a phone the desktop heading row gives way to the mobile top bar this
- * layout registers for every page below the overview, the personality stage
- * included, so one owner draws the back control and no page below draws its
- * own.
- *
- * @see https://reactrouter.com/start/framework/routing#layout-routes
- */
 export function IntelligenceLayout() {
   const { t } = useTranslation("intelligence");
   const assistantName = useAssistantIdentityStore.use.name();

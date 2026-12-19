@@ -3,21 +3,6 @@ import { AlertCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { ThreeDotIndicator } from "@/domains/chat/components/tool-progress-card/three-dot-indicator";
 import type { ToolProgressCardState } from "@/domains/chat/components/tool-progress-card/tool-progress-card-shell";
 
-/**
- * Shared five-state status indicator for the inline process cards, consumed by
- * the generic {@link InlineProcessCard}.
- *
- * Renders the full five-state mapping:
- *   - `loading`  → pulsing {@link ThreeDotIndicator} (no `data-state`)
- *   - `complete` → green {@link CheckCircle2}
- *   - `warning`  → amber {@link AlertTriangle} (e.g. a cancelled-but-completed
- *     run = partial work - distinct from a red error)
- *   - `denied` / `error` → red {@link AlertCircle}
- *
- * Terminal icons carry `data-state` so the detail panel and tests can read the
- * settled state; the running indicator has none. Icons are `aria-hidden` - the
- * card's open affordance owns the accessible label.
- */
 export const INLINE_CARD_STATUS_TESTID = "inline-card-status-indicator";
 
 export function InlineCardStatusIcon({

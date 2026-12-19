@@ -105,12 +105,6 @@ function buildDefaultItems(
   return toolCalls.map((tc) => ({ kind: "toolCall", toolCall: tc }));
 }
 
-/**
- * Tally of how many terminal, non-thinking steps a run produced and how many
- * of those failed. Thinking steps are excluded - they carry no success/failure
- * semantics, so a `thinking → failed-bash` run reads as "every tool failed",
- * not "half failed".
- */
 function countStepOutcomes(steps: ToolCallCardStep[]): {
   total: number;
   failed: number;
@@ -134,19 +128,6 @@ function countStepOutcomes(steps: ToolCallCardStep[]): {
   return { total, failed };
 }
 
-/**
- * Collapse the card's base state plus the per-step failure tally into the
- * summary chrome shown on the header status icon:
- *
- * - every tool succeeded → `complete` (green check)
- * - some (but not all) tools failed → `warning` (amber triangle); the run
- *   still produced useful work, so a full red error overstates it
- * - every tool failed → `error` (red); a true failure
- *
- * `loading` always wins while anything is still running. Thinking steps never
- * count toward the tally (see {@link countStepOutcomes}). Shared with the
- * activity-steps panel.
- */
 export function deriveSummaryState(
   baseState: ToolCallCardData["state"],
   steps: ToolCallCardStep[],
@@ -171,16 +152,6 @@ function formatRunDuration(duration: CoarseDuration): string {
   }).format(duration.value);
 }
 
-/**
- * Summary label for a whole activity run: the activity-steps panel's header
- * title, and the inline header's title once the run settles.
- *
- * Whenever we have timing data the summary reports how long the agent worked -
- * a live, ticking "Working for 16s" while running and a final "Worked for 16s"
- * once terminal, regardless of outcome (the status chrome still carries
- * success / partial / failure). Without timing data it falls back to an
- * outcome label, and the `warning` fallback spells out how many tools failed.
- */
 export function activityRunSummaryLabel(
   t: TFunction<"chat">,
   state: ToolProgressCardState,
@@ -219,23 +190,6 @@ export function activityRunSummaryLabel(
   }
 }
 
-/**
- * Multi-activity group. Renders a contiguous run of interleaved thinking + tool
- * steps as a single inline header - the multi-step counterpart to the lone
- * `SingleActivity` link. Clicking the header opens the group's full steps
- * timeline in the activity-steps side panel (see `ActivityStepsPanel`);
- * clicking it again closes the panel (toggle).
- *
- * One special case short-circuits before the header:
- *
- * - a LONE `web_search` call with no rendered thinking or confirmation → render the inline, expand-in-place
- *   `SingleActivity variant="web"` link. Lone `web_fetch`, grouped (2+)
- *   web, and mixed groups fall through to the unified header.
- * - Zero renderable steps (today: a group made up entirely of
- *   `subagent_spawn` calls, which `useToolCallCardData` filters out) → render
- *   `null`; the spawned subagents render as inline `InlineProcessCard`s (via the
- *   subagent descriptor) elsewhere in the transcript.
- */
 export function MultiActivityGroup(props: MultiActivityGroupProps) {
   const { toolCalls } = props;
 
@@ -243,15 +197,6 @@ export function MultiActivityGroup(props: MultiActivityGroupProps) {
     (tc) => !!tc.pendingConfirmation,
   );
 
-  // Both downstream branches share the same projection. When the caller
-  // supplies ordered `items` (the activity-summary merged-card path) those
-  // drive the steps directly; otherwise we synthesize one item per tool call.
-  // Computed once via a single hook call so there are no conditional hooks.
-  //
-  // `subagent_spawn` calls are filtered out inside the projection - they're
-  // rendered inline by `InlineProcessCard` (via the subagent descriptor) at the
-  // transcript level. If a group reduces to zero renderable steps the
-  // dispatcher falls through to a no-op below.
   const effectiveItems = useMemo(
     () => props.items ?? buildDefaultItems(toolCalls),
     [props.items, toolCalls],
@@ -419,10 +364,6 @@ function UnifiedMultiActivityGroup(
     activeActivitySteps != null &&
     sameActivityStepsTarget(activeActivitySteps, payload);
 
-  // When the latest step is a thinking segment, the header pairs a brain
-  // glyph with the thinking text. Memoized so the carousel (which compares
-  // the info node by reference via `Object.is`) doesn't re-animate on every
-  // parent render - only when the (kind, info) tuple actually changes.
   const headerInfo = useMemo(() => {
     if (cardData.currentStepKind === "thinking") {
       return (
@@ -467,14 +408,7 @@ function UnifiedMultiActivityGroup(
   return (
     <div className="flex w-full flex-col gap-1">
       <ToolProgressCardShell
-        // The unified activity header renders bare - it flows inline on the
-        // chat background like the lone `SingleActivity` link, with a ghost
-        // hover on the row instead of boxed card chrome.
         bare
-        // No leading status icon in any state: the shimmering title IS the
-        // in-flight signal, and a settled (non-shimmering) header means done -
-        // a check/alert glyph would just restate that. Failure detail lives in
-        // the steps panel this header opens.
         hideStatusIndicator
         state={shellState}
         currentStepTitle={
@@ -484,8 +418,6 @@ function UnifiedMultiActivityGroup(
         }
         currentStepInfo={headerInfo}
         stepCount={cardData.stepCount}
-        // Clicking anywhere on the header toggles the steps side panel - the
-        // timeline no longer expands in place beneath the header.
         onHeaderClick={(event) =>
           openDetailSheetFromTrigger(event, () => toggleActivitySteps(payload))
         }
@@ -505,15 +437,6 @@ function UnifiedMultiActivityGroup(
   );
 }
 
-/**
- * Drives the lone web-search link's expand/collapse state, persisted in
- * `expandedCardIds` in the session store so a user toggle survives remounts
- * (e.g. the transcript remount when a side panel opens).
- *
- * Subscribes reactively via a Zustand selector - the store action produces a
- * new Map instance on toggle, so this component re-renders without needing a
- * local useState mirror.
- */
 function useCardExpanded(cardId: string | null): {
   value: boolean;
   onChange: (next: boolean) => void;
@@ -570,7 +493,6 @@ function UnknownCommandNudge({
                   scopeOptions: toolCall.scopeOptions ?? [],
                 })
               }
-              // typography: off-scale - inline link within body-small nudge
               className="font-medium text-[var(--content-default)] underline underline-offset-2 hover:text-[var(--content-secondary)]"
             />
           ),

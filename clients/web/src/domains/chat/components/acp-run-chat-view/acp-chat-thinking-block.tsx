@@ -1,17 +1,3 @@
-/**
- * A self-contained "thinking" block for the ACP chat transcript.
- *
- * With reasoning text it renders as a collapsible accordion (deliberately NOT
- * reusing `SingleActivity`, which couples to the global viewer-store drawer):
- * collapse state is local - auto-expanded while streaming, default collapsed
- * once complete. An empty thought "signal" (no reasoning text) renders as a
- * static, non-expandable indicator (no chevron, no toggle, no body) so the
- * transcript still surfaces that the agent was thinking without an accordion
- * that expands to nothing. While live the leading glyph is the pulsing progress
- * indicator standing in for the `Brain` glyph; the `Brain` returns once the
- * thought completes.
- */
-
 import { Brain, ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
@@ -36,9 +22,6 @@ export function AcpChatThinkingBlock({
   isComplete,
   assistantId,
 }: AcpChatThinkingBlockProps) {
-  // Auto-expanded while streaming; collapsed once complete. A user toggle sets
-  // an override that sticks regardless of later `isComplete` changes. Local
-  // only - never touches the global viewer store.
   const [override, setOverride] = useState<boolean | null>(null);
   const expanded = override ?? !isComplete;
   const hasContent = content.trim().length > 0;

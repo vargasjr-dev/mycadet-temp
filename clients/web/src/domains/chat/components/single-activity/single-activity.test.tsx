@@ -1,18 +1,3 @@
-/**
- * Tests for the inline `SingleActivity` link - the lone affordance for one step
- * of agent work, in its two variants:
- *
- *   - `variant="thinking"` - an assistant reasoning run. Covers the glyph-less
- *     two-state "Thinking" label (static settled / shimmering streamed) with
- *     its trailing chevron, the drawer-open/toggle click contract, and the
- *     empty-content render rules.
- *   - `variant="tool"` - a lone renderable tool call. Covers the bare derived
- *     label (no leading glyph, no inline risk badge - risk lives in the detail
- *     drawer), the toggle-drawer click contract (via the shared
- *     `toolDetailPayloadFromToolCall` payload), and the active state when the
- *     store's `activeToolDetail` matches this call.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
@@ -69,8 +54,6 @@ function makeToolCall(
 
 afterEach(() => {
   cleanup();
-  // The click writes to the real viewer store - reset the drawer state between
-  // tests so assertions don't bleed across cases.
   useViewerStore.setState({ activeToolDetail: null, mainView: "chat" });
 });
 
@@ -82,7 +65,6 @@ describe("SingleActivity - thinking variant", () => {
 
     expect(getByTestId("thought-process-link")).toBeTruthy();
     expect(getByText("Thinking")).toBeTruthy();
-    // ChevronRight (trailing) is the only lucide glyph - no leading icon.
     expect(container.querySelectorAll("svg").length).toBe(1);
   });
 
@@ -119,7 +101,6 @@ describe("SingleActivity - thinking variant", () => {
       <SingleActivity variant="thinking" content={CONTENT} isStreaming />,
     );
 
-    // The label stays "Thinking" - never the reasoning text itself.
     expect(getByText("Thinking")).toBeTruthy();
     expect(queryByText(CONTENT)).toBeNull();
     // The label renders through the streaming shimmer; the trailing chevron
@@ -195,8 +176,6 @@ describe("SingleActivity - thinking variant", () => {
     const detail = useViewerStore.getState().activeToolDetail;
     expect(detail?.messageId).toBe("m1");
     expect(detail?.thinkingGroupIndex).toBe(2);
-    // The bare panel shows the whole group's reasoning, so it carries no segment
-    // index - that drives `useLiveThinkingText` to return the combined text.
     expect(detail?.thinkingItemIndex).toBeUndefined();
   });
 
@@ -419,8 +398,6 @@ describe("SingleActivity - web variant", () => {
         onExpandChange={() => {}}
       />,
     );
-    // Settled state shows the latest page title as static text, never the
-    // (zero-width-inline) carousel - even when carouselItems are present.
     expect(getByText("Visit Toronto - Official Tourism")).toBeTruthy();
     expect(container.querySelector(".h-\\[28px\\]")).toBeNull();
   });
@@ -576,8 +553,6 @@ describe("SingleActivity - web variant", () => {
         onExpandChange={() => {}}
       />,
     );
-    // Web results render as the shared ToolStepPill (web variant) - an anchor
-    // pill opening the source in a new tab.
     const pills = getAllByTestId("tool-step-pill");
     expect(pills.length).toBe(2);
     expect(pills[0]!.tagName.toLowerCase()).toBe("a");

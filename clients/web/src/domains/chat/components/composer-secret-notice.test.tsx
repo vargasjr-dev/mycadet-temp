@@ -1,11 +1,3 @@
-/**
- * Tests for `ComposerSecretNotice` - masked display, generic copy, and
- * dismissal in the passive state, plus the blocked-send state's exact copy
- * and "Send anyway" / "Dismiss" actions, and the "Store securely" action
- * offered in both states. The token is a synthetic value invented for
- * these tests.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -31,10 +23,6 @@ const match: DetectedSecret = {
 const BLOCKED_TITLE = "Message not sent. It looks like it contains an API key.";
 
 function renderNotice(overrides: Partial<ComposerSecretNoticeProps> = {}) {
-  // Default the composer input to one that CONTAINS the previewed secret, so
-  // "Store securely" is offered wherever the match itself is storable - the
-  // input-origin case. Tests that exercise a quote/path-reference-originated
-  // secret pass a `composerInput` that omits the value.
   const firstValue = (overrides.matches?.[0] ?? match).value;
   return render(
     <ComposerSecretNotice
@@ -100,8 +88,6 @@ describe("ComposerSecretNotice (passive)", () => {
 });
 
 describe("ComposerSecretNotice (non-storable match)", () => {
-  // A private key detected by its header alone - the END footer never
-  // arrived, so storing would leave the key body in the draft.
   const headerOnlyPem: DetectedSecret = {
     label: "Private Key",
     value: "-----BEGIN RSA PRIVATE KEY-----",
@@ -137,12 +123,6 @@ describe("ComposerSecretNotice (non-storable match)", () => {
 });
 
 describe("ComposerSecretNotice (secret outside the raw input)", () => {
-  // The pre-send gate scans the assembled outgoing content (staged quote text
-  // + appended path references + input), so a secret can be flagged while
-  // living ONLY in a quote or a path reference, never in the raw composer
-  // input. "Store securely" rewrites only `input`, so offering it here would
-  // fire a "Stored securely" toast while the untouched secret still rides the
-  // follow-up "Send anyway" - a false success. The action must be suppressed.
   const QUOTE_ONLY_INPUT = "please rotate this - see the quote above";
 
   test("passive state omits Store securely when the secret isn't in the input", () => {
@@ -172,7 +152,6 @@ describe("ComposerSecretNotice (blocked send)", () => {
       maskSecretValue(SYNTHETIC_PROJECT_KEY),
     );
     expect(container.innerHTML).not.toContain(SYNTHETIC_PROJECT_KEY);
-    // Copy stays generic - never names the detected vendor.
     expect(container.textContent).not.toContain("OpenAI");
     expect(screen.getByRole("button", { name: "Send anyway" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();

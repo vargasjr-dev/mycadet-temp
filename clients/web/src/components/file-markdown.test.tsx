@@ -1,10 +1,3 @@
-/**
- * Tests for `FileMarkdown`. READMEs in the wild (e.g. the caveman plugin)
- * embed inline HTML for layout - centered headers, badge rows, two-column
- * tables. We render that HTML (via `rehype-raw`) rather than leaking the raw
- * tags as literal text, while `rehype-sanitize` strips anything unsafe.
- */
-
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 

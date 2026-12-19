@@ -374,7 +374,6 @@ describe("rehydration - active session + live stream dedup", () => {
     expect(getState().byId["acp-1"]!.events).toHaveLength(1);
     expect(getState().highWaterMark.get("acp-1")).toBe(5);
 
-    // Replayed event at the mark is dropped - no double apply.
     handleAcpSessionUpdate({
       type: "acp_session_update",
       acpSessionId: "acp-1",

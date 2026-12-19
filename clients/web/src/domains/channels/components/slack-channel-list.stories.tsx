@@ -21,10 +21,6 @@ function makeChannel(
   };
 }
 
-/**
- * A mix of public channels, private channels, group DMs, and 1:1 DMs - the
- * list renders rooms only, so the 1:1 DM rows stay hidden.
- */
 const MIXED_CHANNELS: SlackChannel[] = [
   makeChannel({ id: "C001", name: "general", memberCount: 42 }),
   makeChannel({ id: "C002", name: "engineering", memberCount: 18 }),
@@ -59,9 +55,6 @@ const meta: Meta<typeof SlackChannelList> = {
     assistantDisplayName: "Example Assistant",
     slackHandle: "@example-assistant",
     channels: MIXED_CHANNELS,
-    // Gateway-resolved fall-through (no broader-scope cells → the owner's
-    // global interactive threshold, which defaults to Relaxed / medium - the
-    // seeded `auto_approve_thresholds.interactive` value).
     defaultTier: "medium",
   },
   decorators: [
@@ -100,12 +93,6 @@ export const Empty: Story = {
   },
 };
 
-/**
- * `eng-releases` is pinned to Full access - its picker names that level with no
- * "default" marker, while every cell-less row shows the resolved default
- * ("Relaxed · default"). Re-selecting the default-marked level clears the
- * override.
- */
 export const OverriddenChannel: Story = {
   args: {
     tierOverrides: { C003: "high" },

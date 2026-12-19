@@ -1,11 +1,3 @@
-/**
- * Contact-prompt interaction handlers.
- *
- * Stateless imperative functions - no React hooks, no component state.
- * Each reads store state via `.getState()` and coordinates the
- * submit/cancel lifecycle for the contact-request interaction.
- */
-
 import { t } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";
 

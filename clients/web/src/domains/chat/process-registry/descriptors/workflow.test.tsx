@@ -1,13 +1,3 @@
-/**
- * Tests for {@link WORKFLOW_DESCRIPTOR} - the count-variant background-process
- * descriptor.
- *
- * The `useCardSummary` projection is exercised against the real
- * `useWorkflowStore` (seeded via `startRun` / `applyProgress`) so the
- * `WorkflowEntry → CardSummary` mapping is observed exactly as a consumer
- * would. The remaining assertions pin the static descriptor metadata that the
- * shared overlay/pill chrome depends on.
- */
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
 
@@ -165,8 +155,6 @@ describe("WORKFLOW_DESCRIPTOR - static metadata", () => {
 
 describe("WORKFLOW_DESCRIPTOR - onOpenDetail", () => {
   test("opens the workflow detail panel through the openProcessDetail facade", () => {
-    // The descriptor routes through `openProcessDetail({ kind, id })`, which
-    // delegates to `openWorkflowDetail` - assert the resulting viewer state.
     WORKFLOW_DESCRIPTOR.onOpenDetail("wf-1");
 
     const state = useViewerStore.getState();

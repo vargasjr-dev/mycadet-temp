@@ -111,13 +111,6 @@ export interface PreferencesModalProps {
   onClose: () => void;
 }
 
-/**
- * Preferences editor opened from the Preferences card on Settings → General.
- * Hosts the shortcut rebinding sections (Electron only - hotkeys drive Electron
- * globalShortcut + menu accelerators with no web/iOS analogue), the composer
- * section, and the Launch at Login toggle. The theme picker is a separate
- * Appearance card on Settings → General.
- */
 export function PreferencesModal({ open, onClose }: PreferencesModalProps) {
   const { t } = useTranslation("settings");
 

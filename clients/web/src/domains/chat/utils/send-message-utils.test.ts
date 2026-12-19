@@ -261,8 +261,6 @@ describe("completeSubmittedSurface", () => {
 
     const surface = result[0]!.surfaces![0]!;
     expect(surface.completed).toBe(true);
-    // The secondary-style button must NOT collapse to "Cancelled" for a
-    // guardian decision - the resolver's reply text is preserved.
     expect(surface.completionSummary).toBe(replyText);
     // A leave-unverified park is a neutral hold, not a denial.
     expect(surface.completionTone).toBe("neutral");

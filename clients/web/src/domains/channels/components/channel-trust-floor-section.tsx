@@ -132,9 +132,6 @@ export function ChannelTrustFloorSection({
         {t("channelTrustFloor.heading", { assistant: assistantDisplayName })}
       </Typography>
       {loading ? (
-        // Hold off on rendering a concrete floor until the GET succeeds - the
-        // default would otherwise misreport a channel with a stored non-default
-        // (e.g. `no_one`) policy and let the user overwrite it.
         <Typography
           as="span"
           variant="body-small-lighter"

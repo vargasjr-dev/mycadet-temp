@@ -393,9 +393,6 @@ describe("VoiceComposerBar - structure and accessibility", () => {
   });
 
   test("the block holds the room's control set, and nothing else", () => {
-    // The room's own three, in the same reading order - the two mutes (one per
-    // direction of the conversation) and end - with the way back into the room
-    // sitting between them as the band it is drawn on.
     renderBar("listening", { onExpand: () => {} });
     const names = screen
       .getAllByRole("button")

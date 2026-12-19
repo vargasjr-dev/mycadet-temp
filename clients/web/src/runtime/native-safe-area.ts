@@ -15,17 +15,6 @@ function applyInsets(insets: {
 
 let initialized = false;
 
-/**
- * Read device safe-area insets from the native layer via
- * `capacitor-plugin-safe-area` and expose them as CSS custom properties
- * on `<html>`. Must be awaited before first render so the layout never
- * paints with zero-inset padding.
- *
- * No-op outside the Capacitor shell - browser consumers fall through to
- * `env(safe-area-inset-*)` which works correctly in Safari / Chrome.
- *
- * Ported from mycadet-platform's SafeAreaBridge.tsx.
- */
 export async function initSafeAreaBridge(): Promise<void> {
   if (initialized) {
     return;
@@ -42,13 +31,11 @@ export async function initSafeAreaBridge(): Promise<void> {
       const { insets } = await SafeArea.getSafeAreaInsets();
       applyInsets(insets);
     } catch {
-      // Initial read failed - listener below may still deliver insets.
     }
 
     await SafeArea.addListener("safeAreaChanged", ({ insets: next }) => {
       applyInsets(next);
     });
   } catch {
-    // Plugin unavailable - fall through to env() fallback.
   }
 }

@@ -1,29 +1,3 @@
-/**
- * Assistant-scoped SSE connection - the non-React core.
- *
- * Owns: opening the daemon's `/v1/events` stream for the active
- * assistant, republishing every envelope on the bus as `sse.event`
- * (a task's worth per drain, see `docs/EVENT_BUS.md`), publishing
- * `sse.opened` / `sse.closed` lifecycle signals, and the bounce policy
- * that recovers half-dead sockets across renderer visibility, system
- * suspend/wake, and screen lock/unlock.
- *
- * Producer + consumer: republishes SSE events into the bus AND
- * subscribes to bus events (`app.hidden`, `app.resume`, `power.*`)
- * to derive when to bounce. That
- * dual role is the reason this exists as a service - `useEffect`
- * cleanups can express either side but mixing both produces a
- * state-machine-in-a-hook that's hard to read.
- *
- * No module-level state. `attach()` returns a fresh per-attachment
- * closure so swapping assistants drops a clean state boundary (no
- * leaked dedup timestamps, no stale `current` reference). Exported
- * as an object rather than a bare function so the React adapter's
- * test can `spyOn(sseService, "attach")` without resorting to
- * `mock.module` (which is process-global in bun and would shadow
- * the real implementation in `sse-service.test.ts`).
- */
-
 import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 
 import {
@@ -118,18 +92,6 @@ export const sseService: SseService = {
     const setCurrent = (stream: EventStream | null): void => {
       current = stream;
     };
-    // Mirror *established* live-stream presence into the shared store so
-    // consumers can read SSE liveness reactively - push-notification
-    // suppression and the chat UI. (The menu-bar status dot is the hosting
-    // app shell's own resolution fact; web reports nothing to it.) Driven by
-    // the transport's `onStreamOpen` / `onStreamClose` (which fire when the
-    // SSE response actually opens / ends), never by handle creation: keying
-    // off the handle would report `connected` throughout a failing initial
-    // connect and its backoff window, when nothing is open. Also set `false`
-    // explicitly on intentional teardown and on give-up (`onError`), which
-    // are authoritative "no live stream" points; the bus is not used because
-    // `sse.opened` / `sse.closed` are reconnect *triggers* (carrying a cause)
-    // and graceful teardowns deliberately don't publish `sse.closed`.
     const setConnected = (connected: boolean): void => {
       useSSEConnectedStore.getState().setConnected(connected);
     };
@@ -236,21 +198,9 @@ export const sseService: SseService = {
       if (cancelled || current) {
         return;
       }
-      // First connection this page opens: arm the unload beacon that
-      // unregisters this page's client id from the daemon on refresh /
-      // navigation / tab close (see `unload-disconnect.ts`). Idempotent -
-      // the listener registers once per page, not per connection.
       armUnloadDisconnect();
       const causeAtOpen = nextOpenCause;
       nextOpenCause = "resume";
-      // Did THIS stream ever genuinely establish (a frame arrived)? A transport
-      // reconnect only triggers a reconcile when we'd actually been connected
-      // before. Otherwise a stream that never opens, e.g. a 502 loop against
-      // the gateway proxy - would publish `sse.opened` on every failed attempt,
-      // and each one fans out to a full reconcile/refetch across domains
-      // (conversations, messages, identity, flags…), storming the daemon's
-      // request limiter. Reconciling has nothing to recover when we never went
-      // live, so suppress it until the stream proves established.
       let everOpened = false;
       // The stream these callbacks belong to, so a late signal from one that
       // has already been replaced cannot act on behalf of the live one. The
@@ -310,11 +260,6 @@ export const sseService: SseService = {
     };
 
     const teardown = () => {
-      // A teardown by any path (grace timer, power, debug,
-      // detach) makes a still-pending grace teardown moot - clear it so a
-      // late fire can't cancel a connection opened after it. The hidden
-      // mark goes with it: it describes the socket being dropped here, and
-      // whatever opens next is fresh rather than suspect.
       clearHiddenTeardownTimer();
       hiddenAt = null;
       // Envelopes already received belong to the stream being dropped.
@@ -389,9 +334,6 @@ export const sseService: SseService = {
         return;
       }
       lastAppResumeAt = now;
-      // App-resume means the renderer became visible; if a
-      // connection is already live, it was either never torn down
-      // or just opened moments ago - either way, leave it alone.
       if (current) {
         return;
       }
@@ -423,16 +365,6 @@ export const sseService: SseService = {
       }, resolveHiddenTeardownGraceMs());
     };
 
-    // System-level resume (Electron host): bounce the connection
-    // UNCONDITIONALLY. The renderer may have stayed visible during
-    // system sleep (tray-resident, full-screen) so there's no
-    // app.hidden → app.resume cycle; `current` is still non-null
-    // but the socket may be half-dead because the remote side
-    // TCP-RST'd while we slept. Self-dedups against close-together
-    // `power.resume` + `power.unlock` (sleep → wake → unlock).
-    // Independent from `lastAppResumeAt` because an `app.resume`
-    // no-op (current non-null) MUST NOT suppress a power-driven
-    // bounce - half-dead sockets persist otherwise.
     const handlePowerResume = () => {
       const now = Date.now();
       if (now - lastPowerActionAt < RESUME_DEDUP_WINDOW_MS) {
@@ -494,15 +426,6 @@ export const sseService: SseService = {
     const unsubResume = subscribe("app.resume", handleAppResume);
     const unsubPowerResume = subscribe("power.resume", handlePowerResume);
     const unsubPowerUnlock = subscribe("power.unlock", handlePowerResume);
-    // Cold-start anchored replay (see `cold-anchor.ts`): the cold
-    // connect opened cursor-less before the `/messages` snapshot
-    // watermark `S` was known. The cursor is now seeded at `S`, so
-    // bounce the connection to re-open carrying `lastSeenSeq = S` and
-    // let the daemon ring-replay the snapshot→attach gap. Labeled
-    // `"anchor"` so `reconcile-on-reopen` skips a redundant `/messages`
-    // reconcile - the ring replay is the catch-up. If no connection is
-    // attached yet the upcoming cold connect carries the cursor itself,
-    // so there is nothing to bounce.
     const unsubAnchorRequested = subscribe("sse.anchor-requested", () => {
       if (!current) {
         return;

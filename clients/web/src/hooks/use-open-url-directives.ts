@@ -1,22 +1,3 @@
-/**
- * Always-mounted consumer for conversationless `open_url` directives.
- *
- * CLI commands (`assistant mcp auth`, `assistant oauth connect`) emit
- * `open_url` via the workspace `signals/emit-event` bridge, which has no
- * conversation binding - the wire payload carries no `conversationId`.
- * The chat stream consumer cannot own these: it only mounts with an
- * active persisted conversation, and its conversation gate drops
- * conversationless scoped events, so an OAuth browser hand-off arriving
- * while the user is on Settings/Logs (or a draft conversation) would be
- * a silent no-op. This hook subscribes at the root instead, so the
- * hand-off opens from any attended browser route or native host.
- *
- * Conversation-bound `open_url` events (daemon tool emits) are ignored
- * here - the chat stream consumer routes them with active-conversation
- * filtering, so a background turn cannot open a window over an unrelated
- * conversation, and events for the active conversation are not opened
- * twice.
- */
 import { useNavigate } from "react-router";
 
 import { toast } from "@mycadet/design-library/components/toast";

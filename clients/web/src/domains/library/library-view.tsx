@@ -1,13 +1,3 @@
-/**
- * Library view - renders the user's apps and documents with search,
- * filtering, pinning, deploy, import, and delete capabilities.
- *
- * Thin orchestrator: composes the data-fetching hook, delegates rendering
- * to focused sub-components, and owns action callbacks inline (per the
- * domains/notifications/ pattern - callbacks stay inline when they are single-consumer
- * and don't involve data-fetching composition).
- */
-
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, FilePlus, Search } from "lucide-react";
 import {

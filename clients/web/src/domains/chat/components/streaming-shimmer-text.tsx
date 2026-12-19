@@ -39,12 +39,6 @@ export function buildBandGradient(
   ].join(", ");
 }
 
-/**
- * Gradient band for a given accent color: the saturated accent at the core
- * with soft, white-lightened edges so the sweep reads as a playful glint
- * rather than a solid recolor. `color-mix` keeps the derivation in CSS - no
- * hex math, and accepts both raw hex values and `var()` expressions.
- */
 export function shimmerStopsForAccent(accent: string): GradientStop[] {
   const edge = `color-mix(in srgb, ${accent} 40%, white)`;
   return [
@@ -54,22 +48,8 @@ export function shimmerStopsForAccent(accent: string): GradientStop[] {
   ];
 }
 
-/**
- * The assistant's avatar accent published on `<html>` by
- * `useAvatarAccentVar`, falling back to the theme's emphasised content color
- * when no character avatar is active (custom-image avatars, avatar still
- * loading, storybook) - the sweep stays a neutral brighten instead of an
- * arbitrary hue.
- */
 export const AVATAR_ACCENT = "var(--avatar-accent, var(--content-emphasised))";
 
-/**
- * The sweep is only perceivable as the contrast between band and base - with
- * the base at full `currentColor`, a light label (e.g. the active chip's
- * near-white text) meets a near-white band and the shimmer vanishes entirely.
- * Dimming the base guarantees the band reads as a bright glint in every tone
- * and theme.
- */
 const BASE_COLOR = "color-mix(in srgb, currentColor 45%, transparent)";
 
 // Sweep timing/geometry. Shared constants (not props) on purpose: every
@@ -96,7 +76,6 @@ function supportsBackgroundClipText(): boolean {
 }
 
 export interface StreamingShimmerTextProps {
-  /** The label to shimmer. Plain string - the gradient sweeps over real text. */
   children: string;
   /**
    * Explicit accent color override (hex). When omitted, the sweep tints to
@@ -108,31 +87,6 @@ export interface StreamingShimmerTextProps {
   "data-testid"?: string;
 }
 
-/**
- * The chat streaming-state text treatment: a gentle gradient glint, tinted to
- * the assistant's avatar color, sweeping across the loading label.
- *
- * The sweep is built for continuity - the "working on it" signal must never
- * visibly reset while a turn is in flight:
- *
- * - **The loop wraps, it doesn't rewind.** The gradient tiles horizontally
- *   (`repeat-x`, one glint per tile) and translates linearly by exactly one
- *   tile per iteration, so the wrap is pixel-perfect: the next glint enters
- *   from the left as the previous one exits right. There is no "start of the
- *   sweep" to snap back to. Linear easing is load-bearing - the belt moves
- *   at constant speed, and any ease would visibly accelerate every glint in
- *   unison at the iteration boundary.
- * - **Instances share a clock.** Every animation runs with `startTime = 0`,
- *   phase-locking it to the document timeline's origin. Because the phase is
- *   a pure function of the shared clock, any re-creation of the animation -
- *   a label swap from the daemon's activity status, a remount, or a handoff
- *   between the shimmer's hosts (the standalone thinking row, the inline
- *   thinking link, the tool-card header) - resumes the motion mid-cycle
- *   instead of snapping it back to the start.
- *
- * Renders a static gradient under `prefers-reduced-motion`, and plain text
- * when `background-clip: text` is unsupported.
- */
 export function StreamingShimmerText({
   children,
   colorHex,
@@ -153,8 +107,6 @@ export function StreamingShimmerText({
       return;
     }
     if (!supportsBackgroundClipText()) {
-      // Without clipping, the background paints as a rectangle behind the
-      // label - drop the color layer too, not just the image.
       el.style.removeProperty("background-image");
       el.style.removeProperty("background-color");
       el.style.removeProperty("-webkit-text-fill-color");
@@ -165,10 +117,6 @@ export function StreamingShimmerText({
     }
 
     let anim: Animation | null = null;
-    // Measure the label and start the sweep. Runs pre-paint (layout effect /
-    // resize-observer callback), so the cancel + re-create below never shows
-    // an intermediate frame, and the phase lock lands the new animation at
-    // the exact position the old one occupied.
     const startSweep = () => {
       const textWidth =
         el.getBoundingClientRect().width || FALLBACK_TEXT_WIDTH_PX;

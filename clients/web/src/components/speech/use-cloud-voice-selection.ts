@@ -1,24 +1,3 @@
-/**
- * Managed-voice selection for every surface that offers a voice (the first-run
- * modal, the voice-room settings popover, and the Voice settings page - hence
- * `components/speech/` rather than either domain). Reads the current voice from
- * daemon config and writes the
- * chosen one back - the source of truth is `services.tts.providers.cadet.model`,
- * never a client store (server data has one owner).
- *
- * **Hot-apply:** live-voice resolves its TTS provider from `getConfig()` fresh on
- * every spoken turn, and the daemon's `config_patch` handler invalidates the
- * config cache + reinitializes providers. So writing the model here takes effect
- * on the assistant's *next* reply within the same session - the same mid-call
- * voice change the phone `voice_config_update` path gives, with no session
- * runtime message.
- *
- * Only offered for managed (Cadet) assistants whose daemon advertises voice
- * selection - BYO providers pick their voice on Settings → Models & Services,
- * with the rest of their provider config. When
- * unavailable, `available` is false and the surfaces render no picker.
- */
-
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -42,13 +21,6 @@ const buildVoicePatchBody = (model: string) => ({
 export interface UseCloudVoiceSelection {
   /** True only when this assistant is managed and its daemon offers voice selection. */
   available: boolean;
-  /**
-   * The assistant speaks through a provider the user configured themselves -
-   * there is no catalog to pick from, and its voice is set on Settings → Models
-   * & Services. Distinct from `!available`, which is also false while config is
-   * still loading: this stays false until config says so, so a surface can show
-   * a "set it in Settings" state without flashing it during the fetch.
-   */
   isByok: boolean;
   /**
    * Every fetch that decides `available` has concluded (or was never going to
@@ -66,10 +38,6 @@ export interface UseCloudVoiceSelection {
   currentModel: string;
   /** The cloud default model, for a "(default)" marker. Empty if none. */
   defaultModel: string;
-  /**
-   * Persist a voice; hot-applies on the assistant's next spoken turn. Safe to
-   * call again before the last one lands - writes are serialized in call order.
-   */
   selectModel: (model: string) => void;
   /** A write is in flight. Stays true until the newest one settles. */
   selecting: boolean;
@@ -78,10 +46,6 @@ export interface UseCloudVoiceSelection {
 export function useCloudVoiceSelection(
   options: { enabled?: boolean } = {},
 ): UseCloudVoiceSelection {
-  // The id is the shell's, not a per-call argument. Read raw rather than
-  // through `useActiveAssistantId()`: the call bar mounts this hook in the
-  // root layout, where welcome and onboarding have no assistant yet - the
-  // `enabled` option keeps those pre-assistant mounts fetch-free.
   const assistantId = useActiveAssistantId();
   const enabled = (options.enabled ?? true) && assistantId != null;
 
@@ -128,8 +92,6 @@ export function useCloudVoiceSelection(
 
   const available =
     enabled && isCloud && cadetSupportsVoiceSelection && voices.length > 0;
-  // Gated on config having actually arrived - an unfetched config reads as
-  // "not managed", which would flash the BYO state on every mount.
   const isByok = enabled && !!daemonConfig && !isCloud;
   // "Nothing is in flight, and nothing is waiting to start." Each `isLoading`
   // is false for a query that is disabled or has failed, so the states that

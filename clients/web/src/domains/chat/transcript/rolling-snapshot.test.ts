@@ -39,8 +39,6 @@ const queuedSnapshot = (): PaginatedHistoryResult => ({
   seq: 1,
 });
 
-// `emittedAt` is derived from `seq` so the deterministic creation stamp is
-// `1000 + seq` - the reducer parses it back to that epoch ms.
 function env(seq: number, message: AssistantEvent): AssistantEventEnvelope {
   return {
     id: `e${seq}`,
@@ -163,8 +161,6 @@ function rng(seed: number): () => number {
   };
 }
 
-// Inject replays of already-emitted events at random positions - every injected
-// event has seq <= an earlier one, modelling reconnect replay / resync overlap.
 function withReplays(
   events: AssistantEventEnvelope[],
   random: () => number,

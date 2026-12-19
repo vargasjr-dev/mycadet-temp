@@ -282,7 +282,6 @@ export function UsageTab({ assistantId }: UsageTabProps) {
         from: rangeWindow.from,
         to: rangeWindow.to,
         granularity,
-        // Safe default when disabled - query never fires without seriesGroupBy
         groupBy: seriesGroupBy ?? "actor",
         tz: timezone,
         scheduleId,

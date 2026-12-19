@@ -3,20 +3,6 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { llmrequestlogsByIdContextGet } from "@/generated/daemon/sdk.gen";
 import type { LlmrequestlogsByIdContextGetResponse } from "@/generated/daemon/types.gen";
 
-/**
- * Lazy fetch hook for the normalized request/response sections of a
- * single LLM call. The list endpoints are queried with `view=summary`
- * (no per-log sections) to keep initial load fast; this hook fetches
- * the full normalized entry on demand for the selected call.
- *
- * Resolves to `null` on 404 - daemons that predate the per-log context
- * endpoint also ignore `view=summary`, so the list entry already
- * carries its sections and callers fall back to those.
- *
- * Route: GET /v1/llm-request-logs/:id/context (daemon)
- * Platform proxy: /v1/assistants/{assistant_id}/llm-request-logs/{log_id}/context/
- */
-
 export type LlmCallDetail = LlmrequestlogsByIdContextGetResponse;
 
 export class LlmCallDetailRequestError extends Error {

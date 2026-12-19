@@ -1,11 +1,3 @@
-/**
- * The call detail pane - the approved mockup's right column (boards 03 +
- * 07). The pane's identity comes from the selected call: the title carries
- * the call kind, the kind's color runs through the 2px border, and the body
- * renders that kind's sections - stats rows, then request/response wells
- * (or markdown for thinking).
- */
-
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode } from "react";
 

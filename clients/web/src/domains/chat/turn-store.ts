@@ -1,21 +1,3 @@
-/**
- * Zustand store for the turn-level state machine.
- *
- * Owns sending/thinking/streaming lifecycle, queue depth, active tool-call
- * count, and current turn identity. Direct named actions call `set()` to
- * apply pure transitions so render decisions can be derived deterministically.
- *
- * Wrapped with `createSelectors` for auto-generated per-field hooks.
- * Selector-based subscriptions let each consumer re-render only when its
- * slice changes - critical during streaming where state updates at ~50 ms
- * cadence. Non-React code (stream handlers, reconciliation) reads the
- * latest state synchronously via `useTurnStore.getState()`.
- *
- * @see {@link https://zustand.docs.pmnd.rs/}
- * @see {@link https://zustand.docs.pmnd.rs/learn/guides/flux-inspired-practice}
- * @see {@link https://zustand.docs.pmnd.rs/learn/guides/auto-generating-selectors}
- */
-
 import { create } from "zustand";
 
 import type { ToolActivityMetadata } from "@mycadet/assistant-api";
@@ -65,14 +47,6 @@ export interface TurnState {
    *  "Processing bash results", "Compacting context"). Populated by
    *  `onActivityThinking` and cleared on terminal transitions. */
   statusText: string | null;
-  /**
-   * Per-tool-call structured activity metadata (e.g. web_search,
-   * web_fetch) received via `tool_result` events during the active turn.
-   * Keyed by `toolUseId`. Live-only - cleared on every terminal transition
-   * so historical reopens fall back to the persisted
-   * `ChatMessageToolCall.activityMetadata` instead. Drives the
-   * unified tool-call card selector hook (`useToolCallCardData`).
-   */
   liveWebActivity: Record<string, ToolActivityMetadata>;
 }
 
@@ -110,10 +84,6 @@ export function isActivityLive(phase: TurnPhase): boolean {
 export function isThinking(phase: TurnPhase): boolean {
   return phase === "thinking";
 }
-
-// ---------------------------------------------------------------------------
-// Domain events (pure reducer input - used by tests)
-// ---------------------------------------------------------------------------
 
 export interface UserSendRequested {
   type: "USER_SEND_REQUESTED";
@@ -292,10 +262,6 @@ export interface TurnActions {
   onActivityThinking: (
     statusText?: string,
     opts?: {
-      /** Allow the thinking signal to START activity from an idle turn
-       *  store. Set by the stream handler only when the event belongs to
-       *  the ACTIVE conversation - daemon-initiated work (e.g. summarize
-       *  up to here) reports thinking without a client-initiated turn. */
       canStartFromIdle?: boolean;
     },
   ) => void;
@@ -328,7 +294,6 @@ export type TurnStore = TurnState & TurnActions;
 // Guards
 // ---------------------------------------------------------------------------
 
-/** True when no turn is in progress - stale events should be discarded. */
 function isStale(s: TurnState): boolean {
   return (s.phase === "idle" || s.phase === "errored") && !s.activeTurnId;
 }
@@ -396,13 +361,6 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
 
   acceptSend: (turnId) =>
     set((s) => {
-      // The send POST has resolved - we are now waiting for the first
-      // assistant text delta. Phase must be "thinking" for that window
-      // (see `isThinking` doc comment). If a stale terminal event from
-      // a previous turn slipped in between `requestSend` and here during
-      // the POST await, phase was clobbered to "idle"/"errored" with
-      // `lastTerminalReason` populated. Restore the in-flight shape so
-      // the thinking indicator stays visible until the first delta.
       const phaseIsTerminal = s.phase === "idle" || s.phase === "errored";
       return {
         activeTurnId: turnId,
@@ -454,9 +412,6 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
 
   onToolActivityMetadata: (toolUseId, metadata) => {
     const s = get();
-    // Stale guard: a tool_result for the previous turn may arrive after we
-    // already transitioned to idle. Don't repopulate liveWebActivity post
-    // terminal - it'll just leak into the next turn's card render.
     if (isStale(s)) {
       return;
     }
@@ -469,17 +424,7 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
 
   onActivityThinking: (statusText, opts) => {
     const s = get();
-    // Server-driven thinking signal - the daemon reports that the agent
-    // is processing (e.g. after a tool_result, during context compaction,
-    // or after confirmation resolution). Transition back to "thinking"
-    // so the thinking indicator re-appears in the post-tool-call gap.
     if (isStale(s)) {
-      // No client-initiated turn is active. Daemon-initiated work (e.g.
-      // summarize-up-to-here) still reports thinking - accept it only when
-      // the handler scoped the event to the active conversation, so a
-      // background conversation's activity can't light this tab's
-      // indicator. Terminal teardown arrives via the paired idle activity
-      // event or the result card's message_complete (both call endTurn).
       if (!opts?.canStartFromIdle) {
         return;
       }
@@ -530,14 +475,10 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
   },
 
   updateSurface: () => {
-    // No phase change - surface content update only.
   },
 
   dismissSurface: () => {
     const s = get();
-    // Surface dismissed - if awaiting user input with no outstanding
-    // tool calls, transition back to thinking so subsequent events
-    // (e.g. completeTurn) can land and the input is re-enabled.
     if (s.phase === "awaiting_user_input" && s.activeToolCallCount === 0) {
       set({ phase: "thinking" });
     }
@@ -651,10 +592,6 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
 
   onPollReconciled: (turnId) => {
     const s = get();
-    // Authoritative fallback - if SSE missed the terminal event,
-    // polling says the turn is done. Only transition if still active.
-    // When turnId is provided, only honour if it matches the current
-    // turn - makes completion idempotent when SSE and polling race.
     if (turnId && turnId !== s.activeTurnId) {
       return;
     }
@@ -675,17 +612,6 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
 
   resetTurn: () => set({ ...INITIAL_TURN_STATE }),
 
-  /**
-   * Reset only when no turn is genuinely in flight - for "clean up possibly
-   * stale turn UI" callers (the reachability burst-limiter's ready signal)
-   * that must NOT clobber a live turn. The initial reachability probe
-   * resolves "ready" during a new conversation's first send; a hard reset
-   * there nulls `activeTurnId` mid-turn, after which `onTextDelta`'s
-   * stale-delta guard refuses to re-activate the phase and the whole first
-   * turn renders as phase "idle" (no thinking indicator, no streaming
-   * affordances). A live turn that just survived a reconnect needs no reset
-   * anyway: the post-reconnect reconcile resyncs its true state.
-   */
   clearStaleTurn: () => {
     const s = get();
     if (s.activeTurnId && isSending(s.phase)) {
@@ -702,8 +628,6 @@ const useTurnStoreBase = create<TurnStore>()((set, get) => ({
   dequeueMessage: () => {
     const s = get();
     const nextCount = Math.max(0, s.pendingQueuedCount - 1);
-    // Guard: if idle/errored with no activeTurnId this is a stale
-    // event - decrement the count but don't re-activate.
     if (isStale(s)) {
       set({ pendingQueuedCount: nextCount });
       return;
@@ -813,8 +737,6 @@ export function turnReducer(state: TurnState, event: DomainEvent): TurnState {
 
     case "ACTIVITY_STATE_THINKING":
       if (isStale(state)) {
-        // Daemon-initiated activity (e.g. summarize-up-to-here) may start
-        // without a client-initiated turn - mirrors `onActivityThinking`.
         if (!event.canStartFromIdle) {
           return state;
         }

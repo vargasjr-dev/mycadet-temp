@@ -1,9 +1,3 @@
-/**
- * Shared file-editing UI primitives used by both the workspace browser and
- * the skills tab. These are purely presentational - data fetching and mutation
- * logic stays with each consumer.
- */
-
 import { Check, Copy, Download, Pencil } from "lucide-react";
 import { useCallback, type ReactNode } from "react";
 

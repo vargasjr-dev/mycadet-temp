@@ -1,46 +1,3 @@
-/**
- * Sandboxed iframe bridge utilities.
- *
- * Provides everything needed to safely render untrusted HTML inside
- * `<iframe sandbox="allow-scripts">` (no `allow-same-origin`):
- *
- * 1. **Storage polyfill** - in-memory shim for `localStorage` / `sessionStorage`,
- *    which throw `SecurityError` in sandboxed contexts without `allow-same-origin`.
- * The app-side type of the `window.cadet` object injected here is declared in
- * `@mycadet/plugin-api`'s `app-globals.d.ts` (shipped as the package's
- * `/app` subpath). It currently types only `fetch`; keep it in sync if that
- * member's signature changes or another member is added to the declaration.
- *
- * 2. **Action bridge** - `window.cadet.sendAction()` forwards surface actions to
- *    the parent via `postMessage`.
- * 3. **Fetch proxy** - `window.cadet.fetch()` proxies authenticated requests
- *    through the parent, keeping auth tokens out of the sandbox.
- *    `window.cadet.asset(path)` is the binary sibling: it fetches a bundled
- *    app file through the parent and resolves to a `blob:` object URL the
- *    sandbox can load in `<img>` / `<video>` / `<audio>`.
- *    `window.cadet.subscribe(filter, cb)` completes the trio with server→app
- *    push: the parent forwards scoped `sync_changed` invalidations so an app
- *    refreshes on demand instead of polling.
- * 4. **Link interceptor** - catches clicks on `<a>` elements and opens them in
- *    new tabs via `window.open()`, which the `allow-popups` sandbox token
- *    permits. Without this, links inside sandboxed iframes are non-interactive
- *    because the sandbox lacks `allow-top-navigation` (intentionally, for
- *    security - the interceptor is the safer alternative).
- * 5. **Safe injection** - `injectScript()` inserts `<script>` tags using
- *    `lastIndexOf` to avoid hijacking when app JS contains literal close-tag
- *    sequences.
- * 6. **Widget bridge** - the reduced surface for inline visuals: an auto-height
- *    reporter, a shrink-to-fit pass and a `sendPrompt(text)` global, composed
- *    by `injectWidgetBridge()`. No fetch proxy, no `window.cadet` namespace.
- *
- * All sandboxed iframes that render untrusted HTML must use these utilities.
- * The storage polyfill is required even for non-interactive preview iframes.
- * The link interceptor is injected by `injectBridge` (interactive iframes only).
- *
- * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Element/iframe#sandbox
- * @see https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-sandbox
- */
-
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -147,15 +104,6 @@ export function jsonForScript(value: unknown): string {
 // Storage polyfill
 // ---------------------------------------------------------------------------
 
-/**
- * Build a `<script>` tag that replaces `localStorage` and `sessionStorage`
- * with in-memory shims.
- *
- * Required for every sandboxed iframe without `allow-same-origin`. Without
- * this, any code that accesses `window.localStorage`, including framework
- * initialization in React, Vue, i18next, etc. - throws a `SecurityError`
- * and prevents the app from mounting.
- */
 export function buildStoragePolyfill(): string {
   return `<script>
 (function() {
@@ -723,13 +671,6 @@ function buildBridgeLogicScript(
 // ---------------------------------------------------------------------------
 
 export interface InjectScriptOptions {
-  /**
-   * Where the script goes when the HTML is a bare fragment with no `</body>`
-   * or `</head>`. `"prepend"` (the default) puts it ahead of the fragment so
-   * app code can rely on the bridge during parsing; `"append"` puts it after,
-   * which is what a widget wants - its scripts observe content that must
-   * already exist.
-   */
   fallback?: "prepend" | "append";
 }
 

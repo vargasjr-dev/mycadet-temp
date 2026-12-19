@@ -1,10 +1,3 @@
-/**
- * `useActiveConversation` resolves the open conversation's metadata row from
- * either list cache, and fetches the single row on demand when an open
- * background/scheduled thread is in neither - without loading the whole
- * background backlog.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

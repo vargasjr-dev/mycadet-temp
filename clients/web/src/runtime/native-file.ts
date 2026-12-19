@@ -168,13 +168,8 @@ async function shareFileNative(
   try {
     await Share.share({ files: [result.uri] });
   } catch {
-    // Share.share() rejects when the user dismisses the Share Sheet
-    // without choosing an action. This is expected, not an error.
   }
 
-  // Clean up the temp file. Fire-and-forget - the share sheet copies
-  // the file to the user's chosen destination, so the cache copy is
-  // no longer needed.
   Filesystem.deleteFile({ path: filename, directory: Directory.Cache }).catch(
     () => {},
   );

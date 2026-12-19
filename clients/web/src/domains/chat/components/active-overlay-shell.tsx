@@ -19,7 +19,6 @@ interface ShellMetrics {
   available: number;
   /** Pill (shell root) left edge, relative to the offsetParent's content box. */
   containerLeft: number;
-  /** Pill (shell root) width - the anchor the dropdown centers on. */
   containerWidth: number;
 }
 
@@ -56,18 +55,8 @@ export function ActiveOverlayShell({
   const [expanded, setExpanded] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
-  // Measured geometry of the bounding chat column. `null` until measured
-  // (happy-dom/SSR have no layout) - see the fitted-width fallback below.
   const [metrics, setMetrics] = useState<ShellMetrics | null>(null);
 
-  // Measure the chat column (the shell root's offsetParent - the nearest
-  // positioned ancestor) so the dropdown fits the available width instead of
-  // the viewport. Re-measure on open, on column resize (live detail-panel
-  // width + sidebar collapse both reflow it), on pill resize (the live
-  // activity count/avatars change the pill width without reflowing the
-  // column), on sibling-pill resize/appearance (the two overlays share a
-  // centered flex row, so the other pill repositions this one without resizing
-  // the column or this shell), and on window resize.
   useEffect(() => {
     const measure = () => {
       const el = containerRef.current;
@@ -117,9 +106,6 @@ export function ActiveOverlayShell({
     if (parent && el && typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(measure);
       observer.observe(parent);
-      // Also observe the shell root so pill-width changes (live count/avatars)
-      // re-measure even when the column width is unchanged - keeps the centering
-      // clamp anchored instead of drifting off-center until the next resize.
       observer.observe(el);
       observeSiblings();
     }
@@ -225,10 +211,6 @@ export function ActiveOverlayShell({
           <motion.div
             data-slot="active-overlay-panel"
             data-state="open"
-            // Horizontal centering lives in motion's `x: "-50%"` (not a
-            // `-translate-x-1/2` class) so it composes with the animated
-            // `scale`/`y` in the same inline `transform` - version-independent
-            // of Tailwind's translate-property model.
             className="pointer-events-auto absolute top-full z-20 mt-2 flex flex-col gap-4 rounded-xl bg-[var(--surface-lift)] px-3 py-4 shadow-lg"
             // Width fits the chat column (not the viewport) so a detail panel +
             // sidebar can't clip it; `left` is the clamped anchor that pairs

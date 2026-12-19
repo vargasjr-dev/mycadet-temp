@@ -41,16 +41,6 @@ export interface TextPopup<T> {
   dismiss: () => void;
 }
 
-/**
- * Generic hook for text-triggered popups with keyboard navigation.
- *
- * Popup visibility and items are *derived* from the input text - no internal
- * state is stored for these. Only the keyboard selection index and the
- * suppress-after-dismiss flag are stateful. This eliminates the class of
- * infinite re-render bugs caused by always-new object references in setState.
- *
- * @see https://react.dev/reference/react/useState#storing-information-from-previous-renders
- */
 export function useTextPopup<T>(config: TextPopupConfig<T>): TextPopup<T> {
   const { text, trigger, search, minFilterLength = 0 } = config;
 

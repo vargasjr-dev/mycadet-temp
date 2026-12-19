@@ -185,11 +185,6 @@ export const Chats: Story = {
   ),
 };
 
-/**
- * Thirty-plus threads: the case the row list windows (virtualizes) for.
- * The section renders all of its rows in one scrolling rail - there is no
- * cap to expand past.
- */
 /* Synthetic titles at the widths a real list runs to, from a few words to
    one that truncates, so the rows read as a list rather than a repeated
    placeholder. Nothing here is drawn from anyone's conversations. */

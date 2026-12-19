@@ -36,7 +36,6 @@ describe("useStuckConnecting", () => {
     );
     expect(result.current.connectingStuck).toBe(false);
 
-    // Connecting resolves before the bound - watchdog disarms.
     rerender({ reason: null });
     await sleep(TIMEOUT_MS * 2);
     expect(result.current.connectingStuck).toBe(false);
@@ -73,7 +72,6 @@ describe("useStuckConnecting", () => {
     });
     expect(result.current.connectingStuck).toBe(false);
 
-    // Still connecting after the retry - escalates (and captures) again.
     await waitFor(() => {
       expect(result.current.connectingStuck).toBe(true);
     });

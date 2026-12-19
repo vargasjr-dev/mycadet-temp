@@ -1,11 +1,3 @@
-/**
- * Surface-action interaction handler.
- *
- * Stateless imperative function - no React hooks, no component state.
- * Coordinates submitting a user action on a dynamic surface (form, button, etc.)
- * rendered within the chat transcript.
- */
-
 import { t } from "@/i18n";
 import { captureError } from "@/lib/error-reporting/capture-error";
 
@@ -18,11 +10,6 @@ import { submitSurfaceAction } from "@/domains/chat/api/surfaces";
 import { guardianDecisionTone } from "@/domains/chat/completion-tone";
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
-// Guardian-decision failure reasons (applied === false) → guardian-facing
-// label. Covers every reason `processGuardianDecision` can return; anything
-// unmapped falls back to the generic "Not applied". None of these is a
-// requester-facing string - the requester's notice is delivered by the daemon
-// resolver, and a decline is deliberately distinct from an expiry there.
 const DECISION_REASON_LABELS: Record<string, string> = {
   already_resolved: "Already resolved",
   expired: "Request expired",
@@ -50,9 +37,6 @@ export async function handleSurfaceAction(
   actionId: string,
   data?: Record<string, unknown>,
 ): Promise<void> {
-  // The caller only renders an actionable surface that's in the transcript, and
-  // the daemon validates the surface id on submit (a stale/unknown id comes back
-  // `not_found`, handled below), so no client-side existence pre-check.
   const ctx = useStreamStore.getState().streamContext;
   if (!ctx) {
     useChatSessionStore
@@ -84,10 +68,6 @@ export async function handleSurfaceAction(
     return;
   }
 
-  // Guardian decision actions (apr:*) are processed synchronously at the
-  // HTTP handler level - no conversation turn is started, so no SSE events
-  // will arrive to complete the turn. Only request a send for actions that
-  // trigger daemon-side conversation processing.
   const isGuardianDecision = typeof result.applied === "boolean";
   if (!isGuardianDecision) {
     useTurnStore.getState().requestSend();

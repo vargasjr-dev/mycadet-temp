@@ -1,28 +1,3 @@
-/**
- * Cross-domain typed publish/subscribe registry for assistant-global
- * signals (SSE events, app lifecycle, network reachability, deep
- * links). Plain module - `publish` and `subscribe` are exported
- * functions, the handler registry is module-private.
- *
- * Not a Zustand store. The bus has no state; what looks like state
- * (the handler set) is a registry, not user-observable application
- * state, so Zustand's selector + re-render machinery does not apply.
- * Handlers fire synchronously from `publish()` and never through
- * reactive state, where a burst written inside one batched commit would
- * surface only its last event. See `STATE_MANAGEMENT.md` for the
- * convention carve-out.
- *
- * Producers:
- *   - `runtime/event-sources/*` for host-environment signals
- *   - `assistant/sse-service.ts` for SSE-derived signals
- *   - `hooks/use-notification-tap-navigation.ts` and
- *     `runtime/push-registration.ts` for notification-tap
- *     `deeplink.openThread`
- *
- * Consumers: `useBusSubscription` (React) or `subscribe` directly
- * (non-React).
- */
-
 import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import type { CommandUrlProvenance } from "@/runtime/native-deep-link";
@@ -74,21 +49,6 @@ export interface BusEventMap {
    * subscribers read the semantic event from `envelope.message`.
    */
   "sse.event": AssistantEventEnvelope;
-  /**
-   * The bus-owned SSE connection just opened (or reopened). Carries the
-   * `cause` of the (re)open so consumers can distinguish a fresh
-   * connection from a transport-error reconnect, a watchdog-driven
-   * recovery, or a manual `_cadetDebug.events.reconnectClient()`
-   * trigger. Conversation-scoped consumers use this to schedule a
-   * post-reconnect reconciliation pass.
-   *
-   * `"anchor"` is the cold-start anchored-replay reopen (see
-   * `cold-anchor.ts`): the connection re-attaches carrying
-   * `lastSeenSeq = S` so the daemon ring-replays the snapshot→attach
-   * gap. It deliberately does NOT trigger a post-reopen `/messages`
-   * reconcile - the ring replay is the catch-up mechanism, and ring
-   * eviction is handled by the consumer's seq-gap detector.
-   */
   "sse.opened": {
     assistantId: string;
     cause: "fresh" | "error" | "watchdog" | "resume" | "debug" | "anchor";
@@ -125,19 +85,6 @@ export interface BusEventMap {
   "app.online": Record<string, never>;
   /** Browser reported the network went away. */
   "app.offline": Record<string, never>;
-  /**
-   * System-level power events from the Electron host. Distinct from
-   * `app.resume` / `app.hidden` because a tray-resident or
-   * full-screen Electron app stays "visible" during system sleep -
-   * the renderer never sees `visibilitychange`, but `powerMonitor`
-   * does. Long-running consumers (SSE, WebSockets, refresh timers)
-   * use these to bounce-and-reconnect because browser timers freeze
-   * during system suspend and sockets may appear "open" but be
-   * half-dead on wake.
-   *
-   * Off Electron (web build, Capacitor iOS) these never fire - the
-   * platform's resume signals come through `app.resume` instead.
-   */
   "power.suspend": Record<string, never>;
   "power.resume": Record<string, never>;
   "power.lock": Record<string, never>;
@@ -169,18 +116,6 @@ export interface BusEventMap {
     filename: string;
     state: "completed" | "interrupted";
   };
-  /**
-   * Inbound deep links - `cadet://` / `cadet://` URLs
-   * the OS routed to us, plus notification taps that resolve to a
-   * conversation. Domain consumers (chat composer, conversation
-   * router) subscribe here to take action.
-   *
-   * Publishers: Electron deep links, the notification tap handler,
-   * push-registration, and Capacitor `appUrlOpen` - see
-   * docs/EVENT_BUS.md for the per-event table. `deeplink.unknown` is a
-   * no-action signal (consumers log and drop it) so the bridge surface
-   * stays exhaustive.
-   */
   "deeplink.send": { message: string };
   "deeplink.openThread": { threadId: string };
   /**
@@ -204,24 +139,6 @@ export interface BusEventMap {
     /** As on `deeplink.startVoice`: proven intent origin, or `null`. */
     provenance: CommandUrlProvenance;
   };
-  /**
-   * The user asked to talk, from outside the SPA:
-   * `<scheme>://voice?mode=new|resume&prompt=…`. The single native→SPA
-   * voice command channel - Siri / the Action Button (App Intents), the
-   * Dynamic Island Live Activity's tap-to-return `widgetURL`, and
-   * manual test links all publish through it.
-   *
-   * `useGlobalDeepLinkConsumer` navigates and hands the request to the
-   * live-voice starter, parking it when the layout-scoped session
-   * controller has not mounted yet (cold launch).
-   *
-   * `prompt` is what the user already said before the app was up (Siri's
-   * "Ask …" intent). It is `null` unless the link carried usable text -
-   * `parseStartVoiceDeepLink` bounds and sanitizes its shape, but the
-   * scheme proves nothing about the sender, so consumers must treat it as
-   * untrusted: it pre-fills the composer and is never auto-sent, and no
-   * voice session starts for it (see `useGlobalDeepLinkConsumer`).
-   */
   "deeplink.startVoice": {
     mode: "new" | "resume";
     prompt: string | null;
@@ -294,12 +211,6 @@ export type BusHandler<K extends BusEventName> = (
 ) => void;
 
 type AnyHandler = (payload: never) => void;
-// `let` (not `const`) because `__resetForTesting` reassigns to a
-// fresh Map rather than clearing in place. After reset the module-
-// level `handlers` points to an empty Map, so any old unsubscribe
-// closure (which reads `handlers` through the binding, not by value)
-// sees `handlers.get(event) === undefined` and early-returns - that's
-// the property the "unsubscribe-after-reset is a no-op" test relies on.
 let handlers: Map<BusEventName, Set<AnyHandler>> = new Map();
 
 /**

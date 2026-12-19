@@ -36,11 +36,6 @@ export interface StreamGreetingOptions {
   onDelta?: (text: string) => void;
 }
 
-/**
- * Request a greeting and resolve with its full text. Rejects on a `btw_error`
- * event, a non-OK response, or a transport/abort failure - callers should fall
- * back to a default greeting.
- */
 export async function streamEmptyStateGreeting({
   assistantId,
   signal,

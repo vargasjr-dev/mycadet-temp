@@ -1,14 +1,5 @@
 /// <reference types="vite/client" />
 
-/**
- * Build-time environment variables exposed to the client bundle.
- *
- * All `VITE_*` vars are public and embedded in the JS bundle at build time.
- * Server-only values (API keys, auth tokens) use unprefixed names and are
- * NOT available here - they remain in `process.env` during CI/CD only.
- *
- * Reference: https://vite.dev/guide/env-and-mode#intellisense-for-typescript
- */
 declare global {
   interface ImportMetaEnv {
     /** Stripe publishable key for payment forms. Injected by CI/CD pipeline. */

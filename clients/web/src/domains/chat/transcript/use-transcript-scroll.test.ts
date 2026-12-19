@@ -1,21 +1,3 @@
-/**
- * Tests for the transcript scroll coordinator.
- *
- * This project's test runner (bun:test) has no DOM environment and no
- * @testing-library/react, so we cannot render the hook directly. Instead
- * we split the coordinator into pure helpers (`classifyScrollPosition`,
- * `findAnchorIndex`, `decideItemsChangeAction`) that own every
- * load-bearing decision. The hook itself is a thin wiring layer on top of
- * those helpers - each test below maps directly to one of the
- * acceptance-criteria behaviors in the PR plan.
- *
- * The transcript uses plain `flex-col` (chronological order):
- *   - distanceFromTop    = scrollTop
- *   - distanceFromBottom = scrollHeight − clientHeight − scrollTop
- * scrollTop = 0 is the visual top (oldest); scrollTop = max is the
- * visual bottom (latest).
- */
-
 import { describe, expect, mock, test } from "bun:test";
 
 import type { TranscriptItem } from "@/domains/chat/transcript/types";
@@ -200,14 +182,6 @@ function makeHandle(): TranscriptHandle & {
   };
 }
 
-// ---------------------------------------------------------------------------
-// classifyScrollPosition - flex-col thresholds
-//
-// In flex-col: scrollTop = max is the bottom (latest).
-// distanceFromBottom = scrollHeight - clientHeight - scrollTop
-// distanceFromTop    = scrollTop
-// ---------------------------------------------------------------------------
-
 describe("classifyScrollPosition - pinned threshold (64 px)", () => {
   test("at the bottom (max scrollTop) is pinned", () => {
     const c = classifyScrollPosition(metricsAtDistanceFromBottom(0), {
@@ -240,8 +214,6 @@ describe("classifyScrollPosition - pinned threshold (64 px)", () => {
   });
 
   test("iOS rubber-band over-bottom (scrollTop > max) clamps distanceFromBottom to 0", () => {
-    // scrollTop briefly larger than max during rubber-band - distance must
-    // not flip negative or the pill would flicker on.
     const c = classifyScrollPosition(
       { scrollTop: 1050, scrollHeight: 1800, clientHeight: 800 },
       { hasMore: false, isLoadingOlder: false, hasConversation: true },
@@ -351,17 +323,6 @@ describe("findAnchorIndex", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// findLatestUserAnchorKey
-//
-// Backs the items-effect's submit-detection branch. The hook compares
-// the latest call's key to the previous render's key - when they differ
-// (typically because the user just sent a new message), the hook
-// re-engages the auto-pin window so the new anchor lands at the top of
-// the viewport even if the upstream `scrollToLatest()` call fired
-// before the optimistic add landed.
-// ---------------------------------------------------------------------------
-
 describe("findLatestUserAnchorKey", () => {
   test("returns null on an empty list", () => {
     expect(findLatestUserAnchorKey([])).toBeNull();
@@ -408,9 +369,6 @@ describe("findLatestUserAnchorKey", () => {
   });
 
   test("detects a new submit: key changes when a new user message lands", () => {
-    // Models the items-effect's diff: previous render's anchor vs.
-    // current render's anchor. A different return value means a new
-    // user message just joined the list - submit detected.
     const before: TranscriptItem[] = [
       makeUserMessage("u1"),
       makeMessage("a1"),
@@ -629,7 +587,6 @@ describe("integration - handleScroll-style dispatch via pure helpers", () => {
       onLoadOlder();
     }
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
-    // Classifier returns data only - no scroll commands.
     expect(handle.calls.scrollToLatest.length).toBe(0);
   });
 
@@ -715,8 +672,6 @@ describe("integration - handleScroll-style dispatch via pure helpers", () => {
       conversationId: "conv-1",
       savedAnchor: null,
     });
-    // Decision helper no longer emits stick-to-latest under any pinned
-    // state - the viewport stays put while the user reads.
     expect(action.kind).toBe("none");
     expect(handle.calls.scrollToLatest.length).toBe(0);
   });
@@ -740,18 +695,11 @@ describe("integration - items-effect dispatch on underfilled viewport", () => {
       { hasMore: true, isLoadingOlder: false, hasConversation: true },
     );
     expect(c.shouldLoadOlder).toBe(true);
-    // Underfilled also reads as pinned-to-latest (distanceFromBottom=0
-    // is well under the 64 px threshold) - the items effect needs to be
-    // willing to load AND keep `isPinned=true`.
     expect(c.isPinned).toBe(true);
     expect(c.distanceFromBottom).toBe(0);
   });
 
   test("items-effect-style dispatch fires onLoadOlder when classify says so", () => {
-    // Mirrors the hook's items-effect path: read DOM metrics, classify,
-    // and if `shouldLoadOlder` is true, call `onLoadOlder()`. This is
-    // the call site the bug was missing - `handleScroll` had it,
-    // the items effect did not.
     const onLoadOlder = mock(() => {});
     const c = classifyScrollPosition(
       { scrollTop: 0, scrollHeight: 1370, clientHeight: 1370 },
@@ -764,10 +712,6 @@ describe("integration - items-effect dispatch on underfilled viewport", () => {
   });
 
   test("items-effect dispatch does NOT fire when a load is already in flight", () => {
-    // After the first kick lands, `isLoadingOlder` flips to true. The
-    // next items change (e.g. an unrelated re-render) must NOT fire a
-    // second kick - `classification.shouldLoadOlder` is the only gate
-    // and it must reflect that.
     const onLoadOlder = mock(() => {});
     const c = classifyScrollPosition(
       { scrollTop: 0, scrollHeight: 1370, clientHeight: 1370 },
@@ -857,10 +801,6 @@ describe("integration - items-effect dispatch on underfilled viewport", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// haveSameItemKeys - the no-progress guard for the underfilled auto-fetch
-// ---------------------------------------------------------------------------
-
 describe("haveSameItemKeys", () => {
   test("same rows in the same order compare equal", () => {
     const prev = [makeMessage("m1"), makeMessage("m2")];
@@ -918,10 +858,6 @@ describe("haveSameItemKeys", () => {
     expect(haveSameItemKeys(prev, next)).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// shouldGestureLoadOlder - the underfilled-transcript gesture load path
-// ---------------------------------------------------------------------------
 
 describe("shouldGestureLoadOlder", () => {
   const UNDERFILLED = { scrollTop: 0, scrollHeight: 400, clientHeight: 600 };

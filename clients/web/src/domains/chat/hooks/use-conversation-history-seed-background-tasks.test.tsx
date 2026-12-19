@@ -8,16 +8,6 @@ import type { BackgroundTaskEntry } from "@/domains/chat/background-task-store";
 import { useBackgroundTaskStore } from "@/domains/chat/background-task-store";
 import { useChatSessionStore } from "@/domains/chat/chat-session-store";
 
-// ---------------------------------------------------------------------------
-// Module mocks.
-//
-// `use-history-pagination` is stubbed so the test drives the post-load
-// (data-apply) effect directly: `isSuccess: true` + a non-zero `dataUpdatedAt`
-// runs it once, and `backgroundToolCompletions` carries the persisted-history
-// payload under test. The interactions API is stubbed to `{}` so the effect's
-// async pending-interaction restore makes no network call and stays a no-op -
-// the synchronous background-task seed is all this test asserts on.
-// ---------------------------------------------------------------------------
 const realPaginationModule =
   await import("@/domains/chat/transcript/use-history-pagination");
 
@@ -158,11 +148,6 @@ describe("useConversationHistory - seed background tasks from history", () => {
   });
 
   test("leaves a live running entry absent from history untouched", () => {
-    /**
-     * Seeding must not retire or regress a still-running task that history
-     * doesn't mention - `retireMissing` stays owned by the live rehydration
-     * hook, which skips terminal entries.
-     */
     // GIVEN a live running task with no matching history completion
     useBackgroundTaskStore.setState({
       byId: { "bg-live": runningEntry("bg-live") },

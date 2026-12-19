@@ -31,12 +31,6 @@ import {
 /** Max favicon chips to render inside a single `web_search` step row. */
 const MAX_VISIBLE_RESULTS = 5;
 
-/**
- * Friendly fallback copy for a `web_search` backend failure when the daemon
- * omits `webSearch.errorMessage`. clients/web CANNOT import from `assistant/`, so
- * this is a local mirror - keep in sync with WEB_SEARCH_BACKEND_FAILURE_MESSAGE
- * in assistant/src/tools/network/web-search-error.ts.
- */
 export const WEB_SEARCH_BACKEND_FAILURE_MESSAGE =
   "Search is having trouble right now. You can try again in a moment, continue without web search, or paste the relevant details here and I'll use those.";
 
@@ -372,23 +366,6 @@ function isTerminalStatus(tc: ChatMessageToolCall): boolean {
   return !isToolCallRunning(tc);
 }
 
-/**
- * Classify a `web_search` whose metadata carried zero results as a *failure*
- * (vs. a successful `no_results` search).
- *
- * The backend is the single centralization point and sets
- * `webSearch.errorMessage` on every genuine failure (see
- * `errorResult` in assistant/src/tools/network/web-search.ts), so a present
- * `errorMessage` is the primary signal. As defensive depth for the case where
- * the daemon ever omits that message on a failed search, we also treat the
- * tool call's own terminal `status === "error"` (mapped from the tool_result
- * `isError` flag in `applyToolResult`) as a failure signal.
- *
- * Crucially, a successful empty/`no_results` search lands as
- * `status === "completed"` with no `errorMessage`, so it is NOT classified as
- * a failure - ATL-727's core invariant (empty-but-successful must not render
- * as a failure) is preserved.
- */
 function isFailedEmptyWebSearch(
   ws: NonNullable<ToolActivityMetadata["webSearch"]>,
   tc: ChatMessageToolCall,
@@ -458,19 +435,6 @@ export function isRenderableRunningCall(tc: ChatMessageToolCall): boolean {
   return !isSubagentSpawnCall(tc) && isToolCallRunning(tc);
 }
 
-/**
- * Raw active-work duration in ms for a single ordered item - the building
- * block of the header's "Worked for Xs" / "Working for Xs" total. Sums BOTH
- * thinking and tool time so the header reflects everything the run grouped,
- * not just its tool calls.
- *
- * For an in-flight step (a running tool call, or a thinking segment that has
- * started but not yet finished) the elapsed is measured against `nowMs` when
- * supplied, so the total ticks upward during streaming. Without `nowMs` an
- * unfinished step contributes nothing (the caller is at rest). Returns `null`
- * for items that carry no usable timing or aren't rendered as steps (empty
- * thinking, `subagent_spawn`) so the caller can distinguish "no data".
- */
 function computeItemDurationMs(
   item: ToolCallCardItem,
   nowMs: number | undefined,
@@ -506,12 +470,6 @@ function computeItemDurationMs(
   return null;
 }
 
-/**
- * True when any ordered item is still in flight - a running (non-spawn) tool
- * call, or a thinking segment that has started but not completed. The card
- * hook uses this to decide whether to drive the per-second clock that makes
- * the header's "Working for Xs" total tick during streaming.
- */
 export function hasRunningItem(items: ToolCallCardItem[]): boolean {
   return items.some((item) =>
     item.kind === "thinking"
@@ -622,10 +580,6 @@ function deriveActionDisplayLabel(
   }
   return deriveStepLabel(toolCall);
 }
-
-// ---------------------------------------------------------------------------
-// Header carousel - currentStepTitle / currentStepInfo
-// ---------------------------------------------------------------------------
 
 /**
  * Title shown in the collapsed header for the most recent tool call. Walks
@@ -782,14 +736,6 @@ export function combineCardStates(
   return "complete";
 }
 
-/**
- * Card-level state derivation. Maps each tool call to its narrowed state and
- * combines them via `combineCardStates`. Precedence (highest first):
- *   1. `denied` - any tool call whose confirmation was denied or timed-out.
- *   2. `loading` - any tool call still running.
- *   3. `error` - any tool ended in `status === "error"` (no still-running).
- *   4. `complete` - every tool call reached a terminal status without error.
- */
 function deriveCardState(
   toolCalls: ChatMessageToolCall[],
 ): "loading" | "complete" | "error" | "denied" {
@@ -900,9 +846,6 @@ export function computeToolCallCardDataFromItems(
         i.kind === "toolCall",
     )
     .map((i) => i.toolCall);
-  // `subagent_spawn` calls are rendered inline by `InlineProcessCard` (via the
-  // subagent descriptor) at the transcript level - surfacing them as steps
-  // inside the unified card would render the spawn twice.
   const renderableToolCalls = toolCalls.filter(
     (tc) => !isSubagentSpawnCall(tc),
   );
@@ -946,12 +889,6 @@ export function computeToolCallCardDataFromItems(
     ...(options.active ? (["loading"] as const) : []),
   ]);
 
-  // The collapsed header reflects the LATEST built step. When the run ends in
-  // a genuine thinking segment (e.g. `tool → thinking`), the header carousels
-  // to that thinking text under a "Thinking" title - we have no per-segment
-  // daemon label. Otherwise it keeps the existing tool/web derivation so
-  // web-search header nuances (tense, error copy, query subtext) and the
-  // synthetic web placeholders are preserved.
   let currentStepTitle: string;
   let currentStepInfo: string;
   let currentStepActionDisplayKey: ActionDisplayKey | undefined;
@@ -996,19 +933,6 @@ export function computeToolCallCardDataFromItems(
   };
 }
 
-/**
- * Pure projection of (toolCalls, liveWebActivity) → card data. Split out
- * from the hook so tests can drive it without React context plumbing.
- *
- * Always returns a `ToolCallCardData` (never null) so non-web groups still
- * render the unified card. Callers that need legacy "no web tools → bail
- * to legacy card" behaviour (the PR-6 cutover keeps the legacy card alive
- * for mixed/pending-confirmation groups) should layer that decision on top.
- *
- * Delegates to {@link computeToolCallCardDataFromItems} after wrapping the
- * tool calls into ordered items - producing output identical to the
- * historical inline loop.
- */
 export function computeToolCallCardData(
   toolCalls: ChatMessageToolCall[],
   liveWebActivity: Record<string, ToolActivityMetadata>,

@@ -36,17 +36,12 @@ export async function stopBackgroundTask(id: string): Promise<void> {
       body: { id },
       throwOnError: false,
     });
-    // The route answers 200 with `{ cancelled: false }` when the task was
-    // already gone - nothing was stopped, so treat it like a failed request and
-    // roll back the optimistic cancel below.
     if (!response?.ok || data?.cancelled === false) {
       throw new Error(
         `Failed to stop background task: ${response?.status} (cancelled=${data?.cancelled})`,
       );
     }
   } catch (err) {
-    // The cancel didn't land - roll back the optimistic `cancelled` so the task
-    // and its Stop control reappear.
     if (prevStatus !== undefined) {
       useBackgroundTaskStore.getState().restoreTaskStatus(id, prevStatus);
     }

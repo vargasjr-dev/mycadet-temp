@@ -79,7 +79,6 @@ describe("remote-gateway nav bridge", () => {
     parentToIframe("/assistant/conversations/9/");
 
     expect(window.location.pathname).toBe("/assistant/conversations/9/");
-    // The applied navigation is suppressed - the parent already knows.
     expect(parent.calls).toEqual([]);
   });
 

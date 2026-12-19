@@ -493,8 +493,6 @@ describe("createAcpRunStepProjection - incremental", () => {
       }),
     ];
     const steps = computeAcpRunSteps(events);
-    // A duplicate tool_call for the same id appends a second step (best-effort);
-    // both correlate to updates by id - no crash, ids preserved.
     const tools = steps.filter((s) => s.kind === "tool");
     expect(tools.length).toBeGreaterThanOrEqual(1);
     expect(tools.every((s) => toolStep(s).toolCallId === "t1")).toBe(true);

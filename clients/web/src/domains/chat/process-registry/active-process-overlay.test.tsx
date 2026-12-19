@@ -1,19 +1,3 @@
-/**
- * Tests for `ActiveProcessOverlay` - the generic, registry-driven "active X"
- * chat overlay. Driven by a FAKE `BackgroundProcessDescriptor` (stub hooks +
- * handlers, no store) so we can assert behavior parity with the bespoke
- * overlays it replaces:
- *
- *  - Empty `ids` → renders nothing (self-gating).
- *  - Non-empty → the pill shows with the descriptor's aria label; the dropdown
- *    is collapsed until the pill is toggled.
- *  - Expanding renders one `InlineProcessCard` row per id.
- *  - Opening a row calls `onOpenDetail(id)` and closes the dropdown.
- *  - The stop button calls `onStop(id)`.
- *  - The stop button's aria label falls back to the descriptor's `stopAriaLabel`.
- *  - Both `pill.variant` branches ("stacked" + "count") render their pill chrome.
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
   act,
@@ -259,9 +243,6 @@ describe("ActiveProcessOverlay - row interactions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "1 active processes" }));
 
-    // OverlayRow renders without an explicit stopAriaLabel, so the stop button
-    // falls back to the descriptor's per-kind label rather than the generic
-    // "Stop" - keeping the active-process kinds distinguishable to a11y tech.
     expect(screen.getByRole("button", { name: "Stop subagent" })).toBeTruthy();
   });
 

@@ -482,9 +482,6 @@ describe("changeStatus", () => {
   });
 
   it("preserves accumulated tokens when an abort ships zero usage", () => {
-    // Stop button → the daemon emits an abort status carrying `usage: {0,0,0}`.
-    // The already-spent tokens must survive (not flush to zero) - `||`, not
-    // `??`, so the incoming 0 falls back to the running tally.
     const store = getState();
     store.spawnSubagent({
       subagentId: "sa-1",
@@ -527,8 +524,6 @@ describe("changeStatus", () => {
       outputTokens: 340,
     });
 
-    // Completion ships the authoritative final totals - non-zero, so they
-    // replace the running tally (the abort guard only catches zeros).
     getState().changeStatus({
       subagentId: "sa-1",
       status: "completed",
@@ -648,10 +643,6 @@ describe("receiveEvent", () => {
 
     getState().receiveEvent({
       subagentId: "sa-1",
-      // `activityMetadata` rides through on the subagent wire as a passthrough
-      // field (not on the inferred `SubagentInnerEvent` type), so cast to attach
-      // it - this is the only live source of the web_search query, since the
-      // originating `tool_use_start` carries empty input.
       event: {
         type: "tool_result",
         toolName: "web_search",
@@ -1200,7 +1191,6 @@ describe("updateUsage", () => {
       outputTokens: 200,
     });
 
-    // This should be ignored - terminal guard
     getState().updateUsage({
       subagentId: "sa-1",
       inputTokens: 9999,
@@ -1266,11 +1256,6 @@ describe("edge cases", () => {
     expect(getState().byId).toEqual({});
   });
 });
-
-// ---------------------------------------------------------------------------
-// byParent index - exercised by `TranscriptMessageBody` to avoid O(M*N)
-// store scans per message body per update (fix-r1-c #2).
-// ---------------------------------------------------------------------------
 
 describe("byParent index", () => {
   it("indexes entries by parentMessageStableId and parentMessageId", () => {
@@ -1416,12 +1401,6 @@ describe("byParent index", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// byToolUseId index - lets the transcript anchor the inline card to its exact
-// spawn tool call (toolUseId → subagentId), surviving optimistic message-id
-// reconciliation.
-// ---------------------------------------------------------------------------
-
 describe("byToolUseId index", () => {
   it("indexes the subagent by parentToolUseId and sets the entry field", () => {
     getState().spawnSubagent({
@@ -1461,7 +1440,6 @@ describe("byToolUseId index", () => {
     });
     const afterFirst = getState().byToolUseId;
 
-    // Replay with a different toolUseId - guard short-circuits, index unchanged.
     getState().spawnSubagent({
       subagentId: "sa-dup",
       label: "agent",
@@ -1509,11 +1487,6 @@ describe("byToolUseId index", () => {
     expect(getState().byToolUseId.size).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// reanchorToMessage - migrate entries from the optimistic streaming bubble id
-// to the durable server messageId so the subagent card survives reconcile.
-// ---------------------------------------------------------------------------
 
 describe("reanchorToMessage", () => {
   it("makes matching entries reachable under both stableId and messageId", () => {
@@ -1663,10 +1636,6 @@ describe("reanchorToMessage", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ensureEntry - stub recovery for a missed subagent_spawned (LUM-2875)
-// ---------------------------------------------------------------------------
-
 describe("ensureEntry", () => {
   it("creates a running stub with placeholder identity", () => {
     getState().ensureEntry({ subagentId: "sa-1", timestamp: NOW });
@@ -1768,10 +1737,6 @@ describe("ensureEntry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// hydrationPending - live events defer to the authoritative backfill
-// ---------------------------------------------------------------------------
-
 describe("hydrationPending", () => {
   const textEvent: SubagentInnerEvent = {
     type: "assistant_text_delta",
@@ -1813,10 +1778,6 @@ describe("hydrationPending", () => {
     expect(getState().byId["sa-1"]?.events).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// loadDetail - identity backfill for recovered stubs
-// ---------------------------------------------------------------------------
 
 describe("loadDetail identity backfill", () => {
   it("backfills label and parentToolUseId onto a stub and indexes the anchor", () => {

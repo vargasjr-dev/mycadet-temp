@@ -85,8 +85,6 @@ export function ImageGenerationCard() {
     if (!daemonConfig) {
       return getLocalSetting(LS_IMAGE_GEN_PROVIDER, "gemini");
     }
-    // A config written by the legacy mode toggle marks managed via `mode` -
-    // the daemon routes it to Cadet, so the card renders it as Cadet too.
     if (imageGenService?.mode === "managed") {
       return "cadet";
     }
@@ -115,9 +113,6 @@ export function ImageGenerationCard() {
     openrouterModelDraft ??
     serverOpenRouterModel ??
     getLocalSetting(LS_IMAGE_GEN_MODEL, DEFAULT_OPENROUTER_IMAGE_MODEL);
-  // Reconcile the stored model against the provider's list on every render,
-  // not just on a provider change - a stale stored model (e.g. gpt-image-2
-  // under a Gemini config) must never reach a save or a key provisioning.
   const isOpenRouter = provider === "openrouter";
   const isLocal = provider === "local";
   const serverLocalApiBase =

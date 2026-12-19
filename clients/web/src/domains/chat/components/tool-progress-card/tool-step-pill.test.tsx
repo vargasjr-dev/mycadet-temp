@@ -1,13 +1,3 @@
-/**
- * Tests for `ToolStepPill`.
- *
- * The non-interactive assertions use `renderToStaticMarkup` (the workspace
- * may lack jsdom - matching the neighboring `risk-badge.test.tsx` /
- * `phase-grouped-step-list.test.tsx` harness). The click test uses
- * `@testing-library/react` + `fireEvent`, the harness existing interactive
- * web tests (e.g. `favicon-chip.test.tsx`) rely on.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 

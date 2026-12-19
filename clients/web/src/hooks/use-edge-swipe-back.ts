@@ -36,13 +36,6 @@ export interface UseEdgeSwipeBackArgs {
   onBack: () => void;
   /** Whether the gesture is enabled. */
   enabled: boolean;
-  /**
-   * A value that changes once `onBack()` has navigated and the new page has
-   * committed to the DOM (pass the router pathname). The incoming-page
-   * entrance animation is deferred until this changes - driving it off a
-   * timer instead would start the reveal before the route swap commits and
-   * briefly show the outgoing page.
-   */
   navKey: string;
   /**
    * Where `onBack()` will navigate. Its lazy chunks are requested the moment
@@ -54,28 +47,6 @@ export interface UseEdgeSwipeBackArgs {
   prefetchHref?: string;
 }
 
-/**
- * Left-edge swipe-to-go-back for mobile pushed/detail pages.
- *
- * Gesture *detection* is delegated to the shared `useEdgeSwipe` engine; this
- * hook owns the *visuals*: it drags the container's `translateX` with the
- * finger, slides the outgoing page off-screen on commit, and reveals the
- * incoming page once the route swap lands.
- *
- * It imperatively owns the `transform`, `opacity`, `transition`, and
- * `willChange` inline styles of the container element - driving them through
- * React state would be too slow for a 60fps drag. The element's other inline
- * styles (e.g. padding) are React-managed and left untouched; callers must
- * not also write these four properties to the same element.
- *
- * While `enabled`, the hook registers as a back-swipe owner in the
- * edge-swipe arbiter so a swipe-to-open-menu gesture on an ancestor layout
- * yields the left edge to back-navigation (see `edge-swipe-arbiter-store`).
- *
- * The incoming-page entrance runs in a separate layout effect keyed on
- * `navKey`, so it fires only once the new route has committed to the DOM -
- * never revealing the outgoing page mid-transition.
- */
 export function useEdgeSwipeBack({
   containerRef,
   onBack,
@@ -170,12 +141,6 @@ export function useEdgeSwipeBack({
       didFinish = true;
       el.removeEventListener("transitionend", finish);
 
-      // Hold the page at the entrance start (off to the left, hidden) and
-      // navigate. The reveal is NOT animated here - it's handed off to the
-      // `navKey` layout effect, which fires only once the route swap has
-      // committed. Animating on a timer would start fading the *outgoing*
-      // page back in before the new content mounts (the flash). Forcing a
-      // reflow commits this start state as the transition origin.
       const entranceOffset = -(window.innerWidth * ENTRANCE_OFFSET_RATIO);
       el.style.transition = "none";
       el.style.transform = `translateX(${entranceOffset}px)`;
@@ -184,8 +149,6 @@ export function useEdgeSwipeBack({
       pendingRevealRef.current = true;
       onBackRef.current();
 
-      // Safety net: if the navigation never commits (navKey never changes),
-      // don't leave the page stuck hidden - fall back to resting state.
       scheduleTimeout(() => {
         if (pendingRevealRef.current) {
           pendingRevealRef.current = false;
@@ -245,11 +208,6 @@ export function useEdgeSwipeBack({
     },
   });
 
-  // Incoming-page entrance. Fires only after a committed swipe (pendingReveal)
-  // AND the route swap has committed (navKey changed). The commit handler left
-  // the container at the entrance start (off-left, hidden, reflow-committed),
-  // so here we just transition it to rest - the outgoing page is already gone,
-  // so nothing stale is ever revealed.
   useLayoutEffect(() => {
     if (!pendingRevealRef.current) {
       return;

@@ -1,18 +1,4 @@
 /**
- * Shared field-error parser (server `{field: [messages]}` shape).
- *
- * DRF validation errors arrive in two shapes depending on whether the
- * serializer raises with a ``code=`` keyword:
- *
- *   { field: [{ code, string }] }   - preferred (machine-readable code)
- *   { field: ["message"] }          - fallback (human-readable only)
- *
- * Both the user-handle (profile.ts) and assistant-handle (handle.ts)
- * surfaces share this wire format; this helper avoids duplicating the
- * parsing logic.
- */
-
-/**
  * Narrow an unknown value to a string-keyed record after an object check.
  * TypeScript narrows `typeof x === "object"` to `object` but doesn't allow
  * dynamic property indexing without this step.

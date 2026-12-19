@@ -30,21 +30,12 @@ export interface AssistantInboxState {
   refreshAddresses: () => Promise<void>;
 }
 
-/**
- * Everything the inbox needs to know to pick a state, read from the caches
- * that own it: the store's entry (for the handle and name - the inbox IS
- * the active assistant's inbox, so there is nothing to scan a listing
- * for) and the assistant's address and domain lists. Managed email lives
- * on the platform API, whose assistant routes key on the assistant id.
- */
 export function useAssistantInboxState(
   fallbackName: string,
 ): AssistantInboxState {
   const queryClient = useQueryClient();
   const rootDomain = useEnvironmentStore.use.emailRootDomain();
 
-  // The store IS the cloud's record of this assistant - its name, handle,
-  // id, and creation instant come from there, not from a listing scan.
   const assistantId = getActiveAssistantId();
 
   const addressesQuery = useEmailAddresses(assistantId);

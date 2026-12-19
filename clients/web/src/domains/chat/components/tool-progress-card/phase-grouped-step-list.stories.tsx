@@ -74,7 +74,6 @@ export const ToolOnly: Story = {
   },
 };
 
-/** A run that ends in a failed tool step - the phase header renders the error icon. */
 export const ErrorStep: Story = {
   args: {
     steps: [
@@ -88,7 +87,6 @@ export const ErrorStep: Story = {
   },
 };
 
-/** A thinking-only list - a single "Thinking" phase section. */
 export const ThinkingOnly: Story = {
   args: {
     steps: [

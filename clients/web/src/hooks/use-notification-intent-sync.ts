@@ -1,29 +1,3 @@
-/**
- * Bus consumer for `notification_intent` SSE events.
- *
- * Turns daemon-pushed notification intents into local browser or
- * Capacitor notifications. Skips intents the daemon marks `silent`, which
- * resolves independently of urgency: silent signals reach their
- * conversation (and the notification inbox, for background work) without a banner.
- * Skips guardian-scoped notifications from an assistant that broadcasts
- * them to every connection (see
- * `lib/backwards-compat/guardian-notification-targeting.ts`), and
- * notifications for the conversation the user is watching right now,
- * which takes three facts: the store's active conversation, a route
- * that mounts the chat surface, and a client that is on screen.
- * `isClientAttended()` answers the last one: Electron host attention,
- * browser visibility plus focus, and native mobile foreground visibility. A hidden tab that reads
- * itself visible acks a notification nobody saw, and no web surface has a
- * push fallback to deliver it again.
- *
- * Acks every notification back to the daemon so delivery audit
- * trails stay consistent with the macOS client.
- *
- * References:
- * - EVENT_BUS.md - bus subscription contract
- * - runtime/notifications.ts - notification scheduling and ack API
- */
-
 import { useEffect, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router";
@@ -65,10 +39,6 @@ export function useNotificationIntentSync(assistantId: string | null): void {
   const activeConversationId = useConversationStore.use.activeConversationId();
   const queryClient = useQueryClient();
   const resolvedAssistantId = useResolvedAssistantStore.use.assistantId();
-  // Keyed on the resolved assistant - a resolved assistant is the whole
-  // fact; there is no separate session question to ask first. The scope
-  // reads the active assistant internally; the gate checks the subscribed
-  // id is the one this surface serves.
   const servesAssistant =
     resolvedAssistantId !== null && resolvedAssistantId === assistantId;
   const scopeId = servesAssistant ? resolveNotificationIdentityScope() : null;

@@ -40,7 +40,6 @@ describe("BackgroundProcessDescriptor contract", () => {
     const descriptor: BackgroundProcessDescriptor = {
       kind: "background-task",
       useActiveIds: () => [],
-      // No `count` on the summary - valid for count-less kinds.
       useCardSummary: () => ({
         state: "complete",
         title: "Task",
@@ -52,7 +51,6 @@ describe("BackgroundProcessDescriptor contract", () => {
       pillAriaLabel: (count) => `${count} tasks running`,
       openCardAriaLabel: "Open tasks",
       onOpenDetail: () => {},
-      // No `onStop` - valid for kinds without a stop action.
     };
 
     expect(descriptor.pill.variant).toBe("count");

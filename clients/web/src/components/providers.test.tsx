@@ -1,9 +1,3 @@
-/**
- * The request-scoped QueryClient is keyed on the active assistant - cloud
- * data is assistant-scoped, so a response fetched for one assistant is
- * never read as the answer for another, and is not thrown away while that
- * assistant still holds.
- */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";

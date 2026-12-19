@@ -6,7 +6,6 @@ import {
   type UIContext,
 } from "@/domains/chat/turn-selectors";
 
-// A context with every gate off - the caller overrides only what a case needs.
 const ctx = (over: Partial<UIContext> = {}): UIContext => ({
   hasStreamingAssistantMessage: false,
   hasStreamingAssistantThinking: false,
@@ -35,8 +34,6 @@ describe("shouldShowThinkingIndicator - authoritative processing close-gate", ()
   });
 
   test("keeps showing in the just-sent window (waiting for the first token)", () => {
-    // Right after a send the snapshot still reads the prior idle, but we are
-    // legitimately awaiting the assistant's first row - the dots must stay.
     expect(
       shouldShowThinkingIndicator(
         "thinking",
@@ -159,10 +156,6 @@ describe("isAssistantBusy: authoritative processing open-gate", () => {
 
 describe("isAssistantBusy - awaiting_user_input without a pending prompt", () => {
   test("stays busy when a prompt resolved but the turn keeps streaming (LUM-2786)", () => {
-    // The incident state: the phase is stranded at `awaiting_user_input` after
-    // an ask_question card resolved, yet the assistant is still processing -
-    // an assistant message is streaming, the conversation is processing, the
-    // snapshot reports processing, and no prompt/surface is actually pending.
     expect(
       isAssistantBusy(
         "awaiting_user_input",

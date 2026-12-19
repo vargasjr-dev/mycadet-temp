@@ -27,8 +27,6 @@ export function useAssistantIdentityDetails(assistantId: string) {
       const [identity] = await Promise.all([
         fetchAssistantIdentity(assistantId),
       ]);
-      // The created stamp lives on the assistant's identity document -
-      // the same read this query already serves.
       const createdAt = identity?.createdAt ?? null;
       return { identity, createdAt };
     },

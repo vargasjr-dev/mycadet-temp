@@ -1,25 +1,3 @@
-/**
- * Hand-rolled fakes for the three live-voice primitives - client (transport),
- * capture (mic → PCM), player (TTS playback) - injected through
- * `useLiveVoice`'s factory options so tests touch no WebSocket, microphone,
- * or AudioContext. The fakes expose drivers (`emit`, `pushChunk`,
- * `pushAmplitude`, `finishPlayback`) so a test can drive a full turn and
- * assert state-machine transitions, barge-in, automatic ptt_release, and
- * teardown.
- *
- * Also exports the store-seeding helpers (`makeControlsSpies`,
- * `seedLiveVoiceSession`) shared by the surface tests that drive the real
- * `useLiveVoiceStore` directly (`chat-composer.test.tsx`,
- * `voice-session-pill-host.test.tsx`, `live-voice-store.test.ts`).
- *
- * Shared by `use-live-voice.test.ts` and
- * `use-live-voice-session-controller.test.tsx`. Imports from the primitives
- * stay type-only to keep the generated-SDK import graph out of test files
- * (the real client's `connection.ts` is mocked separately by each test); the
- * store is a value import, but it is self-contained zustand with no heavy
- * dependencies.
- */
-
 import { mock } from "bun:test";
 
 import type {
@@ -137,12 +115,6 @@ export class FakeCapture {
   shutdownCount = 0;
   flushCount = 0;
   startResult: LiveVoiceCaptureResult = { ok: true };
-  /**
-   * When true, `start()` stays pending until {@link resolveStart} - lets tests
-   * hold the mic acquisition open across `ready`/teardown. Must be set before
-   * `start()` is called (i.e. at creation, in the `createCapture` factory,
-   * since the controller starts the capture at connect time).
-   */
   deferStart = false;
   private startResolvers: Array<(result: LiveVoiceCaptureResult) => void> = [];
 

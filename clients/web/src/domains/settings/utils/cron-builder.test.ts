@@ -68,8 +68,6 @@ describe("buildCronExpression", () => {
   });
 
   test("clamps out-of-range values into valid cron fields", () => {
-    // dayOfMonth caps at 28 - the simple builder never targets 29–31, which
-    // would skip months that lack those dates.
     expect(
       buildCronExpression(
         cadence({

@@ -1,11 +1,3 @@
-/**
- * Quiet "Learned from this conversation" link shown on skill detail surfaces
- * (skill detail page, chat skill sidepanel) for skills the assistant authored
- * from a conversation. Renders only for `assistant-memory` skills whose
- * install-meta recorded a source conversation - callers pass whatever skill
- * shape they have and the gate lives here.
- */
-
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 

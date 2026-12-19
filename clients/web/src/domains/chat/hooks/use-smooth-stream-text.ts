@@ -4,14 +4,6 @@ import { useReducedMotion } from "motion/react";
 
 import { recordUpdate } from "@/lib/commit-pressure";
 
-/**
- * Fraction-per-frame drain: each frame reveals the share of the outstanding
- * backlog that a `1 - e^(-dt/τ)` exponential approach with τ = 220ms yields.
- * Reveal speed therefore scales with how far behind the reveal is - a fast
- * stream reveals fast, and once chunks stop, the tail drains in well under
- * half a second, so smoothing never meaningfully delays content; it only
- * spreads each network burst across the frames until the next one.
- */
 const DRAIN_TIME_CONSTANT_MS = 220;
 /** Floor so a trickling stream still reads as typing, not as stalled. */
 const MIN_CHARS_PER_SECOND = 45;
@@ -22,20 +14,6 @@ const MIN_CHARS_PER_SECOND = 45;
  */
 const COMMIT_INTERVAL_MS = 1000 / 30;
 
-/**
- * Re-paces streamed assistant text into a steady typewriter reveal. Network
- * chunks land in irregular bursts, which makes streamed text pop in jittery
- * word-clumps; this hook tracks the growing target string and advances a
- * revealed-prefix length every animation frame instead.
- *
- * Pass `null` whenever smoothing shouldn't apply (message not streaming, user
- * messages, non-text trailing content) - the hook returns `null` and the
- * caller renders its own text untouched. On the transition into a non-null
- * target the current text is revealed immediately (so remounting mid-stream -
- * e.g. a reload - doesn't replay the whole message) and only subsequent
- * growth is smoothed. Honors `prefers-reduced-motion` by passing the target
- * through unmodified.
- */
 export function useSmoothStreamText(target: string | null): string | null {
   const reducedMotion = useReducedMotion();
   const [revealedLength, setRevealedLength] = useState(0);
@@ -45,9 +23,6 @@ export function useSmoothStreamText(target: string | null): string | null {
   const revealedRef = useRef(0);
   const hasTarget = target !== null && !reducedMotion;
 
-  // Synced via effect (not during render - lint forbids render-phase ref
-  // writes); must be defined before the loop effect so a fresh stream's
-  // first frame sees the current target.
   useEffect(() => {
     targetRef.current = target ?? "";
   }, [target]);
@@ -84,8 +59,6 @@ export function useSmoothStreamText(target: string | null): string | null {
           revealed >= targetLength
         ) {
           lastCommit = now;
-          // One of the constant update sources during a streaming turn - see
-          // `lib/commit-pressure.ts` for why they are counted.
           recordUpdate("smooth-stream");
           setRevealedLength(Math.floor(revealed));
         }

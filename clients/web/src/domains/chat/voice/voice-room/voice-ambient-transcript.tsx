@@ -1,51 +1,3 @@
-/**
- * Live transcript for the voice room, rendered into the room's two text zones
- * (see `voice-room-layout.ts`): the user's speech above the eyes, the
- * assistant's below. Two independently pref-gated halves:
- *
- * - USER speech as a soft pill in the upper zone -
- *   `partialTranscript || finalTranscript` from the live-voice store, shown only
- *   when `showUserTranscript` is on. The pill uses the room's bubble tone vars
- *   (white surface / dark text over dark avatars, inverted for the light one).
- *   Set small and quiet: this is a receipt ("did it hear me right?") not the
- *   thing you're here for.
- * - ASSISTANT speech as untreated text in the lower zone - `assistantTranscript`,
- *   shown only when `showAssistantTranscript` is on AND the assistant isn't idle
- *   behind a new `listening` turn (the transcript lingers until the next
- *   response starts). Set at the room's largest size, with no container at all:
- *   in a voice room this IS the content, so it gets the type presence and the
- *   emphasis rather than the heavier treatment landing on the quieter half.
- *
- * Speaker identity is carried by *zone* alone. At most two items exist at once
- * and they sit either side of the character, so position tells them apart
- * without the alignment-and-bubble conventions a many-message thread needs.
- *
- * Both zones center a column of `VOICE_ROOM_TEXT_MEASURE` and left-align inside
- * it, and each half grows from a fixed edge - the pill rightward from the
- * column's left edge, the assistant text downward, so no arriving word ever
- * shifts a word already on screen. Both prefs default OFF, so by default this
- * renders nothing and the room stays text-free. The zones are
- * `pointer-events-none`, so they never block the room's ✕/gear controls or the
- * mic/stop cluster. Words reveal one at a time via {@link VoiceTranscriptText}.
- * The assistant half's bright leading-edge tone tracks the TTS playhead -
- * {@link useSpokenWordCursor} maps audio progress onto the word list, so the
- * highlight sits on the word being *spoken* rather than the last-arrived one
- * while the streamed text runs ahead of speech. A `null` cursor (the response
- * has produced no audio yet) falls back to the default last-word reveal, so an
- * audio-less response keeps a live leading edge instead of a dead first-word
- * highlight.
- *
- * Subscriptions are deliberately narrow - the three transcript fields, the two
- * prefs, and the low-frequency `state`/`reconnecting` (per-turn, for the
- * listening gate), so the high-frequency `inputAmplitude` churn on the
- * live-voice store never re-renders this component. The spoken-word cursor
- * keeps that invariant: it polls playback progress outside React, re-renders
- * only when the word index changes, and idles entirely (no frames scheduled)
- * while assistant captions are off. The full transcript still lands in the chat
- * thread on exit via the engine path; this is a live, ambient echo of the
- * current turn only.
- */
-
 import {
   useMemo,
   type ComponentProps,
@@ -81,8 +33,6 @@ export function VoiceAmbientTranscript() {
   const partialTranscript = useLiveVoiceStore.use.partialTranscript();
   const finalTranscript = useLiveVoiceStore.use.finalTranscript();
   const assistantTranscript = useLiveVoiceStore.use.assistantTranscript();
-  // Low-frequency (per-turn) fields - safe to subscribe to without the
-  // `inputAmplitude` churn the narrow subscriptions above avoid.
   const state = useLiveVoiceStore.use.state();
   const reconnecting = useLiveVoiceStore.use.reconnecting();
   const assistantAudioActive = useLiveVoiceStore.use.assistantAudioActive();
@@ -101,8 +51,6 @@ export function VoiceAmbientTranscript() {
     showAssistant ? assistantWords.length : 0,
   );
 
-  // In-flight partial wins over the last finalized transcript - same precedence
-  // as the underneath composer transcript (`VoiceLiveTranscript`).
   const userText = partialTranscript || finalTranscript;
 
   // The assistant transcript is only cleared when the NEXT response starts
@@ -114,9 +62,6 @@ export function VoiceAmbientTranscript() {
   const showAssistantHalf =
     showAssistant && assistantTranscript.length > 0 && visual !== "listening";
 
-  // Each zone enters from its own side of the eyes - the user's from above, the
-  // assistant's from below, so the motion states the spatial model rather than
-  // just decorating the fade.
   const enter = (from: number) =>
     ({
       initial: reduce ? false : { opacity: 0, y: from },

@@ -1,21 +1,3 @@
-/**
- * Tests for the My Superpowers tab's search ↔ URL (`?q=`) synchronization -
- * the two-way sync direction, not the list rendering:
- *
- * - typing debounces into `?q=` exactly once per settled value,
- * - an external `?q=` change WITHOUT a remount (re-clicking the nav link to
- *   clear the query, back/forward, in-app filtered links) wins over the
- *   local input instead of being debounce-bounced back to the stale local
- *   value.
- *
- * The generated SDK is mocked with empty payloads (the queries only need to
- * settle); the identity store's version stays null, so the plugin surface is
- * gated off and the plugin queries never fire. The tab is mounted with
- * sibling probe/controls components on the same route so URL changes never
- * remount it. Mounted via `@testing-library/react` (happy-dom - see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -71,11 +53,6 @@ function UrlProbe() {
   return <div data-testid="url">{location.search}</div>;
 }
 
-/**
- * Simulates `?q=` changing from OUTSIDE the tab while it stays mounted -
- * the same route transition a nav-link re-click or an in-app filtered link
- * produces.
- */
 function ExternalControls() {
   const [, setSearchParams] = useSearchParams();
   return (
@@ -140,15 +117,11 @@ async function settleDebounce() {
       setTimeout(resolve, SEARCH_DEBOUNCE_MS + 150),
     );
   });
-  // A debounced URL write re-keys the skills query as the act above exits;
-  // the new fetch's resolution notifies subscribers through react-query's
-  // `setTimeout(0)` - absorb that macrotask inside act as well.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
 }
 
-/** `fireEvent` here is raw DOM dispatch - act-wrap so updates flush in-act. */
 function typeSearch(input: HTMLInputElement, value: string) {
   act(() => {
     fireEvent.change(input, { target: { value } });
@@ -210,7 +183,6 @@ describe("SuperpowersTab search ↔ ?q= sync", () => {
     clickButton("external-set");
     expect(input.value).toBe("zeta");
 
-    // The adopted value must stick - no bounce back to "alpha".
     await settleDebounce();
     expect(screen.getByTestId("url").textContent).toBe("?q=zeta");
     expect(input.value).toBe("zeta");

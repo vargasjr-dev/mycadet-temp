@@ -53,15 +53,6 @@ export interface QuestionPromptCardProps {
   onClose?: () => void;
 }
 
-/**
- * Paginated question prompt - one entry visible at a time, with chevrons to
- * page through and an inline Skip / Send footer. Local draft state survives
- * navigation so the user can revise prior answers freely.
- *
- * The card owns its own padding: the bottom inset has to sit above the
- * collapsing rows rather than below them, or minimizing would leave the
- * expanded card's floor behind as dead space under the header.
- */
 export function QuestionPromptCard(props: QuestionPromptCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const isCompact = useIsCompactWidth(cardRef);
@@ -81,37 +72,6 @@ interface QuestionPromptBodyProps extends QuestionPromptCardProps {
   isCompact: boolean;
 }
 
-/**
- * Presentational body of the question prompt - the option rows and the
- * always-visible inline free-text row, **without** a `<Card>` wrapper.
- *
- * Numeric badges on option rows (1..N) double as hotkey hints. The free-text
- * row is marked with a pencil icon instead of a number; the matching hotkey
- * (N+1) focuses the inline input. Numeric badges are hidden on coarse-pointer
- * (touch) devices - the pencil icon stays since it's iconography, not a
- * hotkey hint.
- *
- * ## Header
- *
- * The question and its description sit beside the pager on a roomy card and
- * above it on a narrow one, from one tree of elements that only changes
- * classes. Swapping the elements themselves would remount the collapsing rows
- * below, and `grid-template-rows` has no previous value to ease from after a
- * fresh mount, so the collapse would jump.
- *
- * ## Minimized state
- *
- * At full height the card covers the assistant message the question is about,
- * which on a narrow card is most of what is left of the transcript (LUM-3390).
- * The header stays put and everything below it collapses to nothing. Three ways
- * through it, all driving the same state: the header's chevron, a vertical
- * swipe anywhere on the card, and a tap on a collapsed card's header. The swipe
- * carries no grabber of its own, so it is a shortcut for whoever finds it
- * rather than the advertised way through.
- *
- * A roomy card sits beside the transcript rather than on top of it, so it
- * carries no collapse chevron and `useQuestionCardMinimize` holds it open.
- */
 export function QuestionPromptBody({
   entries,
   isSubmitting,
@@ -216,9 +176,6 @@ export function QuestionPromptBody({
     if (!currentEntry || isSubmitting) {
       return;
     }
-    // Skip only applies when there's no in-progress free text - otherwise
-    // the affordance is replaced by the Send button. We still gate it here
-    // so the hotkey path can't sneak a skip past half-typed text.
     if (hasFreeText) {
       return;
     }
@@ -332,10 +289,6 @@ export function QuestionPromptBody({
     setFreeTextDraft((prev) => ({ ...prev, [currentEntry.id]: value }));
   };
 
-  // Defensive empty-state render - never seen in production (upstream
-  // normalizes legacy single-question payloads to a one-element batch and
-  // early-outs on truly empty payloads) but tests + malformed daemons should
-  // not crash the page.
   if (!currentEntry) {
     return null;
   }

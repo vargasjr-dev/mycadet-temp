@@ -1,9 +1,3 @@
-/**
- * Tests for `BackgroundTaskDetailPanel` - the side-drawer body for a background
- * bash/host_bash task. Asserts it renders the command, status, and (for a
- * terminal task) the captured output, and wires the close handler through.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 

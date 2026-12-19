@@ -178,13 +178,6 @@ export interface ChatComposerProps {
   onCancelEdit?: () => void;
 }
 
-/**
- * Viewport-space center of the on-screen assistant avatar the live-voice room
- * grows its entrance from - the last on-screen `[data-voice-origin]` element
- * (the greeting avatar on a fresh chat, the latest-turn avatar in a
- * conversation). `null` when none is visible (falls back to the tapped button,
- * then screen-center).
- */
 function measureVoiceOriginAvatar(): { x: number; y: number } | null {
   if (typeof document === "undefined") {
     return null;
@@ -338,8 +331,6 @@ export function ChatComposer({
   // Owner of the active session (see `isLiveVoiceSessionOwnedBy`); blind to eligibility on purpose.
   const ownsLiveVoiceSession = useIsLiveVoiceSessionOwnedBy(conversationId);
   const isLiveVoiceActive = showVoiceInput && ownsLiveVoiceSession;
-  // The bar paints from the session avatar - the same hook as the room and
-  // pill, so the three can't disagree. The card underneath stays normal.
   const voiceSurfacePaint = useVoiceSurfacePaint();
   // The two mute states (controller-published) behind the block's toggles: one
   // per direction of the conversation, like the room's.
@@ -373,7 +364,6 @@ export function ChatComposer({
     if (!assistantId || liveVoicePreflightPendingRef.current) {
       return;
     }
-    // Prewarm the player inside the gesture - WebKit's playback permission is transient.
     const starter = useLiveVoiceStore.getState().starter;
     starter?.prewarm();
     // Gate on the daemon's readiness verdict (which also runs cloud-speech defaulting).
@@ -518,7 +508,6 @@ export function ChatComposer({
   // Cursor position for the emoji popup's trigger text.
   const cursorRef = useRef(input.length);
 
-  // Slash and emoji popups - state is derived from the input text, not stored.
   const slash = useTextPopup({
     text: input,
     trigger: SLASH_PREFIX_RE,
@@ -597,7 +586,6 @@ export function ChatComposer({
     isAssistantBusy && !isLiveVoiceActive && sendBlocked;
   // Voice mode occupies the send slot while there is nothing to send.
   const showDictationButton = showVoiceInput && !isLiveVoiceActive;
-  // Suppressed during an owned live session - the bar above is the control.
   const showVoiceModeInSendSlot =
     showVoiceInput &&
     Boolean(assistantId) &&
@@ -609,7 +597,6 @@ export function ChatComposer({
   const isMainComposer = Boolean(configuration);
   const isMobileMainComposer = isMobile && isMainComposer;
 
-  // Not suppressed during a live session - the textarea is an ordinary input now.
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   // Latched: the sheet closes before the OS picker opens, so a width flip can't strand it.
   const [addSheetEverPresented, setAddSheetEverPresented] = useState(false);
@@ -701,7 +688,6 @@ export function ChatComposer({
       setIsMultilineDraft(false);
       return;
     }
-    // The fixed span between control clusters - `isDraftPastOneLine`'s reference.
     const inlineWidthPx =
       end.getBoundingClientRect().left -
       start.getBoundingClientRect().right -
@@ -877,8 +863,6 @@ export function ChatComposer({
     </div>
   ) : null;
 
-  // CSS Grid hidden-mirror autogrow (https://css-tricks.com/the-cleanest-trick-for-autogrowing-textareas/)
-  // - no JS height measurement, so no WKWebView re-dispatch bug. One element serves both layouts.
   const textFieldBlock = (
     <div
       className={
@@ -1074,7 +1058,6 @@ export function ChatComposer({
           }
         }}
         placeholder={placeholder}
-        // A live-voice session leaves this alone - the bar above owns it.
         disabled={typingDisabled}
         rows={1}
         className={`col-start-1 row-start-1 w-full resize-none overflow-y-auto border-none bg-transparent text-chat text-[var(--content-default)] placeholder:text-[var(--content-disabled)] focus:outline-none disabled:opacity-50 ${textFieldPaddingClass}`}
@@ -1175,7 +1158,6 @@ export function ChatComposer({
         {noticesAboveFormSlot}
       </div>
       {isLiveVoiceActive && (
-        // The minimized session bar, above the card - ✕ ends, ⤢ grows back into the room.
         <div className="mb-2">
           <VoiceComposerBar
             state={liveVoiceState}

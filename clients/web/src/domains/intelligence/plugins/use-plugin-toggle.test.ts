@@ -192,8 +192,6 @@ describe("usePluginToggle", () => {
       release = resolve;
     });
     const { result, client } = renderToggle({ enabled: true });
-    // Seed a second, category-filtered cache holding the same row - the view a
-    // selected category rail item mounts.
     client.setQueryData<PluginsGetResponse>(
       CATEGORY_KEY,
       listOf([{ name: NAME, enabled: true }]),

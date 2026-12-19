@@ -1,16 +1,3 @@
-/**
- * Pure utility that maps a non-web tool call to a `(title, info, iconName)`
- * tuple used to populate the unified tool-call progress card's carousel
- * header.
- *
- * Web tool calls (`web_search`, `web_fetch`) are handled separately by the
- * unified card-data pipeline's web builders - they don't flow through this
- * function. See `clients/web/src/domains/chat/hooks/use-tool-call-card-data.ts`.
- *
- * This module is intentionally pure: no React, no Zustand, no I/O. Inputs are
- * the tool call payload; outputs are deterministic strings + icon name.
- */
-
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import {
   ACTIVITY_KEY,
@@ -183,13 +170,6 @@ export function parseMcpToolName(
   return { serverName, toolMethod };
 }
 
-/**
- * Tool input bag understood by `deriveStepLabelFromName`. The full
- * `ChatMessageToolCall` carries additional fields (status, completedAt,
- * etc.) that this helper does not need - accepting just `(toolName, input)`
- * lets non-`ChatMessageToolCall` callers (the subagent inline card, which
- * operates on `SubagentTimelineEvent`) share the same labeling table.
- */
 export function deriveStepLabelFromName(
   toolName: string,
   input?: unknown,
@@ -298,12 +278,6 @@ export function deriveStepLabelFromName(
     }
 
     case "skill_execute": {
-      // `skill_execute` is the daemon's shim for invoking bundled-skill
-      // tools - the real tool name lives in `input.tool` and its arguments
-      // in `input.input`. Recurse on the inner tool so the card surfaces a
-      // useful label ("Working", "Spawning subagent", …) instead of
-      // a generic "Using a skill" with no detail. Falls back to the legacy
-      // skill label when the input shape isn't a recognisable wrapper.
       const innerTool = readToolInputString(inputBag, "tool");
       if (innerTool) {
         const innerInput = inputBag.input;

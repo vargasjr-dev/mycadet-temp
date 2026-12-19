@@ -1,23 +1,3 @@
-/**
- * The admission floor for plugin-brought channels.
- *
- * Separate from {@link import("./use-channel-trust-floors.js").useChannelTrustFloors}
- * because that one is keyed by `SetupChannelId` - the built-in adapters, each
- * with its own row and its own panel. Every plugin channel shares the single
- * `plugin` row instead, since the gateway has one channel id covering them all
- * (`packages/service-contracts/src/channels.ts`), so there is no per-plugin key
- * to hang it off and the list hook drops the row rather than mis-key it.
- *
- * It reads through the same generated query as the list hook, so both share one
- * cache entry and a floor changed here is reflected there without a refetch.
- *
- * This exists because the floor seeds at `guardian_only`, which is stricter
- * than any other inbound channel and strict enough that a fresh install rejects
- * its first message. Making that an explicit choice - the wording the panel
- * uses - requires somewhere to make it, and the plugin panel is the only
- * surface a plugin channel has.
- */
-
 import { useCallback, useMemo } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

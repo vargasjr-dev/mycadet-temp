@@ -8,18 +8,6 @@ import type { PluginsGetResponse } from "@/generated/daemon/types.gen";
 // keeps it warm across remounts and tab switches.
 const INSTALLED_STALE_TIME_MS = 5 * 60 * 1000; // 5 minutes
 
-/**
- * Shared React Query options for the installed-plugins read (`pluginsGet`).
- *
- * The new-chat composer (`useNewChatPlugins`) and the Plugins tab
- * (`usePluginsList`) both build the SAME `pluginsGetQueryKey`, so they resolve
- * to one cache entry. Centralizing the queryKey/queryFn/staleTime here keeps
- * that single entry consistent and stops the two read paths from drifting -
- * notably the older-daemon 404 → empty degradation and the
- * `!response.ok` throw.
- *
- * Depends only on the generated SDK, so it lives in `lib/` (no domain import).
- */
 export function installedPluginsQueryOptions(assistantId: string) {
   return {
     queryKey: pluginsGetQueryKey({
@@ -34,8 +22,6 @@ export function installedPluginsQueryOptions(assistantId: string) {
         throwOnError: false,
       });
       const status = result.response?.status;
-      // Older daemons return 404 when the list endpoint isn't implemented
-      // yet - degrade to an empty installed list.
       if (status === 404) {
         return { plugins: [] } as PluginsGetResponse;
       }

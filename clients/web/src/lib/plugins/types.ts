@@ -23,20 +23,10 @@ export interface PluginListItem {
   name: string;
   description?: string;
   status: PluginStatus;
-  /**
-   * Whether the plugin comes from an external (GitHub) source. `undefined`
-   * when origin is unknown - the installed-list endpoint carries no `source`,
-   * so an installed plugin's origin isn't known until its detail loads.
-   */
   external?: boolean;
   version?: string;
   path?: string;
   issues?: string[];
-  /**
-   * Whether the plugin is active in this workspace. Installed rows only -
-   * catalog/available rows carry no enablement. `undefined` on daemons that
-   * predate the enable/disable surface (version-skew safeguard).
-   */
   enabled?: boolean;
   /**
    * Emoji shown in the row: the author-declared `package.json` `cadet.icon`
@@ -71,14 +61,6 @@ export type InstalledPlugin = PluginsGetResponse["plugins"][number];
 /** Generated element type for a catalog match (`pluginsSearchGet`). */
 export type PluginCatalogMatch = PluginsSearchGetResponse["matches"][number];
 
-/**
- * Compile-time guard: the generated response element types must keep the
- * source fields `mergePlugins` reads, with compatible shapes. If the daemon
- * OpenAPI spec renames a field, these lines produce a type error - surfacing
- * the drift immediately instead of silently at runtime.
- *
- * @see ./utils.ts (mergePlugins)
- */
 type AssertAssignable<_Target, _Source extends _Target> = true;
 
 interface InstalledPluginSource {

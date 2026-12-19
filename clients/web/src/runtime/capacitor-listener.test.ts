@@ -68,8 +68,6 @@ describe("subscribeCapacitorListener", () => {
   test("unsubscribe BEFORE subscribe resolves still removes the just-registered listener", async () => {
     const unsubscribe = subscribeCapacitorListener("ctx", subscribeMock);
 
-    // Unsubscribe first - the internal `cancelled` flag must catch the
-    // late resolution and remove the listener.
     unsubscribe();
     subscribeResolver?.({ remove: handleRemoveMock });
     await flushMicrotasks();

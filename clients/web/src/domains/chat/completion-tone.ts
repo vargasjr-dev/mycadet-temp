@@ -1,18 +1,3 @@
-/**
- * Completion tone for a resolved surface card - the icon + color shown once a
- * card is done. One tone is derived two ways that must agree:
- *
- * - {@link guardianDecisionTone} from the action the guardian took (the
- *   optimistic path, where the client knows the action it just submitted), and
- * - {@link inferCompletionTone} from the completion summary string (the SSE
- *   `ui_surface_complete` path and history-restored cards, which carry only the
- *   label).
- *
- * Keeping both here makes their agreement explicit: a `leave_unverified` park
- * and its "Left unverified" summary both resolve to `neutral`; a `block`/deny
- * and its "Denied"/"Blocked" summary both resolve to `danger`.
- */
-
 import type { SurfaceCompletionTone } from "@/domains/chat/types/types";
 import {
   isDenyingGuardianAction,

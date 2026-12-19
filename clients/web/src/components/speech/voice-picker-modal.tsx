@@ -1,21 +1,3 @@
-/**
- * The voice-picker modal: the full catalog with every voice's description on
- * its own line and a per-voice preview - what a cramped trigger can't hold.
- * Serves the callers with no dialog of their own to host the list: the
- * voice-room settings popover and the Settings voice card.
- *
- * Deliberately the same surface as the first-run card's "Voices" view (which
- * renders {@link VoiceList} inline as one of its own views, so it can't share
- * this dialog): same title, same managed-credits subtitle, the same
- * provider-scoped list, and the same Models & Services fine print. Picking a
- * voice is chosen the same way everywhere.
- *
- * Selection is held here rather than left to the list so a pick doesn't close
- * the modal - auditioning several voices in a row is the whole point, and each
- * one hot-applies on the assistant's next reply (there is nothing to save).
- * Done is the only exit, and it waits out an in-flight write.
- */
-
 import { Modal } from "@mycadet/design-library/components/modal";
 import { Button } from "@mycadet/design-library/components/button";
 
@@ -37,10 +19,6 @@ export function VoicePickerModal({
   return (
     <Modal.Root open={open} onOpenChange={onOpenChange}>
       <Modal.Content size="md">
-        {/* The picker's own component, so its daemon queries run only while the
-            modal is open - hosts keep this mounted across a whole session (the
-            voice room parks it outside its popover), and a closed dialog has no
-            business holding a React Query subscription. */}
         <VoicePickerContent onDone={() => onOpenChange(false)} />
       </Modal.Content>
     </Modal.Root>

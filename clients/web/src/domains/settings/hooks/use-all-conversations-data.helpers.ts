@@ -16,12 +16,6 @@ export interface AllConversationsRow {
   archived: boolean;
 }
 
-/**
- * Whether a conversation reads as archived. A conversation is archived when
- * the daemon stamped `archivedAt`, or when it was sourced from the archived
- * list (which is the authoritative signal - the archived query returns rows
- * the foreground list omits, and some of those may predate `archivedAt`).
- */
 function isArchived(
   conversation: Conversation,
   fromArchivedList: boolean,
@@ -36,29 +30,12 @@ function byMostRecent(a: Conversation, b: Conversation): number {
   return bTime - aTime;
 }
 
-/**
- * Most-recently-archived first. The archived view is a management surface -
- * what you just archived belongs on top, even when its last message is old.
- * Rows the daemon never stamped fall back to recency so the order stays
- * total and deterministic.
- */
 function byMostRecentlyArchived(a: Conversation, b: Conversation): number {
   const aTime = a.archivedAt ?? 0;
   const bTime = b.archivedAt ?? 0;
   return bTime - aTime || byMostRecent(a, b);
 }
 
-/**
- * Merge the active and archived lists into a single deduped set of rows.
- *
- * "Active" spans every non-archived source the sidebar can surface -
- * foreground, background, and scheduled - each cached under its own query
- * key, so the page takes them as separate lists and flattens them. Dedupe
- * keys on `conversationId`; when a conversation appears in more than one
- * list the archived list wins the archived flag, since it is the
- * authoritative source for archived state. Rows are returned
- * most-recently-touched first.
- */
 export function mergeConversations(
   activeLists: Conversation[][],
   archived: Conversation[],
@@ -93,17 +70,6 @@ export function mergeConversations(
   );
 }
 
-/**
- * Which lists the selected bucket renders from.
- *
- * Drives query enablement and retry from one place: a bucket must never fetch
- * a source it doesn't show, and `refetch()` starts a query even when it's
- * disabled, so the two would otherwise drift.
- *
- * Skipping a source is safe because the daemon serves active and archived as
- * separate buckets - neither list carries the other's rows, so an unfetched
- * source can't cost a row in the view.
- */
 export function bucketSources(filter: ConversationFilter): {
   needsActive: boolean;
   needsArchived: boolean;
@@ -137,14 +103,6 @@ export function isBucketLoading(
   return activeLoading || archivedLoading;
 }
 
-/**
- * Whether a source the selected bucket renders from failed.
- *
- * Filtering a list that never loaded yields an empty one, which the view
- * renders as "you have none" instead of offering a retry. `all` promises every
- * conversation, so either source failing makes it wrong rather than partial -
- * it fails on either, mirroring the sources it waits on in `isBucketLoading`.
- */
 export function isFatalError(
   filter: ConversationFilter,
   {

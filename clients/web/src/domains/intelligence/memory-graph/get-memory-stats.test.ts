@@ -32,7 +32,6 @@ describe("conceptPageCount", () => {
   );
 
   test("reports zero as a real measurement on a v3 assistant", () => {
-    // An empty v3 corpus genuinely holds nothing - "0 memories" is true here.
     expect(conceptPageCount(ready("v3", 0))).toBe(0);
   });
 

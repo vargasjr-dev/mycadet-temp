@@ -1,17 +1,3 @@
-/**
- * Tests for `VoiceAmbientTranscript`.
- *
- * Both source stores are self-contained zustand, so tests drive the real
- * stores (as `voice-live-transcript.test.tsx` does) rather than mocking
- * selectors: transcript fields via the live-voice store, the two visibility
- * toggles via the voice-prefs store. The load-bearing contract is the
- * pref-gating (both prefs default OFF, so the room stays text-free) plus the
- * user-before-assistant DOM ordering. The spoken-word cursor block additionally
- * drives frames through the shared rAF harness (`raf.test-helper.ts`) and
- * playback progress through the store's provider, asserting the leading tone
- * via the `data-leading` attribute on word spans.
- */
-
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -226,7 +212,6 @@ describe("VoiceAmbientTranscript - spoken-word cursor", () => {
     setPrefs({ user: false, assistant: true });
     render(<VoiceAmbientTranscript />);
     raf.pumpFrame();
-    // floor(0.5 * 4 words) = index 2 - mid-transcript, not the last word.
     expect(leadingWordIn(assistantText()!)).toBe("gamma");
   });
 
@@ -292,7 +277,6 @@ describe("VoiceAmbientTranscript - spoken-word cursor", () => {
 
     progress = { playedSeconds: 1, totalSeconds: 4 };
     raf.pumpFrame();
-    // floor(0.25 * 2 words) = index 0 - the cursor is live again.
     expect(leadingWordIn(assistantText()!)).toBe("fresh");
   });
 

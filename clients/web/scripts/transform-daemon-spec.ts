@@ -1,20 +1,3 @@
-/**
- * Transforms the daemon's OpenAPI spec for web app codegen.
- *
- * The daemon serves endpoints at `/v1/{path}`, but the web app calls them
- * through the cloud gateway at `/v1/assistants/{assistant_id}/{path}`.
- * This script rewrites daemon spec paths to match the gateway-proxied URLs
- * and adds `assistant_id` as a required path parameter to every operation.
- *
- * Output is JSON (not YAML) since openapi-ts accepts both formats and
- * JSON avoids needing a YAML serializer dependency.
- *
- * Usage: bun run scripts/transform-daemon-spec.ts
- * Output: openapi-schemas/daemon.json (gitignored, consumed by openapi-ts)
- * Source: assistant/openapi.yaml - itself generated on the fly by the
- * `openapi-ts` script (nothing spec-shaped is checked in).
- */
-
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,8 +155,6 @@ function rewriteRefs(
 const raw = readFileSync(DAEMON_SPEC_PATH, "utf-8");
 const spec = YAML.load(raw) as Record<string, unknown>;
 
-// Override server URL - the web app calls the same-origin gateway, not
-// the daemon directly.
 spec.servers = [{ url: "", description: "Same-origin (platform gateway)" }];
 
 // Ensure components.schemas exists for hoisted definitions.

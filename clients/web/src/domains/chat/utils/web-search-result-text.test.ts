@@ -116,9 +116,6 @@ describe("parseWebSearchResultText - edge cases", () => {
   });
 
   test("ignores invalid URL-shaped lines that don't actually parse", () => {
-    // Invalid URL surface is upstream of our parser - `new URL("http://")`
-    // would throw and the resulting domain would be empty. We still emit
-    // the entry but with an empty domain.
     const text = "Some title\nhttp://broken";
     const results = parseWebSearchResultText(text);
     expect(results).toHaveLength(1);

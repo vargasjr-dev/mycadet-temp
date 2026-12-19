@@ -12,35 +12,6 @@ const SAFE_AREA_LEFT =
 const SAFE_AREA_RIGHT =
   "var(--safe-area-inset-right, env(safe-area-inset-right, 0px))";
 
-/**
- * Positioning style for a full-screen mobile overlay (`position: fixed`,
- * horizontally full-bleed, safe-area padded) that stays glued to the region
- * actually visible above the iOS soft keyboard.
- *
- * `dvh`/`100dvh` account for retractable browser chrome but not the soft
- * keyboard, and `position: fixed` elements are anchored to the layout viewport,
- * so a plain `bottom-0 h-[100dvh]` overlay drifts out of the visible area when
- * iOS shrinks and scrolls the visual viewport to reveal a focused input. When
- * the keyboard is open, this tracks the visual viewport (`top: offsetTop`,
- * `height: visualViewport.height`) so the overlay exactly covers the visible
- * region - the same compensation `RootLayout` applies to the main app shell.
- *
- * The top safe-area inset is preserved in both states: `offsetTop` is the
- * visual-viewport scroll compensation, not the device notch inset, so it can
- * be `0` while the keyboard is up and would otherwise let a header render under
- * the status bar. The bottom inset is dropped while the keyboard is open -
- * the home indicator sits behind the keyboard. The effective bottom inset is
- * also exposed as `--overlay-safe-area-bottom` so caller transforms subtract
- * the same value the padding uses (e.g. `MobileAppOverlay`'s minimized strip).
- *
- * Callers apply the returned style to a `position: fixed` element that also
- * sets `left/right` (e.g. `inset-x-0`) and stacking (`z-30`); animation
- * transforms compose on top without conflict.
- *
- * @see https://developer.chrome.com/blog/visual-viewport-api/
- * @see https://developer.mozilla.org/en-US/docs/Web/API/Visual_Viewport_API
- * @see https://bugs.webkit.org/show_bug.cgi?id=207049
- */
 export function useMobileOverlayViewportStyle(): CSSProperties {
   const keyboardOpen = useKeyboardOpen();
   const visibleViewport = useVisibleViewport();

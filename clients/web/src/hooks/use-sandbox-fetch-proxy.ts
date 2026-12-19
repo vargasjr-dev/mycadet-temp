@@ -29,21 +29,11 @@ export interface SandboxFetchProxyOptions {
   frameId: string;
   /** Assistant ID for constructing proxy URLs. */
   assistantId: string;
-  /**
-   * The app whose bundled assets `window.cadet.asset()` may read. Scopes
-   * asset requests to this app so a sandboxed frame can only reach its own
-   * files. Omit for non-app sandboxes - asset requests then fail gracefully.
-   */
   appId?: string;
   /** Whether the fetch proxy is active. Surface actions are always forwarded regardless. Default: true. */
   enabled?: boolean;
   /** Handler for surface action messages from the sandboxed app. */
   onAction?: (actionId: string, data?: Record<string, unknown>) => void;
-  /**
-   * Handler for `cadet://` file link clicks forwarded from the sandboxed app.
-   * Always invoked regardless of the `enabled` flag (like surface actions),
-   * since the parent (not the sandbox) must resolve and download the file.
-   */
   onOpenCadetLink?: (href: string, linkText: string) => void;
   /** Handler for validated root-relative Cadet app routes. */
   onNavigateAppRoute?: (href: string) => void;
@@ -71,12 +61,6 @@ export function useSandboxFetchProxy(
     onNavigateAppRoute,
   } = options;
 
-  // subId → the sync tags the sandboxed app asked to hear about. Held in a ref,
-  // not effect-local state, so it survives effect restarts: a dependency change
-  // (e.g. assistantId resolving, or a new callback identity) re-runs the effect
-  // while the iframe stays mounted and never re-sends cadet_subscribe - a local
-  // map would be wiped and later matching events silently dropped. The ref is
-  // discarded with the component on unmount.
   const subscriptionsRef = useRef<Map<string, Set<string>>>(new Map());
 
   useEffect(() => {
@@ -130,12 +114,6 @@ export function useSandboxFetchProxy(
       }
 
       if (msg.type === "cadet_open_link") {
-        // Guard against untrusted iframe abuse: the sandboxed component
-        // can read its embedded frameId and send cadet_open_link without
-        // a user click. Only honor the message when there is an active
-        // user activation (transient - typically ~5s after a user
-        // gesture), so programmatic spam on load or in a loop can't
-        // trigger unsolicited downloads.
         if (!navigator.userActivation?.isActive) {
           return;
         }
@@ -315,10 +293,6 @@ export function useSandboxFetchProxy(
 
     window.addEventListener("message", handler);
 
-    // Forward host `sync_changed` invalidations to any sandbox subscription
-    // whose tags match, scoped by `forwardableSyncTags` (reserved host
-    // namespaces are never delivered). Only `sync_changed` is forwarded - no
-    // event carrying a payload crosses into the sandbox.
     const busUnsubscribe = busSubscribe("sse.event", (envelope) => {
       const message = envelope.message as
         | { type?: string; tags?: unknown }

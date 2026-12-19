@@ -26,7 +26,6 @@ export interface TTSProvider {
   displayName: string;
   subtitle: string;
   supportsVoiceSelection: boolean;
-  /** Absent for keyless providers - local engines need no API key. */
   apiKeyPlaceholder?: string;
   credentialsGuide: ProviderCredentialsGuide;
   /** Setup help shown for keyless providers whose setup is local. */
@@ -154,13 +153,6 @@ interface NativeSttProviderCopy {
   setupWarning: string;
 }
 
-/**
- * Stable id for native desktop recognition. The macOS-prefixed value is kept
- * for persisted settings compatibility. Native recognition never calls
- * `/v1/stt/transcribe`. Duplicated as a literal in
- * `@/domains/chat/voice/stt-api.ts` (`prefersMacosNativeStt`) - cross-domain
- * constants stay duplicated there, like the `LS_STT_*` keys.
- */
 export const MACOS_NATIVE_STT_PROVIDER_ID = "macos-native";
 
 export const STT_PROVIDERS: readonly STTProvider[] = [

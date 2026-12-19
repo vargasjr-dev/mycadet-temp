@@ -43,13 +43,6 @@ export interface ChatDebugEventsApi {
    * `false` if none was attached.
    */
   reconnectClient: (timeoutMs?: number) => boolean;
-  /**
-   * Subscribe to the live SSE event stream and `console.log` every event
-   * envelope as it arrives. Returns an unsubscribe function - call it to
-   * stop logging. Unlike {@link getEvents} (a snapshot of the ring
-   * buffer), this is a live tap: only events received after the call are
-   * logged.
-   */
   subscribe: () => () => void;
 }
 

@@ -1,17 +1,3 @@
-/**
- * Tests for `InlineProcessCard` - the generic inline progress row shared by the
- * four background-process surfaces. A stub `summary` + `leadingIcon` exercise
- * the body without pulling in any store.
- *
- *  - Each of the five states renders the correct status icon (`data-state`).
- *  - The count is hidden for "0 …"/"1 …" rows and shown for "2 …".
- *  - `onOpen` fires on click + Enter; the leading cluster is inert (no
- *    role=button) when omitted.
- *  - The stop button is hidden without `onStop`; clicking it calls `onStop` and
- *    NOT `onOpen` (stopPropagation).
- *  - `testId`, `openAriaLabel`, and `stopAriaLabel` are emitted.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 

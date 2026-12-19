@@ -1,9 +1,3 @@
-/**
- * Tests for `useActiveAcpRunIds` - the atomic selector exposing the currently
- * active ACP run ids for a conversation, in stable `orderedIds` order. The
- * store is global (all conversations' runs), so the selector scopes results by
- * each run's `parentConversationId`.
- */
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 

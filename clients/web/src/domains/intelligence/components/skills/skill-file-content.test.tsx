@@ -1,14 +1,3 @@
-/**
- * Tests for `SkillFileContent`.
- *
- * A markdown file opens formatted and offers its source behind the shared
- * view-mode control; the source it shows is the file's own text, frontmatter
- * included. Binary files always show the binary-file message.
- *
- * Mounted via `@testing-library/react` (happy-dom - see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";

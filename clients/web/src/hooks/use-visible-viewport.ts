@@ -11,7 +11,6 @@ import { isNativeAndroid, isNativeMobile } from "@/runtime/platform-detection";
 export const KEYBOARD_OPEN_THRESHOLD_PX = 100;
 
 export interface VisibleViewport {
-  /** Height of the visual viewport in pixels - the area actually visible to the user. */
   height: number;
   /**
    * Height in pixels of the on-screen keyboard (or other virtual widget)
@@ -34,29 +33,9 @@ export interface VisibleViewport {
   offsetLeft: number;
 }
 
-// Stable reference for the viewport height when no keyboard is present.
-//
-// In Safari, `window.innerHeight` stays at the layout viewport height when the
-// keyboard opens and only `visualViewport.height` shrinks, so
-// `innerHeight - vv.height` directly yields the keyboard height.
-//
-// In WKWebView (Capacitor iOS; `@capacitor/keyboard` is installed and pinned to
-// `resize: native` in `capacitor.config.ts`), the web view frame itself is resized to
-// fit above the keyboard. Both `innerHeight` and `vv.height` shrink together,
-// making `innerHeight - vv.height ≈ 0` even when the keyboard is visible. By
-// comparing against the maximum observed
-// `innerHeight` (which corresponds to the keyboard-dismissed state) keyboard
-// detection works correctly across both runtimes.
-//
-// Orientation changes are tracked so the reference resets when the viewport
-// dimensions change due to rotation rather than a keyboard event, and
-// `rebaseReferenceForWindowResize` does the same for a window that a resize
-// made shorter without rotating.
 let referenceInnerHeight =
   typeof window !== "undefined" ? window.innerHeight : 0;
 
-// Orientation detection via matchMedia - universally supported (iOS 9+),
-// unlike screen.orientation which was only added in Safari 16.4.
 function isPortrait(): boolean {
   return window.matchMedia("(orientation: portrait)").matches;
 }
@@ -276,9 +255,6 @@ export function readVisibleViewport(): VisibleViewport | null {
   }
   const vv = window.visualViewport;
 
-  // Reset the reference when the device orientation changes - a rotation
-  // legitimately changes the viewport dimensions and would otherwise look
-  // like a keyboard event.
   const currentIsPortrait = isPortrait();
   if (currentIsPortrait !== lastIsPortrait) {
     lastIsPortrait = currentIsPortrait;
@@ -381,29 +357,6 @@ export function readVisibleViewport(): VisibleViewport | null {
   };
 }
 
-/**
- * Tracks the VisualViewport API so callers can size and position containers
- * to the area actually visible to the user.
- *
- * In Safari, the soft keyboard shrinks `visualViewport.height` while
- * `window.innerHeight` stays at the full layout viewport. In Capacitor's
- * WKWebView (with `@capacitor/keyboard` installed and pinned to
- * `resize: native`), the web view frame itself resizes, shrinking both
- * values together. The `referenceInnerHeight`
- * approach in `readVisibleViewport` handles both cases - see the module-level
- * comment above it.
- *
- * On the native iOS shell the hook also subscribes to the keyboard height the
- * plugin announces, and reports it until the plugin's own deferred resize
- * lands. Off that shell the subscription attaches no listeners and the derived
- * measurement is the only source.
- *
- * Returns `null` in browsers that lack the API; callers should fall back to
- * `100dvh` (and no transform) in that case.
- *
- * @see https://developer.chrome.com/blog/visual-viewport-api/
- * @see https://bugs.webkit.org/show_bug.cgi?id=207049
- */
 export function useVisibleViewport(): VisibleViewport | null {
   const [state, setState] = useState<VisibleViewport | null>(null);
 
@@ -420,9 +373,6 @@ export function useVisibleViewport(): VisibleViewport | null {
       update();
     };
     update();
-    // `resize` fires on width/height/scale changes; `scroll` fires on
-    // offsetTop/offsetLeft changes. Both must be observed - iOS commonly
-    // fires one without the other during a single keyboard transition.
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);
     window.addEventListener("resize", handleWindowResize);

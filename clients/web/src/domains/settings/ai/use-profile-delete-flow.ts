@@ -105,9 +105,6 @@ export function useProfileDeleteFlow(
     () => config?.llm?.profileOrder ?? [],
     [config?.llm?.profileOrder],
   );
-  // Replacement candidates come from the effective catalog (the summaries
-  // arrive in the daemon's presentation order), not the raw config map -
-  // managed profiles persist as thin stubs there.
   const { data: profilesData } = useQuery({
     ...inferenceProfilesGetOptions({ path: { assistant_id: assistantId } }),
     staleTime: 30_000,
@@ -126,29 +123,6 @@ export function useProfileDeleteFlow(
   // reads the ref and the UI reads the state.
   const scanning = useRef(false);
 
-  /**
-   * Profiles offered as the replacement target.
-   *
-   * Reassignment rewrites live references, so a replacement the resolver
-   * would skip leaves every call site and schedule it touched silently
-   * resolving elsewhere. Incomplete profiles - active, but carrying no
-   * provider and model of their own - are the case the user cannot see for
-   * themselves, so they are filtered out here via `isDispatchableProfile`,
-   * the same predicate the pickers use.
-   *
-   * Disabled profiles are the one exception the predicate would also drop:
-   * they stay on the list so a user who disabled their intended target can
-   * still pick it, and the modal marks them unselectable when schedules are
-   * moving, since the reassign endpoint refuses a disabled destination.
-   * Being told why the obvious target is unavailable beats it silently
-   * missing.
-   *
-   * Everything that survives is offered, cloud profiles included: any
-   * usable profile is a legal destination, and hiding the cloud ones
-   * would leave a user whose only other profiles are managed staring at a
-   * list missing the target they want. Preference between them is a
-   * preselection concern, handled in `defaultReplacementFor`.
-   */
   function replacementCandidates(
     deleting: string | null,
   ): ProfilePickerEntry[] {

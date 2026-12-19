@@ -1,17 +1,3 @@
-/**
- * Tests for the live-voice WS connection + token-exchange client.
- *
- * Two surfaces under test:
- *   - `mintTunnelWsToken` - must POST `/v1/auth/live-voice-token/` same-origin
- *     with the session credentials. We stub `fetch` and capture the request
- *     rather than `mock.module`-ing anything, matching the pattern in
- *     `domains/chat/inspector/compaction-trail-fetch.test.ts`.
- *   - `buildTunnelWsUrl` / `buildGatewayWsUrl` and the resolvers on top of
- *     them: the cloud tunnel URL carries the `assistantId` in the path, a
- *     URL-encoded `?token=`, and the `wss` scheme; the self-hosted URL rides
- *     the scoped shape on the ingress origin.
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
@@ -127,19 +113,11 @@ describe("buildTunnelWsUrl", () => {
   });
 
   test("derives the tunnel host from the page's own origin, falling back to prod off-convention", () => {
-    // The single-origin plan: no injected URL - the origin the page is
-    // served AT decides. The test env's origin (localhost) matches no
-    // platform convention, so the prod tunnel is the answer. The
-    // convention mapping itself is tunnelHostForCloudHost's own tests.
     const url = new URL(buildTunnelWsUrl({ ...args, token: "tok-abc" }));
     expect(url.protocol).toBe("wss:");
     expect(url.host).toBe("tunnel.mycadet.ai");
   });
 });
-
-// ---------------------------------------------------------------------------
-// getTunnelWsScheme - TLS for prod, plain ws for the local loopback tunnel
-// ---------------------------------------------------------------------------
 
 describe("getTunnelWsScheme", () => {
   test("uses wss for the production tunnel host", () => {
@@ -235,8 +213,6 @@ describe("resolveGatewayWsUrl", () => {
     routePath: "/v1/desktop/stream",
   };
 
-  // The self-hosted ingress branch is gone - the resolver always mints,
-  // so the managed case below is the only dial shape left.
   test("managed: mints a tunnel token and dials tunnel with it, params included", async () => {
     const url = new URL(
       await resolveGatewayWsUrl({ ...args, params: { sampleRate: "16000" } }),
@@ -255,9 +231,6 @@ describe("resolveGatewayWsUrl", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// resolveLiveVoiceWsUrl - the transport every live-voice session shares
-// ---------------------------------------------------------------------------
 describe("resolveLiveVoiceWsUrl", () => {
   test("cloud path: mints a tunnel token and builds the tunnel URL", async () => {
     // GIVEN no self-hosted ingress (default)

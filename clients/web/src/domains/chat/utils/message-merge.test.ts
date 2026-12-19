@@ -596,8 +596,6 @@ describe("mergeAdjacentAssistantMessages · contentOrder remap", () => {
       ],
     });
     const result = mergeAdjacentAssistantMessages([survivor, donor]);
-    // text shifts by 1 (survivor.textSegments.length), tool shifts by 1
-    // (survivor.toolCalls.length) - independently.
     expect(result[0]!.contentOrder).toEqual([
       { type: "text", id: "0" },
       { type: "tool", id: "0" },

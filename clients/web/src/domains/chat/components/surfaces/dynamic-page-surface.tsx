@@ -56,10 +56,6 @@ interface DynamicPageSurfaceProps {
   /** Tool calls of the message this surface belongs to. The preview unlocks
    *  once the surface's originating tool call has completed. */
   toolCalls?: ChatMessageToolCall[];
-  /** Handler for `cadet://` file links clicked inside the sandboxed iframe.
-   *  The sandbox can't navigate or `window.open()` these, so the click is
-   *  forwarded here to resolve the linked attachment and download it - the
-   *  same behavior as chat's `onCadetLinkClick`. */
   onCadetLinkClick?: (href: string, linkText: string) => void;
 }
 

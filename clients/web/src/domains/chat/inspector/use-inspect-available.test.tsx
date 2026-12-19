@@ -1,13 +1,3 @@
-/**
- * Tests for the Inspect-availability gate.
- *
- * Strategy: bun:test runs without a DOM, so the hook renders through a
- * probe component via `renderToStaticMarkup`. The generated
- * `configGetOptions` is mocked to serve a fixed query key whose data the
- * tests prime directly on the QueryClient - a cache hit renders
- * synchronously, so no async settling is needed.
- */
-
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";

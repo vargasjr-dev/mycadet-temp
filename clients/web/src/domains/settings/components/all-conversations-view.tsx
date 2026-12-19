@@ -1,15 +1,3 @@
-/**
- * All-conversations view - a full-page browser over every conversation
- * (active and archived) with search and an All/Active/Archived filter.
- *
- * Thin orchestrator mirroring `domains/library/library-view.tsx`: composes
- * the data-fetching hook, owns the row action callbacks inline (single
- * consumer, matching the library/home pattern), and delegates the row
- * presentation to a focused sub-component. Row actions call the same daemon
- * archive/unarchive primitives the sidebar and the Settings archive tab use,
- * then invalidate the conversation caches so both lists reconcile.
- */
-
 import { useQueryClient } from "@tanstack/react-query";
 import { Archive, RotateCcw, Search } from "lucide-react";
 import { type ChangeEvent, useCallback, useMemo, useState } from "react";

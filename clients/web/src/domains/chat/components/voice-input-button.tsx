@@ -41,16 +41,6 @@ const RECORDING_GLYPH_CLASS = "[&_svg]:size-5 touch-mobile:[&_svg]:size-5";
 // MIME type selection
 // ---------------------------------------------------------------------------
 
-/**
- * Pick the best audio MIME type the current browser supports.
- *
- * Priority order mirrors browser support:
- *   1. audio/webm;codecs=opus  - Chrome, Arc, Edge, Brave
- *   2. audio/ogg;codecs=opus   - Firefox
- *   3. audio/mp4               - Safari (via MediaRecorder on iOS/macOS 15+)
- *
- * Returns null if MediaRecorder is unavailable or no supported type is found.
- */
 export function getBestMimeType(): string | null {
   if (typeof MediaRecorder === "undefined") {
     return null;
@@ -109,22 +99,6 @@ interface SpeechRecognitionWindow {
   webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
-/**
- * Returns the browser's `SpeechRecognition` constructor when usable.
- *
- * Runs in parallel with `MediaRecorder` to provide interim transcripts
- * and a fallback when the daemon STT provider is unconfigured - the
- * web equivalent of macOS's `SFSpeechRecognizer` fallback. Detects via
- * the constructor itself; iOS WKWebView requires
- * `NSSpeechRecognitionUsageDescription` in `Info.plist` and the user
- * granting the speech-recognition permission, both of which surface
- * runtime failures through the recognizer's own `onerror` event.
- *
- * @see https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition
- * @see https://developer.apple.com/documentation/speech/sfspeechrecognizer
- *
- * Exported for unit testing.
- */
 export function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   const w = window as unknown as SpeechRecognitionWindow;
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
@@ -284,52 +258,27 @@ export const VoiceInputButton = forwardRef<
   // Guard so recorder.onstop (which always fires after onerror) doesn't
   // overwrite the error state with a vsReset/vsFinalize transition.
   const erroredRef = useRef(false);
-  // Set by cancelRecording (Esc) - recorder.onstop still fires for teardown
-  // but must discard the captured audio instead of transcribing it.
   const discardedRef = useRef(false);
   // Wall-clock start of the live recording, for the session breadcrumb's
   // duration (recording time only, not the STT round trip).
   const sessionStartedAtRef = useRef(0);
-  // Monotonic session counter - incremented on each startRecording call.
-  // The async STT completion captures the current value and skips state
-  // mutations if a newer session has started since.
   const sessionIdRef = useRef(0);
 
-  // Web Speech API fallback - runs in parallel with MediaRecorder to
-  // provide interim transcripts and a fallback transcript when daemon
-  // STT is unavailable (mirrors macOS SFSpeechRecognizer fallback).
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const speechAccumulatorRef = useRef("");
 
-  // Daemon streaming STT session - the primary source of live interim
-  // transcripts. Web Speech is non-functional inside the Electron shell
-  // (Chromium ships the API without the speech service behind it), so
-  // without this, dictation there shows no words as they're spoken.
-  // Interim display only; the batch transcribe-on-stop flow below stays
-  // the authority for the final text.
   const dictationStreamRef = useRef<DictationStreamHandle | null>(null);
 
-  // Native helper speech-recognition partials - the fallback live-text
-  // source when the daemon stream can't start at all (no self-hosted
-  // gateway ingress; cloud assistants ride the cloud proxy,
-  // which has no WebSocket path). Same role the native recognizer played
-  // in the legacy Swift client.
   const nativePartialsStopRef = useRef<StopNativeDictationPartials | null>(
     null,
   );
   const nativePartialsStartRef =
     useRef<Promise<StopNativeDictationPartials | null> | null>(null);
   const nativePartialsTextRef = useRef("");
-  // Resolves with the recognizer's final transcript of the whole utterance
-  // after stopNativePartials - short dictations end before the first
-  // partial, so this is the only reliable native text source.
   const nativeFinalPromiseRef = useRef<Promise<NativeFinalResult> | null>(null);
   /** The stream's flushed final, from the stop that asked for it. See {@link stopDictationStream}. */
   const streamFinalPromiseRef = useRef<Promise<string | null> | null>(null);
 
-  // Latest running transcript from the daemon stream - kept through
-  // teardown so it can serve as the final-transcript fallback when batch
-  // STT fails and the native recognizer wasn't available.
   const streamTranscriptRef = useRef("");
 
   const onStreamReadyRef = useRef(onStreamReady);
@@ -338,11 +287,6 @@ export const VoiceInputButton = forwardRef<
   const onInterimTranscriptRef = useRef(onInterimTranscript);
   onInterimTranscriptRef.current = onInterimTranscript;
 
-  // Interim transcripts fan out to the per-instance callback (composer
-  // preview) AND the global recording store, so window-level consumers -
-  // the Electron dictation overlay sync - see partials no matter which
-  // button instance (chat composer or the global push-to-talk fallback)
-  // owns the session.
   const publishInterim = useCallback((text: string) => {
     useVoiceRecordingStore.getState().setInterimTranscript(text);
     onInterimTranscriptRef.current?.(text);
@@ -421,14 +365,6 @@ export const VoiceInputButton = forwardRef<
     nativeFinalPromiseRef.current = final;
   }, []);
 
-  // Run the mac helper's local speech recognizer alongside the whole
-  // recording - the live-text source when no daemon stream goes live, and
-  // the offline final-transcript safety net when batch STT can't reach its
-  // provider. It runs for the full session rather than starting on stream
-  // failure because failure isn't a reliable signal: with a local daemon the
-  // stream looks healthy (localhost connects, `ready` arrives) while the
-  // provider behind it is unreachable, so it just stays silent. Same role
-  // the recognizer played in the legacy Swift client.
   const startNativePartials = useCallback(() => {
     if (
       !mediaRecorderRef.current ||
@@ -446,7 +382,6 @@ export const VoiceInputButton = forwardRef<
       (text) => {
         partialCount += 1;
         if (partialCount === 1 || partialCount % 25 === 0) {
-          // Count/length only - transcript content must never be logged.
           console.info(
             `dictation: native partial #${partialCount} chars=${text.length}`,
           );
@@ -456,9 +391,6 @@ export const VoiceInputButton = forwardRef<
           publishInterim(text);
         }
       },
-      // Feed the helper the recording stream's own PCM - it must not open
-      // the device itself (a second capture client on the same device reads
-      // silence or kills this recording's stream).
       { stream: streamRef.current ?? undefined },
     )
       .then((stop) => {
@@ -578,12 +510,6 @@ export const VoiceInputButton = forwardRef<
 
   useEffect(() => {
     if (disabled && recording) {
-      // Do NOT stop the recording here. `disabled` composes transient
-      // states - offline SSE recovery flips `isLoadingHistory` every few
-      // seconds, which used to kill an explicit user dictation ~50ms in,
-      // before the offline Apple Speech fallback could hear a single
-      // word. The press-to-stop lifecycle owns an in-flight session;
-      // `disabled` only gates starting new ones.
       console.info("dictation: button disabled mid-recording, continuing");
     }
   }, [disabled, recording]);
@@ -619,9 +545,6 @@ export const VoiceInputButton = forwardRef<
     cancelledStartRef.current = false;
     discardedRef.current = false;
     const sessionId = ++sessionIdRef.current;
-    // Honor the explicit "macOS Native Dictation" provider choice for the
-    // whole session: no daemon stream, no batch upload - the helper's
-    // recognizer (already running for every session) is the authority.
     const nativeSttForced = prefersMacosNativeStt();
     // Whether this dictation was started from the keyboard. A hold is aimed
     // at a cursor in another application, and the wait between the keys
@@ -685,10 +608,6 @@ export const VoiceInputButton = forwardRef<
             }
           }
           speechAccumulatorRef.current = accumulated + interim;
-          // Streaming STT and native helper partials both take priority
-          // over Web Speech partials to avoid competing UI updates (the
-          // legacy client's rule). The accumulator above still builds - it
-          // stays the batch fallback.
           if (
             !dictationStreamRef.current?.isLive() &&
             !nativePartialsTextRef.current
@@ -708,7 +627,6 @@ export const VoiceInputButton = forwardRef<
         speechRec.start();
         speechRecRef.current = speechRec;
       } catch {
-        // Browser doesn't support it - continue without partials.
       }
     }
 
@@ -824,10 +742,6 @@ export const VoiceInputButton = forwardRef<
       transcribeAbortRef.current = abortCtrl;
 
       void (async () => {
-        // Whole-recording native transcription starts concurrently with
-        // batch STT: it's local and takes a few seconds, while an offline
-        // batch attempt burns its full provider timeout before failing -
-        // sequencing them stacked into ~30s of "Processing".
         const blobTextPromise: Promise<string | null> = audioBlob
           ? transcribeNativeAudioBlob(audioBlob)
           : Promise.resolve(null);
@@ -874,8 +788,6 @@ export const VoiceInputButton = forwardRef<
               typeof navigator !== "undefined" &&
               navigator.onLine === false
             ) {
-              // Provably offline - don't burn the provider timeout to learn
-              // what we already know.
               console.info("dictation: skipping batch STT (offline)");
               daemonFailure = "network";
             } else {
@@ -899,16 +811,10 @@ export const VoiceInputButton = forwardRef<
             }
           }
         } catch (err) {
-          // postSttTranscribe is meant to never throw - if it does, log it
-          // and fall through to the unknown-failure path.
           console.warn("VoiceInputButton: STT transcribe threw", err);
           daemonFailure = "unknown";
         }
 
-        // The recognizer keeps draining briefly after the recording ends -
-        // its final result is the complete utterance, where the live
-        // partials of a 1-2s dictation are usually still empty. The await
-        // overlaps the batch POST above, so it adds ~no wall-clock time.
         let nativeText = nativePartialText;
         let nativeFinalStopRan = false;
         if (pendingNativeFinal) {
@@ -919,16 +825,6 @@ export const VoiceInputButton = forwardRef<
           }
         }
 
-        // Batch text is the authority. When it fails (offline, provider
-        // down), recognize the COMPLETE recorded audio natively - the
-        // streamed session races pump warmup and recognition latency on
-        // short dictations and can miss the leading words, so it is only
-        // the fallback's fallback. The Web Speech accumulator only matters
-        // in plain browsers - inside Electron the API ships without a
-        // speech service, so it stays empty.
-        // What the pill drew, when the pill is what the user was reading. The
-        // whole-recording pass below is a second slower for a handful of
-        // characters, and a second is most of the wait this gesture has left.
         if (!text && holdSession && nativeText) {
           text = nativeText;
         }
@@ -938,7 +834,6 @@ export const VoiceInputButton = forwardRef<
           blobText = (await blobTextPromise) ?? "";
         }
 
-        // Character counts only - transcript content must never be logged.
         console.info(
           `dictation: finalize chars=${text.length} blobChars=${blobText.length} nativeChars=${nativeText.length} streamChars=${streamText.length} webChars=${fallbackText.length} failure=${daemonFailure ?? "none"} forcedNative=${nativeSttForced} hold=${holdSession}`,
         );
@@ -956,8 +851,6 @@ export const VoiceInputButton = forwardRef<
           text = fallbackText;
         }
 
-        // A newer session started while we were awaiting - don't
-        // overwrite its voice state with this stale completion.
         if (sessionIdRef.current !== sessionId) {
           return;
         }
@@ -966,16 +859,10 @@ export const VoiceInputButton = forwardRef<
           if (text) {
             await onTranscript(text);
           } else if (nativeSttForced && audioBlob) {
-            // Audio was captured but the forced-native recognizer produced
-            // nothing - most likely macOS Dictation (and its on-device
-            // model) isn't enabled. Surface that instead of resetting
-            // silently; there is no daemon failure to report here.
             onError?.("native-stt-no-transcript");
             vsFail("native-stt-no-transcript");
             return;
           } else if (daemonFailure && !nativeFinalStopRan) {
-            // The user-cancelled `aborted` reason should not trigger a
-            // visible error - it's the expected outcome of stop().
             if (daemonFailure === "aborted") {
               vsReset();
               return;
@@ -989,7 +876,6 @@ export const VoiceInputButton = forwardRef<
             return;
           }
         } catch {
-          // Transcript delivery failed - still finalize.
         } finally {
           transcribeAbortRef.current = null;
         }
@@ -1009,15 +895,6 @@ export const VoiceInputButton = forwardRef<
     };
 
     try {
-      // Do not pass a timeslice. The web client posts a single complete blob
-      // to the batch /v1/stt/transcribe endpoint on stop - there is no
-      // streaming consumer of `dataavailable` chunks today. Passing a
-      // sub-second timeslice causes Safari's MP4 muxer (AVAssetWriter) to
-      // emit fragmented or empty Blobs (see WebKit bug 301507 and the
-      // 1-second minimum segment behaviour in `MediaRecorderPrivateWriter`),
-      // which Whisper rejects - the visible LUM-1387 regression on iOS.
-      // When a future change wires up the WS /v1/stt/stream consumer, the
-      // timeslice should come back paired with that consumer.
       recorder.start();
       sessionStartedAtRef.current = Date.now();
       // Carried on the store because the key may be up again by now: the
@@ -1035,11 +912,6 @@ export const VoiceInputButton = forwardRef<
       return;
     }
 
-    // Recording is live - open the daemon streaming session for interim
-    // transcripts. Null / later failure means no live partials from that
-    // source; the recorder above is untouched either way. A forced-native
-    // session never opens the stream: the helper recognizer below is its
-    // only transcript source.
     void stopDictationStream();
     stopNativePartials();
     // No assistant is no session to mint a token against or an ingress to
@@ -1101,14 +973,6 @@ export const VoiceInputButton = forwardRef<
     return null;
   }
 
-  // The button has three visible states:
-  //   - idle:       mic icon, click to start
-  //   - recording:  stop-circle icon, click to stop
-  //   - processing: spinning loader, disabled - STT and dictation cleanup are
-  //                 in flight and the transcript will land in the composer
-  //                 momentarily. The visible motion is the user-facing
-  //                 "still working" signal (matches macOS DictationOverlay's
-  //                 NSProgressIndicator + "Processing..." label).
   const processing = phase === "processing";
   const label = processing
     ? "Transcribing in progress"

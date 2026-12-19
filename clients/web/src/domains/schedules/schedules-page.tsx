@@ -22,15 +22,6 @@ import { SchedulesPanel } from "./components/schedules-panel";
 import { SystemTaskDetailPanel } from "./components/system-task-detail-panel";
 import { useSchedulesData } from "./hooks/use-schedules-data";
 
-/**
- * Schedules - a drill-down section under the assistant overview. Mounted
- * inside `IntelligenceLayout`, which provides the shared page shell, heading,
- * and back chevron (the same chrome as Skills, Plugins, Workspace).
- *
- * The focused schedule is URL-owned (`/assistant/schedules/:scheduleId`) so
- * deep links, bookmarks, and back/forward work; system-task selection is
- * local state since system tasks have no per-item URLs.
- */
 export function SchedulesPage() {
   const navigate = useNavigate();
   const { scheduleId } = useParams();
@@ -64,11 +55,6 @@ export function SchedulesPage() {
       null)
     : null;
 
-  // Drop the selection if the schedule disappears (e.g. after a delete/refetch,
-  // or a deep link to a now-deleted id). Gate on `!isLoading` so a deep link to
-  // `/schedules/:id` doesn't clear the URL before the list has loaded, and on
-  // `!isError` so a failed fetch doesn't destroy the deep link - after a retry
-  // succeeds, the still-present URL re-opens the schedule's drawer.
   useEffect(() => {
     if (
       selectedScheduleId &&
@@ -107,8 +93,6 @@ export function SchedulesPage() {
     }
   }, [selectedSystemTaskKind, systemTaskAvailable, systemTasks.isLoading]);
 
-  // The right pane shows one detail at a time - selecting a user schedule
-  // closes any system-task detail, and vice versa.
   const handleSelectSchedule = useCallback(
     (id: string) => {
       setSelectedSystemTaskKind(null);

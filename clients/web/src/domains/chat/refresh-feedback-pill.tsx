@@ -16,7 +16,6 @@ interface RefreshFeedbackPillProps {
   feedback: RefreshFeedback | null;
   /** Called when the auto-dismiss timer elapses. */
   onDismiss: () => void;
-  /** Optional retry handler - the error pill is tappable when set. */
   onRetry?: () => void;
 }
 

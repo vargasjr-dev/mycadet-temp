@@ -14,15 +14,6 @@ import { useTranslation } from "@/i18n";
 import { dismissQuickInput, submitQuickInput } from "@/runtime/quick-input";
 import { publicAsset } from "@/utils/public-asset";
 
-/**
- * Lightweight input page rendered inside the Electron quick input
- * BrowserWindow - a frameless, always-on-top panel the user invokes
- * via Cmd+Shift+/ to send a message without switching to the main
- * window. Enter submits; Escape dismisses.
- *
- * Standalone (no auth, no RootLayout) so the panel loads instantly.
- * Off-Electron the page is inert - the runtime wrapper no-ops.
- */
 export function QuickInputPage() {
   const { t } = useTranslation();
   const [input, setInput] = useState("");

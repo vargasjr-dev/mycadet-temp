@@ -1,9 +1,3 @@
-/**
- * The `subagent` {@link BackgroundProcessDescriptor} - the registry entry that
- * projects the subagent store into the shared inline-card + overlay-pill +
- * detail-panel surface.
- */
-
 import { SubagentAvatarChip } from "@/components/avatar/subagent-avatar-chip";
 import { MAX_VISIBLE_STACKED_CHIPS } from "@/domains/chat/process-registry/constants";
 import { useActiveSubagentIds } from "@/domains/chat/hooks/use-active-subagent-ids";

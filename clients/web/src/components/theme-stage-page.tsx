@@ -1,29 +1,3 @@
-/**
- * Theme stage - deterministic, screenshot-friendly compositions of the app's
- * themeable surfaces, rendered inside a hidden Electron BrowserWindow and
- * captured via `webContents.capturePage()` (the `assistant ui snapshot` CLI
- * flow). Two views:
- *
- *  - `sampler`: a dense style-sheet frame (text ramp, buttons, card, inputs,
- *    borders, chat bubbles) - answers "does the palette read".
- *  - `chat`: a staged conversation with a composer facsimile - answers "does
- *    it feel like the app".
- *
- * The stage is a standalone unauthenticated route and makes no API calls:
- * workspace-theme tokens arrive URL-encoded in `?tokens=` and are applied via
- * the same `applyWorkspaceThemeTokens` fan-out the live app uses, on top of
- * the device's stored base theme (`useAppTheme`). Rendering is deterministic:
- * fixed pixel sizing, static generic copy, no images or timestamps, and all
- * transitions/animations disabled. Once fonts are loaded and two frames have
- * painted, the page sets `document.title` to the ready sentinel so the
- * capturing window knows the pixels are settled.
- *
- * The bubble markup mirrors the classNames in
- * `domains/chat/transcript/transcript-message-body.tsx` (which cannot be
- * imported here: cross-domain boundary, live-conversation stores, streaming
- * animation). If bubble styling changes there, update the stage to match.
- */
-
 import { useEffect, useMemo } from "react";
 
 import { useParams, useSearchParams } from "react-router";

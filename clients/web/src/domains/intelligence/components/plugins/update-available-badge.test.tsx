@@ -1,16 +1,3 @@
-/**
- * Tests for `UpdateAvailableBadge`.
- *
- * The badge renders the "Update available" label inside the design-library
- * `Tag` primitive (which exposes `data-slot="tag"`) rather than a bare span,
- * so the affordance matches the Skills tab styling. With `onClick` it is the
- * library's `Chip`, the same pill as a real button, rather than a `Tag`
- * wrapped in a bare `<button>`.
- *
- * Mounted via `@testing-library/react` (happy-dom - see
- * `clients/web/test-setup.ts`).
- */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { cleanup, fireEvent, render } from "@testing-library/react";

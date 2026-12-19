@@ -25,16 +25,6 @@ type MessageLongPressActionsProps = MessageHoverActionsProps & {
   onOpenChange: (open: boolean) => void;
 };
 
-/**
- * Mobile-only action sheet for a message - the BottomSheet counterpart of
- * `MessageHoverActions`. Renders the same action set (Copy, Read aloud,
- * Open in Slack, Fork from here, Inspect) as `PanelItem` rows inside a
- * `BottomSheet`,
- * which is inherently mobile-only
- * (renders below 768px). Each action runs its callback and then dismisses the
- * sheet so the action's UI feedback (modals, toasts, navigation) doesn't fire
- * under a still-open sheet.
- */
 export function MessageLongPressActions({
   message,
   showTextActions = true,

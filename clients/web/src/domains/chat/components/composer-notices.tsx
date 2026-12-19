@@ -11,19 +11,6 @@ import {
 import { Button, Notice } from "@mycadet/design-library";
 import { useTranslation } from "@/i18n";
 
-/**
- * Orchestration banner stack rendered above the chat composer's form (in
- * `ChatComposer`'s `noticesAboveFormSlot`, below the composer-owned
- * {@link ComposerDraftNotices}). Each banner is fully controlled by the parent
- * - this component only owns composition and ordering. Banners cover voice,
- * disk pressure, billing, setup, and operational state; the composer-owned
- * draft/attachment notices live in {@link ComposerDraftNotices}, which renders
- * ahead of this stack.
- *
- * All props are optional or boolean flags so the component can be used by
- * both the main chat path (full feature set) and the app-editing side
- * panel (which has no voice input).
- */
 export interface ComposerNoticesProps {
   /** Live voice-input error code, or `null` when no error is active. */
   voiceError?: string | null;

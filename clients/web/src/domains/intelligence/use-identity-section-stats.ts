@@ -1,10 +1,3 @@
-/**
- * One-line, high-level stats for the overview's bento cards - a count or
- * one short line per section, nothing more. Every query degrades silently
- * (loading or error → no stat shown) so the overview never blocks or
- * errors on these extras.
- */
-
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -54,7 +47,6 @@ export interface IdentitySectionStat {
   schedules?: { items: SchedulePreview[]; more: number };
 }
 
-/** These are glanceable extras - refresh lazily. */
 const STATS_STALE_MS = 60_000;
 
 const SCHEDULE_PREVIEW_COUNT = 3;
@@ -77,9 +69,6 @@ export function useIdentitySectionStats(
     select: (data) => data.skills.length,
     ...common,
   });
-  // Shares the canonical installed-plugins cache entry (see
-  // `lib/installed-plugins-query.ts`) - registering the same key with a
-  // different queryFn shape would poison the cache for the other readers.
   const plugins = useQuery({
     ...installedPluginsQueryOptions(assistantId),
     select: (data) => data.plugins.length,
@@ -113,10 +102,6 @@ export function useIdentitySectionStats(
     select: (data) => data.snapshots.filter((s) => s.ready).length,
     ...common,
   });
-  // Shares the schedules cache entry owned by `fetchSchedules` (Settings
-  // and the Schedules page key it identically with a `Schedule[]` payload)
-  // - registering the generated options' raw `{schedules}` shape under the
-  // same key crashes those pages when they read our cached copy.
   const schedules = useQuery({
     queryKey: schedulesGetQueryKey({ path }),
     queryFn: () => fetchSchedules(assistantId),
@@ -146,11 +131,6 @@ export function useIdentitySectionStats(
 
   return {
     personality: {
-      // `null` means the sidecar was never persisted (onboarded before it
-      // was saved, or never touched the sliders) - fall back to the
-      // all-centered flat line instead of a blank card. `undefined`
-      // covers still-loading and read errors, which stay a no-stat card so a
-      // transient failure never overwrites saved dials with a neutral mark.
       signature:
         sliders.data !== undefined
           ? completeSliderValues(sliders.data ?? {})

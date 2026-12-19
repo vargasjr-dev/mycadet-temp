@@ -1,21 +1,3 @@
-/**
- * Pre-chat onboarding context handoff.
- *
- * Structured context collected by the pre-chat onboarding flow, serialized to
- * JSON and forwarded with the first chat message so the assistant can
- * personalize its opener.
- *
- * Storage choice: `sessionStorage` rather than `localStorage`. The handoff
- * is meant to bridge a single tab navigation (onboarding screen → first
- * chat) and should naturally clear on tab close - a transient, session-scoped
- * value. Using `sessionStorage` also avoids leaking a stale context into
- * another window's chat if the user opens onboarding in two tabs concurrently.
- *
- * Storage-error handling: every read/write is wrapped in `try/catch` so a
- * disabled or quota-exceeded `sessionStorage` degrades to "no pending context"
- * instead of throwing into the caller.
- */
-
 /** Shape of the pre-chat onboarding payload. Mirrors the Swift model. */
 export interface PreChatOnboardingContext {
   /** e.g. ["slack", "linear", "figma"] */
@@ -58,13 +40,6 @@ export interface PreChatOnboardingContext {
   bootstrapTemplate?: string;
   /** Skills to eagerly load. */
   skills?: string[];
-  /**
-   * Research findings the user explicitly KEPT on the results screen
-   * (removed/rejected claims excluded). The daemon writes them into the
-   * persona's onboarding section so the first greeting, which is barred
-   * from recall/file reads - can still reference something real about the
-   * user.
-   */
   researchFindings?: string[];
   /**
    * Explicit title for the conversation minted on the first message. When set,
@@ -204,17 +179,6 @@ export function preChatOnboardingProfileFields(
  */
 export const STORAGE_KEY = "onboarding.prechat.pendingContext";
 
-/**
- * SSR-safe accessor for `sessionStorage`. Reads `globalThis.sessionStorage`
- * directly rather than going through `window`, because in browsers
- * `window === globalThis` (so the storage is the same object) and in
- * tests we can install a shim on `globalThis.sessionStorage` without
- * having to fabricate a `window` global - fabricating `window` in
- * bun-test leaks across test files and breaks heyapi-client URL
- * construction in unrelated suites. Returns `null` when storage is
- * absent (Next.js server render) or when the property getter itself
- * throws (some privacy modes do that).
- */
 function getSessionStorage(): Storage | null {
   try {
     const storage = (globalThis as { sessionStorage?: Storage }).sessionStorage;
@@ -336,29 +300,15 @@ function isPreChatOnboardingContext(
   return true;
 }
 
-/**
- * Persist a pre-chat onboarding context for the next chat surface to
- * consume. Swallows storage errors (disabled storage, quota exceeded,
- * private browsing) so the caller - typically the final onboarding step's
- * "continue" handler - never throws on storage failure. A dropped write
- * just means the chat opener will fall back to its un-personalized
- * default, which is the right degraded behavior.
- */
 export function setPendingPreChatContext(ctx: PreChatOnboardingContext): void {
   const storage = getSessionStorage();
   if (storage === null) {
     return;
   }
   try {
-    // Clear any prior value first so a failed `setItem` (quota exceeded,
-    // private mode, etc.) leaves storage empty rather than holding the
-    // previous context - otherwise `consumePendingPreChatContext()` could
-    // replay stale onboarding data after the new write was supposed to
-    // overwrite it.
     storage.removeItem(STORAGE_KEY);
     storage.setItem(STORAGE_KEY, JSON.stringify(ctx));
   } catch {
-    // Storage unavailable / quota exceeded - degrade silently.
   }
 }
 
@@ -413,17 +363,6 @@ export function consumePendingPreChatContext(): PreChatOnboardingContext | null 
   }
   return parsed;
 }
-
-// ---------------------------------------------------------------------------
-// Optimistic assistant-name handoff
-//
-// The user-chosen assistant name lives in the full PreChatOnboardingContext
-// above, but that key is consumed on first send and is gone before the chat
-// surface mounts. A separate, lighter key carries just the name so the
-// sidebar can show it immediately on first render - no identity-fetch
-// round-trip required. The daemon writes IDENTITY.md during the first
-// message and the real fetchAssistantIdentity overwrites once it returns.
-// ---------------------------------------------------------------------------
 
 /** Storage key for the optimistic assistant-name hint. */
 export const ASSISTANT_NAME_KEY = "onboarding.prechat.assistantName";

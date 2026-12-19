@@ -28,28 +28,6 @@ function concatOptionalArrays<T>(
   return [...current, ...incoming];
 }
 
-/**
- * Remap a paginated assistant message's `contentOrder` entries when the
- * message is being folded onto an older sibling.
- *
- * History payloads from the server reference array members by *position*
- * - `{ type: "text", id: "0" }`, `{ type: "attachment", id: "2" }`,
- * `{ type: "tool", id: "1" }`, `{ type: "surface", id: "0" }`.
- * `normalizeContentBlocks` (api/messages.ts) walks `contentOrder` and
- * resolves each numeric id via `parseInt(id, 10) → array[idx]` to
- * synthesize a `contentBlocks` projection for rows the server sent
- * without one. When we concatenate the donor's `textSegments` /
- * `attachments` / `toolCalls` / `surfaces` onto the survivor's, every
- * *positional* numeric reference in the donor's contentOrder must shift
- * by the survivor's array length so it still resolves to the right
- * member in the merged arrays.
- *
- * Streaming-shape entries carry real ids instead (text-segment object
- * `id`s, tool-use ids like `toolu_…`, surface UUIDs); those are not
- * positional and must pass through untouched. The `/^\d+$/` gate
- * distinguishes positional numeric ids ("0", "12") from real ids
- * ("toolu_abc", "surf-uuid", "seg-3").
- */
 function remapAdjacentContentOrder(
   entries: Array<{ type: string; id: string }> | undefined,
   offsets: {
@@ -77,10 +55,6 @@ function remapAdjacentContentOrder(
     if (offset === 0) {
       return entry;
     }
-    // Real ids (UUIDs, tool-use ids, surfaceIds, segment ids) resolve via
-    // the renderer's id-keyed lookup - leave them alone. Only positional
-    // numeric ids ("0", "1", "12") hit the parseInt fallback that needs
-    // shifting after the survivor's array members claim 0..N-1.
     if (!/^\d+$/.test(entry.id)) {
       return entry;
     }
@@ -105,8 +79,6 @@ function pickContentOrderOffset(
   if (entryType === "attachment") {
     return offsets.attachment;
   }
-  // Streaming pipeline writes "toolCall"; history pipeline writes "tool"
-  // - `transcript-message-body.tsx` treats them as the same entry kind.
   if (entryType === "tool" || entryType === "toolCall") {
     return offsets.toolCall;
   }
@@ -132,10 +104,6 @@ function canFoldAdjacentAssistant(
   if (survivor.isOptimistic || donor.isOptimistic) {
     return false;
   }
-  // Subagent / ACP notification rows are state-reconstruction metadata that
-  // `build-items.ts` filters out of the rendered transcript - folding
-  // them into a real assistant turn would either lose the flag or
-  // suppress the merged turn entirely.
   if (
     survivor.isSubagentNotification ||
     donor.isSubagentNotification ||
@@ -186,11 +154,6 @@ function foldAdjacentAssistant(
     survivor.contentOrder,
     remappedDonorContentOrder,
   );
-  // toolCalls + surfaces concat - their contentOrder references are
-  // either id-keyed (streaming-shape, e.g. "toolu_abc") or positional
-  // (history-shape, e.g. "0"). Positional ids are shifted above by
-  // `remapAdjacentContentOrder` so they continue to index the right
-  // member of the concatenated array.
   const toolCalls = concatOptionalArrays(survivor.toolCalls, donor.toolCalls);
   const surfaces = concatOptionalArrays(survivor.surfaces, donor.surfaces);
   const attachments = concatOptionalArrays(
@@ -201,14 +164,6 @@ function foldAdjacentAssistant(
     survivor.thinkingSegments,
     donor.thinkingSegments,
   );
-  // Concatenate the unified block projections in the same survivor→donor order
-  // as the positional arrays. Blocks embed their full referents (no positional
-  // ids), so unlike `contentOrder` they need no offset remap - the donor's
-  // blocks simply append after the survivor's. Every row reaching the fold has
-  // been normalized (`normalizeContentBlocks`), so its blocks already span its
-  // own `thinkingSegments`; concatenating two such rows keeps the merged row in
-  // lockstep, and the block-first reader resolves each thinking index from the
-  // right side.
   const contentBlocks = survivor.contentBlocks
     ? [...survivor.contentBlocks, ...(donor.contentBlocks ?? [])]
     : donor.contentBlocks;
@@ -249,33 +204,9 @@ function foldAdjacentAssistant(
   if (mergedMessageIds) {
     merged.mergedMessageIds = mergedMessageIds;
   }
-  // metadata / slackMessage / timestamp come from the survivor (older
-  // anchor) via the spread - matches the backend's
-  // `mergeConsecutiveAssistantMessages` which keeps the anchor's
-  // metadata, createdAt, and id.
   return merged;
 }
 
-/**
- * Fold runs of adjacent `role: "assistant"` rows onto the first row of
- * each run, mirroring the backend's
- * `mergeConsecutiveAssistantMessages` so a single logical assistant turn
- * shows up as one client object regardless of how pagination split it.
- *
- * The backend's read-side merge only sees rows within one paginated
- * page. When a long turn spans N pages, the backend produces N display
- * messages (each anchored on its page's oldest assistant row) and the
- * client's id-keyed reconciler can't merge them because the anchors
- * have distinct ids. Walking adjacency once on the client closes that
- * gap: identical to what the backend would have produced if it had all
- * the rows in one query.
- *
- * Skipped (conservatively) for optimistic / subagent-notification rows -
- * see `canFoldAdjacentAssistant` for why.
- *
- * Returns the input array unchanged when no run exists, so referential
- * equality short-circuits downstream memos.
- */
 export function mergeAdjacentAssistantMessages(
   messages: DisplayMessage[],
 ): DisplayMessage[] {

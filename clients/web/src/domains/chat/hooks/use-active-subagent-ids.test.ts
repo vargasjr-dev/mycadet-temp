@@ -1,12 +1,3 @@
-/**
- * Tests for `useActiveSubagentIds` - the atomic selector that exposes the
- * currently-active (running | pending | awaiting_input) subagent ids in
- * stable `orderedIds` order.
- *
- * Drives the real `useSubagentStore` (seeded via `spawnSubagent` /
- * `changeStatus`) so the selector + `useShallow` reference stability are
- * exercised exactly as a consumer would observe them.
- */
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
@@ -82,7 +73,6 @@ describe("useActiveSubagentIds", () => {
       });
     });
 
-    // THEN `useShallow` suppresses the churn - same reference, no re-render
     expect(result.current).toBe(first);
   });
 });

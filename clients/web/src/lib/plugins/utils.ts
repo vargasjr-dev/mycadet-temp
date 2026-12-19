@@ -15,12 +15,6 @@ function isCatalogIconUrl(icon: string | undefined): icon is string {
   return icon !== undefined && icon.startsWith("https://");
 }
 
-/**
- * Consolidate the installed list and the catalog into one row model.
- * Catalog entries whose name is already installed are dropped - the two
- * endpoints are independent, so a locally-installed plugin still appears in
- * the catalog, and suppressing it keeps the "available" set honest.
- */
 export function mergePlugins(
   installed: readonly InstalledPlugin[],
   catalog: readonly PluginCatalogMatch[],
@@ -93,8 +87,6 @@ export function filterByStatus(
       return items;
     case "available":
       return items.filter((i) => i.status === "available");
-    // Every installed plugin, regardless of enablement - offered instead of
-    // Active/Off on daemons that predate enable/disable.
     case "installed":
       return items.filter((i) => i.status === "installed");
     // Active = installed & enabled. Enablement `undefined` (older daemons) is

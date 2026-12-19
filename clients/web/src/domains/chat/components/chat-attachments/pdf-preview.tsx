@@ -21,16 +21,6 @@ import { PreviewTruncationNotice } from "@/domains/chat/components/local-file/pr
 import { useTranslation } from "@/i18n";
 
 /**
- * Inline PDF preview rendered via pdfjs-dist canvas. Bypasses Safari/WebKit
- * iframe sandbox restrictions that block PDF plugin rendering (WHATWG HTML
- * spec removed "secured plugins" - sandboxed iframes never display PDFs on
- * WebKit). Works identically on all platforms including WKWebView/Capacitor.
- *
- * @see https://github.com/nicedoc/nicedoc/pull/6946 - WHATWG spec change
- * @see https://bugs.webkit.org/show_bug.cgi?id=118859 - WebKit sandbox+PDF
- */
-
-/**
  * Backing-store scale used when the canvas has not been laid out yet (no
  * measurable width, as in a headless DOM). Otherwise the scale is derived from
  * the size the canvas actually renders at (see {@link renderPage}), so a page

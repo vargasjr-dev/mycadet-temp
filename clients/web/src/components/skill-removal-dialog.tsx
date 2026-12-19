@@ -12,13 +12,6 @@ interface SkillRemovalDialogProps {
   onCancel: () => void;
 }
 
-/**
- * Confirm-gated removal dialog for a skill, shared by the Skills list, the
- * skill detail page, and the chat skill-detail panel - one place for the
- * removal copy. Takes primitives so any surface with a skill name can render
- * it; the caller owns the pending-removal state and the confirm/cancel
- * handlers (e.g. `useSkillActions` on the intelligence surfaces).
- */
 export function SkillRemovalDialog({
   skillName,
   onConfirm,

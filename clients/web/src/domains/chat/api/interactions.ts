@@ -228,11 +228,6 @@ export async function submitContactRecord(
   }
 }
 
-/**
- * Cancel a pending secret prompt. Posts ONLY `{ requestId }` (no `value`,
- * no `delivery`) so the daemon resolves the awaiting interaction as cancelled
- * - the daemon treats an absent `value` as cancellation.
- */
 export async function submitSecretCancel(
   assistantId: string,
   requestId: string,

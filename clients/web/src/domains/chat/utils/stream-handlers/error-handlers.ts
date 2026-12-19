@@ -54,9 +54,6 @@ export function handleStreamError(
   }
 
   if (convId) {
-    // Mirrors the cache patch in `handleMessageComplete` - terminal
-    // errors must also clear the cached `isProcessing: true` snapshot
-    // so the OR derivation in chat-route-content can't latch.
     patchConversation(ctx.queryClient, ctx.assistantId, convId, {
       isProcessing: false,
     });
@@ -80,10 +77,6 @@ export function handleConversationErrorEvent(
 ): void {
   const isBannerError = shouldSuppressGenericChatErrorNotice(event);
 
-  // `ConversationErrorEvent` carries `conversationId` as a required
-  // field; prefer it over `streamContext?.conversationId` (which is
-  // a mirror that may be cleared by a stream teardown racing the
-  // error event) - same fallback shape as the other terminal handlers.
   const convId = event.conversationId ?? ctx.streamContext?.conversationId;
   if (convId) {
     // See `handleStreamError` for the stale-snapshot rationale.

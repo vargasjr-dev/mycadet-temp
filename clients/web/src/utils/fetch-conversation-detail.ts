@@ -48,18 +48,6 @@ export class ConversationNotFoundError extends Error {
   }
 }
 
-/**
- * Fetch a single conversation detail through TanStack Query's
- * `fetchQuery`, transforming the daemon response into the client-side
- * `Conversation` shape.
- *
- * Throws {@link ConversationNotFoundError} when the server returns 404.
- * Throws {@link ApiError} for other non-OK responses or malformed payloads.
- *
- * `retry` is disabled - the sync pattern provides natural retry via the
- * next `sync_changed` event, and the send-message path benefits from
- * failing fast so the user can retry the action.
- */
 export async function fetchConversationDetail(
   queryClient: QueryClient,
   assistantId: string,

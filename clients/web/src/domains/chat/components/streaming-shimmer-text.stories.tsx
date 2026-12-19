@@ -41,7 +41,6 @@ const meta: Meta<typeof StreamingShimmerText> = {
 export default meta;
 type Story = StoryObj<typeof StreamingShimmerText>;
 
-/** Playground - pick any avatar palette color from the control panel. */
 export const Playground: Story = {
   args: {
     children: "Searching social media sites",

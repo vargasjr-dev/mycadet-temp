@@ -15,38 +15,6 @@ import { useSupportsAcpConnect } from "@/lib/backwards-compat/use-supports-acp-c
 import { recordLifecycleDiagnostic } from "@/lib/diagnostics";
 import { isElectron } from "@/runtime/is-electron";
 
-// ---------------------------------------------------------------------------
-// Inline "Connect Claude Code" affordance for a failed ACP spawn
-// ---------------------------------------------------------------------------
-//
-// When an `acp_spawn` fails because the `claude-agent-acp` OAuth token is
-// missing, the live `tool_result` carries a structured `errorCode` marker
-// (`ACP_CLAUDE_OAUTH_MISSING_CODE`) that the stream handler promotes into the
-// interaction store (`pendingAcpConnect`). The transcript renders this inline
-// affordance under the failed tool call's group so the user can complete the
-// OAuth flow in one round-trip instead of reading dead error text and running a
-// CLI prompt. Dismiss retires this failed spawn without connecting and persists
-// that choice so a reload cannot raise the same card. Because the prompt lives
-// in the store (not on the reseed-able tool-call field) it survives the
-// routine `/messages` resync instead of vanishing mid-turn. Gated on the daemon
-// being new enough to serve the Connect auth routes (see
-// `useSupportsAcpConnect`); against an older daemon the component renders
-// nothing and the tool call keeps its plain error rendering.
-//
-// The transcript's own `assistantId` is passed in (rather than read via
-// `useActiveAssistantId()`, which throws outside `ActiveAssistantGate` - and
-// `ChatPage` renders outside it): a transcript row can render during a
-// self-hosted/transition state before the active id resolves, so we take the
-// (nullable) prop and render nothing when it's absent.
-//
-// Two card shapes, chosen the same way the client tells the daemon which flow to
-// run (`preferManual: !isElectron()`), so the shape matches the flow the user
-// gets:
-//   - one-step (desktop/loopback): the daemon captures the token on its own
-//     callback, so a single "Connect" click is the whole flow.
-//   - two-step (browser/cloud): "Connect" opens a tab, then the user pastes the
-//     key it shows back into a masked field to finish.
-
 export function AcpConnectAffordance({
   assistantId,
 }: {
@@ -70,21 +38,6 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
     (state) => state.pendingAcpConnect?.reason ?? "missing",
   );
 
-  // Self-heal: if Claude is already connected (e.g. connected from Settings out
-  // of band), the store-held prompt is stale - retire it rather than show a CTA
-  // for something already done. Best-effort: a thrown check (an older daemon
-  // without the route) is treated as "unknown" and leaves the prompt in place.
-  // Only acts while the user hasn't started a flow in this card (`phase` still
-  // `idle`), so a fresh in-card connect keeps showing its "connected"
-  // confirmation instead of unmounting out from under the user.
-  //
-  // Skipped for an `auth_required` prompt, restored or live. The check asks
-  // "is a token stored", and `hasAcpClaudeToken` answers on presence, shape and
-  // broker readability without ever putting the token to Claude, so a rejected
-  // one still reports connected. Retiring on that would dismiss the card over
-  // the failure it exists to repair, and the dismissal set would keep it from
-  // coming back for the rest of the session. A stale marker is retired at the
-  // daemon instead, when a new token is actually written.
   useEffect(() => {
     if (reason === "auth_required") {
       return;
@@ -97,7 +50,6 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
         }
       })
       .catch(() => {
-        // Ignore - leave the prompt in place when the check is unavailable.
       });
     return () => {
       cancelled = true;
@@ -123,18 +75,6 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
     store.dismissAcpConnect();
   }, [alreadyConnected, assistantId, connection.phase]);
 
-  // When the in-card connect flow completes, signal the chat view to
-  // auto-continue the failed task (via a hidden "retry" send) so the user
-  // doesn't have to re-ask. One-shot - the continuation's own send clears the
-  // card, but guard so a re-render can't re-trigger it.
-  // Publish that this tab owns a live flow, so the invalidation its own token
-  // write triggers does not dismiss the card before it can auto-continue.
-  // Cleared on unmount so a tab that navigates away stops claiming it.
-  // Only phases that can still produce this tab's own successful write. A
-  // terminal `error` cannot, so leaving it "active" would let a failed attempt
-  // pin a stale card in place after another client repaired the token, with
-  // nothing to clear it: `auth_required` prompts skip the connected-state
-  // self-heal.
   const flowActive =
     connection.phase === "starting" ||
     connection.phase === "awaiting_capture" ||

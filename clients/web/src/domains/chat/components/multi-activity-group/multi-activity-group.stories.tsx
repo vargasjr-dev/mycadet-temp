@@ -31,12 +31,6 @@ function makeToolCall(
   };
 }
 
-/**
- * Default, no-op pass-through props so each story only has to supply the
- * `toolCalls` (and optionally `items`). The group renders as an inline header
- * that opens the activity-steps side panel on click - see the
- * `Chat/ActivityStepsPanel` stories for the timeline itself.
- */
 function baseProps(
   overrides: Partial<MultiActivityGroupProps> = {},
 ): MultiActivityGroupProps {
@@ -56,13 +50,6 @@ function toolCallsFromItems(items: ToolCallCardItem[]): ChatMessageToolCall[] {
     .map((i) => i.toolCall);
 }
 
-/**
- * Story harness standing in for the chat layout's right drawer: renders the
- * group on the left and, when clicking its header opens the activity-steps
- * view in the viewer store, mounts the real `ActivityStepsPanel` beside it -
- * so the full header → side panel → drill-in flow works inside Storybook.
- * Resets the store on mount so every story starts with the panel closed.
- */
 function WithActivityStepsDrawer({ children }: { children: ReactNode }) {
   const mainView = useViewerStore.use.mainView();
   const payload = useViewerStore.use.activeActivitySteps();
@@ -101,14 +88,6 @@ const meta: Meta<typeof MultiActivityGroup> = {
 
 export default meta;
 type Story = StoryObj<typeof MultiActivityGroup>;
-
-// ---------------------------------------------------------------------------
-// Interleaved thinking + tool variants - the merged activity-run cases.
-//
-// `MultiActivityGroup` is strictly for runs with MORE THAN ONE activity. A lone
-// single tool (or lone thinking step) renders as the inline `SingleActivity`
-// link instead - see that component's stories for the single-step cases.
-// ---------------------------------------------------------------------------
 
 /**
  * The KEY merged case: a completed bash tool followed by a trailing thinking
@@ -215,13 +194,6 @@ export const LongThinkingHeader: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Status / tool-kind variants - shown inside a multi-activity run, since a lone
-// single (non-web) tool renders as the inline `SingleActivity` link, not this
-// card.
-// ---------------------------------------------------------------------------
-
-/** A failing tool within a run - exercises the error header chrome. */
 export const ErrorTool: Story = {
   render: () => {
     const items: ToolCallCardItem[] = [
@@ -246,7 +218,6 @@ export const ErrorTool: Story = {
   },
 };
 
-/** A skill step within a run - exercises the skill glyph + label. */
 export const SkillTool: Story = {
   render: () => {
     const items: ToolCallCardItem[] = [
@@ -268,15 +239,6 @@ export const SkillTool: Story = {
   },
 };
 
-/**
- * A LONE purely-web `web_search` group (exactly one web tool call). The
- * dispatcher routes this through the inline, expand-in-place `SingleActivity`
- * web link - "Web Search | <rotating WebsiteCarousel>" that expands to the
- * favicon result row in place, rather than a boxed card. Grouped (2+) web
- * goes through the unified bare activity card instead (see
- * {@link GroupedWebSearch}). The favicon chips + carousel header derive from
- * the call's `activityMetadata.webSearch`.
- */
 export const WebSearch: Story = {
   args: baseProps({
     toolCalls: [
@@ -311,12 +273,6 @@ export const WebSearch: Story = {
   }),
 };
 
-/**
- * A GROUPED purely-web group: TWO `web_search` calls. Unlike the lone case,
- * this renders through the unified bare `MultiActivityGroup` card with the
- * favicon-timeline expanded body - one `web_search` step per call grouped under
- * a single phase header.
- */
 export const GroupedWebSearch: Story = {
   args: baseProps({
     toolCalls: [
@@ -370,11 +326,6 @@ export const GroupedWebSearch: Story = {
 // Streaming
 // ---------------------------------------------------------------------------
 
-/**
- * A run with a still-running tool: the header renders no status icon - the
- * carousel title carries the loading signal via the avatar-tinted shimmer
- * sweep (`StreamingShimmerText`).
- */
 export const Streaming: Story = {
   render: () => {
     const items: ToolCallCardItem[] = [

@@ -423,7 +423,6 @@ describe("buildLinkInterceptorScript", () => {
   it("uses event delegation via bubble phase with defaultPrevented guard", () => {
     const out = buildLinkInterceptorScript(FRAME_ID);
     expect(out).toContain("parentElement");
-    // Bubble phase - false as third arg to addEventListener (not capture)
     expect(out).toMatch(/},\s*false\)/);
     expect(out).not.toMatch(/},\s*true\)/);
     // Defers to app handlers that already called preventDefault

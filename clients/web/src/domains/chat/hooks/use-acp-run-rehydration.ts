@@ -1,26 +1,3 @@
-/**
- * Rehydrate ACP runs from the daemon on conversation load and on SSE reconnect.
- *
- * On conversation change, fetch `/acp/sessions` for the active conversation
- * and `seedFromHistory` the acp-run store: completed and in-progress runs
- * reappear with their event timelines, terminal status, and usage.
- *
- * Also reconcile when the SSE stream reopens after a drop (sleep, flaky
- * network, backgrounding). ACP events emitted during the outage aren't
- * ring-replayed - they carry no `conversationId`, so the daemon's reconnect
- * replay skips them - leaving a stale transcript/status until the user
- * navigates away. Re-fetching routes the catch-up through the seed path, and an
- * authoritative snapshot that no longer reports a previously-active run retires
- * it (the daemon restarted and lost an unpersisted subprocess).
- *
- * Seeding sets each run's `highWaterMark` to the max `seq` over its events.
- * The live SSE handler drops updates whose `seq <= highWaterMark`, so events
- * already in a seeded buffer are not re-applied when streaming resumes. For an
- * active run whose ring buffer was trimmed (>200 events), a small replay window
- * may slip past the mark; the step projection is idempotent on `toolCallId` and
- * tolerant of repeated message chunks, so the duplicate window is harmless.
- */
-
 import { useEffect, useRef } from "react";
 
 import { useBusSubscription } from "@/hooks/use-bus-subscription";
@@ -54,8 +31,6 @@ interface AcpSessionEventLogItem {
 }
 
 interface AcpSessionRow {
-  // Cadet ACP session id - the key SSE events and steer/cancel routes address.
-  // The store is keyed by this, NOT the agent-protocol `acpSessionId`.
   id: string;
   acpSessionId: string;
   agentId?: string;
@@ -86,9 +61,6 @@ interface AcpSessionsResponse {
   sessions?: AcpSessionRow[];
 }
 
-// Status-keyed response map (type alias, not interface) so the HeyAPI client's
-// `data` unwraps to the 200 body - an interface lacks the implicit index
-// signature the unwrap conditional needs.
 type AcpSessionsResponses = {
   200: AcpSessionsResponse;
 };
@@ -113,11 +85,6 @@ function toRawEvents(eventLog: AcpSessionEventLogItem[]): AcpRunRawEvent[] {
     if (!item.updateType) {
       continue;
     }
-    // Leave `seq` undefined when the persisted item lacks one (event logs from
-    // older daemons). The store keeps seqless events out of the high-water mark,
-    // matching the daemon, which seeds its resume counter from numeric seqs only
-    // - a synthetic index here would make the client drop the first live updates
-    // after resume as phantom replays.
     events.push({
       seq: item.seq,
       updateType: item.updateType,
@@ -364,18 +331,6 @@ function captureModelRevisions(): Map<string, AcpModelRevision> {
 }
 
 /**
- * Apply an authoritative snapshot: seed the reported runs and retire any run
- * that was active in the store for this conversation but is absent from the
- * snapshot - the daemon restarted and lost it. `priorActiveIds` is captured
- * before the fetch so a run spawned live during the round-trip (not yet in the
- * daemon's snapshot) is never retired. A `null` snapshot means the fetch
- * failed, so nothing is reconciled.
- *
- * A full page (>= `ACP_SNAPSHOT_LIMIT`) may have paginated an older
- * still-running run off the snapshot, so absence isn't authoritative there -
- * we seed but skip retirement rather than risk cancelling a live run.
- */
-/**
  * Newest snapshot request issued per conversation.
  *
  * The prompt revision cannot order two responses on its own. It moves when the
@@ -511,26 +466,6 @@ export function useAcpRunRehydration(
     };
   }, [assistantId, conversationId]);
 
-  // Reconcile on SSE reopen so a connection that dropped past the daemon's
-  // replay ring doesn't leave a stale ACP transcript, and so a run whose
-  // daemon restarted (lost subprocess, never persisted) is retired rather than
-  // stuck `running`. `fresh`/`anchor` opens are skipped - the conversation
-  // effect above already owns the initial load. Seeding merges by `seq` and is
-  // idempotent against events already streamed.
-  // A token write on any client publishes this tag. Another client holding a
-  // restored `auth_required` prompt cannot discover that on its own: the
-  // prompt deliberately skips the connected-state self-heal, and nothing
-  // refetches the snapshot until navigation or reconnect, so it would keep
-  // offering Connect for the token that was just replaced.
-  //
-  // A refetch trigger and nothing more. The tag says a Claude token was
-  // written, not that the failure it would retire is repaired: the write may
-  // have stored a value a spawn cannot use, an api-key-shaped one or one whose
-  // policy blocks the `acp_spawn` read, and the daemon goes on serving the
-  // marker for exactly that reason. Retiring here would record the tool-use id
-  // as dismissed before the answer arrived, and the marked snapshot that
-  // follows could no longer restore the card. The snapshot itself retires the
-  // prompt when it comes back unmarked, which is the authoritative answer.
   useBusSubscription("sse.event", (envelope) => {
     const message = envelope.message;
     // The config tag too: a marker is judged against the credential a spawn

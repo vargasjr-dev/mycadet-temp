@@ -1,12 +1,3 @@
-/**
- * Tests for `StackedChipsPill` - the generic stacked-chip pill body shared by
- * the subagent / ACP-run / background-task overlays.
- *
- * A stub `renderChip` emits a labelled marker per id so we can assert the
- * visible-chip cap, the "+N" overflow, the chevron direction, the toggle
- * callback, and the pill's aria contract without pulling in any store.
- */
-
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 

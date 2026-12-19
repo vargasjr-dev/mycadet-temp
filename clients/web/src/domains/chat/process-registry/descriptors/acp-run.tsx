@@ -1,10 +1,3 @@
-/**
- * `BackgroundProcessDescriptor` for ACP runs - projects the acp-run store into
- * the shared inline-card / detail-panel / overlay-pill surface, rendering an
- * agent-glyph leading mark, a stacked `AcpAgentChip` pill, and the `warning`
- * state for a cancelled-completed run.
- */
-
 import { useAcpRunStore } from "@/domains/chat/acp-run-store";
 import { AcpAgentIcon } from "@/domains/chat/components/acp-run-inline-card/acp-agent-icon";
 import { useAcpRunCardData } from "@/domains/chat/components/acp-run-inline-card/use-acp-run-card-data";
@@ -19,12 +12,6 @@ import { captureError } from "@/lib/error-reporting/capture-error";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useViewerStore } from "@/stores/viewer-store";
 
-/**
- * No-arg active-id hook for the descriptor. `useActiveAcpRunIds` is scoped to a
- * conversation (the store is global across conversations), so resolve the
- * currently-selected conversation reactively here and feed it in - the
- * descriptor contract is `() => Id[]`, with no place to thread an argument.
- */
 function useActiveIds(): string[] {
   const conversationId = useConversationStore.use.activeConversationId();
   return useActiveAcpRunIds(conversationId);
@@ -48,11 +35,6 @@ function useCardSummary(id: string): CardSummary | null {
   };
 }
 
-/**
- * Leading glyph for the inline card - the run's backing agent brand mark.
- * Subscribes reactively to the run's `agent` (no `getState()`) so the glyph
- * updates if the agent string changes mid-run.
- */
 function AcpRunCardLeading({ id }: { id: string }) {
   const agent = useAcpRunStore((s) => s.byId[id]?.agent);
   return <AcpAgentIcon agent={agent} />;

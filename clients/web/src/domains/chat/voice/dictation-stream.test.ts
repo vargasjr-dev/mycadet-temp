@@ -171,10 +171,6 @@ describe("resolveDictationStreamWsUrl", () => {
   });
 
   test("dials the id-prefixed STT path with the minted token and the audio-format params", async () => {
-    // The transport rule set is unified: mint the session token off the
-    // same-origin gateway client, then dial the id-prefixed path - the
-    // gateway strips the prefix to recover the upstream path its
-    // allowlist matches against.
     const url = new URL(await resolveDictationStreamWsUrl("stt-1"));
 
     expect(JSON.parse(captured!.init.body as string)).toEqual({
