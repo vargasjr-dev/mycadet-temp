@@ -10,6 +10,11 @@ import {
   getWorkspaceRoutesDir,
 } from "../../util/layout.js";
 import { UserRouteDispatcher } from "./user-route-dispatcher.js";
+import {
+  listPluginRouteRoots,
+  resolveHandlerFile,
+  resolveRouteLocation,
+} from "./user-route-resolution.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -717,5 +722,99 @@ describe("plugin routes", () => {
     );
     expect(frame2.status).toBe(200);
     expect((await frame2.json()).label).toBe("v2");
+  });
+});
+
+const DEFAULT_PLUGIN = "default-cloud-hosted";
+describe("default plugin route dispatch", () => {
+  test("serves the default plugin's source route (GET on a POST-only handler → 405)", async () => {
+    const dispatcher = new UserRouteDispatcher();
+    const response = await dispatcher.dispatch(
+      `plugins/${DEFAULT_PLUGIN}/reengage`,
+      new Request(`http://localhost/v1/x/plugins/${DEFAULT_PLUGIN}/reengage`, {
+        method: "GET",
+      }),
+    );
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
+  });
+
+  test("honors the manifest-name .disabled sentinel", async () => {
+    // A default plugin's namespace IS its manifest name, so the sentinel the
+    // CLI/bootstrap write (`<workspace>/plugins/<manifest-name>/.disabled`)
+    // gates it directly.
+    const pluginDir = join(getWorkspacePluginsDir(), DEFAULT_PLUGIN);
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(join(pluginDir, ".disabled"), "");
+
+    expect(
+      resolveRouteLocation(`plugins/${DEFAULT_PLUGIN}/reengage`),
+    ).toBeNull();
+    expect(
+      listPluginRouteRoots().some((r) => r.pluginName === DEFAULT_PLUGIN),
+    ).toBe(false);
+
+    const dispatcher = new UserRouteDispatcher();
+    const response = await dispatcher.dispatch(
+      `plugins/${DEFAULT_PLUGIN}/reengage`,
+      new Request(`http://localhost/v1/x/plugins/${DEFAULT_PLUGIN}/reengage`, {
+        method: "GET",
+      }),
+    );
+    expect(response.status).toBe(404);
+  });
+
+  test("an installed workspace plugin overrides the default of the same namespace", async () => {
+    writePluginHandler(
+      DEFAULT_PLUGIN,
+      "reengage.ts",
+      `export const GET = () => Response.json({ source: "workspace" });`,
+    );
+
+    const location = resolveRouteLocation(`plugins/${DEFAULT_PLUGIN}/reengage`);
+    expect(location!.routesDir).toBe(
+      join(getWorkspacePluginsDir(), DEFAULT_PLUGIN, "routes"),
+    );
+
+    const dispatcher = new UserRouteDispatcher();
+    const response = await dispatcher.dispatch(
+      `plugins/${DEFAULT_PLUGIN}/reengage`,
+      new Request(`http://localhost/v1/x/plugins/${DEFAULT_PLUGIN}/reengage`, {
+        method: "GET",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ source: "workspace" });
+  });
+
+  test("never dispatches test files or __tests__ paths (mock.module containment)", async () => {
+    // Importing a test file into the live daemon executes its process-global
+    // mock.module calls, replacing production modules. Dispatch must 404
+    // without importing the file.
+    writePluginHandler(
+      DEFAULT_PLUGIN,
+      "poison.test.ts",
+      `export const GET = () => Response.json({ imported: true });`,
+    );
+    writePluginHandler(
+      DEFAULT_PLUGIN,
+      "__tests__/poison.ts",
+      `export const GET = () => Response.json({ imported: true });`,
+    );
+
+    const routesDir = join(getWorkspacePluginsDir(), DEFAULT_PLUGIN, "routes");
+    expect(resolveHandlerFile(routesDir, "poison.test")).toBeNull();
+    expect(resolveHandlerFile(routesDir, "__tests__/poison")).toBeNull();
+
+    const dispatcher = new UserRouteDispatcher();
+    for (const path of ["poison.test", "__tests__/poison"]) {
+      const response = await dispatcher.dispatch(
+        `plugins/${DEFAULT_PLUGIN}/${path}`,
+        new Request(`http://localhost/v1/x/plugins/${DEFAULT_PLUGIN}/${path}`, {
+          method: "GET",
+        }),
+      );
+      expect(response.status).toBe(404);
+    }
   });
 });

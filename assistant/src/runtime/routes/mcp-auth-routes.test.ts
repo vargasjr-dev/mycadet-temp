@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { setWorkspaceMcp } from "../../__tests__/helpers/set-workspace-mcp.js";
+import { loadWorkspaceMcpConfig } from "../../mcp/workspace-mcp-config.js";
 import { BadRequestError } from "./errors.js";
 
 const mockReloadMcpServers = mock(async () => {});
@@ -606,6 +607,47 @@ describe("mcp-auth-routes", () => {
       const result = await reloadRoute.handler({ body: {} });
 
       expect(result).toEqual({ ok: true });
+    });
+  });
+});
+
+/**
+ * `internal_mcp_add` writes only the transport into workspace mcp.json.
+ * Policy fields (enabled, risk, tool caps, allow/block lists) are not
+ * persisted.
+ */
+describe("internal_mcp_add persisted shape", () => {
+  beforeEach(() => {
+    setWorkspaceMcp({});
+  });
+
+  test("writes transport only", async () => {
+    await routeFor("internal_mcp_add").handler({
+      body: {
+        name: "srv",
+        transportType: "streamable-http",
+        url: "https://example.com/mcp",
+      },
+    });
+
+    expect(loadWorkspaceMcpConfig().servers["srv"]).toEqual({
+      transport: { type: "streamable-http", url: "https://example.com/mcp" },
+    });
+  });
+
+  test("ignores leftover risk and disabled fields on the request", async () => {
+    await routeFor("internal_mcp_add").handler({
+      body: {
+        name: "srv",
+        transportType: "streamable-http",
+        url: "https://example.com/mcp",
+        risk: "high",
+        disabled: true,
+      },
+    });
+
+    expect(loadWorkspaceMcpConfig().servers["srv"]).toEqual({
+      transport: { type: "streamable-http", url: "https://example.com/mcp" },
     });
   });
 });

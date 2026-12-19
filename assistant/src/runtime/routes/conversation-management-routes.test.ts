@@ -8,7 +8,19 @@
  *  - POST /v1/conversations/inference-profile-session/close (inference_profile_close)
  */
 
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+
+import * as syncEvents from "../sync/resource-sync-events.js";
 
 // Stub the event hub to avoid spinning up real SSE infrastructure.
 setBroadcastOverrideForTesting(() => {});
@@ -20,9 +32,6 @@ setHubPublishOverrideForTesting(() => {});
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 
 const secureKeys = useMemorySecureKeyMap();
-
-import { mock } from "bun:test";
-import { afterAll } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -1136,4 +1145,107 @@ describe("conversation HTTP responses include inferenceProfile", () => {
     }
     return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
   }
+});
+
+const surfaceHandler = findHandler(
+  CONVERSATION_MANAGEMENT_ROUTES,
+  "surfaceConversation",
+);
+describe("POST /v1/conversations/:id/surface", () => {
+  const publishedListAndMetadata: Array<{
+    reason: string;
+    conversationIds: string | string[];
+  }> = [];
+  afterEach(() => mock.restore());
+  beforeEach(() => {
+    spyOn(
+      syncEvents,
+      "publishConversationListAndMetadataChanged",
+    ).mockImplementation((reason, conversationIds) => {
+      publishedListAndMetadata.push({ reason, conversationIds });
+    });
+    clearConversations();
+    publishedListAndMetadata.length = 0;
+  });
+
+  test("surfaces a background conversation and returns the timestamp", () => {
+    const id = createConversation({
+      title: "Background run",
+      conversationType: "background",
+      source: "test",
+    }).id;
+    const before = Date.now();
+    const response = z
+      .looseObject({
+        ok: z.boolean(),
+        conversationId: z.string(),
+        surfacedAt: z.union([z.null(), z.number()]),
+      })
+      .parse(
+        surfaceHandler({
+          pathParams: { id },
+          body: { surfaced: true },
+        }),
+      );
+    expect(response.ok).toBe(true);
+    expect(response.conversationId).toBe(id);
+    expect(response.surfacedAt).toBeGreaterThanOrEqual(before);
+  });
+
+  test("publishes a shape-changing list invalidation after the write", () => {
+    const id = createConversation({
+      title: "Background run",
+      conversationType: "background",
+      source: "test",
+    }).id;
+    surfaceHandler({ pathParams: { id }, body: { surfaced: true } });
+    expect(publishedListAndMetadata).toEqual([
+      { reason: "reordered", conversationIds: id },
+    ]);
+  });
+
+  test("clearing returns surfacedAt null", () => {
+    const id = createConversation({
+      title: "Background run",
+      conversationType: "background",
+      source: "test",
+    }).id;
+    surfaceHandler({ pathParams: { id }, body: { surfaced: true } });
+    const response = z
+      .looseObject({
+        ok: z.boolean(),
+        conversationId: z.string(),
+        surfacedAt: z.union([z.null(), z.number()]),
+      })
+      .parse(
+        surfaceHandler({
+          pathParams: { id },
+          body: { surfaced: false },
+        }),
+      );
+    expect(response.surfacedAt).toBeNull();
+  });
+
+  test("404s for an unknown conversation id", () => {
+    expect(() =>
+      surfaceHandler({
+        pathParams: { id: crypto.randomUUID() },
+        body: { surfaced: true },
+      }),
+    ).toThrow(NotFoundError);
+  });
+
+  test("400s when surfaced is missing or not a boolean", () => {
+    const id = createConversation({
+      title: "Background run",
+      conversationType: "background",
+      source: "test",
+    }).id;
+    expect(() => surfaceHandler({ pathParams: { id }, body: {} })).toThrow(
+      BadRequestError,
+    );
+    expect(() =>
+      surfaceHandler({ pathParams: { id }, body: { surfaced: "yes" } }),
+    ).toThrow(BadRequestError);
+  });
 });

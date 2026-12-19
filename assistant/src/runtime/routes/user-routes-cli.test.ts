@@ -109,6 +109,9 @@ describe("routes list", () => {
 
     expect(paths).toContain("/x/plugins/demo/status");
     expect(paths).toContain("/x/ping");
+    expect(paths).not.toContain(
+      "/x/plugins/default-cloud-hosted/reengage.test",
+    );
     expect(paths).not.toContain("/x/plugins/demo/status.test");
     expect(paths).not.toContain("/x/plugins/demo/__tests__/helpers");
     expect(paths).not.toContain("/x/plugins/demo/__tests__/status.test");
