@@ -1,27 +1,14 @@
 import type { Command } from "commander";
 
-import { cliIpcCall, exitFromIpcResult } from "../../ipc/cli-client.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
 import { pendingHelp } from "./pending.help.js";
 
-interface PendingInteractionEntry {
-  requestId: string;
-  conversationId: string;
-  kind: string;
-  toolName?: string;
-  riskLevel?: string;
-}
-
-interface PendingInteractionsResponse {
-  interactions: PendingInteractionEntry[];
-}
-
 export function registerPendingCommand(program: Command): void {
   registerCommand(program, {
     name: pendingHelp.name,
-    transport: "ipc",
+    transport: "local",
     description: pendingHelp.description,
     build: (pending) => {
       applyCommandHelp(pending, pendingHelp);
@@ -37,36 +24,16 @@ export function registerPendingCommand(program: Command): void {
             json?: boolean;
           }) => {
             try {
-              const response = await cliIpcCall<PendingInteractionsResponse>(
-                "pending_interactions",
-              );
-
-              if (!response.ok) {
-                return exitFromIpcResult({
-                  ok: false,
-                  error: response.error,
-                  statusCode: response.statusCode,
-                });
-              }
-              if (!response.result) {
-                log.error(
-                  "pending_interactions returned ok with no result body",
-                );
-                process.exitCode = 1;
-                return;
-              }
-
-              let interactions = response.result.interactions;
+              const { listPending } =
+                await import("../../runtime/pending-store.js");
+              let interactions = listPending();
 
               if (opts.kind) {
-                interactions = interactions.filter(
-                  (i: PendingInteractionEntry) => i.kind === opts.kind,
-                );
+                interactions = interactions.filter((i) => i.kind === opts.kind);
               }
               if (opts.conversation) {
                 interactions = interactions.filter(
-                  (i: PendingInteractionEntry) =>
-                    i.conversationId === opts.conversation,
+                  (i) => i.conversationId === opts.conversation,
                 );
               }
 
@@ -82,9 +49,7 @@ export function registerPendingCommand(program: Command): void {
 
               const kindWidth = Math.max(
                 4,
-                ...interactions.map(
-                  (i: PendingInteractionEntry) => i.kind.length,
-                ),
+                ...interactions.map((i) => i.kind.length),
               );
               const header = `${"KIND".padEnd(kindWidth)}  ${"REQUEST ID".padEnd(36)}  ${"CONVERSATION".padEnd(36)}  DETAILS`;
               console.log(header);
@@ -94,7 +59,7 @@ export function registerPendingCommand(program: Command): void {
                   ? `${i.toolName} (${i.riskLevel ?? "?"})`
                   : "";
                 console.log(
-                  `${i.kind.padEnd(kindWidth)}  ${i.requestId.padEnd(36)}  ${i.conversationId.padEnd(36)}  ${details}`,
+                  `${i.kind.padEnd(kindWidth)}  ${i.requestId.padEnd(36)}  ${(i.conversationId ?? "-").padEnd(36)}  ${details}`,
                 );
               }
 

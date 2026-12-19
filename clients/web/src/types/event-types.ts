@@ -40,6 +40,7 @@ export interface UnknownEvent {
  * incorrectly clear processing indicators.
  */
 export type UserFacingInteractionKind =
+  | "plugin"
   | "confirmation"
   | "secret"
   | "question"
@@ -52,6 +53,7 @@ export type UserFacingInteractionKind =
  */
 export const USER_FACING_INTERACTION_KINDS: ReadonlySet<string> =
   new Set<UserFacingInteractionKind>([
+    "plugin",
     "confirmation",
     "secret",
     "question",
