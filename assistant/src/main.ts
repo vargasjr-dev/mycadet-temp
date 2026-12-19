@@ -40,13 +40,12 @@ import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
 import { seedOAuthProviders } from "./oauth/seed-providers.js";
 import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
-import { getDb } from "./persistence/db-connection.js";
 import { initializeDb } from "./persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
 import { ensurePromptFiles } from "./prompts/system-prompt.js";
-import { runProviderConnectionsBackfill } from "./providers/inference/backfill.js";
+import { initializeProviderConnections } from "./providers/inference/backfill.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
 import { floorSeqAbove } from "./runtime/assistant-stream-state.js";
@@ -289,19 +288,7 @@ async function initializeWorkspace(): Promise<void> {
       setDbReady(true);
     }
 
-    // Seed canonical inference provider_connections and backfill any legacy
-    // profiles that pre-date the connection field. Runs after workspace
-    // migrations so migration 076 has already stripped services.inference.mode
-    // before backfill reads config. Idempotent — runs every boot so new
-    // canonicals propagate and manual config.json edits self-heal.
-    try {
-      runProviderConnectionsBackfill(getDb());
-    } catch (err) {
-      log.warn(
-        { err },
-        "provider_connections backfill failed — continuing startup",
-      );
-    }
+    initializeProviderConnections();
   } // end if (dbReady)
 }
 

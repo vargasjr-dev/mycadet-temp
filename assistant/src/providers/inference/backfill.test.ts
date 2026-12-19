@@ -20,7 +20,7 @@ import { loadRawConfig } from "../../config/loader.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { providerConnections } from "../../persistence/schema/inference.js";
-import { runProviderConnectionsBackfill } from "./backfill.js";
+import { initializeProviderConnections } from "./backfill.js";
 import {
   createConnection,
   getConnection,
@@ -69,7 +69,7 @@ test("managed mode prefers an existing user connection over the cadet default", 
   expect(created.ok).toBe(true);
   seedConfig({ byok: { provider: "anthropic", model: "claude-fable-5" } });
 
-  runProviderConnectionsBackfill(getDb());
+  initializeProviderConnections();
 
   expect(backfilledConnection("byok")).toBe("anthropic-personal");
 });
@@ -78,7 +78,7 @@ test("managed mode still stamps cadet when no user connection exists", () => {
   process.env.IS_CLOUD = "true";
   seedConfig({ byok: { provider: "anthropic", model: "claude-fable-5" } });
 
-  runProviderConnectionsBackfill(getDb());
+  initializeProviderConnections();
 
   expect(backfilledConnection("byok")).toBe("cadet");
 });
@@ -96,8 +96,6 @@ test("cadet-provider entries take no connection stamp; user entries bind their o
       provider: "cadet",
       model: "claude-sonnet-4-6",
     },
-    // A cadet-provider entry is managed-owned: the cadet stamp survives any
-    // user connection.
     "quality-optimized": {
       provider: "cadet",
       model: "claude-opus-4-8",
@@ -111,7 +109,7 @@ test("cadet-provider entries take no connection stamp; user entries bind their o
     byok: { provider: "anthropic", model: "claude-fable-5" },
   });
 
-  runProviderConnectionsBackfill(getDb());
+  initializeProviderConnections();
 
   // The cadet provider is its own routing identity — no connection stamp;
   // dispatch resolves the row per-request.
@@ -128,7 +126,7 @@ test("routing-identity providers are never stamped with a connection", () => {
     subscription: { provider: "chatgpt", model: "gpt-5.5" },
   });
 
-  runProviderConnectionsBackfill(getDb());
+  initializeProviderConnections();
 
   expect(backfilledConnection("managedRoute")).toBeUndefined();
   expect(backfilledConnection("subscription")).toBeUndefined();
@@ -144,7 +142,7 @@ test("your-own mode reuses a custom-named connection instead of creating -person
   expect(created.ok).toBe(true);
   seedConfig({ byok: { provider: "anthropic", model: "claude-fable-5" } });
 
-  runProviderConnectionsBackfill(getDb());
+  initializeProviderConnections();
 
   expect(backfilledConnection("byok")).toBe("my-anthropic");
   expect(getConnection(getDb(), "anthropic-personal")).toBeNull();
@@ -152,4 +150,48 @@ test("your-own mode reuses a custom-named connection instead of creating -person
   expect(
     listConnections(getDb(), { provider: "anthropic" }).map((c) => c.name),
   ).toEqual(["my-anthropic"]);
+});
+
+test("seeds the managed connection even without configured profiles", () => {
+  seedConfig({});
+
+  initializeProviderConnections();
+
+  expect(getConnection(getDb(), "cadet")).toMatchObject({
+    provider: "cadet",
+    auth: { type: "platform" },
+  });
+});
+
+test("backfills defaults and direct overrides while preserving explicit and inherited connections", () => {
+  delete process.env.IS_CLOUD;
+  const explicit = { provider: "anthropic", provider_connection: "custom" };
+  const inherited = { profile: "fast" };
+  writeFileSync(
+    join(process.env.CADET_WORKSPACE_DIR!, "config.json"),
+    JSON.stringify({
+      llm: {
+        default: { provider: "anthropic" },
+        profiles: { fast: explicit },
+        callSites: { mainAgent: inherited, summary: { provider: "ollama" } },
+      },
+    }),
+  );
+
+  initializeProviderConnections();
+
+  expect(loadRawConfig().llm).toEqual({
+    default: {
+      provider: "anthropic",
+      provider_connection: "anthropic-personal",
+    },
+    profiles: { fast: explicit },
+    callSites: {
+      mainAgent: inherited,
+      summary: { provider: "ollama", provider_connection: "ollama-personal" },
+    },
+  });
+  expect(getConnection(getDb(), "ollama-personal")?.auth).toEqual({
+    type: "none",
+  });
 });

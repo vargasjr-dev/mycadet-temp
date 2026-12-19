@@ -1,29 +1,13 @@
-/**
- * Boot-time backfill: migrates existing config.json from the legacy
- * `provider` + `source` model to the new `provider_connection` model.
- *
- * Walks three locations in `llm.*` on every boot:
- *   - `llm.default`           — the legacy raw base blob still present in older configs
- *   - `llm.profiles.*`        — named alternate profiles (fast/balanced/...)
- *   - `llm.callSites.*`       — per-call-site overrides with bare `provider`
- *
- * Idempotent: any object that already has `provider_connection` is skipped.
- * Only modifies config.json when at least one location needs updating.
- *
- * The `default` and `callSites` walks were added alongside Phase 1.1 of the
- * post-v1 inference-providers cleanup: dispatch now throws on missing
- * `provider_connection` instead of silently falling back to legacy
- * `getProvider(name)`, so existing configs need an explicit field on the
- * default profile and on any legacy bare-`provider` callsite override.
- */
 import { getIsCloud } from "../../config/env-registry.js";
 import { loadRawConfig, saveRawConfig } from "../../config/loader.js";
-import type { DrizzleDb } from "../../persistence/db-connection.js";
+import { type DrizzleDb, getDb } from "../../persistence/db-connection.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getLogger } from "../../util/logger.js";
 import { isObjectRecord } from "../../util/object.js";
-import { CLOUD_ROUTABLE_PROVIDERS } from "../cadet-model-routing.js";
-import { CADET_CLOUD_CONNECTION_NAME } from "../cadet-model-routing.js";
+import {
+  CADET_CLOUD_CONNECTION_NAME,
+  CLOUD_ROUTABLE_PROVIDERS,
+} from "../cadet-model-routing.js";
 import { isConnectionCompatibleWithModel } from "../connection-model-compat.js";
 import {
   PROVIDERS_REQUIRING_BASE_URL_AND_MODELS,
@@ -38,30 +22,15 @@ import {
 
 const log = getLogger("provider-connections-backfill");
 
-/**
- * Seed canonical provider_connections and backfill any legacy config locations
- * that pre-date the connection field.
- *
- * Runs on every daemon boot — both halves are idempotent and cheap
- * (O(profiles + callSites), typically ≤20 entries total). Designed to:
- *   - propagate new canonical connections as they're added in future versions
- *   - self-heal manual config.json edits that drop the connection field
- *
- * Steps:
- *   1. Upsert canonical connections.
- *   2. Walk `llm.default`, `llm.profiles.*`, `llm.callSites.*` in config.json.
- *   3. For each entry without `provider_connection`, derive one from the
- *      entry's `provider` field + the global inference mode and write it back.
- *   4. Save config.json if any entry was updated.
- */
-export function runProviderConnectionsBackfill(db: DrizzleDb): void {
+export function initializeProviderConnections(): void {
   try {
+    const db = getDb();
     seedCanonicalConnections(db);
     backfillConfigProfiles(db);
   } catch (err) {
     log.error(
       { err },
-      "provider_connections backfill failed — will retry on next boot",
+      "Provider connection initialization failed. Will retry on next boot.",
     );
   }
 }
@@ -74,108 +43,52 @@ function backfillConfigProfiles(db: DrizzleDb): void {
   }
 
   const isCloud = getIsCloud();
-  const globalMode = isCloud ? "managed" : "your-own";
-
   let changed = false;
 
-  // 1. The default profile — every dispatch path's terminal fallback.
-  const defaultProfile = llm.default;
-  if (isObjectRecord(defaultProfile)) {
+  function visit(entry: unknown, label: string): void {
     if (
-      ensureProviderConnection(defaultProfile, "<llm.default>", db, globalMode)
+      isObjectRecord(entry) &&
+      ensureProviderConnection(entry, label, db, isCloud)
     ) {
-      llm.default = defaultProfile;
       changed = true;
     }
   }
 
-  // 2. Named alternate profiles.
-  const profiles = llm.profiles;
-  if (isObjectRecord(profiles)) {
-    for (const [profileName, profileVal] of Object.entries(profiles)) {
-      const profile = profileVal;
-      if (!isObjectRecord(profile)) {
-        continue;
-      }
-      if (ensureProviderConnection(profile, profileName, db, globalMode)) {
-        profiles[profileName] = profile;
-        changed = true;
-      }
-    }
-    if (changed) {
-      llm.profiles = profiles;
+  visit(llm.default, "<llm.default>");
+  if (isObjectRecord(llm.profiles)) {
+    for (const [name, profile] of Object.entries(llm.profiles)) {
+      visit(profile, name);
     }
   }
-
-  // 3. Per-call-site overrides. Only legacy entries with a bare `provider`
-  //    field need backfill — entries that just point at a `profile` already
-  //    inherit `provider_connection` from there.
-  const callSites = llm.callSites;
-  if (isObjectRecord(callSites)) {
-    for (const [callSiteName, callSiteVal] of Object.entries(callSites)) {
-      const callSite = callSiteVal;
-      if (!isObjectRecord(callSite)) {
-        continue;
-      }
-      // Only touch overrides that explicitly set `provider` — the typical
-      // case is `{profile: "fast"}`, which has no provider and inherits
-      // through `resolveCallSiteConfig` deep-merge.
-      if (callSite.provider == null) {
-        continue;
-      }
-      if (
-        ensureProviderConnection(
-          callSite,
-          `<llm.callSites.${callSiteName}>`,
-          db,
-          globalMode,
-        )
-      ) {
-        callSites[callSiteName] = callSite;
-        changed = true;
-      }
-    }
-    if (changed) {
-      llm.callSites = callSites;
+  if (isObjectRecord(llm.callSites)) {
+    for (const [name, override] of Object.entries(llm.callSites)) {
+      visit(override, `<llm.callSites.${name}>`);
     }
   }
 
   if (changed) {
-    raw.llm = llm;
     saveRawConfig(raw);
     log.info("Saved config.json after provider_connection backfill");
   }
 }
 
-/**
- * Ensure a profile-shaped config object has `provider_connection` set.
- *
- * Mutates `entry` in place when it has `provider` but no `provider_connection`,
- * deriving the canonical connection name from the global auth mode. If a
- * `*-personal` connection is needed and doesn't yet exist in the DB, this
- * also creates it (lazy bootstrap of user-mode credential rows).
- *
- * Returns `true` if the entry was changed, `false` otherwise.
- */
 function ensureProviderConnection(
   entry: Record<string, unknown>,
   entryLabel: string,
   db: DrizzleDb,
-  globalMode: string,
+  isCloud: boolean,
 ): boolean {
-  // Treat empty/whitespace strings the same as missing — `resolveDefaultProvider`
-  // (and friends) use a falsy check on the field, so a manually cleared
-  // `provider_connection: ""` would otherwise skip backfill and then hard-throw
-  // at runtime. Self-heal those alongside null/undefined.
   const existing = entry.provider_connection;
-  const hasValid = typeof existing === "string" && existing.trim() !== "";
-  if (hasValid) {
+  if (typeof existing === "string" && existing.trim() !== "") {
     return false;
   }
 
-  const provider =
-    typeof entry.provider === "string" ? entry.provider : undefined;
-  if (!provider) {
+  const provider = entry.provider;
+  if (
+    typeof provider !== "string" ||
+    !provider ||
+    ROUTING_IDENTITY_PROVIDERS.has(provider)
+  ) {
     return false;
   }
 
@@ -187,43 +100,15 @@ function ensureProviderConnection(
     return false;
   }
 
-  // Routing identities carry their target in the provider value itself —
-  // dispatch resolves the row per-request (cadet via the model's managed
-  // upstream, chatgpt via the subscription row). Stamping a provider-keyed
-  // row here would misroute them.
-  if (ROUTING_IDENTITY_PROVIDERS.has(provider)) {
-    return false;
-  }
-
+  // Prefer a compatible user connection before assigning managed billing.
   let connectionName: string;
-
-  // For user-owned entries, an existing connection for the entry's provider
-  // wins over the mode-derived default. Only user-brought connections can
-  // match — the canonical `cadet` row carries the `cadet` sentinel
-  // provider, never a concrete upstream. Without this, the cloud branch
-  // would silently switch a connection-less BYOK-intent profile onto the
-  // billed cloud connection, and the your-own branch would create a
-  // parallel `-personal` row (pointing at an empty credential slot) when a
-  // custom-named connection already exists.
-  //
-  // Managed-owned entries are excluded: a cloud preset must stay on the
-  // cloud route, not start dispatching against a key the user brought for
-  // their own profiles. `entryLabel` is the profile name for the
-  // `llm.profiles.*` walk; the other walks pass bracketed labels that never
-  // collide with canonical names.
-  const isManagedOwned = entry.provider === "cadet";
   const entryModel = typeof entry.model === "string" ? entry.model : undefined;
-  const existingForProvider = isManagedOwned
-    ? undefined
-    : listConnections(db, { provider }).find((c) =>
-        isConnectionCompatibleWithModel(c, entryModel),
-      );
+  const existingForProvider = listConnections(db, { provider }).find((c) =>
+    isConnectionCompatibleWithModel(c, entryModel),
+  );
   if (existingForProvider) {
     connectionName = existingForProvider.name;
-  } else if (
-    globalMode === "managed" &&
-    CLOUD_ROUTABLE_PROVIDERS.has(provider)
-  ) {
+  } else if (isCloud && CLOUD_ROUTABLE_PROVIDERS.has(provider)) {
     // All managed-routable providers share the single provider-agnostic
     // `cadet` connection; the upstream is recovered per-request from the
     // profile's `provider` field.
