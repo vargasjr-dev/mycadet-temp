@@ -19,7 +19,7 @@ import {
   buildShellSpawnFlags,
 } from "../../util/shell-invocation.js";
 import { SHELL_DID_NOT_START_MESSAGE } from "../shared/shell-output.js";
-import { buildSanitizedEnv } from "./safe-env.js";
+import { buildBashEnv } from "./safe-env.js";
 
 const DEFAULT_SANITIZED_BASH_TIMEOUT_MS = 30_000;
 
@@ -68,7 +68,7 @@ export function runSanitizedBash(
     const child = spawn(wrapped.command, wrapped.args, {
       cwd: getWorkspaceDir(),
       stdio: ["ignore", "pipe", "pipe"],
-      env: buildSanitizedEnv(),
+      env: buildBashEnv(),
       ...buildShellSpawnFlags(),
     });
     const launch = watchShellProcessStart(child);

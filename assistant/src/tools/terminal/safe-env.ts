@@ -10,7 +10,13 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, win32 } from "node:path";
 
 import { getGatewayInternalBaseUrl } from "../../config/env.js";
+import { isPluginDisabled } from "../../plugins/disabled-state.js";
+import {
+  isInsidePluginRoot,
+  listInstalledPluginDirs,
+} from "../../plugins/installed-plugin-dirs.js";
 import { getDataDir, getWorkspaceDir } from "../../util/layout.js";
+import { readPluginManifest } from "../../util/plugin-manifest.js";
 import {
   pathListDelimiter,
   prependUniquePathEntries,
@@ -268,6 +274,40 @@ function appendUniquePathEntries(
     }
   }
   return parts.join(separator);
+}
+
+/** Only sandbox Bash and `assistant bash` should search plugin executables. */
+export function buildBashEnv(): Record<string, string> {
+  const env = buildSanitizedEnv();
+  // Never replace the OS fallback search path with plugin-only directories.
+  if (!env.PATH) {
+    return env;
+  }
+  const bins: string[] = [];
+  // Recheck on each launch so installs and toggles take effect immediately.
+  for (const { name, dir } of listInstalledPluginDirs()) {
+    const bin = join(dir, "bin");
+    if (bin.includes(pathListDelimiter()) || isPluginDisabled(name)) {
+      continue;
+    }
+    try {
+      if (
+        !statSync(bin, { throwIfNoEntry: false })?.isDirectory() ||
+        !isInsidePluginRoot(bin, dir)
+      ) {
+        continue;
+      }
+      readPluginManifest(dir);
+      bins.push(bin);
+    } catch {
+      // Missing bin, invalid manifest, or an uninstall during discovery.
+    }
+  }
+  if (bins.length > 0) {
+    // Workspace and system commands win. Break plugin ties by install path.
+    env.PATH = appendUniquePathEntries(env.PATH, bins.sort());
+  }
+  return env;
 }
 
 export function buildSanitizedEnv(

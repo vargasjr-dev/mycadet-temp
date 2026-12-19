@@ -16,3 +16,14 @@ This repo is home to all of the default plugins that the Cadet team develops out
 Each top level directory is its own plugin. Top level directories can extend existing
 open source agent plugins repo to make them more compatible with Cadet until the changes
 are merged upstream.
+
+## Shell commands
+
+Put executable files in the plugin's top-level `bin/` directory. For example,
+a plugin shipping `bin/gym` can handle `gym lessons propose` with its own
+argument parser. For scripts, include a shebang and commit the executable bit.
+
+The sandbox Bash tool and `assistant bash` append enabled plugins' directories
+to `PATH` at launch. Existing commands take precedence, followed by plugins
+in install path order. Enabling, disabling or uninstalling a plugin affects
+the next shell launch without a daemon restart.
