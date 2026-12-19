@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { pluginInteractionsSyncTag } from "@mycadet/assistant-api";
+import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
+import { useBusSubscription } from "@/hooks/use-bus-subscription";
 import { Button, Card } from "@mycadet/design-library";
 import {
   getPendingInteractions,
@@ -13,24 +16,34 @@ type Prompt = NonNullable<ConversationPendingInteractions["pendingPlugin"]>;
 type Decision = { accepted: true; text: string } | { accepted: false };
 
 export function PluginInteractionSlot({
-  assistantId,
   conversationId,
-  busy,
 }: {
-  assistantId: string;
   conversationId: string;
-  busy: boolean;
 }) {
-  // A separate plugin process can register while the turn is running.
-  // Hydrate on navigation, then refresh only during a turn or an open prompt.
+  const assistantId = useActiveAssistantId();
   const { data, refetch } = useQuery({
     queryKey: ["pending-plugin", assistantId, conversationId],
     queryFn: async () =>
       (await getPendingInteractions(assistantId, conversationId))
         .pendingPlugin ?? null,
-    refetchInterval: (query) => (busy || query.state.data ? 1500 : false),
+    // Allow a change event to supersede an in-flight initial fetch.
+    initialData: null,
+    refetchOnMount: "always",
     gcTime: 0,
     retry: false,
+  });
+  useBusSubscription("sse.event", ({ message }) => {
+    if (
+      message.type === "sync_changed" &&
+      message.tags.includes(pluginInteractionsSyncTag(conversationId))
+    ) {
+      void refetch();
+    }
+  });
+  useBusSubscription("sse.opened", (event) => {
+    if (event.assistantId === assistantId) {
+      void refetch();
+    }
   });
   if (!data) {
     return null;

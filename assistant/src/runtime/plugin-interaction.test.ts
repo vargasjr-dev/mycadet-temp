@@ -3,12 +3,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeAll, expect, test } from "bun:test";
 
+import { startPluginInteractionWatcher } from "../daemon/plugin-interaction-watcher.js";
 import { ensurePluginApiShim } from "../plugins/ensure-plugin-api-shim.js";
 import { getWorkspaceDir } from "../util/layout.js";
+import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
 import {
   clear,
   getByConversation,
   getByKind,
+  register,
   removeByConversation,
   resolvePluginInteraction,
 } from "./pending-interactions.js";
@@ -55,6 +58,13 @@ async function pending() {
 }
 
 test("a separate plugin process and CLI share a single Guardian decision", async () => {
+  const changes: string[][] = [];
+  setBroadcastOverrideForTesting((message) => {
+    if (message.type === "sync_changed") {
+      changes.push(message.tags);
+    }
+  });
+  const stop = startPluginInteractionWatcher();
   const child = Bun.spawn([process.execPath, join(dir, "index.ts")], {
     env: { ...process.env, __CONVERSATION_ID: conversationId },
     stdout: "pipe",
@@ -62,6 +72,13 @@ test("a separate plugin process and CLI share a single Guardian decision", async
   });
   try {
     const { requestId } = await pending();
+    const tag = "conversation:plugin-test:plugin-interactions";
+    await waitForChange(1);
+    expect(changes).toEqual([[tag]]);
+    const confirm = ROUTES.find((r) => r.operationId === "confirm")!;
+    expect(() =>
+      confirm.handler({ body: { requestId, decision: "allow" } }),
+    ).toThrow("No pending interaction");
     const route = ROUTES.find(
       (r) => r.operationId === "plugin_interaction_response",
     )!;
@@ -114,9 +131,19 @@ test("a separate plugin process and CLI share a single Guardian decision", async
       accepted: true,
       values: { feedback: "Edited" },
     });
+    await waitForChange(2);
+    expect(changes).toEqual([[tag], [tag]]);
   } finally {
+    stop();
+    setBroadcastOverrideForTesting();
     child.kill();
     await child.exited;
+  }
+
+  async function waitForChange(count: number) {
+    for (let i = 0; i < 100 && changes.length < count; i++) {
+      await Bun.sleep(25);
+    }
   }
 }, 10000);
 
@@ -151,4 +178,28 @@ test("rejects indistinguishable actions", async () => {
   await expect(
     requestInteraction({ ...input, accept: input.dismiss }, { conversationId }),
   ).rejects.toThrow("distinct");
+});
+
+test("an expired plugin row invalidates the card even without another write", async () => {
+  register("abandoned", {
+    kind: "plugin",
+    conversationId,
+    pluginDetails: { request: input, expiresAt: Date.now() + 250 },
+  });
+  const snapshots: number[] = [];
+  setBroadcastOverrideForTesting((event) => {
+    if (event.type === "sync_changed") {
+      snapshots.push(getByKind("plugin").length);
+    }
+  });
+  const stop = startPluginInteractionWatcher();
+  try {
+    for (let i = 0; i < 100 && snapshots.length < 2; i++) {
+      await Bun.sleep(25);
+    }
+    expect(snapshots).toEqual([1, 0]);
+  } finally {
+    stop();
+    setBroadcastOverrideForTesting();
+  }
 });

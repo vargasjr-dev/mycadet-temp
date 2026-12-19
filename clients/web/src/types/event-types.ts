@@ -14,27 +14,6 @@ export interface UnknownEvent {
   conversationId?: string;
 }
 
-export type UserFacingInteractionKind =
-  | "plugin"
-  | "confirmation"
-  | "secret"
-  | "question"
-  | "acp_confirmation";
-/**
- * Allowlist of interaction kinds that signal the daemon has handed control
- * back to a person (vs intermediate host-proxy tool steps). Attention
- * tracking uses this to decide whether to clear processing/attention state
- * on `interaction_resolved`.
- */
-export const USER_FACING_INTERACTION_KINDS: ReadonlySet<string> =
-  new Set<UserFacingInteractionKind>([
-    "plugin",
-    "confirmation",
-    "secret",
-    "question",
-    "acp_confirmation",
-  ]);
-
 // ---------------------------------------------------------------------------
 // AssistantEvent union
 // ---------------------------------------------------------------------------

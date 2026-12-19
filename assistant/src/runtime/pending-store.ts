@@ -8,9 +8,10 @@ import { interactionSchema } from "./plugin-interaction.js";
 
 // This short-lived state belongs to the workspace, not the lifetime of a
 // daemon connection. Keep prompts and answers out of the diagnostic SELECT.
+export const PENDING_DATABASE = "pending-interactions.sqlite";
 let connection: { path: string; db: Database } | undefined;
 function database() {
-  const path = join(getDataDir(), "pending-interactions.sqlite");
+  const path = join(getDataDir(), PENDING_DATABASE);
   if (connection?.path === path) {
     return connection.db;
   }
@@ -32,6 +33,11 @@ function database() {
 export function insertPending(requestId: string, entry: PendingInteraction) {
   const db = database();
   db.query("DELETE FROM interactions WHERE expiresAt <= ?").run(Date.now());
+  const confirmation =
+    entry.kind === "confirmation" || entry.kind === "acp_confirmation"
+      ? entry.confirmationDetails
+      : undefined;
+  const plugin = entry.kind === "plugin" ? entry.pluginDetails : undefined;
   const inserted = db
     .query(
       `INSERT INTO interactions
@@ -46,10 +52,10 @@ export function insertPending(requestId: string, entry: PendingInteraction) {
       entry.conversationId ?? null,
       entry.kind,
       process.pid,
-      entry.confirmationDetails?.toolName ?? null,
-      entry.confirmationDetails?.riskLevel ?? null,
-      entry.pluginDetails ? JSON.stringify(entry.pluginDetails.request) : null,
-      entry.pluginDetails?.expiresAt ?? null,
+      confirmation?.toolName ?? null,
+      confirmation?.riskLevel ?? null,
+      plugin ? JSON.stringify(plugin.request) : null,
+      plugin?.expiresAt ?? null,
     );
   if (!inserted.changes) {
     throw new Error("Duplicate pending interaction");
@@ -174,4 +180,32 @@ export function readPluginAnswer(requestId: string) {
       [string, number]
     >("SELECT answer FROM interactions WHERE requestId=? AND owner=? AND kind='plugin'")
     .get(requestId, process.pid);
+}
+
+// Match the first visible request returned by GET /pending-interactions.
+// Watcher snapshots never need to load the plugin's text.
+export function visiblePluginRequests() {
+  const rows = database()
+    .query<
+      {
+        conversationId: string;
+        requestId: string;
+        expiresAt: number;
+        owner: number;
+      },
+      [number]
+    >(
+      `SELECT conversationId, requestId, expiresAt, owner FROM interactions
+      WHERE kind='plugin' AND ${pending} ORDER BY rowid`,
+    )
+    .all(Date.now());
+  const visible = new Map<string, string>();
+  let expiresAt = Infinity;
+  for (const row of rows) {
+    if (!visible.has(row.conversationId) && alive(row.owner)) {
+      visible.set(row.conversationId, row.requestId);
+      expiresAt = Math.min(expiresAt, row.expiresAt);
+    }
+  }
+  return { visible, expiresAt };
 }

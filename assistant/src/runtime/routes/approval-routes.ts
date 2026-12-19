@@ -12,7 +12,6 @@ import { z } from "zod";
 import { PendingToolQuestionSchema } from "../../api/responses/conversation-message.js";
 import { syncTerminalGuardianRequestStatus } from "../../approvals/guardian-request-status-sync.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
-import type { UserDecision } from "../../permissions/types.js";
 import { getConversationByKey } from "../../persistence/conversation-key-store.js";
 import {
   hasInteriorWhitespace,
@@ -33,17 +32,6 @@ import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 const log = getLogger("approval-routes");
 
-function canonicalizeConfirmDecision(params: {
-  decision: string;
-  interaction: NonNullable<ReturnType<typeof get>>;
-}): UserDecision | null {
-  const { decision } = params;
-  if (decision === "allow" || decision === "deny") {
-    return decision;
-  }
-  return null;
-}
-
 /**
  * POST /v1/confirm — resolve a pending confirmation by requestId.
  */
@@ -55,8 +43,12 @@ function handleConfirm({ body }: RouteHandlerArgs) {
     throw new BadRequestError("requestId is required");
   }
 
-  const peeked = get(requestId);
-  if (!peeked || peeked.kind === "plugin") {
+  const interaction = get(requestId);
+  if (
+    !interaction ||
+    (interaction.kind !== "confirmation" &&
+      interaction.kind !== "acp_confirmation")
+  ) {
     log.warn(
       { requestId, decision },
       "Confirmation POST for unknown requestId (already consumed or never registered)",
@@ -64,23 +56,14 @@ function handleConfirm({ body }: RouteHandlerArgs) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }
 
-  const effectiveDecision =
-    typeof decision === "string"
-      ? canonicalizeConfirmDecision({ decision, interaction: peeked })
-      : null;
-
-  if (effectiveDecision == null) {
+  if (decision !== "allow" && decision !== "deny") {
     throw new BadRequestError("decision must resolve to allow or deny");
   }
-
-  // Validation passed. Use get() here — the prompter (or ACP directResolve path)
-  // owns deregistration via pendingInteractions.resolvePendingInteraction().
-  const interaction = peeked;
 
   log.info(
     {
       requestId,
-      decision: effectiveDecision,
+      decision,
       toolName: interaction.confirmationDetails?.toolName,
       conversationId: interaction.conversationId,
     },
@@ -92,15 +75,15 @@ function handleConfirm({ body }: RouteHandlerArgs) {
   if (interaction.directResolve) {
     resolvePendingInteraction(
       requestId,
-      effectiveDecision === "allow" ? "approved" : "rejected",
+      decision === "allow" ? "approved" : "rejected",
     );
-    interaction.directResolve(effectiveDecision);
+    interaction.directResolve(decision);
     // When a guardian request was promoted for this confirmation, bring its
     // row to the matching terminal status and withdraw its cards; with no
     // such row the CAS misses and this is a no-op.
     void syncTerminalGuardianRequestStatus({
       requestId,
-      status: effectiveDecision === "allow" ? "approved" : "denied",
+      status: decision === "allow" ? "approved" : "denied",
       syncContext: "confirm-direct-resolve",
     });
     return { accepted: true };
@@ -113,7 +96,7 @@ function handleConfirm({ body }: RouteHandlerArgs) {
     );
   }
 
-  conversation.handleConfirmationResponse(requestId, effectiveDecision, {
+  conversation.handleConfirmationResponse(requestId, decision, {
     emissionContext: { source: "button" },
   });
 
@@ -273,7 +256,7 @@ function handleListPendingInteractions({ queryParams }: RouteHandlerArgs) {
   const question = questions[questions.length - 1];
 
   return {
-    pendingPlugin: plugin?.pluginDetails
+    pendingPlugin: plugin
       ? { requestId: plugin.requestId, ...plugin.pluginDetails.request }
       : null,
     pendingConfirmation: confirmation

@@ -25,6 +25,24 @@
 
 import { z } from "zod";
 
+/**
+ * Interaction kinds that are a prompt posed to the user. The `host_*` kinds
+ * are in-flight tool executions proxied to a client, which are the loop
+ * waiting on a machine rather than on a person.
+ */
+const promptKinds = [
+  "plugin",
+  "confirmation",
+  "acp_confirmation",
+  "question",
+  "secret",
+] as const;
+
+export type UserPromptInteractionKind = (typeof promptKinds)[number];
+export const USER_PROMPT_INTERACTION_KINDS: ReadonlySet<string> = new Set(
+  promptKinds,
+);
+
 export const InteractionResolutionStateSchema = z.enum([
   "approved",
   "rejected",
