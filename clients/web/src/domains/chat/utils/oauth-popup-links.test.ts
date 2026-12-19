@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ---------------------------------------------------------------------------
-// Module mocks — registered before the subject module is imported so the
+// Module mocks - registered before the subject module is imported so the
 // internal `Capacitor` and `openUrl` references resolve to these stubs.
 // ---------------------------------------------------------------------------
 
@@ -58,8 +58,8 @@ function setElectronPermissionsWindow(
   hostOS: "macos" | "windows",
   openSettings: (kind: string) => Promise<unknown>,
 ): void {
-  // detectElectronHostOS reads navigator.platform — the bridge carries no
-  // host marker — so the host OS is staged on the navigator, not window.cadet.
+  // detectElectronHostOS reads navigator.platform - the bridge carries no
+  // host marker, so the host OS is staged on the navigator, not window.cadet.
   Object.defineProperty(navigator, "platform", {
     value: hostOS === "windows" ? "Win32" : "MacIntel",
     configurable: true,
@@ -189,7 +189,7 @@ describe("oauth popup links", () => {
       isNativePlatformMock = true;
       setMockWindow({ open: null });
 
-      // Non-http(s) scheme — the OAuth heuristic is satisfied lexically by the
+      // Non-http(s) scheme - the OAuth heuristic is satisfied lexically by the
       // query string, but `getHttpUrl` rejects the scheme so we never dispatch.
       expect(
         openOAuthUrlInPopup(

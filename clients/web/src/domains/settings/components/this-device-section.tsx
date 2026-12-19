@@ -5,7 +5,7 @@ import { fetchMyDevice, type MyDeviceRecord } from "@/lib/devices/my-device";
 import { useTranslation } from "@/i18n";
 
 /**
- * "This device" — the paired-device row the assistant's gateway keeps for
+ * "This device" - the paired-device row the assistant's gateway keeps for
  * this browser, shown so the user can match it against the host-side
  * `cadet devices` list. The gateway stores only the hashed device id, so
  * that hash is the identity both sides share.

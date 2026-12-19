@@ -7,7 +7,7 @@
  * `window.__cadetQuoteReplyFromSelection()`. This hook:
  *
  * 1. Registers that global, which resolves the current selection to an
- *    assistant message and opens the reply bubble — reusing the same
+ *    assistant message and opens the reply bubble - reusing the same
  *    resolution logic as the web floating chip (`resolveAssistantSelection`).
  * 2. Posts `{ canReply }` to the `cadetTextSelection` script-message handler
  *    so native can gate the menu item to assistant-message selections only.
@@ -53,7 +53,7 @@ declare global {
 /**
  * Whether the surrounding native shell hosts the quote-and-reply action in the
  * OS text-selection menu. Only then should the web floating chip be suppressed
- * — otherwise (older shells, unsupported OS versions, plain mobile browsers)
+ * - otherwise (older shells, unsupported OS versions, plain mobile browsers)
  * the chip remains the sole reply affordance.
  */
 export function hasNativeQuoteReplyMenu(): boolean {
@@ -97,8 +97,8 @@ export function useNativeQuoteReply(
       handler.postMessage({ canReply });
     };
 
-    // `pointerdown` fires on finger contact — well before the long-press
-    // threshold that builds the native edit menu — and, unlike `selectstart`,
+    // `pointerdown` fires on finger contact - well before the long-press
+    // threshold that builds the native edit menu - and, unlike `selectstart`,
     // is reliably dispatched by the iOS WKWebView. At this point no selection
     // range exists yet, so eligibility is derived from the touched node rather
     // than the window selection. This primes native's `canReply` flag ahead of

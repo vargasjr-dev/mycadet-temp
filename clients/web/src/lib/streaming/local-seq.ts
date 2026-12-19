@@ -1,6 +1,6 @@
 /**
  * Per-conversation record of the highest global `seq` the live transcript
- * has applied for a conversation — "this conversation's on-screen state
+ * has applied for a conversation - "this conversation's on-screen state
  * reflects every event up to global seq L".
  *
  * This is the stream-side counterpart to `server-seq.ts`. Where the server
@@ -52,12 +52,12 @@ const localSeqByConversation = new Map<string, LocalSeqEntry>();
  * the conversation, and after a snapshot is applied (with the snapshot's
  * seq) so the local seq reflects both apply paths.
  *
- * `generation` is the seq generation `seq` belongs to — pass the current
+ * `generation` is the seq generation `seq` belongs to - pass the current
  * generation for a live-stream apply, or the request's issue-time generation
  * for a `/messages` snapshot anchor. When the frontier advances it adopts the
  * new value's generation, so the tag always tracks the value in force.
  *
- * A `null`/`undefined`/non-finite `seq` is ignored — there is nothing to
+ * A `null`/`undefined`/non-finite `seq` is ignored - there is nothing to
  * advance to.
  */
 export function recordLocalSeq(

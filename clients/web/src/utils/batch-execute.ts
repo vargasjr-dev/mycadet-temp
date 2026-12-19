@@ -5,7 +5,7 @@
  * Unlike `Promise.allSettled(items.map(fn))` which fires all N
  * requests immediately (blowing rate limits when N is large), this
  * processes at most `batchSize` items in parallel and stops on the
- * first failure — subsequent items are skipped because after a 429
+ * first failure - subsequent items are skipped because after a 429
  * every request in the same window will also 429.
  *
  * @param items     The items to process.

@@ -1,5 +1,5 @@
 /**
- * Persistence for the personality slider values — shared by research
+ * Persistence for the personality slider values - shared by research
  * onboarding's "Create my personality" step and the About Assistant
  * personality page.
  *
@@ -7,7 +7,7 @@
  * files as prose, so the raw dial positions would otherwise be lost the
  * moment the page unmounts. They're kept as a JSON sidecar in the
  * assistant's workspace (like the avatar's `character-traits.json`), so
- * the sliders reopen where the user left them — on any device — and the
+ * the sliders reopen where the user left them (on any device) and the
  * overview's Personality card can draw them as its signature mark.
  */
 
@@ -37,7 +37,7 @@ function isSliderValues(value: unknown): value is PersonalitySliderValues {
 }
 
 /**
- * Fill every axis so untouched sliders persist their centered default —
+ * Fill every axis so untouched sliders persist their centered default -
  * a partial record would reopen with a mix of saved and phantom values
  * after the axis list changes.
  */
@@ -54,7 +54,7 @@ export function completeSliderValues(
 
 /**
  * Resolves `null` only when the sidecar was never persisted (a 404); every
- * other failure — non-OK response, network error, malformed JSON — throws.
+ * other failure (non-OK response, network error, malformed JSON) throws.
  * Callers rely on that split: a missing sidecar falls back to neutral
  * defaults, but a transient read error must degrade to no-stat rather than
  * overwrite a user's saved dials with an all-centered flat line.

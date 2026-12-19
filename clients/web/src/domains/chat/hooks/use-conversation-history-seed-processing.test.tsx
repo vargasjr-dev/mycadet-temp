@@ -13,7 +13,7 @@ import { useChatSessionStore } from "@/domains/chat/chat-session-store";
 // `use-history-pagination` is stubbed so the test drives the post-load
 // (data-apply) effect directly; `latestPage.processing` carries the daemon's
 // authoritative flag under test. The interactions API is stubbed to `{}` so
-// the effect's async pending-interaction restore makes no network call — the
+// the effect's async pending-interaction restore makes no network call - the
 // synchronous `seedSnapshot` is all this test asserts on.
 // ---------------------------------------------------------------------------
 const realPaginationModule =
@@ -96,12 +96,12 @@ afterEach(() => {
   useChatSessionStore.setState({ snapshot: null, optimisticSends: [] });
 });
 
-describe("useConversationHistory — seed carries the authoritative processing flag", () => {
+describe("useConversationHistory - seed carries the authoritative processing flag", () => {
   test("plants processing:false from the fetched page onto the snapshot", () => {
     /**
      * The `snapshotProcessing === false` close-gate and the stream reducer
      * (`nextProcessingState`) can only work from a defined flag, and only the
-     * seed can plant one — a snapshot seeded without it is pinned to the
+     * seed can plant one - a snapshot seeded without it is pinned to the
      * `undefined` sentinel for its whole life, leaving a stuck "Thinking…"
      * indicator unrecoverable without a page refresh.
      */

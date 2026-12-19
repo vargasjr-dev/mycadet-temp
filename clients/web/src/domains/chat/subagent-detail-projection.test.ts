@@ -5,7 +5,7 @@
  * The core safety net is the **no-drift property test**: it drives the projector
  * one store-mutation at a time (append vs text-coalesce mutate-last, exactly as
  * `subagent-store.receiveEvent` does) and asserts the incremental `Map` always
- * deep-equals a full `buildSubagentStepDetails` rebuild — so the O(Δ) replay can
+ * deep-equals a full `buildSubagentStepDetails` rebuild, so the O(Δ) replay can
  * never diverge from the O(n) source of truth, including failed web_search
  * payloads keyed by `toolUseId` and thinking payloads keyed by event id.
  */
@@ -39,7 +39,7 @@ const makeEvent = createMakeEvent(nextEventId);
 // Bind the shared simulator/generator to this suite's `makeEvent`. The detail
 // suite attaches tool metadata to `error` events that CLOSE an in-flight tool
 // (`errorEventsCarryToolMeta`) so the failed-tool payload is keyed by
-// `toolUseId` and carries the error — its one divergence from the step suite.
+// `toolUseId` and carries the error - its one divergence from the step suite.
 function coalesceText(
   events: SubagentTimelineEvent[],
   delta: string,
@@ -84,7 +84,7 @@ function expectMapsEqual(
 // Per-diff-class unit tests
 // ---------------------------------------------------------------------------
 
-describe("createIncrementalDetailProjection — per-diff-class", () => {
+describe("createIncrementalDetailProjection - per-diff-class", () => {
   test("first call / empty cache builds via full rebuild", () => {
     const p = createIncrementalDetailProjection();
     const events: SubagentTimelineEvent[] = [
@@ -213,7 +213,7 @@ describe("createIncrementalDetailProjection — per-diff-class", () => {
     const first = p.project(events);
     const id = events[0]!.id;
     expect(first.get(id)?.thinkingText).toBe("short");
-    // Grow past 160 chars — unlike steps, the thinking payload carries the FULL
+    // Grow past 160 chars - unlike steps, the thinking payload carries the FULL
     // content, so it keeps changing every delta (no clamp shortcut).
     const tail = "x".repeat(300);
     events = coalesceText(events, tail, events[0]!.timestamp);
@@ -338,7 +338,7 @@ describe("createIncrementalDetailProjection — per-diff-class", () => {
     // `mapDetailEvents` restarts event ids at `detail-1` for EACH subagent. When
     // the panel is reused across a subagent switch and both subagents have
     // exactly ONE event, the last ids collide on `detail-1`. The previous (tool)
-    // entry must NOT survive into subagent B's map — only id equality would have
+    // entry must NOT survive into subagent B's map - only id equality would have
     // let it through; the text-coalescing content-shape guards force a full
     // rebuild instead.
     const p = createIncrementalDetailProjection();
@@ -354,7 +354,7 @@ describe("createIncrementalDetailProjection — per-diff-class", () => {
       },
     ];
     p.project(subagentA);
-    // Subagent B: a single text event — SAME id `detail-1`, different object.
+    // Subagent B: a single text event - SAME id `detail-1`, different object.
     const subagentB: SubagentTimelineEvent[] = [
       {
         id: "detail-1",
@@ -364,7 +364,7 @@ describe("createIncrementalDetailProjection — per-diff-class", () => {
       },
     ];
     const map = p.project(subagentB);
-    // Must deep-equal a full rebuild of B — no stale tool entry from A.
+    // Must deep-equal a full rebuild of B - no stale tool entry from A.
     expectMapsEqual(map, buildSubagentStepDetails(subagentB));
     expect(map.has("tu-a")).toBe(false);
   });
@@ -413,10 +413,10 @@ describe("createIncrementalDetailProjection — per-diff-class", () => {
 });
 
 // ---------------------------------------------------------------------------
-// No-drift property test — the core safety net.
+// No-drift property test - the core safety net.
 // ---------------------------------------------------------------------------
 
-describe("createIncrementalDetailProjection — no-drift property", () => {
+describe("createIncrementalDetailProjection - no-drift property", () => {
   const seeds = [1, 7, 42, 1337, 99999];
   for (const seed of seeds) {
     test(`seed ${seed}: incremental Map deep-equals full rebuild after every mutation (N=300)`, () => {
@@ -437,10 +437,10 @@ describe("createIncrementalDetailProjection — no-drift property", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Incremental-work guard — reducer invocations must be ~O(N), not O(N²).
+// Incremental-work guard - reducer invocations must be ~O(N), not O(N²).
 // ---------------------------------------------------------------------------
 
-describe("createIncrementalDetailProjection — incremental-work guard", () => {
+describe("createIncrementalDetailProjection - incremental-work guard", () => {
   function countReducerCalls(n: number): number {
     let calls = 0;
     const counting = (

@@ -36,8 +36,8 @@ afterEach(() => {
 
 describe("chat utilities", () => {
   describe("formatVoiceError", () => {
-    // detectElectronHostOS reads navigator.platform — the bridge carries no
-    // host marker — so the host OS is staged on the navigator, not window.cadet.
+    // detectElectronHostOS reads navigator.platform - the bridge carries no
+    // host marker, so the host OS is staged on the navigator, not window.cadet.
     const realPlatform = navigator.platform;
     const setHostPlatform = (value: string) => {
       Object.defineProperty(window.navigator, "platform", {

@@ -14,7 +14,7 @@ import { getVoiceInputMediaStream } from "@/utils/voice-input-device";
  * `AudioEngineController` algorithm.
  *
  * When `stream` is provided the hook reuses it for analysis and does NOT stop
- * its tracks on cleanup — the caller owns the stream lifecycle. When `stream`
+ * its tracks on cleanup - the caller owns the stream lifecycle. When `stream`
  * is omitted the hook opens its own `getUserMedia` stream and stops it on
  * cleanup (original behaviour).
  *
@@ -91,7 +91,7 @@ export function useAudioAmplitude({
     }
 
     if (externalStream) {
-      // Reuse the caller-owned stream — don't stop its tracks on cleanup.
+      // Reuse the caller-owned stream - don't stop its tracks on cleanup.
       attachStream(externalStream);
     } else {
       // Open our own stream; we own its lifecycle.

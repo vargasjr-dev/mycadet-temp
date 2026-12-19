@@ -13,7 +13,7 @@ interface UseSaveSlackConfigOptions {
 /**
  * Shared mutation for saving Slack channel credentials (bot token + app token).
  * Invalidates channel readiness on settle so all consumers see fresh state,
- * and drops the cached Slack channel list and workspace roster — new
+ * and drops the cached Slack channel list and workspace roster - new
  * credentials may point at a different workspace, whose channels/members the
  * old caches would misreport.
  */

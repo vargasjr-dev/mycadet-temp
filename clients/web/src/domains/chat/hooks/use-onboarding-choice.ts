@@ -3,7 +3,7 @@
  *
  * Phase transitions: `pending` → `visible` → `dismissed`.
  * The card becomes visible when all conditions are met (native, did onboarding,
- * greeting arrived, and the handoff is choice-eligible — see
+ * greeting arrived, and the handoff is choice-eligible - see
  * `onboardingChoiceEligible` below). Once dismissed it never reappears.
  */
 
@@ -27,8 +27,8 @@ interface UseOnboardingChoiceOptions {
    * selected no tasks during prechat (so the card's task chooser has work to
    * do) AND the handoff did not auto-send a hidden kickoff message
    * (`initialMessageHidden` on the pre-chat context). Hidden-kickoff flows
-   * (research onboarding's "Let's chat") script the assistant's first reply —
-   * including its own choice surface — so the legacy card must never stack on
+   * (research onboarding's "Let's chat") script the assistant's first reply -
+   * including its own choice surface, so the legacy card must never stack on
    * top. Derived from the validated pre-chat context by
    * `useOnboardingOrchestrator`.
    */

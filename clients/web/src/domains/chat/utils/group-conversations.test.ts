@@ -216,7 +216,7 @@ describe("groupConversations · bucket routing", () => {
   });
 
   test("does not reroute a foreground thread with source=auto-analysis", () => {
-    // `source` alone is not enough — it must be a background thread.
+    // `source` alone is not enough - it must be a background thread.
     const result = groupConversations([
       makeConversation({ conversationId: "a", source: "auto-analysis" }),
     ]);
@@ -252,7 +252,7 @@ describe("groupConversations · bucket routing", () => {
   });
 
   test("excludes archived conversations from every bucket", () => {
-    // archivedAt !== null means the thread is archived — it shouldn't
+    // archivedAt !== null means the thread is archived - it shouldn't
     // appear in the sidebar at all.
     const result = groupConversations([
       makeConversation({

@@ -11,7 +11,7 @@
  *
  * Only *inline* code is considered. Fenced blocks arrive as `<pre><code>`, and
  * a path inside a shell transcript or code sample is content being quoted, not
- * a file the user is meant to click — so the walk never descends into `<pre>`.
+ * a file the user is meant to click, so the walk never descends into `<pre>`.
  * `<a>` is skipped for the same reason as `rehype-redacted-credential`: the
  * resolved link renders a button, which is invalid nested inside an anchor and
  * would double-fire the surrounding navigation.
@@ -69,7 +69,7 @@ function walk(node: HastNode): void {
       if (path !== null && text !== undefined) {
         // Rewritten in place so the element keeps its position among its
         // siblings. `raw` preserves the author's spelling (usually an
-        // absolute `/workspace/...` path) — the link shows the text the
+        // absolute `/workspace/...` path) - the link shows the text the
         // assistant actually wrote, while `path` carries the workspace-relative
         // form the daemon routes expect.
         child.tagName = WORKSPACE_PATH_TAG;

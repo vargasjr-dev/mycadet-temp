@@ -1,5 +1,5 @@
 /**
- * Tests for ``domains/account/handle.ts`` — the discriminator mapping and
+ * Tests for ``domains/account/handle.ts`` - the discriminator mapping and
  * the rate-limit-throws contract. Mirrors the user-handle surface in
  * ``domains/account/profile.ts``; the surfaces share an error-code
  * vocabulary by design, so any divergence between these two files is a
@@ -25,7 +25,7 @@ import {
 describe("HANDLE_ERROR_COPY", () => {
   test("covers every backend error code", () => {
     // Mirror of the cloud api's handle-validation constants.
-    // Keep in sync — adding a new code on the backend requires a copy
+    // Keep in sync - adding a new code on the backend requires a copy
     // string here. The set is identical to the user-handle surface by
     // design (same vocabulary, same copy strings).
     const backendCodes = [
@@ -50,7 +50,7 @@ describe("HANDLE_ERROR_COPY", () => {
 });
 
 // ---------------------------------------------------------------------------
-// updateAssistantHandle — response mapping
+// updateAssistantHandle - response mapping
 // ---------------------------------------------------------------------------
 
 function mockFetch(status: number, body: unknown): typeof globalThis.fetch {
@@ -119,7 +119,7 @@ describe("updateAssistantHandle", () => {
 
   test("returns invalid with null code when DRF gives plain string", async () => {
     // The user surface has this same fallback; the assistant validator
-    // raises with ``code=`` so this is mostly defensive — but if a future
+    // raises with ``code=`` so this is mostly defensive, but if a future
     // change in the serializer falls back to a plain ValidationError, we
     // want the wrapper to keep mapping it to ``invalid`` (not ``error``).
     const original = globalThis.fetch;
@@ -151,12 +151,12 @@ describe("updateAssistantHandle", () => {
 });
 
 // ---------------------------------------------------------------------------
-// checkAssistantHandleAvailable — probe-failure modes
+// checkAssistantHandleAvailable - probe-failure modes
 //
 // The save gate in AssistantHandleSection treats a thrown probe as
 // "unknown, allow save" rather than "blocked". A regression to
 // ``return { available: false }`` on 429/5xx would silently lock users out
-// during a rate-limit window or transient outage — these tests pin that
+// during a rate-limit window or transient outage - these tests pin that
 // behavior.
 // ---------------------------------------------------------------------------
 

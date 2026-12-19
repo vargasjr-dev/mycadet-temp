@@ -28,13 +28,13 @@ import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 /**
  * Why a stream client connection ended.
  *
- * - `"watchdog"` — the idle watchdog aborted the connection because no SSE
+ * - `"watchdog"` - the idle watchdog aborted the connection because no SSE
  *   traffic arrived within the configured window (silent stall).
- * - `"cancelled"` — the consumer cancelled the stream (e.g. teardown).
- * - `"error"` — the SDK surfaced a transport error.
- * - `"ended"` — the server closed the stream / the iterator completed
+ * - `"cancelled"` - the consumer cancelled the stream (e.g. teardown).
+ * - `"error"` - the SDK surfaced a transport error.
+ * - `"ended"` - the server closed the stream / the iterator completed
  *   without an abort or error.
- * - `"aborted"` — safety-net reason recorded when the abort signal fired
+ * - `"aborted"` - safety-net reason recorded when the abort signal fired
  *   but the transport never reported a more specific reason. Normally
  *   upgraded to one of the above by the transport's teardown path.
  */
@@ -195,7 +195,7 @@ export function markClientEstablished(clientId: string): void {
  * distinguishes data frames (yielded through the iterator) from
  * heartbeat comments (`data === undefined`), so a reader can tell
  * "bytes are flowing" apart from "the daemon is still keeping the
- * socket warm" — the fingerprint of a half-open connection.
+ * socket warm" - the fingerprint of a half-open connection.
  */
 export function recordSseTraffic(clientId: string, isData: boolean): void {
   const client = clients.get(clientId);
@@ -309,7 +309,7 @@ export function ingestReplayedEnvelopes(
 }
 
 /**
- * Return a snapshot of all stream clients — live and recently-ended —
+ * Return a snapshot of all stream clients - live and recently-ended -
  * in registration order. Ended connections retain their final
  * `dataFrames`/`keepalives` counters and an `endReason`, so a reconnect
  * that stopped receiving events can be diagnosed alongside the live
@@ -329,10 +329,10 @@ export function getSseEvents(limit = MAX_EVENTS): SseDebugEventEntry[] {
 
 /**
  * The buffered tail for one conversation with `seq > sinceSeq`, in ascending
- * seq order — the events to replay onto a fresh snapshot during resync. The
+ * seq order - the events to replay onto a fresh snapshot during resync. The
  * entries are envelopes already, so no reconstruction is needed.
  *
- * Returns `null` to signal "no safe replay — take the snapshot wholesale" when
+ * Returns `null` to signal "no safe replay - take the snapshot wholesale" when
  * either: there is no version anchor (`sinceSeq` null), or the ring no longer
  * covers the cursor. The ring evicts oldest-first ({@link MAX_EVENTS}), so its
  * retained entries are a seq-ordered suffix of the global stream; if the oldest
@@ -373,7 +373,7 @@ export function getSseEnvelopesSince(
 
 /**
  * Mark a client connection as ended, retaining it (with its final
- * counters) for post-hoc inspection instead of deleting it. Idempotent —
+ * counters) for post-hoc inspection instead of deleting it. Idempotent -
  * safe to call multiple times (for example from both the abort listener
  * and the transport's teardown path).
  *

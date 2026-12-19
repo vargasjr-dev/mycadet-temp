@@ -6,7 +6,7 @@ beforeEach(() => {
   useEdgeSwipeArbiterStore.setState({ backOwnerCount: 0, openRowCount: 0 });
 });
 
-describe("useEdgeSwipeArbiterStore — back-swipe owners", () => {
+describe("useEdgeSwipeArbiterStore - back-swipe owners", () => {
   test("register/unregister balances back to zero", () => {
     const { registerBackOwner, unregisterBackOwner } =
       useEdgeSwipeArbiterStore.getState();
@@ -35,7 +35,7 @@ describe("useEdgeSwipeArbiterStore — back-swipe owners", () => {
   });
 });
 
-describe("useEdgeSwipeArbiterStore — open swipe-action rows", () => {
+describe("useEdgeSwipeArbiterStore - open swipe-action rows", () => {
   test("register/unregister balances back to zero", () => {
     const { registerOpenRow, unregisterOpenRow } =
       useEdgeSwipeArbiterStore.getState();
@@ -63,7 +63,7 @@ describe("useEdgeSwipeArbiterStore — open swipe-action rows", () => {
   });
 });
 
-describe("useEdgeSwipeArbiterStore — independence of the two owner kinds", () => {
+describe("useEdgeSwipeArbiterStore - independence of the two owner kinds", () => {
   test("open rows and back owners are tracked separately", () => {
     const { registerBackOwner, registerOpenRow, unregisterOpenRow } =
       useEdgeSwipeArbiterStore.getState();

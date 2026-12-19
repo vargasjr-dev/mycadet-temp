@@ -16,7 +16,7 @@ import { ElectronHostOS } from "@mycadet/ipc-contract";
  * `code` name differs from Electron's. Letters (`KeyA`), digits (`Digit1`),
  * and function keys (`F1`) are derived programmatically in
  * {@link mainKeyFromEvent}, so only the special cases live here. Keyed on
- * `code` (not `key`) so the result is layout- and modifier-stable — e.g.
+ * `code` (not `key`) so the result is layout- and modifier-stable - e.g.
  * Shift+`/` still resolves to the slash key rather than `?`.
  */
 const CODE_TO_KEY: Record<string, string> = {

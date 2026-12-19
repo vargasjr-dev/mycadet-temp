@@ -10,7 +10,7 @@ import { useTranscriptMessageById } from "@/domains/chat/hooks/use-transcript-me
  * Reasoning text for a thinking detail drawer, re-derived from the rendered
  * transcript (server history ⊕ the in-flight turn) on every render so an OPEN
  * drawer streams as `assistant_thinking_delta` events land AND stays whole after
- * the turn commits — instead of freezing the snapshot captured when the drawer
+ * the turn commits - instead of freezing the snapshot captured when the drawer
  * was opened.
  *
  * Resolving against the transcript union rather than the live turn alone is

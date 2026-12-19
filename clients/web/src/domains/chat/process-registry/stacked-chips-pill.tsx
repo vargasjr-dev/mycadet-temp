@@ -28,7 +28,7 @@ export interface StackedChipsPillProps {
  * Shared stacked-chip pill body for chat-overlay "active process" affordances
  * (subagents, ACP runs, background tasks). Renders up to `max` overlapping
  * chips, a "+N" overflow badge when there are more, and an expand/collapse
- * chevron — all inside a single compact `ChatPill` button.
+ * chevron - all inside a single compact `ChatPill` button.
  *
  * Pure presentational: chip visuals and store reads live in `renderChip`.
  */
@@ -50,7 +50,7 @@ export function StackedChipsPill({
       ariaExpanded={expanded}
       size="compact"
     >
-      {/* pointer-events-none so the ChatPill button owns clicks + cursor —
+      {/* pointer-events-none so the ChatPill button owns clicks + cursor -
           clicking any chip toggles. */}
       <span className="pointer-events-none inline-flex items-center gap-2">
         <span className="flex items-center">{visibleIds.map(renderChip)}</span>

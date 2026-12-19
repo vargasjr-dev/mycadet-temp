@@ -15,7 +15,7 @@ const subscribers = new Set<() => void>();
 
 // One short-delay retry per session if the first import attempt fails (e.g.
 // a transient network blip). If the retry also fails we stop trying and let
-// the placeholder stand — the next re-mount will get a fresh shot via the
+// the placeholder stand - the next re-mount will get a fresh shot via the
 // `loadPromise = null` path below. Keeping this single-shot avoids spamming
 // retries against a stale-deployed chunk that's genuinely gone.
 const RETRY_DELAY_MS = 3000;
@@ -38,7 +38,7 @@ function loadBundledComponents(): Promise<CharacterComponents> {
       return cached;
     })
     .catch((err) => {
-      // Don't leave a rejected promise cached — that would permanently
+      // Don't leave a rejected promise cached - that would permanently
       // poison every future caller (re-mounts, new subagent spawns, etc.)
       // and avatars would silently stay blank for the rest of the session.
       // Clearing it here lets the next consumer kick off a fresh import.
@@ -64,7 +64,7 @@ function loadBundledComponents(): Promise<CharacterComponents> {
 
 /**
  * Eagerly kick off the bundled-avatar import without mounting a consumer, so
- * the (~48 kB) chunk is already in flight — or resolved — by the time the
+ * the (~48 kB) chunk is already in flight (or resolved) by the time the
  * avatars first render. Safe to call repeatedly: it no-ops once cached / in
  * flight. Call it as early as a screen full of avatars is known to be coming
  * (e.g. at the onboarding route's module scope) to cut the blank-then-pop gap.
@@ -81,7 +81,7 @@ export function preloadBundledAvatarComponents(): void {
  * the chunk resolves; the caller renders a placeholder of the same size so
  * layout doesn't reflow when the avatar pops in.
  *
- * Splitting the data out keeps it off the chat-critical bundle —
+ * Splitting the data out keeps it off the chat-critical bundle -
  * `SubagentAvatarChip` consumes it inline in transcript items, and a
  * static import would pull the whole payload into the main chunk.
  *
@@ -91,7 +91,7 @@ export function preloadBundledAvatarComponents(): void {
  * triggered by any other consumer fills their UI too.
  */
 export function useBundledAvatarComponents(): CharacterComponents | null {
-  // We don't store `components` in local state — the module-level `cached`
+  // We don't store `components` in local state - the module-level `cached`
   // is the source of truth across all hook instances. `forceRender` exists
   // only to schedule a re-read of `cached` when the subscriber notifies.
   const [, forceRender] = useState(0);

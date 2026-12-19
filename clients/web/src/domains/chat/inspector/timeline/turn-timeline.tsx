@@ -1,5 +1,5 @@
 /**
- * The turn timeline — the approved mockup's center column. Turn cards
+ * The turn timeline - the approved mockup's center column. Turn cards
  * (orange label, right-aligned stats) stack their entry rows: an inset pill
  * with a 2px type-color bar on the left, a letter badge, the title, and a
  * right-aligned mono duration (cost sits left of it on assistant rows).
@@ -20,7 +20,7 @@ const SELECTED_ASSISTANT_ROW_HEIGHT = 44;
 const TURN_CARD_TOP = 52;
 const TURN_CARD_BOTTOM_PAD = 16;
 
-/** Badge glyphs — symbols, not copy; kept off JSX literals for the i18n lint. */
+/** Badge glyphs - symbols, not copy; kept off JSX literals for the i18n lint. */
 const GLYPHS = {
   user: "U",
   tool: "T",

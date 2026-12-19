@@ -20,8 +20,8 @@
  * trails stay consistent with the macOS client.
  *
  * References:
- * - EVENT_BUS.md — bus subscription contract
- * - runtime/notifications.ts — notification scheduling and ack API
+ * - EVENT_BUS.md - bus subscription contract
+ * - runtime/notifications.ts - notification scheduling and ack API
  */
 
 import { useEffect, useMemo, useRef } from "react";
@@ -56,7 +56,7 @@ import type { IdentityGetResponse } from "@/generated/daemon/types.gen";
  * Subscribes to `notification_intent` SSE events via the event bus
  * and schedules local notifications.
  *
- * @param assistantId — current assistant; `null` disables the subscription
+ * @param assistantId - current assistant; `null` disables the subscription
  */
 export function useNotificationIntentSync(assistantId: string | null): void {
   // Basename-relative, unlike `window.location.pathname`, which carries the
@@ -65,7 +65,7 @@ export function useNotificationIntentSync(assistantId: string | null): void {
   const activeConversationId = useConversationStore.use.activeConversationId();
   const queryClient = useQueryClient();
   const resolvedAssistantId = useResolvedAssistantStore.use.assistantId();
-  // Keyed on the resolved assistant — a resolved assistant is the whole
+  // Keyed on the resolved assistant - a resolved assistant is the whole
   // fact; there is no separate session question to ask first. The scope
   // reads the active assistant internally; the gate checks the subscribed
   // id is the one this surface serves.

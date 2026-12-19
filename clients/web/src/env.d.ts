@@ -5,7 +5,7 @@
  *
  * All `VITE_*` vars are public and embedded in the JS bundle at build time.
  * Server-only values (API keys, auth tokens) use unprefixed names and are
- * NOT available here — they remain in `process.env` during CI/CD only.
+ * NOT available here - they remain in `process.env` during CI/CD only.
  *
  * Reference: https://vite.dev/guide/env-and-mode#intellisense-for-typescript
  */

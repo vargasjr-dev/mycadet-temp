@@ -104,7 +104,7 @@ export function StagedQuotesStrip() {
   const reduceMotion = useReducedMotion();
 
   // When a quote is added, keep the strip pinned to the newest chip while its
-  // insert animation grows it — so the addition never lands silently below the
+  // insert animation grows it, so the addition never lands silently below the
   // fold. Pinning across a few frames tracks the growing height smoothly.
   useEffect(() => {
     if (stagedQuotes.length > prevCountRef.current) {

@@ -3,7 +3,7 @@
  * rendered markdown in a `<span class="stream-word-fade">` and, while the
  * reveal is still catching up to the stream (`caughtUp: false`), grades the
  * last `TAIL_WORDS` spans with inline opacities that ramp from near-invisible
- * at the reveal edge to full — a soft gradient that sweeps left-to-right (and
+ * at the reveal edge to full - a soft gradient that sweeps left-to-right (and
  * across wrapped lines and new blocks, since the spans are inline flow) as
  * text streams in.
  *
@@ -11,7 +11,7 @@
  * assistant message (see `ChatMarkdownMessage`'s `streamWordFade` prop). On
  * each ~30fps reveal commit React reconciles the spans by position, so
  * existing spans keep their DOM nodes and just receive a higher opacity,
- * which the `transition` on `.stream-word-fade` (see `index.css`) animates —
+ * which the `transition` on `.stream-word-fade` (see `index.css`) animates -
  * each word brightens smoothly as the edge moves past it. Once the reveal
  * catches up (`caughtUp: true`) no grading is applied, so the tail lifts to
  * full opacity through the same transition and the eventual settle render
@@ -38,7 +38,7 @@ const SKIPPED_TAGS = new Set(["pre", "code", "style", "script"]);
  *  subtle shimmer at the reveal edge rather than a pronounced wipe. */
 const TAIL_WORDS = 5;
 
-/** Minimum opacity at the reveal edge. A high floor keeps the fade subtle —
+/** Minimum opacity at the reveal edge. A high floor keeps the fade subtle -
  *  the newest word renders at ~0.5, noticeable but never near-invisible. */
 const FADE_FLOOR = 0.4;
 

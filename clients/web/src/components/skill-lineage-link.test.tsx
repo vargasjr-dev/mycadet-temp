@@ -1,5 +1,5 @@
 /**
- * Tests for `SkillLineageLink` — the quiet "Learned from this conversation"
+ * Tests for `SkillLineageLink` - the quiet "Learned from this conversation"
  * link on skill detail surfaces. The component owns the render gate: only
  * assistant-memory skills with a recorded source conversation get a link.
  *

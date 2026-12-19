@@ -5,7 +5,7 @@
  * (assistantId + conversationId anchor) that were previously held as
  * `useRef` in ChatPage and drilled through ~30 consumer files.
  *
- * All state is imperative-only — read via `getState()` in async
+ * All state is imperative-only - read via `getState()` in async
  * callbacks, stream handlers, and effects. No field here drives
  * React re-renders directly; consumers that need reactive reads
  * (none currently expected) can subscribe via `.use.*` selectors.

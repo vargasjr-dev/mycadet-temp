@@ -10,7 +10,7 @@ import type { ProviderConnection } from "@/generated/daemon/types.gen";
  * inline feedback before submit.
  */
 
-/** Built-in provider ids and display names, lowercased — names a custom
+/** Built-in provider ids and display names, lowercased - names a custom
  * provider may not take. */
 export const RESERVED_PROVIDER_NAMES = new Set(
   Object.entries(PROVIDER_DISPLAY_NAMES).flatMap(([id, display]) => [

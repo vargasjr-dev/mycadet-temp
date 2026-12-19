@@ -1,5 +1,5 @@
 /**
- * The drill-down sections reachable from the assistant overview page —
+ * The drill-down sections reachable from the assistant overview page -
  * the replacement for the old About Assistant tab bar. Paths come from the
  * shared `ABOUT_ASSISTANT_SECTIONS` registry in `utils/routes.ts`; this
  * module owns overview-specific ordering and the translated label /
@@ -13,7 +13,7 @@ import { aboutAssistantSection, routes } from "@/utils/routes";
 export interface IdentitySection {
   key: string;
   label: string;
-  /** One playful line under the label — written in the assistant's voice. */
+  /** One playful line under the label - written in the assistant's voice. */
   description: string;
   to: string;
 }
@@ -85,7 +85,7 @@ function section(key: Exclude<IdentitySectionKey, "personality" | "email">) {
 /**
  * Every section shows on every platform, the phone included. The overview
  * card is the way into a section, so a rough mobile surface is a reason to
- * polish it, not to hide it: an unpolished way in beats no way in — Email
+ * polish it, not to hide it: an unpolished way in beats no way in - Email
  * included, always last.
  */
 export function buildIdentitySections(): IdentitySection[] {

@@ -27,7 +27,7 @@ function formatExpiry(t: TFunction<"settings">, remainingMs: number): string {
 
 /**
  * The live-code view: the scannable QR, the pair URL as copyable text, and the
- * expiry countdown — or an expired notice once the single-use code lapses.
+ * expiry countdown, or an expired notice once the single-use code lapses.
  */
 export function PairDeviceReady({
   pairUrl,
@@ -49,7 +49,7 @@ export function PairDeviceReady({
   return (
     <div className="flex flex-col gap-3">
       {/* A white backdrop keeps the QR high-contrast and scannable in every
-          theme — the code itself must not vary with the app surface. */}
+          theme - the code itself must not vary with the app surface. */}
       <div className="w-fit rounded-lg bg-white p-3">
         <QRCodeSVG
           value={pairUrl}

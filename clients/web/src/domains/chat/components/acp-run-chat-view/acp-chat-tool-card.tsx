@@ -167,7 +167,7 @@ export function AcpChatToolCard({
     [block.content],
   );
 
-  // First non-empty, non-fence line — a glanceable preview on the open button.
+  // First non-empty, non-fence line - a glanceable preview on the open button.
   const outputPreview = useMemo(() => {
     const line = outputText
       .split("\n")
@@ -193,7 +193,7 @@ export function AcpChatToolCard({
   const detailText = command ?? block.title;
   // Surface the command/title when the header label alone hides what the tool
   // did. File-op kinds normally show their path via chips, so suppress it there
-  // — but fall back when no chips rendered (a detail-only call with no
+  //, but fall back when no chips rendered (a detail-only call with no
   // locations/diff).
   const detailLine =
     detailText &&

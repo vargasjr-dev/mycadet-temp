@@ -1,6 +1,6 @@
 /**
  * Shared file-editing UI primitives used by both the workspace browser and
- * the skills tab. These are purely presentational — data fetching and mutation
+ * the skills tab. These are purely presentational - data fetching and mutation
  * logic stays with each consumer.
  */
 

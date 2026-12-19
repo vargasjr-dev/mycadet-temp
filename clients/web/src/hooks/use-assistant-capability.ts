@@ -18,8 +18,8 @@ type AssistantCapability = keyof NonNullable<
  * older releases) simply never light the feature up.
  *
  * Reads the raw selection store (not `useActiveAssistantId()`) so callers
- * on surfaces that render across pre-active lifecycle states — the chat
- * route — don't trip the gated accessor's throw.
+ * on surfaces that render across pre-active lifecycle states - the chat
+ * route - don't trip the gated accessor's throw.
  */
 export function useAssistantCapabilityQuery(capability: AssistantCapability) {
   const assistantId = useActiveAssistantId();

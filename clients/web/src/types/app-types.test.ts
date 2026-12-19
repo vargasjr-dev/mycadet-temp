@@ -1,5 +1,5 @@
 /**
- * Tests for `isReadOnlyApp` — the predicate the Library uses to hide mutation
+ * Tests for `isReadOnlyApp` - the predicate the Library uses to hide mutation
  * actions (delete / share / deploy) on plugin-bundled apps, which the daemon
  * rejects server-side.
  */

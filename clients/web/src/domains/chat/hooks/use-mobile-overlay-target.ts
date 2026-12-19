@@ -14,7 +14,7 @@ import { useIsMobile } from "@/hooks/use-is-mobile";
  * `clients/web/docs/CONVENTIONS.md` §SSR. Resolving during render would also
  * miss the element on first paint because `RootLayout` mounts it.
  *
- * Returns `null` on non-mobile viewports — desktop overlays render inline
+ * Returns `null` on non-mobile viewports - desktop overlays render inline
  * inside the normal layout flow.
  */
 export function useMobileOverlayTarget(): HTMLElement | null {

@@ -1,5 +1,5 @@
 /**
- * Tests for `VoiceList` — the cloud-voice selection + per-voice audition
+ * Tests for `VoiceList` - the cloud-voice selection + per-voice audition
  * shared by the first-run card (inline) and the "Choose a voice" modal.
  *
  * Load-bearing behavior:
@@ -79,7 +79,7 @@ mock.module("@/generated/daemon/@tanstack/react-query.gen", () => ({
   configGetQueryKey: () => ["config-get-test"],
 }));
 
-// The voice catalog is read straight from the cloud API now — the daemon's
+// The voice catalog is read straight from the cloud API now - the daemon's
 // managed-voices route is deleted. The voices mock module replaces the
 // catalog read outright; seeding globalThis.fetch would race the happy-dom
 // window fetch (see test-setup.ts), so the hook module is the seam.
@@ -94,7 +94,7 @@ mock.module("@/lib/tts/use-cloud-voices", () => ({
 
 const configPatchCalls: { path?: unknown; body?: unknown }[] = [];
 // Held open, `patchGate` keeps every PATCH in flight so a second pick can be
-// made while the first is still going — the audition case.
+// made while the first is still going - the audition case.
 let patchGate: Promise<void> | null = null;
 mock.module("@/generated/daemon/sdk.gen", () => ({
   configPatch: async (opts: { path?: unknown; body?: unknown }) => {
@@ -212,7 +212,7 @@ describe("VoiceList", () => {
         .find((o) => o.textContent?.includes("Deep, trustworthy"))!;
     fireEvent.click(zeus());
 
-    // Still mid-write — the check has to follow the click, not the round trip.
+    // Still mid-write - the check has to follow the click, not the round trip.
     await waitFor(() =>
       expect(zeus().getAttribute("aria-selected")).toBe("true"),
     );

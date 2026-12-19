@@ -1,5 +1,5 @@
 /**
- * Tests for `filterCardBackedProcessCalls` — the pure suppression the live
+ * Tests for `filterCardBackedProcessCalls` - the pure suppression the live
  * activity-group projection applies so an open activity-steps panel hides the
  * same card-backed process calls (`run_workflow`, `acp_spawn`, backgrounded
  * `bash`) the transcript hides in favor of their inline process cards.

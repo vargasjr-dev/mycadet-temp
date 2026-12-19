@@ -40,7 +40,7 @@ const { publishCapacitorAppStateSource } =
 
 // The dynamic `import("@capacitor/app")` and its `.then` chain each
 // queue a microtask, so listener registration lags synchronous test
-// code — flush before driving the captured handler.
+// code - flush before driving the captured handler.
 const flushMicrotasks = async (rounds = 4) => {
   for (let i = 0; i < rounds; i++) {
     await Promise.resolve();

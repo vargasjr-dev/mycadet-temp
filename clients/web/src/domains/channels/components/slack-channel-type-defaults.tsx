@@ -21,7 +21,7 @@ interface BucketRow {
  * The two default buckets, in cascade order: "Channels" is the adapter-wide
  * default (every room), "Direct messages" overrides it for 1:1 DMs only. See
  * {@link ChannelDefaultBucket} in `slack-channel-overrides` for why only 1:1 DMs
- * carry a `channelType` at tool time — group DMs, private, and public rooms all
+ * carry a `channelType` at tool time - group DMs, private, and public rooms all
  * collapse to `"channel"`, so they follow the Channels default.
  */
 const BUCKET_ROWS: readonly BucketRow[] = [

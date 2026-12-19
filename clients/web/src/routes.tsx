@@ -30,7 +30,7 @@ function McpSettingsRedirect() {
 }
 
 /**
- * The bare `/assistant/conversations` route — a conversations URL with no id
+ * The bare `/assistant/conversations` route - a conversations URL with no id
  * is a new chat. Mounting ChatPage here left its bootstrap forever resolving
  * a conversation from a null id, so this does exactly what the new-chat
  * entry does instead: mint a draft and replace into it, leaving no
@@ -77,7 +77,7 @@ function ChatLayoutRoute() {
   );
 }
 
-// Route tree — no basename when served at the root; a served prefix (the
+// Route tree - no basename when served at the root; a served prefix (the
 // remote-gateway's public path, the cloud artifact's versioned path) becomes
 // the router basename so URLs such as `/assistant-123/assistant/pair` or
 // `/web/<version>/assistant/pair` match the same `/assistant/*` route tree.
@@ -87,7 +87,7 @@ function ChatLayoutRoute() {
 // Non-critical route groups use the object-based `lazy` property so Vite
 // splits them into separate chunks that are fetched on first navigation.
 // The router resolves each lazy property before transitioning, so the
-// previous route stays visible while the new chunk downloads — no flash.
+// previous route stays visible while the new chunk downloads - no flash.
 //
 // References:
 // - React Router data mode routing: https://reactrouter.com/start/data/routing
@@ -100,12 +100,12 @@ function ChatLayoutRoute() {
 // (e.g. "the OAuth popup pages are NOT under AccountLayout") must run against
 // these raw definitions.
 export const routeTree = [
-  // The account route FILE is nuked — the provider tier, the OAuth popup
+  // The account route FILE is nuked - the provider tier, the OAuth popup
   // relay, and the assistant chooser all live in the app bundle now (the
   // chooser's screen is deleted; the shell's SPA fallback hands the path to
   // the app bundle's chooser), so their paths fall through to the NotFound
   // splat like the rest of the nuked auth pages.
-  // Bundle confirmation — standalone page rendered inside the Electron
+  // Bundle confirmation - standalone page rendered inside the Electron
   // bundle-confirmation BrowserWindow. No auth required so bundles can
   // be opened before the user logs in. Same sibling pattern as About.
   {
@@ -120,7 +120,7 @@ export const routeTree = [
     },
   },
 
-  // One-time credential entry — public page opened from a single-use
+  // One-time credential entry - public page opened from a single-use
   // credential-request link. Kept OUTSIDE the auth-protected tree (same
   // sibling pattern as /assistant/pair) because the recipient of the link
   // may have no Cadet session at all; the single-use token, sent in the
@@ -137,7 +137,7 @@ export const routeTree = [
     },
   },
 
-  // Theme stage — deterministic compositions of the app's themeable
+  // Theme stage - deterministic compositions of the app's themeable
   // surfaces, rendered inside a hidden Electron BrowserWindow and
   // screenshotted for the `assistant ui snapshot` flow. Unauthenticated
   // and API-free (theme tokens arrive URL-encoded). Same sibling pattern
@@ -152,7 +152,7 @@ export const routeTree = [
     },
   },
 
-  // Quick Input — lightweight input panel rendered inside the Electron
+  // Quick Input - lightweight input panel rendered inside the Electron
   // quick input BrowserWindow (a frameless, always-on-top panel invoked
   // via Cmd+Shift+/). Same pattern as About: sibling of `/assistant`,
   // outside auth middleware and RootLayout for fast load.
@@ -166,7 +166,7 @@ export const routeTree = [
     },
   },
 
-  // Command palette — focused floating Electron BrowserWindow opened by
+  // Command palette - focused floating Electron BrowserWindow opened by
   // the app menu's Cmd/Ctrl+K accelerator. Standalone and unauthenticated
   // so it does not depend on ChatLayout being mounted in the main window.
   {
@@ -270,7 +270,7 @@ export const routeTree = [
     },
   },
 
-  // Dictation overlay — live transcription pill rendered inside the
+  // Dictation overlay - live transcription pill rendered inside the
   // Electron dictation overlay BrowserWindow (a floating panel pinned
   // top-center of the screen while push-to-talk dictation is active).
   // Same pattern as Quick Input: sibling of `/assistant`,
@@ -300,7 +300,7 @@ export const routeTree = [
     },
   },
 
-  // Assistant routes — auth-protected app with layout
+  // Assistant routes - auth-protected app with layout
   {
     path: "/assistant",
     ErrorBoundary: RouteErrorBoundary,
@@ -311,13 +311,13 @@ export const routeTree = [
         ErrorBoundary: RouteErrorBoundary,
         children: [
           // Settings and logs assume the resolved assistant the serving
-          // shell loaded web with — route components read a non-null
+          // shell loaded web with - route components read a non-null
           // assistantId via useActiveAssistantId().
           {
             children: [
-              // Settings routes — full-screen overlay panel (no ChatLayout sidebar).
+              // Settings routes - full-screen overlay panel (no ChatLayout sidebar).
               // SidebarShell provides its own layout with back-arrow, sidebar nav,
-              // and content area — the main app sidebar is intentionally hidden.
+              // and content area - the main app sidebar is intentionally hidden.
               // Lazy-loaded: visited occasionally, heavy deps (Stripe, schedules, voice).
               {
                 path: "settings",
@@ -477,7 +477,7 @@ export const routeTree = [
                 ],
               },
 
-              // Logs routes — full-screen overlay panel (like SettingsLayout).
+              // Logs routes - full-screen overlay panel (like SettingsLayout).
               // LogsLayout reuses SidebarShell for visual consistency.
               // Lazy-loaded: analytics-only.
               {
@@ -578,7 +578,7 @@ export const routeTree = [
                     },
                   },
                   // Everything below assumes the resolved assistant the
-                  // serving shell loaded web with — route components rely on
+                  // serving shell loaded web with - route components rely on
                   // a non-null assistantId via useActiveAssistantId().
                   {
                     children: [

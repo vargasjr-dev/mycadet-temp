@@ -12,7 +12,7 @@
  * isLoadingHistory, …) drives UI via `.use.*` selectors. Non-reactive state
  * (streamingMessageIds,
  * pendingLocalDeletions, …) is read via `getState()` in async callbacks and
- * stream handlers — it never triggers re-renders directly but still uses
+ * stream handlers - it never triggers re-renders directly but still uses
  * actions for consistency and correctness.
  *
  * `switchToConversation()` atomically resets all per-conversation state when
@@ -56,7 +56,7 @@ import type { AssistantEventEnvelope } from "@mycadet/assistant-api";
 // State
 // ---------------------------------------------------------------------------
 
-/** Reactive state — drives UI via `.use.*` selectors. */
+/** Reactive state - drives UI via `.use.*` selectors. */
 export interface ChatSessionState {
   // --- Materialized snapshot (client-sync rolling snapshot) ---
   // The client's living snapshot of the active conversation, in the `/messages`
@@ -93,7 +93,7 @@ export interface ChatSessionState {
   // --- Per-conversation mutable maps/sets ---
   // Managed through store actions so mutations go through Zustand's set().
   // These fields are read via getState() in async callbacks and stream
-  // handlers — they are not subscribed to reactively (no .use.*()).
+  // handlers - they are not subscribed to reactively (no .use.*()).
   dismissedSurfaceIds: Set<string>;
   streamingMessageIds: Set<string>;
   pendingQueuedMessageIds: string[];
@@ -134,7 +134,7 @@ export interface ChatSessionActions {
   /** Seed (or resync) the snapshot from a freshly fetched server snapshot,
    *  replaying the buffered event tail with `seq > snapshot.seq` onto it so
    *  events that raced the fetch aren't lost. A gap (evicted tail) falls back
-   *  to the fetched snapshot alone — except when the fetch is provably behind
+   *  to the fetched snapshot alone - except when the fetch is provably behind
    *  the live view and the gap makes it unbridgeable: an anchor-less fetch
    *  (`seq` null) while the live view has folded seq-stamped events, or a
    *  stale-anchored fetch (`seq` below the live view's). Either is dropped. */
@@ -151,7 +151,7 @@ export interface ChatSessionActions {
   setOptimisticSends: (
     updater: DisplayMessage[] | ((prev: DisplayMessage[]) => DisplayMessage[]),
   ) => void;
-  /** Apply an updater to the materialized snapshot's messages — the seam
+  /** Apply an updater to the materialized snapshot's messages - the seam
    *  imperative actions (confirmation/surface/rule cleanup) reach server-
    *  confirmed rows through. No-op until the snapshot is seeded. */
   patchSnapshotMessages: (
@@ -295,7 +295,7 @@ function applyUpdater<T>(current: T, updater: T | ((prev: T) => T)): T {
  *
  * On a reconnect / replay-gap path the `user_message_echo` (or dequeue) that
  * would normally clear an optimistic send can be missed, while the authoritative
- * server snapshot — pulled in by the reseed — does carry the persisted row. The
+ * server snapshot (pulled in by the reseed) does carry the persisted row. The
  * overlay lets optimistic rows win by identity, so a confirmed send would
  * otherwise stay rendered as optimistic/queued indefinitely. Pruning by the same
  * match keys `selectTranscriptMessages` overlays on keeps the two in lockstep.
@@ -303,8 +303,8 @@ function applyUpdater<T>(current: T, updater: T | ((prev: T) => T)): T {
  * An attachment-carrying send is only pruned once its snapshot twin also
  * carries attachments. The send holds the only copy of the user's previews
  * (blob URLs for pasted images); a matching snapshot row without attachments
- * is a tail-replayed text-only echo — e.g. a stale in-flight `/messages`
- * fetch that committed after the echo — not the hydrated server row, and
+ * is a tail-replayed text-only echo, e.g. a stale in-flight `/messages`
+ * fetch that committed after the echo, not the hydrated server row, and
  * pruning against it would drop the previews until the next refetch. The
  * overlay keeps rendering the retained copy over the unhydrated twin.
  */
@@ -494,10 +494,10 @@ const useChatSessionStoreBase = create<ChatSessionStore>()((set, get) => ({
       .getState()
       .resetAll({ assistantChanged: isAssistantSwitch });
     if (isAssistantSwitch) {
-      // Assistant changed — old message bubbles leave the DOM, revoke blob URLs.
+      // Assistant changed - old message bubbles leave the DOM, revoke blob URLs.
       useComposerStore.getState().fullReset();
     } else {
-      // Same assistant, different conversation — keep blob URLs for sent messages.
+      // Same assistant, different conversation - keep blob URLs for sent messages.
       useComposerStore.getState().resetAttachments();
     }
 

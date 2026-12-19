@@ -41,7 +41,7 @@ import { useTranslation } from "@/i18n";
  * The one exception is the voice settings behind the footer link: the
  * assistant's voice, the one thing most people come here to change. It hides
  * itself for assistants on a bring-your-own provider, whose full config
- * (providers, transcription, keys) lives in Settings → Models & Services — a
+ * (providers, transcription, keys) lives in Settings → Models & Services - a
  * quiet link points there. The label names a destination rather than an action:
  * the defaults work untouched, and a link reading like a task would imply setup
  * is owed. Quiet by design so it never competes with "Start talking".
@@ -83,7 +83,7 @@ import { useTranslation } from "@/i18n";
  * way out. The sub-view back arrow is in-modal navigation, not a cancel.
  */
 
-/** Mini idle avatar diameter — a quiet, in-context echo of the room avatar. */
+/** Mini idle avatar diameter - a quiet, in-context echo of the room avatar. */
 const AVATAR_SIZE = 44;
 
 /**
@@ -185,7 +185,7 @@ export function VoiceFirstRunCard({
         // shift the back arrow and ✕ out from under the pointer.
         className="max-w-[520px]"
         onEscapeKeyDown={
-          // Inside a sub-view Escape is "go back", never "cancel" — it must not
+          // Inside a sub-view Escape is "go back", never "cancel" - it must not
           // discard a half-entered key. On the intro it keeps its normal
           // meaning (cancel).
           view !== "intro"
@@ -311,7 +311,7 @@ export function VoiceFirstRunCard({
                   a place to change them rather than asking for setup. The gear
                   is the same control the voice room uses for its in-session
                   settings, so the card previews the affordance the user meets
-                  a moment later. Quiet by design — it must not compete with
+                  a moment later. Quiet by design - it must not compete with
                   "Start talking". */}
               <button
                 type="button"
@@ -391,7 +391,7 @@ export function VoiceFirstRunCard({
 /**
  * The "Voices" view reached from the intro's "Voice settings" link: pick the
  * assistant's voice, then start. Split into its own component so the cloud-
- * voice query runs only when this view is open — not on the intro (which would
+ * voice query runs only when this view is open, not on the intro (which would
  * pull the React Query graph into every first-run render).
  */
 function VoiceSettingsView({
@@ -500,7 +500,7 @@ function VoiceSettingsView({
   );
 }
 
-/** Back to the intro view. In-modal navigation — never a cancel. */
+/** Back to the intro view. In-modal navigation - never a cancel. */
 function BackButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation("chat");
   return (

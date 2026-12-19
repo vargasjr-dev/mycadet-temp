@@ -13,7 +13,7 @@
  * Radix menu surface; real-DOM with happy-dom for the simple button-click
  * paths. The web workspace lacks `@testing-library/react`'s jsdom/happy-dom
  * for Radix portals, so we mock the design-library's compound components to
- * inspect what gets passed in — same pattern as
+ * inspect what gets passed in - same pattern as
  * `conversation-actions-menu.test.tsx`.
  */
 
@@ -150,7 +150,7 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Fullscreen toggle (existing behavior — real DOM)
+// Fullscreen toggle (existing behavior - real DOM)
 // ---------------------------------------------------------------------------
 
 function getFullscreenButton(): HTMLButtonElement | null {
@@ -242,7 +242,7 @@ describe("AppNavBar desktop edit affordance", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Share + Deploy surfaces — static markup
+// Share + Deploy surfaces - static markup
 //
 // We render to static markup so the Radix Menu.Content (a portal that needs
 // layout/floating-ui measurement) doesn't need to actually mount; the
@@ -280,7 +280,7 @@ describe("AppNavBar share + deploy", () => {
     // The dropdown trigger renders as a single Button wrapped in
     // `data-testid="trigger"`, with the share icon. The Globe icon
     // should only appear inside the menu items (as a `menu-item` leftIcon),
-    // not as a standalone button — so we check for the trigger testid,
+    // not as a standalone button, so we check for the trigger testid,
     // not the global lucide-globe count.
     expect(html).toContain('data-testid="trigger"');
     expect(html).toContain("lucide-share");

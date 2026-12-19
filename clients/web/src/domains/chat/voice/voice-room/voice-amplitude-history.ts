@@ -1,5 +1,5 @@
 /**
- * Rolling amplitude history — the shared substrate under every reactive voice
+ * Rolling amplitude history - the shared substrate under every reactive voice
  * visual.
  *
  * The point of the reactive surfaces is that their geometry is a *record* of
@@ -16,14 +16,14 @@
 
 /** A fixed-size, time-paced ring buffer of amplitude samples. */
 export interface AmplitudeHistory {
-  /** Number of samples retained — the horizontal resolution of the terrain. */
+  /** Number of samples retained - the horizontal resolution of the terrain. */
   readonly size: number;
   /**
    * Advance by `dtMs`, appending `amp` once per elapsed sample period.
    *
    * A long frame gap (a backgrounded tab, a dropped frame) can span several
    * periods; appending all of them keeps the scroll honest to wall-clock time.
-   * The catch-up is capped at one full buffer — past that the whole window is
+   * The catch-up is capped at one full buffer - past that the whole window is
    * the same value anyway.
    */
   push(amp: number, dtMs: number): void;
@@ -39,7 +39,7 @@ export function createAmplitudeHistory({
   periodMs,
 }: {
   size: number;
-  /** Milliseconds per sample — sets both scroll speed and window length. */
+  /** Milliseconds per sample - sets both scroll speed and window length. */
   periodMs: number;
 }): AmplitudeHistory {
   const samples = new Float32Array(size);

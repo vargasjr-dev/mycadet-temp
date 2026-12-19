@@ -5,7 +5,7 @@ import {
   getSettingsRouteForClientTab,
 } from "@/utils/settings-navigation";
 
-describe("getSettingsRouteForClientTab — Debug page", () => {
+describe("getSettingsRouteForClientTab - Debug page", () => {
   test("resolves the debug and developer client tabs to the Debug page", () => {
     expect(getSettingsRouteForClientTab("debug")).toBe(
       "/assistant/settings/debug",

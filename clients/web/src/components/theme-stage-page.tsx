@@ -1,12 +1,12 @@
 /**
- * Theme stage — deterministic, screenshot-friendly compositions of the app's
+ * Theme stage - deterministic, screenshot-friendly compositions of the app's
  * themeable surfaces, rendered inside a hidden Electron BrowserWindow and
  * captured via `webContents.capturePage()` (the `assistant ui snapshot` CLI
  * flow). Two views:
  *
  *  - `sampler`: a dense style-sheet frame (text ramp, buttons, card, inputs,
- *    borders, chat bubbles) — answers "does the palette read".
- *  - `chat`: a staged conversation with a composer facsimile — answers "does
+ *    borders, chat bubbles) - answers "does the palette read".
+ *  - `chat`: a staged conversation with a composer facsimile - answers "does
  *    it feel like the app".
  *
  * The stage is a standalone unauthenticated route and makes no API calls:

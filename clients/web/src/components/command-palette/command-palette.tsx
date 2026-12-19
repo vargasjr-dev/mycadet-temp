@@ -177,7 +177,7 @@ const MobileSheet: FC<MobileSheetProps> = ({ onKeyDown, children }) => {
  * keyboard. See `docs/CLOUD_ADAPTATION.md`, and `docs/CAPACITOR.md`
  * § Keyboard-only affordances for why the pointer is the signal for the second.
  *
- * Accepts items/sections as props — no data fetching is performed internally.
+ * Accepts items/sections as props - no data fetching is performed internally.
  */
 export const CommandPalette: FC<CommandPaletteProps> = ({
   isOpen,

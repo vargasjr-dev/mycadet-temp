@@ -1,5 +1,5 @@
 /**
- * Tests for `MobileAcpRunDetailOverlay` — the mobile full-screen host for the
+ * Tests for `MobileAcpRunDetailOverlay` - the mobile full-screen host for the
  * ACP run detail panel.
  *
  * Runs under happy-dom. The lazily-loaded `AcpRunDetailPanel` transitively pulls

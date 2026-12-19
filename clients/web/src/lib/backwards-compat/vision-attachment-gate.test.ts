@@ -29,7 +29,7 @@ describe("useVisionAttachmentGate", () => {
     expect(check("")).toBe(true);
   });
 
-  test("returns true (gate active) for 0.10.0 stable — feature not yet shipped", () => {
+  test("returns true (gate active) for 0.10.0 stable - feature not yet shipped", () => {
     expect(check("0.10.0")).toBe(true);
   });
 

@@ -6,8 +6,8 @@
  * `.busy-indicator` CSS class defined in `clients/web/src/index.css`.
  *
  * Size guide (matching macOS usage):
- *   - 8px  — card-header status icon (MultiActivityGroup CardStatusIcon)
- *   - 6px  — per-step row icon (ToolCallChip StatusIcon, ThinkingRow)
+ *   - 8px  - card-header status icon (MultiActivityGroup CardStatusIcon)
+ *   - 6px  - per-step row icon (ToolCallChip StatusIcon, ThinkingRow)
  */
 export function BusyIndicator({ size = 8 }: { size?: number }) {
   return (

@@ -3,7 +3,7 @@
  *  - Collapsed renders title/subtitle/costLabel and hides children; clicking the
  *    card toggles expand.
  *  - Expanded renders children and a minimize button; clicking minimize toggles.
- *  - Cost loading renders a skeleton; cost error renders an em dash.
+ *  - Cost loading renders a skeleton; cost error renders a hyphen.
  *
  * Uses @testing-library/react (happy-dom is registered via the test preload) so
  * we can drive clicks and assert presence/absence of body content.
@@ -63,12 +63,12 @@ describe("ScheduleSummaryCard", () => {
     expect(queryByText("$4.29")).toBeNull();
   });
 
-  test("collapsed error cost renders an em dash", () => {
+  test("collapsed error cost renders a hyphen", () => {
     const { getByText, queryByText } = render(
       <ScheduleSummaryCard {...BASE_PROPS} costStatus="error" />,
     );
 
-    expect(getByText("—")).toBeTruthy();
+    expect(getByText("-")).toBeTruthy();
     expect(queryByText("$4.29")).toBeNull();
   });
 

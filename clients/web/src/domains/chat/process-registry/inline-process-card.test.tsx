@@ -1,5 +1,5 @@
 /**
- * Tests for `InlineProcessCard` — the generic inline progress row shared by the
+ * Tests for `InlineProcessCard` - the generic inline progress row shared by the
  * four background-process surfaces. A stub `summary` + `leadingIcon` exercise
  * the body without pulling in any store.
  *
@@ -35,7 +35,7 @@ function summary(overrides: Partial<CardSummary> = {}): CardSummary {
 
 const leadingIcon = <span data-testid="leading-icon" />;
 
-describe("InlineProcessCard — status icon", () => {
+describe("InlineProcessCard - status icon", () => {
   test("loading renders the three-dot indicator (no data-state)", () => {
     render(
       <InlineProcessCard
@@ -68,7 +68,7 @@ describe("InlineProcessCard — status icon", () => {
   });
 });
 
-describe("InlineProcessCard — count", () => {
+describe("InlineProcessCard - count", () => {
   test("hides the count for a 0-count row", () => {
     render(
       <InlineProcessCard
@@ -116,7 +116,7 @@ describe("InlineProcessCard — count", () => {
   });
 });
 
-describe("InlineProcessCard — open affordance", () => {
+describe("InlineProcessCard - open affordance", () => {
   test("fires onOpen on click", () => {
     let opens = 0;
     render(
@@ -160,7 +160,7 @@ describe("InlineProcessCard — open affordance", () => {
   });
 });
 
-describe("InlineProcessCard — stop button", () => {
+describe("InlineProcessCard - stop button", () => {
   test("is hidden when onStop is omitted", () => {
     render(
       <InlineProcessCard
@@ -240,7 +240,7 @@ describe("InlineProcessCard — stop button", () => {
   });
 });
 
-describe("InlineProcessCard — testid & aria", () => {
+describe("InlineProcessCard - testid & aria", () => {
   test("emits the root testId and the openAriaLabel", () => {
     render(
       <InlineProcessCard

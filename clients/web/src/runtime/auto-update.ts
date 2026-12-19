@@ -8,7 +8,7 @@ import { type UpdateState } from "@mycadet/ipc-contract";
  * directly, and the cross-platform branch lives here.
  *
  * Off Electron (web build, Capacitor iOS): all functions are safe
- * no-ops — `getUpdateState` returns idle, subscriptions return
+ * no-ops - `getUpdateState` returns idle, subscriptions return
  * unsubscribe-noops, and imperative triggers are swallowed.
  */
 

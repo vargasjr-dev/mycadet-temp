@@ -1198,7 +1198,7 @@ describe("teardown", () => {
 
     // No `end` frame could be sent on a CONNECTING socket.
     expect(ws.sent).toHaveLength(0);
-    // The socket is closed and the session ended cleanly — no timeout/failure.
+    // The socket is closed and the session ended cleanly - no timeout/failure.
     expect(ws.closed).toBe(true);
     expect(closedCount).toBe(1);
     expect(errors).toHaveLength(0);

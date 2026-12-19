@@ -23,7 +23,7 @@ const TRUST_BADGE: Record<
     className: "bg-[var(--surface-active)] text-[var(--content-secondary)]",
   },
   tampered: {
-    label: "Tampered — signature invalid",
+    label: "Tampered (invalid signature)",
     className:
       "bg-[var(--system-negative-weak)] text-[var(--system-negative-strong)]",
   },

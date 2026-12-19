@@ -1,11 +1,11 @@
 /**
  * Global TanStack Query retry policy.
  *
- * The default react-query behaviour retries every failed query 3× — including
+ * The default react-query behaviour retries every failed query 3× - including
  * `429 Too Many Requests`. Against the daemon's 300 req/min limiter that is
  * self-defeating: once a burst (window-focus refetch, reconnect, many queries
  * at once) crosses the limit, retrying the 429s keeps the request rate pinned
- * above the limit so it never recovers — a sustained 429 storm. This predicate
+ * above the limit so it never recovers - a sustained 429 storm. This predicate
  * never retries rate-limited (429) or other 4xx client errors (they don't
  * self-heal), and retries only transient server (5xx) and network errors.
  *

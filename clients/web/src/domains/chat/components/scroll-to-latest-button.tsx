@@ -11,7 +11,7 @@ import { ChatPill } from "@/components/chat-pill";
  * message.
  *
  * When `isAssistantBusy` is true, a 3-dot pulse animation renders at the start
- * of the pill to signal that more content is still arriving out of view —
+ * of the pill to signal that more content is still arriving out of view -
  * matches the macOS TypingIndicatorView phase pattern used by the inline
  * "thinking" row in `TranscriptRow`.
  */

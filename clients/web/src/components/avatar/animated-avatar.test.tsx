@@ -6,7 +6,7 @@
  * component remounts (page refresh / conversation switch).
  *
  * bun:test has no fake-timer API, so we capture the callback the blink effect
- * registers via setTimeout and invoke it from `act()` — same approach as
+ * registers via setTimeout and invoke it from `act()` - same approach as
  * website-carousel.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -121,7 +121,7 @@ describe("AnimatedAvatar streaming morph", () => {
     expect(restingPath).toBeTruthy();
 
     // Deliberately NOT wrapped in `act()`. The morph is a direct attribute
-    // write, so the DOM must change with no commit to flush — a `setState`
+    // write, so the DOM must change with no commit to flush - a `setState`
     // here would not be applied outside `act()`, which is the regression this
     // guards (a 6.7Hz React update per busy avatar for the whole turn).
     intervalCallbacks[0]?.();

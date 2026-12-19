@@ -1,5 +1,5 @@
 /**
- * Side-drawer detail panel for an ACP run — renders the run as a Devin-style
+ * Side-drawer detail panel for an ACP run - renders the run as a Devin-style
  * chat conversation via `AcpRunChatView`.
  */
 

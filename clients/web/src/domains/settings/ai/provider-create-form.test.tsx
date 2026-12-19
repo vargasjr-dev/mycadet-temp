@@ -1,17 +1,17 @@
 /**
- * Tests for `ProviderCreateForm` — the shared create-path form extracted
+ * Tests for `ProviderCreateForm` - the shared create-path form extracted
  * from `ProviderEditorContent`.
  *
  * The component owns the two-step create submit sequence:
- *   1. `secretsPost` — persist the entered API key under
+ *   1. `secretsPost` - persist the entered API key under
  *      `credential/<service>/<field>` (sent as `<service>:<field>`).
- *   2. `inferenceProviderconnectionsPost` — create the connection with the
+ *   2. `inferenceProviderconnectionsPost` - create the connection with the
  *      assembled `CreateConnectionInput`, then hand the returned connection
  *      back to the consumer via `onCreated`.
  *
  * Auth is derived from the chosen provider (keyless → none, everything else
  * → api_key; ChatGPT is a subscription pseudo-provider whose connection is
- * created by the OAuth flow) — there is no auth-type control.
+ * created by the OAuth flow) - there is no auth-type control.
  *
  * We mock the generated daemon SDK (sdk.gen) at module scope via
  * module-level holders so each test can inspect the exact request bodies,
@@ -139,7 +139,7 @@ function Wrapper({ children }: { children: ReactNode }) {
 
 /**
  * The `variant="modal"` form renders `Modal.Content` (a Radix Dialog
- * portal), which requires a `Modal.Root` ancestor — exactly how
+ * portal), which requires a `Modal.Root` ancestor - exactly how
  * `ProviderEditorContent` embeds it. Wrap modal-variant renders so the
  * portal mounts.
  */
@@ -167,7 +167,7 @@ function getButton(label: string): HTMLButtonElement {
   ).find((b) => b.textContent?.trim() === label);
   if (!match) {
     throw new Error(
-      `expected a "${label}" button — saw: ${Array.from(
+      `expected a "${label}" button - saw: ${Array.from(
         document.querySelectorAll("button"),
       )
         .map((b) => `"${b.textContent?.trim()}"`)
@@ -179,10 +179,10 @@ function getButton(label: string): HTMLButtonElement {
 
 /**
  * Display Name lives under a collapsed "Advanced" disclosure. Open it so the
- * input mounts before a test reads or edits it. Idempotent — a no-op when the
+ * input mounts before a test reads or edits it. Idempotent - a no-op when the
  * section is already expanded.
  */
-/** The submit button — labeled "Add" or "Add <name>" for custom providers. */
+/** The submit button - labeled "Add" or "Add <name>" for custom providers. */
 function getSubmitButton(): HTMLButtonElement {
   const match = Array.from(
     document.querySelectorAll<HTMLButtonElement>("button"),
@@ -223,7 +223,7 @@ function selectOption(ariaLabel: string, optionLabel: string): void {
   ).find((o) => o.textContent?.trim() === optionLabel);
   if (!option) {
     throw new Error(
-      `expected an option "${optionLabel}" in the "${ariaLabel}" dropdown — saw: ${Array.from(
+      `expected an option "${optionLabel}" in the "${ariaLabel}" dropdown - saw: ${Array.from(
         document.querySelectorAll('[role="option"]'),
       )
         .map((o) => `"${o.textContent?.trim()}"`)
@@ -292,7 +292,7 @@ describe("ProviderCreateForm submit sequence", () => {
     });
 
     // Then inferenceProviderconnectionsPost with the full derived auth
-    // object (NOT the bare `credential` field — older daemons only accept
+    // object (NOT the bare `credential` field - older daemons only accept
     // explicit auth, and this form must work against them without a gate).
     expect(createConnectionCalls[0].path.assistant_id).toBe(ASSISTANT_ID);
     expect(createConnectionCalls[0].body).toMatchObject({
@@ -378,7 +378,7 @@ describe("ProviderCreateForm submit sequence", () => {
     });
   });
 
-  test("there is no auth-type control — auth derives from the provider", () => {
+  test("there is no auth-type control - auth derives from the provider", () => {
     render(
       <ModalWrapper>
         <ProviderCreateForm
@@ -499,7 +499,7 @@ describe("ProviderCreateForm submit sequence", () => {
 
     // The hosting seam is gone (#830): ollama is selectable on every
     // assistant, so the seed lands as-is and the form opens on the keyless
-    // ollama path — no API key field, the optional base URL present.
+    // ollama path - no API key field, the optional base URL present.
     expect(
       Array.from(document.querySelectorAll<HTMLInputElement>("input")).some(
         (input) => input.placeholder === "Enter your API key",
@@ -642,7 +642,7 @@ describe("ProviderCreateForm submit sequence", () => {
       "Anthropic",
     );
 
-    // The key is auto-derived (no input for keyed providers) — its deduped
+    // The key is auto-derived (no input for keyed providers) - its deduped
     // value is observable in the POST body.
     fireEvent.change(getInputByPlaceholder("Enter your API key"), {
       target: { value: "sk-test-123" },
@@ -895,7 +895,7 @@ describe("ProviderCreateForm submit sequence", () => {
     await waitFor(() => {
       expect(createConnectionCalls.length).toBe(1);
     });
-    // The vault slot and the row's ref are keyed by the connection name —
+    // The vault slot and the row's ref are keyed by the connection name -
     // a provider-keyed slot would be shared by every custom endpoint, so
     // saving one endpoint's key would overwrite the others'.
     expect(secretsPostCalls.length).toBe(1);

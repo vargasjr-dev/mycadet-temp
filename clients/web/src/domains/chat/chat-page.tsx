@@ -1,10 +1,10 @@
 /**
- * ChatPage — the chat route.
+ * ChatPage - the chat route.
  *
  * The web bundle exists only for a resolved assistant: the shell that
  * loads it (the app bundle's iframe, the gateway-served host page) has
  * already resolved the assistant, picked the selection, and settled auth.
- * There are no lifecycle screens here — orchestration hooks mount inside
+ * There are no lifecycle screens here - orchestration hooks mount inside
  * `ActiveChatView`, and the only terminal screen is the self-hosted
  * runtime's own conversation-list failure.
  */
@@ -20,12 +20,12 @@ export function ChatPage() {
   const { t } = useTranslation("chat");
   const assistantId = useActiveAssistantId();
 
-  // Conversation list query — needed for the error guard below.
+  // Conversation list query - needed for the error guard below.
   // TanStack Query deduplicates with the same query in ActiveChatView.
   const { isError: conversationListIsError, refetch: refetchConversationList } =
     useConversationListQuery(assistantId);
 
-  // The runtime call failed — land on a terminal error state with a
+  // The runtime call failed - land on a terminal error state with a
   // retry button instead of leaving the sidebar + transcript stuck in the
   // seeded `isLoadingHistory` skeleton.
   if (conversationListIsError) {
@@ -42,7 +42,7 @@ export function ChatPage() {
   }
 
   // -------------------------------------------------------------------------
-  // Active chat — all orchestration hooks mount inside ActiveChatView
+  // Active chat - all orchestration hooks mount inside ActiveChatView
   // -------------------------------------------------------------------------
   return (
     <>

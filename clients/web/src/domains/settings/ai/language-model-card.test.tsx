@@ -1,5 +1,5 @@
 /**
- * Tests for `LanguageModelCard` — the default-provider availability notice
+ * Tests for `LanguageModelCard` - the default-provider availability notice
  * (M7 PR 3).
  *
  * Mocks the generated SDK boundary; the availability GET flows through the

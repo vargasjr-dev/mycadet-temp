@@ -21,7 +21,7 @@ import { isPointerCoarse } from "@/utils/pointer";
 
 /**
  * A sidebar section: a header row (glyph, label, trailing "…") over its
- * content, optionally drawn on a card. Sections do not fold — there is no
+ * content, optionally drawn on a card. Sections do not fold - there is no
  * chevron and no toggle; the list is always fully visible.
  *
  *   - Leading icon, at every state. `sectionIcon` is the single answer to
@@ -43,7 +43,7 @@ import { isPointerCoarse } from "@/utils/pointer";
  *   - Optional header menu, in two surfaces: `contextMenuContent`
  *     (desktop right-click) and `touchMenuContent` (touch long-press →
  *     bottom sheet). Supply both so the actions are reachable on every
- *     pointer type — Radix `ContextMenu` alone renders a pointer-positioned
+ *     pointer type - Radix `ContextMenu` alone renders a pointer-positioned
  *     popover on touch, which is the wrong surface on mobile. Mirrors the
  *     conversation-row long-press pattern.
  *   - No hover background on the title; the chevron's own hover box is
@@ -96,7 +96,7 @@ const skipTrailingControl = (target: Element | null) =>
 
 /**
  * Wraps a section header so a long-press opens its actions in a bottom sheet.
- * The sheet is a sibling of the gesture wrapper, not a child — see
+ * The sheet is a sibling of the gesture wrapper, not a child - see
  * {@link useLongPressSheet}.
  */
 function LongPressHeaderMenu({
@@ -200,7 +200,7 @@ interface CollapsibleNavSectionSectionProps {
   trailing?: ReactNode;
   contextMenuContent?: ReactNode;
   /**
-   * Touch equivalent of `contextMenuContent` — rendered as the body of a
+   * Touch equivalent of `contextMenuContent` - rendered as the body of a
    * long-press bottom sheet. Receives a `close` callback so rows can dismiss
    * the sheet after running their action.
    */
@@ -363,7 +363,7 @@ function CollapsibleNavSectionSection({
       {...drag?.headerProps}
     >
       {/* The horizontal geometry (padding, chip width, gap) is inline from
-          sidebar-nav-geometry at every breakpoint — the assistant cluster
+          sidebar-nav-geometry at every breakpoint - the assistant cluster
           shares it, so section icons and labels sit on the same axes as
           the assistant eyes. Only the vertical
           metrics grow on mobile. */}

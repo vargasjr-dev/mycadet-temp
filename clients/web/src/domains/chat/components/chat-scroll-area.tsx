@@ -10,17 +10,17 @@ import type { ChatEmptyStateProps } from "@/domains/chat/components/chat-empty-s
 import { ChatSkeleton } from "@/domains/chat/components/chat-skeleton";
 
 /**
- * Renders the scrollable content of a chat panel — the single source of
+ * Renders the scrollable content of a chat panel - the single source of
  * truth for "what fills the area between the chat header and the
  * composer." Picks one of three mutually-exclusive states based on its
  * props:
  *
- * 1. `<ChatSkeleton>` — initial history load, no messages yet.
- * 2. `<ChatEmptyState>` — fresh conversation, no messages, not loading.
+ * 1. `<ChatSkeleton>` - initial history load, no messages yet.
+ * 2. `<ChatEmptyState>` - fresh conversation, no messages, not loading.
  *    Renders avatar + greeting at natural height; the parent `ChatBody`
  *    handles vertical centering of the entire greeting → composer →
  *    starters group (see LUM-1566).
- * 3. `<Transcript>` — there's at least one message.
+ * 3. `<Transcript>` - there's at least one message.
  *
  * The composer itself is rendered separately by the parent in a
  * bottom-anchored block; the same composer instance is reused across all

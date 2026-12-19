@@ -36,7 +36,7 @@ export interface ChatError {
   /**
    * URL the banner offers to open via an action button. Set when an
    * automatic `window.open` was blocked (no user activation on SSE-driven
-   * opens) — the button click is a real user gesture, so it succeeds.
+   * opens) - the button click is a real user gesture, so it succeeds.
    */
   actionUrl?: string;
 }

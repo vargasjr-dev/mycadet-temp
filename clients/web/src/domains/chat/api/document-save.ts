@@ -31,7 +31,7 @@ const pendingSaves = new Map<
 let sessionGeneration = 0;
 
 useResolvedAssistantStore.subscribe((state, previous) => {
-  // Back to the unresolved shell is the nullable world's "assistant gone" —
+  // Back to the unresolved shell is the nullable world's "assistant gone" -
   // a logout. The assistant id itself never switches within a live bundle,
   // so a real-to-real stamp is none of the drains' business.
   if ((state.assistantId ?? "") === "" && (previous.assistantId ?? "") !== "") {
@@ -80,7 +80,7 @@ export function trackDocumentSave(
   });
 }
 
-/** @internal Exported for test use only — a suite's next scenario must not
+/** @internal Exported for test use only - a suite's next scenario must not
  * inherit the previous scenario's failed-save drain: its retry re-saves the
  * dead editor session's revision against the new scenario's write stub,
  * which pends until the scenario drives it, deadlocking the document load

@@ -36,7 +36,7 @@ export interface ComposerKeyDownPolicy {
  *
  * Returns:
  *   - `"ignore"`: the event is not Enter-without-shift, IME composition, or
- *     pointer is coarse — let the browser handle the keypress.
+ *     pointer is coarse - let the browser handle the keypress.
  *   - `"submit"`: caller should `preventDefault()` and invoke `onSubmit`.
  *   - `"prevent"`: caller should `preventDefault()` but NOT submit (sendDisabled,
  *     uploading attachments, or no content).

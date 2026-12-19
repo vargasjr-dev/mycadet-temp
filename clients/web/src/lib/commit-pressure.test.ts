@@ -77,7 +77,7 @@ describe("commit-pressure probe", () => {
   test("a paced commit stream does not register as back-to-back", () => {
     for (let i = 0; i < 12; i += 1) {
       recordCommit();
-      clock += 33; // ~30fps — React yielded between commits
+      clock += 33; // ~30fps - React yielded between commits
     }
 
     const snapshot = snapshotCommitPressure();

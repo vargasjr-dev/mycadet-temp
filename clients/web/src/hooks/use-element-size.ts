@@ -126,7 +126,7 @@ export function useLayoutViewportSize(enabled = true): StageSize {
 }
 
 export interface ElementSize {
-  /** Callback ref — attach to the element to measure (`<div ref={ref}>`). */
+  /** Callback ref - attach to the element to measure (`<div ref={ref}>`). */
   ref: (el: HTMLElement | null) => void;
   size: StageSize;
 }
@@ -134,7 +134,7 @@ export interface ElementSize {
 /**
  * Measure an element's box, kept live via `ResizeObserver`. Uses a callback
  * ref (stored in state) so it re-measures whenever the element
- * mounts/unmounts — robust to containers that appear after the first render
+ * mounts/unmounts - robust to containers that appear after the first render
  * (e.g. a step that's conditionally rendered). Returns the layout viewport
  * size until the element mounts.
  *

@@ -200,7 +200,7 @@ export const MinimalInfo: Story = {
 // such as Slack), the card keeps all its information and the action buttons are
 // replaced by a completion summary. See `approvals/guardian-card-withdrawal.ts`.
 export const ResolvedApproved: Story = {
-  name: "Resolved — approved (buttons withdrawn)",
+  name: "Resolved - approved (buttons withdrawn)",
   render: () => (
     <SurfaceRouter
       surface={{
@@ -226,7 +226,7 @@ export const ResolvedApproved: Story = {
 };
 
 export const ResolvedDenied: Story = {
-  name: "Resolved — denied (buttons withdrawn)",
+  name: "Resolved - denied (buttons withdrawn)",
   render: () => (
     <SurfaceRouter
       surface={{

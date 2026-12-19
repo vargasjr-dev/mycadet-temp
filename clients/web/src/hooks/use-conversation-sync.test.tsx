@@ -28,7 +28,7 @@ import { SYNC_TAGS, type SyncChangedEvent } from "@/lib/sync/types";
 import { __resetForTesting, publish } from "@/lib/event-bus";
 
 // ---------------------------------------------------------------------------
-// Module mock — `@/utils/fetch-conversation-detail`.
+// Module mock - `@/utils/fetch-conversation-detail`.
 // ---------------------------------------------------------------------------
 const realFetchDetailModule = await import("@/utils/fetch-conversation-detail");
 const { ConversationNotFoundError } = realFetchDetailModule;
@@ -40,7 +40,7 @@ let fetchConversationDetailImpl: (
 ) => Promise<unknown> = () =>
   Promise.reject(
     new Error(
-      "fetchConversationDetail mock not configured — set fetchConversationDetailImpl in the test",
+      "fetchConversationDetail mock not configured - set fetchConversationDetailImpl in the test",
     ),
   );
 const fetchConversationDetailCalls: Array<{
@@ -65,7 +65,7 @@ mock.module("@/utils/fetch-conversation-detail", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Module mock — `@/utils/conversation-list-fetchers`.
+// Module mock - `@/utils/conversation-list-fetchers`.
 // ---------------------------------------------------------------------------
 const realListFetchersModule =
   await import("@/utils/conversation-list-fetchers");
@@ -142,7 +142,7 @@ beforeEach(() => {
   fetchConversationDetailImpl = () =>
     Promise.reject(
       new Error(
-        "fetchConversationDetail mock not configured — set fetchConversationDetailImpl in the test",
+        "fetchConversationDetail mock not configured - set fetchConversationDetailImpl in the test",
       ),
     );
   listFirstPageCalls.length = 0;
@@ -177,14 +177,14 @@ describe("useConversationSync", () => {
     emit(syncEvent([SYNC_TAGS.conversationsList]));
     emit(syncEvent([SYNC_TAGS.conversationsList]));
     emit(syncEvent([SYNC_TAGS.conversationsList]));
-    // Debounced — wait past the 250ms window.
+    // Debounced - wait past the 250ms window.
     await new Promise((resolve) => setTimeout(resolve, 350));
     // One first-page fetch for the populated foreground bucket; the
     // background/scheduled buckets were never fetched, so they're skipped.
     expect(listFirstPageCalls).toEqual([
       { bucket: "foreground", assistantId: "asst-1" },
     ]);
-    // The foreground list is NOT directly invalidated — it uses the window
+    // The foreground list is NOT directly invalidated - it uses the window
     // merge approach. Only non-paginated caches (archived, channel) get
     // invalidateQueries calls.
     const foregroundCalls = (

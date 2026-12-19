@@ -101,7 +101,7 @@ export function useAssistantStatusMonitor<TStatus, TMode>({
   TStatus,
   TMode
 >): UseAssistantStatusMonitorResult<TStatus, TMode> {
-  // The web bundle has one assistant loaded — the active one.
+  // The web bundle has one assistant loaded - the active one.
   const assistantId = useActiveAssistantId();
   const [snapshot, setSnapshot] = useState<
     AssistantStatusMonitorSnapshot<TStatus>

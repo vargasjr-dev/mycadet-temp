@@ -224,7 +224,7 @@ describe("filterByStatus", () => {
   });
 
   test("active returns installed rows that aren't explicitly disabled", () => {
-    // `undefined` enablement (older daemons) counts as active — the plugin is
+    // `undefined` enablement (older daemons) counts as active - the plugin is
     // installed and not turned off, so it must not vanish.
     expect(filterByStatus(items, "active").map((p) => p.name)).toEqual([
       "on",

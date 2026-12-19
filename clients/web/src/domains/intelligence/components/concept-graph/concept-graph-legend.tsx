@@ -17,7 +17,7 @@ interface ConceptGraphLegendProps {
   /** Node kinds actually present in the graph, in display order. */
   nodeKinds: ConceptNodeKind[];
   /** When true (concept-only graph), nodes are colored by cluster/theme, so a
-   * lone kind swatch would be meaningless — show the theme list instead. */
+   * lone kind swatch would be meaningless - show the theme list instead. */
   coloredByTheme?: boolean;
   /** Named themes (hub concept + cluster color), largest first. When present
    * with `coloredByTheme`, the legend lists them so color maps to a theme. */

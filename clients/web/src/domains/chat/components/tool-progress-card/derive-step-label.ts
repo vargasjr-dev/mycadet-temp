@@ -4,7 +4,7 @@
  * header.
  *
  * Web tool calls (`web_search`, `web_fetch`) are handled separately by the
- * unified card-data pipeline's web builders — they don't flow through this
+ * unified card-data pipeline's web builders - they don't flow through this
  * function. See `clients/web/src/domains/chat/hooks/use-tool-call-card-data.ts`.
  *
  * This module is intentionally pure: no React, no Zustand, no I/O. Inputs are
@@ -186,7 +186,7 @@ export function parseMcpToolName(
 /**
  * Tool input bag understood by `deriveStepLabelFromName`. The full
  * `ChatMessageToolCall` carries additional fields (status, completedAt,
- * etc.) that this helper does not need — accepting just `(toolName, input)`
+ * etc.) that this helper does not need - accepting just `(toolName, input)`
  * lets non-`ChatMessageToolCall` callers (the subagent inline card, which
  * operates on `SubagentTimelineEvent`) share the same labeling table.
  */
@@ -299,7 +299,7 @@ export function deriveStepLabelFromName(
 
     case "skill_execute": {
       // `skill_execute` is the daemon's shim for invoking bundled-skill
-      // tools — the real tool name lives in `input.tool` and its arguments
+      // tools - the real tool name lives in `input.tool` and its arguments
       // in `input.input`. Recurse on the inner tool so the card surfaces a
       // useful label ("Working", "Spawning subagent", …) instead of
       // a generic "Using a skill" with no detail. Falls back to the legacy

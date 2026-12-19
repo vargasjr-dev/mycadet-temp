@@ -4,10 +4,10 @@
  * The web workspace lacks @testing-library/react (no jsdom/happy-dom), so we
  * exercise behavior through pure helpers and local mirrors of the hook's
  * derivation logic:
- *   - `listIndexUp` / `listIndexDown` — local mirrors of the wrapping
+ *   - `listIndexUp` / `listIndexDown` - local mirrors of the wrapping
  *     navigation arithmetic the hook uses internally.
- *   - `filteredCommands` / `selectedInputText` — slash command catalog
- *   - `derivePopupState` — mirrors the hook's inline derivation so the
+ *   - `filteredCommands` / `selectedInputText` - slash command catalog
+ *   - `derivePopupState` - mirrors the hook's inline derivation so the
  *     regex + search + suppress composition can be tested without a React
  *     render cycle.
  */
@@ -108,14 +108,14 @@ describe("selectedInputText", () => {
 });
 
 // ---------------------------------------------------------------------------
-// derivePopupState — slash command derivation
+// derivePopupState - slash command derivation
 // ---------------------------------------------------------------------------
 
 function deriveSlash(text: string, suppressed = false) {
   return derivePopupState(text, SLASH_PREFIX_RE, filteredCommands, suppressed);
 }
 
-describe("derivePopupState — slash commands", () => {
+describe("derivePopupState - slash commands", () => {
   test('typing "/" opens popup with all commands', () => {
     const { show, filter, items } = deriveSlash("/");
     expect(show).toBe(true);
@@ -165,10 +165,10 @@ describe("derivePopupState — slash commands", () => {
 });
 
 // ---------------------------------------------------------------------------
-// derivePopupState — suppress behavior
+// derivePopupState - suppress behavior
 // ---------------------------------------------------------------------------
 
-describe("derivePopupState — suppress", () => {
+describe("derivePopupState - suppress", () => {
   test("when suppressed, show is false even with matching items", () => {
     const { show, filter, items } = deriveSlash("/", true);
     expect(show).toBe(false);
@@ -191,7 +191,7 @@ describe("derivePopupState — suppress", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Keyboard navigation — listIndexUp / listIndexDown
+// Keyboard navigation - listIndexUp / listIndexDown
 // ---------------------------------------------------------------------------
 
 describe("listIndexUp", () => {
@@ -247,16 +247,16 @@ describe("scenario: dismiss + retype suppression", () => {
   });
 
   test("dismiss + typing filter tracks filter while suppressed", () => {
-    // User types / — menu opens
+    // User types / - menu opens
     expect(deriveSlash("/", false).show).toBe(true);
 
-    // User dismisses, then types /m — suppressed, but filter tracks
+    // User dismisses, then types /m - suppressed, but filter tracks
     const suppressed = deriveSlash("/m", true);
     expect(suppressed.show).toBe(false);
     expect(suppressed.filter).toBe("m");
     expect(suppressed.items.length).toBeGreaterThan(0);
 
-    // Next keystroke /mo — suppress cleared, menu reopens with correct filter
+    // Next keystroke /mo - suppress cleared, menu reopens with correct filter
     const reopened = deriveSlash("/mo", false);
     expect(reopened.show).toBe(true);
     expect(reopened.filter).toBe("mo");
@@ -296,7 +296,7 @@ describe("scenario: keyboard navigation wraps at boundaries", () => {
 });
 
 // ---------------------------------------------------------------------------
-// EMOJI_TRIGGER_RE — regex matching
+// EMOJI_TRIGGER_RE - regex matching
 // ---------------------------------------------------------------------------
 
 describe("EMOJI_TRIGGER_RE", () => {
@@ -331,7 +331,7 @@ describe("EMOJI_TRIGGER_RE", () => {
 });
 
 // ---------------------------------------------------------------------------
-// derivePopupState — emoji derivation
+// derivePopupState - emoji derivation
 // ---------------------------------------------------------------------------
 
 function deriveEmoji(textBeforeCursor: string, suppressed = false) {
@@ -344,7 +344,7 @@ function deriveEmoji(textBeforeCursor: string, suppressed = false) {
   );
 }
 
-describe("derivePopupState — emoji", () => {
+describe("derivePopupState - emoji", () => {
   test("typing :th (2+ chars) opens popup with results", () => {
     const { show, filter, items } = deriveEmoji("hello :th");
     expect(show).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * Tests for `PhaseGroupedStepList`.
  *
- * The list is pure presentational — assertions cover the grouping logic
+ * The list is pure presentational - assertions cover the grouping logic
  * (contiguous same-phase collapse, no cross-section merging), the phase
  * header status icon (all-completed check vs animated indicator), the
  * `renderStep` override path, and the empty-input contract.
@@ -50,14 +50,14 @@ function bash(
   };
 }
 
-describe("PhaseGroupedStepList — empty input", () => {
+describe("PhaseGroupedStepList - empty input", () => {
   test("renders nothing when there are no steps", () => {
     const { container } = render(<PhaseGroupedStepList steps={[]} />);
     expect(container.firstChild).toBeNull();
   });
 });
 
-describe("PhaseGroupedStepList — phase grouping", () => {
+describe("PhaseGroupedStepList - phase grouping", () => {
   test("localized action wording does not split the stable Working phase", () => {
     const steps = [
       { ...bash("raw click"), actionDisplayKey: "click" as const },
@@ -142,7 +142,7 @@ describe("PhaseGroupedStepList - phase footer", () => {
   });
 });
 
-describe("PhaseGroupedStepList — phase header status icon", () => {
+describe("PhaseGroupedStepList - phase header status icon", () => {
   test("all-completed section renders a green check", () => {
     const steps: ToolCallCardStep[] = [
       bash("ls", "completed", "1s", "tc-a"),
@@ -163,7 +163,7 @@ describe("PhaseGroupedStepList — phase header status icon", () => {
     const icons = getAllByTestId("phase-header-status-icon");
     expect(icons.length).toBe(1);
     // The three-dot indicator does not stamp the `data-status` attribute the
-    // completed-check uses — its absence is the regression contract.
+    // completed-check uses - its absence is the regression contract.
     expect(icons[0]!.getAttribute("data-status")).toBeNull();
     // It exposes 3 dot children (matches `ThreeDotIndicator`'s contract).
     expect(icons[0]!.children.length).toBe(3);
@@ -215,7 +215,7 @@ describe("PhaseGroupedStepList — phase header status icon", () => {
   });
 
   test("phase with an in-flight web_search step renders three-dot (not the green check)", () => {
-    // `web_search` carries no explicit status field — its present-tense
+    // `web_search` carries no explicit status field - its present-tense
     // title is the canonical in-flight signal. Without this branch the
     // header reads as completed while the search is still running.
     const steps: ToolCallCardStep[] = [
@@ -251,7 +251,7 @@ describe("PhaseGroupedStepList — phase header status icon", () => {
   });
 });
 
-describe("PhaseGroupedStepList — renderStep override", () => {
+describe("PhaseGroupedStepList - renderStep override", () => {
   test("calls renderStep for each step and skips the default pill", () => {
     const steps: ToolCallCardStep[] = [thinking("First"), thinking("Second")];
     const seen: string[] = [];
@@ -276,7 +276,7 @@ describe("PhaseGroupedStepList — renderStep override", () => {
   });
 });
 
-describe("PhaseGroupedStepList — timeline mode", () => {
+describe("PhaseGroupedStepList - timeline mode", () => {
   test("keeps the phase-section / phase-header / phase-step-pill testids", () => {
     const steps: ToolCallCardStep[] = [
       bash("ls", "completed", "1s", "tc-a"),
@@ -299,7 +299,7 @@ describe("PhaseGroupedStepList — timeline mode", () => {
     const icons = getAllByTestId("phase-header-status-icon");
     expect(icons.length).toBe(1);
     expect(icons[0]!.getAttribute("data-status")).toBe("completed");
-    // CheckCircle2 (lucide) renders an <svg> — distinct from the bare `Check`
+    // CheckCircle2 (lucide) renders an <svg> - distinct from the bare `Check`
     // glyph by the circle path it carries. Assert it's an SVG node and not the
     // three-dot indicator (which renders dot <span> children, not an svg).
     expect(icons[0]!.tagName.toLowerCase()).toBe("svg");
@@ -345,7 +345,7 @@ describe("PhaseGroupedStepList — timeline mode", () => {
 
     // First section: only the inter-node segment (`top-6 bottom-0`). The
     // expanded card header omits its status icon, so there is no lead-in
-    // trailing up to it — the timeline starts cleanly at the first node.
+    // trailing up to it - the timeline starts cleanly at the first node.
     expect(connectorsIn(sections[0]!).length).toBe(1);
     // Middle section: one inter-node segment.
     expect(connectorsIn(sections[1]!).length).toBe(1);
@@ -360,7 +360,7 @@ describe("PhaseGroupedStepList — timeline mode", () => {
     ).toBe(false);
 
     // The inter-node segment starts below its node (`top-6`) and runs to the
-    // section bottom (`bottom-0`) — a small, even gap before the next node.
+    // section bottom (`bottom-0`) - a small, even gap before the next node.
     const interNode = (section: Element) =>
       connectorsIn(section).find((el) => el.className.includes("top-6"))!;
     expect(interNode(sections[1]!).className).toContain("top-6");
@@ -368,7 +368,7 @@ describe("PhaseGroupedStepList — timeline mode", () => {
   });
 });
 
-describe("PhaseGroupedStepList — phase header total duration", () => {
+describe("PhaseGroupedStepList - phase header total duration", () => {
   test("sums step durations across the section", () => {
     const steps: ToolCallCardStep[] = [
       bash("ls", "completed", "1s", "tc-a"),
@@ -406,8 +406,8 @@ describe("PhaseGroupedStepList — phase header total duration", () => {
 
   test("an unstamped thinking phase keeps its duration a plain label", () => {
     /**
-     * Without a start time the duration stays a plain label — no hover trigger
-     * — exactly as a tool phase with no timing behaves.
+     * Without a start time the duration stays a plain label - no hover trigger
+     * - exactly as a tool phase with no timing behaves.
      */
 
     // GIVEN a thinking phase with a duration but no timestamps

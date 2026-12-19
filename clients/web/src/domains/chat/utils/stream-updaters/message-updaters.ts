@@ -58,7 +58,7 @@ export function createStreamingBubble(
  * Overwrites the trailing block only when it is this block's type. A
  * reconstructed/server projection omits empty or fully-consumed segments
  * (normalizeContentBlocks), so `contentBlocks` can be shorter than
- * `contentOrder` and its tail may belong to an earlier entry — appending
+ * `contentOrder` and its tail may belong to an earlier entry - appending
  * then backfills the previously-absent block instead of clobbering a
  * neighbour.
  */
@@ -163,7 +163,7 @@ function appendThinkingSegmentIntoRow(
 /**
  * Apply an `assistant_text_delta` to the message array.
  *
- * **Identity-keyed when `messageId` is present** (B2/B3 onward — stamped
+ * **Identity-keyed when `messageId` is present** (B2/B3 onward - stamped
  * on every event from event zero of the turn). Looks up the assistant row
  * that owns the id (primary id or merged alias) and appends into it
  * regardless of position. Covers the case where reconcile (or
@@ -172,8 +172,8 @@ function appendThinkingSegmentIntoRow(
  *
  * When no row owns the id yet, the delta belongs to a later LLM call in
  * the current agent turn (each call reserves a fresh messageId). A single
- * turn renders as one bubble — the backend collapses the run of reserved
- * rows onto the first row's id — so the delta folds into the current
+ * turn renders as one bubble - the backend collapses the run of reserved
+ * rows onto the first row's id, so the delta folds into the current
  * assistant tail (recording the id as an alias) rather than opening a
  * duplicate bubble. Only a non-assistant tail (a new turn always begins
  * with a user row) opens a fresh bubble.
@@ -198,8 +198,8 @@ export function appendTextDelta(
     }
     // No live row owns this id and there is no assistant tail to fold into:
     // this is the first delta this client sees for the turn. If the daemon
-    // persisted a prefix before we attached — re-attach, late-join, or a
-    // reconnect that replays only `seq >` the snapshot watermark — that
+    // persisted a prefix before we attached - re-attach, late-join, or a
+    // reconnect that replays only `seq >` the snapshot watermark - that
     // prefix lives in history under this id. Seed the live row from that
     // history twin so the delta extends the persisted prefix instead of
     // opening a fresh, prefix-less bubble (the "vanishing prefix" bug). The
@@ -283,7 +283,7 @@ export function appendThinkingDelta(
         messageId,
       );
     }
-    // First event this client sees for the turn — seed from the history twin
+    // First event this client sees for the turn - seed from the history twin
     // (the persisted prefix) when present so a re-attach extends it instead of
     // dropping it. See `appendTextDelta` for the full rationale; reasoning-heavy
     // models open the turn with thinking, so the prefix can be thinking text.
@@ -355,15 +355,15 @@ export function finalizeOnIdle(
  *     `message_complete` for an *optimistic* row also adopts
  *     `event.messageId` as the row id (clearing `isOptimistic`) so the
  *     post-turn history reconcile matches by id instead of falling back to
- *     brittle content matching — the latter breaks for multi-LLM-call turns
+ *     brittle content matching - the latter breaks for multi-LLM-call turns
  *     (e.g. subagent spawns) where the daemon's collapsed server content
  *     diverges from the finalized bubble's text, producing a duplicate row.
  *     Subsequent `message_complete` events from later LLM calls in the same
- *     agent turn fold into the same bubble and **keep the adopted id** — the
+ *     agent turn fold into the same bubble and **keep the adopted id** - the
  *     mirror of the daemon's server-side merge which collapses to the first
  *     row's id (later events carry constituent ids the daemon discards).
  *
- * `message_complete` carries no body content on the wire — turn text streams
+ * `message_complete` carries no body content on the wire - turn text streams
  * as `assistant_text_delta` chunks that the assistant bubble accumulates;
  * `message_complete` only finalizes the bubble and (optionally) appends
  * attachments. The "push new bubble" branch produces an empty-content row
@@ -430,12 +430,12 @@ export function finalizeMessageComplete(
  * Primary match is the correlation nonce: the originating client minted
  * `clientMessageId` at send time and the daemon echoes it back, so the user
  * row whose `clientMessageId` equals the event's is the exact send being
- * confirmed — robust to duplicate or normalized text and to two sends fired in
+ * confirmed - robust to duplicate or normalized text and to two sends fired in
  * quick succession (each carries a distinct nonce). The nonce is unique per
  * send and an already-resolved row is short-circuited by id upstream, so the
  * nonce match needs no separate optimistic flag. When the event carries no
- * nonce — a daemon that predates the idempotency contract, or a synthetic
- * surface-action echo — prefer the most recent still-optimistic user row that
+ * nonce - a daemon that predates the idempotency contract, or a synthetic
+ * surface-action echo - prefer the most recent still-optimistic user row that
  * also lacks a nonce. Fall back to any optimistic user row for compatibility
  * with daemons that accept a client nonce but do not echo it.
  */
@@ -467,7 +467,7 @@ function findOptimisticUserEchoIdx(
 /**
  * Apply a `user_message_echo` to the message array.
  *
- * The daemon emits this whenever a user message is persisted — direct
+ * The daemon emits this whenever a user message is persisted - direct
  * sends, slash/canned/compaction turns, and synthetic surface-action
  * prompts. The originating client already shows an optimistic row (and
  * swaps it to the server id on POST resolve); passive clients and
@@ -475,11 +475,11 @@ function findOptimisticUserEchoIdx(
  * before the assistant reply streams in.
  *
  * Three cases, in order:
- *  1. A row already carries `messageId` (as `id` or a merged alias) — the
+ *  1. A row already carries `messageId` (as `id` or a merged alias) - the
  *     originating client whose POST already resolved, or a prior echo /
  *     reconcile pulled the row in. No-op.
  *  2. An optimistic user row is correlated by `clientMessageId` (or, absent
- *     the nonce, the most recent optimistic row) — the originating client
+ *     the nonce, the most recent optimistic row) - the originating client
  *     whose POST hasn't resolved yet (the echo beat the 202). Swap its id to
  *     the server `messageId`, clear `isOptimistic`, and clear any
  *     `queueStatus`/`queuePosition`: the echo is emitted only once the daemon
@@ -487,7 +487,7 @@ function findOptimisticUserEchoIdx(
  *     it is dequeued), so a persisted echo means the row is no longer waiting
  *     in the queue. With no `messageId` (synthetic echo) there is nothing to
  *     upgrade to, so the optimistic row is left as-is.
- *  3. Otherwise append a new user row — passive client or synthetic
+ *  3. Otherwise append a new user row - passive client or synthetic
  *     prompt. Keyed by `messageId` when present so reconcile/refetch merges
  *     by id; otherwise optimistic.
  */

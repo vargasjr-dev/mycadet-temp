@@ -1,5 +1,5 @@
 /**
- * Tests for `StackedChipsPill` — the generic stacked-chip pill body shared by
+ * Tests for `StackedChipsPill` - the generic stacked-chip pill body shared by
  * the subagent / ACP-run / background-task overlays.
  *
  * A stub `renderChip` emits a labelled marker per id so we can assert the
@@ -24,7 +24,7 @@ function ids(count: number): string[] {
   return Array.from({ length: count }, (_, i) => `id-${i}`);
 }
 
-describe("StackedChipsPill — chips", () => {
+describe("StackedChipsPill - chips", () => {
   test("renders all chips and no overflow when ids.length <= max", () => {
     render(
       <StackedChipsPill
@@ -75,7 +75,7 @@ describe("StackedChipsPill — chips", () => {
   });
 });
 
-describe("StackedChipsPill — chevron", () => {
+describe("StackedChipsPill - chevron", () => {
   test("shows the down chevron when collapsed and up chevron when expanded", () => {
     const { rerender, container } = render(
       <StackedChipsPill
@@ -107,7 +107,7 @@ describe("StackedChipsPill — chevron", () => {
   });
 });
 
-describe("StackedChipsPill — interaction & aria", () => {
+describe("StackedChipsPill - interaction & aria", () => {
   test("invokes onToggle when the pill is clicked", () => {
     let toggles = 0;
     render(

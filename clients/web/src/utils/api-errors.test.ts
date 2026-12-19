@@ -26,7 +26,7 @@ describe("badRequestMessage", () => {
     ).toBeUndefined();
   });
 
-  test("ignores the synthesized status fallback — it reads as noise to a user", () => {
+  test("ignores the synthesized status fallback - it reads as noise to a user", () => {
     // `toApiError` falls back to `HTTP <status>` when the body carried no
     // message; that is the absence of a message, not a message.
     expect(badRequestMessage(new ApiError(400, "HTTP 400"))).toBeUndefined();

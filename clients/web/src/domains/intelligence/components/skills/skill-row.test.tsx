@@ -8,7 +8,7 @@
  *   - fire its own handler (`onRemove` / `onInstall`)
  *   - NOT also bubble up to `onSelect` (stopPropagation)
  *
- * Mounted via `@testing-library/react` (happy-dom — see
+ * Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`).
  */
 

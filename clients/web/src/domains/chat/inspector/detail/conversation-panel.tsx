@@ -1,5 +1,5 @@
 /**
- * The conversation summary pane — the detail column's no-selection state
+ * The conversation summary pane - the detail column's no-selection state
  * (board 06): the conversation's identifier and its headline numbers.
  */
 
@@ -45,7 +45,7 @@ export function ConversationPanel({
           ? t("chat:inspectPage.costTotalSuffix", {
               cost: formatTimelineCost(costUsd),
             })
-          : "—",
+          : "-",
       color: c.positive,
     },
     {

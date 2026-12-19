@@ -7,7 +7,7 @@ import z from "zod";
  *
  * Deliberately remote-agnostic: the config carries the identity a served
  * surface needs (which assistant, its name) and nothing about which kind of
- * host serves it — the bundle's transport is same-origin regardless, and the
+ * host serves it - the bundle's transport is same-origin regardless, and the
  * device id is the client's own (generated and persisted client side, like
  * every other client), never a host stamp.
  *
@@ -19,11 +19,11 @@ import z from "zod";
  * origins a served bundle can't infer.
  */
 export const InjectedConfigSchema = z.object({
-  /** Serving assistant's id — required truthy: a host that can't name its assistant doesn't serve the bundle. */
+  /** Serving assistant's id - required truthy: a host that can't name its assistant doesn't serve the bundle. */
   assistantId: z.string().min(1),
   /** Serving assistant's display name, stamped by every host that fronts one assistant. */
   assistantName: z.string().optional(),
-  /** The embedding shell's interface id; absent in plain browsers. A newer host may name an interface this bundle doesn't know — the enum vetting lives in client-identity, which falls back to "web". */
+  /** The embedding shell's interface id; absent in plain browsers. A newer host may name an interface this bundle doesn't know - the enum vetting lives in client-identity, which falls back to "web". */
   interfaceId: z.string().optional(),
 });
 
@@ -31,14 +31,14 @@ type InjectedConfig = z.infer<typeof InjectedConfigSchema>;
 
 /**
  * The parsed injected config. Every host that serves the bundle stamps a
- * usable one — a missing or unparseable stamp is a broken host, and fails
+ * usable one - a missing or unparseable stamp is a broken host, and fails
  * loudly here instead of booting the bundle on a made-up id.
  */
 export function readInjectedConfig(): InjectedConfig {
   const parsed = InjectedConfigSchema.safeParse(window.__CADET_CONFIG__);
   if (!parsed.success) {
     throw new Error(
-      "No usable injected config — the serving host must stamp a truthy assistantId",
+      "No usable injected config. The serving host must stamp a truthy assistantId",
     );
   }
   return parsed.data;

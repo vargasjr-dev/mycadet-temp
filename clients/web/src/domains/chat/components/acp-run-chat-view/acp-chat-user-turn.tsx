@@ -1,5 +1,5 @@
 /**
- * A user turn in the ACP chat transcript — right-aligned bubble.
+ * A user turn in the ACP chat transcript - right-aligned bubble.
  */
 
 export interface AcpChatUserTurnProps {

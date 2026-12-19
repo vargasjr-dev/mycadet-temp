@@ -27,7 +27,7 @@ import { useEditApp } from "./use-edit-app";
 import { useSetupLocalAssistant } from "@/testing/use-setup-local-assistant";
 
 // We can't safely `mock.module(...)` core stores like viewer/conversation
-// because Bun module mocks are process-global — they leak into every other
+// because Bun module mocks are process-global - they leak into every other
 // test file in the run. Instead we drive the real stores via `setState` /
 // `getState`, capturing pre-test snapshots so we can restore them after.
 
@@ -108,7 +108,7 @@ describe("useEditApp", () => {
     // WHEN the user tries to edit an app
     act(() => result.current(APP));
 
-    // THEN nothing happens — no viewer mutation, binding, or navigation
+    // THEN nothing happens - no viewer mutation, binding, or navigation
     expect(openAppMock).not.toHaveBeenCalled();
     expect(setEditingConversationIdMock).not.toHaveBeenCalled();
     expect(enterAppEditingMock).not.toHaveBeenCalled();
@@ -221,7 +221,7 @@ describe("useEditApp", () => {
   test("navigates to the edit conversation from an off-chat route even when its id is already the active conversation", () => {
     // GIVEN we're on the Library app route (which doesn't mount the viewer)
     // AND the chat store still holds this app's edit conversation as active
-    // from a previous visit — so an id-only guard would wrongly skip nav
+    // from a previous visit, so an id-only guard would wrongly skip nav
     useConversationStore.setState({ activeConversationId: CONV_ID });
     const { result } = renderHook(() => useEditApp(), { wrapper });
 

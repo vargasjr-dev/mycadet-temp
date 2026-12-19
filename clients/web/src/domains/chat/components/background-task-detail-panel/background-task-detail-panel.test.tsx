@@ -1,5 +1,5 @@
 /**
- * Tests for `BackgroundTaskDetailPanel` — the side-drawer body for a background
+ * Tests for `BackgroundTaskDetailPanel` - the side-drawer body for a background
  * bash/host_bash task. Asserts it renders the command, status, and (for a
  * terminal task) the captured output, and wires the close handler through.
  */

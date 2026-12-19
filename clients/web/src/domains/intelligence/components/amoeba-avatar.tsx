@@ -1,7 +1,7 @@
 /**
  * The peek tab for the overview's living avatar. On card hover the
  * resting avatar disappears and the hovered card itself floods with the
- * avatar's color (see `SectionCard`'s flood overlay) — this component
+ * avatar's color (see `SectionCard`'s flood overlay) - this component
  * renders the part that sticks out: a round tab of body on the card edge
  * facing the page center, fully containing the eyes with breathing room,
  * so the flooded card reads as the avatar having poured itself over it.
@@ -39,14 +39,14 @@ export interface AmoebaTarget {
 
 /** Keep the tab's center away from the card's corners. */
 const PEEK_EDGE_MARGIN = 96;
-/** Tab circle diameter — half sticks out past the card edge. */
+/** Tab circle diameter - half sticks out past the card edge. */
 const TAB_DIAMETER = 150;
 /** Eye-pair center distance past the card edge (inside the tab). */
 const EYE_INSET = 36;
 /** How far the tab pulls back under the card edge when retracting. */
 const RETRACT_PX = 46;
 
-/** Eye-pair width on the tab — one size for every facing. */
+/** Eye-pair width on the tab - one size for every facing. */
 const EYE_W = 58;
 
 const clamp = (n: number, lo: number, hi: number): number =>

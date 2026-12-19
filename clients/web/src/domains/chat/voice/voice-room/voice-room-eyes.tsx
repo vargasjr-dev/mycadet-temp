@@ -1,5 +1,5 @@
 /**
- * The color look for the voice room — the onboarding "avatar is the screen"
+ * The color look for the voice room - the onboarding "avatar is the screen"
  * treatment reused for character avatars.
  *
  * `resolveVoiceRoomLook` maps the assistant's avatar data to the look; the
@@ -20,7 +20,7 @@
  *    from there (with a slight cursor parallax).
  *
  * Per-state treatments (driven by `visual`, cross-faded so nothing pops): the
- * eyes stay centered throughout and express the state by *size* — a smooth
+ * eyes stay centered throughout and express the state by *size* - a smooth
  * scale tween, no vertical travel. While the user speaks (`listening`) the
  * mic-amplitude band rises from the room's floor (clear of the centered eyes)
  * and the eyes open wide (large, all ears). When the turn passes to the
@@ -97,14 +97,14 @@ export type VoiceEyePlacement = "bottom" | "center";
 /** How much of the bottom-placed eyes sits below the edge at rest. */
 const EYE_REST_CUTOFF = 0.25;
 /** Eye sizing: height at most 22% of the smaller viewport dimension, clamped so
- *  width stays on-screen (≤60% of viewport width) and — so the eyes don't loom
- *  large enough to feel intimidating on big displays — capped at an absolute
+ *  width stays on-screen (≤60% of viewport width) and, so the eyes don't loom
+ *  large enough to feel intimidating on big displays - capped at an absolute
  *  `EYE_MAX_HEIGHT_PX` ceiling. Scale with the screen, up to a maximum. */
 const EYE_TARGET_HEIGHT = 0.22;
 const EYE_MAX_WIDTH = 0.6;
 const EYE_MAX_HEIGHT_PX = 240;
 /**
- * Slight whole-eye cursor parallax — a trace of life, not gaze tracking. Kept
+ * Slight whole-eye cursor parallax - a trace of life, not gaze tracking. Kept
  * small, and smaller on X than on Y: the eyes are the room's vertical spine and
  * every other centered element (the state caption, the thinking triad, both
  * transcript zones) shares that axis, so horizontal drift reads as the eyes
@@ -114,7 +114,7 @@ const CURSOR_MAX_X = 4;
 const CURSOR_MAX_Y = 3;
 /**
  * Per-state eye size, as a scale of the rest geometry (which is authored at the
- * largest, `listening`, size). The eyes never move — they open wide when the
+ * largest, `listening`, size). The eyes never move - they open wide when the
  * user speaks (all ears), shrink small while the assistant thinks (withdrawn,
  * working), and settle to a medium size while it speaks (engaged). `idle` /
  * `reconnecting` rest a touch under full. Retargeted by a scale tween, so the
@@ -133,7 +133,7 @@ const EYE_RESIZE_MS = 500;
 /**
  * Which audio gesture the eyes express per session phase. Only the two states
  * that actually carry audio react: `listening` follows the mic, `responding`
- * follows the TTS output. `thinking` is deliberately still — there is no sound
+ * follows the TTS output. `thinking` is deliberately still - there is no sound
  * to answer, and a reaction there would be animating noise.
  */
 const EYE_REACTION: Record<VoiceAvatarVisual, VoiceEyeReaction> = {
@@ -149,10 +149,10 @@ const EYE_REACTION: Record<VoiceAvatarVisual, VoiceEyeReaction> = {
  *
  * `reactive` rebuilds the filled wave geometry every frame from a rolling
  * history of the live amplitude, so the terrain is a record of what was
- * actually said. `mesh` draws the same signal as a woven wireframe sheet —
+ * actually said. `mesh` draws the same signal as a woven wireframe sheet -
  * dozens of phase-shifted hairlines on a canvas, brightening where they cross.
  * `sine` is the original fixed-geometry band, kept so the alternatives can be
- * compared against it in Storybook — its silhouette is authored once at mount
+ * compared against it in Storybook - its silhouette is authored once at mount
  * and only slid sideways, which is what made the room read as a static image.
  */
 export type VoiceWaveEngine = "reactive" | "mesh" | "sine";
@@ -204,7 +204,7 @@ const EYE_STATE_CAPTION: Partial<Record<VoiceAvatarVisual, string>> = {
   responding: "Speaking",
 };
 /** The entrance grows the body from this "avatar on the screen" size and the
- *  eyes from this vertical center — onboarding's picker geometry. */
+ *  eyes from this vertical center - onboarding's picker geometry. */
 const ENTER_FROM_SIZE = 200;
 const ENTER_FROM_CENTER_VH = 40;
 /**
@@ -247,7 +247,7 @@ export const VOICE_ROOM_WAVE_PLACEMENT: VoiceWavePlacement = "bottom";
 /**
  * Resolve the room's color-with-eyes look from the session assistant's avatar
  * data, or `null` when the assistant has no character to draw (custom-image /
- * "none" avatars, or components/traits still loading) — the caller then keeps
+ * "none" avatars, or components/traits still loading) - the caller then keeps
  * the ambient-void look.
  */
 export function resolveVoiceRoomLook(
@@ -259,7 +259,7 @@ export function resolveVoiceRoomLook(
     return null;
   }
   // A custom uploaded image with no traits renders as the image avatar, not a
-  // character — same precedence as ChatAvatar's `preferCharacter`.
+  // character - same precedence as ChatAvatar's `preferCharacter`.
   if (!traits && customImageUrl) {
     return null;
   }
@@ -310,7 +310,7 @@ export function voiceRoomImageLook(bgHex: string): VoiceRoomLook {
 }
 
 /**
- * The on-screen height of the eyes in a `w`×`h` room — capped at
+ * The on-screen height of the eyes in a `w`×`h` room - capped at
  * `EYE_TARGET_HEIGHT` of the smaller dimension, clamped so the width stays
  * within `EYE_MAX_WIDTH`, and finally bounded by the absolute
  * `EYE_MAX_HEIGHT_PX` ceiling so the eyes stop growing on large displays.
@@ -349,11 +349,11 @@ export function VoiceRoomColorLook({
   viewport,
 }: {
   look: VoiceRoomLook;
-  /** Session phase — drives which per-state treatment the look shows. */
+  /** Session phase - drives which per-state treatment the look shows. */
   visual?: VoiceAvatarVisual;
-  /** Mic (input) amplitude source (0–1) — the listening waveform + eye bob. */
+  /** Mic (input) amplitude source (0–1) - the listening waveform + eye bob. */
   getAmplitude?: () => number;
-  /** TTS (output) amplitude source (0–1) — the responding treatment. Falls
+  /** TTS (output) amplitude source (0–1) - the responding treatment. Falls
    *  back to {@link getAmplitude} when omitted. */
   getResponseAmplitude?: () => number;
   /** Which responding-state treatment to show (sketch knob). */
@@ -363,7 +363,7 @@ export function VoiceRoomColorLook({
   wavePalette?: VoiceWavePalette;
   waveStyle?: VoiceWaveStyle;
   /** Show the state caption below the eyes. Off when the room's live captions
-   *  are on — the transcript already names/fills that space. */
+   *  are on - the transcript already names/fills that space. */
   showStateCaption?: boolean;
   /** How prominent that caption is while audio flows. See {@link VoiceCaptionEmphasis}. */
   captionEmphasis?: VoiceCaptionEmphasis;
@@ -394,17 +394,17 @@ export function VoiceRoomColorLook({
   };
 
   // Per-state treatments. The waveform is the user's live voice (listening
-  // only). The eyes never move — they stay centered and express the state by
+  // only). The eyes never move - they stay centered and express the state by
   // size (`EYE_STATE_SCALE`): wide while the user speaks, small while thinking,
   // medium while speaking. The centered eyes are framed at the full (listening)
   // size; `centeredEyeTop` is that frame's top edge.
   const sizeScale = EYE_STATE_SCALE[visual];
   const eyeH = look.art ? eyeDisplayHeight(look.art, w, h) : 0;
   const centeredEyeTop = (h - eyeH) / 2;
-  // Spatial model (shared with both text zones — see `voice-room-layout.ts`):
+  // Spatial model (shared with both text zones - see `voice-room-layout.ts`):
   // above the eyes is the user's space (the user transcript), below is the
   // assistant's (its speech + status). The thinking dots are assistant
-  // activity, so they hang just *below* the shrunken thinking eyes — clear of
+  // activity, so they hang just *below* the shrunken thinking eyes - clear of
   // the user transcript above, and pairing with the state caption further down
   // the lower zone. (Centered scaling, so the small eyes' bottom sits above the
   // full-size bottom by half the size loss.)
@@ -412,7 +412,7 @@ export function VoiceRoomColorLook({
     centeredEyeTop + eyeH - (eyeH * (1 - EYE_STATE_SCALE.thinking)) / 2;
 
   // Body grows to cover the screen end to end, from the small avatar size at
-  // the entry origin — onboarding's Introduction grow, re-anchored to where the
+  // the entry origin - onboarding's Introduction grow, re-anchored to where the
   // user tapped. The body's rest center is the screen center (w/2, h/2), so it
   // starts offset by (origin − center) and slides to 0.
   const bodyGeometry = useMemo(() => {
@@ -447,7 +447,7 @@ export function VoiceRoomColorLook({
 
       {/* The avatar color fills in behind the body so coverage is end-to-end
           even where the body shape has gaps/spikes. On close it clears early so
-          the shrinking body silhouette — not the full-screen rectangle — is what
+          the shrinking body silhouette (not the full-screen rectangle) is what
           collapses into the origin. */}
       <motion.div
         className="absolute inset-0"
@@ -455,7 +455,7 @@ export function VoiceRoomColorLook({
         {...colorFillMotion(entrance)}
       />
 
-      {/* Body — springs from "avatar on the screen" to covering it. */}
+      {/* Body - springs from "avatar on the screen" to covering it. */}
       {look.body && bodyGeometry ? (
         <motion.svg
           aria-hidden="true"
@@ -534,7 +534,7 @@ export function VoiceRoomColorLook({
       ) : null}
 
       {/* State caption in the room's lower zone (unless the live captions are
-          on — the assistant transcript occupies that zone instead). */}
+          on - the assistant transcript occupies that zone instead). */}
       {showStateCaption ? (
         <VoiceStateCaption visual={visual} emphasis={captionEmphasis} />
       ) : null}
@@ -657,12 +657,12 @@ export function VoiceRoomVoiceBands({
  * Soft state caption ("Listening" / "Thinking" / "Speaking") in the room's
  * lower text zone, in the room's foreground tone. Cross-fades on state change
  * and simply isn't there for states without a caption
- * ({@link EYE_STATE_CAPTION}) — idle and the connecting-side states, which the
+ * ({@link EYE_STATE_CAPTION}) - idle and the connecting-side states, which the
  * room's own connect label already covers.
  *
  * Anchored to {@link VOICE_ROOM_LOWER_ZONE_BOTTOM}, the assistant's zone, so
  * the caption names the assistant's beat from the same baseline the
- * assistant's own speech occupies — the two never coexist (the caption stands
+ * assistant's own speech occupies - the two never coexist (the caption stands
  * down when live captions are on), so one baseline serves both rather than
  * splitting the room's text across two regions. Holding it clear of the
  * centerpiece also keeps it from reading as a facial feature: a caption sat
@@ -676,8 +676,8 @@ export function VoiceRoomVoiceBands({
  * How loudly the room states the phase in words.
  *
  * The caption existed to name beats the visuals could not. Every phase now has
- * a band of its own — the mic at the ceiling, the reply at the floor, and the
- * hand-off sweeping between them — so the words were repeating what the screen
+ * a band of its own - the mic at the ceiling, the reply at the floor, and the
+ * hand-off sweeping between them, so the words were repeating what the screen
  * already showed while competing with the transcript for the same lower zone.
  * `hidden` (the default) drops the caption and lets the animation carry the
  * state alone; `muted` keeps it as a small dim label; `full` is the original
@@ -685,7 +685,7 @@ export function VoiceRoomVoiceBands({
  *
  * Applies uniformly across phases. It did once exempt `thinking`, back when
  * that state had nothing but a dot triad and dropping its caption would have
- * left a still, silent room — {@link VoiceThinkingBand} is what removed the
+ * left a still, silent room - {@link VoiceThinkingBand} is what removed the
  * need for the exception.
  */
 export type VoiceCaptionEmphasis = "full" | "muted" | "hidden";
@@ -703,8 +703,8 @@ const CAPTION_EMPHASIS: Record<
 /**
  * How each voice's band is inked.
  *
- * Both sit on the floor. An earlier pass told them apart by *position* — the
- * mic at the ceiling, the reply at the bottom — which read well but meant the
+ * Both sit on the floor. An earlier pass told them apart by *position* - the
+ * mic at the ceiling, the reply at the bottom, which read well but meant the
  * room's whole composition rearranged itself twice a turn. Keeping both at the
  * same edge and separating them by ink instead holds the layout still: the
  * user's voice lifts a pale sheet off the floor, the assistant's answers in a
@@ -714,13 +714,13 @@ const CAPTION_EMPHASIS: Record<
  * behave the same way on a mid-tone background:
  *
  * - **Opacity ceiling.** Black at 0.2 is nowhere near "half as present" as
- *   white at 0.4 — light-on-midtone is a far bigger luminance step than
+ *   white at 0.4 - light-on-midtone is a far bigger luminance step than
  *   dark-on-midtone at equal alpha, so the dark band needs a higher number to
  *   land in the same perceptual place.
  * - **`opacityKnee`.** The pale band's *silhouette* reads clearly, so opacity
  *   can saturate early and let displacement carry the dynamics. The dark
  *   band's silhouette is low-contrast, so opacity is doing most of the visible
- *   work — saturating it early made the assistant's voice look like it had
+ *   work - saturating it early made the assistant's voice look like it had
  *   stopped responding to amplitude at all. It stays closer to linear.
  *
  * Both still reach zero in silence, so the floor is empty between turns.
@@ -773,7 +773,7 @@ export function VoiceStateCaption({
 }
 
 /**
- * Thinking indicator — a soft triad of dots pulsing in sequence just below the
+ * Thinking indicator - a soft triad of dots pulsing in sequence just below the
  * centered eyes (the lower "assistant status" zone, clear of the user
  * transcript above), in the room's foreground tone so it reads on any avatar
  * color. `eyesBottom` is the bottom of the shrunken thinking eyes; the triad
@@ -786,7 +786,7 @@ function VoiceThinkingIndicator({
   eyesBottom,
 }: {
   viewport: { w: number; h: number };
-  /** Bottom edge (px) of the centered eyes — the triad hangs below this. */
+  /** Bottom edge (px) of the centered eyes - the triad hangs below this. */
   eyesBottom: number;
 }) {
   const reduce = useReducedMotion();
@@ -839,11 +839,11 @@ function VoiceThinkingIndicator({
 
 /**
  * Candidate responding-state treatments (sketches to compare in Storybook):
- * - `rings`    — concentric rings expanding outward from behind the eyes,
+ * - `rings`    - concentric rings expanding outward from behind the eyes,
  *                the mirror of listening's incoming waves (energy going out).
- * - `halo`     — a soft radial bloom around the eyes that swells with speech.
- * - `waveform` — the centered waveform again, now the assistant's own voice.
- * - `pulse`    — the whole color field brightens gently on speech peaks.
+ * - `halo`     - a soft radial bloom around the eyes that swells with speech.
+ * - `waveform` - the centered waveform again, now the assistant's own voice.
+ * - `pulse`    - the whole color field brightens gently on speech peaks.
  * All ride the TTS-output amplitude and tint from the room foreground tone.
  */
 /**
@@ -852,7 +852,7 @@ function VoiceThinkingIndicator({
  * `waves` is the spatial counterpart to the listening band: the user's voice
  * arrives from the ceiling, the assistant's answers from the floor, so the two
  * halves of a turn own opposite edges of the room and the eyes sit on the axis
- * between them. The rest are earlier sketches — `rings` and `halo` radiate from
+ * between them. The rest are earlier sketches - `rings` and `halo` radiate from
  * behind the eyes, `pulse` lightens the whole field, `waveform` reuses the
  * listening band at whatever placement the room is already using.
  */
@@ -934,7 +934,7 @@ function VoiceRespondingTreatment({
   if (style === "waves") {
     // The mirror of listening: the same band, the same engine, the same edge,
     // fed the TTS output rather than the mic and drawn in the opposite ink.
-    // Nothing about it is a different visual language — that is the point. The
+    // Nothing about it is a different visual language - that is the point. The
     // room says who is speaking by the ink, not by switching metaphors mid-turn.
     return getAmplitude ? (
       <WaveBand
@@ -951,7 +951,7 @@ function VoiceRespondingTreatment({
   }
 
   if (style === "waveform") {
-    // The assistant's own voice — reuse the centered band, output-driven.
+    // The assistant's own voice - reuse the centered band, output-driven.
     return getAmplitude ? (
       <WaveBand
         engine={engine}
@@ -1099,17 +1099,17 @@ export function VoiceRoomEyes({
   /** How the eyes arrive. See `voice-room-entrance.ts`. */
   entrance?: VoiceRoomEntrance;
   /**
-   * Audio gesture the eyes express — `listening` widens them with the mic,
+   * Audio gesture the eyes express - `listening` widens them with the mic,
    * `responding` pulses them with the assistant's own voice, `null` holds them
    * still. See `use-reactive-eyes.ts`.
    */
   eyeReaction?: VoiceEyeReaction;
   /** Amplitude source (0–1) for {@link eyeReaction}, polled in a rAF loop. */
   getAmplitude?: () => number;
-  /** Per-state size, as a scale of the rest geometry — tweened on change so the
+  /** Per-state size, as a scale of the rest geometry - tweened on change so the
    *  eyes resize smoothly (they never move). See {@link EYE_STATE_SCALE}. */
   sizeScale?: number;
-  /** Fade the eyes back (the reconnecting state — presence dimmed while away). */
+  /** Fade the eyes back (the reconnecting state - presence dimmed while away). */
   dimmed?: boolean;
 }) {
   const reduce = useReducedMotion();
@@ -1142,7 +1142,7 @@ export function VoiceRoomEyes({
     return () => window.removeEventListener("mousemove", onMove);
   }, [reduce]);
 
-  // Two settle blinks once the entrance lands, then a slow random idle blink —
+  // Two settle blinks once the entrance lands, then a slow random idle blink -
   // onboarding's entrance blink choreography.
   const eyelidsRef = useRef<SVGGElement | null>(null);
   const setBlink = useCallback((closed: boolean) => {
@@ -1263,7 +1263,7 @@ export function VoiceRoomEyes({
       {/* Per-state size: the eyes stay put and resize, on the same motion tween
           system as the entrance. `sizeScale` retargets `scale`; a mid-flight
           state change continues smoothly from wherever the eyes are. Reduced
-          motion still targets `sizeScale` (size carries the state) — it just
+          motion still targets `sizeScale` (size carries the state) - it just
           snaps there instantly rather than tweening. */}
       <motion.div
         style={{ transformOrigin: "center" }}
@@ -1283,8 +1283,8 @@ export function VoiceRoomEyes({
         >
           {/* Poke-the-eyes hit target + wobble layer. `pointer-events-auto`
               re-enables clicks (the outer wrapper is `pointer-events-none`);
-              the wobble rides its own controls so it composes with — rather
-              than fights — the per-state scale on the ancestor. Still
+              the wobble rides its own controls so it composes with - rather
+              than fights - the per-state scale on the ancestor. Still
               `aria-hidden` on the wrapper: this is decorative delight, not a
               control. */}
           <motion.div
@@ -1294,7 +1294,7 @@ export function VoiceRoomEyes({
             onClick={reactToClick}
           >
             {/* Slight parallax: the whole eyes drift smoothly toward the
-                cursor — a few px only, so they stay visually centered on the
+                cursor - a few px only, so they stay visually centered on the
                 room's spine (see CURSOR_MAX_X / CURSOR_MAX_Y). */}
             <div
               ref={parallaxRef}
@@ -1318,7 +1318,7 @@ export function VoiceRoomEyes({
                   height={geometry.eyesH}
                   style={{ overflow: "visible", display: "block" }}
                 >
-                  {/* Eyelids are driven imperatively (LUM-2927) — the blink
+                  {/* Eyelids are driven imperatively (LUM-2927) - the blink
                       must not re-render this tree, and neither must the audio
                       reaction on the wrapper above it. */}
                   <g

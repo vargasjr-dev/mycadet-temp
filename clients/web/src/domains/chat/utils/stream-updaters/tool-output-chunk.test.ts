@@ -81,7 +81,7 @@ describe("appendToolOutputChunk", () => {
 
   it("does NOT positionally misattribute a chunk whose id is absent", () => {
     // A chunk for an unknown id (e.g. a switched-away conversation) must not
-    // attach to some unrelated running tool — it is a no-op.
+    // attach to some unrelated running tool - it is a no-op.
     const prev = [userMsg, asstMsg([tc("running-tc")])];
     const next = appendToolOutputChunk(prev, {
       chunk: "stray",

@@ -4,7 +4,7 @@
  * page, so the `/assistant/plugins/:name` URL forwards there to preserve the
  * bookmark/deep-link contract.
  *
- * Mounted via `@testing-library/react` (happy-dom — see `test-setup.ts`)
+ * Mounted via `@testing-library/react` (happy-dom - see `test-setup.ts`)
  * with sentinel routes at the redirect targets so the test can prove where
  * the shim lands. The active assistant id is stubbed and the identity store
  * is seeded per-test so the backwards-compat gate's branch is deterministic

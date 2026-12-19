@@ -44,7 +44,7 @@ export interface AppViewerContainerProps {
   /**
    * Handler for actions the sandboxed app dispatches via
    * `window.cadet.sendAction(actionId, data)` (e.g. `relay_prompt`). The
-   * viewer is presentational — the consumer owns what an action does. Omit it
+   * viewer is presentational - the consumer owns what an action does. Omit it
    * (e.g. the standalone library viewer) to ignore app actions.
    */
   onAction?: (actionId: string, data?: Record<string, unknown>) => void;

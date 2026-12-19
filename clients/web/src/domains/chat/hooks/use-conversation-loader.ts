@@ -55,7 +55,7 @@ const CONVERSATION_LIST_LOAD_FAILED_CODE = "CONVERSATION_LIST_LOAD_FAILED";
 
 interface UseConversationLoaderParams {
   // Identity / routing
-  /** The active assistant — always defined within the web bundle. */
+  /** The active assistant - always defined within the web bundle. */
   assistantId: string;
   activeConversationId: string | null;
   /** Conversation id from the URL path param (e.g. `/assistant/conversations/:conversationId`). */
@@ -183,7 +183,7 @@ export function useConversationLoader({
   // Raise the conversation-list load-failed banner only when (a) the query
   // is in error state AND (b) we have no cached data to fall back on. A
   // refetch failure that leaves the previous `data` intact is a *refresh*
-  // failure, not a load failure — the user is still looking at a
+  // failure, not a load failure - the user is still looking at a
   // populated UI, so there is nothing useful to say.
   //
   // When the query recovers (data arrives), clear any prior load-failed

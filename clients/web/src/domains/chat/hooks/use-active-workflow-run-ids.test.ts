@@ -1,5 +1,5 @@
 /**
- * Tests for `useActiveWorkflowRunIds` — the atomic selector that exposes the
+ * Tests for `useActiveWorkflowRunIds` - the atomic selector that exposes the
  * currently-running workflow run ids in stable `orderedIds` (spawn) order.
  *
  * Drives the real `useWorkflowStore` (seeded via `startRun` / `completeRun`)
@@ -88,7 +88,7 @@ describe("useActiveWorkflowRunIds", () => {
       });
     });
 
-    // THEN `useShallow` suppresses the churn — same reference, no re-render
+    // THEN `useShallow` suppresses the churn - same reference, no re-render
     expect(result.current).toBe(first);
   });
 });

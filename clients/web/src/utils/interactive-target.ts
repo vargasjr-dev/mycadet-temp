@@ -1,6 +1,6 @@
 /**
  * Single source of truth for what counts as an "interactive" element for
- * touch/click gesture guards — inline links, buttons, form controls, and other
+ * touch/click gesture guards - inline links, buttons, form controls, and other
  * `[role="button"]` controls. A touch or click that lands on one of these is
  * the user interacting with that control, not a message-level gesture
  * (long-press action sheet, bubble tap).

@@ -214,7 +214,7 @@ describe("decideDirection", () => {
   });
 
   test("checks vertical escape before horizontal direction", () => {
-    // Leftward AND vertical — still classified as cancel.
+    // Leftward AND vertical - still classified as cancel.
     expect(decideDirection(-5, 20)).toBe("cancel");
   });
 });

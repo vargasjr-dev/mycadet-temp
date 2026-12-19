@@ -2,7 +2,7 @@
  * Deterministic community detection for the memory concept graph.
  *
  * Pure and dependency-free: runs synchronous label propagation over an
- * undirected view of the graph — NO RNG (Math.random is forbidden in layout
+ * undirected view of the graph - NO RNG (Math.random is forbidden in layout
  * code) and NO Date.now(), so identical input always yields an identical map.
  * Cluster ids are renumbered into a compact 0..k-1 range so a caller can index
  * a color palette by id directly.
@@ -55,7 +55,7 @@ export function detectClusters(
         continue;
       }
 
-      // Tally neighbor labels, then take the most frequent — lowest label wins
+      // Tally neighbor labels, then take the most frequent - lowest label wins
       // ties so the outcome never depends on iteration/insertion order.
       const counts = new Map<number, number>();
       for (const j of adjacent) {

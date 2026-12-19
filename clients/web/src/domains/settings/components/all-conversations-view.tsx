@@ -1,5 +1,5 @@
 /**
- * All-conversations view — a full-page browser over every conversation
+ * All-conversations view - a full-page browser over every conversation
  * (active and archived) with search and an All/Active/Archived filter.
  *
  * Thin orchestrator mirroring `domains/library/library-view.tsx`: composes

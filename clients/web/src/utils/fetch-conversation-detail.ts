@@ -56,7 +56,7 @@ export class ConversationNotFoundError extends Error {
  * Throws {@link ConversationNotFoundError} when the server returns 404.
  * Throws {@link ApiError} for other non-OK responses or malformed payloads.
  *
- * `retry` is disabled — the sync pattern provides natural retry via the
+ * `retry` is disabled - the sync pattern provides natural retry via the
  * next `sync_changed` event, and the send-message path benefits from
  * failing fast so the user can retry the action.
  */

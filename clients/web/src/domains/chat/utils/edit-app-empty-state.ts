@@ -1,7 +1,7 @@
 /**
  * Empty-state overrides for the chat that opens when the user clicks "Edit"
- * on an app. The signal is purely view state — `mainView === "app-editing"`
- * with `openedAppState` set and zero messages — so no daemon contract changes
+ * on an app. The signal is purely view state - `mainView === "app-editing"`
+ * with `openedAppState` set and zero messages, so no daemon contract changes
  * are required. When the user picks one of these starters, its `prompt` is
  * sent verbatim as the first user message, embedding the app reference so the
  * assistant knows what to load.

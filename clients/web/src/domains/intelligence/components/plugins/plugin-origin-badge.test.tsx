@@ -1,7 +1,7 @@
 /**
  * Tests for `PluginOriginBadge`. Asserts the label + leading lucide icon
  * switch on the `external` prop. Mounted via `@testing-library/react`
- * (happy-dom — see `clients/web/test-setup.ts`).
+ * (happy-dom - see `clients/web/test-setup.ts`).
  */
 
 import { afterEach, describe, expect, test } from "bun:test";

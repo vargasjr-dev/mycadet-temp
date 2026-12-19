@@ -7,7 +7,7 @@
  * closed, so the button stayed hidden. Retiring the flag at GA removed that
  * gate, so this one replaces it explicitly.
  *
- * MIN_VERSION is 0.10.12 — the first release containing
+ * MIN_VERSION is 0.10.12 - the first release containing
  * `POST /v1/live-voice/preflight` (PR #38463, merged 2026-07-21). Older
  * assistants 404 that route; `preflightLiveVoice()` maps the 404 to `null`
  * and the composer deliberately fails OPEN on `null`, so without this gate a
@@ -27,9 +27,9 @@
  * - New behavior (>= MIN_VERSION): the entry point renders and the preflight
  *   verdict decides whether the room opens.
  *
- * Scoped to the owning assistant via `useAssistantScopedSupports` — see its
+ * Scoped to the owning assistant via `useAssistantScopedSupports` - see its
  * JSDoc in `./utils.ts` for the atomic version+owner snapshot and
- * conservative unknown/mismatch semantics — so a version fetched for one
+ * conservative unknown/mismatch semantics, so a version fetched for one
  * assistant never authorizes another's routes mid-switch. A render hook (not
  * the `assistantSupports` snapshot) so the button appears the moment the
  * version hydrates.
@@ -50,7 +50,7 @@ const MIN_VERSION = "0.10.12";
  * (`ownerAssistantId`) is new enough to serve the live-voice preflight route,
  * so the voice entry point can render. Conservative (`false`) until the
  * scoped version hydrates and on any owner mismatch, which hides the entry
- * point — a state every assistant understands.
+ * point - a state every assistant understands.
  */
 export function useSupportsLiveVoice(
   ownerAssistantId: string | null | undefined,
@@ -59,7 +59,7 @@ export function useSupportsLiveVoice(
 }
 
 /**
- * Non-hook variant of {@link useSupportsLiveVoice} for imperative callers —
+ * Non-hook variant of {@link useSupportsLiveVoice} for imperative callers -
  * the start-voice deep link, which starts a session from a bus handler rather
  * than a render. Same conservative semantics, read off a `getState()` snapshot.
  *

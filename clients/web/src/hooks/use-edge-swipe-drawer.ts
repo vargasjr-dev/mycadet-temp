@@ -25,14 +25,14 @@ export interface UseEdgeSwipeDrawerArgs {
   enabled: boolean;
   /** Fired when the gesture confirms, so the caller can mount the panel to drag. */
   onDragStart: () => void;
-  /** Fired when the swipe is released past the commit threshold — open the drawer. */
+  /** Fired when the swipe is released past the commit threshold - open the drawer. */
   onOpen: () => void;
-  /** Fired once a non-committed gesture has snapped closed — the caller can unmount. */
+  /** Fired once a non-committed gesture has snapped closed - the caller can unmount. */
   onSettle: () => void;
 }
 
 /**
- * Left-edge swipe-to-open-menu for the mobile chat shell — the opening
+ * Left-edge swipe-to-open-menu for the mobile chat shell - the opening
  * counterpart to `useEdgeSwipeBack`, sharing the same `useEdgeSwipe`
  * detection engine.
  *

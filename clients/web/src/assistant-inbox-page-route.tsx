@@ -297,7 +297,7 @@ export function AssistantInboxPageRoute() {
             email_username: prefix,
           });
           // The handle changed with it; the listing that carries it is stale.
-          // Matched by the generated cache's id field — the sdk's key
+          // Matched by the generated cache's id field - the sdk's key
           // helper is not imported here.
           void queryClient.invalidateQueries({
             queryKey: [{ _id: "assistantsList" }],

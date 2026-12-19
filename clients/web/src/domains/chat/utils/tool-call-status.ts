@@ -34,7 +34,7 @@ export function isToolCallDenied(tc: ToolCallDecisionFields): boolean {
  * tool calls that produced no preview (e.g. native server tools) or for
  * snapshots from older daemons that pre-date the preview timestamp.
  *
- * This is the anchor for the headline "time they feel" elapsed counter — the
+ * This is the anchor for the headline "time they feel" elapsed counter - the
  * span from first byte through to completion, which includes the
  * input-streaming gap before execution. The tool's own execution latency is
  * measured separately as `completedAt - startedAt`.
@@ -51,13 +51,13 @@ export function perceivedStartedAt(
  * We must check BOTH `result` and `completedAt` (not just one) because the
  * daemon can persist one without the other: `renderHistoryContent` pairs
  * `result` in from a separate `tool_result` block, while `completedAt` comes
- * only from `_completedAt` stamped on the `tool_use` block — independent
+ * only from `_completedAt` stamped on the `tool_use` block - independent
  * sources that can disagree. Force-completion stamps `completedAt` with no
  * result; older history rows carry a result with no `completedAt`. `isError`
  * short-circuits to a terminal (errored) state regardless.
  *
  * This defensive read should collapse to a single field check once the daemon
- * stamps the terminal fields consistently — see
+ * stamps the terminal fields consistently - see
  * https://github.com/cadet-ai/mycadet/issues/33501.
  */
 export function isToolCallRunning(tc: ToolCallStateFields): boolean {

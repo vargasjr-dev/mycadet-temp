@@ -10,7 +10,7 @@ const MASK_BULLETS = "•".repeat(8);
 
 /**
  * Masked preview of a detected secret: a short recognizable head plus a
- * fixed bullet tail — never the full value.
+ * fixed bullet tail - never the full value.
  */
 export function maskSecretValue(value: string): string {
   return `${value.slice(0, MASK_VISIBLE_CHARS)}${MASK_BULLETS}`;
@@ -21,7 +21,7 @@ export interface ComposerSecretNoticeProps {
   matches: DetectedSecret[];
   /**
    * The raw composer input. "Store securely" rewrites only this string, so it
-   * is offered only when the previewed secret is present here — where the
+   * is offered only when the previewed secret is present here - where the
    * rewrite actually removes it. A match that reached the pre-send gate via a
    * staged quote or a path reference (absent from `input`) gets no action: the
    * rewrite would remove nothing while a success toast falsely claimed the key
@@ -61,14 +61,14 @@ export interface ComposerSecretNoticeProps {
  *   the draft is untouched and the user chooses "Send anyway" (single-use
  *   bypass + resubmit) or "Dismiss".
  *
- * Both states lead with "Store securely" — the recommended path — which
+ * Both states lead with "Store securely" (the recommended path) which
  * opens the store-credential dialog for the previewed secret. The action is
  * omitted for a match that rewriting the composer input can't remove (see
  * {@link isStorableFromInput}): a header-only private key, or a secret that
  * reached the pre-send gate via a staged quote / path reference and so is
  * absent from the raw input this flow rewrites.
  *
- * The copy is deliberately generic — the detection label (which names the
+ * The copy is deliberately generic - the detection label (which names the
  * vendor) stays internal and is never rendered. The detected value appears
  * masked only; the full plaintext never reaches the DOM.
  *
@@ -96,7 +96,7 @@ export function ComposerSecretNotice({
   // fully storable. A header-only private key (rewrite would strip just the
   // header) or a quote / path-reference-originated match (absent from `input`,
   // so the rewrite is a no-op yet the toast would claim success) gets no
-  // action — leaving "Send anyway" / "Dismiss" as the deliberate paths.
+  // action - leaving "Send anyway" / "Dismiss" as the deliberate paths.
   const storeSecurelyButton = isStorableFromInput(first, composerInput) ? (
     <Button variant="primary" size="compact" onClick={onStoreSecurely}>
       {t("composerSecretNotice.storeSecurely")}

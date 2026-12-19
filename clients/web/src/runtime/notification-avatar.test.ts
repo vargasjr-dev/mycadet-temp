@@ -68,7 +68,7 @@ describe("notification identities", () => {
     const otherConnection = identity("self", "connection:two");
 
     // The scope already namespaces per assistant and origin, so the native
-    // sender is the assistant id itself — distinct assistants get distinct
+    // sender is the assistant id itself - distinct assistants get distinct
     // senders and re-resolving is stable across reloads.
     expect(platform.nativeSenderId).toBe("assistant-a");
     expect(local.nativeSenderId).toBe("self");

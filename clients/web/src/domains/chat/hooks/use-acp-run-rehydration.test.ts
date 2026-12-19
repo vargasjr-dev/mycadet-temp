@@ -151,7 +151,7 @@ test("a retired All Chats request cannot seed another assistant's store", async 
   expect(getState().byId["acp-stale"]).toBeUndefined();
 });
 
-describe("rehydration — terminal session", () => {
+describe("rehydration - terminal session", () => {
   test("reconstructs the timeline with terminal status and usage", async () => {
     await seed([
       {
@@ -348,7 +348,7 @@ describe("rehydration — terminal session", () => {
   });
 });
 
-describe("rehydration — active session + live stream dedup", () => {
+describe("rehydration - active session + live stream dedup", () => {
   test("drops a subsequent live event at or below the seeded high-water mark", async () => {
     await seed([
       {
@@ -374,7 +374,7 @@ describe("rehydration — active session + live stream dedup", () => {
     expect(getState().byId["acp-1"]!.events).toHaveLength(1);
     expect(getState().highWaterMark.get("acp-1")).toBe(5);
 
-    // Replayed event at the mark is dropped — no double apply.
+    // Replayed event at the mark is dropped - no double apply.
     handleAcpSessionUpdate({
       type: "acp_session_update",
       acpSessionId: "acp-1",

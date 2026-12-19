@@ -15,7 +15,7 @@ import { appIdForPath, conversationIdForPath, routes } from "@/utils/routes";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
 
 /**
- * Open an app in the split "edit" view — chat on the left, app on the right —
+ * Open an app in the split "edit" view - chat on the left, app on the right -
  * bound to a per-app edit conversation.
  *
  * Resolves (and persists) the edit conversation for this `(assistant, app)`
@@ -25,7 +25,7 @@ import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
  *
  * On a mobile viewport the split layout doesn't fit, so instead the app is
  * minimized to its bottom strip and the edit conversation becomes the primary
- * surface — the user edits by chatting, and the strip reads "Open app". Leaving
+ * surface - the user edits by chatting, and the strip reads "Open app". Leaving
  * the app full-screen would re-present the same "Edit" button over a full-screen
  * app, which reads as a no-op (LUM-2809). This is the deliberate difference from
  * `useOpenAppFromChat`, which keeps the app full-screen because it is a
@@ -67,7 +67,7 @@ export function useEditApp(): (app: OpenedAppState) => void {
       if (isMobile) {
         // No room for the chat+app split: land in the edit conversation with
         // the app minimized to its bottom strip so the chat is the primary
-        // surface and the strip's affordance reads "Open app" — rather than a
+        // surface and the strip's affordance reads "Open app", rather than a
         // second "Edit" button stacked over a re-opened full-screen app.
         viewer.minimizeApp();
       } else {

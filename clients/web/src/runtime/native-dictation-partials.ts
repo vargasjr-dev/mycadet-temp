@@ -3,14 +3,14 @@
  *
  * The helper runs on-device recognition (`SFSpeechRecognizer` on macOS,
  * `System.Speech` on Windows) and streams cumulative partial
- * transcriptions — the dictation overlay's live-text source when daemon
+ * transcriptions - the dictation overlay's live-text source when daemon
  * streaming STT is unreachable (cloud assistants whose runtime
  * traffic rides the cloud proxy have no gateway WebSocket the renderer
  * could stream against).
  *
  * Audio source: when the caller provides the recording `MediaStream` (and
  * the shell supports it), this PUSHES the renderer's own PCM to the helper
- * — one mic capture total. The helper must not open the device itself: a
+ * - one mic capture total. The helper must not open the device itself: a
  * second capture client on the renderer's device either reads silence or
  * kills the renderer's stream (observed both ways on Studio Display
  * Microphone). Without a stream, the helper falls back to tapping the
@@ -20,7 +20,7 @@
  * resolving `null`.
  */
 
-// Same Vite worklet-asset form as live-voice/pcm-capture.ts — see its
+// Same Vite worklet-asset form as live-voice/pcm-capture.ts - see its
 // docblock for why `?worker&url` is required (a bare new URL() ships raw TS
 // that AudioWorklet cannot parse in production builds).
 import WORKLET_MODULE_URL from "@/domains/chat/voice/live-voice/pcm-downsample-worklet.ts?worker&url";
@@ -50,7 +50,7 @@ function dictationBridge() {
  * Requires the one-shot `transcribe`/`onTranscribed` surface, not just the
  * partials methods: those members are optional for version-skew tolerance,
  * and a forced-native session's transcript authority is the whole-recording
- * transcribe — partials alone routinely miss short dictations.
+ * transcribe - partials alone routinely miss short dictations.
  */
 export function isNativeDictationSupported(): boolean {
   const dictation = dictationBridge();
@@ -79,7 +79,7 @@ async function ensurePumpContext(): Promise<AudioContext> {
     warmWorkletReady = warmContext.audioWorklet.addModule(WORKLET_MODULE_URL);
   }
   // Contexts constructed outside a user gesture start suspended and the
-  // worklet never receives a render quantum — resume explicitly.
+  // worklet never receives a render quantum - resume explicitly.
   if (warmContext.state !== "running") {
     await warmContext.resume();
   }
@@ -128,7 +128,7 @@ async function startAudioPump(
       pendingSamples = 0;
       sentChunks += 1;
       if (sentChunks === 1 || sentChunks % 50 === 0) {
-        // Byte counts only — never audio content.
+        // Byte counts only - never audio content.
         console.info(
           `dictation: pushed audio chunk #${sentChunks} (${merged.byteLength} bytes, context=${context.state})`,
         );
@@ -198,7 +198,7 @@ export async function transcribeNativeAudioBlob(
       return null;
     }
     const { text } = result;
-    // Length only — transcript content must never be logged.
+    // Length only - transcript content must never be logged.
     console.info(
       `dictation: native transcribe ${text ? `chars=${text.length}` : "produced no text"}`,
     );
@@ -243,8 +243,8 @@ async function decodeBlobTo16kMonoInt16(blob: Blob): Promise<ArrayBuffer> {
 /**
  * Stops the session and resolves the recognizer's FINAL transcript of the
  * whole utterance, or `null` when no final arrives (old shell, timeout).
- * Short dictations end before the first partial, so the final — delivered
- * after the recognizer drains — is the only reliable transcript source.
+ * Short dictations end before the first partial, so the final - delivered
+ * after the recognizer drains - is the only reliable transcript source.
  */
 export type StopNativeDictationPartials = () => Promise<string | null>;
 
@@ -279,7 +279,7 @@ export async function startNativeDictationPartials(
   });
 
   // The final transcript can land before stop() is called (the recognizer
-  // self-finalizes on silence) or after — capture both.
+  // self-finalizes on silence) or after - capture both.
   let finalText: string | null = null;
   let finalReceived = false;
   let finalResolve: ((text: string | null) => void) | null = null;
@@ -316,7 +316,7 @@ export async function startNativeDictationPartials(
   if (pushMode) {
     stopPump = await startAudioPump(stream, (chunk) => pushChunk(chunk));
     if (!stopPump) {
-      // Without audio the session would sit silent forever — tear down so
+      // Without audio the session would sit silent forever - tear down so
       // the caller knows partials aren't running.
       teardownSubscriptions();
       dictation.setPartials(false).catch(() => {
@@ -332,7 +332,7 @@ export async function startNativeDictationPartials(
       return stopPromise;
     }
     stopPump?.();
-    // No more partials are wanted once stopping — drop that listener now
+    // No more partials are wanted once stopping - drop that listener now
     // so a quick next session can't double-deliver into this one.
     unsubscribe();
     dictation.setPartials(false).catch(() => {
@@ -349,7 +349,7 @@ export async function startNativeDictationPartials(
       // The partial listener was already dropped at stop-entry.
       unsubscribeFinal?.();
       if (text !== null) {
-        // Length only — transcript content must never be logged.
+        // Length only - transcript content must never be logged.
         console.info(`dictation: native finalized chars=${text.length}`);
       } else {
         console.info("dictation: native finalized not received");

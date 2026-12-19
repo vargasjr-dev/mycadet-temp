@@ -13,7 +13,7 @@ function cleanLabel(value: string | null | undefined): string | undefined {
  *
  * Slack has its own richer derivation (channel vs DM, lazy name
  * resolution, deep links) in `slack-conversation-display.ts`; this is the
- * generic fallback used for Telegram, WhatsApp, phone, etc. — e.g. a
+ * generic fallback used for Telegram, WhatsApp, phone, etc., e.g. a
  * Telegram DM surfaces the sender's display name.
  *
  * The raw `externalChatId` (e.g. a Telegram numeric chat id) is treated as

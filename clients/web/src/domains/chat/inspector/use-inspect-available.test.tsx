@@ -4,7 +4,7 @@
  * Strategy: bun:test runs without a DOM, so the hook renders through a
  * probe component via `renderToStaticMarkup`. The generated
  * `configGetOptions` is mocked to serve a fixed query key whose data the
- * tests prime directly on the QueryClient — a cache hit renders
+ * tests prime directly on the QueryClient - a cache hit renders
  * synchronously, so no async settling is needed.
  */
 

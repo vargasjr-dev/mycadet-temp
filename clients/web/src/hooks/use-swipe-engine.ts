@@ -14,7 +14,7 @@ const DEFAULT_DIRECTION_DEADZONE_PX = 8;
 
 /**
  * If travel on the escape axis exceeds this ratio of primary-axis travel, the
- * gesture is a scroll/pan on the escape axis, not a swipe — we bail so we never
+ * gesture is a scroll/pan on the escape axis, not a swipe - we bail so we never
  * fight the browser's own scrolling.
  */
 const DEFAULT_ESCAPE_RATIO = 0.8;
@@ -46,7 +46,7 @@ interface SwipeEngineOptions {
   overdragDamping?: number;
   /**
    * When true (default), the handlers are inert on fine-pointer (desktop)
-   * devices — the gesture is touch-first.
+   * devices - the gesture is touch-first.
    */
   touchOnly?: boolean;
   /**
@@ -61,7 +61,7 @@ interface SwipeEngineOptions {
    */
   onMove?: (offset: number) => void;
   /**
-   * Fired whenever the gesture state is cleared — on cancel, multi-touch,
+   * Fired whenever the gesture state is cleared - on cancel, multi-touch,
    * escape-axis bail, and on release (whether or not a commit fired).
    */
   onReset?: () => void;
@@ -124,7 +124,7 @@ export function useSwipeEngine({
     resolved: GestureAxis;
     // Latest raw delta (px) on the primary axis, tracked here rather than
     // derived from the rendered `dragOffset` state so the commit decision on
-    // touchend reads the true final position — React may batch the last
+    // touchend reads the true final position - React may batch the last
     // touchmove's state update, and a fast flick's final delta can arrive only
     // on touchend.
     lastDelta: number;
@@ -146,7 +146,7 @@ export function useSwipeEngine({
       if (!enabled || (touchOnly && !isTouch)) {
         return;
       }
-      // A second finger landing while a gesture is armed cancels the swipe —
+      // A second finger landing while a gesture is armed cancels the swipe -
       // otherwise a release with no intervening touchmove would let touchend
       // commit from the stale gesture. Full reset, not an early return.
       if (e.touches.length !== 1) {
@@ -173,7 +173,7 @@ export function useSwipeEngine({
         return;
       }
       // A second finger landing mid-gesture (e.g. a pinch) cancels the swipe
-      // outright — otherwise the stale dragOffset could still commit on the
+      // outright - otherwise the stale dragOffset could still commit on the
       // following touchend. Full reset, not an early return.
       if (e.touches.length !== 1) {
         reset();
@@ -253,7 +253,7 @@ export function useSwipeEngine({
       // Another finger is still down: this is a multi-touch/pinch, not a clean
       // release. A second touch landing outside this content wrapper (on modal
       // chrome or the backdrop) never reaches our onTouchStart/onTouchMove to
-      // reset the gesture, so guard here too — otherwise lifting the original
+      // reset the gesture, so guard here too - otherwise lifting the original
       // finger would commit a stale swipe.
       if (e.touches.length > 0) {
         reset();
@@ -284,7 +284,7 @@ export function useSwipeEngine({
       // ends mostly on the escape axis (e.g. a mostly-horizontal move that only
       // grazed the vertical threshold) must not commit just because its primary
       // delta crossed the threshold. This mirrors the in-drag bail so the final
-      // frame — which may only arrive on touchend — can't sneak past it.
+      // frame (which may only arrive on touchend) can't sneak past it.
       const escapeDominant =
         Math.abs(finalEscape) > Math.abs(finalPrimary) * escapeRatio;
       if (!escapeDominant && Math.abs(finalPrimary) >= commitThresholdPx) {
@@ -302,7 +302,7 @@ export function useSwipeEngine({
     onTouchMove,
     onTouchEnd,
     // Browser-initiated cancellation (iOS system gesture, interruption) fires
-    // touchcancel, not touchend — route it to the same reset so the content
+    // touchcancel, not touchend - route it to the same reset so the content
     // never stays translated with transitions disabled.
     onTouchCancel: reset,
   };

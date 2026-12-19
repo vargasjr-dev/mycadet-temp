@@ -1,9 +1,9 @@
 /**
  * Tests for `toneForBg`'s user-bubble surface tokens (`bubbleBg`/`bubbleFg`).
  *
- * Pins the contract that the bubble is a soft translucent raised lift — a
+ * Pins the contract that the bubble is a soft translucent raised lift - a
  * subtle white wash over dark/saturated avatars, a subtle dark wash over the
- * one light avatar color (yellow) — whose text is chosen for WCAG-AA contrast
+ * one light avatar color (yellow) - whose text is chosen for WCAG-AA contrast
  * against the *blended* bubble pixel (white over dark avatars, near-black over
  * lighter/mid-tone ones), while the base tone fields (`fg`/`fgMuted`) keep their
  * established values.

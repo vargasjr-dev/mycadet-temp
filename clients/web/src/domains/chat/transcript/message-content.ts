@@ -31,7 +31,7 @@ import {
  * One item inside a blocks-driven `activity` run, reusing the server block
  * shapes rather than re-declaring them: a `thinking` item is the wire
  * `thinking` block (a contiguous reasoning run is pre-merged into one
- * synthesized block — text newline-joined, timing widened to the earliest
+ * synthesized block - text newline-joined, timing widened to the earliest
  * start / latest completion), and a `tool_use` item is the wire `tool_use`
  * block with its `toolCall` narrowed to the client `ChatMessageToolCall`. The
  * id is guaranteed at ingest, so the narrow happens once here and the render
@@ -45,8 +45,8 @@ export type ContentBlockActivityItem =
  * Grouped content for the blocks-driven render body. Adjacent thinking +
  * tool_use blocks merge into one `activity` group (broken only by a `text` or
  * `surface` block); `text` and `surface` reuse the server block as-is. The
- * `activity` wrapper is the only shape with no wire analog — collapsing a run
- * of blocks into one card is a render concern. Pure — no React/DOM; the blocks
+ * `activity` wrapper is the only shape with no wire analog - collapsing a run
+ * of blocks into one card is a render concern. Pure - no React/DOM; the blocks
  * embed their referents, so there are no positional resolvers.
  */
 export type ContentBlockGroup =
@@ -72,7 +72,7 @@ export interface GroupContentBlocksOptions {
    * Split inline `<thinking>`/`<think>` tags out of text blocks into
    * synthesized thinking blocks before grouping, so tag-emitted reasoning
    * renders through the same activity path as native thinking blocks
-   * (matching macOS). Pass for assistant messages only — user-typed tags must
+   * (matching macOS). Pass for assistant messages only - user-typed tags must
    * render verbatim.
    */
   splitInlineThinking?: boolean;
@@ -157,7 +157,7 @@ function splitInlineThinkingBlocks(
  * activity group and pass through unchanged as their own groups. Blank text,
  * pointer surfaces, and attachment blocks do not separate activity. The render
  * body reads the surface straight off the block's `surface`, narrowed to the
- * display `Surface` at render. `attachment` blocks are skipped — attachments
+ * display `Surface` at render. `attachment` blocks are skipped - attachments
  * render in their own region from `message.attachments`, and so are pointer
  * surfaces naming an asset, which the transcript draws once per response
  * instead (see the branch for why). Pure: no React/DOM.
@@ -346,7 +346,7 @@ export function activityItemsToCardData(items: ContentBlockActivityItem[]): {
  * Detect whether a tool call is a `subagent_spawn` invocation. The daemon
  * exposes `subagent_spawn` as a bundled-skill tool, which means the LLM
  * actually emits a `skill_execute` call with `input.tool === "subagent_spawn"`
- * — the daemon's `skill_execute` interceptor (see
+ * - the daemon's `skill_execute` interceptor (see
  * `assistant/src/daemon/conversation-tool-setup.ts`) re-dispatches to the
  * real executor, but the `tool_use_start` event the frontend receives still
  * carries `toolName: "skill_execute"`. Matching on the raw `toolName` would
@@ -370,7 +370,7 @@ export function isSubagentSpawnCall(toolCall: ChatMessageToolCall): boolean {
  * Detect whether a tool call is a `run_workflow` invocation. Like
  * `subagent_spawn`, the daemon exposes `run_workflow` as a bundled-skill tool,
  * so the LLM emits a `skill_execute` call with `input.tool === "run_workflow"`
- * — the `tool_use_start` event the frontend receives still carries
+ * - the `tool_use_start` event the frontend receives still carries
  * `toolName: "skill_execute"`. Matching on the raw `toolName` alone would miss
  * every launch and leave the inline workflow card unrendered.
  */
@@ -392,7 +392,7 @@ export function isRunWorkflowCall(toolCall: ChatMessageToolCall): boolean {
  * Detect whether a tool call is an `acp_spawn` invocation. Like
  * `subagent_spawn`/`run_workflow`, the daemon exposes `acp_spawn` as a
  * bundled-skill tool, so the LLM emits a `skill_execute` call with
- * `input.tool === "acp_spawn"` — the `tool_use_start` event the frontend
+ * `input.tool === "acp_spawn"` - the `tool_use_start` event the frontend
  * receives still carries `toolName: "skill_execute"`. Matching on the raw
  * `toolName` alone would miss every spawn and leave the inline ACP run card
  * unrendered.
@@ -414,7 +414,7 @@ export function isAcpSpawnCall(toolCall: ChatMessageToolCall): boolean {
 /**
  * Detect whether a tool call is a backgrounded `bash`/`host_bash` invocation.
  * Unlike the subagent/workflow/ACP triad, background bash is not a
- * `skill_execute` envelope — it's an `input.background === true` flag on the
+ * `skill_execute` envelope - it's an `input.background === true` flag on the
  * real `bash`/`host_bash` tool, so we match the raw tool name plus the flag.
  */
 export function isBackgroundBashCall(toolCall: ChatMessageToolCall): boolean {
@@ -451,7 +451,7 @@ export function activityHasDedicatedCard(
 }
 
 /**
- * Detect a task-progress card surface — `template === "task_progress"` with a
+ * Detect a task-progress card surface - `template === "task_progress"` with a
  * non-empty `steps` array. Used by the activity-summary hoist-detection path.
  */
 export function isTaskProgressSurface(surface: Surface): boolean {

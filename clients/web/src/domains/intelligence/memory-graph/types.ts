@@ -23,5 +23,5 @@ export type MemoryGraphResult =
   | { kind: "ready"; graph: MemoryGraph }
   | { kind: "unsupported" };
 
-/** Detail for a single node — the concept's rendered markdown, fetched on open. */
+/** Detail for a single node - the concept's rendered markdown, fetched on open. */
 export type MemoryGraphNodeDetail = MemorygraphnodeGetResponse;

@@ -106,7 +106,7 @@ afterEach(() => {
   useConversationStore.getState().reset();
 });
 
-describe("useAttentionTracking — mark-seen effect", () => {
+describe("useAttentionTracking - mark-seen effect", () => {
   test("marks the active conversation as seen when it has unseen messages", async () => {
     conversationsImpl = [
       { conversationId: "conv-1", hasUnseenLatestAssistantMessage: true },
@@ -155,7 +155,7 @@ describe("useAttentionTracking — mark-seen effect", () => {
   });
 
   test("re-marks active conversation when hasUnseen flips back to true (Part 6)", async () => {
-    // Start with an unseen conversation — the first mark-seen fires.
+    // Start with an unseen conversation - the first mark-seen fires.
     conversationsImpl = [
       { conversationId: "conv-1", hasUnseenLatestAssistantMessage: true },
     ];
@@ -297,7 +297,7 @@ describe("useAttentionTracking — mark-seen effect", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    // Still only 1 call — the ref prevents concurrent marking.
+    // Still only 1 call - the ref prevents concurrent marking.
     expect(markConversationSeenCalls).toHaveLength(1);
 
     // Now resolve the first call and let the ref reset.
@@ -308,7 +308,7 @@ describe("useAttentionTracking — mark-seen effect", () => {
       // After resolution, the ref resets to null. If hasUnseen is still
       // true, the next render would re-fire. Since we didn't change
       // conversationsImpl, the dep change from the rerender already
-      // happened — so no additional call fires automatically.
+      // happened, so no additional call fires automatically.
       expect(markConversationSeenCalls).toHaveLength(1);
     });
   });

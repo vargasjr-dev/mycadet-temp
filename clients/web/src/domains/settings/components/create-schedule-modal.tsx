@@ -182,7 +182,7 @@ function CreateScheduleModalInner({
         description: trimmedDescription,
         expression,
         message: trimmedMessage,
-        // Schedules always run in the user's current timezone — inferred here
+        // Schedules always run in the user's current timezone - inferred here
         // rather than asked for, so the time the user picked means what they
         // expect.
         timezone,
@@ -456,7 +456,7 @@ function WeekdayPicker({
   const toggle = (day: number) => {
     const next = new Set(selected);
     if (next.has(day)) {
-      // Keep at least one day selected — an empty set can't be scheduled.
+      // Keep at least one day selected - an empty set can't be scheduled.
       if (next.size > 1) {
         next.delete(day);
       }

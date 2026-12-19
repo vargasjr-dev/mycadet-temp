@@ -13,7 +13,7 @@
  * (`isLiveVoiceSessionOwnedBy`): for any active session exactly one of
  * {composer bar, title-bar pill} renders.
  *
- * The embedded `VoiceReactiveWaves` is SVG + a rAF loop writing a CSS var —
+ * The embedded `VoiceReactiveWaves` is SVG + a rAF loop writing a CSS var -
  * inert under happy-dom, so no harness is needed.
  */
 
@@ -43,7 +43,7 @@ const ASSISTANT_ID = "assistant-1";
 let mockPathname = routes.conversation(OTHER_CONVERSATION_ID);
 // The pill's visibility is popout-independent by design (it keys off the
 // room's popout-free owning-surface core), so `search` never changes what the
-// pill sees — it exists here only to exercise that invariant explicitly.
+// pill sees - it exists here only to exercise that invariant explicitly.
 let mockSearch = "";
 const navigateFn = mock(() => {});
 mock.module("react-router", () => ({
@@ -134,7 +134,7 @@ afterEach(() => {
 
 const pill = () => screen.queryByRole("group", { name: "Voice session" });
 
-describe("VoiceSessionPillHost — visibility", () => {
+describe("VoiceSessionPillHost - visibility", () => {
   test("renders nothing when no session is active", () => {
     const { container } = render(<VoiceSessionPillHost />);
     expect(container.firstChild).toBeNull();
@@ -196,8 +196,8 @@ describe("VoiceSessionPillHost — visibility", () => {
 
   test("shows the pill for a not-yet-attached session when away from the owning composer", () => {
     // A live mic must always have a visible control: a session still in its
-    // pre-`ready` window (no conversation yet) shows the pill — without a
-    // thread name or navigation target — whenever another composer is the
+    // pre-`ready` window (no conversation yet) shows the pill - without a
+    // thread name or navigation target - whenever another composer is the
     // current surface.
     startSession("connecting", null);
     render(<VoiceSessionPillHost />);
@@ -227,7 +227,7 @@ describe("VoiceSessionPillHost — visibility", () => {
     expect(pill()).not.toBeNull();
   });
 
-  test("failure on a composer route renders nothing — the composer's Notice owns the error there", () => {
+  test("failure on a composer route renders nothing - the composer's Notice owns the error there", () => {
     // beforeEach: viewing OTHER_CONVERSATION_ID's chat route, where a
     // voice-enabled composer renders its own failure Notice. The host must
     // not double-surface the error next to it.
@@ -238,7 +238,7 @@ describe("VoiceSessionPillHost — visibility", () => {
   });
 });
 
-describe("VoiceSessionPillHost — failure surface", () => {
+describe("VoiceSessionPillHost - failure surface", () => {
   const errorChip = () => screen.queryByRole("alert");
 
   test("failure while on a composer-less route shows the dismissible error chip", () => {
@@ -286,7 +286,7 @@ describe("VoiceSessionPillHost — failure surface", () => {
   });
 });
 
-describe("VoiceSessionPillHost — standalone variant (headerless pop-outs)", () => {
+describe("VoiceSessionPillHost - standalone variant (headerless pop-outs)", () => {
   test("renders nothing when no session is active", () => {
     const { container } = render(<VoiceSessionPillHost variant="standalone" />);
     expect(container.firstChild).toBeNull();
@@ -313,7 +313,7 @@ describe("VoiceSessionPillHost — standalone variant (headerless pop-outs)", ()
 
   test("in a pop-out, still hides while the composer owns the session (no double control with its voice bar)", () => {
     // The room is gated off in pop-outs, but the composer's voice bar still
-    // renders there and owns the session — so the standalone pill must keep
+    // renders there and owns the session, so the standalone pill must keep
     // deferring to it. The pill's owning-surface complement is popout-free, so
     // `?popout=1` does not resurrect it.
     startSession("listening");
@@ -393,7 +393,7 @@ describe("VoiceSessionPillHost: paint", () => {
   });
 });
 
-describe("VoiceSessionPillHost — state announcement", () => {
+describe("VoiceSessionPillHost - state announcement", () => {
   test("passes the session state through as the pill's announced label", () => {
     startSession("thinking");
     render(<VoiceSessionPillHost />);
@@ -409,7 +409,7 @@ describe("VoiceSessionPillHost — state announcement", () => {
   });
 });
 
-describe("VoiceSessionPillHost — controls", () => {
+describe("VoiceSessionPillHost - controls", () => {
   test("✕ ends the session via controls.stop", () => {
     startSession("listening");
     render(<VoiceSessionPillHost />);
@@ -419,14 +419,14 @@ describe("VoiceSessionPillHost — controls", () => {
     expect(controls.interrupt).not.toHaveBeenCalled();
   });
 
-  test("offers no manual send — turns release themselves", () => {
+  test("offers no manual send - turns release themselves", () => {
     startSession("listening");
     render(<VoiceSessionPillHost />);
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
     expect(controls.release).not.toHaveBeenCalled();
   });
 
-  test("■ stop-response control is not offered — V1 interrupt would end the whole session", () => {
+  test("■ stop-response control is not offered - V1 interrupt would end the whole session", () => {
     startSession("speaking");
     render(<VoiceSessionPillHost />);
     expect(pill()).not.toBeNull();
@@ -447,7 +447,7 @@ describe("VoiceSessionPillHost — controls", () => {
   });
 });
 
-describe("VoiceSessionPillHost — navigation", () => {
+describe("VoiceSessionPillHost - navigation", () => {
   test("clicking the label navigates to the owning conversation", () => {
     startSession("listening");
     render(<VoiceSessionPillHost />);

@@ -2,7 +2,7 @@
  * Tests for `fetchAvatarState` and the `isAvatarState` type guard.
  *
  * Spies on `client.get` rather than `mock.module`-ing the whole SDK,
- * matching the pattern in `compaction-trail-fetch.test.ts` — keeps the
+ * matching the pattern in `compaction-trail-fetch.test.ts` - keeps the
  * module registry clean for sibling test files.
  *
  * What's pinned:
@@ -212,7 +212,7 @@ describe("fetchAvatarImageUrlResult", () => {
     // Regression guard: the image must be fetched through the daemon client
     // (the instance spied on here), not the cloud `api` client. The latter
     // issues a relative `/v1/...` URL that the dev proxy forwards to a
-    // different — and locally absent — backend, so the request never reaches
+    // different (and locally absent) backend, so the request never reaches
     // the daemon and the avatar silently falls back to the default character.
     expect(captured?.url).toBe(
       "/v1/assistants/{assistant_id}/workspace/file/content",

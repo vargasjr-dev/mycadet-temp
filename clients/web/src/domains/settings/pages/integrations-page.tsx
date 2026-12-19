@@ -118,7 +118,7 @@ function IntegrationsPanelInner() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  // The store IS the resolution — the entry is the one assistant fact,
+  // The store IS the resolution - the entry is the one assistant fact,
   // resolved before the first render; there is nothing to await.
   const assistantId = getActiveAssistantId();
   const [searchText, setSearchText] = useState("");
@@ -131,7 +131,7 @@ function IntegrationsPanelInner() {
 
   // Returns to this page with its query intact so a deep-linked provider
   // survives the round trip. The login flow itself lives in the app bundle's
-  // account tier — this is a hand-off, not an in-bundle flow.
+  // account tier - this is a hand-off, not an in-bundle flow.
   const startLogin = useCallback(() => {
     hardNavigate(
       `${routes.account.login}?returnTo=${encodeURIComponent(

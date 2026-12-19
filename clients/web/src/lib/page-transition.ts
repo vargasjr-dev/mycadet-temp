@@ -5,7 +5,7 @@
  * A router navigation is asynchronous: middleware runs, lazy chunks resolve,
  * and React renders the new subtree before anything can paint. Animating
  * around that by hand means hiding the outgoing page first and exposing the
- * whole wait as an empty screen. `document.startViewTransition` inverts it —
+ * whole wait as an empty screen. `document.startViewTransition` inverts it -
  * React Router calls it at the *commit* point, and the browser holds a
  * snapshot of the outgoing page until the incoming one has rendered, so the
  * wait is covered rather than displayed.

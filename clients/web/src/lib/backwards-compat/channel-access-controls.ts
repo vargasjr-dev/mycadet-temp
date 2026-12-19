@@ -4,8 +4,8 @@
  *
  * The surface requires the gateway's channel-permission-overrides
  * list/set/delete routes (0.10.8+) AND the assistant-side two-level channel
- * contract — the runtime collapse of `medium`/`high` cells, the room
- * default for cell-less rooms, and the sensitive-tool floor lift — which
+ * contract - the runtime collapse of `medium`/`high` cells, the room
+ * default for cell-less rooms, and the sensitive-tool floor lift - which
  * ships in the pinned version below. The web bundle always serves latest
  * while assistants update on the user's schedule; the picker renders
  * exactly two levels and shows a stored `medium`/`high` cell as the level
@@ -16,7 +16,7 @@
  * without access controls instead (read-path degrade); channels remain
  * visible and the rest of the tab works.
  *
- * The pin must be the first release that actually carries the contract —
+ * The pin must be the first release that actually carries the contract -
  * verify against the GitHub Releases API, not local tag state, and if the
  * carrying merge misses this release's cut, move the pin to the release
  * that does carry it.
@@ -28,7 +28,7 @@
  *
  * This gate replaced the `channel-trust-floors` feature flag: the flag
  * gated *who saw* the surface, which said nothing about whether the
- * connected gateway could serve it — the two failure axes are
+ * connected gateway could serve it - the two failure axes are
  * independent, and version support is the one that matters now that the
  * surface is generally available.
  */

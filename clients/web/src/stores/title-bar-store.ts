@@ -5,10 +5,10 @@
  * The macOS shell runs with `titleBarStyle: "hidden"`, so the renderer must
  * declare its own `-webkit-app-region: drag` surface (see `WindowDragRegion`).
  * On the main-app chat routes the chat header (`ChatLayoutHeader`) doubles as
- * the macOS title bar — it sits inline with the traffic lights and provides
+ * the macOS title bar - it sits inline with the traffic lights and provides
  * that drag surface itself. The global `WindowDragRegion` strip must step
  * aside there: it renders *outside* `.app-shell` (which is an `isolation:
- * isolate` stacking context), so it would paint over — and out-stack — the
+ * isolate` stacking context), so it would paint over (and out-stack) the
  * header's buttons and swallow their clicks.
  *
  * `ChatLayoutHeader` sets `inlineTitleBarActive` while it's mounted on

@@ -278,14 +278,14 @@ export interface ChatMarkdownMessageProps extends Omit<
    * soft left-to-right gradient wipe. Pass `"caughtUp"` once the reveal has
    * drained the stream backlog so the tail lifts to full opacity (spans stay
    * mounted, ready for the next chunk). Only enable for the actively-growing
-   * text of a streaming message — the spans cost DOM weight, so settled
+   * text of a streaming message - the spans cost DOM weight, so settled
    * content should render plain (`undefined`).
    */
   streamWordFade?: "revealing" | "caughtUp";
   /**
    * Render redacted-credential sentinels as interactive chips (see
    * `rehypeRedactedCredential`). Enable ONLY for daemon-persisted content
-   * (assistant text, tool results) — the persist seams neutralize forged
+   * (assistant text, tool results) - the persist seams neutralize forged
    * sentinel strings there, so surviving sentinels are redactor-authored.
    * Never enable for user-authored content: a pasted sentinel-shaped string
    * must render as literal text, not manufacture a reveal affordance.
@@ -407,7 +407,7 @@ export const ChatMarkdownMessage = memo(function ChatMarkdownMessage({
 
   const extraRehypePlugins = useMemo(
     () => [
-      // Upgrade redacted-credential sentinels into chip elements — only for
+      // Upgrade redacted-credential sentinels into chip elements - only for
       // content the daemon persisted (assistant text, tool results), where
       // forged sentinel strings are neutralized at the persist seams. User
       // messages never enable this, so pasted sentinel-shaped text renders
@@ -416,7 +416,7 @@ export const ChatMarkdownMessage = memo(function ChatMarkdownMessage({
         ? [rehypeRedactedCredential as import("unified").Pluggable]
         : []),
       // Only worth running when a click handler exists to receive the
-      // resolved path — without one the upgraded span renders as plain code
+      // resolved path - without one the upgraded span renders as plain code
       // anyway.
       ...(workspacePathLinks && onCadetLinkClick
         ? [rehypeWorkspacePath as import("unified").Pluggable]
@@ -489,7 +489,7 @@ export const ChatMarkdownMessage = memo(function ChatMarkdownMessage({
   // The chip is keyed by its full identity (assistant + vault coordinates):
   // when a re-render puts a DIFFERENT sentinel at the same tree position
   // (transcript snapshot replacing streamed content, edited history), React
-  // would otherwise preserve the old instance's state by position — leaving
+  // would otherwise preserve the old instance's state by position - leaving
   // a revealed plaintext, or an in-flight reveal response, attached to the
   // new credential's label. The key change remounts the chip with fresh
   // state, and any in-flight reveal resolves against the unmounted instance

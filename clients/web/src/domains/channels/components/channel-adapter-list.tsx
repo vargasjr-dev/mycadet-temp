@@ -29,8 +29,8 @@ export interface ChannelAdapterListProps {
  * The Channels tab's left rail: a vertical list of the assistant's adapters
  * (Slack, Telegram, Phone), each row showing the adapter icon, its name, and
  * a connected / not-connected status badge. Selecting a row swaps the detail
- * panel beside it. Mirrors the Contacts tab's `ContactsList` — same `Card`
- * shell, same `PanelItem` selection treatment — so the two About Assistant
+ * panel beside it. Mirrors the Contacts tab's `ContactsList` - same `Card`
+ * shell, same `PanelItem` selection treatment, so the two About Assistant
  * tabs read as siblings.
  *
  * The card carries no "Channels" heading of its own: every surface that

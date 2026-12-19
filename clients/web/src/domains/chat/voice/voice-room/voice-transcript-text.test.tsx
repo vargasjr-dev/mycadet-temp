@@ -24,7 +24,7 @@ afterEach(() => {
 
 /**
  * Which word carries the bright leading-edge tone. The tone is a `var()` color
- * with a fallback, which happy-dom drops from inline style entirely — so the
+ * with a fallback, which happy-dom drops from inline style entirely, so the
  * component marks the leading word with `data-leading` and the tests assert on
  * that (the `color`-override tests below still assert on `style.color`, which
  * happy-dom preserves for concrete values).
@@ -47,7 +47,7 @@ describe("VoiceTranscriptText", () => {
     );
     const spans = container.querySelectorAll("span");
     expect(spans.length).toBe(2);
-    // A single `color` flattens the reveal — leading edge and settled words alike.
+    // A single `color` flattens the reveal - leading edge and settled words alike.
     for (const span of spans) {
       expect(span.style.color).toBe("rgb(1, 2, 3)");
     }
@@ -62,7 +62,7 @@ describe("VoiceTranscriptText", () => {
     const { container } = render(
       <VoiceTranscriptText text="one two three" highlightIndex={1} />,
     );
-    // The cursor owns the highlight — the last-arrived word renders the muted base.
+    // The cursor owns the highlight - the last-arrived word renders the muted base.
     expect(leadingFlags(container)).toEqual([false, true, false]);
   });
 
@@ -113,7 +113,7 @@ describe("VoiceTranscriptText", () => {
 
   test("splitTranscriptWords matches the rendered segmentation", () => {
     // The cursor maps audio progress onto this segmentation, so it must be
-    // exactly what the component renders — one span per returned word.
+    // exactly what the component renders - one span per returned word.
     const text = "  hello   brave\nworld ";
     expect(splitTranscriptWords(text)).toEqual(["hello", "brave", "world"]);
     const { container } = render(<VoiceTranscriptText text={text} />);

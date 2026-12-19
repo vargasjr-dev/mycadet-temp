@@ -13,7 +13,7 @@ import { stubClientFetch } from "@/lib/stub-client-fetch";
 
 /**
  * The menu reads its mode selection from the real `useModelProfileSelection` hook
- * (the chrome — open state + send gate — rides the configuration prop). The
+ * (the chrome (open state + send gate) rides the configuration prop). The
  * stories stub the daemon endpoints the hook fetches so the picker renders
  * from fixtures; the per-demo state knobs shape the stub's answers.
  */

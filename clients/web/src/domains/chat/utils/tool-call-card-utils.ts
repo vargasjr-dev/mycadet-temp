@@ -34,7 +34,7 @@ const MAX_VISIBLE_RESULTS = 5;
 /**
  * Friendly fallback copy for a `web_search` backend failure when the daemon
  * omits `webSearch.errorMessage`. clients/web CANNOT import from `assistant/`, so
- * this is a local mirror — keep in sync with WEB_SEARCH_BACKEND_FAILURE_MESSAGE
+ * this is a local mirror - keep in sync with WEB_SEARCH_BACKEND_FAILURE_MESSAGE
  * in assistant/src/tools/network/web-search-error.ts.
  */
 export const WEB_SEARCH_BACKEND_FAILURE_MESSAGE =
@@ -386,7 +386,7 @@ function isTerminalStatus(tc: ChatMessageToolCall): boolean {
  *
  * Crucially, a successful empty/`no_results` search lands as
  * `status === "completed"` with no `errorMessage`, so it is NOT classified as
- * a failure — ATL-727's core invariant (empty-but-successful must not render
+ * a failure - ATL-727's core invariant (empty-but-successful must not render
  * as a failure) is preserved.
  */
 function isFailedEmptyWebSearch(
@@ -459,7 +459,7 @@ export function isRenderableRunningCall(tc: ChatMessageToolCall): boolean {
 }
 
 /**
- * Raw active-work duration in ms for a single ordered item — the building
+ * Raw active-work duration in ms for a single ordered item - the building
  * block of the header's "Worked for Xs" / "Working for Xs" total. Sums BOTH
  * thinking and tool time so the header reflects everything the run grouped,
  * not just its tool calls.
@@ -507,7 +507,7 @@ function computeItemDurationMs(
 }
 
 /**
- * True when any ordered item is still in flight — a running (non-spawn) tool
+ * True when any ordered item is still in flight - a running (non-spawn) tool
  * call, or a thinking segment that has started but not completed. The card
  * hook uses this to decide whether to drive the per-second clock that makes
  * the header's "Working for Xs" total tick during streaming.
@@ -624,7 +624,7 @@ function deriveActionDisplayLabel(
 }
 
 // ---------------------------------------------------------------------------
-// Header carousel — currentStepTitle / currentStepInfo
+// Header carousel - currentStepTitle / currentStepInfo
 // ---------------------------------------------------------------------------
 
 /**
@@ -785,10 +785,10 @@ export function combineCardStates(
 /**
  * Card-level state derivation. Maps each tool call to its narrowed state and
  * combines them via `combineCardStates`. Precedence (highest first):
- *   1. `denied` — any tool call whose confirmation was denied or timed-out.
- *   2. `loading` — any tool call still running.
- *   3. `error` — any tool ended in `status === "error"` (no still-running).
- *   4. `complete` — every tool call reached a terminal status without error.
+ *   1. `denied` - any tool call whose confirmation was denied or timed-out.
+ *   2. `loading` - any tool call still running.
+ *   3. `error` - any tool ended in `status === "error"` (no still-running).
+ *   4. `complete` - every tool call reached a terminal status without error.
  */
 function deriveCardState(
   toolCalls: ChatMessageToolCall[],
@@ -901,7 +901,7 @@ export function computeToolCallCardDataFromItems(
     )
     .map((i) => i.toolCall);
   // `subagent_spawn` calls are rendered inline by `InlineProcessCard` (via the
-  // subagent descriptor) at the transcript level — surfacing them as steps
+  // subagent descriptor) at the transcript level - surfacing them as steps
   // inside the unified card would render the spawn twice.
   const renderableToolCalls = toolCalls.filter(
     (tc) => !isSubagentSpawnCall(tc),
@@ -948,7 +948,7 @@ export function computeToolCallCardDataFromItems(
 
   // The collapsed header reflects the LATEST built step. When the run ends in
   // a genuine thinking segment (e.g. `tool → thinking`), the header carousels
-  // to that thinking text under a "Thinking" title — we have no per-segment
+  // to that thinking text under a "Thinking" title - we have no per-segment
   // daemon label. Otherwise it keeps the existing tool/web derivation so
   // web-search header nuances (tense, error copy, query subtext) and the
   // synthetic web placeholders are preserved.
@@ -1006,7 +1006,7 @@ export function computeToolCallCardDataFromItems(
  * for mixed/pending-confirmation groups) should layer that decision on top.
  *
  * Delegates to {@link computeToolCallCardDataFromItems} after wrapping the
- * tool calls into ordered items — producing output identical to the
+ * tool calls into ordered items - producing output identical to the
  * historical inline loop.
  */
 export function computeToolCallCardData(

@@ -4,16 +4,16 @@
  * Live voice picks its transport by deployment kind via
  * {@link resolveLiveVoiceWsUrl}:
  *
- * - **Cloud** — streams audio to the cloud environment's tunnel (prod
+ * - **Cloud** - streams audio to the cloud environment's tunnel (prod
  *   `tunnel.mycadet.ai`, staging `staging-tunnel.mycadet.ai`, …), which is
  *   cross-origin from the `cloud.mycadet.ai` SPA. A same-origin cookie WS
  *   upgrade is NOT viable: tunnel does no user auth, and the channel gateway
  *   only accepts a local actor edge JWT. So the browser first mints a
  *   short-lived, org+assistant-scoped WS token from the cloud and passes it
  *   to tunnel as a `?token=` query param.
- * - **Self-hosted** — when {@link getSelfHostedIngressUrl} is primed, the
+ * - **Self-hosted** - when {@link getSelfHostedIngressUrl} is primed, the
  *   browser dials the scoped path `/v1/assistants/<id>/<route>` on that
- *   origin — the same shape every HTTP call takes. The credential follows
+ *   origin - the same shape every HTTP call takes. The credential follows
  *   the plane: a local assistant's serving host (the vite dev proxy, the
  *   desktop forward, nginx) injects the gateway bearer on the proxied
  *   upgrade, while a paired gateway's public ingress is authenticated with
@@ -24,7 +24,7 @@
  * ---------------------------------------------------------------------------
  *
  *   POST /v1/auth/live-voice-token/
- *     Auth:     the browser's session cookie — the request is same-origin,
+ *     Auth:     the browser's session cookie - the request is same-origin,
  *               so the cookie rides unaided; the electron/capacitor shells
  *               inject the credential at their proxy layer. The bundle
  *               itself carries no auth token header logic.
@@ -34,7 +34,7 @@
  * The endpoint scopes the minted token to the caller's active org and the
  * requested assistant; tunnel validates it on the WS upgrade.
  *
- * The dial is a deliberate same-origin swap of the generated cloud dial —
+ * The dial is a deliberate same-origin swap of the generated cloud dial -
  * the serving host routes the path (the tts voice catalog is the precedent).
  *
  * Shared by live voice, dictation and the assistant desktop.
@@ -61,7 +61,7 @@ export class TunnelWsTokenError extends Error {
 }
 
 /**
- * The ingress origin's scheme can't carry a WebSocket upgrade — a packaged
+ * The ingress origin's scheme can't carry a WebSocket upgrade - a packaged
  * shell's `app://` page origin (the Electron bridge arm replaces it with a
  * loopback origin once it lands).
  */
@@ -80,7 +80,7 @@ export interface TunnelWsTokenResponse {
 }
 
 /**
- * Type guard for the mint endpoint's wire shape — the body is unverified on
+ * Type guard for the mint endpoint's wire shape - the body is unverified on
  * the wire, so narrow defensively rather than trusting the dial.
  */
 function isTunnelWsToken(value: unknown): value is TunnelWsTokenResponse {
@@ -96,7 +96,7 @@ function isTunnelWsToken(value: unknown): value is TunnelWsTokenResponse {
  *
  * POSTs `/v1/auth/live-voice-token/` same-origin: the session cookie
  * rides the request unaided, and a shell that authenticates some other
- * way injects the credential at its proxy layer — the bundle carries no
+ * way injects the credential at its proxy layer - the bundle carries no
  * auth token header logic (see the module doc comment for the contract).
  *
  * Named for tunnel rather than for live voice because the token is not a
@@ -109,7 +109,7 @@ function isTunnelWsToken(value: unknown): value is TunnelWsTokenResponse {
 export async function mintTunnelWsToken(
   assistantId: string,
 ): Promise<TunnelWsTokenResponse> {
-  // Same-origin swap of the generated cloud dial — the tts voice catalog
+  // Same-origin swap of the generated cloud dial - the tts voice catalog
   // is the precedent; credentials ride the cookie jar or the shell's proxy.
   // eslint-disable-next-line no-restricted-syntax -- same-origin swap of the generated cloud dial; see above
   const response = await fetch("/v1/auth/live-voice-token/", {
@@ -134,7 +134,7 @@ export async function mintTunnelWsToken(
  * Resolve the tunnel host (no scheme). An explicit `VITE_TUNNEL_HOST` always
  * wins (local `vel up` tunnel); otherwise derive it from the page's own
  * origin so one renderer build follows whichever platform environment it is
- * connected to — the Electron web bundle is built without `VITE_TUNNEL_HOST`,
+ * connected to - the Electron web bundle is built without `VITE_TUNNEL_HOST`,
  * and baking the prod default would send a staging assistant's token to prod
  * tunnel, which rejects it on the WS upgrade.
  */
@@ -196,7 +196,7 @@ export interface BuildTunnelWsUrlArgs {
  *   recover the upstream path, which is what it matches its allowlist and its
  *   per-user token validation against.
  * - **The scheme** is `wss` for the real tunnel host and `ws` when
- *   `VITE_TUNNEL_HOST` points at a loopback (local `vel up` tunnel) — see
+ *   `VITE_TUNNEL_HOST` points at a loopback (local `vel up` tunnel) - see
  *   {@link getTunnelWsScheme}.
  * - **The token is a minted tunnel token**, not the actor edge JWT the
  *   self-hosted builder uses. tunnel consumes it on the upgrade and injects the
@@ -224,10 +224,10 @@ export function buildTunnelWsUrl({
 }
 
 export interface BuildGatewayWsUrlArgs {
-  /** The session's assistant id — names the scoped path the gateway serves. */
+  /** The session's assistant id - names the scoped path the gateway serves. */
   assistantId: string;
   /**
-   * The origin the socket dials — the ingress slot from
+   * The origin the socket dials - the ingress slot from
    * {@link getSelfHostedIngressUrl}: the page origin (local/served), the
    * desktop bridge origin, or a paired gateway's public URL.
    */
@@ -250,15 +250,15 @@ export interface BuildGatewayWsUrlArgs {
  * WS the browser opens (`/v1/live-voice`, `/v1/stt/stream`,
  * `/v1/desktop/stream`) so the transport rules stay in one place:
  *
- * - **One path shape** — `ws(s)://<ingress>/v1/assistants/<id><route>`, the
+ * - **One path shape** - `ws(s)://<ingress>/v1/assistants/<id><route>`, the
  *   route's `/v1` prefix collapsing into the scoped family. The gateway serves
  *   the scoped spelling alongside the flat one, so every host forwarder (vite,
  *   the desktop bridge, nginx) carries the path verbatim.
  * - **Scheme follows the ingress:** `https`→`wss`, `http`→`ws`, so a plain-HTTP
  *   local origin is reachable over `ws`. A non-HTTP(S) ingress (a packaged
- *   shell's `app://` origin) refuses — scheme-swapping it would dial a foreign
+ *   shell's `app://` origin) refuses - scheme-swapping it would dial a foreign
  *   host, and no forwarder carries its upgrades yet.
- * - **The token is the actor edge JWT**, not a minted tunnel token — and only
+ * - **The token is the actor edge JWT**, not a minted tunnel token, and only
  *   for the paired plane, where the gateway has no host to inject one. It rides
  *   in `?token=` because the browser WebSocket API can't set an `Authorization`
  *   header.

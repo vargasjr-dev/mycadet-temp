@@ -1,5 +1,5 @@
 /**
- * Sounds API — binary file download via the generic workspace endpoint.
+ * Sounds API - binary file download via the generic workspace endpoint.
  *
  * Config and available-sounds listing use the generated SDK directly
  * (`soundsConfigGetOptions`, `soundsAvailableGetOptions`, etc.).

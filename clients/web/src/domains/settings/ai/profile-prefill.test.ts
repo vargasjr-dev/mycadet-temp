@@ -32,7 +32,7 @@ describe("deriveProfileDefaults - slug derivation", () => {
   });
 });
 
-describe("deriveProfileDefaults — collision handling (dedupeKey)", () => {
+describe("deriveProfileDefaults - collision handling (dedupeKey)", () => {
   test("returns the base slug when there is no collision", () => {
     expect(deriveProfileDefaults("Anthropic", []).key).toBe("anthropic");
     expect(deriveProfileDefaults("Anthropic", ["openai"]).key).toBe(

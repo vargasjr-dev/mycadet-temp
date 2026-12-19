@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
  * the refetch window.
  *
  * Pass `undefined` to clear the draft (revert to server value).
- * Any `T` value — including `null` — is stored as a valid draft.
+ * Any `T` value (including `null`) is stored as a valid draft.
  */
 export function useDraftOverride<T>(
   serverValue: T,

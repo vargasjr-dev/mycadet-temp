@@ -45,7 +45,7 @@ export interface ChatAvatarProps {
  *   - When `interactive`, click triggers a spring bounce.
  *   - `prefers-reduced-motion` short-circuits both.
  *   - `isAssistantBusy` only affects character avatars, which signal streaming
- *     via their morph animation. Custom uploaded images stay static — the
+ *     via their morph animation. Custom uploaded images stay static - the
  *     transcript's thinking indicator carries that state instead.
  */
 function ChatAvatarComponent({
@@ -186,7 +186,7 @@ function ChatAvatarComponent({
  * (components/traits/image, size, the streaming/processing flags) rather than
  * on every parent transcript re-render. `Transcript` is a `forwardRef` (not
  * memoized) and re-renders frequently during streaming, while the avatar runs
- * per-frame animation work — so skipping unrelated re-renders matters. All
+ * per-frame animation work, so skipping unrelated re-renders matters. All
  * props are primitives or stable references (avatar data is React-Query-cached
  * with `staleTime: Infinity`), so the default shallow comparison is correct.
  */

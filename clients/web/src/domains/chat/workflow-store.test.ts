@@ -134,7 +134,7 @@ describe("applyProgress", () => {
     getState().applyProgress({ runId: "wf-msg", message: "halfway there" });
     expect(getState().byId["wf-msg"]!.message).toBe("halfway there");
 
-    // A phase-only event carries no message — the prior log line is retained.
+    // A phase-only event carries no message - the prior log line is retained.
     getState().applyProgress({ runId: "wf-msg", phase: "executing" });
     const entry = getState().byId["wf-msg"]!;
     expect(entry.phase).toBe("executing");
@@ -258,7 +258,7 @@ describe("leaf lifecycle", () => {
     // Still consistent with the progress count.
     expect(getState().byId["wf-as"]!.agentsSpawned).toBe(2);
 
-    // A second batch spawns before the next progress event arrives — the Agents
+    // A second batch spawns before the next progress event arrives - the Agents
     // metric must reflect the new leaves immediately, not stay stale at 2.
     getState().leafStarted({ runId: "wf-as", seq: 2 });
     getState().leafStarted({ runId: "wf-as", seq: 3 });
@@ -382,7 +382,7 @@ describe("leaf lifecycle", () => {
     // The journal backfill folds leaf 0's usage into the run aggregate AND now
     // attributes it to the leaf (100 input). Previously the leaf carried no
     // tokens, so a later leaf 1's finish recomputed the per-leaf sum as 30 and
-    // max(100, 30) stuck at 100 — undercounting leaf 1. With per-leaf tokens on
+    // max(100, 30) stuck at 100 - undercounting leaf 1. With per-leaf tokens on
     // the backfilled leaf, the sum is 100 + 30 = 130.
     getState().backfillFromJournal("wf-uc", {
       runId: "wf-uc",
@@ -773,7 +773,7 @@ describe("fetchJournalIfNeeded", () => {
     await getState().fetchJournalIfNeeded("asst-1", "wf-phase");
     expect(calls).toBe(1);
 
-    // Run finishes — a fresh `:final` key allows one more reconcile.
+    // Run finishes - a fresh `:final` key allows one more reconcile.
     getState().completeRun({
       runId: "wf-phase",
       status: "completed",
@@ -933,7 +933,7 @@ describe("hydrateRunIfNeeded", () => {
     expect(getState().hydratedRunIds.has("wf-404")).toBe(true);
     // Recorded as not-found so the transcript un-suppresses its chip.
     expect(getState().notFoundRunIds.has("wf-404")).toBe(true);
-    // A 404 is not a transient failure — the retryable marker stays empty.
+    // A 404 is not a transient failure - the retryable marker stays empty.
     expect(getState().hydrationFailedRunIds.has("wf-404")).toBe(false);
   });
 

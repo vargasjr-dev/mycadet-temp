@@ -52,7 +52,7 @@ import { cn } from "@mycadet/design-library/utils/cn";
  *
  * The same item set is also rendered by the row's right-click context menu
  * (`AssistantSideMenu`) via the shared `renderConversationMenuItems` helper
- * exported from this module — both surfaces stay byte-identical because
+ * exported from this module - both surfaces stay byte-identical because
  * they consume one source of truth.
  *
  * On a touch-first surface (`useTouchMobile()`: narrow viewport and coarse
@@ -114,7 +114,7 @@ export interface ConversationMenuItemsProps {
   /**
    * Mark the conversation as read (clear the unread indicator). When
    * provided the menu renders "Mark as read" instead of "Mark as unread"
-   * so the two actions never appear simultaneously — callers pass
+   * so the two actions never appear simultaneously - callers pass
    * whichever is appropriate for the current read state.
    */
   onMarkRead?: () => void;
@@ -128,7 +128,7 @@ export interface ConversationMenuItemsProps {
   /**
    * Create a new custom group and move the conversation into it. When
    * provided together with `onMoveToGroup`, a "Move to group" submenu is
-   * shown with a "New group…" item — the only entry point for creating a
+   * shown with a "New group…" item - the only entry point for creating a
    * group (there is no standalone create button). Available even when
    * `moveToGroups` is empty.
    */
@@ -149,7 +149,7 @@ export interface ConversationMenuItemsProps {
    * can feed the same gate.
    *
    * Archive/Unarchive intentionally stay available even when read-only
-   * — moving a thread out of the active sidebar is an organizational
+   * - moving a thread out of the active sidebar is an organizational
    * action that doesn't write to the source channel, and channel
    * conversations accumulate faster than native ones so users need
    * to be able to tidy them up.
@@ -163,7 +163,7 @@ export interface ConversationMenuItemsProps {
   onShareFeedback?: () => void;
   /**
    * Open the per-conversation LLM context inspector. When provided, an
-   * "Inspect" item appears at the bottom of the action set — power-user
+   * "Inspect" item appears at the bottom of the action set - power-user
    * affordance for debugging the assistant's prompt/response/memory
    * decisions per message.
    */
@@ -180,7 +180,7 @@ export interface ConversationMenuItemsProps {
   /**
    * Deep link back to the conversation's source thread/message in the
    * originating external channel (e.g. the Slack thread). When provided,
-   * an "Open in <channel>" item appears alongside the other open actions —
+   * an "Open in <channel>" item appears alongside the other open actions -
    * the same destination as the top-bar source pill, kept in the menu so
    * the link stays discoverable from the conversation heading.
    */
@@ -243,7 +243,7 @@ export function renderConversationMenuItems({
   doneLabels: ConversationDoneLabels;
 }): ReactNode {
   // The submenu shows whenever move + create are wired, even with zero
-  // existing groups — "New group…" is always a valid action and is the only
+  // existing groups - "New group…" is always a valid action and is the only
   // way to create a group.
   const showMoveToGroup = Boolean(onMoveToGroup && onCreateGroupInto);
 
@@ -800,7 +800,7 @@ export function renderConversationMenuItemsAsPanelItems({
  * Controlled bottom-sheet surface for a conversation's actions. Extracted so
  * both the trailing ellipsis menu and the row long-press gesture open the same
  * sheet with an identical item set (via the shared
- * `renderConversationMenuItemsAsPanelItems` builder) — no drift between the two
+ * `renderConversationMenuItemsAsPanelItems` builder) - no drift between the two
  * entry points. `open` / `onOpenChange` are controlled by the caller.
  *
  * When `trigger` is provided it is wired through `BottomSheet.Trigger` (used by
@@ -890,7 +890,7 @@ export interface ConversationActionsMenuProps extends ConversationMenuItemsProps
    * native button/anchor or a component that forwards ref.
    */
   trigger?: ReactNode;
-  /** Menu positioning — defaults reproduce the row-aligned ellipsis menu. */
+  /** Menu positioning - defaults reproduce the row-aligned ellipsis menu. */
   side?: MenuSide;
   align?: MenuAlign;
   sideOffset?: number;

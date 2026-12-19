@@ -17,7 +17,7 @@ import {
   useDraftSecretDetection,
 } from "./use-draft-secret-detection";
 
-// Synthetic lookalike tokens — random strings matching detector shapes.
+// Synthetic lookalike tokens - random strings matching detector shapes.
 const SYNTHETIC_PROJECT_KEY =
   "sk-proj-Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Yz3A";
 const SYNTHETIC_GITHUB_TOKEN = "ghp_Zx9Wv8Ut7Sr6Qp5On4Ml3Kj2Ih1Gf0EdCbA9";
@@ -43,7 +43,7 @@ function renderDetection(
 }
 
 /**
- * A debounce that never elapses within a test — assertions passing under it
+ * A debounce that never elapses within a test - assertions passing under it
  * prove the scan ran synchronously rather than through the debounce timer.
  */
 const NEVER_ELAPSES_MS = 60_000;
@@ -76,7 +76,7 @@ describe("scanDraftForSecrets", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Hook — detection + dismissal lifecycle
+// Hook - detection + dismissal lifecycle
 // ---------------------------------------------------------------------------
 
 describe("useDraftSecretDetection detection", () => {
@@ -128,7 +128,7 @@ describe("useDraftSecretDetection detection", () => {
     expect(result.current.dismissed).toBe(false);
   });
 
-  test("conversation switch clears stale matches synchronously — even dismissed ones", () => {
+  test("conversation switch clears stale matches synchronously - even dismissed ones", () => {
     setDraft(`here is ${SYNTHETIC_PROJECT_KEY}`);
     const { result, rerender } = renderDetection("conv-1", NEVER_ELAPSES_MS);
     expect(result.current.matches).toHaveLength(1);
@@ -143,7 +143,7 @@ describe("useDraftSecretDetection detection", () => {
     // The draft swap lands via a post-render store effect, so at switch time
     // the composer still holds conversation A's draft. The stale match (and
     // its masked preview, un-hidden by the dismissal reset) must already be
-    // gone — no debounce-window flash over conversation B's composer.
+    // gone - no debounce-window flash over conversation B's composer.
     rerender({ conversationId: "conv-2" });
     expect(result.current.matches).toEqual([]);
     expect(result.current.dismissed).toBe(false);
@@ -165,7 +165,7 @@ describe("useDraftSecretDetection detection", () => {
     expect(result.current.matches[0]?.value).toBe(SYNTHETIC_GITHUB_TOKEN);
     expect(result.current.dismissed).toBe(false);
 
-    // The immediate scan is single-use — the next input change is a
+    // The immediate scan is single-use - the next input change is a
     // keystroke again and waits out the (never-elapsing) debounce.
     setDraft(
       `restored draft: ${SYNTHETIC_GITHUB_TOKEN} plus ${SYNTHETIC_PROJECT_KEY}`,
@@ -194,7 +194,7 @@ describe("useDraftSecretDetection detection", () => {
     expect(result.current.matches[0]?.value).toBe(SYNTHETIC_PROJECT_KEY);
     expect(result.current.dismissed).toBe(false);
 
-    // The immediate scan is single-use — an unchanged draft afterward is an
+    // The immediate scan is single-use - an unchanged draft afterward is an
     // ordinary keystroke path again and early-outs (no re-scan needed), while
     // an actual edit waits out the (never-elapsing) debounce.
     setDraft(`${sharedDraft} plus ${SYNTHETIC_GITHUB_TOKEN}`);
@@ -231,7 +231,7 @@ describe("useDraftSecretDetection detection", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Hook — pre-send gate state (invoked by useComposerSubmit's beforeSend)
+// Hook - pre-send gate state (invoked by useComposerSubmit's beforeSend)
 // ---------------------------------------------------------------------------
 
 describe("useDraftSecretDetection checkBeforeSend", () => {
@@ -285,7 +285,7 @@ describe("useDraftSecretDetection checkBeforeSend", () => {
       result.current.allowOnce();
     });
 
-    // The outgoing content changed to carry key B — the armed bypass must
+    // The outgoing content changed to carry key B - the armed bypass must
     // NOT apply; the synchronous scan runs and blocks key B.
     let allowed = true;
     act(() => {
@@ -324,8 +324,8 @@ describe("useDraftSecretDetection checkBeforeSend", () => {
       result.current.allowOnce();
     });
 
-    // The edit clears the blocked state immediately — the notice drops back
-    // to the passive warning — without waiting for the debounced re-scan.
+    // The edit clears the blocked state immediately - the notice drops back
+    // to the passive warning - without waiting for the debounced re-scan.
     setDraft(`edited to ${SYNTHETIC_GITHUB_TOKEN}`);
     expect(result.current.sendBlocked).toBe(false);
 

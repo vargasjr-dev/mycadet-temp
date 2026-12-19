@@ -87,7 +87,7 @@ describe("stopBackgroundTask", () => {
 
     await expect(stopBackgroundTask("bg-1")).rejects.toThrow();
 
-    // The task was already gone — restored to running so the Stop control
+    // The task was already gone - restored to running so the Stop control
     // reappears, not left stuck cancelled.
     const entry = useBackgroundTaskStore.getState().byId["bg-1"]!;
     expect(entry.status).toBe("running");

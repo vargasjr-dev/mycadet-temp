@@ -2,7 +2,7 @@
  * Tests for the live-voice WS connection + token-exchange client.
  *
  * Two surfaces under test:
- *   - `mintTunnelWsToken` — must POST `/v1/auth/live-voice-token/` same-origin
+ *   - `mintTunnelWsToken` - must POST `/v1/auth/live-voice-token/` same-origin
  *     with the session credentials. We stub `fetch` and capture the request
  *     rather than `mock.module`-ing anything, matching the pattern in
  *     `domains/chat/inspector/compaction-trail-fetch.test.ts`.
@@ -127,7 +127,7 @@ describe("buildTunnelWsUrl", () => {
   });
 
   test("derives the tunnel host from the page's own origin, falling back to prod off-convention", () => {
-    // The single-origin plan: no injected URL — the origin the page is
+    // The single-origin plan: no injected URL - the origin the page is
     // served AT decides. The test env's origin (localhost) matches no
     // platform convention, so the prod tunnel is the answer. The
     // convention mapping itself is tunnelHostForCloudHost's own tests.
@@ -138,7 +138,7 @@ describe("buildTunnelWsUrl", () => {
 });
 
 // ---------------------------------------------------------------------------
-// getTunnelWsScheme — TLS for prod, plain ws for the local loopback tunnel
+// getTunnelWsScheme - TLS for prod, plain ws for the local loopback tunnel
 // ---------------------------------------------------------------------------
 
 describe("getTunnelWsScheme", () => {
@@ -235,7 +235,7 @@ describe("resolveGatewayWsUrl", () => {
     routePath: "/v1/desktop/stream",
   };
 
-  // The self-hosted ingress branch is gone — the resolver always mints,
+  // The self-hosted ingress branch is gone - the resolver always mints,
   // so the managed case below is the only dial shape left.
   test("managed: mints a tunnel token and dials tunnel with it, params included", async () => {
     const url = new URL(
@@ -256,7 +256,7 @@ describe("resolveGatewayWsUrl", () => {
 });
 
 // ---------------------------------------------------------------------------
-// resolveLiveVoiceWsUrl — the transport every live-voice session shares
+// resolveLiveVoiceWsUrl - the transport every live-voice session shares
 // ---------------------------------------------------------------------------
 describe("resolveLiveVoiceWsUrl", () => {
   test("cloud path: mints a tunnel token and builds the tunnel URL", async () => {

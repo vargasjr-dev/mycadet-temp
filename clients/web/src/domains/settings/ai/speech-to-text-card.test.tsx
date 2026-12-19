@@ -2,7 +2,7 @@
  * Tests for `SpeechToTextCard`'s "macOS Native Dictation" provider option:
  *
  *   1. The option only appears when the renderer can reach the mac helper's
- *      recognizer (the macOS Electron shell) — never on web/iOS.
+ *      recognizer (the macOS Electron shell) - never on web/iOS.
  *   2. Selecting it hides the API-key field and shows the System Settings →
  *      Keyboard → Dictation prerequisite warning; Save persists the choice.
  *   3. A persisted native choice on a build without the capability falls
@@ -152,13 +152,13 @@ function selectOption(label: string): void {
   ).find((o) => o.textContent?.trim() === label);
   if (!option) {
     throw new Error(
-      `expected option "${label}" — saw: ${visibleOptions().join(", ")}`,
+      `expected option "${label}" - saw: ${visibleOptions().join(", ")}`,
     );
   }
   fireEvent.click(option);
 }
 
-describe("SpeechToTextCard — macOS Native Dictation option", () => {
+describe("SpeechToTextCard - macOS Native Dictation option", () => {
   beforeEach(async () => {
     await changeLocale("en");
     localStorage.clear();
@@ -198,7 +198,7 @@ describe("SpeechToTextCard — macOS Native Dictation option", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(localStorage.getItem(LS_STT_PROVIDER)).toBe("macos-native");
-    // macOS native dictation is client-only — Save must not touch the daemon.
+    // macOS native dictation is client-only - Save must not touch the daemon.
     expect(credentialsSetCalls.length).toBe(0);
     expect(configPatchCalls.length).toBe(0);
   });
@@ -262,7 +262,7 @@ describe("SpeechToTextCard — macOS Native Dictation option", () => {
     );
     expect(trigger?.textContent).toContain("Deepgram");
     expect(screen.getByText("API Key")).toBeTruthy();
-    // The fallback must also self-heal the persisted value — leaving
+    // The fallback must also self-heal the persisted value - leaving
     // "macos-native" behind would diverge from what the UI shows, with
     // Save disabled so the user couldn't persist the correction.
     expect(localStorage.getItem(LS_STT_PROVIDER)).toBe("deepgram");
@@ -313,7 +313,7 @@ describe("SpeechToTextCard — macOS Native Dictation option", () => {
   });
 });
 
-describe("SpeechToTextCard — Cadet provider", () => {
+describe("SpeechToTextCard - Cadet provider", () => {
   beforeEach(() => {
     localStorage.clear();
     nativeDictationSupported = false;
@@ -343,7 +343,7 @@ describe("SpeechToTextCard — Cadet provider", () => {
       'button[role="combobox"][aria-label="STT provider"]',
     );
     expect(trigger?.textContent).toContain("Cadet");
-    // Cadet authenticates via the cloud connection — there is no key.
+    // Cadet authenticates via the cloud connection - there is no key.
     expect(screen.queryByText("API Key")).toBeNull();
     expect(
       screen.getByText(/Transcription runs through your Cadet account/),

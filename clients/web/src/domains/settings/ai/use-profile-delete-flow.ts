@@ -106,7 +106,7 @@ export function useProfileDeleteFlow(
     [config?.llm?.profileOrder],
   );
   // Replacement candidates come from the effective catalog (the summaries
-  // arrive in the daemon's presentation order), not the raw config map —
+  // arrive in the daemon's presentation order), not the raw config map -
   // managed profiles persist as thin stubs there.
   const { data: profilesData } = useQuery({
     ...inferenceProfilesGetOptions({ path: { assistant_id: assistantId } }),
@@ -131,8 +131,8 @@ export function useProfileDeleteFlow(
    *
    * Reassignment rewrites live references, so a replacement the resolver
    * would skip leaves every call site and schedule it touched silently
-   * resolving elsewhere. Incomplete profiles — active, but carrying no
-   * provider and model of their own — are the case the user cannot see for
+   * resolving elsewhere. Incomplete profiles - active, but carrying no
+   * provider and model of their own - are the case the user cannot see for
    * themselves, so they are filtered out here via `isDispatchableProfile`,
    * the same predicate the pickers use.
    *

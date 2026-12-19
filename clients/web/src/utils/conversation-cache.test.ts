@@ -155,7 +155,7 @@ describe("snapshotConversationCaches + restoreConversationCaches", () => {
     restoreConversationCaches(qc, snapshot);
 
     // The "other-assistant" caches are undefined, restoring them is a no-op
-    // on ASSISTANT_ID's caches — they remain intact.
+    // on ASSISTANT_ID's caches - they remain intact.
     expect(getForeground(qc)).toHaveLength(1);
   });
 });

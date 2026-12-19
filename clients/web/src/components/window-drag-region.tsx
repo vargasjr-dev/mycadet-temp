@@ -17,7 +17,7 @@ import { useTitleBarStore } from "@/stores/title-bar-store";
  *   stops before the title-bar overlay controls.
  * - Any interactive element intentionally placed inside this top band must
  *   opt back out with `-webkit-app-region: no-drag` (Tailwind:
- *   `[-webkit-app-region:no-drag]`) or it will be unclickable — a drag region
+ *   `[-webkit-app-region:no-drag]`) or it will be unclickable - a drag region
  *   swallows pointer events.
  * - No-ops off Electron (web / Capacitor iOS), so those layouts are untouched.
  * - Yields on the main-app chat routes, where `ChatLayoutHeader` is the inline
@@ -28,7 +28,7 @@ import { useTitleBarStore } from "@/stores/title-bar-store";
  * - Yields entirely in Electron pop-out thread windows (`?popout=1`): those
  *   windows keep their NATIVE title bar (the desktop shell's
  *   `popout-window.ts` passes no `titleBarStyle`), so the OS already provides
- *   dragging — and since pop-outs never mount `ChatLayoutHeader` (the only
+ *   dragging, and since pop-outs never mount `ChatLayoutHeader` (the only
  *   `inlineTitleBarActive` setter), leaving the strip up would permanently
  *   swallow clicks on the standalone voice-session pill floated at the
  *   window's top-right (see `VoiceSessionPillHost`).

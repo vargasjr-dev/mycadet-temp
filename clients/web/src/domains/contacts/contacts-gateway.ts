@@ -82,7 +82,7 @@ export async function verifyContactChannel(
 /**
  * Link an existing channel account to a contact: attach the provider account
  * ID as a contact channel via the gateway upsert, then mark it verified
- * (`verifiedVia: "manual"` — the guardian vouches for the identity, no
+ * (`verifiedVia: "manual"` - the guardian vouches for the identity, no
  * handshake needed). Channel-agnostic: the gateway DB owns contact channels
  * and ACL for every adapter.
  *
@@ -104,7 +104,7 @@ export async function linkContactChannelAccount(
     displayName: contact.displayName,
     channels: [{ type: channel.type, address: channel.address }],
   });
-  // A revoked row on this contact still matches — verifying it below re-links
+  // A revoked row on this contact still matches - verifying it below re-links
   // the previously revoked account, which is the guardian's explicit intent.
   const linked = updated.channels.find(
     (ch) =>

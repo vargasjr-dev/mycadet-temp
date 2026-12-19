@@ -5,7 +5,7 @@
  * room's eyes) size and frame an avatar's eye art
  * from the union bounding box of its SVG paths. This parser walks the path
  * command-by-command, tracking the current point, so single-coordinate commands
- * — `H`/`V` (horizontal/vertical lineto) — update one axis while every other
+ * (`H`/`V` (horizontal/vertical lineto)) update one axis while every other
  * command extends the box by full (x, y) pairs. Pairing every number as (x, y)
  * without tracking commands would desync on the lone `H`/`V` value; the `grumpy`
  * eye style is the only one that uses `H`, so correct handling matters for it.
@@ -24,7 +24,7 @@ const SEGMENTS = /[MmLlHhVvCcSsQqTtAaZz][^MmLlHhVvCcSsQqTtAaZz]*/g;
  * Tight bounding box of a path's geometry. Tracks the current point so
  * single-axis commands (`H`/`V`) extend the box on the correct axis without
  * desyncing the rest of the path. For every multi-coordinate command the values
- * are treated as (x, y) pairs and each pair extends the box — including curve
+ * are treated as (x, y) pairs and each pair extends the box, including curve
  * control points, matching the original parser so the existing eye styles size
  * identically. The arc command (`A`) extends by its endpoint only (its leading
  * radii/flags aren't points); no eye style uses it today.
@@ -73,7 +73,7 @@ export function pathBBox(d: string): BBox {
         extend(cx, cy);
       }
     } else if (upper === "A") {
-      // rx ry rot large sweep x y — only the trailing (x, y) is a point.
+      // rx ry rot large sweep x y - only the trailing (x, y) is a point.
       for (let i = 0; i + 7 <= nums.length; i += 7) {
         const ex = nums[i + 5]!;
         const ey = nums[i + 6]!;

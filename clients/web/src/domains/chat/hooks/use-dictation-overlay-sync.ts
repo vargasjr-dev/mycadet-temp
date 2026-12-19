@@ -5,7 +5,7 @@ import { useVoiceRecordingStore } from "@/domains/chat/voice/voice-recording-sto
 import { setDictationOverlayState } from "@/runtime/dictation-overlay";
 
 /**
- * Mirrors the dictation lifecycle to the Electron system-wide overlay — the
+ * Mirrors the dictation lifecycle to the Electron system-wide overlay - the
  * floating panel pinned top-center of the screen that shows the user's words
  * live while they dictate via push-to-talk into another app.
  *
@@ -14,8 +14,8 @@ import { setDictationOverlayState } from "@/runtime/dictation-overlay";
  * decides when to call the `runtime/` bridge. Off Electron the bridge
  * no-ops, so this is safe to mount on web and iOS.
  *
- * Everything it publishes is read from `useVoiceRecordingStore` — phase,
- * live interim transcript, audio level, and error codes — so it must be mounted exactly
+ * Everything it publishes is read from `useVoiceRecordingStore` - phase,
+ * live interim transcript, audio level, and error codes, so it must be mounted exactly
  * ONCE per window, in `GlobalPushToTalkBridge` (always present in
  * `RootLayout`). That covers dictation hosted by any `VoiceInputButton`
  * instance: the chat composer's on chat routes, and the bridge's headless
@@ -29,7 +29,7 @@ import { setDictationOverlayState } from "@/runtime/dictation-overlay";
  * `dictationInsertionError` exists because front-app insertion failures
  * (automation denied / paste blocked) flag an error and then still
  * finalize the store into `done` while the transcript soft-lands in the
- * composer — the overlay must show the error, not a success check, or the
+ * composer - the overlay must show the error, not a success check, or the
  * user would believe the paste landed in the app they were dictating into.
  */
 export function useDictationOverlaySync({
@@ -79,7 +79,7 @@ export function useDictationOverlaySync({
     }
   }, [suppressed, phase, interim, audioLevel, errorCode, insertionError]);
 
-  // Mount-scoped (not in the effect above — its cleanup runs on every dep
+  // Mount-scoped (not in the effect above - its cleanup runs on every dep
   // change, which would hide and re-show the overlay between interim
   // updates). If the host window tears down mid-recording, no idle
   // transition is ever published, so dismiss explicitly or the overlay

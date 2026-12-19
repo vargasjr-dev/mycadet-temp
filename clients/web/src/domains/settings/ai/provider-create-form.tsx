@@ -61,7 +61,7 @@ import { useProviderCredentialsList } from "@/domains/settings/ai/use-provider-c
 // (`secretsPost` → `inferenceProviderconnectionsPost`).
 //
 // Edit lives in `ProviderEditorContent` and is intentionally NOT handled
-// here — this component is create-only.
+// here - this component is create-only.
 
 export interface ProviderCreateFormProps {
   assistantId: string;
@@ -213,7 +213,7 @@ export function ProviderCreateForm({
   });
 
   // A custom provider must not take a built-in provider's name or another
-  // custom provider's — entries share one flat list. Mirrors the daemon's
+  // custom provider's - entries share one flat list. Mirrors the daemon's
   // route-side validation for inline feedback.
   const nameConflict = isOpenAICompatible
     ? customProviderNameConflict(label, connections)
@@ -353,7 +353,7 @@ export function ProviderCreateForm({
 
   // Show the Advanced credential-reference disclosure only when there's at
   // least one stored credential for the provider. In the create-mode empty
-  // state the API Key field above is the only path needed — saving a key
+  // state the API Key field above is the only path needed - saving a key
   // auto-creates `credential/<provider>/api_key` under the hood, so the
   // disclosure has nothing meaningful to offer.
   const shouldShowAdvancedSection = providerCredentials.length > 0;
@@ -394,7 +394,7 @@ export function ProviderCreateForm({
 
   const body = (
     <div className="space-y-4">
-      {/* Provider — omitted when the host's own picker already fixed it. */}
+      {/* Provider - omitted when the host's own picker already fixed it. */}
       {!hideProviderSelect && (
         <div className="space-y-1">
           <label className="block text-body-small-default text-[var(--content-tertiary)]">
@@ -416,7 +416,7 @@ export function ProviderCreateForm({
                 existingNames,
               );
               if (!isLabelDirty.current) {
-                // A custom provider's name is the user's identity for it —
+                // A custom provider's name is the user's identity for it -
                 // seeding the protocol's display name would produce
                 // "Add OpenAI-compatible".
                 setLabel(newSelected === "openai-compatible" ? "" : seedName);
@@ -549,7 +549,7 @@ export function ProviderCreateForm({
         </div>
       )}
 
-      {/* API Key + Advanced disclosure — only shown for key-based providers */}
+      {/* API Key + Advanced disclosure - only shown for key-based providers */}
       {authType === "api_key" && (
         <ProviderEditorApiKeySection
           apiKeyValue={apiKeyValue}
@@ -575,7 +575,7 @@ export function ProviderCreateForm({
         </Typography>
       ) : null}
 
-      {/* ChatGPT Subscription OAuth — shown when auth type is oauth_subscription */}
+      {/* ChatGPT Subscription OAuth - shown when auth type is oauth_subscription */}
       {authType === "oauth_subscription" && (
         <ChatgptOAuthSection
           assistantId={assistantId}

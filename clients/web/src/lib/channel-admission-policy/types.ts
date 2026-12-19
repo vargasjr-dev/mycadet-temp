@@ -18,7 +18,7 @@ export const ADMISSION_POLICY_DEFAULT: AdmissionPolicy = "trusted_contacts";
 
 /**
  * Channels the user cannot configure at all. `platform` is the vembda-managed
- * control plane — it has no human-trust model. (`cadet` is enforced at runtime
+ * control plane - it has no human-trust model. (`cadet` is enforced at runtime
  * but hidden from the UI; see {@link HIDDEN_CHANNELS}.)
  */
 export const INTERNAL_CHANNELS = new Set<string>(["platform"]);

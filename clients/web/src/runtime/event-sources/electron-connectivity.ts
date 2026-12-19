@@ -14,7 +14,7 @@ import {
  *    `reportDeviceOnline` so the main-process state machine fuses
  *    device-level reachability with its own health probes. Subscribes
  *    to `app.online`/`app.offline` rather than re-adding window
- *    listeners — `publishWindowOnlineSource` already owns those.
+ *    listeners - `publishWindowOnlineSource` already owns those.
  *
  * Off Electron both halves are no-ops.
  */

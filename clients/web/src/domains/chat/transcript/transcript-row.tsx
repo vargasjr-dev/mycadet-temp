@@ -29,7 +29,7 @@ import { useTranslation } from "@/i18n";
  *
  * Interaction prompt items (`pendingSecret`, `pendingConfirmation`,
  * `pendingContactRequest`) render focused row components that read
- * interaction-store directly — no render-prop relay from the parent.
+ * interaction-store directly - no render-prop relay from the parent.
  */
 export interface TranscriptRowProps {
   item: TranscriptItem;
@@ -272,7 +272,7 @@ export const TranscriptRow = memo(function TranscriptRow({
     case "thinking":
       // The turn-status slot. Mounted for the WHOLE in-flight turn; `item.active`
       // brings the shimmering label in only during the gaps where no other
-      // affordance owns the progress signal — it hides while assistant text
+      // affordance owns the progress signal - it hides while assistant text
       // streams, while an inline `SingleActivity` thinking link shimmers, and
       // while a prompt is pending (see `shouldShowThinkingIndicator`). While
       // inactive the slot animates closed (h-0) instead of holding a blank
@@ -341,7 +341,7 @@ export const TranscriptRow = memo(function TranscriptRow({
       return null;
 
     default: {
-      // Exhaustiveness guard — TypeScript narrows `item` to `never` here.
+      // Exhaustiveness guard - TypeScript narrows `item` to `never` here.
       const _exhaustive: never = item;
       void _exhaustive;
       return null;

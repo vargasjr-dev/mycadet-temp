@@ -17,7 +17,7 @@ import type {
  * `ConversationMessageToolCall` (carrying `name`, `input`, `result`, the
  * risk/approval fields, the `risk*Options` rule-editor ladders, the
  * `confirmationDecision` outcome, the activity metadata, the confirmation
- * `scopeOptions`, and — as of daemon v0.8.8 — the in-flight
+ * `scopeOptions`, and (as of daemon v0.8.8) the in-flight
  * `pendingConfirmation` read from the pending-interactions registry at render
  * time). The client clears `pendingConfirmation` by setting it back to
  * `undefined` once a prompt resolves, matching the wire's optional shape.
@@ -32,7 +32,7 @@ export interface ChatMessageToolCall extends ConversationMessageToolCall {
    * snapshot/stream match). The daemon guarantees an id on every wire tool call
    * as of v0.8.8 (the provider tool-use id, or a synthesized positional id), so
    * this narrows the inherited optional wire `id` to required at the ingest
-   * boundary — `mapRuntimeToolCalls` only re-synthesizes for daemons `< 0.8.8`.
+   * boundary - `mapRuntimeToolCalls` only re-synthesizes for daemons `< 0.8.8`.
    * Drop this narrowing once the wire `id` graduates to non-optional.
    */
   id: string;

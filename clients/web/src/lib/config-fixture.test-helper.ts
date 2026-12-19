@@ -1,7 +1,7 @@
 import type { ConfigGetResponse } from "@/generated/daemon/types.gen";
 
 /**
- * The config GET response at schema defaults — generated from
+ * The config GET response at schema defaults - generated from
  * `AssistantConfigSchema.pick({ conversations, notifications, llm, memory,
  * services, llmRequestLogs }).parse({})`, the response contract the spec
  * documents for `GET /v1/config`, so a schema-default change regenerates
@@ -11,7 +11,7 @@ const MATERIALIZED_DEFAULTS: ConfigGetResponse = {
   conversations: {
     skipAutoRetitling: false,
     backgroundInjection:
-      "This is a background turn — your guardian isn't watching. If anything noteworthy comes up, send them a notification so they see it when they're back by invoking the `notifications` skill (`assistant notifications send --message \"...\"`)",
+      "This is a background turn. Your guardian isn't watching. If anything noteworthy comes up, send them a notification so they see it when they're back by invoking the `notifications` skill (`assistant notifications send --message \"...\"`)",
     resumeProcessingOnStartup: false,
   },
   notifications: {

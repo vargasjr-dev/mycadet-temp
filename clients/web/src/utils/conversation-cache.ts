@@ -63,7 +63,7 @@ import type { ConversationListPage } from "@/utils/conversation-list-fetchers";
 const EMPTY_PAGE: ConversationListPage = { conversations: [], hasMore: false };
 
 // ---------------------------------------------------------------------------
-// Query lifecycle helpers — cancel, snapshot, restore, invalidate
+// Query lifecycle helpers - cancel, snapshot, restore, invalidate
 //
 // Optimistic updates require a three-step lifecycle:
 //   1. Cancel outgoing refetches so they don't overwrite the optimistic value

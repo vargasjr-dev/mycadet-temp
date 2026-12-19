@@ -40,12 +40,12 @@ const SECTION_LABEL_KEY: Record<
 
 /**
  * Shared layout for the "About Assistant" pages. The overview
- * (`/assistant/identity`) and the personality page render full-bleed —
- * they own their avatar-tinted stage chrome — while every other section
+ * (`/assistant/identity`) and the personality page render full-bleed -
+ * they own their avatar-tinted stage chrome - while every other section
  * (Schedules, My Superpowers, Memory, Workspace, Contacts, Channels,
  * Library) renders inside the standard page shell with a back button to the
  * overview where the old tab bar used to be. The section registry lives in
- * `utils/routes.ts` (`ABOUT_ASSISTANT_SECTIONS`) — shared with the
+ * `utils/routes.ts` (`ABOUT_ASSISTANT_SECTIONS`) - shared with the
  * sidebar's active-section highlight and the overview strip.
  *
  * Mounted as a pathless layout route in `routes.tsx` so the child routes

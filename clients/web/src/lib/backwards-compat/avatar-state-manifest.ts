@@ -9,7 +9,7 @@
  * Both first ship in the assistant version below.
  *
  * On older assistants those routes don't exist, so the web client must
- * fall back to the pre-manifest behavior — infer the render mode from the
+ * fall back to the pre-manifest behavior - infer the render mode from the
  * workspace sidecar files (`avatar-image.png` / `character-traits.json`)
  * and upload a custom image by writing the PNG and deleting the traits
  * sidecar directly via the generic `workspace/write` + `workspace/delete`
@@ -60,7 +60,7 @@ export function useSupportsAvatarStateManifest(): boolean {
  * The sync snapshot returns `false` until the version resolves, and the
  * upload fallback for `false` writes the legacy sidecar PNG directly via
  * `workspace/write`. On a manifest-capable assistant that legacy write
- * is shadowed by the authoritative `avatar.json` — the daemon only
+ * is shadowed by the authoritative `avatar.json` - the daemon only
  * self-heals from sidecars on a manifest-miss, so an existing manifest
  * keeps `GET /avatar/state` returning the stale render mode and the
  * upload silently no-ops. Awaiting the version first ensures the path

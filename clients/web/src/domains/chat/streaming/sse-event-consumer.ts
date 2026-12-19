@@ -11,7 +11,7 @@
  *
  * Cross-conversation filter:
  *   1. Global events (`sync_changed`, `home_feed_updated`, etc.) are
- *      not tied to a conversation — always dispatched.
+ *      not tied to a conversation - always dispatched.
  *   2. Conversation-scoped events are dispatched only when their
  *      `conversationId` matches the current active conversation.
  *      Events whose conversationId is missing or mismatched are not
@@ -21,7 +21,7 @@
  *      to for routing.
  *
  * The active-conversation key is read from a ref the caller updates
- * in the commit phase — see `use-event-stream.ts`. The ref pattern
+ * in the commit phase - see `use-event-stream.ts`. The ref pattern
  * lets an `assistant_text_delta` published in the gap between a
  * conversation switch and the effect cleanup get rejected as soon as
  * React commits the new active key. A direct closure capture would
@@ -30,7 +30,7 @@
  * Seq-gap detection:
  *   `seq` is a single global per-assistant counter the daemon stamps
  *   on every conversation-scoped event, so gap detection runs against
- *   one connection-wide cursor BEFORE the active-conversation filter —
+ *   one connection-wide cursor BEFORE the active-conversation filter -
  *   observing only the active conversation's events would see a jump on
  *   every cross-conversation interleave and false-positive. The cursor
  *   is the same one the transport sends on reconnect (see
@@ -47,13 +47,13 @@
  *     so a connected subscriber never relies on the ring; the ring matters
  *     only across a delivery gap, where it backfills up to
  *     `SSE_REPLAY_RING_COUNT_LIMIT` events, none older than
- *     `SSE_REPLAY_RING_AGE_LIMIT_MS`. The gap is benign — left contiguous,
- *     event dispatched, cursor advanced, no reconcile — only when the seq
+ *     `SSE_REPLAY_RING_AGE_LIMIT_MS`. The gap is benign - left contiguous,
+ *     event dispatched, cursor advanced, no reconcile - only when the seq
  *     delta is under the count bound AND the last event arrived within the
  *     age window (so the global seq merely skipped events the hub withheld
  *     from this subscriber: self-echo-suppressed `sync_changed`,
- *     capability-targeted host-proxy events). Otherwise — a delta past the
- *     count bound, or a connection quiet longer than the age window — the
+ *     capability-targeted host-proxy events). Otherwise - a delta past the
+ *     count bound, or a connection quiet longer than the age window - the
  *     skipped events may have been evicted (count, byte, or age), so fire
  *     an authoritative reconcile of the active conversation: it reloads
  *     `/messages` and takes the durable server snapshot wholesale. The
@@ -75,17 +75,17 @@
  *   per-conversation frontier (`local-seq.ts`). An event whose seq is
  *   at or below that frontier has already been applied to the transcript
  *   (a replay after reconnect, or overlap with an in-flight reconcile),
- *   so it is skipped rather than re-applied — re-running a delta handler
+ *   so it is skipped rather than re-applied - re-running a delta handler
  *   would double-append. This is the stream-side half of the monotonic
  *   merge: the frontier is what tells the snapshot/stream reconcile how
  *   far the stream has carried the conversation. A snapshot legitimately
  *   advances the frontier far past the live cursor (a bursty turn or a
  *   main-thread stall), so a large under-frontier gap is an ordinary
- *   idempotent replay — dropped, frontier held. The exception is a
+ *   idempotent replay - dropped, frontier held. The exception is a
  *   stale-generation anchor (a `/messages` watermark from a pre-reset seq
  *   space): each frontier is tagged with the seq generation its value
  *   belongs to, so a frontier from an older generation is dead by
- *   construction — dropped and re-seeded from the live event rather than
+ *   construction - dropped and re-seeded from the live event rather than
  *   allowed to swallow the stream. See the stale-frontier guard for the two
  *   provable dead-anchor shapes it recognises.
  *
@@ -125,7 +125,7 @@ import {
 import type { AssistantEvent } from "@/types/event-types";
 
 /**
- * Narrow input shape — only the three envelope fields the consumer
+ * Narrow input shape - only the three envelope fields the consumer
  * actually reads. The bus delivers `AssistantEventEnvelope` (from
  * `@mycadet/assistant-api`), which is covariant with this shape, so
  * the hook can pass the full envelope through unchanged. Keeping the
@@ -141,7 +141,7 @@ export interface ConsumableEnvelope {
 export interface SseEventConsumerDeps {
   /**
    * Commit-phase ref tracking the latest active conversation key.
-   * Read on every envelope — required for correctness under
+   * Read on every envelope - required for correctness under
    * concurrent React (see module docstring).
    */
   activeConversationIdRef: { current: string | null };
@@ -205,13 +205,13 @@ export function createSseEventConsumer(
         const nowMs = now();
         const stored = getReconnectCursor();
         if (stored === null) {
-          // First event on a cold connection — seed the cursor without
+          // First event on a cold connection - seed the cursor without
           // reconciling. The monotonic advance below writes it.
         } else if (eventSeq < stored) {
           // Server seq counter restarted (daemon restart). Replace the
           // stale cursor and reconcile to pick up any state changes
           // from the restart. Per-conversation frontiers recorded against
-          // the old seq space are dropped with it — they sit above every
+          // the old seq space are dropped with it - they sit above every
           // seq the new space issues, so keeping them would classify all
           // live events as already-applied replays.
           recordDiagnostic("sse_seq_generation_reset", {
@@ -238,19 +238,19 @@ export function createSseEventConsumer(
         } else if (eventSeq > stored + 1) {
           // A seq discontinuity. The global per-assistant `seq` is stamped
           // before fanout, but the hub deliberately withholds some events
-          // from a given subscriber — self-echo-suppressed `sync_changed`
+          // from a given subscriber - self-echo-suppressed `sync_changed`
           // (a client's own mutation echo) and capability-targeted
-          // host-proxy events — so the cursor legitimately skips seqs this
+          // host-proxy events, so the cursor legitimately skips seqs this
           // client was never going to receive.
           //
           // Live delivery is concurrent with stamping: a connected
           // subscriber receives every event as it is published and never
           // relies on the ring, so a gap on a healthy live stream can only
-          // be such a withheld event — benign. The ring matters only across
+          // be such a withheld event - benign. The ring matters only across
           // a delivery gap (a disconnect/resume), where it backfills only
           // what it still holds: up to `SSE_REPLAY_RING_COUNT_LIMIT` events,
           // none older than `SSE_REPLAY_RING_AGE_LIMIT_MS`. So the hole is
-          // provably recoverable — and the gap therefore benign — only when
+          // provably recoverable (and the gap therefore benign) only when
           // BOTH bounds say replay could have covered it: the seq delta is
           // under the count bound AND we last received an event within the
           // age window (any delivery gap was short enough that nothing we
@@ -266,7 +266,7 @@ export function createSseEventConsumer(
             // Benign: fall through (no `gapDeferred`) so the cursor advances
             // and the event dispatches as contiguous. Firing an
             // authoritative heal here would race debounced `/messages`
-            // persistence and could clobber freshly-streamed content — the
+            // persistence and could clobber freshly-streamed content - the
             // "last message only appears after a refresh" bug.
             recordDiagnostic("sse_seq_gap_benign", {
               conversationId: eventConversationId,
@@ -346,7 +346,7 @@ export function createSseEventConsumer(
         // conversation's local seq has already been applied to the
         // transcript (a replay after reconnect, or overlap with an
         // in-flight reconcile). Re-applying would double-append deltas, so
-        // skip it and leave the frontier untouched — unless the frontier is
+        // skip it and leave the frontier untouched - unless the frontier is
         // a stale-generation anchor (see the guard below).
         const localSeq = getLocalSeq(eventConversationId);
         const applyAndAdvance = () => {
@@ -372,7 +372,7 @@ export function createSseEventConsumer(
           };
           // Stale-frontier guard. A `/messages` snapshot legitimately
           // advances the frontier far past the live cursor whenever a
-          // conversation is caught up out-of-band — a bursty turn or a
+          // conversation is caught up out-of-band - a bursty turn or a
           // main-thread stall lets the snapshot jump ahead while live frames
           // queue in the browser, so the queued backlog trails the frontier
           // by MORE than the replay ring. That overlap is an idempotent
@@ -381,8 +381,8 @@ export function createSseEventConsumer(
           // delta/completion handlers and duplicate or roll back chat state.
           // Gap SIZE is therefore not the signal.
           //
-          // The frontier is genuinely a dead-generation anchor — a `/messages`
-          // watermark recorded against a pre-reset seq space — in two provable
+          // The frontier is genuinely a dead-generation anchor - a `/messages`
+          // watermark recorded against a pre-reset seq space - in two provable
           // shapes, both scoped to an OBSERVED generation reset:
           //   (a) the frontier was recorded under an older seq generation than
           //       the live stream now runs in. `conversations.seq` is a
@@ -391,7 +391,7 @@ export function createSseEventConsumer(
           //       multi-conversation daemon; the generation tag catches it
           //       where a ceiling comparison cannot.
           //   (b) the frontier sits at or above the abandoned ceiling the live
-          //       cursor has not yet re-climbed to — a stale watermark a
+          //       cursor has not yet re-climbed to - a stale watermark a
           //       post-reset snapshot re-applied at the ceiling (the
           //       conversation whose watermark IS the global ceiling, e.g. a
           //       single-conversation daemon), which (a) cannot see because the

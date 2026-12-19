@@ -153,7 +153,7 @@ export function revealConversationView(conversationId: string): void {
  * Navigate to an existing conversation, resetting the state the conversation
  * being left owns and updating the active conversation in the store.
  *
- * Pure imperative function — reads stores via `.getState()`, no React hooks.
+ * Pure imperative function - reads stores via `.getState()`, no React hooks.
  */
 export function navigateToConversation(
   navigate: NavigateFunction,
@@ -248,7 +248,7 @@ export interface NavigateToNewConversationOptions {
  * conversation being navigated to before its route mounts (the camera deep
  * link parks a request for that conversation's composer).
  *
- * Pure imperative function — reads stores via `.getState()`, no React hooks.
+ * Pure imperative function - reads stores via `.getState()`, no React hooks.
  */
 export function navigateToNewConversation(
   navigate: NavigateFunction,

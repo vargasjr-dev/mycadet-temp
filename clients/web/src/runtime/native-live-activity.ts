@@ -13,7 +13,7 @@
  * optional and must never block or end a voice session.
  *
  * That fallback also covers the case where the user has turned Live Activities
- * off for the app in iOS Settings — the plugin reports that as
+ * off for the app in iOS Settings - the plugin reports that as
  * {@link startVoiceLiveActivity} resolving `false`, never as an error. There is
  * no separate availability probe: `start` resolving `false` already covers
  * every "no island here" case, and a probe that can itself be absent just moves
@@ -31,10 +31,10 @@ import {
 } from "@/runtime/native-voice";
 import { isNativeIOS, isNativeMobile } from "@/runtime/platform-detection";
 
-/** The mutable half of the activity — everything that can change mid-session. */
+/** The mutable half of the activity - everything that can change mid-session. */
 export interface VoiceLiveActivityContent {
   /**
-   * Session phase the island renders — exactly the phases of a *running*
+   * Session phase the island renders - exactly the phases of a *running*
    * session, which is why the type is `isLiveVoiceSessionActive`'s narrowed
    * result rather than a restated union that could drift from it. `idle` is the
    * absence of a session and `failed` ends the activity rather than rendering
@@ -58,7 +58,7 @@ export interface VoiceLiveActivityContent {
   accentHex: string;
   muted: boolean;
   /**
-   * Whether the assistant's audio is muted — the state the island's speaker
+   * Whether the assistant's audio is muted - the state the island's speaker
    * button renders against.
    *
    * Only this local path carries it; the APNs path composes content from what
@@ -66,7 +66,7 @@ export interface VoiceLiveActivityContent {
    * so a server-driven island shows the assistant as audible until this layer
    * wakes and pushes.
    *
-   * The *action* survives that gap — each button sends the state its own label
+   * The *action* survives that gap - each button sends the state its own label
    * promised, so a press against a stale island is a no-op rather than an
    * inversion (see {@link VoiceLiveActivityControlAction}). The *display* does
    * not: until the registration carries this field, a server-driven island can
@@ -91,7 +91,7 @@ export interface VoiceLiveActivityContent {
    * the push registration, which has no approval in it, so an island being
    * driven by the server while this layer is suspended reports the wait in
    * `detail` (the daemon words both) but offers no buttons. That is the honest
-   * degradation rather than a gap — a suspended web layer is exactly the state
+   * degradation rather than a gap - a suspended web layer is exactly the state
    * in which nothing here could act on a press anyway.
    */
   approvalRequestId: string;
@@ -122,7 +122,7 @@ export interface VoiceLiveActivityPushToken {
 /**
  * What an island button asks of the session.
  *
- * Each mute is **absolute — the state the button's own label promised** — not a
+ * Each mute is **absolute (the state the button's own label promised**) not a
  * toggle. The island renders content that can be seconds old, and on the APNs
  * path is composed without `outputMuted` at all, so the two disagree exactly
  * when it matters. A toggle resolved against live session state is
@@ -153,7 +153,7 @@ export interface VoiceLiveActivityControl {
    * The same principle as the absolute mutes, carried one step further. A mute
    * that arrives stale is a no-op the next push corrects; an approval that
    * arrived stale would answer a *different question* than the one the user
-   * was shown — the request it named may since have been decided in the app,
+   * was shown - the request it named may since have been decided in the app,
    * timed out, or been superseded. So the press names its request, and the
    * consumer answers that one or drops the press entirely.
    */
@@ -194,7 +194,7 @@ async function callVoiceLiveActivity<T>(
  *
  * Safe to call when one is already running: the plugin updates it rather than
  * requesting a second island. Pair every call with {@link endVoiceLiveActivity}
- * — an activity that outlives its session sits on the Lock Screen showing a
+ * - an activity that outlives its session sits on the Lock Screen showing a
  * phase nothing is driving.
  */
 export async function startVoiceLiveActivity(
@@ -206,7 +206,7 @@ export async function startVoiceLiveActivity(
     // inline", a plugin Proxy in a Promise-resolution context dispatches a
     // native `then()` that never resolves and hangs the caller forever.
     const { started } = await VoiceLiveActivity.start(options);
-    // Normalized rather than returned raw — the bridge payload is untyped at
+    // Normalized rather than returned raw - the bridge payload is untyped at
     // runtime, and a shell that answers `{}` must read as "not running".
     return started === true;
   }, false);
@@ -217,7 +217,7 @@ export async function startVoiceLiveActivity(
  * off native mobile, and on an older shell. Never throws.
  *
  * ActivityKit rate-limits updates, so callers must push only on an actual
- * {@link VoiceLiveActivityContent} change — never on high-frequency store
+ * {@link VoiceLiveActivityContent} change - never on high-frequency store
  * fields such as input amplitude.
  */
 export async function updateVoiceLiveActivity(
@@ -244,7 +244,7 @@ export async function endVoiceLiveActivity(): Promise<void> {
  *
  * The token is what lets the *server* update the island. Every local push in
  * this module originates on the JS main thread, which WebKit throttles and
- * eventually suspends once the app is backgrounded — the only state in which
+ * eventually suspends once the app is backgrounded - the only state in which
  * the island is ever on screen. Registering this token with the cloud gives
  * the session a second path to the same activity, one that does not need this
  * web view to be running at all.
@@ -254,7 +254,7 @@ export async function endVoiceLiveActivity(): Promise<void> {
  *
  * `addListener` is one of the few property names the Capacitor plugin Proxy
  * does not trap into a fabricated native method, so calling it on a shell
- * without the plugin is safe — it simply never fires, which is the correct
+ * without the plugin is safe - it simply never fires, which is the correct
  * degradation for a shell too old to mint a token.
  */
 export function subscribeVoiceLiveActivityPushToken(
@@ -278,7 +278,7 @@ export function subscribeVoiceLiveActivityPushToken(
  *
  * The press is delivered by an App Intent iOS performs in the app process, so
  * it arrives as a plain bridge event with no network hop and no credential.
- * Unrecognized actions are dropped by the consumer rather than filtered here —
+ * Unrecognized actions are dropped by the consumer rather than filtered here -
  * a shell newer than this bundle can send an action this build has never heard
  * of, and the type union is what makes that a compile-time question on the way
  * back down.

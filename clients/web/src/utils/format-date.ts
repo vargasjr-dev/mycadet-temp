@@ -86,7 +86,7 @@ export function formatCaptureTime(
  */
 export function formatRelativeDate(dateStr: string | null | undefined): string {
   if (!dateStr) {
-    return "—";
+    return "-";
   }
 
   const date = new Date(dateStr);

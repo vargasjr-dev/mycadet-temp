@@ -73,10 +73,10 @@ const START_VOICE_DEEP_LINK_HOST = "voice";
 /**
  * What a `<scheme>://voice` deep link asks the app to do.
  *
- * - `mode: "new"` — start a fresh live-voice session (default).
- * - `mode: "resume"` — bring an already-running session back on screen; falls
+ * - `mode: "new"` - start a fresh live-voice session (default).
+ * - `mode: "resume"` - bring an already-running session back on screen; falls
  *   back to `new` when nothing is running.
- * - `prompt` — free-form text the user already spoke before the app was up
+ * - `prompt` - free-form text the user already spoke before the app was up
  *   (Siri's `AskCadetIntent`). `null` whenever the link carries no usable
  *   prompt, which includes every prompt this parser rejects.
  */
@@ -147,17 +147,17 @@ function sanitizeDeepLinkText(
 }
 
 /**
- * Parse a `cadet://voice?mode=new|resume&prompt=...` deep link — the
+ * Parse a `cadet://voice?mode=new|resume&prompt=...` deep link - the
  * single native→SPA channel for "start talking".
  *
  * Every native producer targets this one URL shape: App Intents (Siri and the
  * Action Button), the Dynamic Island Live Activity's `widgetURL`, and manual
  * test links opened from Safari. New capabilities extend this parser rather
- * than adding a second mechanism — `prompt` is the first of them.
+ * than adding a second mechanism - `prompt` is the first of them.
  *
  * Strict like the sibling parsers: the scheme must be an exact match against
- * {@link NATIVE_URL_SCHEME_BY_HOST}'s values — a `startsWith` check would let
- * `mycadet-evil://voice` through — and the host must be exactly
+ * {@link NATIVE_URL_SCHEME_BY_HOST}'s values - a `startsWith` check would let
+ * `mycadet-evil://voice` through, and the host must be exactly
  * `voice`. A missing or unrecognized `mode` degrades to `"new"`, the safe
  * interpretation of "the user asked for voice".
  *

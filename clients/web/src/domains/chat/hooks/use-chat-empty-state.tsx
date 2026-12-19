@@ -1,5 +1,5 @@
 /**
- * Empty-state data for the chat — greeting text, the app-editing chips,
+ * Empty-state data for the chat - greeting text, the app-editing chips,
  * and the avatar render function.
  *
  * Composes the greeting query (`useEmptyStateGreeting`) and handles the
@@ -32,7 +32,7 @@ import type { useAssistantAvatar } from "@/hooks/use-assistant-avatar";
 
 export interface UseChatEmptyStateParams {
   assistantId: string | null;
-  /** Active empty conversation id — a change regenerates the greeting. */
+  /** Active empty conversation id - a change regenerates the greeting. */
   conversationId: string | null | undefined;
   isEmptyConversation: boolean;
   avatar: ReturnType<typeof useAssistantAvatar>;
@@ -48,7 +48,7 @@ export interface ChatEmptyStateResult {
   emptyStateProps: ChatEmptyStateProps;
   /**
    * The app-editing side panel's contextual chips, rendered inline under
-   * the composer. `undefined` on the plain empty state — it carries no
+   * the composer. `undefined` on the plain empty state - it carries no
    * suggestion content.
    */
   startersSlot: ReactNode | undefined;
@@ -152,7 +152,7 @@ export function useChatEmptyState({
               interactive
               isAssistantBusy={isAssistantBusy}
               // The latest-turn avatar below the most recent assistant
-              // response — the room's entrance grows from here in a
+              // response - the room's entrance grows from here in a
               // conversation.
               originAnchor
             />

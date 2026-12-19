@@ -23,12 +23,12 @@ const SAFE_AREA_RIGHT =
  * iOS shrinks and scrolls the visual viewport to reveal a focused input. When
  * the keyboard is open, this tracks the visual viewport (`top: offsetTop`,
  * `height: visualViewport.height`) so the overlay exactly covers the visible
- * region — the same compensation `RootLayout` applies to the main app shell.
+ * region - the same compensation `RootLayout` applies to the main app shell.
  *
  * The top safe-area inset is preserved in both states: `offsetTop` is the
  * visual-viewport scroll compensation, not the device notch inset, so it can
  * be `0` while the keyboard is up and would otherwise let a header render under
- * the status bar. The bottom inset is dropped while the keyboard is open —
+ * the status bar. The bottom inset is dropped while the keyboard is open -
  * the home indicator sits behind the keyboard. The effective bottom inset is
  * also exposed as `--overlay-safe-area-bottom` so caller transforms subtract
  * the same value the padding uses (e.g. `MobileAppOverlay`'s minimized strip).

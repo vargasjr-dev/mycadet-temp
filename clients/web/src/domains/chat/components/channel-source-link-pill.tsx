@@ -7,7 +7,7 @@ import { getOpenInChannelLabel } from "@/utils/channel-presentation";
 import { handleNativeAnchorClick } from "@/utils/native-anchor";
 
 export interface ChannelSourceLinkPillProps {
-  /** Deep link to the conversation's source in the external channel —
+  /** Deep link to the conversation's source in the external channel -
    *  the Slack thread when one exists, otherwise the message or channel. */
   href: string;
   /** Originating channel id (e.g. `"slack"`), used for the icon and label. */

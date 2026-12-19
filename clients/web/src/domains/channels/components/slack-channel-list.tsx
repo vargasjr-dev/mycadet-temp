@@ -31,12 +31,12 @@ export function classifySlackChannelKind(
   return channel.isPrivate ? "private" : "public";
 }
 
-/** Room kinds the presence list renders — 1:1 DMs are person-scoped, not rooms. */
+/** Room kinds the presence list renders - 1:1 DMs are person-scoped, not rooms. */
 export type SlackRoomKind = Exclude<SlackChannelKind, "dm">;
 
 /**
  * The presence list is rooms only: channels and group DMs. 1:1 DMs are
- * person-scoped — how the assistant interacts with a person lives on their
+ * person-scoped - how the assistant interacts with a person lives on their
  * contact, not on a room row.
  */
 export function roomsOnly(channels: SlackChannel[]): SlackChannel[] {
@@ -133,7 +133,7 @@ export interface SlackChannelListProps {
   /**
    * The resolved default for cell-less rows: the gateway-resolved
    * broader-scope cell, else the owner's global interactive threshold.
-   * `null` while unknown (loading/error) — rows then show a plain
+   * `null` while unknown (loading/error) - rows then show a plain
    * "Default" badge rather than guessing a tier.
    */
   defaultTier?: RiskThreshold | null;
@@ -144,16 +144,16 @@ export interface SlackChannelListProps {
    */
   accessControlsSupported?: boolean;
   /**
-   * True until persisted overrides have loaded — expanded rows hold their
+   * True until persisted overrides have loaded - expanded rows hold their
    * tier picker disabled so stored overrides can't be misread as defaults.
    */
   tierOverridesLoading?: boolean;
   /**
    * True when persisted overrides failed to load. The picker stays disabled
-   * — writing over unknown stored cells could silently clobber them.
+   * - writing over unknown stored cells could silently clobber them.
    */
   tierOverridesError?: boolean;
-  /** Channels with a tier write in flight — the row shows a saving hint. */
+  /** Channels with a tier write in flight - the row shows a saving hint. */
   pendingChannelIds?: ReadonlySet<string>;
   onTierChange?: (channelId: string, tier: RiskThreshold) => void;
   /** Deletes the channel's persisted cells so the default wins again. */
@@ -169,7 +169,7 @@ const EMPTY_PENDING_IDS: ReadonlySet<string> = new Set();
  * inherits. Search and the kind chips narrow the list client-side; the
  * membership filter itself is server-side (`?memberOnly=true`) with no toggle.
  *
- * Renders bare — presence hint, search, chips, and rows, no card of its own —
+ * Renders bare - presence hint, search, chips, and rows, no card of its own -
  * because it only ever mounts inside the "Per-channel overrides" collapsible
  * card in {@link SlackChannelSection}, whose header is the toggle. The Assistant
  * Access key lives in the sibling default-access card, not here.
@@ -378,7 +378,7 @@ function SlackChannelRow({
   const rowClassName = "[&+&]:border-t [&+&]:border-[var(--border-base)]";
 
   // Older assistant without the channel-permission routes: a plain presence
-  // row — no picker, nothing to configure.
+  // row - no picker, nothing to configure.
   if (!accessControls) {
     return (
       <ListRow

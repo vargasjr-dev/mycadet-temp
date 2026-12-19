@@ -3,7 +3,7 @@
  *
  * These exist for one reason: to pin down the property the old sine band
  * lacked. That band authored its silhouette once at mount and only slid it
- * sideways, so it drew the same shape whether the mic was clipping or muted —
+ * sideways, so it drew the same shape whether the mic was clipping or muted -
  * the "it looks like a PNG" report this component was written to answer.
  *
  * So the assertions are about the *geometry* (`d`), not about the CSS var:
@@ -57,7 +57,7 @@ describe("VoiceReactiveWaves", () => {
   test("renders one path per layer and fills them from the animation loop", async () => {
     const { container } = render(<VoiceReactiveWaves getAmplitude={() => 0} />);
 
-    // Nothing is authored at mount — a placeholder shape would be a silhouette
+    // Nothing is authored at mount - a placeholder shape would be a silhouette
     // that is not the signal, which is the bug this component fixes.
     expect(paths(container)).toEqual(["", "", ""]);
 

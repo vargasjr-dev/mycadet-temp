@@ -37,7 +37,7 @@ import { WorkspaceFileHeader } from "./workspace-file-header";
 import type { WorkspaceFilePickerControl } from "./workspace-file-switcher";
 
 /**
- * Download state for a single workspace file — shared by the binary-fallback
+ * Download state for a single workspace file - shared by the binary-fallback
  * card and the preview header's download affordance so both surfaces report
  * in-progress and failure the same way.
  */
@@ -337,7 +337,7 @@ export function WorkspaceFileViewer({
   } | null>(null);
 
   // Keep an in-progress edit attached to the file when it (or an ancestor
-  // folder) is renamed — otherwise the draft is orphaned under the old path
+  // folder) is renamed - otherwise the draft is orphaned under the old path
   // and silently disappears from the editor.
   useEffect(() => {
     if (!pathRename) {
@@ -357,7 +357,7 @@ export function WorkspaceFileViewer({
   }, [pathRename]);
 
   // Discard drafts tied to a deleted file (or one under a deleted folder) so
-  // recreating the same path doesn't resurrect the old contents — and Save
+  // recreating the same path doesn't resurrect the old contents, and Save
   // can't write them into the new file.
   useEffect(() => {
     if (!pathDelete) {

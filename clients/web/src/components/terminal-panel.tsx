@@ -12,7 +12,7 @@ export interface TerminalPanelProps {
 }
 
 export function TerminalPanel({ className, service }: TerminalPanelProps) {
-  // The session is the active assistant's — the id is the store's.
+  // The session is the active assistant's - the id is the store's.
   const assistantId = useActiveAssistantId();
   const writeToTerminalRef = useRef<((data: string) => void) | null>(null);
 

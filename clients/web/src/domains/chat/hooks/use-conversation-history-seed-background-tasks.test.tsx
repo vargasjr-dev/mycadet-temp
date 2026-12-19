@@ -15,7 +15,7 @@ import { useChatSessionStore } from "@/domains/chat/chat-session-store";
 // (data-apply) effect directly: `isSuccess: true` + a non-zero `dataUpdatedAt`
 // runs it once, and `backgroundToolCompletions` carries the persisted-history
 // payload under test. The interactions API is stubbed to `{}` so the effect's
-// async pending-interaction restore makes no network call and stays a no-op —
+// async pending-interaction restore makes no network call and stays a no-op -
 // the synchronous background-task seed is all this test asserts on.
 // ---------------------------------------------------------------------------
 const realPaginationModule =
@@ -112,7 +112,7 @@ afterEach(() => {
   useChatSessionStore.setState({ snapshot: null, optimisticSends: [] });
 });
 
-describe("useConversationHistory — seed background tasks from history", () => {
+describe("useConversationHistory - seed background tasks from history", () => {
   test("seeds a terminal card from persisted history", () => {
     /**
      * The daemon's in-memory completed ring is gone after a restart, so a
@@ -160,7 +160,7 @@ describe("useConversationHistory — seed background tasks from history", () => 
   test("leaves a live running entry absent from history untouched", () => {
     /**
      * Seeding must not retire or regress a still-running task that history
-     * doesn't mention — `retireMissing` stays owned by the live rehydration
+     * doesn't mention - `retireMissing` stays owned by the live rehydration
      * hook, which skips terminal entries.
      */
     // GIVEN a live running task with no matching history completion

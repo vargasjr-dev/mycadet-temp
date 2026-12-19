@@ -127,7 +127,7 @@ beforeEach(() => {
   longPressActivate = null;
   sheetActionSpy = null;
   // Drive the coarse-pointer branch via matchMedia (what isPointerCoarse
-  // reads) rather than mocking the module — module mocks are process-global
+  // reads) rather than mocking the module - module mocks are process-global
   // in bun and would leak into sibling suites' fine-pointer assertions.
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -145,7 +145,7 @@ beforeEach(() => {
   });
 });
 
-describe("ConversationRow — touch long-press", () => {
+describe("ConversationRow - touch long-press", () => {
   test("a plain tap selects the conversation", () => {
     const onSelect = mock(() => {});
     const { getByTestId } = renderRow(onSelect);
@@ -168,7 +168,7 @@ describe("ConversationRow — touch long-press", () => {
     act(() => longPressActivate?.());
     fireEvent.click(getByTestId("panel-item"));
 
-    // The follow-up click is swallowed — no navigation behind the sheet.
+    // The follow-up click is swallowed - no navigation behind the sheet.
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -192,7 +192,7 @@ describe("ConversationRow — touch long-press", () => {
 
     // Long-press opens the sheet and arms the compat-click guard. If the
     // post-long-press compat click is suppressed/rerouted by the browser, the
-    // guard stays armed — but because the sheet is a sibling of the capture
+    // guard stays armed, but because the sheet is a sibling of the capture
     // wrapper (not a child), the user's tap on a sheet action still runs.
     act(() => longPressActivate?.());
     fireEvent.click(getByTestId("sheet-action"));

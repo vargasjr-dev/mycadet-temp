@@ -5,7 +5,7 @@
  * Orchestrates: optimistic message insertion, draft key resolution,
  * stream creation via `postChatMessage`, and processing-key tracking.
  * Reply delivery and turn settlement are owned by the SSE stream plus the
- * reconciliation loop — there is no client-side polling fallback.
+ * reconciliation loop - there is no client-side polling fallback.
  *
  * Composes `useMessageQueue` for queue management and imports pure
  * transforms from `send-message-utils`.
@@ -107,7 +107,7 @@ import {
  * Push a mid-flight draft selection onto the now-real row: the POST that
  * created the row read the stash before the pick landed, so the row exists
  * without the choice (ATL-1136). Same serialized writes the selection hooks
- * use, with the same session-generation guard — a stash left behind by a
+ * use, with the same session-generation guard - a stash left behind by a
  * dead session never writes. A failure toasts and drops the stash: the row
  * keeps the configuration it was created with, and the picker shows the
  * row's truth.
@@ -197,8 +197,8 @@ type SendStreamResult =
       /** Server-assigned user message id from the active POST resolve.
        *  Absent for the queued path (POST returns only `requestId`) and
        *  for scope-changed-mid-flight results. The optimistic send is no
-       *  longer id-swapped against this — the snapshot's echoed row and the
-       *  overlay's `clientMessageId` dedup own that — so this is retained only
+       *  longer id-swapped against this - the snapshot's echoed row and the
+       *  overlay's `clientMessageId` dedup own that, so this is retained only
        *  for diagnostics / callers that want the persisted id. */
       userMessageId?: string;
     }
@@ -287,7 +287,7 @@ export function useSendMessage({
   // Holds the draft id of an in-flight server-mint POST (the FIRST
   // message in a brand-new conversation on an assistant that supports
   // `supportsServerMintedConversation()`). While set, `sendMessage`
-  // refuses to start a new send — the POST 200s quickly so the window
+  // refuses to start a new send - the POST 200s quickly so the window
   // is brief, and blocking is simpler than threading a deferred
   // through the queue path.
   //
@@ -385,7 +385,7 @@ export function useSendMessage({
   );
 
   // -------------------------------------------------------------------------
-  // sendMessageViaStream — low-level POST + polling fallback
+  // sendMessageViaStream - low-level POST + polling fallback
   // -------------------------------------------------------------------------
   const sendMessageViaStream = useCallback(
     async (
@@ -440,7 +440,7 @@ export function useSendMessage({
       // create-or-lookup behavior through `pickConversationIdWireField()`.
       const useServerMint = isDraft && supportsServerMintedConversation();
       // While this POST is in flight, `sendMessage` rejects new sends
-      // for this draft — see `pendingDraftMintRef` declaration above.
+      // for this draft - see `pendingDraftMintRef` declaration above.
       if (useServerMint) {
         pendingDraftMintRef.current = requestConversationId;
       }
@@ -554,7 +554,7 @@ export function useSendMessage({
       ) {
         return { status: "ignored" };
       }
-      // Success — drain the ref so subsequent messages omit the field.
+      // Success - drain the ref so subsequent messages omit the field.
       if (
         autonomyForSend !== undefined &&
         useConversationStore
@@ -568,8 +568,8 @@ export function useSendMessage({
       pendingOnboardingContextRef.current = null;
       // The draft's stashed profile (if any) has now been persisted on the
       // minted conversation; drop this draft's entry so it can't re-apply to a
-      // later send. Cleared only on success — a failed draft send keeps the
-      // stash so a retry still carries the chosen profile — and only while the
+      // later send. Cleared only on success - a failed draft send keeps the
+      // stash so a retry still carries the chosen profile, and only while the
       // stash still holds the value that was sent: a newer selection made
       // mid-flight must survive so the mint-time re-key below can carry it to
       // the minted conversation.
@@ -593,7 +593,7 @@ export function useSendMessage({
       }
 
       // `postChatMessage`'s success contract guarantees a non-empty
-      // `conversationId` — the server-mint path explicitly returns a
+      // `conversationId` - the server-mint path explicitly returns a
       // failure when the assistant accepts the message without echoing
       // a conversation id back, so by the time we get here it must be
       // a real id. The typecheck enforces this; the explicit
@@ -705,7 +705,7 @@ export function useSendMessage({
   );
 
   // -------------------------------------------------------------------------
-  // runLocalMetaCommand — resolve a local meta slash command without a turn
+  // runLocalMetaCommand - resolve a local meta slash command without a turn
   // -------------------------------------------------------------------------
   const runLocalMetaCommand = useCallback(
     async (
@@ -773,7 +773,7 @@ export function useSendMessage({
   );
 
   // -------------------------------------------------------------------------
-  // sendMessage — high-level send with UI state, queuing, draft resolution
+  // sendMessage - high-level send with UI state, queuing, draft resolution
   // -------------------------------------------------------------------------
   const sendMessage = useCallback(
     async (
@@ -857,7 +857,7 @@ export function useSendMessage({
         return;
       }
       // Explicit user override from the composer secret guard's "Send
-      // anyway" confirmation — forwarded on this send's POST only.
+      // anyway" confirmation - forwarded on this send's POST only.
       const bypassSecretCheck = opts.bypassSecretCheck === true;
       if (!activeConversationId) {
         setError({ message: "No active conversation. Please try again." });
@@ -901,8 +901,8 @@ export function useSendMessage({
       // NOTE: a send deliberately does NOT dismiss the "Connect Claude Code"
       // prompt. Unlike a turn-blocking confirmation/secret (superseded by the
       // next send), the Connect card is a non-blocking remediation CTA that
-      // stays until the user resolves it — connects (self-heal / auto-continue)
-      // or dismisses it (X) — the way `ask_question` stays until answered. The
+      // stays until the user resolves it - connects (self-heal / auto-continue)
+      // or dismisses it (X) - the way `ask_question` stays until answered. The
       // post-connect retirement lives in `useAcpAutoContinue` instead.
       if (sendScopeIsCurrent()) {
         useChatSessionStore.getState().clearConfirmationToolCallMap();
@@ -911,8 +911,8 @@ export function useSendMessage({
       // single functional updater so the two transforms compose correctly
       // within React 18's batched state updates. Side effects (ref mutation,
       // localStorage persist) are kept outside the updater to stay pure.
-      // Scan the full rendered transcript — the materialized snapshot, which
-      // holds both persisted history and the just-streamed turn — for
+      // Scan the full rendered transcript - the materialized snapshot, which
+      // holds both persisted history and the just-streamed turn - for
       // superseded interactive surfaces and pending confirmations, so a
       // resubmit can't act on a request the daemon already resolved. The
       // clear + dismiss transform is applied via patchTranscriptMessages (a
@@ -1108,7 +1108,7 @@ export function useSendMessage({
           );
           // A profile or autonomy picked while the mint was in flight is
           // stashed under the draft id after the POST already read the stash
-          // (ATL-1136) — the POST created the row without it, so push the
+          // (ATL-1136) - the POST created the row without it, so push the
           // stash onto the minted row directly and drop the stash.
           const stashedAutonomy = useConversationStore
             .getState()
@@ -1165,7 +1165,7 @@ export function useSendMessage({
           }
         } else if (resolvedId && isDraft) {
           // Legacy (pre-0.8.6) assistants echo the client-minted draft id
-          // back, so the minted-id re-key above is skipped — the row was
+          // back, so the minted-id re-key above is skipped - the row was
           // created under the draft id. A profile or autonomy picked while
           // the POST was in flight still sits in the stash; push it directly
           // now that the row exists (ATL-1136).
@@ -1262,7 +1262,7 @@ export function useSendMessage({
   );
 
   // -------------------------------------------------------------------------
-  // handleStopGenerating — cancel the active generation
+  // handleStopGenerating - cancel the active generation
   // -------------------------------------------------------------------------
   const handleStopGenerating = useCallback(async () => {
     if (!activeConversationId) {
@@ -1285,7 +1285,7 @@ export function useSendMessage({
         throwOnError: true,
       });
     } catch {
-      // Best-effort — the daemon may have already finished
+      // Best-effort - the daemon may have already finished
     }
   }, [assistantId, activeConversationId, queryClient]);
 

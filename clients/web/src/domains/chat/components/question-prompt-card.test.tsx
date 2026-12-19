@@ -5,7 +5,7 @@ import { describe, test } from "bun:test";
 // @testing-library/user-event v14 setup() API.
 // Convert from test.todo to test once the test infrastructure is set up.
 
-describe("QuestionPromptCard — single entry", () => {
+describe("QuestionPromptCard - single entry", () => {
   test.todo(
     "renders the question text, option buttons, and the free-text input",
     () => {},
@@ -80,7 +80,7 @@ describe("QuestionPromptCard: dismissal", () => {
   test.todo("Escape is inert while a response is submitting", () => {});
 });
 
-describe("QuestionPromptCard — paginated batch", () => {
+describe("QuestionPromptCard - paginated batch", () => {
   test.todo(
     "renders the pagination cluster and chevrons; left chevron is disabled at index 0",
     () => {},
@@ -123,7 +123,7 @@ describe("QuestionPromptCard — paginated batch", () => {
   test.todo("`s` hotkey skips the current entry on a batched card", () => {});
 });
 
-describe("QuestionPromptCard — coarse pointer (touch)", () => {
+describe("QuestionPromptCard - coarse pointer (touch)", () => {
   test.todo(
     "hides numeric badges, keeps chevrons/pencil/Done functional",
     () => {},

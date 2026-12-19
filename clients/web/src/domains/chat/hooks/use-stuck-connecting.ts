@@ -7,7 +7,7 @@ import { captureError } from "@/lib/error-reporting/capture-error";
  * as stuck. Auth-session init and the first assistant-lifecycle resolution
  * normally settle in a few seconds; this bound is generous enough for slow
  * networks while still giving a wedged handshake a user-visible exit. The
- * hatching flow is NOT under this bound — `initializing` has its own
+ * hatching flow is NOT under this bound - `initializing` has its own
  * 5-minute watchdog in the lifecycle service.
  */
 export const CONNECTING_STUCK_TIMEOUT_MS = 30_000;
@@ -17,7 +17,7 @@ export const CONNECTING_STUCK_TIMEOUT_MS = 30_000;
  *
  * The connecting state has no natural failure surface: if auth-session init
  * or the first lifecycle probe wedges (hung request, dropped promise), the
- * spinner shows forever with nothing captured to telemetry — the failure is
+ * spinner shows forever with nothing captured to telemetry - the failure is
  * invisible in the field and undiagnosable for the user. After
  * `timeoutMs` of uninterrupted connecting, this flips to `stuck` so the
  * caller can render a retry affordance, and records one diagnostic per

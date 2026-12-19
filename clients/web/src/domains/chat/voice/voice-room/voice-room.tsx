@@ -1,6 +1,6 @@
 import { useTranslation } from "@/i18n";
 /**
- * "Voice room" — the owning-composer surface for a live-voice session,
+ * "Voice room" - the owning-composer surface for a live-voice session,
  * mounted by `chat-layout.tsx` as a purely additive overlay: the composer's
  * voice bar and display transcript still render underneath, hidden by this
  * layer, so removing the room leaves the old UI intact.
@@ -57,12 +57,12 @@ import { useTranslation } from "@/i18n";
  * converted to room-local space before the entrance grows from it. The sheet
  * reads no origin: it presents the look rather than growing it.
  *
- * The room is not exit-only. Minimizing (the corner chevron, Escape, or — on
- * the sheet — pulling it down) dismisses the room while the session keeps
+ * The room is not exit-only. Minimizing (the corner chevron, Escape, or - on
+ * the sheet - pulling it down) dismisses the room while the session keeps
  * running, handing the session to the composer's voice bar or the title-bar
  * pill; ending the session (the control row's ✕) tears the whole call down.
  *
- * Visibility is a pure function of {@link useIsVoiceRoomVisible} — active
+ * Visibility is a pure function of {@link useIsVoiceRoomVisible} - active
  * session, owned by the on-screen composer, main window, not minimized. Any
  * session end (user exit, `failed`, conversation timeout, stop from
  * elsewhere) flips that predicate false and unmounts the room; a `failed`
@@ -73,8 +73,8 @@ import { useTranslation } from "@/i18n";
  * push-to-talk control. One centred row near the bottom carries what a caller
  * does mid-call, left to right: mute the mic so it stops hearing you, mute the
  * assistant so you stop hearing it, show it the camera, and end the session.
- * The end control is a red ✕ — the same glyph the composer bar and the pill
- * end a session with — toned destructively so it never reads as a third
+ * The end control is a red ✕ - the same glyph the composer bar and the pill
+ * end a session with - toned destructively so it never reads as a third
  * neutral toggle beside the two mutes.
  *
  * **The camera is a mode of this room, not a place the user goes.** Opening it
@@ -93,8 +93,8 @@ import { useTranslation } from "@/i18n";
  * attachment upload.
  *
  * **Leaving the room and ending the call are different acts, and the room says
- * so in three places.** Minimizing is the light one — the session keeps running
- * on the composer's voice bar or the title-bar pill — and it is what the corner
+ * so in three places.** Minimizing is the light one - the session keeps running
+ * on the composer's voice bar or the title-bar pill, and it is what the corner
  * chevron does, what Escape does (every variant; the key handler attaches only
  * while the room is mounted), and what pulling the mobile sheet down does. All
  * three are the same call to `minimizeVoiceRoom`. Ending is the heavy one, and
@@ -501,9 +501,9 @@ export function VoiceRoom({
  * **The drag also rides this element, for the same reason.** A sheet that
  * slides up on its own should come back down under a finger, so the whole
  * chrome follows a downward pull and then either minimizes or springs back per
- * {@link sheetDragMinimizes}. It is pinned upward —
+ * {@link sheetDragMinimizes}. It is pinned upward -
  * `dragConstraints` of zero in both directions with elasticity only on the
- * bottom — because there is nothing above the sheet to reveal: it already rests
+ * bottom - because there is nothing above the sheet to reveal: it already rests
  * against the header, and letting it travel up would open a gap under it. The
  * gesture is a *minimize*, never an end: pulling a live call off the screen
  * must not hang it up.
@@ -1099,7 +1099,7 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
   } as CSSProperties;
 
   // Global Escape, live only while the room is mounted: minimizes the room,
-  // same as the − control — the cloud "leave the overlay" key dismisses
+  // same as the − control - the cloud "leave the overlay" key dismisses
   // the surface without hanging up the call (✕ is the end-session control).
   // It fires even when the composer textarea (or any other focused element)
   // still holds focus as the room opens, so it is intentionally not guarded
@@ -1203,7 +1203,7 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
       aria-modal={fullscreen || undefined}
       aria-label={sheet ? undefined : t("voiceRoom.ariaLabel")}
       // Fullscreen covers `ChatLayoutHeader`, so it loses the header's
-      // safe-area protection — pad the centered avatar inside the
+      // safe-area protection - pad the centered avatar inside the
       // notch/home-indicator per docs/CAPACITOR.md. The background layers are
       // `absolute inset-0` and stay full-bleed behind the padding. The content
       // variant sits inside the layout, which already handles its own insets.
@@ -1397,7 +1397,7 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
         </>
       ) : null}
 
-      {/* Optional live transcript, rendered into the room's two text zones —
+      {/* Optional live transcript, rendered into the room's two text zones -
           the user's speech above the eyes, the assistant's below. Pref-gated
           (the captions control above) and absolutely positioned in the margins
           the centerpiece leaves free, so it never shifts the centered avatar
@@ -1411,7 +1411,7 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
 
           Decorative, and deliberately not a hit target of its own: the drag
           lives on the sheet chrome and so the ENTIRE room answers the gesture,
-          which is what makes it findable without aiming. Sheet only — the
+          which is what makes it findable without aiming. Sheet only - the
           desktop panel and the fullscreen room have no chrome to pull. */}
       {sheet ? (
         <div
@@ -1529,7 +1529,7 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
       ) : null}
 
       {/* Connect feedback: until the session reaches `listening` the avatar
-          shows the idle visual, which otherwise reads as dead air — surface
+          shows the idle visual, which otherwise reads as dead air - surface
           the "Connecting…" / "Reconnecting…" label so the user knows when to
           start talking. aria-hidden: the sr-only live region below already
           announces every state change. */}
@@ -1564,9 +1564,9 @@ function VoiceRoomOverlay({ variant }: { variant: VoiceRoomVariant }) {
           control closes the row, and it is the room's ONLY one, so there is
           exactly one place a session can be ended from.
 
-          A red ✕, not a hang-up receiver. This is not truly a phone call —
+          A red ✕, not a hang-up receiver. This is not truly a phone call -
           it is a session you are in, the same one the composer's ✕ ends and
-          the same one the pill's ✕ ends — and a receiver glyph would be the
+          the same one the pill's ✕ ends, and a receiver glyph would be the
           only place in the app that called it something else.
 
           It wears the destructive tone unconditionally, rather than the

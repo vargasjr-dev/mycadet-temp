@@ -2,7 +2,7 @@ import { isElectron } from "@/runtime/is-electron";
 
 /**
  * Per-capability wrapper for resolving a renderer `File` object to its native
- * filesystem path. Only available in the Electron desktop shell — on web and
+ * filesystem path. Only available in the Electron desktop shell - on web and
  * Capacitor iOS a browser can't expose the underlying path, so this function
  * returns `null` and the caller must fall back to reading the bytes.
  *

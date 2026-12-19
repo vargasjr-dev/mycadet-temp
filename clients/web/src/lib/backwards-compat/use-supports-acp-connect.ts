@@ -3,7 +3,7 @@
  *
  * The Connect surfaces (the inline chat affordance on a missing-token
  * `acp_spawn`, and the Settings → Models & Services section) drive daemon routes
- * — `/v1/acp/claude/auth/{start,exchange,status,connected}` — that did not exist
+ * (`/v1/acp/claude/auth/{start,exchange,status,connected}`) that did not exist
  * before 0.10.11. The web app always serves the latest bundle, but the assistant
  * can be any locally-installed version, so showing Connect against an older
  * daemon would surface a button that 404s. Gate the UI on the daemon being new
@@ -15,7 +15,7 @@
  * since been cleared, leaving daemon-version compatibility as the only gate the
  * feature still needs.
  *
- * MIN_VERSION targets 0.10.11 — the first release that ships the Connect Claude
+ * MIN_VERSION targets 0.10.11 - the first release that ships the Connect Claude
  * auth routes. v0.10.10 was cut before this feature, so gating at 0.10.10 would
  * light the CTA on those daemons and 404 every `/acp/claude/auth/*` call.
  */

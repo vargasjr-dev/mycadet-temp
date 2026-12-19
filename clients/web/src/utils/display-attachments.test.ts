@@ -85,7 +85,7 @@ describe("toDisplayAttachments", () => {
         sizeBytes: 100,
       },
     ]);
-    // previewUrl must be null even with inline data — the Electron CSP
+    // previewUrl must be null even with inline data - the Electron CSP
     // media-src directive allows blob: but not data:, so a data:video URI
     // would be CSP-blocked. The modal's lazy-fetch path creates a blob URL.
     expect(result).toEqual([

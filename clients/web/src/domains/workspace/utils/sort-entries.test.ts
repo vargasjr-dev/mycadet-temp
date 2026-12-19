@@ -1,5 +1,5 @@
 /**
- * Tests for `sortEntries` — the client-side re-ordering helper that backs
+ * Tests for `sortEntries` - the client-side re-ordering helper that backs
  * the workspace tree's "sort by size" mode.
  *
  * `sortEntries` is a pure function (no React, no mocks), so these tests run
@@ -18,7 +18,7 @@ interface Entry {
 }
 
 describe("sortEntries", () => {
-  test("name mode is a passthrough — server order preserved", () => {
+  test("name mode is a passthrough - server order preserved", () => {
     const entries: Entry[] = [
       { name: "alpha", type: "directory", size: null },
       { name: "beta", type: "file", size: 100 },

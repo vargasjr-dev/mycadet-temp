@@ -1,6 +1,6 @@
 import { useTranslation } from "@/i18n";
 /**
- * ActiveChatView — chat orchestration, mounted only when the assistant is usable.
+ * ActiveChatView - chat orchestration, mounted only when the assistant is usable.
  *
  * ChatPage handles lifecycle guards (loading, error, setup, cleanup, retired)
  * and mounts this component only when `shouldRenderChat` is true. All
@@ -115,7 +115,7 @@ export function ActiveChatView() {
   const turnPhase = useTurnStore.use.phase();
 
   // -------------------------------------------------------------------------
-  // Chat session store — reactive selectors for per-conversation state
+  // Chat session store - reactive selectors for per-conversation state
   // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
@@ -162,7 +162,7 @@ export function ActiveChatView() {
   );
 
   // -------------------------------------------------------------------------
-  // Shared refs — owned here, read/written by hooks
+  // Shared refs - owned here, read/written by hooks
   // -------------------------------------------------------------------------
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const sanitizedMessagesRef = useRef<DisplayMessage[]>([]);
@@ -176,7 +176,7 @@ export function ActiveChatView() {
   const uiContextRef = useRef<UIContext | null>(null);
 
   // -------------------------------------------------------------------------
-  // Onboarding orchestrator — owns onboarding refs, flags, and effects.
+  // Onboarding orchestrator - owns onboarding refs, flags, and effects.
   // Refs are shared with useSendMessage + useConversationLoader below.
   // -------------------------------------------------------------------------
   const {
@@ -199,7 +199,7 @@ export function ActiveChatView() {
   const resourcePressure = useResourcePressureMonitor();
 
   // -------------------------------------------------------------------------
-  // Composer store — load drafts for the active assistant on mount / switch.
+  // Composer store - load drafts for the active assistant on mount / switch.
   // -------------------------------------------------------------------------
   // Note: Not a useEffect because loadAssistantDrafts is idempotent (no-ops
   // if already loaded for this assistant). Running during render ensures
@@ -220,7 +220,7 @@ export function ActiveChatView() {
   // Derived state
   // -------------------------------------------------------------------------
   // Resolve the active row from either list cache, fetching the single row
-  // when an open background/scheduled thread is in neither — so the header,
+  // when an open background/scheduled thread is in neither, so the header,
   // action menu, read-state, and SSE subscription have metadata without
   // pulling the whole background backlog onto the initial-render path.
   const activeConversation = useActiveConversation(
@@ -228,7 +228,7 @@ export function ActiveChatView() {
     activeConversationId,
   );
 
-  // Avatar — called here so the cache is warm; ChatMainPanel has
+  // Avatar - called here so the cache is warm; ChatMainPanel has
   // its own call (TanStack Query deduplicates the fetch).
   useAssistantAvatar();
 
@@ -254,7 +254,7 @@ export function ActiveChatView() {
   // `deeplink.sendToThread` / start-voice-prompt text. Registered AFTER
   // useConversationLoader on purpose: its consume effect and the loader's
   // switchToConversation effect can fire in the same commit (park + navigate
-  // happen in one bus callback), and effects run in registration order — were
+  // happen in one bus callback), and effects run in registration order - were
   // this hook first, handleConversationSwitch would read the just-set input
   // and misfile the parked message as the *outgoing* conversation's draft.
   useDeepLinkConsumer();
@@ -265,7 +265,7 @@ export function ActiveChatView() {
   useDraftPersistence();
 
   // -------------------------------------------------------------------------
-  // Message lifecycle — reconciliation, stream event handling, SSE
+  // Message lifecycle - reconciliation, stream event handling, SSE
   // subscription, active-conversation message sync, and latest-message
   // refresh.
   // -------------------------------------------------------------------------
@@ -365,7 +365,7 @@ export function ActiveChatView() {
     void sendMessage(pendingFollowupMessage);
   }, [pendingFollowupMessage, sendMessage]);
 
-  // Post-hatch "Connecting…" overlay lifecycle — pre-chat detector,
+  // Post-hatch "Connecting…" overlay lifecycle - pre-chat detector,
   // messages-arrived clear, safety timer, conversation-switch clear.
   const autoGreet = useAutoGreetGate(
     activeConversationId,
@@ -410,7 +410,7 @@ export function ActiveChatView() {
     conversationExistsOnServer,
   );
 
-  // Debug API — dev-facing surface for in-the-moment chat inspection.
+  // Debug API - dev-facing surface for in-the-moment chat inspection.
   // Unconditionally attached; negligible production overhead.
   useChatDebugRegistration({
     assistantId,
@@ -447,7 +447,7 @@ export function ActiveChatView() {
     refreshConversations,
   });
 
-  // Manual "Refresh" menu item — re-fetch the latest history page through the
+  // Manual "Refresh" menu item - re-fetch the latest history page through the
   // same TanStack Query invalidation the pull-to-refresh gesture uses, so the
   // transcript reconciles through the seq frontier exactly like a page reload.
   const invalidateHistory = historyResult.pagination.invalidate;
@@ -456,7 +456,7 @@ export function ActiveChatView() {
   }, [invalidateHistory]);
 
   // -------------------------------------------------------------------------
-  // Layout header slot registration — supplements, top bar right
+  // Layout header slot registration - supplements, top bar right
   // -------------------------------------------------------------------------
   useChatHeaderRegistration({
     assetsRefreshKey,
@@ -468,7 +468,7 @@ export function ActiveChatView() {
   });
 
   // -------------------------------------------------------------------------
-  // Auto-greet connecting overlay — shows while waiting for the first
+  // Auto-greet connecting overlay - shows while waiting for the first
   // message after hatching. Hooks continue running (SSE, queries) so the
   // gate clears when the first message arrives.
   // -------------------------------------------------------------------------
@@ -497,7 +497,7 @@ export function ActiveChatView() {
   }
 
   // -------------------------------------------------------------------------
-  // Props assembly — only values ChatMainPanel can't own locally
+  // Props assembly - only values ChatMainPanel can't own locally
   // -------------------------------------------------------------------------
   const chatRouteProps: ChatMainPanelProps = {
     // Send message (orchestration owns SSE / queue lifecycle)
@@ -516,7 +516,7 @@ export function ActiveChatView() {
     // History pagination
     historyPagination: historyResult.pagination,
 
-    // Disk pressure (single instance — avoids duplicate polling/subscriptions)
+    // Disk pressure (single instance - avoids duplicate polling/subscriptions)
     diskPressure,
 
     // Resource pressure (single instance, same reasoning as disk pressure)

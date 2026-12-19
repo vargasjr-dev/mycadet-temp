@@ -1,5 +1,5 @@
 /**
- * Tests for `useMobileOverlayViewportStyle` — the keyboard-aware positioning
+ * Tests for `useMobileOverlayViewportStyle` - the keyboard-aware positioning
  * style shared by the mobile full-screen overlays.
  *
  * The hook composes `useIsMobile` + `useVisibleViewport`; both are mocked so

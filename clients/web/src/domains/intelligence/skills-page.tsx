@@ -4,7 +4,7 @@ import { routes } from "@/utils/routes";
 
 /**
  * Legacy `/assistant/skills` list URL. The list now lives on the merged
- * My Superpowers page — redirect there, preserving the query params
+ * My Superpowers page - redirect there, preserving the query params
  * (`?q=` / `?filter=` / `?category=` carry the same meaning). The
  * `?skill=<id>` deep-link form resolves to the dedicated detail route so
  * existing bookmarks keep working.

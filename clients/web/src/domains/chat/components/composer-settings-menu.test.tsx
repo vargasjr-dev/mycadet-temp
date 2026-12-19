@@ -13,7 +13,7 @@ import {
 // The menu invokes the quick-add hook directly (the newMode unwind), so the
 // tests observe the flow through the hook's mock rather than a spied
 // configuration field. The autonomy and mode selection flows do the same
-// through their hooks — mocked at module scope with a shared fixture the
+// through their hooks - mocked at module scope with a shared fixture the
 // per-test cases can mutate (the content component reads the mode selection
 // from useModelProfileSelection, not from the configuration prop).
 interface QuickAddInvite {

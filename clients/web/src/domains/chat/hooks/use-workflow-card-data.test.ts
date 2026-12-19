@@ -1,5 +1,5 @@
 /**
- * Tests for `computeWorkflowCardData` — the pure projection that
+ * Tests for `computeWorkflowCardData` - the pure projection that
  * `useWorkflowCardData` wraps. Driving the pure function avoids the
  * React + Zustand context plumbing and keeps coverage focused on the
  * `WorkflowEntry → ToolCallCardData` mapping.
@@ -50,7 +50,7 @@ function makeEntry(
 // State derivation
 // ---------------------------------------------------------------------------
 
-describe("computeWorkflowCardData — state derivation", () => {
+describe("computeWorkflowCardData - state derivation", () => {
   test("running entry → loading state", () => {
     const data = computeWorkflowCardData(makeEntry({ status: "running" }));
     expect(data.state).toBe("loading");
@@ -86,7 +86,7 @@ describe("computeWorkflowCardData — state derivation", () => {
 // Leaf → step mapping
 // ---------------------------------------------------------------------------
 
-describe("computeWorkflowCardData — leaf mapping", () => {
+describe("computeWorkflowCardData - leaf mapping", () => {
   test("leaves project into tool steps sorted ascending by seq", () => {
     const data = computeWorkflowCardData(
       makeEntry({
@@ -163,7 +163,7 @@ describe("computeWorkflowCardData — leaf mapping", () => {
 // Header content
 // ---------------------------------------------------------------------------
 
-describe("computeWorkflowCardData — current step title/info", () => {
+describe("computeWorkflowCardData - current step title/info", () => {
   test("title is always the workflow name; phase rides the secondary line", () => {
     const data = computeWorkflowCardData(
       makeEntry({
@@ -272,7 +272,7 @@ describe("computeWorkflowCardData — current step title/info", () => {
 // Step count
 // ---------------------------------------------------------------------------
 
-describe("computeWorkflowCardData — step count", () => {
+describe("computeWorkflowCardData - step count", () => {
   test("counts live leaves as agents", () => {
     const data = computeWorkflowCardData(
       makeEntry({
@@ -299,7 +299,7 @@ describe("computeWorkflowCardData — step count", () => {
 });
 
 // ---------------------------------------------------------------------------
-// useWorkflowCardData — on-demand hydration wiring
+// useWorkflowCardData - on-demand hydration wiring
 // ---------------------------------------------------------------------------
 //
 // The store action itself (fetch row + journal, dedup, 404 handling) is
@@ -311,7 +311,7 @@ describe("computeWorkflowCardData — step count", () => {
 // than `mock.module`, which is process-global and would leak into every
 // other test file in the run.
 
-describe("useWorkflowCardData — hydration wiring", () => {
+describe("useWorkflowCardData - hydration wiring", () => {
   afterEach(() => {
     cleanup();
     useWorkflowStore.getState().reset();
@@ -366,7 +366,7 @@ describe("useWorkflowCardData — hydration wiring", () => {
 });
 
 // ---------------------------------------------------------------------------
-// selectWorkflowAgentAvatarSeeds — stable seed derivation
+// selectWorkflowAgentAvatarSeeds - stable seed derivation
 // ---------------------------------------------------------------------------
 
 describe("selectWorkflowAgentAvatarSeeds", () => {
@@ -420,7 +420,7 @@ describe("selectWorkflowAgentAvatarSeeds", () => {
 });
 
 // ---------------------------------------------------------------------------
-// useWorkflowAgentAvatarSeeds — store wiring
+// useWorkflowAgentAvatarSeeds - store wiring
 // ---------------------------------------------------------------------------
 
 describe("useWorkflowAgentAvatarSeeds", () => {

@@ -4,7 +4,7 @@
  * Each folder under `clients/web/src/domains/` is meant to be a
  * self-contained feature area. When one feature imports directly
  * from another's internals, you create a hidden coupling that
- * makes the codebase harder to reason about and refactor — change
+ * makes the codebase harder to reason about and refactor - change
  * the source feature, break the consumer. The fix is to lift
  * shared code up to a top-level dir (`hooks/`, `stores/`,
  * `utils/`, `types/`, `components/`) so the dependency is
@@ -18,7 +18,7 @@
  * Existing legacy imports are listed in
  * `.cross-domain-allowlist.json` while we lift them up. That
  * file shrinks toward zero over time. Don't add new entries by
- * hand — fix the import instead. After removing one:
+ * hand - fix the import instead. After removing one:
  *
  *   bun run audit:cross-domain
  */
@@ -107,7 +107,7 @@ export const noCrossDomainImports = {
       },
       // TypeScript inline type imports: `type T = import("@/domains/x/y").Z`.
       // Distinct AST node from `ImportExpression` (which is the runtime
-      // dynamic-import form) — @typescript-eslint emits this for the
+      // dynamic-import form) - @typescript-eslint emits this for the
       // type-position variant.
       TSImportType(node) {
         const arg = node.argument;

@@ -108,7 +108,7 @@ function renderHeader(
   );
 }
 
-describe("ChatLayoutHeader — right cluster", () => {
+describe("ChatLayoutHeader - right cluster", () => {
   test("renders the leading slot, search and the route slot inline", () => {
     renderHeader({
       topBarRightLeading: <div data-testid="voice-pill" />,

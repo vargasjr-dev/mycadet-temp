@@ -39,7 +39,7 @@ describe("useBannerVisibilityStore", () => {
     expect(visible()).toBe(false);
   });
 
-  it("unregister at zero clamps — the count never goes negative", () => {
+  it("unregister at zero clamps - the count never goes negative", () => {
     useBannerVisibilityStore.getState().unregisterVisibleBanner();
     expect(useBannerVisibilityStore.getState().visibleBannerCount).toBe(0);
 

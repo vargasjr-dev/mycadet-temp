@@ -103,7 +103,7 @@ describe("SettingsLayout", () => {
     expect(screen.getByRole("link", { name: "Integrations" })).not.toBeNull();
   });
 
-  test("never renders a Security entry — two-factor auth lives on General", () => {
+  test("never renders a Security entry - two-factor auth lives on General", () => {
     render(
       <MemoryRouter initialEntries={["/assistant/settings"]}>
         <SettingsLayout />

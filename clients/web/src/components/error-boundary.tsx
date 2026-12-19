@@ -16,7 +16,7 @@ interface ErrorBoundaryState {
  * the subtree is remounted with a new `key`.
  *
  * Pair it with `captureError` in an `onError`-style hook or the router's
- * `onError` for observability — this component only owns the UI swap.
+ * `onError` for observability - this component only owns the UI swap.
  */
 export class ErrorBoundary extends Component<
   ErrorBoundaryProps,

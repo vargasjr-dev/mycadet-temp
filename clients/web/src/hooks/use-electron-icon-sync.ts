@@ -15,8 +15,8 @@ const ICON_SIZE = 512;
 
 /**
  * Publish the assistant's avatar to the Electron host so the main process can
- * drive both icon surfaces — the macOS Dock icon and the menu-bar Tray base
- * image — from one source, mirroring the native app where the same avatar
+ * drive both icon surfaces - the macOS Dock icon and the menu-bar Tray base
+ * image - from one source, mirroring the native app where the same avatar
  * feeds `applicationIconImage` and the menu-bar item.
  *
  * Source precedence (character SVG → custom image → none) is shared with the
@@ -32,7 +32,7 @@ const ICON_SIZE = 512;
  * the avatar is a character or an uploaded image. Pixels are all the Dock and
  * the Tray can use; a surface that can blink wants the source.
  *
- * Everything no-ops off Electron — `rasterizeAvatar` is gated behind
+ * Everything no-ops off Electron - `rasterizeAvatar` is gated behind
  * `isElectron()` so web/iOS hosts never do the canvas work. Mounted in
  * `RootLayout` next to the favicon sync so both consume the same avatar data.
  */

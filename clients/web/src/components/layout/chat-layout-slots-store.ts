@@ -9,7 +9,7 @@
  * Why a store instead of outlet context: routes under
  * `ActiveAssistantGate` see the gate's `<Outlet />` as their nearest
  * outlet, which wraps the matched child in
- * `<OutletContext.Provider value={undefined}>` — gated routes
+ * `<OutletContext.Provider value={undefined}>` - gated routes
  * therefore can't read a setter that `ChatLayout` published through
  * its own outlet context. A module-level store sidesteps the whole
  * Provider-stacking problem and matches the convention that
@@ -31,7 +31,7 @@ export interface MobileTopBarSlot {
 }
 
 // ---------------------------------------------------------------------------
-// Header supplements — data-only values that ChatPage contributes to the
+// Header supplements - data-only values that ChatPage contributes to the
 // header so ChatLayout can render the ConversationActionsMenu directly.
 // ---------------------------------------------------------------------------
 
@@ -49,7 +49,7 @@ export interface ChatHeaderSupplements {
    *  external channel (same derivation as the top-bar source pill), or
    *  null when no link is available. */
   channelSourceLinkHref: string | null;
-  /** Secondary action callbacks — ChatPage-specific because they need
+  /** Secondary action callbacks - ChatPage-specific because they need
    *  access to the message list, active stream, or ChatPage-local state. */
   onForkConversation: (() => void) | null;
   onOpenInNewWindow: ((conversation: Conversation) => void) | null;

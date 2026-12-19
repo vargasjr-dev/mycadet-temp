@@ -60,7 +60,7 @@ export interface ChatLayoutHeaderProps {
    *  where the surrounding controls are back but a conversation title over
    *  the narration would compete with it). */
   centerHidden?: boolean;
-  /** Dims (not hides) the side control clusters — the tour's walk keeps
+  /** Dims (not hides) the side control clusters - the tour's walk keeps
    *  them visible for context but pulls them out of the attention field. */
   controlsDimmed?: boolean;
   topBarCenter?: ReactNode;
@@ -107,7 +107,7 @@ export function ChatLayoutHeader({
   // inline with the traffic lights and drives window dragging
   // (`-webkit-app-region: drag`), with its interactive children opting back
   // out via `no-drag`. While mounted it claims the title bar so the global
-  // `WindowDragRegion` fallback strip yields (see `useTitleBarStore`) —
+  // `WindowDragRegion` fallback strip yields (see `useTitleBarStore`) -
   // otherwise that strip, living outside `.app-shell`'s `isolation: isolate`
   // context, would out-stack and swallow clicks on the header's buttons.
   // Gated to Electron so the web/iOS layouts are byte-for-byte unchanged.

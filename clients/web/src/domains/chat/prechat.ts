@@ -7,7 +7,7 @@
  *
  * Storage choice: `sessionStorage` rather than `localStorage`. The handoff
  * is meant to bridge a single tab navigation (onboarding screen → first
- * chat) and should naturally clear on tab close — a transient, session-scoped
+ * chat) and should naturally clear on tab close - a transient, session-scoped
  * value. Using `sessionStorage` also avoids leaking a stale context into
  * another window's chat if the user opens onboarding in two tabs concurrently.
  *
@@ -61,8 +61,8 @@ export interface PreChatOnboardingContext {
   /**
    * Research findings the user explicitly KEPT on the results screen
    * (removed/rejected claims excluded). The daemon writes them into the
-   * persona's onboarding section so the first greeting — which is barred
-   * from recall/file reads — can still reference something real about the
+   * persona's onboarding section so the first greeting, which is barred
+   * from recall/file reads - can still reference something real about the
    * user.
    */
   researchFindings?: string[];
@@ -209,7 +209,7 @@ export const STORAGE_KEY = "onboarding.prechat.pendingContext";
  * directly rather than going through `window`, because in browsers
  * `window === globalThis` (so the storage is the same object) and in
  * tests we can install a shim on `globalThis.sessionStorage` without
- * having to fabricate a `window` global — fabricating `window` in
+ * having to fabricate a `window` global - fabricating `window` in
  * bun-test leaks across test files and breaks heyapi-client URL
  * construction in unrelated suites. Returns `null` when storage is
  * absent (Next.js server render) or when the property getter itself
@@ -339,8 +339,8 @@ function isPreChatOnboardingContext(
 /**
  * Persist a pre-chat onboarding context for the next chat surface to
  * consume. Swallows storage errors (disabled storage, quota exceeded,
- * private browsing) so the caller — typically the final onboarding step's
- * "continue" handler — never throws on storage failure. A dropped write
+ * private browsing) so the caller - typically the final onboarding step's
+ * "continue" handler - never throws on storage failure. A dropped write
  * just means the chat opener will fall back to its un-personalized
  * default, which is the right degraded behavior.
  */
@@ -352,13 +352,13 @@ export function setPendingPreChatContext(ctx: PreChatOnboardingContext): void {
   try {
     // Clear any prior value first so a failed `setItem` (quota exceeded,
     // private mode, etc.) leaves storage empty rather than holding the
-    // previous context — otherwise `consumePendingPreChatContext()` could
+    // previous context - otherwise `consumePendingPreChatContext()` could
     // replay stale onboarding data after the new write was supposed to
     // overwrite it.
     storage.removeItem(STORAGE_KEY);
     storage.setItem(STORAGE_KEY, JSON.stringify(ctx));
   } catch {
-    // Storage unavailable / quota exceeded — degrade silently.
+    // Storage unavailable / quota exceeded - degrade silently.
   }
 }
 
@@ -420,7 +420,7 @@ export function consumePendingPreChatContext(): PreChatOnboardingContext | null 
 // The user-chosen assistant name lives in the full PreChatOnboardingContext
 // above, but that key is consumed on first send and is gone before the chat
 // surface mounts. A separate, lighter key carries just the name so the
-// sidebar can show it immediately on first render — no identity-fetch
+// sidebar can show it immediately on first render - no identity-fetch
 // round-trip required. The daemon writes IDENTITY.md during the first
 // message and the real fetchAssistantIdentity overwrites once it returns.
 // ---------------------------------------------------------------------------

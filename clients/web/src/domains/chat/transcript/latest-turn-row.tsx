@@ -17,8 +17,8 @@ import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
  * that have streamed in since it was sent.
  *
  * The viewport-min-height wrapper that pins the anchor to the top of the
- * viewport — and the assistant avatar that pins to the bottom of the
- * viewport — both live in `Transcript`. This component is just the
+ * viewport, and the assistant avatar that pins to the bottom of the
+ * viewport - both live in `Transcript`. This component is just the
  * anchor + response cluster; it has no awareness of where it sits inside
  * the latest-edge region.
  */
@@ -108,8 +108,8 @@ export const LatestTurnRow = memo(function LatestTurnRow({
   const phase = useTurnStore.use.phase();
   const isStreaming = isActivityLive(phase);
   // The last message-kind item of the cluster is the latest message
-  // (see `TranscriptRowProps.isLatestMessage`). Trailing non-message rows —
-  // the thinking slot, pending prompts — carry no trailer of their own, so
+  // (see `TranscriptRowProps.isLatestMessage`). Trailing non-message rows -
+  // the thinking slot, pending prompts - carry no trailer of their own, so
   // Retry stays on the last assistant message while the turn is still
   // streaming, not just after it settles.
   return (

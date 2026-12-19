@@ -1,7 +1,7 @@
 /**
  * Cross-domain typed publish/subscribe registry for assistant-global
  * signals (SSE events, app lifecycle, network reachability, deep
- * links). Plain module — `publish` and `subscribe` are exported
+ * links). Plain module - `publish` and `subscribe` are exported
  * functions, the handler registry is module-private.
  *
  * Not a Zustand store. The bus has no state; what looks like state
@@ -86,7 +86,7 @@ export interface BusEventMap {
    * `cold-anchor.ts`): the connection re-attaches carrying
    * `lastSeenSeq = S` so the daemon ring-replays the snapshot→attach
    * gap. It deliberately does NOT trigger a post-reopen `/messages`
-   * reconcile — the ring replay is the catch-up mechanism, and ring
+   * reconcile - the ring replay is the catch-up mechanism, and ring
    * eviction is handled by the consumer's seq-gap detector.
    */
   "sse.opened": {
@@ -128,14 +128,14 @@ export interface BusEventMap {
   /**
    * System-level power events from the Electron host. Distinct from
    * `app.resume` / `app.hidden` because a tray-resident or
-   * full-screen Electron app stays "visible" during system sleep —
+   * full-screen Electron app stays "visible" during system sleep -
    * the renderer never sees `visibilitychange`, but `powerMonitor`
    * does. Long-running consumers (SSE, WebSockets, refresh timers)
    * use these to bounce-and-reconnect because browser timers freeze
    * during system suspend and sockets may appear "open" but be
    * half-dead on wake.
    *
-   * Off Electron (web build, Capacitor iOS) these never fire — the
+   * Off Electron (web build, Capacitor iOS) these never fire - the
    * platform's resume signals come through `app.resume` instead.
    */
   "power.suspend": Record<string, never>;
@@ -170,13 +170,13 @@ export interface BusEventMap {
     state: "completed" | "interrupted";
   };
   /**
-   * Inbound deep links — `cadet://` / `cadet://` URLs
+   * Inbound deep links - `cadet://` / `cadet://` URLs
    * the OS routed to us, plus notification taps that resolve to a
    * conversation. Domain consumers (chat composer, conversation
    * router) subscribe here to take action.
    *
    * Publishers: Electron deep links, the notification tap handler,
-   * push-registration, and Capacitor `appUrlOpen` — see
+   * push-registration, and Capacitor `appUrlOpen` - see
    * docs/EVENT_BUS.md for the per-event table. `deeplink.unknown` is a
    * no-action signal (consumers log and drop it) so the bridge surface
    * stays exhaustive.
@@ -207,7 +207,7 @@ export interface BusEventMap {
   /**
    * The user asked to talk, from outside the SPA:
    * `<scheme>://voice?mode=new|resume&prompt=…`. The single native→SPA
-   * voice command channel — Siri / the Action Button (App Intents), the
+   * voice command channel - Siri / the Action Button (App Intents), the
    * Dynamic Island Live Activity's tap-to-return `widgetURL`, and
    * manual test links all publish through it.
    *
@@ -216,7 +216,7 @@ export interface BusEventMap {
    * controller has not mounted yet (cold launch).
    *
    * `prompt` is what the user already said before the app was up (Siri's
-   * "Ask …" intent). It is `null` unless the link carried usable text —
+   * "Ask …" intent). It is `null` unless the link carried usable text -
    * `parseStartVoiceDeepLink` bounds and sanitizes its shape, but the
    * scheme proves nothing about the sender, so consumers must treat it as
    * untrusted: it pre-fills the composer and is never auto-sent, and no
@@ -298,7 +298,7 @@ type AnyHandler = (payload: never) => void;
 // fresh Map rather than clearing in place. After reset the module-
 // level `handlers` points to an empty Map, so any old unsubscribe
 // closure (which reads `handlers` through the binding, not by value)
-// sees `handlers.get(event) === undefined` and early-returns — that's
+// sees `handlers.get(event) === undefined` and early-returns - that's
 // the property the "unsubscribe-after-reset is a no-op" test relies on.
 let handlers: Map<BusEventName, Set<AnyHandler>> = new Map();
 

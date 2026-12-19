@@ -56,7 +56,7 @@ export const BasicToolApproval: Story = {
       surface={toolApprovalSurface("req-ta-001", "Tool Approval", {
         title: "bash",
         subtitle: "Requires your approval to run",
-        body: "> Approve tool: bash — npm install express (requested by Alex)",
+        body: "> Approve tool: bash - npm install express (requested by Alex)",
         metadata: [
           { label: "Requested by", value: "Alex" },
           { label: "Source", value: "slack" },
@@ -74,7 +74,7 @@ export const ToolGrantRequest: Story = {
       surface={toolApprovalSurface("req-tg-001", "Tool Grant Request", {
         title: "web_search",
         subtitle: "Requires your approval to run",
-        body: "> Approve tool: web_search — search for latest news (requested by Jordan)",
+        body: "> Approve tool: web_search - search for latest news (requested by Jordan)",
         metadata: [
           { label: "Requested by", value: "Jordan" },
           { label: "Source", value: "telegram" },
@@ -92,7 +92,7 @@ export const DangerousTool: Story = {
       surface={toolApprovalSurface("req-ta-002", "Tool Approval", {
         title: "file_write",
         subtitle: "Requires your approval to run",
-        body: "> Approve tool: file_write — write to /etc/hosts (requested by Casey)",
+        body: "> Approve tool: file_write - write to /etc/hosts (requested by Casey)",
         metadata: [{ label: "Requested by", value: "Casey" }],
       })}
       onAction={() => {}}
@@ -107,7 +107,7 @@ export const LongToolContext: Story = {
       surface={toolApprovalSurface("req-ta-003", "Tool Approval", {
         title: "bash",
         subtitle: "Requires your approval to run",
-        body: '> Approve tool: bash — curl -X POST https://api.example.com/v1/deployments -H \'Authorization: Bearer ...\' -d \'{"environment": "production", "version": "2.1.0", "rollback_on_failure": true}\' (requested by Sam)',
+        body: '> Approve tool: bash - curl -X POST https://api.example.com/v1/deployments -H \'Authorization: Bearer ...\' -d \'{"environment": "production", "version": "2.1.0", "rollback_on_failure": true}\' (requested by Sam)',
         metadata: [
           { label: "Requested by", value: "Sam" },
           { label: "Source", value: "slack" },
@@ -140,7 +140,7 @@ export const MultipleMetadataFields: Story = {
       surface={toolApprovalSurface("req-ta-005", "Tool Approval", {
         title: "database_query",
         subtitle: "Requires your approval to run",
-        body: "> Approve tool: database_query — SELECT * FROM users WHERE role = 'admin' (requested by Alex)",
+        body: "> Approve tool: database_query - SELECT * FROM users WHERE role = 'admin' (requested by Alex)",
         metadata: [
           { label: "Requested by", value: "Alex" },
           { label: "Source", value: "slack" },
@@ -155,14 +155,14 @@ export const MultipleMetadataFields: Story = {
 // the card keeps its information and the action buttons are replaced by a
 // completion summary. See `approvals/guardian-card-withdrawal.ts`.
 export const ResolvedApproved: Story = {
-  name: "Resolved — approved (buttons withdrawn)",
+  name: "Resolved - approved (buttons withdrawn)",
   render: () => (
     <SurfaceRouter
       surface={{
         ...toolApprovalSurface("req-ta-006", "Tool Approval", {
           title: "bash",
           subtitle: "Requires your approval to run",
-          body: "> Approve tool: bash — npm install express (requested by Alex)",
+          body: "> Approve tool: bash - npm install express (requested by Alex)",
           metadata: [
             { label: "Requested by", value: "Alex" },
             { label: "Source", value: "slack" },
@@ -177,14 +177,14 @@ export const ResolvedApproved: Story = {
 };
 
 export const ResolvedDenied: Story = {
-  name: "Resolved — denied (buttons withdrawn)",
+  name: "Resolved - denied (buttons withdrawn)",
   render: () => (
     <SurfaceRouter
       surface={{
         ...toolApprovalSurface("req-ta-007", "Tool Approval", {
           title: "file_write",
           subtitle: "Requires your approval to run",
-          body: "> Approve tool: file_write — write to /etc/hosts (requested by Casey)",
+          body: "> Approve tool: file_write - write to /etc/hosts (requested by Casey)",
           metadata: [{ label: "Requested by", value: "Casey" }],
         }),
         completed: true,

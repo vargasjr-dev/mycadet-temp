@@ -1,8 +1,8 @@
 /**
  * Tests for the live-voice store's session context, shared controls, and
- * starter — the seams that let globally mounted surfaces (the title-bar
+ * starter - the seams that let globally mounted surfaces (the title-bar
  * session pill) and the composer observe and drive a session owned by the
- * layout-mounted controller — plus the session-ownership predicates.
+ * layout-mounted controller - plus the session-ownership predicates.
  */
 
 import {
@@ -87,7 +87,7 @@ function makeStarter() {
   };
 }
 
-describe("useLiveVoiceStore — session context", () => {
+describe("useLiveVoiceStore - session context", () => {
   test("defaults to null assistant/conversation when idle", () => {
     expect(useLiveVoiceStore.getState().assistantId).toBeNull();
     expect(useLiveVoiceStore.getState().conversationId).toBeNull();
@@ -126,7 +126,7 @@ describe("useLiveVoiceStore — session context", () => {
   });
 });
 
-describe("useLiveVoiceStore — session starter", () => {
+describe("useLiveVoiceStore - session starter", () => {
   test("defaults to null when no controller is mounted", () => {
     expect(useLiveVoiceStore.getState().starter).toBeNull();
   });
@@ -139,7 +139,7 @@ describe("useLiveVoiceStore — session starter", () => {
     expect(useLiveVoiceStore.getState().starter).toBeNull();
   });
 
-  test("reset preserves the starter — session teardown must not deregister the mounted controller", () => {
+  test("reset preserves the starter - session teardown must not deregister the mounted controller", () => {
     const starter = makeStarter();
     useLiveVoiceStore.getState().setStarter(starter);
     // Simulate a full session lifecycle ending in teardown's reset().
@@ -150,7 +150,7 @@ describe("useLiveVoiceStore — session starter", () => {
   });
 });
 
-describe("useLiveVoiceStore — reconnecting", () => {
+describe("useLiveVoiceStore - reconnecting", () => {
   test("defaults to false when idle", () => {
     expect(useLiveVoiceStore.getState().reconnecting).toBe(false);
   });
@@ -169,7 +169,7 @@ describe("useLiveVoiceStore — reconnecting", () => {
   });
 });
 
-describe("useLiveVoiceStore — mute + handsFree", () => {
+describe("useLiveVoiceStore - mute + handsFree", () => {
   test("defaults: mic live, not hands-free", () => {
     expect(useLiveVoiceStore.getState().muted).toBe(false);
     expect(useLiveVoiceStore.getState().handsFree).toBe(false);
@@ -221,8 +221,8 @@ describe("useLiveVoiceStore — mute + handsFree", () => {
   });
 });
 
-describe("useLiveVoiceStore — room minimize", () => {
-  test("defaults to not minimized — a new session opens in the room", () => {
+describe("useLiveVoiceStore - room minimize", () => {
+  test("defaults to not minimized - a new session opens in the room", () => {
     expect(useLiveVoiceStore.getState().roomMinimized).toBe(false);
   });
 
@@ -244,7 +244,7 @@ describe("useLiveVoiceStore — room minimize", () => {
     expect(useLiveVoiceStore.getState().roomMinimized).toBe(false);
   });
 
-  test("reset restores roomMinimized to false — a new session always opens in the room", () => {
+  test("reset restores roomMinimized to false - a new session always opens in the room", () => {
     useLiveVoiceStore.getState().setSessionContext("assistant-1", "conv-1");
     useLiveVoiceStore.getState().setState("listening");
     minimizeVoiceRoom();
@@ -448,7 +448,7 @@ describe("subscribeSettledLiveVoiceState", () => {
     // immediately rebuilds the session as `connecting`. A raw
     // `useLiveVoiceStore.subscribe` would report the `idle`, and the consumers
     // that drive the native audio session and the Live Activity would act on
-    // it — tearing both down and re-creating them on every retry.
+    // it - tearing both down and re-creating them on every retry.
     useLiveVoiceStore.getState().setState("listening");
     useLiveVoiceStore.getState().reset();
     useLiveVoiceStore.getState().setState("connecting");
@@ -550,7 +550,7 @@ describe("isLiveVoiceSessionOwnedBy", () => {
     expect(
       isLiveVoiceSessionOwnedBy(session("connecting", null, null), undefined),
     ).toBe(true);
-    // After `ready`: authoritative id assigned, started id stays null — the
+    // After `ready`: authoritative id assigned, started id stays null - the
     // draft composer (still bound to no conversation) keeps owning it.
     expect(
       isLiveVoiceSessionOwnedBy(
@@ -593,7 +593,7 @@ describe("isLiveVoiceSessionOwnedBy", () => {
   });
 });
 
-describe("useLiveVoiceStore — session controls", () => {
+describe("useLiveVoiceStore - session controls", () => {
   test("defaults to null controls when idle", () => {
     expect(useLiveVoiceStore.getState().controls).toBeNull();
   });
@@ -1349,7 +1349,7 @@ describe("getLiveVoiceInputAmplitude", () => {
   });
 });
 
-describe("useLiveVoiceStore — playback-progress provider", () => {
+describe("useLiveVoiceStore - playback-progress provider", () => {
   test("defaults to null when idle", () => {
     expect(useLiveVoiceStore.getState().playbackProgressProvider).toBeNull();
   });
@@ -1384,7 +1384,7 @@ describe("useLiveVoiceStore — playback-progress provider", () => {
   });
 });
 
-describe("useLiveVoiceStore — screen share", () => {
+describe("useLiveVoiceStore - screen share", () => {
   afterEach(() => {
     useLiveVoiceStore.getState().reset();
   });
@@ -1454,7 +1454,7 @@ describe("isLiveVoiceUserSpeaking", () => {
   });
 });
 
-describe("useLiveVoiceStore — a refused sight frame ends the share", () => {
+describe("useLiveVoiceStore - a refused sight frame ends the share", () => {
   afterEach(() => {
     useLiveVoiceStore.getState().reset();
   });

@@ -1,5 +1,5 @@
 /**
- * Pending deep-link state — a one-shot inbox the global deep-link
+ * Pending deep-link state - a one-shot inbox the global deep-link
  * consumer writes to and the chat composer reads from.
  *
  * Why a store: a `cadet://send?message=…` deep link can arrive
@@ -8,14 +8,14 @@
  * `RootLayout`) navigates to the chat AND parks the message here;
  * `ChatPage` then consumes on mount once the composer store is alive
  * (`useDeepLinkConsumer`). Without this hand-off, the message
- * would be dropped — the bus event publishes to no chat-domain
+ * would be dropped - the bus event publishes to no chat-domain
  * subscriber until `ChatPage` mounts.
  *
- * One-shot semantics — `consumePendingComposerMessage` returns and
+ * One-shot semantics - `consumePendingComposerMessage` returns and
  * clears. If a second deep link arrives before consumption, the
- * latest message wins (silent overwrite — two-link-overwrite is
+ * latest message wins (silent overwrite - two-link-overwrite is
  * below the noise floor in practice). Renderer reloads / hard
- * navigates blow this away because it's not persisted — by design,
+ * navigates blow this away because it's not persisted - by design,
  * deep links are transient signals.
  *
  * @see {@link https://zustand.docs.pmnd.rs/}
@@ -41,7 +41,7 @@ export interface PendingDeepLinkState {
    * `pendingComposerMessage`: the starter is registered by
    * `useLiveVoiceSessionController` at `ChatLayout` scope, so it does not exist
    * yet when a launch deep link fires (and never exists on settings / logs /
-   * account routes). A timestamp rather than a payload — a second link before
+   * account routes). A timestamp rather than a payload - a second link before
    * the drain is the same request, but the drain needs to know how stale it is
    * (see `consumePendingVoiceStart`).
    */
@@ -152,7 +152,7 @@ export interface PendingCamera {
 export interface PendingDeepLinkActions {
   /**
    * Set the pending composer message. If one is already pending,
-   * it's overwritten — the most recent deep link wins. Used by the
+   * it's overwritten - the most recent deep link wins. Used by the
    * global consumer in `useGlobalDeepLinkConsumer`.
    */
   setPendingComposerMessage: (message: string) => void;
@@ -172,7 +172,7 @@ export interface PendingDeepLinkActions {
   }) => void;
   /**
    * Read and clear the parked start-voice request. Returns `null` when none
-   * was parked, and when the parked one is older than `maxAgeMs` — a park that
+   * was parked, and when the parked one is older than `maxAgeMs` - a park that
    * was never drained (its navigation bounced off a route guard, say) must not
    * open a full-screen voice session minutes later. Either way the park is
    * cleared. Used by `drainPendingVoiceStart` in the live-voice domain,

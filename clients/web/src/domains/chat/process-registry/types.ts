@@ -24,9 +24,9 @@ export type ProcessKind =
 export interface CardSummary {
   /** Drives the card shell's leading status indicator. */
   state: ToolProgressCardState;
-  /** Primary line — the human-readable name of the process. */
+  /** Primary line - the human-readable name of the process. */
   title: string;
-  /** Secondary line — a short status/description string. */
+  /** Secondary line - a short status/description string. */
   info: string;
   /**
    * Optional pre-formatted noun string describing the unit count, e.g.
@@ -38,13 +38,13 @@ export interface CardSummary {
 }
 
 /**
- * How a kind renders its overlay pill — the floating affordance that shows the
+ * How a kind renders its overlay pill - the floating affordance that shows the
  * number of active processes and opens the overlay.
  *
- * - `stacked` — renders up to `max` per-process chips side by side via
+ * - `stacked` - renders up to `max` per-process chips side by side via
  *   `renderChip`. Used by kinds whose individual processes have a meaningful
  *   visual identity (e.g. subagent avatars).
- * - `count` — renders a single static `glyph` next to the count. Used by kinds
+ * - `count` - renders a single static `glyph` next to the count. Used by kinds
  *   whose processes are visually interchangeable.
  */
 export type ProcessPillConfig =
@@ -55,24 +55,24 @@ export type ProcessPillConfig =
  * The single contract that genericizes a background-process UI surface. Each
  * field maps to a real divergence across the four kinds:
  *
- * - `kind` — discriminates the descriptor in the registry.
- * - `useActiveIds` — each kind owns a different store, so the source of the
+ * - `kind` - discriminates the descriptor in the registry.
+ * - `useActiveIds` - each kind owns a different store, so the source of the
  *   currently-active id list differs per kind.
- * - `useCardSummary` — projection from a kind's store state into the shared
+ * - `useCardSummary` - projection from a kind's store state into the shared
  *   {@link CardSummary} shape; the projection logic is per-kind.
- * - `renderCardLeading` — the leading slot of the inline card differs (subagent
+ * - `renderCardLeading` - the leading slot of the inline card differs (subagent
  *   avatar vs. workflow/acp/background-task icon).
- * - `pill` — overlay-pill presentation diverges between stacked chips and a
+ * - `pill` - overlay-pill presentation diverges between stacked chips and a
  *   single count glyph (see {@link ProcessPillConfig}).
- * - `overlayTitle` / `pillAriaLabel` — the count-dependent copy differs per
+ * - `overlayTitle` / `pillAriaLabel` - the count-dependent copy differs per
  *   kind ("3 agents" vs. "3 workflows" vs. "3 tasks").
- * - `openCardAriaLabel` — the static aria label for the inline card's open
+ * - `openCardAriaLabel` - the static aria label for the inline card's open
  *   affordance differs per kind.
- * - `onOpenDetail` — opening a process's detail panel routes through per-kind
+ * - `onOpenDetail` - opening a process's detail panel routes through per-kind
  *   navigation/selection logic.
- * - `onStop` — only some kinds support stopping an in-flight process; omitted
+ * - `onStop` - only some kinds support stopping an in-flight process; omitted
  *   when the kind has no stop action.
- * - `renderCount` — optional custom count slot; overrides the default string
+ * - `renderCount` - optional custom count slot; overrides the default string
  *   `count` rendering when present (e.g. the workflow agent-avatar chip).
  */
 export interface BackgroundProcessDescriptor {

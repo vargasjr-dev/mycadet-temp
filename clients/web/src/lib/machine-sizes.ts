@@ -13,7 +13,7 @@ export const TIER_TO_SIZES: Record<string, MachineSizeEnum[]> = {
 
 /**
  * Allowed machine sizes for an org's tier, in ascending order. A null/undefined
- * or unrecognized tier returns an empty list — callers must handle the empty
+ * or unrecognized tier returns an empty list - callers must handle the empty
  * case (e.g. a "no tier configured" warning) rather than silently defaulting to
  * a tier the org may not actually have.
  *
