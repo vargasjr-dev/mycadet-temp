@@ -12,10 +12,7 @@ import { credentialKey } from "../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../security/secure-keys.js";
 import { getTelegramBotUsername } from "../telegram/bot-username.js";
 import { getLogger } from "../util/logger.js";
-import {
-  MANUAL_TOKEN_PROVIDERS,
-  manualTokenProvider,
-} from "./manual-token-providers.js";
+import { manualTokenProvider } from "./manual-token-providers.js";
 import {
   createConnection,
   deleteConnection,
@@ -129,7 +126,7 @@ export function removeManualTokenConnection(provider: string): void {
 export async function syncManualTokenConnection(
   provider: string,
   accountInfo?: string,
-): Promise<void> {
+): Promise<boolean> {
   const resolvedAccountInfo = resolveManualTokenAccountInfo(
     provider,
     accountInfo,
@@ -141,7 +138,7 @@ export async function syncManualTokenConnection(
 
   const spec = manualTokenProvider(provider);
   if (!spec) {
-    return;
+    return false;
   }
 
   // Every field must be present and readable. An unreachable backend is not
@@ -156,30 +153,13 @@ export async function syncManualTokenConnection(
     log.warn(
       `Skipping ${provider} manual-token reconciliation: credential backend unreachable`,
     );
-    return;
+    return false;
   }
 
   if (results.every((r) => r.value)) {
     await ensureManualTokenConnection(provider, accountInfoToStore);
-  } else {
-    removeManualTokenConnection(provider);
+    return true;
   }
-}
-
-/**
- * Backfill oauth_connection rows for manual-token providers that already
- * have valid stored credentials but are missing connection records.
- *
- * This handles the upgrade path from installations that stored credentials
- * before the oauth_connection migration. Without this, existing Telegram
- * and Slack channel integrations would appear disconnected after upgrading
- * until the user reconfigures them.
- *
- * Safe to call on every startup — skips providers that already have a
- * connection row.
- */
-export async function backfillManualTokenConnections(): Promise<void> {
-  for (const provider of Object.keys(MANUAL_TOKEN_PROVIDERS)) {
-    await syncManualTokenConnection(provider);
-  }
+  removeManualTokenConnection(provider);
+  return false;
 }

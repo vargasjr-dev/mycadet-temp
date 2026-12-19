@@ -644,7 +644,7 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
     expect(runnerLastArgs?.origin).toBe("memory_consolidation");
     // The whole point of this PR: opt out of activity.failed notifications
     // because consolidation runs on tight intervals and transient failures
-    // would spam the home feed.
+    // would spam the notification inbox.
     expect(runnerLastArgs?.suppressFailureNotifications).toBe(true);
     expect(runnerLastArgs?.trustContext).toEqual({
       sourceChannel: "cadet",

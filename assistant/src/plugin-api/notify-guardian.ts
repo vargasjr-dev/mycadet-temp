@@ -5,7 +5,7 @@
  * `assistant notifications send`: an `assistant.share` signal on the
  * `assistant_tool` channel carrying a `requestedMessage`. The decision engine
  * passes that message through verbatim, so sending costs no classifier call,
- * and the notification lands in the guardian's inbox and home feed.
+ * and the notification lands in the guardian's inbox and notification inbox.
  *
  * The calling plugin is taken from the execution context, so a hook, tool, or
  * route handler can call this but module scope cannot. Dedupe keys are

@@ -9,7 +9,7 @@
  *  - apply a single timeout policy
  *  - classify failures uniformly (timeout / model_provider / generic exception)
  *  - emit a single `activity.failed` notification on any failure path so the
- *    home feed and native notification surfaces light up automatically
+ *    notification inbox and native notification surfaces light up automatically
  *  - never re-throw — the caller always gets a structured result and decides
  *    whether to alert further
  *

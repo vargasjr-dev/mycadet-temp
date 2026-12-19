@@ -48,7 +48,7 @@
  *      and (because we set `suppressFailureNotifications: true`) does NOT
  *      emit an `activity.failed` notification on transient failures —
  *      consolidation runs on tight intervals, so a network blip or model
- *      hiccup should not spam the home feed. Error reporting is unchanged. The
+ *      hiccup should not spam the notification inbox. Error reporting is unchanged. The
  *      prompt body is loaded via `resolveConsolidationPrompt`
  *      which bounds any operator-provided override to a regular file under
  *      1 MiB before substitution.

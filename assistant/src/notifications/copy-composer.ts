@@ -338,7 +338,7 @@ const TEMPLATES: Partial<Record<NotificationSourceEventName, CopyTemplate>> = {
   // first sentence is the outcome ("Finished the fuel-system diagnostic app"),
   // which is what a reader scanning the bell wants to see. A producer that
   // names its subject in the payload keeps that name here, read in the same
-  // order the home feed reads it, so the headline is the same whether or not
+  // order the notification inbox reads it, so the headline is the same whether or not
   // the classifier ran. A summary with neither still gets a title that says
   // something happened.
   "activity.complete": (payload) => {

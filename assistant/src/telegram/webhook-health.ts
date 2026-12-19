@@ -439,7 +439,7 @@ async function notifyWebhookFailure(
       channel: "telegram",
       status: result.status,
       // requestedTitle/requestedMessage are the pass-through's contract; title
-      // and body are what the home-feed writer reads. Both carry the same
+      // and body are what the notification-inbox writer reads. Both carry the same
       // already-composed copy.
       requestedTitle: title,
       requestedMessage: result.detail,

@@ -100,7 +100,7 @@ beforeEach(() => {
     residentMessagesScrubbed: 0,
   }));
   syncSpy = spyOn(manualToken, "syncManualTokenConnection").mockImplementation(
-    async () => {},
+    async () => true,
   );
   evictSpy = spyOn(
     conversationStore,

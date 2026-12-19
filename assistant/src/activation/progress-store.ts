@@ -911,7 +911,7 @@ export async function dismissActivation(params: {
  * A `done` task keeps its record. The work it describes happened, and the
  * step count and artifacts on it are the user's history whether or not the
  * conversation survived. Only the dead link is cleared, the same thing the
- * home feed does to a "Go to Thread" target it can no longer open, so the
+ * notification inbox does to a "Go to Thread" target it can no longer open, so the
  * finished row stops offering to open a conversation that is not there.
  */
 function forgetLinkedConversations(

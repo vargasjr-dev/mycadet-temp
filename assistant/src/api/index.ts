@@ -58,7 +58,6 @@ import { ErrorEventSchema } from "./events/error.js";
 import { GenerationCancelledEventSchema } from "./events/generation-cancelled.js";
 import { GenerationHandoffEventSchema } from "./events/generation-handoff.js";
 import { HeartbeatConversationCreatedEventSchema } from "./events/heartbeat-conversation-created.js";
-import { HomeFeedUpdatedEventSchema } from "./events/home-feed-updated.js";
 import { HookEventSchema } from "./events/hook-event.js";
 import {
   HostBashCancelEventSchema,
@@ -98,6 +97,7 @@ import { MessageSteeredEventSchema } from "./events/message-steered.js";
 import { ModelInfoEventSchema } from "./events/model-info.js";
 import { NavigateSettingsEventSchema } from "./events/navigate-settings.js";
 import { NotificationConversationCreatedEventSchema } from "./events/notification-conversation-created.js";
+import { NotificationInboxUpdatedEventSchema } from "./events/notification-inbox-updated.js";
 import { NotificationIntentEventSchema } from "./events/notification-intent.js";
 import { OAuthConnectResultEventSchema } from "./events/oauth-connect-result.js";
 import { OpenConversationEventSchema } from "./events/open-conversation.js";
@@ -415,10 +415,6 @@ export {
   HeartbeatConversationCreatedEventSchema,
 } from "./events/heartbeat-conversation-created.js";
 export {
-  type HomeFeedUpdatedEvent,
-  HomeFeedUpdatedEventSchema,
-} from "./events/home-feed-updated.js";
-export {
   type HookEvent,
   type HookEventOwner,
   HookEventOwnerSchema,
@@ -524,6 +520,10 @@ export {
   type NotificationConversationCreatedEvent,
   NotificationConversationCreatedEventSchema,
 } from "./events/notification-conversation-created.js";
+export {
+  type NotificationInboxUpdatedEvent,
+  NotificationInboxUpdatedEventSchema,
+} from "./events/notification-inbox-updated.js";
 export {
   type NotificationIntentEvent,
   NotificationIntentEventSchema,
@@ -787,38 +787,6 @@ export {
   DiskPressureStatusResponseSchema,
 } from "./responses/disk-pressure-status.js";
 export {
-  type FeedAction,
-  FeedActionSchema,
-  type FeedItem,
-  type FeedItemCategory,
-  FeedItemCategorySchema,
-  type FeedItemDetailPanel,
-  type FeedItemDetailPanelKind,
-  FeedItemDetailPanelKindSchema,
-  FeedItemDetailPanelSchema,
-  type FeedItemGuardianIntent,
-  FeedItemGuardianIntentSchema,
-  type FeedItemGuardianRequest,
-  FeedItemGuardianRequestSchema,
-  type FeedItemGuardianStatus,
-  FeedItemGuardianStatusSchema,
-  FeedItemSchema,
-  type FeedItemSourceType,
-  FeedItemSourceTypeSchema,
-  type FeedItemStatus,
-  FeedItemStatusSchema,
-  type FeedItemType,
-  FeedItemTypeSchema,
-  type FeedItemUpdate,
-  FeedItemUpdateSchema,
-  type FeedItemUrgency,
-  FeedItemUrgencySchema,
-  GUARDIAN_TERMINAL_REASON_SUPERSEDED,
-  type HomeFeedResponse,
-  HomeFeedResponseSchema,
-  isPendingGuardianFeedItem,
-} from "./responses/home.js";
-export {
   type LlmContextResponse,
   LlmContextResponseSchema,
 } from "./responses/llm-context-response.js";
@@ -862,6 +830,38 @@ export {
   type MemoryV3SelectionRow,
   MemoryV3SelectionRowSchema,
 } from "./responses/memory-v3-selection-log.js";
+export {
+  type FeedAction,
+  FeedActionSchema,
+  type FeedItem,
+  type FeedItemCategory,
+  FeedItemCategorySchema,
+  type FeedItemDetailPanel,
+  type FeedItemDetailPanelKind,
+  FeedItemDetailPanelKindSchema,
+  FeedItemDetailPanelSchema,
+  type FeedItemGuardianIntent,
+  FeedItemGuardianIntentSchema,
+  type FeedItemGuardianRequest,
+  FeedItemGuardianRequestSchema,
+  type FeedItemGuardianStatus,
+  FeedItemGuardianStatusSchema,
+  FeedItemSchema,
+  type FeedItemSourceType,
+  FeedItemSourceTypeSchema,
+  type FeedItemStatus,
+  FeedItemStatusSchema,
+  type FeedItemType,
+  FeedItemTypeSchema,
+  type FeedItemUpdate,
+  FeedItemUpdateSchema,
+  type FeedItemUrgency,
+  FeedItemUrgencySchema,
+  GUARDIAN_TERMINAL_REASON_SUPERSEDED,
+  isPendingGuardianFeedItem,
+  type NotificationInboxResponse,
+  NotificationInboxResponseSchema,
+} from "./responses/notification-inbox.js";
 export {
   type ResourcePressureStatusResponse,
   ResourcePressureStatusResponseSchema,
@@ -1018,7 +1018,7 @@ export const AssistantEventSchema = z.discriminatedUnion("type", [
   GenerationCancelledEventSchema,
   GenerationHandoffEventSchema,
   HeartbeatConversationCreatedEventSchema,
-  HomeFeedUpdatedEventSchema,
+  NotificationInboxUpdatedEventSchema,
   HookEventSchema,
   HostBashCancelEventSchema,
   HostBashRequestEventSchema,

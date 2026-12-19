@@ -1,18 +1,17 @@
 /**
  * Edit an already-sent notification.
  *
- * Patches the home-feed entry the user actually sees, then attempts a
+ * Patches the notification-inbox entry the user actually sees, then attempts a
  * best-effort update of any per-channel deliveries that support
  * in-place edits (Slack via chat.update today). Feed-only fields
  * (`urgency`, `status`) skip the channel hop — channel messages don't
  * carry that metadata, only body/title.
  */
-import type { FeedItem } from "../api/responses/home.js";
-import type { FeedItemStatus } from "../api/responses/home.js";
-import type { FeedItemUrgency } from "../api/responses/home.js";
+import type { FeedItem } from "../api/responses/notification-inbox.js";
+import type { FeedItemStatus } from "../api/responses/notification-inbox.js";
+import type { FeedItemUrgency } from "../api/responses/notification-inbox.js";
 import { getDeliverableChannels } from "../channels/config.js";
 import { findConversation } from "../daemon/conversation-registry.js";
-import { patchFeedItemContent } from "../home/feed-writer.js";
 import { updateMessageContent } from "../persistence/conversation-crud.js";
 import { enqueueLexicalIndexForMessage } from "../persistence/job-handlers/message-lexical.js";
 import { publishConversationMessagesChanged } from "../runtime/sync/resource-sync-events.js";
@@ -24,12 +23,13 @@ import {
   updateDeliveryRenderedCopy,
 } from "./deliveries-store.js";
 import { getBroadcaster } from "./emit-signal.js";
-import { updateFeedItemConversationMessage } from "./home-feed-side-effect.js";
+import { updateFeedItemConversationMessage } from "./inbox-projection.js";
+import { patchFeedItemContent } from "./inbox-store.js";
 import { nonEmpty } from "./notification-utils.js";
 
 const log = getLogger("edit-notification");
 
-/** Prefix used by `home-feed-side-effect` when minting feed item ids. */
+/** Prefix used by `inbox-projection` when minting feed item ids. */
 const FEED_ITEM_ID_PREFIX = "notif:";
 
 export interface EditNotificationParams {

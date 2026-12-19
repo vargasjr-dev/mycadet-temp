@@ -17,7 +17,7 @@ import {
   configGetQueryKey,
   composerSettingsGetQueryKey,
   documentsGetQueryKey,
-  homeFeedGetQueryKey,
+  notificationsInboxGetQueryKey,
   configLlmCallsitesGetQueryKey,
   inferenceProfilesGetQueryKey,
   pluginsGetQueryKey,
@@ -511,7 +511,7 @@ describe("useAssistantResourceSync", () => {
     });
     expect(
       predicate!({
-        queryKey: homeFeedGetQueryKey({
+        queryKey: notificationsInboxGetQueryKey({
           path: { assistant_id: "asst-1" },
           query: { timeAwaySeconds: 0 },
         }),

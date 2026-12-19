@@ -26,7 +26,7 @@ import {
   type ConversationMessage,
   ConversationMessageSchema,
 } from "../../api/responses/conversation-message.js";
-import { GUARDIAN_TERMINAL_REASON_SUPERSEDED } from "../../api/responses/home.js";
+import { GUARDIAN_TERMINAL_REASON_SUPERSEDED } from "../../api/responses/notification-inbox.js";
 import { syncTerminalGuardianRequestStatus } from "../../approvals/guardian-request-status-sync.js";
 import {
   expireGuardianRequest,

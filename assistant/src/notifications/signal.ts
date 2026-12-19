@@ -272,7 +272,7 @@ export interface NotificationSignal<TEventName extends string = string> {
    * for flows where the conversation IS the interaction surface — e.g.
    * guardian.question, tool grant requests, ingress access requests. Passive
    * notifications (scheduler fired, watcher alert, activity complete, etc.)
-   * should leave this unset; they surface via the home feed and link back
+   * should leave this unset; they surface via the notification inbox and link back
    * to their originating conversation via `sourceContextId`.
    */
   requiresConversation?: boolean;

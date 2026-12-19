@@ -13,7 +13,9 @@ function seedTwilioAccountSid(accountSid: string): void {
 
 const connectedProviders = new Set<string>();
 
+const oauthStore = await import("../oauth/oauth-store.js");
 mock.module("../oauth/oauth-store.js", () => ({
+  ...oauthStore,
   isProviderConnected: (provider: string) =>
     Promise.resolve(connectedProviders.has(provider)),
   getConnectionByProvider: (provider: string) =>
@@ -24,6 +26,10 @@ mock.module("../oauth/oauth-store.js", () => ({
 
 function setOAuthConnected(provider: string): void {
   connectedProviders.add(provider);
+  if (provider === "telegram") {
+    secureKeyValues.set(credentialKey(provider, "bot_token"), "token");
+    secureKeyValues.set(credentialKey(provider, "webhook_secret"), "secret");
+  }
 }
 
 const { getIntegrationSummary, formatIntegrationSummary, hasCapability } =

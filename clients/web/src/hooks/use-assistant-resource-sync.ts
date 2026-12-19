@@ -140,7 +140,7 @@ export function useAssistantResourceSync(): void {
       case "home_feed_updated":
         void queryClient.invalidateQueries({
           predicate: (query) =>
-            isGeneratedQueryKey(query.queryKey, "homeFeedGet"),
+            isGeneratedQueryKey(query.queryKey, "notificationsInboxGet"),
         });
         return;
 

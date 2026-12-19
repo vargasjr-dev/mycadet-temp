@@ -215,7 +215,7 @@ describe("Activity route compatibility", () => {
 
     expect(leaf?.Component?.name).not.toBe("NotFound");
     expect(await leaf?.lazy?.Component()).toBe(
-      (await import("@/domains/home/activity-redirect-page"))
+      (await import("@/domains/notifications/activity-redirect-page"))
         .ActivityRedirectPage,
     );
   });

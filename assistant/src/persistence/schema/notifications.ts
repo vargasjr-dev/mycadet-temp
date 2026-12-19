@@ -36,6 +36,19 @@ export const notificationDecisions = sqliteTable("notification_decisions", {
   createdAt: integer("created_at").notNull(),
 });
 
+// The user-facing inbox is a subset of delivery projections. Some cards,
+// such as connection suggestions, have no corresponding signal.
+export const notificationInbox = sqliteTable("notification_inbox", {
+  id: text("id").primaryKey(),
+  payload: text("payload").notNull(),
+  expiresAt: integer("expires_at"),
+});
+
+export const notificationInboxState = sqliteTable("notification_inbox_state", {
+  singleton: integer("singleton").primaryKey(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const notificationPreferences = sqliteTable("notification_preferences", {
   id: text("id").primaryKey(),
   preferenceText: text("preference_text").notNull(),

@@ -31,7 +31,7 @@ export interface ManualTokenProviderSpec {
   accessField: string;
 }
 
-export const MANUAL_TOKEN_PROVIDERS: Record<string, ManualTokenProviderSpec> = {
+const MANUAL_TOKEN_PROVIDERS: Record<string, ManualTokenProviderSpec> = {
   [CHANNEL_BOT_PROVIDER.slack]: {
     fields: ["bot_token", "app_token"],
     accessField: "bot_token",

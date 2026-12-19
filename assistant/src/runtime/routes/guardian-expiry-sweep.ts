@@ -62,7 +62,7 @@ let sweepInProgress = false;
  * count of requests whose full cycle completed.
  */
 export async function runGuardianExpirySweep(): Promise<number> {
-  // Converge the home-feed projection against canonical state on the
+  // Converge the notification-inbox projection against canonical state on the
   // same cadence: backfill items for pending requests that lost (or
   // predate) theirs, and receipt any item still actionable for a
   // terminal request. Never blocks expiry.

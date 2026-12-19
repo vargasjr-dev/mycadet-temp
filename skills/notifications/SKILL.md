@@ -52,7 +52,7 @@ Avoid restating the first sentence of `--message` verbatim — the title should 
 
 ### Message
 
-The body renders as markdown (GFM) in the home feed detail panel — where the user actually opens the notification on web, iOS, and macOS. Light markdown makes multi-fact bodies scannable. The OS lock-screen banner shows the body as plain text, so prefer inline emphasis over heavy structure that looks ugly unrendered.
+The body renders as markdown (GFM) in the notification inbox detail panel — where the user actually opens the notification on web, iOS, and macOS. Light markdown makes multi-fact bodies scannable. The OS lock-screen banner shows the body as plain text, so prefer inline emphasis over heavy structure that looks ugly unrendered.
 
 Supported: `**bold**`, `*italic*`, `` `inline code` ``, fenced code blocks, links, bulleted and numbered lists, blockquotes, headings, GFM tables, `~~strikethrough~~`.
 
@@ -109,7 +109,7 @@ assistant notifications send \
 assistant notifications list --json
 ```
 
-Reads from the user's home feed (`$CADET_WORKSPACE_DIR/data/home-feed.json`) — the inbox that mirrors background and async notifications surfaced via the unified pipeline. Real-time chat pushes that did not mirror to the feed (direct Telegram/Slack/Cadet-chat sends without `--is-async-background`) will not appear here.
+Reads from the user's notification inbox that mirrors background and async notifications surfaced via the unified pipeline. Real-time chat pushes that did not mirror to the feed (direct Telegram/Slack/Cadet-chat sends without `--is-async-background`) will not appear here.
 
 ### When to call
 
@@ -187,7 +187,7 @@ assistant notifications list --json | jq '.items[] | {id, title, summary}'
 | Flag                | Required | Description                                                                                          |
 | ------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
 | `--id <id>`         | Yes      | Feed item id (`notif:<uuid>`) or bare uuid                                                           |
-| `--message <text>`  | No\*     | New body — updates the home-feed summary AND the delivered channel message where supported           |
+| `--message <text>`  | No\*     | New body — updates the inbox summary AND the delivered channel message where supported           |
 | `--title <text>`    | No\*     | New short headline (≤ 8 words)                                                                       |
 | `--urgency <level>` | No\*     | Change urgency (`low`/`medium`/`high`/`critical`). **Feed-only** — does not re-push channel messages |
 | `--status <state>`  | No\*     | Lifecycle transition (`new`/`seen`/`acted_on`/`dismissed`). **Feed-only**                            |
@@ -199,7 +199,7 @@ assistant notifications list --json | jq '.items[] | {id, title, summary}'
 
 | Channel                     | Edit behavior                                                                                                                                                                           |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Home feed (macOS/iOS inbox) | Always updated when the item exists.                                                                                                                                                    |
+| Notification inbox (macOS/iOS inbox) | Always updated when the item exists.                                                                                                                                                    |
 | Slack                       | Updated in-place via `chat.update` when the original delivery captured a Slack `ts`. Deliveries older than this feature returned `messageId: null` and report `outcome: "unsupported"`. |
 | Push, email, SMS            | Cannot be edited — reported as `outcome: "unsupported"` in the result.                                                                                                                  |
 

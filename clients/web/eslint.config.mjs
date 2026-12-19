@@ -367,7 +367,7 @@ const designLibraryEnforcedPaths = [
   "src/domains/chat/hooks/**/*.tsx",
   "src/domains/chat/in-chat-onboarding/**/*.tsx",
   "src/domains/chat/process-registry/descriptors/**/*.tsx",
-  "src/domains/home/components/**/*.tsx",
+  "src/domains/notifications/components/**/*.tsx",
   "src/domains/logs/pages/**/*.tsx",
   "src/domains/settings/billing/*.tsx",
   "src/domains/settings/billing/{plans,pro-onboarding}/**/*.tsx",

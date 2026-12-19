@@ -38,11 +38,11 @@ import { findDisplayTurnEndIndex } from "../conversations/message-consolidation.
 import { findConversation } from "../daemon/conversation-registry.js";
 import { conversationMetadataSyncTag } from "../daemon/message-types/sync.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import { clearAllConversationIds } from "../home/feed-writer.js";
 import type {
   ConversationDeletedInputContext,
   MessageDeletedInputContext,
 } from "../hooks/types.js";
+import { clearAllConversationIds } from "../notifications/inbox-store.js";
 import { HOOKS } from "../plugin-api/constants.js";
 import { forkConversationMemory } from "../plugins/defaults/memory/fork-conversation-memory.js";
 import { indexMessageNow } from "../plugins/defaults/memory/indexer.js";

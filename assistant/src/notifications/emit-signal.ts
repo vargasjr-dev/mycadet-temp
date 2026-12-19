@@ -43,7 +43,7 @@ import {
   runDeterministicChecks,
 } from "./deterministic-checks.js";
 import { createEvent, setEventDedupeKey } from "./events-store.js";
-import { writeHomeFeedItemForSignal } from "./home-feed-side-effect.js";
+import { writeNotificationInboxItemForSignal } from "./inbox-projection.js";
 import { dispatchDecision } from "./runtime-dispatch.js";
 import type {
   AttentionHints,
@@ -241,7 +241,7 @@ export interface EmitSignalParams<TEventName extends string = string> {
    * to host the notification (and any follow-up interaction). Set this only
    * for flows where the conversation IS the interaction surface — e.g.
    * guardian.question, tool grant requests, ingress access requests. Passive
-   * notifications leave this unset; they surface via the home feed and link
+   * notifications leave this unset; they surface via the notification inbox and link
    * back to their originating conversation via `sourceContextId`.
    */
   requiresConversation?: boolean;
@@ -410,7 +410,7 @@ export async function emitNotificationSignal<TEventName extends string>(
     // so when it is set, the outcome is predetermined: suppress. Short-circuit
     // before the (LLM-backed) decision stage so statically-suppressed signals
     // (e.g. trusted-contact verification_sent) never incur an inference, a
-    // discarded decision row, or an LLM-dependent home-feed mirror. The event
+    // discarded decision row, or an LLM-dependent notification-inbox mirror. The event
     // row persisted above preserves the lifecycle/audit trail.
     const sourceActiveCheck = checkSourceActiveSuppression(signal);
     if (!sourceActiveCheck.passed) {
@@ -639,7 +639,7 @@ export async function emitNotificationSignal<TEventName extends string>(
       },
     );
 
-    // Step 5: Mirror background-origin signals into the home activity feed.
+    // Step 5: Mirror background-origin signals into the notification inbox.
     // The helper itself decides whether to write (background filter); we
     // catch and log so a feed-write failure cannot poison the dispatch result.
     // Pass the cadet delivery outcome so producers whose `sourceContextId` is
@@ -650,11 +650,13 @@ export async function emitNotificationSignal<TEventName extends string>(
     const cadetDelivery = dispatchResult.deliveryResults.find(
       (r) => r.channel === "cadet",
     );
-    await writeHomeFeedItemForSignal(signal, decision, cadetDelivery).catch(
-      (err) => {
-        log.warn({ err, signalId }, "writeHomeFeedItemForSignal threw");
-      },
-    );
+    await writeNotificationInboxItemForSignal(
+      signal,
+      decision,
+      cadetDelivery,
+    ).catch((err) => {
+      log.warn({ err, signalId }, "writeNotificationInboxItemForSignal threw");
+    });
 
     log.info(
       {

@@ -21,13 +21,13 @@ const setEventDedupeKeyMock = mock();
 type DispatchDecision = typeof import("./runtime-dispatch.js").dispatchDecision;
 const dispatchDecisionMock = mock<DispatchDecision>();
 const isCloudClientConfiguredMock = mock();
-const writeHomeFeedItemForSignalMock = mock(
+const writeNotificationInboxItemForSignalMock = mock(
   async (..._args: unknown[]) => null,
 );
 
-mock.module("./home-feed-side-effect.js", () => ({
-  writeHomeFeedItemForSignal: (...args: unknown[]) =>
-    writeHomeFeedItemForSignalMock(...args),
+mock.module("./inbox-projection.js", () => ({
+  writeNotificationInboxItemForSignal: (...args: unknown[]) =>
+    writeNotificationInboxItemForSignalMock(...args),
 }));
 
 let deliverableChannels: string[] = [];
@@ -130,7 +130,7 @@ beforeEach(() => {
   deliverableChannels = ["cadet", "telegram"];
   gatewayGuardians = [];
   saveRawConfig({});
-  writeHomeFeedItemForSignalMock.mockClear();
+  writeNotificationInboxItemForSignalMock.mockClear();
   evaluateSignalMock.mockReset();
   enforceRoutingIntentMock.mockReset();
   updateDecisionMock.mockReset();
@@ -206,8 +206,10 @@ describe("emitNotificationSignal chat reply preference", () => {
         shouldNotify: true,
         selectedChannels,
       });
-      expect(writeHomeFeedItemForSignalMock).toHaveBeenCalledTimes(1);
-      expect(writeHomeFeedItemForSignalMock.mock.calls[0]?.[1]).toMatchObject({
+      expect(writeNotificationInboxItemForSignalMock).toHaveBeenCalledTimes(1);
+      expect(
+        writeNotificationInboxItemForSignalMock.mock.calls[0]?.[1],
+      ).toMatchObject({
         shouldNotify: true,
         selectedChannels,
       });
