@@ -126,10 +126,6 @@ mock.module("./provider-registry.js", () => ({
   }),
 }));
 
-mock.module("../sequence/reply-matcher.js", () => ({
-  checkForSequenceReplies: () => [],
-}));
-
 let credentialHealthImpl: () => Promise<{
   status: string;
   details: string;

@@ -59,11 +59,6 @@ mock.module("./verification-control-plane-policy.js", () => ({
   enforceVerificationControlPlanePolicy: () => ({ denied: false }),
 }));
 
-// Mock task run rules — no task run rules by default
-mock.module("../tasks/ephemeral-permissions.js", () => ({
-  getTaskRunRules: () => [],
-}));
-
 // Mock tool registry — return a fake tool for 'bash'
 const fakeTool = {
   name: "bash",

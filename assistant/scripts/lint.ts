@@ -32,7 +32,7 @@ const steps: Step[] = [
   },
   {
     name: "eslint",
-    command: ["bunx", "eslint", ".", "--max-warnings", "1876"],
+    command: ["bunx", "eslint", ".", "--max-warnings", "1860"],
   },
   {
     name: "knip",

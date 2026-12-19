@@ -1904,11 +1904,6 @@ describe("Tool policy and execution gates", () => {
       generateScopeOptions: () =>
         scopeOptionsOverride ?? [{ label: "/tmp", scope: "/tmp" }],
     }));
-    mock.module("../telemetry/tool-usage-store.js", () => ({
-      recordToolInvocation: () => {},
-      getRecentInvocations: () => [],
-      rotateToolInvocations: async () => 0,
-    }));
     mock.module("./registry.js", () => ({
       getTool: mockToolLookup,
       resolveTool: mockToolLookup,

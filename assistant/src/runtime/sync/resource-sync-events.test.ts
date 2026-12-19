@@ -55,10 +55,6 @@ import * as daemonNotify from "./worker-daemon-notify.js";
 mock.module("../../avatar/sync-avatar.js", () => ({
   syncAvatarToCloud: () => {},
 }));
-mock.module("../../telemetry/telemetry-events-outbox.js", () => ({
-  recordTelemetryEvent: () => ({ id: "evt", createdAt: 0 }),
-}));
-
 async function waitFor(predicate: () => boolean): Promise<void> {
   const deadline = Date.now() + 500;
   while (Date.now() < deadline) {
