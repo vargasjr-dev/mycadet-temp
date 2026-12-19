@@ -12,8 +12,6 @@ import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { z } from "zod";
-
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { makeTar } from "../__tests__/helpers/tar-fixtures.js";
 import { getDefaultPluginSkillRoots } from "../plugins/defaults/main.js";
@@ -21,27 +19,6 @@ import { getWorkspacePluginsDir } from "../util/layout.js";
 import type { SkillSummary } from "./skills.js";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
-
-const noopLogger = {
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-  debug: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => noopLogger,
-};
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const realLogger = require("../util/logger.js");
-mock.module("../util/logger.js", () => ({
-  ...realLogger,
-  getLogger: () => noopLogger,
-  getCliLogger: () => noopLogger,
-  truncateForLog: (v: string) => v,
-  initLogger: () => {},
-  pruneOldLogFiles: () => 0,
-}));
 
 const {
   discoverDefaultPluginResidentSkills,
@@ -368,42 +345,47 @@ describe("plugin-resident skills", () => {
   });
 
   test("warns when a plugin directory is missing package.json", () => {
-    const warnings: unknown[][] = [];
-    const originalWarn = noopLogger.warn;
-    noopLogger.warn = (...args: unknown[]) => {
-      warnings.push(args);
-    };
-    try {
-      writePluginSkill(
-        "the-force",
-        "software-engineering",
-        "Software Engineering",
-        "Engineering workflow",
-        "body",
-        { withPackageJson: false },
-      );
+    writePluginSkill(
+      "the-force",
+      "software-engineering",
+      "Software Engineering",
+      "Engineering workflow",
+      "body",
+      { withPackageJson: false },
+    );
 
-      const skill = loadSkillCatalog().find(
-        (s) => s.id === "software-engineering",
-      );
-      expect(skill).toBeUndefined();
-
-      const warnedForDir = warnings.some(
-        (args) =>
-          typeof args[0] === "object" &&
-          args[0] !== null &&
-          "pluginDir" in args[0] &&
-          z
-            .looseObject({ pluginDir: z.string() })
-            .parse(args[0])
-            .pluginDir.endsWith("the-force") &&
-          typeof args[1] === "string" &&
-          args[1].includes("missing package.json"),
-      );
-      expect(warnedForDir).toBe(true);
-    } finally {
-      noopLogger.warn = originalWarn;
-    }
+    // The test logger reads its level on first use. Isolate that setting
+    // and collect its structured stderr without changing the suite's logger.
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "-e",
+        'import { loadSkillCatalog } from "./skills.ts"; console.log(JSON.stringify(loadSkillCatalog().map(skill => skill.id)));',
+      ],
+      cwd: import.meta.dir,
+      env: {
+        ...process.env,
+        BUN_TEST: "1",
+        CADET_TEST_LOG_LEVEL: "warn",
+        CADET_WORKSPACE_DIR: TEST_DIR,
+      },
+    });
+    const stderr = result.stderr.toString();
+    expect(result.exitCode, stderr).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).not.toContain(
+      "software-engineering",
+    );
+    const warnings = stderr
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(warnings).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        pluginDir: join(pluginsDir, "the-force"),
+        msg: expect.stringContaining("missing package.json"),
+      }),
+    );
   });
 
   test("does not load resident skills from a plugin disabled via .disabled", () => {

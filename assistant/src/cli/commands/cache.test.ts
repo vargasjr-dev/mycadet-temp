@@ -56,9 +56,6 @@ let mockStdinContent: string | null = null;
 /** Whether to simulate stdin as a TTY (no piped input). */
 let mockStdinIsTTY: boolean = false;
 
-/** Captured stderr output for warning assertions. */
-let stderrChunks: string[] = [];
-
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -68,25 +65,6 @@ mock.module("../../ipc/cli-client.js", () => ({
     lastIpcCall = { method, params };
     return mockIpcResult;
   },
-}));
-
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    warn: (...args: unknown[]) => {
-      stderrChunks.push(args.map(String).join(" "));
-    },
-    error: () => {},
-    debug: () => {},
-  }),
-  getCliLogger: () => ({
-    info: () => {},
-    warn: (...args: unknown[]) => {
-      stderrChunks.push(args.map(String).join(" "));
-    },
-    error: () => {},
-    debug: () => {},
-  }),
 }));
 
 mock.module("../lib/cache-fs.js", () => ({
@@ -195,7 +173,6 @@ beforeEach(() => {
   mockIpcResult = { ok: true, result: { key: "test-key" } };
   mockStdinContent = null;
   mockStdinIsTTY = false;
-  stderrChunks = [];
   process.exitCode = 0;
 });
 

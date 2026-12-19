@@ -9,10 +9,9 @@
  *   - IPC error path sets process.exitCode = 1
  *   - Empty transcript produces "No speech detected" output
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { Command } from "commander";
+import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -35,9 +34,6 @@ let mockIpcResult: {
   },
 };
 
-/** Captured log output for assertion. */
-let logOutput: string[] = [];
-
 // ---------------------------------------------------------------------------
 // Mocks — must be before module-under-test import
 // ---------------------------------------------------------------------------
@@ -53,20 +49,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   },
 }));
 
-const capture = (...args: unknown[]) => {
-  logOutput.push(args.map(String).join(" "));
-};
-const fakeLogger = {
-  info: capture,
-  warn: capture,
-  error: capture,
-  debug: () => {},
-};
-mock.module("../logger.js", () => ({
-  log: fakeLogger,
-  getCliLogger: () => fakeLogger,
-}));
-
 // ---------------------------------------------------------------------------
 // Import module under test (after mocks)
 // ---------------------------------------------------------------------------
@@ -77,49 +59,8 @@ const { registerSttCommand } = await import("./stt.js");
 // Test helpers
 // ---------------------------------------------------------------------------
 
-function buildProgram(): Command {
-  const program = new Command();
-  program.exitOverride();
-  program.configureOutput({
-    writeErr: () => {},
-    writeOut: () => {},
-  });
-  registerSttCommand(program);
-  return program;
-}
-
-async function runCommand(
-  args: string[],
-): Promise<{ stdout: string; exitCode: number }> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  const stdoutChunks: string[] = [];
-
-  process.stdout.write = (chunk: unknown) => {
-    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-    return true;
-  };
-
-  process.stderr.write = () => true;
-
-  process.exitCode = 0;
-
-  try {
-    const program = buildProgram();
-    await program.parseAsync(["node", "assistant", ...args]);
-  } catch {
-    if (process.exitCode === 0) {
-      process.exitCode = 1;
-    }
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
-
-  const exitCode = process.exitCode ?? 0;
-  process.exitCode = 0;
-
-  return { exitCode, stdout: stdoutChunks.join("") };
+function runCommand(args: string[]) {
+  return runCliCommand(registerSttCommand, args);
 }
 
 // ---------------------------------------------------------------------------
@@ -136,7 +77,6 @@ beforeEach(() => {
       durationSeconds: 1.5,
     },
   };
-  logOutput = [];
   process.exitCode = 0;
 });
 

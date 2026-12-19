@@ -11,15 +11,13 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { sessions: [] } };
-let logLines: string[] = [];
 
-// Spread the real namespaces and override in place: bun's mock.module is
+// Spread the real namespace and override in place: bun's mock.module is
 // process-wide, and a narrow factory starves sibling suites of the exports
 // it doesn't stub (see the batch-38 fold mechanics).
 const realCliClient = {
   ...(await import("../../ipc/cli-client.js")),
 };
-const realLogger = { ...(await import("../../util/logger.js")) };
 
 mock.module("../../ipc/cli-client.js", () => ({
   ...realCliClient,
@@ -33,22 +31,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   },
 }));
 
-mock.module("../../util/logger.js", () => ({
-  ...realLogger,
-  getLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-  getCliLogger: () => ({
-    info: (message: string) => logLines.push(message),
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-}));
-
 const { registerAcpCommand } = await import("./acp.js");
 
 function runCommand(args: string[]): Promise<CliCommandRunResult> {
@@ -57,7 +39,6 @@ function runCommand(args: string[]): Promise<CliCommandRunResult> {
 
 beforeEach(() => {
   ipcCalls = [];
-  logLines = [];
   mockIpcResult = { ok: true, result: { sessions: [] } };
   process.exitCode = 0;
 });
@@ -151,10 +132,10 @@ describe("acp sessions", () => {
   });
 
   test("prints a notice when there are no sessions", async () => {
-    const { exitCode } = await runCommand(["acp", "sessions"]);
+    const { exitCode, stdout } = await runCommand(["acp", "sessions"]);
 
     expect(exitCode).toBe(0);
-    expect(logLines).toEqual(["No ACP sessions found."]);
+    expect(stdout).toBe("No ACP sessions found.\n");
   });
 });
 
@@ -174,14 +155,14 @@ describe("acp agents", () => {
       },
     };
 
-    const { exitCode } = await runCommand(["acp", "agents"]);
+    const { exitCode, stdout } = await runCommand(["acp", "agents"]);
 
     expect(exitCode).toBe(0);
     expect(ipcCalls).toEqual([
       { method: "acp_list_agents", params: undefined },
     ]);
-    expect(logLines[0]).toContain("claude-code");
-    expect(logLines[0]).toContain("available");
+    expect(stdout.split("\n")[0]).toContain("claude-code");
+    expect(stdout.split("\n")[0]).toContain("available");
   });
 });
 
@@ -279,7 +260,7 @@ describe("acp delete and clear", () => {
   test("clear --completed --force calls acp_bulk_delete_sessions", async () => {
     mockIpcResult = { ok: true, result: { deleted: 7 } };
 
-    const { exitCode } = await runCommand([
+    const { exitCode, stdout } = await runCommand([
       "acp",
       "clear",
       "--completed",
@@ -293,6 +274,6 @@ describe("acp delete and clear", () => {
         params: { queryParams: { status: "completed" } },
       },
     ]);
-    expect(logLines).toEqual(["Deleted 7 session(s)"]);
+    expect(stdout).toBe("Deleted 7 session(s)\n");
   });
 });
