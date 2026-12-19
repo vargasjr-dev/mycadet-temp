@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type {
   GenerateContentParameters,
@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setCloudAssistantId } from "../../config/env.js";
 import type { Services } from "../../config/schemas/services.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { PLATFORM_PROVIDER_META } from "./provider-meta.js";
@@ -98,19 +99,9 @@ mock.module("openai", () => {
   };
 });
 
-// ---------------------------------------------------------------------------
-// Mock the underlying dependencies that the real context module relies on.
-// This avoids mocking the context module directly and prevents mock conflicts
-// with context.test.ts (which also mocks these same underlying deps).
-// ---------------------------------------------------------------------------
 const defaultWebSearchService: Services["web-search"] = {
   provider: "inference-provider-native",
 };
-
-mock.module("../../config/env.js", () => ({
-  resolveCloudBaseUrl: () => mockCloudBaseUrl,
-  getCloudAssistantId: () => mockCloudAssistantId,
-}));
 
 // The REAL secure-keys module pinned to a live memory backend; managed
 // credentials are seeded under their real credentialKey lookups.
@@ -179,12 +170,9 @@ const MANAGED_FALLBACK_PROVIDERS: string[] = [
   "typesafe",
 ];
 
-let mockCloudBaseUrl = "";
-let mockCloudAssistantId = "";
-
 function enableCloudProxy() {
-  mockCloudBaseUrl = PLATFORM_BASE;
-  mockCloudAssistantId = PLATFORM_ASSISTANT_ID;
+  setConfig("cloud", { baseUrl: PLATFORM_BASE });
+  setCloudAssistantId(PLATFORM_ASSISTANT_ID);
   secureKeys.set(
     credentialKey("cadet", "platform_assistant_id"),
     PLATFORM_ASSISTANT_ID,
@@ -193,8 +181,8 @@ function enableCloudProxy() {
 }
 
 function disableCloudProxy() {
-  mockCloudBaseUrl = "";
-  mockCloudAssistantId = "";
+  setConfig("cloud", {});
+  setCloudAssistantId(undefined);
   secureKeys.delete(credentialKey("cadet", "platform_assistant_id"));
   secureKeys.delete(credentialKey("cadet", "assistant_api_key"));
 }
@@ -242,6 +230,7 @@ function userMsg(text: string): Message {
 // Tests
 // ---------------------------------------------------------------------------
 
+afterEach(() => setCloudAssistantId(undefined));
 beforeEach(() => {
   disableCloudProxy();
   clearUserKeys();

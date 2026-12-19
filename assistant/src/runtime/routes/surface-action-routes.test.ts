@@ -13,6 +13,8 @@ import assert from "node:assert/strict";
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
@@ -51,7 +53,6 @@ const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 // Gateway guardian-delivery list (shared by the route's dev-bypass lookup and
 // the local-principal-trust mapper): null = unreachable, [] = no guardian.
 let mockGuardianList: Array<Record<string, unknown>> | null = [];
-let httpAuthDisabled = false;
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: (_input?: { channelTypes?: string[] }) =>
@@ -69,10 +70,6 @@ mock.module("../../contacts/guardian-delivery-reader.js", () => ({
 // contact here.
 mock.module("../../contacts/contact-store.js", () => ({
   findContactByAddress: () => null,
-}));
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => httpAuthDisabled,
 }));
 
 mock.module("../../daemon/conversation-registry.js", () => ({
@@ -179,6 +176,8 @@ function makeStub(id: string): StubConversation {
 // Setup
 // ---------------------------------------------------------------------------
 
+useTestEnv("DISABLE_HTTP_AUTH");
+
 beforeEach(() => {
   memoryById = null;
   memoryBySurface = null;
@@ -189,7 +188,6 @@ beforeEach(() => {
   getOrCreateCalls.length = 0;
   rawGetCalls.length = 0;
   mockGuardianList = [];
-  httpAuthDisabled = false;
 });
 
 // ---------------------------------------------------------------------------
@@ -389,7 +387,7 @@ describe("triggerSurfaceAction handler", () => {
   });
 
   test("resolves dev-bypass to the guardian principal before threading the turn", async () => {
-    httpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-dev-thread");
     memoryBySurface = live;
@@ -490,7 +488,7 @@ describe("triggerSurfaceAction trust context", () => {
   });
 
   test("dev-bypass resolves the real guardian principal from the gateway", async () => {
-    httpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-dev");
     memoryBySurface = live;
@@ -507,7 +505,7 @@ describe("triggerSurfaceAction trust context", () => {
   });
 
   test("dev-bypass with an empty gateway: unknown (fail closed)", async () => {
-    httpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     // The gateway has no active binding, so dev-bypass cannot translate to a
     mockGuardianList = [];
     const live = makeStub("conv-dev-fallback");

@@ -14,7 +14,6 @@
  * are distinct paths that both answer `{ recorded: false }`.
  */
 import {
-  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -26,31 +25,16 @@ import {
 
 import { z } from "zod";
 
-import * as historyStore from "../../persistence/client-connection-events-store.js";
-
-// ── Module mocks (must be set up before importing the route) ──────────────
-
-let fakeHttpAuthDisabled = false;
-
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => fakeHttpAuthDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
-
-// ── Real imports (after mocks) ────────────────────────────────────────────
-
 import {
   clearHubClients,
   registerHubClient,
 } from "../../__tests__/helpers/hub-clients.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import * as historyStore from "../../persistence/client-connection-events-store.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { ROUTES } from "./client-routes.js";
 import { BadRequestError } from "./errors.js";
 import type { RouteDefinition } from "./types.js";
-
-afterAll(() => {
-  mock.restore();
-});
 
 // ── Test helpers ──────────────────────────────────────────────────────────
 
@@ -84,9 +68,10 @@ function registerClient(args: {
 
 // ── Tests ────────────────────────────────────────────────────────────────
 
+useTestEnv("DISABLE_HTTP_AUTH");
+
 describe("list_clients route — same-user filter", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -149,7 +134,7 @@ describe("list_clients route — same-user filter", () => {
   });
 
   test("auth-disabled mode still filters by caller", async () => {
-    fakeHttpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
     registerClient({ clientId: "client-B1", actorPrincipalId: "user-B" });
     registerClient({
@@ -185,7 +170,6 @@ describe("list_clients route — same-user filter", () => {
 
 describe("report_client_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -298,7 +282,7 @@ describe("report_client_presence route", () => {
   });
 
   test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     registerClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
     const handler = findHandler("report_client_presence");
@@ -319,7 +303,7 @@ describe("report_client_presence route", () => {
   });
 
   test("dev-bypass mode returns recorded false for an unconnected client", () => {
-    fakeHttpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
 
     const handler = findHandler("report_client_presence");
     const result = presenceResponseSchema.parse(
@@ -368,7 +352,6 @@ describe("report_client_presence route", () => {
 
 describe("report_web_presence route", () => {
   beforeEach(() => {
-    fakeHttpAuthDisabled = false;
     clearHubClients(assistantEventHub);
   });
 
@@ -486,7 +469,7 @@ describe("report_web_presence route", () => {
   });
 
   test("dev-bypass mode records presence without an ownership check", () => {
-    fakeHttpAuthDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     registerWebClient({ clientId: "client-A1", actorPrincipalId: "user-A" });
 
     const handler = findHandler("report_web_presence");

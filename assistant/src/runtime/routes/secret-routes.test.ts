@@ -1,14 +1,31 @@
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { eq } from "drizzle-orm";
 
 import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
   ACP_OAUTH_EXPIRES_AT_FIELD,
   ACP_OAUTH_REFRESH_TOKEN_FIELD,
   ACP_OAUTH_TOKEN_FIELD,
   ACP_SERVICE,
 } from "../../acp/acp-credentials.js";
+import {
+  getCloudAssistantId,
+  getCloudOrganizationId,
+  getCloudUserId,
+  setCloudAssistantId,
+  setCloudOrganizationId,
+  setCloudUserId,
+} from "../../config/env.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { providerConnections } from "../../persistence/schema/inference.js";
@@ -50,10 +67,6 @@ const MANAGED_PROVIDERS = [
   "typesafe",
 ] as const;
 
-let cloudAssistantIdOverride: string | undefined;
-let cloudOrganizationIdOverride: string | undefined;
-let platformUserIdOverride: string | undefined;
-
 mock.module("@google/genai", () => ({
   GoogleGenAI: class MockGoogleGenAI {
     constructor(opts: Record<string, unknown>) {
@@ -74,20 +87,6 @@ mock.module("@google/genai", () => ({
       this.status = status;
       this.name = "ApiError";
     }
-  },
-}));
-
-mock.module("../../config/env.js", () => ({
-  resolveCloudBaseUrl: () => CLOUD_BASE_URL,
-  getCloudAssistantId: () => cloudAssistantIdOverride,
-  setCloudAssistantId: (value: string | undefined) => {
-    cloudAssistantIdOverride = value;
-  },
-  setCloudOrganizationId: (value: string | undefined) => {
-    cloudOrganizationIdOverride = value;
-  },
-  setCloudUserId: (value: string | undefined) => {
-    platformUserIdOverride = value;
   },
 }));
 
@@ -294,15 +293,18 @@ function deleteApiKey(name: string) {
 }
 
 describe("secret routes cloud proxy registry sync", () => {
+  afterEach(() => {
+    setCloudAssistantId(undefined);
+    setCloudOrganizationId(undefined);
+    setCloudUserId(undefined);
+  });
   beforeEach(async () => {
     secureKeyStore.clear();
     setWritesFail(false);
     metadataUpserts.length = 0;
     metadataDeletes.length = 0;
     lastGeminiConstructorOpts = null;
-    cloudAssistantIdOverride = undefined;
-    cloudOrganizationIdOverride = undefined;
-    platformUserIdOverride = undefined;
+    setConfig("cloud", { baseUrl: CLOUD_BASE_URL });
     providerRefreshCalls = 0;
     identitySyncCalls = 0;
     avatarSyncCalls = 0;
@@ -374,7 +376,7 @@ describe("secret routes cloud proxy registry sync", () => {
 
   test("deleting a cadet credential is rejected without touching the vault", async () => {
     secureKeyStore.set(ASSISTANT_API_KEY_PATH, "ast-managed-key");
-    cloudAssistantIdOverride = "asst-1";
+    setCloudAssistantId("asst-1");
     await initializeProviders();
 
     for (const name of [
@@ -388,7 +390,7 @@ describe("secret routes cloud proxy registry sync", () => {
     }
 
     expect(secureKeyStore.get(ASSISTANT_API_KEY_PATH)).toBe("ast-managed-key");
-    expect(cloudAssistantIdOverride).toBe("asst-1");
+    expect(getCloudAssistantId()).toBe("asst-1");
     expect(metadataDeletes).toEqual([]);
     expect(providerRefreshCalls).toBe(0);
   });
@@ -466,9 +468,9 @@ describe("secret routes cloud proxy registry sync", () => {
   });
 
   test("unknown cadet credentials are rejected without persisting or binding identity", async () => {
-    cloudAssistantIdOverride = "existing-asst";
-    cloudOrganizationIdOverride = "existing-org";
-    platformUserIdOverride = "existing-user";
+    setCloudAssistantId("existing-asst");
+    setCloudOrganizationId("existing-org");
+    setCloudUserId("existing-user");
 
     // Identity ids are not credentials at all — they resolve from the
     // assistant_api_key via validate and live in the in-memory identity.
@@ -480,9 +482,9 @@ describe("secret routes cloud proxy registry sync", () => {
       secureKeyStore.get(credentialKey("cadet", "cloud_assistant_id")),
     ).toBeUndefined();
     expect(metadataUpserts).toEqual([]);
-    expect(cloudAssistantIdOverride).toBe("existing-asst");
-    expect(cloudOrganizationIdOverride).toBe("existing-org");
-    expect(platformUserIdOverride).toBe("existing-user");
+    expect(getCloudAssistantId()).toBe("existing-asst");
+    expect(getCloudOrganizationId()).toBe("existing-org");
+    expect(getCloudUserId()).toBe("existing-user");
     expect(identitySyncCalls).toBe(0);
     expect(avatarSyncCalls).toBe(0);
   });
@@ -490,14 +492,14 @@ describe("secret routes cloud proxy registry sync", () => {
   test("an unknown cadet credential does not delete leftover vault copies", async () => {
     const key = credentialKey("cadet", "cloud_assistant_id");
     secureKeyStore.set(key, "leftover-asst");
-    cloudAssistantIdOverride = "asst-1";
+    setCloudAssistantId("asst-1");
 
     await expect(
       addCredential("cadet:cloud_assistant_id", "   "),
     ).rejects.toThrow("Unknown cadet credential: cloud_assistant_id");
 
     expect(secureKeyStore.get(key)).toBe("leftover-asst");
-    expect(cloudAssistantIdOverride).toBe("asst-1");
+    expect(getCloudAssistantId()).toBe("asst-1");
     expect(metadataDeletes).toEqual([]);
     expect(identitySyncCalls).toBe(0);
     expect(avatarSyncCalls).toBe(0);

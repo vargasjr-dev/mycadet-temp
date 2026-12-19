@@ -156,11 +156,6 @@ mock.module("./telephony-credential-preflight.js", () => ({
   resolveTelephonyCredentialReadiness: async () => mockCredentialReadiness,
 }));
 
-mock.module("../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  getGatewayInternalBaseUrl: () => "http://gateway.internal:7830",
-}));
-
 mock.module("./twilio-provider.js", () => ({
   TwilioVoiceProvider: class {
     readonly name = "twilio";

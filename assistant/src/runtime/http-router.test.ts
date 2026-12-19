@@ -19,12 +19,7 @@ import {
 
 import { z } from "zod";
 
-let authDisabled = false;
-const actualEnv = await import("../config/env.js");
-mock.module("../config/env.js", () => ({
-  ...actualEnv,
-  isHttpAuthDisabled: () => authDisabled,
-}));
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 
 type Trust = { trustClass: string };
 const resolveSharedPrincipalFresh = mock(
@@ -146,8 +141,9 @@ afterAll(() => {
   server.stop(true);
 });
 
+useTestEnv("DISABLE_HTTP_AUTH");
+
 beforeEach(() => {
-  authDisabled = false;
   reached = undefined;
   resolveSharedPrincipalFresh.mockReset();
   resolveSharedPrincipalFresh.mockImplementation(async () => ({
@@ -230,7 +226,7 @@ describe("contact-role tokens", () => {
   });
 
   test("refusal holds under the dev auth bypass", async () => {
-    authDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     const response = await dispatch("POST", "messages", CONTACT);
     expect(response.status).toBe(404);
     expect(reached).toBeUndefined();
@@ -328,7 +324,7 @@ describe("other tokens", () => {
   });
 
   test("the dev-bypass guardian is refused on a contact-only route too", async () => {
-    authDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
     const response = await dispatch("POST", "contact-only-probe", GUARDIAN);
     expect(response.status).toBe(404);
   });

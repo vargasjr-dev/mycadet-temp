@@ -199,20 +199,8 @@ describe("attachment upload — trustedSource flag", () => {
   // initializeDb runs the full migration chain (hundreds of steps); under
   // parallel CI load it can exceed bun's default 5s hook timeout, so allow more.
   beforeAll(async () => {
-    // Real env gate: the route only honors trustedSource when HTTP auth is
-    // disabled (the gateway-fronted deployment posture).
-    process.env.DISABLE_HTTP_AUTH = "true";
     await initializeDb();
   }, 30_000);
-
-  afterAll(() => {
-    delete process.env.DISABLE_HTTP_AUTH;
-  });
-
-  beforeEach(() => {
-    // Each test uploads a fresh attachment with unique filename; no per-test
-    // cleanup needed since the staging directory is recreated lazily.
-  });
 
   test("svc_gateway + trustedSource:true accepts a non-allowlisted MIME type", async () => {
     const raw = await uploadRoute.handler(
@@ -498,10 +486,6 @@ describe("HEIC upload normalization wiring", () => {
   });
 });
 
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => true,
-  getAssistantDomain: () => "mycadet.bot",
-}));
 mock.module("../../util/image-conversion.js", () => ({
   convertImageToJpeg: () => FAKE_JPEG,
   isHeifImage: (bytes: Uint8Array) => bytes.length >= 12,

@@ -11,7 +11,6 @@
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -20,6 +19,7 @@ import {
   test,
 } from "bun:test";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import * as syncEvents from "../sync/resource-sync-events.js";
 
 // Stub the event hub to avoid spinning up real SSE infrastructure.
@@ -83,20 +83,6 @@ import {
 } from "./inference-profile-session-routes.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 import type { RouteDefinition } from "./types.js";
-
-const priorDisableHttpAuth = process.env.DISABLE_HTTP_AUTH;
-
-beforeAll(() => {
-  process.env.DISABLE_HTTP_AUTH = "true";
-});
-
-afterAll(() => {
-  if (priorDisableHttpAuth === undefined) {
-    delete process.env.DISABLE_HTTP_AUTH;
-  } else {
-    process.env.DISABLE_HTTP_AUTH = priorDisableHttpAuth;
-  }
-});
 
 // ---------------------------------------------------------------------------
 // DB bootstrap
@@ -196,6 +182,8 @@ function seedConversation(id: string, scheduleJobId?: string): void {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+useTestEnv("DISABLE_HTTP_AUTH");
 
 describe("POST /v1/conversations (createConversation)", () => {
   beforeEach(() => {
@@ -576,9 +564,6 @@ describe("DELETE /v1/conversations/:id (deleteConversation)", () => {
  * - Correct header clears data
  */
 
-// Auth is NOT disabled — we need enforcePolicy to actually check scopes.
-let authDisabled = false;
-
 /** Look up a route's policy by endpoint+method on the route module's ROUTES. */
 function routePolicy(endpoint: string, method?: string) {
   const route = ROUTES.find(
@@ -618,14 +603,12 @@ function buildAuthContext(overrides?: {
 
 describe("DELETE /v1/conversations — route policy", () => {
   test("DELETE /conversations requires settings.write scope", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     expect(policy).not.toBeNull();
     expect(policy!.requiredScopes).toContain("settings.write");
   });
 
   test("chat.write-only token is rejected with 403 for clear-all", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     const ctx = buildAuthContext({
       scopes: ["chat.read", "chat.write"],
@@ -636,7 +619,6 @@ describe("DELETE /v1/conversations — route policy", () => {
   });
 
   test("settings.write token is allowed through clear-all policy", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations", "DELETE");
     const ctx = buildAuthContext({
       scopes: ["settings.write"],
@@ -646,7 +628,6 @@ describe("DELETE /v1/conversations — route policy", () => {
   });
 
   test("single-conversation DELETE only requires chat.write", () => {
-    authDisabled = false;
     const policy = routePolicy("conversations/:id", "DELETE");
     expect(policy).not.toBeNull();
     expect(policy!.requiredScopes).toContain("chat.write");
@@ -709,10 +690,6 @@ describe("DELETE /v1/conversations — route handler", () => {
   });
 });
 
-mock.module("../../config/env.js", () => ({
-  isHttpAuthDisabled: () => authDisabled,
-  hasUngatedHttpAuthDisabled: () => false,
-}));
 mock.module("../../daemon/handlers/conversations.js", () => ({
   cancelGeneration: () => true,
   clearAllConversations: async () => {
@@ -1053,8 +1030,6 @@ describe("PUT /v1/conversations/:id/enabledplugins", () => {
  * when the DB has a pinned profile.
  */
 
-process.env.DISABLE_HTTP_AUTH = "true";
-
 await initializeDb();
 
 describe("conversation HTTP responses include inferenceProfile", () => {
@@ -1064,7 +1039,7 @@ describe("conversation HTTP responses include inferenceProfile", () => {
     await server?.stop();
     server = null;
     clearTables();
-    authDisabled = true;
+    process.env.DISABLE_HTTP_AUTH = "true";
   });
 
   afterAll(async () => {
