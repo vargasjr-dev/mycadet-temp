@@ -385,12 +385,6 @@ describe("approval interception trust-class gates", () => {
   });
 });
 
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => _conversationMocks.get(id),
-}));
-mock.module("../local-actor-identity.js", () => ({
-  findLocalGuardianPrincipalId: async () => _anchorPrincipalId,
-}));
 /**
  * Approval-card editing after a button decision, across channels.
  *
@@ -504,9 +498,6 @@ describe("approval card edit after a button decision", () => {
   });
 });
 
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => _conversationMocks.get(id),
-}));
 /**
  * The inbound handoff of the approval-card message id, driven through the
  * real handler.

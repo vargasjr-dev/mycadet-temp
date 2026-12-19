@@ -1145,63 +1145,6 @@ describe("approval cascading", () => {
   });
 });
 
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => ({ name: "mock-provider" }),
-  initializeProviders: async () => {},
-}));
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
-mock.module("../config/skills.js", () => ({
-  loadSkillCatalog: () => [],
-  loadSkillBySelector: () => ({ skill: null }),
-  ensureSkillIcon: async () => null,
-}));
-mock.module("../persistence/conversation-queries.js", () => ({
-  ...realConversationQueries,
-  listConversations: (...args: Parameters<typeof realListConversations>) =>
-    persistenceMocksActive ? [] : realListConversations(...args),
-}));
-mock.module("../persistence/attachments-store.js", () => ({
-  ...realAttachmentsStore,
-  uploadAttachment: (...args: Parameters<typeof realUploadAttachment>) =>
-    persistenceMocksActive
-      ? { id: `att-${Date.now()}` }
-      : realUploadAttachment(...args),
-  linkAttachmentToMessage: (...args: Parameters<typeof realLinkAttachment>) =>
-    persistenceMocksActive && realLinkAttachment?.(...args),
-}));
-mock.module("../persistence/llm-usage-store.js", () => ({
-  ...realLlmUsageStore,
-  recordUsageEvent: (...args: Parameters<typeof realRecordUsageEvent>) =>
-    persistenceMocksActive
-      ? { id: "mock-id", createdAt: Date.now() }
-      : realRecordUsageEvent(...args),
-  listUsageEvents: (...args: Parameters<typeof realListUsageEvents>) =>
-    persistenceMocksActive ? [] : realListUsageEvents(...args),
-}));
-mock.module("./loop.js", () => ({
-  AgentLoop: class {
-    compactionCircuit = new CompactionCircuit("test-conv");
-    constructor() {}
-    getToolTokenBudget() {
-      return 0;
-    }
-    getResolvedTools() {
-      return [];
-    }
-    getActiveModel() {
-      return undefined;
-    }
-    async run(_options: {
-      messages: Message[];
-      onEvent: (event: AgentEvent) => void;
-    }): Promise<Message[]> {
-      return [];
-    }
-  },
-}));
-
 /**
  * Behavioral tests for centralized confirmation state emissions and
  * activity version ordering.

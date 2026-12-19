@@ -2,42 +2,22 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { seedApp } from "../../__tests__/helpers/seed-app.js";
-import { ServiceUnavailableError } from "./errors.js";
-import { BadRequestError, NotFoundError } from "./errors.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import {
+  BadRequestError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from "./errors.js";
 
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before any imports that pull in mocked modules
-// ---------------------------------------------------------------------------
-
+// An empty OAuth store exercises the no-install fallback when the bot token is absent.
 const secureKeyValues = useMemorySecureKeyMap();
-let connectionByProvider: Record<string, unknown> = {};
-mock.module("../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (key: string) =>
-    connectionByProvider[key] ?? undefined,
-}));
-
-// The route handler resolves auth via messaging/providers/slack/auth.ts, which
-// imports the OAuth connection resolver. Socket Mode (bot token) never reaches
-// it, but the module must be stubbed so the import graph loads under the
-// partial secure-keys mock.
-mock.module("../../oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: async () => {
-    throw new Error("No OAuth connection (Socket Mode test)");
-  },
-}));
+await initializeDb();
 
 let listConversationsResult: unknown = { ok: true, channels: [] };
-let userInfoResults: Map<string, unknown> = new Map();
-
-let postMessageResult: unknown = {
-  ok: true,
-  ts: "1234567890.123456",
-  channel: "C123",
-  message: { ts: "1234567890.123456", text: "", type: "message" },
-};
+const userInfoResults = new Map<string, unknown>();
 
 let listUsersPages: unknown[] = [{ ok: true, members: [] }];
-let listUsersCalls: Array<{ cursor: string | undefined }> = [];
+const listUsersCalls: Array<{ cursor: string | undefined }> = [];
 mock.module("../../messaging/providers/slack/client.js", () => ({
   listConversations: async () => listConversationsResult,
   userInfo: async (_token: string, userId: string) => {
@@ -52,41 +32,41 @@ mock.module("../../messaging/providers/slack/client.js", () => ({
     _channel: string,
     _text: string,
     _opts?: unknown,
-  ) => postMessageResult,
+  ) => ({
+    ok: true,
+    ts: "1234567890.123456",
+    channel: "C123",
+    message: { ts: "1234567890.123456", text: "", type: "message" },
+  }),
   listUsers: async (_token: string, _limit: number, cursor?: string) => {
     listUsersCalls.push({ cursor });
     return listUsersPages[listUsersCalls.length - 1];
   },
 }));
 
-// ---------------------------------------------------------------------------
-// Import under test (after mocks)
-// ---------------------------------------------------------------------------
-
 const { handleListSlackChannels } =
   await import("./integrations/slack/channels.js");
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+const { handleShareToSlackChannel } =
+  await import("./integrations/slack/share.js");
+const { handleListSlackUsers } = await import("./integrations/slack/users.js");
 
 function configureToken() {
-  // Socket Mode bot token — the connected Channels-page install. resolveSlackAuth
-  // returns it directly for both the presence ("bot") and share-picker ("user")
-  // paths, so no OAuth connection resolution is involved.
   secureKeyValues.set("credential/slack_channel/bot_token", "xoxb-test");
 }
 
 beforeEach(() => {
   secureKeyValues.clear();
-  connectionByProvider = {};
   listConversationsResult = { ok: true, channels: [] };
-  userInfoResults = new Map();
+  userInfoResults.clear();
+  listUsersPages = [{ ok: true, members: [] }];
+  listUsersCalls.length = 0;
 });
 
 describe("handleListSlackChannels", () => {
   test("throws ServiceUnavailableError when no token is configured", async () => {
-    expect(handleListSlackChannels()).rejects.toThrow(ServiceUnavailableError);
+    await expect(handleListSlackChannels()).rejects.toThrow(
+      ServiceUnavailableError,
+    );
   });
 
   test("returns channels sorted by type then name", async () => {
@@ -395,55 +375,11 @@ describe("handleListSlackChannels", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before any imports that pull in mocked modules
-// ---------------------------------------------------------------------------
-//
-// This file covers the share HANDLER's contract: token-not-configured, input
-// validation, app lookup, and the success response shape. Which Slack identity
-// the post authenticates as (always the bot) is proven end-to-end at the wire
-// level in integrations/slack/share.test.ts, so it is deliberately not
-// re-asserted here.
-
-// The route resolves auth via messaging/providers/slack/auth.ts, which imports
-// the OAuth connection resolver; stub it so the import graph loads (Socket Mode
-// never reaches it).
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (key: string) =>
-    connectionByProvider[key] ?? undefined,
-}));
-mock.module("../../oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: async () => {
-    throw new Error("No OAuth connection (Socket Mode test)");
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import under test (after mocks)
-// ---------------------------------------------------------------------------
-
-const { handleShareToSlackChannel } =
-  await import("./integrations/slack/share.js");
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-beforeEach(() => {
-  secureKeyValues.clear();
-  connectionByProvider = {};
-  postMessageResult = {
-    ok: true,
-    ts: "1234567890.123456",
-    channel: "C123",
-    message: { ts: "1234567890.123456", text: "", type: "message" },
-  };
-});
-
+// These tests cover the share handler contract. The wire-level tests in
+// integrations/slack/share.test.ts verify which Slack identity posts the message.
 describe("handleShareToSlackChannel", () => {
   test("throws ServiceUnavailableError when no token is configured", async () => {
-    expect(
+    await expect(
       handleShareToSlackChannel({
         body: { appId: "app1", channelId: "C1" },
       }),
@@ -451,15 +387,15 @@ describe("handleShareToSlackChannel", () => {
   });
 
   test("throws BadRequestError when missing required fields", async () => {
-    secureKeyValues.set("credential/slack_channel/bot_token", "xoxb-test");
-    expect(
+    configureToken();
+    await expect(
       handleShareToSlackChannel({ body: { appId: "app1" } }),
     ).rejects.toThrow(BadRequestError);
   });
 
   test("throws NotFoundError when app not found", async () => {
-    secureKeyValues.set("credential/slack_channel/bot_token", "xoxb-test");
-    expect(
+    configureToken();
+    await expect(
       handleShareToSlackChannel({
         body: { appId: "missing-app", channelId: "C1" },
       }),
@@ -467,7 +403,7 @@ describe("handleShareToSlackChannel", () => {
   });
 
   test("posts message and returns success", async () => {
-    secureKeyValues.set("credential/slack_channel/bot_token", "xoxb-test");
+    configureToken();
     seedApp({ id: "app1", name: "My App", description: "A great app" });
 
     const result: { ok: boolean; ts: string; channel: string } =
@@ -481,42 +417,15 @@ describe("handleShareToSlackChannel", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before any imports that pull in mocked modules
-// ---------------------------------------------------------------------------
-
-// The route resolves auth via messaging/providers/slack/auth.ts, which imports
-// the OAuth connection resolver; stub it so the import graph loads (Socket Mode
-// never reaches it).
-
-// ---------------------------------------------------------------------------
-// Import under test (after mocks)
-// ---------------------------------------------------------------------------
-
-const { handleListSlackUsers } = await import("./integrations/slack/users.js");
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
-function configureTokenSlackUsersRoutes() {
-  secureKeyValues.set("credential/slack_channel/bot_token", "xoxb-test");
-}
-
-beforeEach(() => {
-  secureKeyValues.clear();
-  connectionByProvider = {};
-  listUsersPages = [{ ok: true, members: [] }];
-  listUsersCalls = [];
-});
-
 describe("handleListSlackUsers", () => {
   test("throws ServiceUnavailableError when no token is configured", async () => {
-    expect(handleListSlackUsers()).rejects.toThrow(ServiceUnavailableError);
+    await expect(handleListSlackUsers()).rejects.toThrow(
+      ServiceUnavailableError,
+    );
   });
 
   test("returns normalized users sorted by display name", async () => {
-    configureTokenSlackUsersRoutes();
+    configureToken();
 
     listUsersPages = [
       {
@@ -558,7 +467,7 @@ describe("handleListSlackUsers", () => {
   });
 
   test("excludes deleted users, bots, and slackbot", async () => {
-    configureTokenSlackUsersRoutes();
+    configureToken();
 
     listUsersPages = [
       {
@@ -578,7 +487,7 @@ describe("handleListSlackUsers", () => {
   });
 
   test("paginates through response_metadata.next_cursor", async () => {
-    configureTokenSlackUsersRoutes();
+    configureToken();
 
     listUsersPages = [
       {
@@ -602,13 +511,3 @@ describe("handleListSlackUsers", () => {
     expect(result.users.map((u) => u.id)).toEqual(["U1", "U2"]);
   });
 });
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (key: string) =>
-    connectionByProvider[key] ?? undefined,
-}));
-mock.module("../../oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: async () => {
-    throw new Error("No OAuth connection (Socket Mode test)");
-  },
-}));
