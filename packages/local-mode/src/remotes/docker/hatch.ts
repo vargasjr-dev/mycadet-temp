@@ -11,14 +11,18 @@
  * mechanics a serving host can run.
  */
 
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+} from "node:fs";
 import { arch, platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDevVersion } from "@mycadet/shared";
-import {
-  applyHatchConfig,
-  buildHatchConfigValues,
-} from "../local/hatch-config";
+import { applyHatchConfig } from "../local/hatch-config";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
 import {
@@ -827,10 +831,6 @@ export async function hatchDocker(
       "chown 1001:1001 /workspace /run/assistant-ipc /run/gateway-ipc",
     ]);
 
-    // The hatch's config values ride the assistant's public config API once
-    // the container is up (see the `if (ready)` block below) — no side
-    // channel, the same route a local hatch and the web client use.
-    const hatchConfigValues = buildHatchConfigValues(provider);
     const extraAssistantEnv: Record<string, string> = {};
 
     const hostDeviceId = getOrCreateHostDeviceId();
@@ -915,7 +915,7 @@ export async function hatchDocker(
       await applyHatchConfig({
         gatewayUrl,
         bearerToken: guardianAccessToken,
-        configValues: hatchConfigValues,
+        provider,
         log,
       });
 

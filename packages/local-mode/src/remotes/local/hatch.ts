@@ -14,7 +14,7 @@ import {
   setStartupLogging,
 } from "./common";
 import { withLocalHatchLock } from "./hatch-lock";
-import { applyHatchConfig, buildHatchConfigValues } from "./hatch-config";
+import { applyHatchConfig } from "./hatch-config";
 import { waitForReady } from "../../daemon-readiness";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
@@ -178,8 +178,6 @@ export async function hatchLocal(params: {
     };
   }
 
-  const hatchConfigValues = buildHatchConfigValues(provider);
-
   // Lease a guardian token so the desktop app can import it on first launch
   // instead of hitting /v1/guardian/init itself.
   const maxLeaseAttempts = 3;
@@ -221,7 +219,7 @@ export async function hatchLocal(params: {
   await applyHatchConfig({
     gatewayUrl: getGatewayUrl(entry),
     bearerToken: guardianAccessToken,
-    configValues: hatchConfigValues,
+    provider,
   });
 
   if (provider !== undefined && provider !== null && !guardianAccessToken) {

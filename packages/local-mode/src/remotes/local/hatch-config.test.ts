@@ -1,46 +1,55 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { applyHatchConfig, buildHatchConfigValues } from "./hatch-config";
+import { applyHatchConfig } from "./hatch-config";
 
 describe("hatch-config", () => {
-  test("buildHatchConfigValues seeds the picked provider and the client's timezone", () => {
-    expect(buildHatchConfigValues("anthropic")).toEqual({
-      "llm.default.provider": "anthropic",
-      "ui.detectedTimezone": Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
+  const calls: {
+    path: string;
+    body: unknown;
+    auth: string | null;
+    method: string;
+  }[] = [];
+  const warnings: string[] = [];
+  let status = 200;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname;
+      calls.push({
+        path,
+        body: await req.json(),
+        auth: req.headers.get("Authorization"),
+        method: req.method,
+      });
+      return new Response("{}", { status: calls.length === 1 ? status : 200 });
+    },
   });
-
-  test("buildHatchConfigValues skips internal hatches without provider setup", () => {
-    expect(buildHatchConfigValues(undefined)).toEqual({});
-    expect(buildHatchConfigValues(null)).toEqual({});
+  beforeEach(() => {
+    calls.length = 0;
+    warnings.length = 0;
+    status = 200;
   });
-
-  test("hatch creates the personal connection before selecting its provider", async () => {
-    const calls: { url: string; body: unknown; auth?: string }[] = [];
-    const response = new Response(JSON.stringify({ ok: true }), {
-      status: 200,
+  afterAll(() => {
+    server.stop(true);
+  });
+  function hatch(
+    provider: string | null | undefined,
+    bearerToken = "test-token",
+  ) {
+    return applyHatchConfig({
+      gatewayUrl: server.url.href,
+      bearerToken,
+      provider,
+      log: (message) => warnings.push(message),
     });
-    await applyHatchConfig({
-      gatewayUrl: "http://localhost:4444/",
-      bearerToken: "test-token",
-      configValues: {
-        "llm.default.model": "claude-opus-4-7",
-        "llm.default.provider": "anthropic",
-      },
-      fetchImpl: async (url, init) => {
-        calls.push({
-          url: String(url),
-          body: JSON.parse(String(init?.body)),
-          auth: new Headers(init?.headers).get("Authorization") ?? undefined,
-        });
-        return response;
-      },
-    });
-
-    expect(calls.map((c) => c.url)).toEqual([
-      "http://localhost:4444/v1/inference/provider-connections",
-      "http://localhost:4444/v1/config/set",
-      "http://localhost:4444/v1/config/set",
+  }
+  test("creates the personal connection before selecting its provider and timezone", async () => {
+    await hatch("anthropic");
+    expect(calls.map((c) => c.path)).toEqual([
+      "/v1/inference/provider-connections",
+      "/v1/config/set",
+      "/v1/config/set",
     ]);
     expect(calls.map((c) => c.body)).toEqual([
       {
@@ -49,107 +58,54 @@ describe("hatch-config", () => {
         label: "Anthropic (Personal)",
         credential: "credential/anthropic/api_key",
       },
-      { path: "llm.default.model", value: "claude-opus-4-7" },
       { path: "llm.default.provider", value: "anthropic" },
+      {
+        path: "ui.detectedTimezone",
+        value: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
     ]);
     for (const call of calls) {
       expect(call.auth).toBe("Bearer test-token");
+      expect(call.method).toBe("POST");
     }
   });
-
   test.each(["cadet", "chatgpt", "ollama", "openai-compatible"])(
-    "does not create a personal connection for %s",
+    "skips personal connection creation for %s",
     async (provider) => {
-      const urls: string[] = [];
-      await applyHatchConfig({
-        gatewayUrl: "http://localhost:4444",
-        bearerToken: "test-token",
-        configValues: { "llm.default.provider": provider },
-        fetchImpl: async (url) => {
-          urls.push(String(url));
-          return new Response("{}");
-        },
-      });
-      expect(urls).toEqual(["http://localhost:4444/v1/config/set"]);
+      await hatch(provider);
+      expect(calls.map((c) => c.path)).toEqual([
+        "/v1/config/set",
+        "/v1/config/set",
+      ]);
     },
   );
-
-  test("a hatch retry keeps the existing personal connection", async () => {
-    const warnings: string[] = [];
-    const methods: string[] = [];
-    await applyHatchConfig({
-      gatewayUrl: "http://localhost:4444",
-      bearerToken: "test-token",
-      configValues: { "llm.default.provider": "openai" },
-      fetchImpl: async (url, init) => {
-        methods.push(String(init?.method));
-        return new Response("{}", {
-          status: String(url).endsWith("provider-connections") ? 409 : 200,
-        });
-      },
-      log: (message) => warnings.push(message),
-    });
-    expect(methods).toEqual(["POST", "POST"]);
+  test("retries preserve the existing personal connection", async () => {
+    status = 409;
+    await hatch("openai");
+    expect(calls.map((c) => c.method)).toEqual(["POST", "POST", "POST"]);
     expect(warnings).toEqual([]);
   });
-
-  test("applyHatchConfig is a no-op without values", async () => {
-    let fetched = false;
-    await applyHatchConfig({
-      gatewayUrl: "http://localhost:4444",
-      bearerToken: "test-token",
-      configValues: {},
-      fetchImpl: async (..._args: unknown[]) => {
-        fetched = true;
-        return new Response("{}", { status: 200 });
-      },
-    });
-    expect(fetched).toBe(false);
+  test("internal hatches skip provider setup", async () => {
+    await hatch(undefined);
+    await hatch(null);
+    expect(calls).toEqual([]);
+    expect(warnings).toEqual([]);
   });
-
-  test("applyHatchConfig skips with a warning when no token was leased", async () => {
-    const warnings: string[] = [];
-    let fetched = false;
-    await applyHatchConfig({
-      gatewayUrl: "http://localhost:4444",
-      configValues: { "llm.default.provider": "anthropic" },
-      fetchImpl: async (..._args: unknown[]) => {
-        fetched = true;
-        return new Response("{}", { status: 200 });
-      },
-      log: (m) => warnings.push(m),
-    });
-    expect(fetched).toBe(false);
-    expect(warnings.join("\n")).toContain("assistant config set");
+  test("no token skips setup with a warning", async () => {
+    await hatch("anthropic", "");
+    expect(calls).toEqual([]);
+    expect(warnings.join(" ")).toContain("assistant config set");
   });
-
-  test("applyHatchConfig keeps applying the remaining keys when one fails", async () => {
-    const paths: string[] = [];
-    const warnings: string[] = [];
-    await applyHatchConfig({
-      gatewayUrl: "http://localhost:4444",
-      bearerToken: "test-token",
-      configValues: {
-        "llm.default.model": "gpt-5.4",
-        "llm.default.provider": "openai",
-      },
-      fetchImpl: async (...args: Parameters<typeof fetch>) => {
-        if (String(args[0]).endsWith("provider-connections"))
-          return new Response("failure", { status: 500 });
-        const body = JSON.parse(String(args[1]?.body)) as { path: string };
-        paths.push(body.path);
-        if (body.path === "llm.default.model") {
-          return new Response("boom", { status: 500 });
-        }
-        return new Response("{}", { status: 200 });
-      },
-      log: (m) => warnings.push(m),
-    });
-
-    // Both keys attempted; the failure warns and names a re-apply path.
-    expect(paths).toEqual(["llm.default.model", "llm.default.provider"]);
-    expect(warnings.join("\n")).toContain("openai-personal");
-    expect(warnings.join("\n")).toContain("llm.default.model");
-    expect(warnings.join("\n")).toContain("assistant config set");
+  test("connection failure still applies both settings", async () => {
+    status = 500;
+    await hatch("openai");
+    expect(calls).toHaveLength(3);
+    expect(warnings.join(" ")).toContain("openai-personal");
+  });
+  test("provider failure still applies the timezone", async () => {
+    status = 500;
+    await hatch("cadet");
+    expect(calls[1]?.body).toMatchObject({ path: "ui.detectedTimezone" });
+    expect(warnings.join(" ")).toContain("llm.default.provider");
   });
 });
