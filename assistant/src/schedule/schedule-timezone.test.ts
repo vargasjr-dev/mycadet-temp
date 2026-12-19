@@ -1,52 +1,40 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-let mockUi: {
-  userTimezone?: string | null;
-  detectedTimezone?: string | null;
-} = {};
-
-mock.module("../config/loader.js", () => ({
-  getConfigReadOnly: () => ({ ui: mockUi }),
-}));
-
-const {
-  resolveScheduleTimezone,
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import {
   expressionCarriesOwnTimezone,
   hourInTimeZone,
-} = await import("./schedule-timezone.js");
-
-afterEach(() => {
-  mockUi = {};
-});
+  resolveScheduleTimezone,
+} from "./schedule-timezone.js";
 
 describe("resolveScheduleTimezone", () => {
   test("an explicit value wins and is canonicalized", () => {
-    mockUi = { userTimezone: "America/New_York" };
+    setConfig("ui", { userTimezone: "America/New_York" });
     expect(resolveScheduleTimezone("America/Los_Angeles")).toBe(
       "America/Los_Angeles",
     );
   });
 
   test("falls back to the configured user timezone (beats detected)", () => {
-    mockUi = {
+    setConfig("ui", {
       userTimezone: "America/New_York",
       detectedTimezone: "America/Chicago",
-    };
+    });
     expect(resolveScheduleTimezone(null)).toBe("America/New_York");
   });
 
   test("falls back to the detected timezone when no user timezone is set", () => {
-    mockUi = { detectedTimezone: "America/Chicago" };
+    setConfig("ui", { detectedTimezone: "America/Chicago" });
     expect(resolveScheduleTimezone(undefined)).toBe("America/Chicago");
   });
 
   test("returns null when nothing is known (host-local is preserved)", () => {
-    mockUi = {};
+    setConfig("ui", {});
     expect(resolveScheduleTimezone(null)).toBeNull();
   });
 
   test("an invalid explicit value is ignored and falls back", () => {
-    mockUi = { userTimezone: "America/New_York" };
+    setConfig("ui", { userTimezone: "America/New_York" });
     expect(resolveScheduleTimezone("Not/AZone")).toBe("America/New_York");
   });
 });

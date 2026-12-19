@@ -42,10 +42,6 @@ let mockIpcResult: {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Mocks - oauth/oauth-store (transitive dep guard for oauth/shared.ts)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Import the module under test (after mocks are registered)
 // ---------------------------------------------------------------------------
 
@@ -243,28 +239,4 @@ mock.module("../../ipc/cli-client.js", () => ({
     }
     throw new Error(`exitFromIpcResult(${r.statusCode ?? "no-status"})`);
   },
-}));
-mock.module("../../oauth/oauth-store.js", () => ({
-  disconnectOAuthProvider: async () => "not-found" as const,
-  getConnection: () => undefined,
-  getConnectionByProvider: () => undefined,
-  listConnections: () => [],
-  deleteConnection: () => false,
-  upsertApp: async () => ({}),
-  getApp: () => undefined,
-  getAppByProviderAndClientId: () => undefined,
-  getMostRecentAppByProvider: () => undefined,
-  listApps: () => [],
-  deleteApp: async () => false,
-  getProvider: () => undefined,
-  listProviders: () => [],
-  registerProvider: () => ({}),
-  updateProvider: () => undefined,
-  deleteProvider: () => false,
-  seedProviders: () => {},
-  getActiveConnection: () => undefined,
-  listActiveConnectionsByProvider: () => [],
-  createConnection: () => ({}),
-  isProviderConnected: () => false,
-  updateConnection: () => ({}),
 }));

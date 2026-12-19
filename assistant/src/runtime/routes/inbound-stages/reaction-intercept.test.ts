@@ -176,9 +176,6 @@ mock.module("../../../daemon/process-message.js", () => ({
 mock.module("../../../daemon/approval-generators.js", () => ({
   createApprovalCopyGenerator: () => ({}),
 }));
-mock.module("../../../persistence/external-conversation-store.js", () => ({
-  upsertBinding: () => {},
-}));
 mock.module("../../../daemon/disk-pressure-guard.js", () => ({
   getDiskPressureStatus: () => ({ level: "ok" }),
 }));
