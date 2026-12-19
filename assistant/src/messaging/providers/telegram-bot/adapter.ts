@@ -5,7 +5,7 @@
  */
 
 import type { OAuthConnection } from "../../../oauth/connection.js";
-import { getConnectionByProvider } from "../../../oauth/oauth-store.js";
+import { syncManualTokenConnection } from "../../../oauth/manual-token-connection.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import { getSecureKeyAsync } from "../../../security/secure-keys.js";
 import type { MessagingProvider } from "../../provider.js";
@@ -32,18 +32,7 @@ export const telegramBotMessagingProvider: MessagingProvider = {
   capabilities: new Set(),
 
   async isConnected(): Promise<boolean> {
-    const conn = getConnectionByProvider("telegram");
-    if (!(conn && conn.status === "active")) {
-      return false;
-    }
-    const botToken = await getBotToken();
-    if (!botToken) {
-      return false;
-    }
-    const webhookSecret = await getSecureKeyAsync(
-      credentialKey("telegram", "webhook_secret"),
-    );
-    return !!webhookSecret;
+    return syncManualTokenConnection("telegram");
   },
 
   async testConnection(_connection?: OAuthConnection): Promise<ConnectionInfo> {

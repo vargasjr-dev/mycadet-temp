@@ -39,7 +39,6 @@ import { startCliIpcServer } from "./ipc/assistant-server.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
-import { backfillManualTokenConnections } from "./oauth/manual-token-connection.js";
 import { seedOAuthProviders } from "./oauth/seed-providers.js";
 import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
 import { getDb } from "./persistence/db-connection.js";
@@ -355,22 +354,6 @@ async function initializeWorkspace(): Promise<void> {
       }
     } catch (err) {
       log.warn({ err }, "Watch timeline sweep failed, continuing startup");
-    }
-
-    // Backfill oauth_connection rows for manual-token providers (Telegram,
-    // Slack channel) that already have stored credentials from before the
-    // oauth_connection migration. Safe to call on every startup.
-    //
-    // Must run AFTER workspace migrations.
-    // Otherwise syncManualTokenConnection sees no stored credentials and
-    // incorrectly removes existing connection rows.
-    try {
-      await backfillManualTokenConnections();
-    } catch (err) {
-      log.warn(
-        { err },
-        "Manual-token connection backfill failed — continuing startup",
-      );
     }
   } // end if (dbReady)
 }

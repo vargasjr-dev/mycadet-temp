@@ -92,7 +92,7 @@ mock.module("./oauth-store.js", () => ({
 // Import module under test (after mocks are registered)
 // ---------------------------------------------------------------------------
 
-const { backfillManualTokenConnections, syncManualTokenConnection } =
+const { syncManualTokenConnection } =
   await import("./manual-token-connection.js");
 import { credentialKey } from "../security/credential-key.js";
 
@@ -155,7 +155,7 @@ describe("syncManualTokenConnection", () => {
       unreachable: false,
     });
 
-    await syncManualTokenConnection("discord_channel");
+    expect(await syncManualTokenConnection("discord_channel")).toBe(true);
 
     expect(createdConnections.map((c) => c.provider)).toContain(
       "discord_channel",
@@ -413,48 +413,5 @@ describe("syncManualTokenConnection", () => {
 
     expect(updatedConnections).toEqual([]);
     expect(connectionStore["telegram"]?.accountInfo).toBe("@existing_bot");
-  });
-});
-
-describe("backfillManualTokenConnections", () => {
-  beforeEach(() => {
-    secureKeyValues.clear();
-    setUnreachableKey(undefined);
-    connectionStore = {};
-    deletedConnectionIds = [];
-    createdConnections = [];
-    updatedConnections = [];
-    telegramBotUsername = undefined;
-    warnings.length = 0;
-  });
-
-  test("propagates non-destructive behavior — unreachable backend leaves all rows untouched", async () => {
-    seedConnection("telegram");
-    seedConnection("slack_channel");
-
-    // All credential reads return unreachable
-    setCredentialResult("telegram", "bot_token", {
-      value: undefined,
-      unreachable: true,
-    });
-    setCredentialResult("telegram", "webhook_secret", {
-      value: undefined,
-      unreachable: true,
-    });
-    setCredentialResult("slack_channel", "bot_token", {
-      value: undefined,
-      unreachable: true,
-    });
-    setCredentialResult("slack_channel", "app_token", {
-      value: undefined,
-      unreachable: true,
-    });
-
-    await backfillManualTokenConnections();
-
-    expect(deletedConnectionIds).toEqual([]);
-    expect(connectionStore["telegram"]).toBeDefined();
-    expect(connectionStore["slack_channel"]).toBeDefined();
-    expect(warnings.length).toBe(2);
   });
 });

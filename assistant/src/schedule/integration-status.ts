@@ -1,8 +1,6 @@
 import { hasTwilioCredentials } from "../calls/twilio-rest.js";
-import {
-  getConnectionByProvider,
-  isProviderConnected,
-} from "../oauth/oauth-store.js";
+import { isProviderConnected } from "../oauth/oauth-store.js";
+import { syncManualTokenConnection } from "../oauth/manual-token-connection.js";
 
 interface IntegrationProbe {
   name: string;
@@ -30,10 +28,7 @@ const INTEGRATION_PROBES: IntegrationProbe[] = [
   {
     name: "Telegram",
     category: "messaging",
-    isConnected: async () => {
-      const conn = getConnectionByProvider("telegram");
-      return !!(conn && conn.status === "active");
-    },
+    isConnected: () => syncManualTokenConnection("telegram"),
   },
 ];
 
