@@ -1214,5 +1214,28 @@
     "checkingDescription": "Comprobando el permiso de notificaciones…",
     "openTabDescription": "Mantén una pestaña de Cadet abierta para recibir avisos. Cerrar o suspender la pestaña, o perder la conexión, pausa la entrega.",
     "enable": "Activar notificaciones"
+  },
+  "activity": {
+    "description": "Todas las herramientas que usó tu asistente, de la más reciente a la más antigua. Las entradas y los resultados se muestran sin secretos. Las entradas antiguas se borran con el tiempo.",
+    "allOutcomes": "Todos los resultados",
+    "allTools": "Todas las herramientas",
+    "outcomeFilterAria": "Filtrar por resultado",
+    "toolFilterAria": "Filtrar por herramienta",
+    "outcome": {
+      "ran": "Ejecutada",
+      "failed": "Falló",
+      "blocked": "Bloqueada"
+    },
+    "loadFailed": "No se pudo cargar la actividad. Puede que tu asistente necesite una actualización.",
+    "retry": "Reintentar",
+    "empty": "Tu asistente aún no ha usado ninguna herramienta.",
+    "noMatches": "Ninguna llamada coincide con estos filtros.",
+    "loadMore": "Cargar más",
+    "untitledConversation": "Conversación sin título",
+    "input": "Entrada",
+    "result": "Resultado",
+    "noResult": "Sin resultado",
+    "risk": "Riesgo: {level}",
+    "openConversation": "Abrir conversación"
   }
 }

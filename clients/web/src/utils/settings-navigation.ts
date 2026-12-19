@@ -9,6 +9,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   BarChart3,
   Bell,
   Bug,
@@ -37,6 +38,7 @@ export const PANEL_IDS = [
   "sounds",
   "privacy",
   "billing",
+  "activity",
   "community",
   "assistant-status",
   "debug",
@@ -107,6 +109,12 @@ export const SETTINGS_SIDEBAR: SidebarItem[] = [
     label: "Usage",
     href: routes.settings.usage,
     icon: BarChart3,
+  },
+  {
+    id: "activity",
+    label: "Activity",
+    href: routes.settings.activity,
+    icon: Activity,
   },
   {
     id: "community",

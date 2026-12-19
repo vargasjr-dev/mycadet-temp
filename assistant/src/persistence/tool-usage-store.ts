@@ -1,9 +1,12 @@
-import { count, desc, lt } from "drizzle-orm";
+import { and, count, desc, eq, lt, notInArray, or } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { runAsyncSqlite } from "../persistence/db-async-query.js";
 import { getDb } from "../persistence/db-connection.js";
-import { toolInvocations } from "../persistence/schema/conversations.js";
+import {
+  conversations,
+  toolInvocations,
+} from "../persistence/schema/conversations.js";
 import { getLogger } from "../util/logger.js";
 
 export interface ToolInvocationRecord {
@@ -57,6 +60,105 @@ export function getRecentInvocations(limit: number) {
     .orderBy(desc(toolInvocations.createdAt))
     .limit(limit)
     .all();
+}
+
+/**
+ * What came of a tool call, as a person reads it. `decision` holds how the
+ * call was allowed ("allow", "prompt", "guardian_auto_approve", …) for calls
+ * that ran, and "error" or "denied" for the two that did not finish.
+ */
+export type ToolInvocationOutcome = "ran" | "failed" | "blocked";
+
+const FAILED_DECISION = "error";
+const BLOCKED_DECISION = "denied";
+
+export function toolInvocationOutcome(decision: string): ToolInvocationOutcome {
+  if (decision === FAILED_DECISION) {
+    return "failed";
+  }
+  if (decision === BLOCKED_DECISION) {
+    return "blocked";
+  }
+  return "ran";
+}
+
+/** Where a page of {@link listToolInvocations} ends: its last row. */
+export interface ToolInvocationCursor {
+  createdAt: number;
+  id: string;
+}
+
+export interface ToolInvocationFilter {
+  limit: number;
+  /** Return rows older than this one only. */
+  before?: ToolInvocationCursor;
+  conversationId?: string;
+  toolName?: string;
+  outcome?: ToolInvocationOutcome;
+}
+
+/**
+ * Tool calls, newest first, each with its conversation's title. Rows that
+ * share a timestamp are ordered by id, so a page boundary between them
+ * neither repeats nor drops one.
+ */
+export function listToolInvocations(filter: ToolInvocationFilter) {
+  const conditions = [];
+  if (filter.before) {
+    conditions.push(
+      or(
+        lt(toolInvocations.createdAt, filter.before.createdAt),
+        and(
+          eq(toolInvocations.createdAt, filter.before.createdAt),
+          lt(toolInvocations.id, filter.before.id),
+        ),
+      ),
+    );
+  }
+  if (filter.conversationId) {
+    conditions.push(eq(toolInvocations.conversationId, filter.conversationId));
+  }
+  if (filter.toolName) {
+    conditions.push(eq(toolInvocations.toolName, filter.toolName));
+  }
+  if (filter.outcome === "failed") {
+    conditions.push(eq(toolInvocations.decision, FAILED_DECISION));
+  } else if (filter.outcome === "blocked") {
+    conditions.push(eq(toolInvocations.decision, BLOCKED_DECISION));
+  } else if (filter.outcome === "ran") {
+    conditions.push(
+      notInArray(toolInvocations.decision, [FAILED_DECISION, BLOCKED_DECISION]),
+    );
+  }
+  return getDb()
+    .select({
+      invocation: toolInvocations,
+      conversationTitle: conversations.title,
+    })
+    .from(toolInvocations)
+    .leftJoin(
+      conversations,
+      eq(conversations.id, toolInvocations.conversationId),
+    )
+    .where(and(...conditions))
+    .orderBy(desc(toolInvocations.createdAt), desc(toolInvocations.id))
+    .limit(filter.limit)
+    .all()
+    .map(({ invocation, conversationTitle }) => ({
+      ...invocation,
+      conversationTitle,
+      outcome: toolInvocationOutcome(invocation.decision),
+    }));
+}
+
+/** Every tool name in the log, for a filter to offer. */
+export function listInvokedToolNames(): string[] {
+  return getDb()
+    .selectDistinct({ toolName: toolInvocations.toolName })
+    .from(toolInvocations)
+    .orderBy(toolInvocations.toolName)
+    .all()
+    .map((row) => row.toolName);
 }
 
 const log = getLogger("audit-log");

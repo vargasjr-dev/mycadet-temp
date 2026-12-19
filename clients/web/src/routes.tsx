@@ -446,6 +446,15 @@ export const routeTree = [
                     },
                   },
                   {
+                    path: "activity",
+                    lazy: {
+                      Component: () =>
+                        import("@/domains/settings/pages/activity-page").then(
+                          (m) => m.ActivityPage,
+                        ),
+                    },
+                  },
+                  {
                     path: "community",
                     lazy: {
                       Component: () =>
