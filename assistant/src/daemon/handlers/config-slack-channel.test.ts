@@ -203,6 +203,48 @@ describe("Slack channel config handler", () => {
     expect(result.connected).toBe(false);
   });
 
+  test("GET leaves existing token policies alone even when catalog writes fail", async () => {
+    for (const field of ["bot_token", "user_token"]) {
+      await setSecureKeyAsync(credentialKey("slack_channel", field), "stored");
+      await upsertCredentialMetadata("slack_channel", field, {
+        allowedTools: [],
+        allowedDomains: [],
+        injectionTemplates: [],
+      });
+    }
+    cesSession.failSet = true;
+    expect(await getSlackChannelConfig()).toMatchObject({
+      success: true,
+      hasBotToken: true,
+      hasUserToken: true,
+    });
+    for (const field of ["bot_token", "user_token"]) {
+      expect(getCredentialMetadata("slack_channel", field)).toMatchObject({
+        allowedTools: [],
+        allowedDomains: [],
+        injectionTemplates: [],
+      });
+    }
+  });
+
+  test("saving only an app token preserves the existing bot policy", async () => {
+    await setSecureKeyAsync(
+      credentialKey("slack_channel", "bot_token"),
+      "xoxb-stored",
+    );
+    await upsertCredentialMetadata("slack_channel", "bot_token", {
+      allowedTools: [],
+    });
+    const result = await setSlackChannelConfig(undefined, "xapp-valid-token");
+    expect(result.connected).toBe(true);
+    const bot = getCredentialMetadata("slack_channel", "bot_token");
+    expect(bot?.allowedTools).toEqual([]);
+    expect(bot?.injectionTemplates).toBeUndefined();
+    expect(
+      getCredentialMetadata("slack_channel", "app_token")?.injectionTemplates,
+    ).toBeUndefined();
+  });
+
   test("GET returns metadata from config when available", async () => {
     oauthConnectionStore["slack_channel"] = {
       id: "conn-slack",
@@ -277,7 +319,19 @@ describe("Slack channel config handler", () => {
     expect(result.teamName).toBe("MyTeam");
     expect(result.teamUrl).toBe("https://myteam.slack.com/");
 
-    // Assert metadata was written to config (not credential metadata)
+    expect(getCredentialMetadata("slack_channel", "bot_token")).toMatchObject({
+      allowedTools: ["bash"],
+      allowedDomains: ["slack.com"],
+      injectionTemplates: [
+        {
+          hostPattern: "slack.com",
+          injectionType: "header",
+          headerName: "Authorization",
+          valuePrefix: "Bearer ",
+        },
+      ],
+    });
+
     const slack = jsonObjectSchema.parse(loadRawConfig().slack);
     expect(slack.teamId).toBe("T_TEAM");
     expect(slack.teamName).toBe("MyTeam");

@@ -21,7 +21,6 @@ import {
 } from "../../security/secure-keys.js";
 import {
   deleteCredentialMetadata,
-  getCredentialMetadata,
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
 import { ChannelConfigResultBaseSchema } from "./channel-config-result.js";
@@ -49,54 +48,23 @@ export type SlackChannelConfigResult = z.infer<
   typeof SlackChannelConfigResultSchema
 >;
 
-// -- Helpers --
-
-const SLACK_INJECTION_TEMPLATES = [
-  {
-    hostPattern: "slack.com" as const,
-    injectionType: "header" as const,
-    headerName: "Authorization",
-    valuePrefix: "Bearer ",
-  },
-];
-
-/** Ensure the bot token credential has injection templates for the proxy. */
-async function ensureBotTokenInjectionTemplates(): Promise<void> {
-  await upsertCredentialMetadata("slack_channel", "bot_token", {
+// Proxied bash requests use the Web API tokens. The Socket Mode app
+// token must never be injected into Web API requests.
+async function setSlackWebApiPolicy(
+  field: "bot_token" | "user_token",
+): Promise<void> {
+  await upsertCredentialMetadata("slack_channel", field, {
     allowedTools: ["bash"],
     allowedDomains: ["slack.com"],
-    injectionTemplates: SLACK_INJECTION_TEMPLATES,
+    injectionTemplates: [
+      {
+        hostPattern: "slack.com",
+        injectionType: "header",
+        headerName: "Authorization",
+        valuePrefix: "Bearer ",
+      },
+    ],
   });
-}
-
-/** Ensure the user token credential has injection templates for the proxy. */
-async function ensureUserTokenInjectionTemplates(): Promise<void> {
-  await upsertCredentialMetadata("slack_channel", "user_token", {
-    allowedTools: ["bash"],
-    allowedDomains: ["slack.com"],
-    injectionTemplates: SLACK_INJECTION_TEMPLATES,
-  });
-}
-
-/**
- * Backfill injection templates on the Slack credentials.
- * Called on daemon startup so existing credentials get proxy support.
- */
-export async function backfillSlackInjectionTemplates(): Promise<void> {
-  const botMeta = getCredentialMetadata("slack_channel", "bot_token");
-  if (
-    botMeta &&
-    (!botMeta.injectionTemplates || botMeta.injectionTemplates.length === 0)
-  ) {
-    await ensureBotTokenInjectionTemplates();
-  }
-  const userMeta = getCredentialMetadata("slack_channel", "user_token");
-  if (
-    userMeta &&
-    (!userMeta.injectionTemplates || userMeta.injectionTemplates.length === 0)
-  ) {
-    await ensureUserTokenInjectionTemplates();
-  }
 }
 
 // -- Business logic --
@@ -121,15 +89,6 @@ export async function getSlackChannelConfig(): Promise<SlackChannelConfigResult>
   const conn = getConnectionByProvider("slack_channel");
   const connected =
     !!(conn && conn.status === "active") && hasBotToken && hasAppToken;
-
-  // Backfill injection templates for existing credentials that were stored
-  // before proxy support was added. Safe to call repeatedly (upsert merges).
-  if (hasBotToken) {
-    await ensureBotTokenInjectionTemplates();
-  }
-  if (hasUserToken) {
-    await ensureUserTokenInjectionTemplates();
-  }
 
   const { threadMode } = getConfig().slack;
 
@@ -236,7 +195,7 @@ export async function setSlackChannelConfig(
       );
     }
 
-    await ensureBotTokenInjectionTemplates();
+    await setSlackWebApiPolicy("bot_token");
 
     const raw = loadRawConfig();
     setNestedValue(raw, "slack.teamId", metadata.teamId ?? "");
@@ -399,7 +358,7 @@ export async function setSlackChannelConfig(
       );
     }
 
-    await ensureUserTokenInjectionTemplates();
+    await setSlackWebApiPolicy("user_token");
   }
 
   const hasBotToken = !!(await getSecureKeyAsync(
@@ -425,7 +384,6 @@ export async function setSlackChannelConfig(
   // Sync oauth_connection record so getConnectionByProvider("slack_channel")
   // reflects the current credential state.
   if (hasBotToken && hasAppToken) {
-    await ensureBotTokenInjectionTemplates();
     const accountInfo = metadata.teamName
       ? `${metadata.teamName}${metadata.botUsername ? ` (@${metadata.botUsername})` : ""}`
       : undefined;

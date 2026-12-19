@@ -12,9 +12,11 @@ import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { credentialKey } from "@mycadet/credential-storage";
 import type { CredentialRecord } from "@mycadet/service-contracts/credential-rpc";
 
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { initializeCesClient } from "../credential-execution/ces-runtime.js";
 import {
-  _ensureCesRecordsLoaded,
   _resetCredentialMetadataCacheForTests,
+  ensureCesRecordsLoaded,
   getCredentialMetadata,
   listCredentialRecordsLive,
   upsertCredentialMetadata,
@@ -84,6 +86,37 @@ describe("CES credential record cache", () => {
     }
   });
 
+  test("CES startup loads existing credential policies without rewriting them", async () => {
+    const record = seedStore({
+      service: "slack_channel",
+      field: "bot_token",
+      allowedTools: [],
+      injectionTemplates: [],
+    });
+    const start = session.calls.length;
+    const stop = initializeCesClient();
+    try {
+      await waitFor(
+        () =>
+          session.calls
+            .slice(start)
+            .some((call) => call.method === "list_credential_records"),
+        { timeoutMs: 3000 },
+      );
+      await ensureCesRecordsLoaded();
+      expect(getCredentialMetadata(record.service, record.field)).toMatchObject(
+        record,
+      );
+      expect(
+        session.calls
+          .slice(start)
+          .some((call) => call.method === "set_credential_record"),
+      ).toBe(false);
+    } finally {
+      await stop();
+    }
+  });
+
   test("first catalog read lazy-loads CES records into the in-process cache", async () => {
     seedStore({});
     const listCallsBefore = session.calls.filter(
@@ -91,7 +124,7 @@ describe("CES credential record cache", () => {
     ).length;
 
     getCredentialMetadata("github", "token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
 
     expect(getCredentialMetadata("github", "token")?.credentialId).toBe(
       "cred-1",
@@ -100,7 +133,7 @@ describe("CES credential record cache", () => {
       "bash",
     ]);
     getCredentialMetadata("github", "token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
     const listCallsAfter = session.calls.filter(
       (call) => call.method === "list_credential_records",
     ).length;
@@ -127,7 +160,7 @@ describe("CES credential record cache", () => {
     });
 
     getCredentialMetadata("github", "token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
 
     expect(existsSync(leftoverPath())).toBe(true);
     expect(leftoverContents()).toBe(before);
@@ -151,7 +184,7 @@ describe("CES credential record cache", () => {
     session.failList = true;
 
     getCredentialMetadata("slack_channel", "bot_token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
 
     expect(existsSync(leftoverPath())).toBe(true);
     expect(getCredentialMetadata("slack_channel", "bot_token")).toBeUndefined();
@@ -170,7 +203,7 @@ describe("CES credential record cache", () => {
     writeLeftover(leftoverRecord);
 
     getCredentialMetadata("github", "token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
 
     expect(existsSync(leftoverPath())).toBe(true);
     expect(session.records.size).toBe(0);
@@ -226,7 +259,7 @@ describe("CES credential record cache", () => {
 
     seedStore({});
     getCredentialMetadata("github", "token");
-    await _ensureCesRecordsLoaded();
+    await ensureCesRecordsLoaded();
     await cesRecordBackend.ensureClient();
     expect(existsSync(leftoverPath())).toBe(true);
 
