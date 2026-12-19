@@ -8,6 +8,7 @@ import {
   _resetBackend,
   deleteSecureKeyAsync,
   getActiveBackendName,
+  getProviderKeyAsync,
   getSecureKeyAsync,
   getSecureKeyResultAsync,
   listSecureKeysAsync,
@@ -225,5 +226,91 @@ describe("secure-keys", () => {
       expect(afterAttach.unreachable).toBe(false);
       expect(getActiveBackendName()).toBe("ces-rpc");
     });
+  });
+});
+
+/**
+ * Regression test for the env-var fallback in `getProviderKeyAsync`.
+ *
+ * PR #27126 introduced `getLlmProviderEnvVar` which is LLM-scoped only.
+ * After that PR, calls like `getProviderKeyAsync("brave")`,
+ * `getProviderKeyAsync("perplexity")`, and other search-provider keys stopped
+ * resolving the env var when the secure store was empty, breaking web-search
+ * for users with env-var-sourced search keys. The fix routes the fallback
+ * through `getAnyProviderEnvVar` which consults both the LLM catalog and the
+ * search-provider map.
+ */
+describe("getProviderKeyAsync env-var fallback (regression #27126)", () => {
+  const SAVED_ENV: Record<string, string | undefined> = {};
+  const MANAGED_VARS = [
+    "BRAVE_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "TAVILY_API_KEY",
+    "FIRECRAWL_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+  ];
+
+  beforeEach(() => {
+    _resetBackend();
+    useMemorySecureKeys();
+
+    // Snapshot env so each test starts clean.
+    for (const name of MANAGED_VARS) {
+      SAVED_ENV[name] = process.env[name];
+      delete process.env[name];
+    }
+  });
+
+  afterEach(() => {
+    _resetBackend();
+    for (const name of MANAGED_VARS) {
+      const saved = SAVED_ENV[name];
+      if (saved === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved;
+      }
+    }
+  });
+
+  test("returns BRAVE_API_KEY from process.env when secure store is empty", async () => {
+    process.env.BRAVE_API_KEY = "brave-env-test";
+    expect(await getProviderKeyAsync("brave")).toBe("brave-env-test");
+  });
+
+  test("returns PERPLEXITY_API_KEY from process.env when secure store is empty", async () => {
+    process.env.PERPLEXITY_API_KEY = "pplx-env-test";
+    expect(await getProviderKeyAsync("perplexity")).toBe("pplx-env-test");
+  });
+
+  test("returns TAVILY_API_KEY from process.env when secure store is empty", async () => {
+    process.env.TAVILY_API_KEY = "tavily-env-test";
+    expect(await getProviderKeyAsync("tavily")).toBe("tavily-env-test");
+  });
+
+  test("returns FIRECRAWL_API_KEY from process.env when secure store is empty", async () => {
+    process.env.FIRECRAWL_API_KEY = "fc-env-test";
+    expect(await getProviderKeyAsync("firecrawl")).toBe("fc-env-test");
+  });
+
+  test("returns ANTHROPIC_API_KEY from process.env when secure store is empty (LLM regression)", async () => {
+    process.env.ANTHROPIC_API_KEY = "anthropic-env-test";
+    expect(await getProviderKeyAsync("anthropic")).toBe("anthropic-env-test");
+  });
+
+  test("returns OPENAI_API_KEY from process.env when secure store is empty (LLM regression)", async () => {
+    process.env.OPENAI_API_KEY = "openai-env-test";
+    expect(await getProviderKeyAsync("openai")).toBe("openai-env-test");
+  });
+
+  test("returns undefined for unknown provider even if any env var is set", async () => {
+    process.env.BRAVE_API_KEY = "brave-env-test";
+    expect(await getProviderKeyAsync("unknown-provider")).toBeUndefined();
+  });
+
+  test("returns undefined for keyless ollama even if env has unrelated keys", async () => {
+    process.env.BRAVE_API_KEY = "brave-env-test";
+    expect(await getProviderKeyAsync("ollama")).toBeUndefined();
   });
 });
