@@ -1,8 +1,8 @@
 /**
  * Guardian request expiry sweep.
  *
- * Each round reads a bounded batch of pending requests past their
- * `expiresAt` and, per request, runs the expiry side effects (withdrawing
+ * Each round handles a bounded batch of requests past their deadline or
+ * orphaned by an assistant restart. It runs the expiry side effects (withdrawing
  * the approval cards on every surface, notifying the requester, releasing
  * any in-memory pending interaction), and only then confirms with the
  * gateway's per-request expire CAS. The status flip is the receipt that the
@@ -10,9 +10,8 @@
  * response, a timeout, or a crash at any point leaves the row pending and
  * past-deadline, so the next round lists it again and re-runs its fan-out.
  *
- * That order is safe because every decision path checks `expiresAt` before
- * any write: a past-deadline row is undecidable while it waits for its
- * fan-out. The cost is at-least-once side effects: a round that dies
+ * Before committing a decision, the assistant rejects requests past their
+ * deadline and interactions from earlier processes. A round that dies
  * between the notice and the CAS re-notifies the requester next round,
  * which is the correct trade against silently losing the withdrawal and the
  * notice, since a stale card is an actionable control on every surface that
@@ -30,6 +29,7 @@ import type { GuardianRequestWire } from "@mycadet/gateway-client";
 
 import { withdrawGuardianRequestCards } from "../../approvals/guardian-card-withdrawal.js";
 import { notifyExpiredGuardianRequest } from "../../approvals/guardian-expiry-notifier.js";
+import { assistantStartedAt } from "../../approvals/guardian-request-expiry.js";
 import {
   expireGuardianRequest,
   listExpiredPendingGuardianRequests,
@@ -55,7 +55,7 @@ let sweepTimer: ReturnType<typeof setInterval> | null = null;
 let sweepInProgress = false;
 
 /**
- * Run one expiry sweep round: read a bounded batch of past-deadline pending
+ * Run one expiry sweep round: read a bounded batch of expired or orphaned
  * requests, run each one's side effects, then confirm each with the
  * gateway's per-request expire CAS (a concurrent decision that wins the
  * race is never overwritten; the CAS requires `pending`). Returns the
@@ -72,7 +72,10 @@ export async function runGuardianExpirySweep(): Promise<number> {
 
   let stale: GuardianRequestWire[];
   try {
-    stale = await listExpiredPendingGuardianRequests(SWEEP_BATCH_LIMIT);
+    stale = await listExpiredPendingGuardianRequests(
+      SWEEP_BATCH_LIMIT,
+      assistantStartedAt,
+    );
   } catch (err) {
     log.warn(
       { err },

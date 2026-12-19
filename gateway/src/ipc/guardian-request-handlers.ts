@@ -18,7 +18,6 @@ import {
   CreateGuardianRequestIpcParamsSchema,
   DecideGuardianRequestIpcParamsSchema,
   ExpireGuardianRequestIpcParamsSchema,
-  ExpireInteractionBoundIpcParamsSchema,
   GUARDIAN_REQUESTS_IPC_METHODS,
   GetGuardianRequestByCallSessionIpcParamsSchema,
   GetGuardianRequestByCodeIpcParamsSchema,
@@ -40,7 +39,6 @@ import {
   createGuardianRequest,
   decideGuardianRequest,
   expireGuardianRequest,
-  expireInteractionBoundRequests,
   getGuardianRequest,
   getGuardianRequestByCode,
   getPendingRequestByCallSession,
@@ -64,10 +62,6 @@ import type { IpcRoute } from "./server.js";
 // callers (`ipcCallPersistent(method)`) send req.params === undefined — every
 // route whose params are all-optional must accept the omitted-params call
 // shape and default it to {}.
-const ExpireInteractionBoundParamsSchema = z.preprocess(
-  (v) => v ?? {},
-  ExpireInteractionBoundIpcParamsSchema,
-);
 const ListExpiredPendingParamsSchema = z.preprocess(
   (v) => v ?? {},
   ListExpiredPendingGuardianRequestsIpcParamsSchema,
@@ -146,20 +140,15 @@ export const guardianRequestRoutes: IpcRoute[] = [
     },
   },
   {
-    // Daemon-boot expiry (daemon-keyed — never run on gateway restart).
-    method: GUARDIAN_REQUESTS_IPC_METHODS.expireInteractionBound,
-    schema: ExpireInteractionBoundParamsSchema,
-    handler: expireInteractionBoundRequests,
-  },
-  {
     // Read-only, bounded: the daemon runs each row's expiry side effects
     // and confirms with the `expire` CAS above, so a row stays listed here
     // until its fan-out actually ran.
     method: GUARDIAN_REQUESTS_IPC_METHODS.listExpiredPending,
     schema: ListExpiredPendingParamsSchema,
     handler: (params?: Record<string, unknown>) => {
-      const { now, limit } = ListExpiredPendingParamsSchema.parse(params);
-      return listExpiredPendingRequests(now, limit);
+      const { now, limit, assistantStartedAt } =
+        ListExpiredPendingParamsSchema.parse(params);
+      return listExpiredPendingRequests(now, limit, assistantStartedAt);
     },
   },
   {

@@ -80,7 +80,7 @@ function makeRequest(
     decidedByPrincipalId: null,
     followupState: null,
     expiresAt: null,
-    createdAt: 0,
+    createdAt: Date.now(),
     updatedAt: 0,
     ...overrides,
   };

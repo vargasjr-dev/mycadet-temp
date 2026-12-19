@@ -482,9 +482,19 @@ describe("reconcileGuardianFeedProjections", () => {
     decidedByPrincipalId: null,
     followupState: null,
     expiresAt: null,
-    createdAt: Date.parse("2026-08-31T12:00:00.000Z"),
+    createdAt: Date.now(),
     updatedAt: Date.parse("2026-08-31T12:00:00.000Z"),
     ...overrides,
+  });
+
+  test("does not recreate an approval card from a previous assistant", async () => {
+    listGuardianRequestsStub = async () => [
+      wireRequest({ id: "old", createdAt: 1, expiresAt: Date.now() + 60_000 }),
+    ];
+    await reconcileGuardianFeedProjections();
+    expect(
+      readHomeFeed().items.some((i) => i.id === guardianFeedItemId("old")),
+    ).toBe(false);
   });
 
   test("backfills an item for a pending request that has none", async () => {

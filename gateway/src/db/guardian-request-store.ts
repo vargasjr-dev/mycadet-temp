@@ -11,7 +11,7 @@ import {
   and,
   desc,
   eq,
-  isNotNull,
+  inArray,
   isNull,
   lt,
   ne,
@@ -21,6 +21,7 @@ import {
 
 import {
   DELIVERY_STATUS,
+  INTERACTION_BOUND_KINDS,
   type GuardianRequestDeliveryWire,
   type GuardianRequestStatus,
   type GuardianRequestWire,
@@ -32,7 +33,7 @@ import { guardianRequestDeliveries, guardianRequests } from "./schema.js";
 
 /**
  * Raw bun:sqlite client — needed where drizzle's run() hides the changes
- * count (CAS guards, bulk-expiry counts).
+ * count (CAS guards).
  */
 function rawClient(): Database {
   return (getGatewayDb() as unknown as { $client: Database }).$client;
@@ -493,55 +494,11 @@ export function resolveGuardianRequest(
 // Expiry
 // ---------------------------------------------------------------------------
 
-/**
- * Request kinds whose resolution depends on the daemon's in-memory
- * `pendingInteractions` Map. These kinds become unresolvable after a daemon
- * restart because the Map is wiped, so the daemon expires them at boot.
- *
- * Persistent kinds (`access_request`, `tool_grant_request`) resolve without
- * pending interactions and remain valid across restarts — they must NOT be
- * expired unconditionally here.
- */
-const INTERACTION_BOUND_KINDS = ["tool_approval", "pending_question"];
-
-/**
- * Bulk-expire interaction-bound pending guardian requests. Called via IPC
- * at daemon startup (daemon-keyed; the gateway never runs this on its own
- * restart): `tool_approval` and `pending_question` die with the daemon's
- * in-memory pendingInteractions map, so they can never complete after a
- * restart.
- *
- * Persistent kinds are deliberately untouched, whatever their deadline:
- * their expiry belongs to the sweep, whose per-request confirmation is what
- * keeps the card-withdrawal and requester-notice fan-out recoverable, and
- * an unconditional flip here would strand exactly the side effects a
- * pre-restart crash left owed. Dedup reads are time-based
- * (`isGuardianRequestExpired`), so a past-deadline row waiting for the
- * sweep suppresses nothing.
- *
- * Returns the number of requests transitioned from pending to expired.
- */
-export function expireAllPendingInteractionBound(): number {
-  const raw = rawClient();
-  const now = Date.now();
-
-  const placeholders = INTERACTION_BOUND_KINDS.map(() => "?").join(", ");
-  return raw
-    .prepare(
-      `UPDATE guardian_requests
-       SET status = 'expired', updated_at = ?
-       WHERE status = 'pending'
-         AND kind IN (${placeholders})`,
-    )
-    .run(now, ...INTERACTION_BOUND_KINDS).changes;
-}
-
 /** Ceiling on one expiry batch, whatever the caller asks for. */
 const MAX_EXPIRED_PENDING_BATCH = 200;
 
 /**
- * List pending requests whose `expiresAt` deadline has passed, oldest
- * deadline first, bounded. Read-only: the status flip is the caller's
+ * List pending requests past their deadline or left by a previous assistant. Read-only: the status flip is the caller's
  * per-request confirmation (`expireGuardianRequest`) after that request's
  * expiry side effects have run, so a row's work stays discoverable here
  * until it is actually done. The bound keeps a round's IPC payload and the
@@ -550,6 +507,7 @@ const MAX_EXPIRED_PENDING_BATCH = 200;
 export function listExpiredPendingGuardianRequests(
   now = Date.now(),
   limit = 50,
+  assistantStartedAt?: number,
 ): GuardianRequest[] {
   const db = getGatewayDb();
   return db
@@ -558,8 +516,15 @@ export function listExpiredPendingGuardianRequests(
     .where(
       and(
         eq(guardianRequests.status, "pending"),
-        isNotNull(guardianRequests.expiresAt),
-        lt(guardianRequests.expiresAt, now),
+        or(
+          lt(guardianRequests.expiresAt, now),
+          assistantStartedAt === undefined
+            ? undefined
+            : and(
+                inArray(guardianRequests.kind, INTERACTION_BOUND_KINDS),
+                lt(guardianRequests.createdAt, assistantStartedAt),
+              ),
+        ),
       ),
     )
     .orderBy(guardianRequests.expiresAt)

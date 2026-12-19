@@ -15,6 +15,7 @@ import type { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import { GuardianActionDecisionRequestSchema } from "../../api/requests/guardian-actions.js";
+import { hasGuardianRequestExpired } from "../../approvals/guardian-request-expiry.js";
 import { listPendingRequestsByScope } from "../../channels/gateway-guardian-requests.js";
 import { isHttpAuthDisabled } from "../../config/env.js";
 import { buildAccessRequestInviteDirective } from "../../notifications/access-request-copy.js";
@@ -140,7 +141,7 @@ export async function listGuardianDecisionPrompts(params: {
 
   for (const req of pendingRequests) {
     // Skip expired requests
-    if (req.expiresAt && new Date(req.expiresAt).getTime() < Date.now()) {
+    if (hasGuardianRequestExpired(req)) {
       continue;
     }
 

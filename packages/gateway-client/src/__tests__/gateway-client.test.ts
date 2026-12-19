@@ -7,6 +7,7 @@
  * 3. HTTP delivery auth headers and error handling.
  */
 
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";

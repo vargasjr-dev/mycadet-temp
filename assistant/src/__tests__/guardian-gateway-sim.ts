@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import {
   DELIVERY_STATUS,
   deriveGuardianRequestSourceType,
+  INTERACTION_BOUND_KINDS,
   isGuardianRequestExpired,
 } from "@mycadet/gateway-client";
 
@@ -379,35 +380,19 @@ export function createGuardianGatewaySim() {
     }
   }
 
-  async function expireInteractionBoundGuardianRequests(): Promise<number> {
-    let expired = 0;
-    const now = Date.now();
-    for (const row of requests.values()) {
-      if (row.status !== "pending") {
-        continue;
-      }
-      // Mirrors the gateway contract: only the kinds that die with the
-      // daemon's in-memory pendingInteractions map expire at boot.
-      // Persistent kinds stay pending, whatever their deadline; their
-      // expiry belongs to the sweep, which owns the fan-out.
-      const interactionBound =
-        row.kind === "tool_approval" || row.kind === "pending_question";
-      if (interactionBound) {
-        row.status = "expired";
-        row.updatedAt = now;
-        expired += 1;
-      }
-    }
-    return expired;
-  }
-
   async function listExpiredPendingGuardianRequests(
     limit = 50,
+    assistantStartedAt = 0,
   ): Promise<SimGuardianRequest[]> {
     const cutoff = Date.now();
     const stale: SimGuardianRequest[] = [];
     for (const row of requests.values()) {
-      if (row.status === "pending" && isGuardianRequestExpired(row, cutoff)) {
+      if (
+        row.status === "pending" &&
+        (isGuardianRequestExpired(row, cutoff) ||
+          (INTERACTION_BOUND_KINDS.some((kind) => kind === row.kind) &&
+            row.createdAt < assistantStartedAt))
+      ) {
         stale.push({ ...row });
       }
     }
@@ -608,7 +593,6 @@ export function createGuardianGatewaySim() {
     updateGuardianRequest,
     decideGuardianRequest,
     expireGuardianRequest,
-    expireInteractionBoundGuardianRequests,
     listExpiredPendingGuardianRequests,
     createGuardianRequestDelivery,
     updateGuardianRequestDelivery,

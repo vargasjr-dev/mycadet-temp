@@ -35,12 +35,12 @@
  */
 
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
-import { isGuardianRequestExpired } from "@mycadet/gateway-client";
 
 import {
   applyGuardianDecision,
   type GuardianDecisionResult,
 } from "../approvals/guardian-decision-primitive.js";
+import { hasGuardianRequestExpired } from "../approvals/guardian-request-expiry.js";
 import type {
   ActorContext,
   ChannelDeliveryContext,
@@ -308,10 +308,10 @@ async function findPendingGuardianRequests(
     return [];
   }
 
-  // Exclude requests that have passed their expiresAt deadline — they can
+  // Exclude requests past their deadline or left by a previous assistant — they can
   // no longer be resolved and should not trigger disambiguation or NL
   // classification.
-  return results.filter((r) => !isGuardianRequestExpired(r));
+  return results.filter((r) => !hasGuardianRequestExpired(r));
 }
 
 /** Map an approval action string to the NL engine's allowed actions for guardians. */

@@ -7,8 +7,7 @@ import { config as dotenvConfig } from "dotenv";
 import { startAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
-import { recoverCalls } from "./calls/call-recovery.js";
-import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
+import { startTwilioProvider } from "./calls/call-recovery.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { validateEnv } from "./config/env.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
@@ -131,7 +130,7 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
-    recoverCalls,
+    startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.
@@ -407,35 +406,6 @@ async function initializeWorkspace(): Promise<void> {
         "Slack injection template backfill failed — continuing startup",
       ),
     );
-
-    // Expire interaction-bound guardian requests (tool_approval,
-    // pending_question) left over from before this process started: their
-    // in-memory pending-interaction session references are gone, so they
-    // can never be completed. The Assistant triggers
-    // the gateway op at its own boot, and the gateway never runs it on its
-    // own restart. Persistent kinds (access_request, tool_grant_request) are
-    // never touched here, whatever their deadline: their expiry belongs to
-    // the periodic sweep, which owns the card-withdrawal and
-    // requester-notice fan-out, and the dedupe reads are deadline-aware so
-    // a past-deadline row waiting for the sweep suppresses nothing.
-    //
-    // Startup must not block on the gateway:
-    // on failure the periodic sweep still reaps time-expired rows, and
-    // decide paths reject interaction-bound strays via pendingInteractions.
-    try {
-      const expiredCount = await expireInteractionBoundGuardianRequests();
-      if (expiredCount > 0) {
-        log.info(
-          { event: "startup_expired_stale_requests", expiredCount },
-          `Expired ${expiredCount} stale guardian request(s) from previous process`,
-        );
-      }
-    } catch (err) {
-      log.warn(
-        { err },
-        "Startup guardian-request expiry failed — continuing in degraded mode",
-      );
-    }
   } // end if (dbReady)
 }
 

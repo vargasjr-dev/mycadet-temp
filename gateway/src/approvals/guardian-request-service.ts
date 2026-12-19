@@ -26,7 +26,6 @@ import {
   type DecideGuardianRequestIpcParams,
   type DecideGuardianRequestIpcResponse,
   deriveGuardianRequestSourceType,
-  type ExpireInteractionBoundIpcResponse,
   type GuardianRequestAclOutcome,
   type GuardianRequestPatch,
   type GuardianRequestWire,
@@ -40,7 +39,6 @@ import { ContactStore } from "../db/contact-store.js";
 import type { GuardianRequest } from "../db/guardian-request-store.js";
 import {
   createGuardianRequest as storeCreateGuardianRequest,
-  expireAllPendingInteractionBound,
   expireGuardianRequest as storeExpireGuardianRequest,
   getByPendingQuestionId,
   getGuardianRequest as storeGetGuardianRequest,
@@ -120,24 +118,16 @@ export function expireGuardianRequest(id: string): void {
 }
 
 /**
- * Daemon-boot expiry: interaction-bound kinds only. Persistent kinds are
- * never touched, whatever their deadline; the periodic sweep owns their
- * expiry and its side effects. Returns the expired-row count.
- */
-export function expireInteractionBoundRequests(): ExpireInteractionBoundIpcResponse {
-  return { expired: expireAllPendingInteractionBound() };
-}
-
-/**
  * Bounded, read-only probe for the daemon's expiry sweep: pending requests
- * past their deadline, oldest first. The daemon confirms each one with
+ * past their deadline or orphaned by an assistant restart. The daemon confirms each one with
  * `expireGuardianRequest` after running its side effects.
  */
 export function listExpiredPendingRequests(
   now?: number,
   limit?: number,
+  assistantStartedAt?: number,
 ): GuardianRequestWire[] {
-  return listExpiredPendingGuardianRequests(now, limit).map(
+  return listExpiredPendingGuardianRequests(now, limit, assistantStartedAt).map(
     toGuardianRequestWire,
   );
 }
