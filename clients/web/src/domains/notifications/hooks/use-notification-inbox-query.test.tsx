@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 
@@ -15,8 +15,8 @@ test.each([true, false])(
   "inbox selects one action endpoint (legacy daemon %s)",
   async (legacy) => {
     const calls: string[] = [];
-    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-      async (input) => {
+    const fetchInbox = Object.assign(
+      async (input: RequestInfo | URL) => {
         const req = new Request(input);
         const path = new URL(req.url).pathname;
         calls.push(req.method + " " + path);
@@ -28,6 +28,7 @@ test.each([true, false])(
         }
         return Response.json({ items: [], updatedAt: "2026-05-01T00:00:00Z" });
       },
+      { preconnect: globalThis.fetch.preconnect },
     );
     const cache = new QueryClient({
       defaultOptions: {
@@ -38,7 +39,7 @@ test.each([true, false])(
     try {
       client.setConfig({
         baseUrl: "https://example.test",
-        fetch: globalThis.fetch,
+        fetch: fetchInbox,
       });
       const { result } = renderHook(() => useNotificationInboxQuery("a"), {
         wrapper: ({ children }) => (
@@ -59,7 +60,6 @@ test.each([true, false])(
           "/n/actions/open",
       ]);
     } finally {
-      fetchSpy.mockRestore();
       cache.clear();
     }
   },

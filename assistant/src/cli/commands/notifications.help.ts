@@ -190,7 +190,7 @@ Examples:
     {
       name: "list",
       description:
-        "List Cadet notifications surfaced by the assistant. Excludes dismissed items by default.",
+        "List items in the Cadet notification inbox. Excludes dismissed items by default.",
       options: [
         {
           flags: "--all",
