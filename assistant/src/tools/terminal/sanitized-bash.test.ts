@@ -1,5 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { buildBashEnv, buildSanitizedEnv } from "./safe-env.js";
 import { runSanitizedBash } from "./sanitized-bash.js";
 
 describe("runSanitizedBash", () => {
@@ -30,5 +40,62 @@ describe("runSanitizedBash", () => {
     const result = await runSanitizedBash("");
     expect(result.error).toBe("command is required");
     expect(result.exitCode).toBeNull();
+  });
+});
+
+const roots: string[] = [];
+
+function install(prefix: string): string {
+  mkdirSync(getWorkspacePluginsDir(), { recursive: true });
+  const dir = mkdtempSync(join(getWorkspacePluginsDir(), prefix));
+  roots.push(dir);
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: prefix }));
+  mkdirSync(join(dir, "bin"));
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of roots.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("plugin executables in Bash", () => {
+  test.skipIf(process.platform === "win32")(
+    "tracks install, disable, re-enable and uninstall",
+    async () => {
+      const dir = install("gym");
+      const executable = join(dir, "bin", "gym");
+      writeFileSync(executable, '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+      const run = async () =>
+        (await runSanitizedBash("gym lessons propose")).stdout.trim();
+      expect(await run()).toBe("lessons propose");
+      const disabled = join(dir, ".disabled");
+      writeFileSync(disabled, "");
+      expect((await runSanitizedBash("command -v gym")).exitCode).toBe(1);
+      rmSync(disabled);
+      expect(await run()).toBe("lessons propose");
+      rmSync(dir, { recursive: true });
+      expect((await runSanitizedBash("command -v gym")).exitCode).toBe(1);
+    },
+  );
+
+  test("keeps existing commands first and orders plugins by install path", () => {
+    const last = join(install("zulu"), "bin");
+    const first = join(install("alpha"), "bin");
+    const original = buildSanitizedEnv().PATH;
+    expect(buildBashEnv().PATH).toBe([original, first, last].join(delimiter));
+    expect(buildSanitizedEnv().PATH).toBe(original);
+  });
+
+  test("skips invalid manifests and bin links into another plugin", () => {
+    const invalid = install("broken");
+    writeFileSync(join(invalid, "package.json"), "{");
+    const link = join(install("linked"), "bin");
+    rmSync(link, { recursive: true });
+    symlinkSync(join(invalid, "bin"), link, "junction");
+    const paths = buildBashEnv().PATH.split(delimiter);
+    expect(paths).not.toContain(link);
+    expect(paths).not.toContain(join(invalid, "bin"));
   });
 });

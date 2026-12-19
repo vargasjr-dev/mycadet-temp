@@ -52,7 +52,7 @@ import type {
   ToolDefinition,
   ToolExecutionResult,
 } from "../types.js";
-import { buildSanitizedEnv } from "./safe-env.js";
+import { buildBashEnv } from "./safe-env.js";
 
 /** Build a credential ref resolution trace for diagnostic logging. */
 function buildCredentialRefTrace(
@@ -295,7 +295,7 @@ export const shellTool = {
       }
     }
 
-    const env = buildSanitizedEnv();
+    const env = buildBashEnv();
     env.__CONVERSATION_ID = context.conversationId;
     applyActivePluginName(env, context.conversationId);
     // Secret binding for reveal-derived chat authority — see reveal-nonce.ts.
