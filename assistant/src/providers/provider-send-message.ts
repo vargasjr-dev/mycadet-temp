@@ -179,12 +179,6 @@ export async function resolveConfiguredProvider(
   const inferenceProvider = resolved.provider;
   let connectionName = resolved.provider_connection;
 
-  // Connection-aware path: every dispatch goes through `provider_connection`.
-  // The boot-time backfill ensures every profile has one in production.
-  // When unset (profile set provider without a connection, test envs that
-  // skip backfill, freshly-installed configs not yet backfilled, or users
-  // who manually cleared the field), try to auto-resolve from the provider
-  // before falling back to null.
   if (!connectionName) {
     // Routing identities name their own connection row; the provider-keyed
     // scan below cannot find them ("chatgpt" rows store provider "openai").

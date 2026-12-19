@@ -45,7 +45,6 @@ import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
 import { ensurePromptFiles } from "./prompts/system-prompt.js";
-import { initializeProviderConnections } from "./providers/inference/backfill.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
 import { floorSeqAbove } from "./runtime/assistant-stream-state.js";
@@ -287,8 +286,6 @@ async function initializeWorkspace(): Promise<void> {
     if (migrationsSettledOk) {
       setDbReady(true);
     }
-
-    initializeProviderConnections();
   } // end if (dbReady)
 }
 

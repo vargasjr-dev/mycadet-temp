@@ -148,7 +148,7 @@ export const CHATGPT_SUBSCRIPTION_CONNECTION_NAME = "chatgpt-subscription";
  * `resolveRoutingIdentity`. `chatgpt` has no adapter factory (upstream is
  * always openai). `cadet` is also a catalog factory id when the derived
  * upstream is cadet. Identity profiles carry no provider_connection;
- * backfill and materialization must not stamp one.
+ * materialization must not stamp one.
  */
 export const ROUTING_IDENTITY_PROVIDERS: ReadonlySet<string> = new Set([
   "cadet",
@@ -233,11 +233,7 @@ export const ProviderConnectionSchema = z
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
     /**
-     * Whether this row is the Cadet Cloud connection (`cadet`). Derived from
-     * `MANAGED_CONNECTION_NAMES` in `connections.ts` at serialize time; the
-     * DB column does not exist. Clients use this to render the read-only
-     * "Cadet" badge + view-only editor and to disable the delete affordance
-     * without mirroring the canonical name list locally.
+     * The built-in Cadet Cloud connection is read-only.
      */
     isManaged: z.boolean(),
   })

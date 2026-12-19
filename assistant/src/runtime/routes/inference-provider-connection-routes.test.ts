@@ -105,11 +105,13 @@ beforeEach(() => {
 // ── GET list ─────────────────────────────────────────────────────────────────
 
 describe("GET inference/provider-connections (list)", () => {
-  test("returns empty list when no connections exist", async () => {
+  test("returns the built-in connection on a fresh install", async () => {
     const result = connectionListSchema.parse(
       await call(findHandler("inference_provider_connections_list"), {}),
     );
-    expect(result.connections).toEqual([]);
+    expect(result.connections).toMatchObject([
+      { name: "cadet", label: "Cadet", isManaged: true },
+    ]);
   });
 
   test("returns all connections when no filter", async () => {
@@ -128,7 +130,7 @@ describe("GET inference/provider-connections (list)", () => {
       await call(findHandler("inference_provider_connections_list"), {}),
     );
     const names = result.connections.map((c) => c.name).sort();
-    expect(names).toEqual(["conn-a", "conn-b"]);
+    expect(names).toEqual(["cadet", "conn-a", "conn-b"]);
   });
 
   test("filters by ?provider= query param", async () => {
@@ -1446,10 +1448,6 @@ describe("Cloud connection write protection", () => {
     });
 
     test("a user-owned row claiming the cloud name stays deletable", async () => {
-      // Boot seeding refuses to overwrite it and managed routing ignores it,
-      // so deleting is the only way to restore the canonical row. The cadet
-      // default resolves to this same name, and that guard must not block the
-      // delete either: the next boot re-seeds the row it points at.
       seedConnection({
         name: "cadet",
         provider: "openai",
@@ -1464,88 +1462,26 @@ describe("Cloud connection write protection", () => {
       const remaining = connectionListSchema.parse(
         await call(findHandler("inference_provider_connections_list"), {}),
       );
-      expect(remaining.connections).toHaveLength(0);
+      expect(remaining.connections).toMatchObject([
+        { name: "cadet", isManaged: true },
+      ]);
     });
   });
 
-  describe("PATCH auth", () => {
-    for (const name of MANAGED_NAMES) {
-      test(`rejects auth change on ${name} from platform to api_key with 400`, async () => {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-
-        const err = await call(
-          findHandler("inference_provider_connections_update"),
-          {
-            pathParams: { name },
-            body: { auth: { type: "api_key", credential: "ref/my-key" } },
-          },
-        ).catch((e: unknown) => e);
-
-        assert(err instanceof BadRequestError, "Expected BadRequestError");
-        expect(err.message).toContain(name);
-        expect(err.message).toContain("cloud-authenticated");
-      });
-
-      test(`rejects auth change on ${name} from platform to none with 400`, async () => {
-        seedConnection({
-          name,
-          provider: name.replace("-managed", ""),
-          auth: { type: "platform" },
-        });
-
-        const err = await call(
-          findHandler("inference_provider_connections_update"),
-          {
-            pathParams: { name },
-            body: { auth: { type: "none" } },
-          },
-        ).catch((e: unknown) => e);
-
-        assert(err instanceof BadRequestError, "Expected BadRequestError");
-        expect(err.message).toContain(name);
-      });
-    }
-
-    test("allows PATCH with auth still set to platform (no-op auth change)", async () => {
-      seedConnection({
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      });
-
-      const result = savedConnectionSchema.parse(
-        await call(findHandler("inference_provider_connections_update"), {
-          pathParams: { name: "cadet" },
-          body: {
-            auth: { type: "platform" },
-            label: "Cadet Cloud Anthropic",
-          },
-        }),
-      );
-      expect(result.label).toBe("Cadet Cloud Anthropic");
-    });
-  });
-
-  describe("PATCH label (allowed)", () => {
-    test("allows relabeling a cloud connection", async () => {
-      seedConnection({
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      });
-
-      const result = savedConnectionSchema.parse(
-        await call(findHandler("inference_provider_connections_update"), {
-          pathParams: { name: "cadet" },
-          body: { auth: { type: "platform" }, label: "Custom Label" },
-        }),
-      );
-      expect(result.label).toBe("Custom Label");
-    });
+  test.each([
+    { label: "Custom Label" },
+    { auth: { type: "api_key", credential: "ref/my-key" } },
+    { auth: { type: "platform" }, label: "Custom Label" },
+  ])("rejects PATCH to the built-in connection %j", async (body) => {
+    const err = await call(
+      findHandler("inference_provider_connections_update"),
+      {
+        pathParams: { name: "cadet" },
+        body,
+      },
+    ).catch((e: unknown) => e);
+    assert(err instanceof BadRequestError);
+    expect(err.message).toContain("read-only");
   });
 });
 
@@ -1697,23 +1633,6 @@ describe("isManaged flag on connection responses", () => {
   });
 
   describe("PATCH update", () => {
-    test("returns isManaged: true after relabeling a cloud connection", async () => {
-      seedConnection({
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      });
-
-      const result = savedConnectionSchema.parse(
-        await call(findHandler("inference_provider_connections_update"), {
-          pathParams: { name: "cadet" },
-          body: { auth: { type: "platform" }, label: "Cadet Anthropic" },
-        }),
-      );
-
-      expect(result.isManaged).toBe(true);
-    });
-
     test("returns isManaged: false after updating a user connection", async () => {
       seedConnection({
         name: "my-openai",

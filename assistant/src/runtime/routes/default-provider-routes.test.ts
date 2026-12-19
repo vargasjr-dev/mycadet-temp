@@ -99,14 +99,6 @@ function seedConnection(opts: {
     .run();
 }
 
-function seedCanonicalCadetConnection(): void {
-  seedConnection({
-    name: "cadet",
-    provider: "cadet",
-    auth: { type: "platform" },
-  });
-}
-
 // ── Setup ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
@@ -130,7 +122,6 @@ describe("GET config/llm/default-provider", () => {
   });
 
   test("cadet + authenticated → ok", async () => {
-    seedCanonicalCadetConnection();
     setConfig("llm", { default: { provider: "cadet" } });
     managedProxyEnabled = true;
     const result = await get();
@@ -139,7 +130,6 @@ describe("GET config/llm/default-provider", () => {
   });
 
   test("cadet + unauthenticated → cadet_unauthenticated naming the fix", async () => {
-    seedCanonicalCadetConnection();
     setConfig("llm", { default: { provider: "cadet" } });
     const result = await get();
     expect(availability(result).status).toBe("cadet_unauthenticated");
@@ -147,7 +137,6 @@ describe("GET config/llm/default-provider", () => {
   });
 
   test("cadet + no platform URL → cadet_unauthenticated naming the URL", async () => {
-    seedCanonicalCadetConnection();
     setConfig("llm", { default: { provider: "cadet" } });
     managedProxyBaseUrl = "";
     const result = await get();
@@ -155,17 +144,7 @@ describe("GET config/llm/default-provider", () => {
     expect(availability(result).message).toContain("cloud URL");
   });
 
-  test("cadet default with no canonical row → missing_connection", async () => {
-    managedProxyEnabled = true;
-    setConfig("llm", { default: { provider: "cadet" } });
-    const result = await get();
-    expect(availability(result).status).toBe("missing_connection");
-  });
-
   test("user-owned connection claiming the cadet name → the cloud's own status", async () => {
-    // seedCanonicalConnections skips reseeding when a user row claims the
-    // name. Dispatch ignores that row and routes through cloud auth, so a
-    // signed-in platform is genuinely usable and reads as ok.
     seedConnection({
       name: "cadet",
       provider: "anthropic",
@@ -262,7 +241,6 @@ describe("GET config/llm/default-provider", () => {
   });
 
   test("cadet + credential store unreachable → unknown, not logged-out", async () => {
-    seedCanonicalCadetConnection();
     setConfig("llm", { default: { provider: "cadet" } });
     setAllUnreachable(true);
     const result = await get();
@@ -270,11 +248,12 @@ describe("GET config/llm/default-provider", () => {
     expect(availability(result).message).toContain("unreachable");
   });
 
-  test("cadet with a dangling explicit connectionName → missing_connection", async () => {
+  test("cadet with a dangling explicit provider_connection → missing_connection", async () => {
     setConfig("llm", {
-      default: { provider: "cadet", connectionName: "ghost" },
+      default: { provider: "cadet", provider_connection: "ghost" },
     });
     const result = await get();
+    expect(result.resolvedConnectionName).toBe("ghost");
     expect(availability(result).status).toBe("missing_connection");
   });
 
