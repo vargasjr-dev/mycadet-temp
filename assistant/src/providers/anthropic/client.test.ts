@@ -67,12 +67,20 @@ function serverToolUseBlock(id: string): Anthropic.ContentBlock {
  * one once exhausted). Both the plain and beta endpoints share the recorder —
  * which endpoint fires depends on the model's beta set.
  */
-function stubProvider(responses: Anthropic.Message[]): {
-  provider: AnthropicProvider;
-  calls: Array<{ messages: Array<{ role: string; content: unknown }> }>;
-} {
-  const provider = new AnthropicProvider("test-key", "claude-opus-4-6");
+function stubProvider(
+  responses: Anthropic.Message[],
+  model = "claude-opus-4-6",
+) {
+  const provider = new AnthropicProvider("test-key", model);
   const wireSchema = z.object({
+    betas: z.array(z.string()).optional(),
+    thinking: z
+      .object({
+        type: z.string().optional(),
+        budget_tokens: z.number().optional(),
+        block_binding: z.unknown().optional(),
+      })
+      .optional(),
     messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
   });
   const calls: Array<z.infer<typeof wireSchema>> = [];
@@ -3965,5 +3973,68 @@ describe("provider serializer leak audit", () => {
         (b) => b.type === "text" && b.text === "visible text",
       ),
     ).toBe(true);
+  });
+});
+
+describe("thinking-block binding controls", () => {
+  test("requests carry the binding beta and drop stale blocks instead of failing", async () => {
+    const { provider, calls } = stubProvider(
+      [makeMessage({ stop_reason: "end_turn", content: [textBlock("ok")] })],
+      "claude-fable-5-2",
+    );
+    await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { thinking: { type: "adaptive" } } },
+    );
+    expect(calls.length).toBe(1);
+    expect(calls[0].betas).toContain("thinking-binding-controls-2026-08-01");
+    const thinking = calls[0].thinking!;
+    expect(thinking.block_binding).toEqual({
+      prefix_mismatch_behavior: "drop_block",
+    });
+  });
+
+  test("the original thinking config fields survive the merge", async () => {
+    const { provider, calls } = stubProvider(
+      [makeMessage({ stop_reason: "end_turn", content: [textBlock("ok")] })],
+      "claude-fable-5-2",
+    );
+    await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { thinking: { type: "enabled", budget_tokens: 2048 } } },
+    );
+    const thinking = calls[0].thinking!;
+    expect(thinking.type).toBe("enabled");
+    expect(thinking.budget_tokens).toBe(2048);
+    expect(thinking.block_binding).toEqual({
+      prefix_mismatch_behavior: "drop_block",
+    });
+  });
+
+  test("calls without thinking carry no block_binding", async () => {
+    const { provider, calls } = stubProvider(
+      [makeMessage({ stop_reason: "end_turn", content: [textBlock("ok")] })],
+      "claude-fable-5-2",
+    );
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+    expect(calls[0].thinking).toBeUndefined();
+    // The binding beta still rides (it is inert without thinking blocks).
+    expect(calls[0].betas).toContain("thinking-binding-controls-2026-08-01");
+  });
+
+  test("Haiku requests stay on the plain endpoint without the binding field", async () => {
+    const { provider, calls } = stubProvider(
+      [makeMessage({ stop_reason: "end_turn", content: [textBlock("ok")] })],
+      "claude-haiku-4-5",
+    );
+    await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { thinking: { type: "adaptive" } } },
+    );
+    expect(calls[0].betas).toBeUndefined();
+    const thinking = calls[0].thinking;
+    expect(thinking?.block_binding).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { type ClientOptions, OpenAI } from "openai/client";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
@@ -8,12 +9,14 @@ import { ToolDefinition } from "../../tools/tool-types.js";
 import { createAbortReason } from "../../util/abort-reasons.js";
 import { ProviderError } from "../../util/errors.js";
 import { FireworksProvider } from "../fireworks/client.js";
+import { GEMINI_3_UNSIGNED_TOOL_CALL_THOUGHT_SIGNATURE } from "../gemini-thought-signature.js";
 import { MinimaxProvider } from "../minimax/client.js";
 import { OllamaProvider } from "../ollama/client.js";
 import {
   openRouterOutputTokenLimitField,
   OpenRouterProvider,
 } from "../openrouter/client.js";
+import { isPlaceholderSentinelText } from "../placeholder-sentinels.js";
 import { RetryProvider } from "../retry.js";
 import type {
   Message,
@@ -22,10 +25,13 @@ import type {
   ProviderResponse,
   SendMessageOptions,
 } from "../types.js";
+import { type ContentBlock, ContextOverflowError } from "../types.js";
 import {
   EMPTY_ASSISTANT_TURN_PLACEHOLDER,
   OpenAIChatCompletionsProvider,
   OpenAIChatCompletionsProvider as OpenAIProvider,
+  type OpenAIChatCompletionsProviderOptions,
+  resetReasoningOptOutRejectersForTests,
 } from "./chat-completions-provider.js";
 
 // ---------------------------------------------------------------------------
@@ -92,42 +98,12 @@ function userMsg(text: string): Message {
   return { role: "user", content: [{ type: "text", text }] };
 }
 
-// Simulate OpenAI.APIError
-class FakeAPIError extends Error {
-  status: number | undefined;
-  constructor(status: number | undefined, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "APIError";
-  }
-}
-
-// Simulate the SDK's transport-failure and caller-abort subclasses; the
-// error normalizer distinguishes them by class, so the mock must define both
-// for suites that share this process.
-class FakeAPIConnectionError extends FakeAPIError {
-  constructor() {
-    super(undefined, "Connection error.");
-    this.name = "APIConnectionError";
-  }
-}
-class FakeAPIUserAbortError extends FakeAPIError {
-  constructor() {
-    super(undefined, "Request was aborted.");
-    this.name = "APIUserAbortError";
-  }
-}
-
 mock.module("openai", () => ({
-  default: class MockOpenAI {
-    static APIError = FakeAPIError;
-    static APIConnectionError = FakeAPIConnectionError;
-    static APIUserAbortError = FakeAPIUserAbortError;
-    constructor(opts: Record<string, unknown>) {
-      lastConstructorOptions = opts;
-    }
-    chat = {
-      completions: {
+  default: class MockOpenAI extends OpenAI {
+    constructor(opts: ClientOptions) {
+      super(opts);
+      lastConstructorOptions = { ...opts };
+      Object.assign(this.chat.completions, {
         create: async (
           params: CapturedCreateParams,
           options?: Record<string, unknown>,
@@ -157,12 +133,10 @@ mock.module("openai", () => ({
             },
           };
         },
-      },
-    };
+      });
+    }
   },
 }));
-
-// Import after mocking
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1087,7 +1061,12 @@ describe("OpenAIProvider", () => {
   // API error handling
   // -----------------------------------------------------------------------
   test("wraps API errors in ProviderError", async () => {
-    shouldThrow = new FakeAPIError(429, "Rate limit exceeded");
+    shouldThrow = new OpenAI.APIError(
+      429,
+      undefined,
+      "Rate limit exceeded",
+      new Headers(),
+    );
 
     try {
       await provider.sendMessage([
@@ -1123,7 +1102,12 @@ describe("OpenAIProvider", () => {
   // Tagged AbortReason propagation
   // -----------------------------------------------------------------------
   test("attaches tagged abortReason to ProviderError wrapping an APIError when signal is aborted with a reason", async () => {
-    shouldThrow = new FakeAPIError(0, "Request was aborted.");
+    shouldThrow = new OpenAI.APIError(
+      0,
+      undefined,
+      "Request was aborted.",
+      new Headers(),
+    );
     const controller = new AbortController();
     const reason = createAbortReason("user_cancel", "test:openai");
     controller.abort(reason);
@@ -1159,7 +1143,12 @@ describe("OpenAIProvider", () => {
   });
 
   test("does not attach abortReason when the signal was aborted with a non-tagged reason", async () => {
-    shouldThrow = new FakeAPIError(0, "Request was aborted.");
+    shouldThrow = new OpenAI.APIError(
+      0,
+      undefined,
+      "Request was aborted.",
+      new Headers(),
+    );
     const controller = new AbortController();
     controller.abort(new Error("plain abort"));
 
@@ -2189,12 +2178,41 @@ describe("FireworksProvider sparse reasoning_effort support (GLM 5.3)", () => {
  * `max_completion_tokens`.
  */
 
+type MockToolCallDelta = {
+  index: number;
+  id?: string;
+  type?: "function";
+  function?: { name?: string; arguments?: string };
+  extra_content?: {
+    google?: { thought_signature?: string; thoughtSignature?: string };
+  };
+};
+
+type ReasoningDetail = {
+  type?: string;
+  summary?: string | null;
+  text?: string | null;
+};
+
+type MockChunkDelta = {
+  content?: unknown;
+  tool_calls?: MockToolCallDelta[];
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  reasoning_details?: ReasoningDetail[] | null;
+};
+
 type MockChunk = {
-  choices: Array<{
-    delta: { content?: string | null };
-    finish_reason?: string | null;
-  }>;
-  usage?: { prompt_tokens: number; completion_tokens: number };
+  choices: Array<{ delta: MockChunkDelta; finish_reason?: string | null }>;
+  model?: string;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+      cache_write_tokens?: number;
+    };
+  };
 };
 
 const OK_CHUNKS: MockChunk[] = [
@@ -2303,5 +2321,2659 @@ describe("openRouterOutputTokenLimitField", () => {
     ["openai/gpt-5.1-codex-mini", "max_completion_tokens"],
   ] as const)("%s -> %s", (model, field) => {
     expect(openRouterOutputTokenLimitField(model)).toBe(field);
+  });
+});
+
+class ExtraBodyProvider extends OpenAIChatCompletionsProvider {
+  protected override buildRequestExtraBody(
+    _options?: SendMessageOptions,
+  ): Record<string, unknown> | undefined {
+    return { directions: { companion: 0.4 } };
+  }
+}
+
+describe("chat-completions extraBody", () => {
+  test("merges subclass extra body fields onto the SDK create params", async () => {
+    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b");
+    let seenParams: Record<string, unknown> | undefined;
+    let seenOptions: Record<string, unknown> | undefined;
+    Object.assign(provider["client"].chat.completions, {
+      create: async (
+        params: Record<string, unknown>,
+        options?: Record<string, unknown>,
+      ) => {
+        seenParams = params;
+        seenOptions = options;
+        return {
+          async *[Symbol.asyncIterator]() {
+            yield {
+              choices: [{ delta: {}, finish_reason: "stop" }],
+              usage: { prompt_tokens: 1, completion_tokens: 1 },
+            };
+          },
+        };
+      },
+    });
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+    expect(seenParams?.directions).toEqual({ companion: 0.4 });
+    expect(seenOptions?.extraBody).toBeUndefined();
+  });
+
+  test("attaches the SDK create params as ProviderError.rawRequest on 4xx", async () => {
+    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
+      providerName: "cadet",
+      providerLabel: "Cadet",
+    });
+    Object.assign(provider["client"].chat.completions, {
+      create: async () => {
+        throw new OpenAI.APIError(
+          400,
+          { detail: "directions are not loaded" },
+          undefined,
+          new Headers(),
+        );
+      },
+    });
+
+    try {
+      await provider.sendMessage([
+        { role: "user", content: [{ type: "text", text: "hi" }] },
+      ]);
+      throw new Error("expected ProviderError");
+    } catch (error) {
+      assert(error instanceof ProviderError, "Expected ProviderError");
+      const rejected = error;
+      expect(rejected.provider).toBe("cadet");
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.rawRequest).toEqual(
+        expect.objectContaining({
+          model: "qwen/qwen3-8b",
+          directions: { companion: 0.4 },
+        }),
+      );
+    }
+  });
+
+  test("attaches the SDK create params as ContextOverflowError.rawRequest", async () => {
+    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
+      providerName: "cadet",
+      providerLabel: "Cadet",
+    });
+    Object.assign(provider["client"].chat.completions, {
+      create: async () => {
+        throw new OpenAI.APIError(
+          400,
+          {
+            message:
+              "This model's maximum context length is 128000 tokens. However, your messages resulted in 150000 tokens.",
+            type: "invalid_request_error",
+            code: "context_length_exceeded",
+          },
+          undefined,
+          new Headers(),
+        );
+      },
+    });
+
+    try {
+      await provider.sendMessage([
+        { role: "user", content: [{ type: "text", text: "hi" }] },
+      ]);
+      throw new Error("expected ContextOverflowError");
+    } catch (error) {
+      assert(
+        error instanceof ContextOverflowError,
+        "Expected ContextOverflowError",
+      );
+      const rejected = error;
+      expect(rejected.provider).toBe("cadet");
+      expect(rejected.rawRequest).toEqual(
+        expect.objectContaining({
+          model: "qwen/qwen3-8b",
+          directions: { companion: 0.4 },
+        }),
+      );
+    }
+  });
+});
+
+const capturedParamsSchema = z.object({
+  messages: z.array(
+    z.object({
+      role: z.string(),
+      content: z
+        .union([z.string(), z.array(z.record(z.string(), z.unknown()))])
+        .optional()
+        .nullable(),
+    }),
+  ),
+});
+type CapturedParams = z.infer<typeof capturedParamsSchema>;
+
+/** Swap `create` for a canned stream that records the request params. */
+function stubCreateCapture(provider: OpenAIChatCompletionsProvider): {
+  params: () => CapturedParams;
+} {
+  let captured: unknown;
+
+  Object.assign(provider["client"].chat.completions, {
+    create: async (params: Record<string, unknown>) => {
+      captured = params;
+      return makeStream(OK_CHUNKS);
+    },
+  });
+  return { params: () => capturedParamsSchema.parse(captured) };
+}
+
+// In the catalog with `supportsAudioInput: true` (Baseten's Inkling).
+const AUDIO_MODEL = "thinkingmachines/inkling";
+// Not in the catalog — must keep the text-placeholder serialization.
+const TEXT_MODEL = "test-model";
+
+function makeProvider(model: string): OpenAIChatCompletionsProvider {
+  return new OpenAIChatCompletionsProvider("test-key", model, {
+    providerName: "baseten",
+    providerLabel: "Baseten",
+  });
+}
+
+function audioFileBlock(mediaType: string, data = "QUJDRA=="): ContentBlock {
+  return {
+    type: "file",
+    source: {
+      type: "base64",
+      media_type: mediaType,
+      data,
+      filename: "clip.audio",
+    },
+  };
+}
+
+function userContentParts(params: CapturedParams): Record<string, unknown>[] {
+  return params.messages.flatMap((m) =>
+    m.role === "user" && Array.isArray(m.content) ? m.content : [],
+  );
+}
+
+describe("chat-completions input_audio serialization", () => {
+  test("wav file block on an audio-capable model becomes an input_audio part", async () => {
+    const provider = makeProvider(AUDIO_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "can you hear this?" },
+          audioFileBlock("audio/wav"),
+        ],
+      },
+    ]);
+
+    const parts = userContentParts(captured.params());
+    expect(parts).toContainEqual({
+      type: "input_audio",
+      input_audio: { data: "QUJDRA==", format: "wav" },
+    });
+    expect(JSON.stringify(parts)).not.toContain("<attached_file");
+  });
+
+  test("mp3 mime maps onto the mp3 format enum", async () => {
+    const provider = makeProvider(AUDIO_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "listen" },
+          audioFileBlock("audio/mpeg"),
+        ],
+      },
+    ]);
+
+    const parts = userContentParts(captured.params());
+    expect(parts).toContainEqual({
+      type: "input_audio",
+      input_audio: { data: "QUJDRA==", format: "mp3" },
+    });
+  });
+
+  test("audio on a model without the capability keeps the text placeholder", async () => {
+    const provider = makeProvider(TEXT_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "can you hear this?" },
+          audioFileBlock("audio/wav"),
+        ],
+      },
+    ]);
+
+    const parts = userContentParts(captured.params());
+    expect(JSON.stringify(parts)).not.toContain("input_audio");
+    expect(parts).toContainEqual({
+      type: "text",
+      text: `<attached_file name="clip.audio" type="audio/wav" />\nNo extracted text available.`,
+    });
+  });
+
+  test("oversize audio falls back to the text placeholder", async () => {
+    const provider = makeProvider(AUDIO_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    // ~12.75 MB decoded (> 12 MB inline cap) without being a real payload.
+    const oversize = "A".repeat(17_000_000);
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "big one" },
+          audioFileBlock("audio/wav", oversize),
+        ],
+      },
+    ]);
+
+    const parts = userContentParts(captured.params());
+    expect(JSON.stringify(parts)).not.toContain("input_audio");
+  });
+
+  test("unsupported audio mime (m4a) falls back to the text placeholder", async () => {
+    const provider = makeProvider(AUDIO_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "voice memo" },
+          audioFileBlock("audio/x-m4a"),
+        ],
+      },
+    ]);
+
+    const parts = userContentParts(captured.params());
+    expect(JSON.stringify(parts)).not.toContain("input_audio");
+    expect(JSON.stringify(parts)).toContain("audio/x-m4a");
+  });
+
+  test("tool_result nested audio is hoisted into the trailing user message when capable", async () => {
+    const provider = makeProvider(AUDIO_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "read the song file" }] },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "file_read", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: "read 4 bytes",
+            contentBlocks: [audioFileBlock("audio/wav")],
+          },
+        ],
+      },
+    ]);
+
+    const params = captured.params();
+    const toolMessages = params.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(1);
+    expect(JSON.stringify(toolMessages)).not.toContain("input_audio");
+    expect(userContentParts(params)).toContainEqual({
+      type: "input_audio",
+      input_audio: { data: "QUJDRA==", format: "wav" },
+    });
+  });
+
+  test("tool_result nested audio stays dropped on a model without the capability", async () => {
+    const provider = makeProvider(TEXT_MODEL);
+    const captured = stubCreateCapture(provider);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "read the song file" }] },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "file_read", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content: "read 4 bytes",
+            contentBlocks: [audioFileBlock("audio/wav")],
+          },
+        ],
+      },
+    ]);
+
+    const serialized = JSON.stringify(captured.params());
+    expect(serialized).not.toContain("input_audio");
+    expect(serialized).not.toContain("QUJDRA==");
+  });
+});
+
+describe("OpenAIChatCompletionsProvider resolvedEndpoint", () => {
+  test("reports the base URL observed from the live SDK client", async () => {
+    // GIVEN a provider configured with an explicit base URL (as managed
+    // inference / Baseten would supply)
+    const provider = new OpenAIChatCompletionsProvider(
+      "test-key",
+      "test-model",
+      {
+        baseURL: "https://inference.example.test/v1",
+      },
+    );
+
+    // AND a stubbed completion stream that leaves the real client instance intact
+    const observedBaseUrl = provider["client"].baseURL;
+    stubCreate(provider);
+
+    // WHEN a message is sent through the provider
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    // THEN the response carries the endpoint read off the live client, not a
+    // hardcoded or config-derived value
+    expect(response.resolvedEndpoint).toBe(observedBaseUrl);
+
+    // AND that endpoint reflects the configured host
+    expect(response.resolvedEndpoint).toContain("inference.example.test");
+  });
+});
+
+type CapturedRequest = Omit<
+  OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
+  "messages"
+> & {
+  reasoning?: unknown;
+  messages: Array<
+    OpenAI.Chat.Completions.ChatCompletionMessageParam & {
+      reasoning?: string;
+      reasoning_content?: string;
+    }
+  >;
+};
+
+function stubProvider(
+  chunks: MockChunk[],
+  options?: OpenAIChatCompletionsProviderOptions & { model?: string },
+) {
+  return stubProviderWithErrors([], chunks, options);
+}
+
+function stubProviderWithErrors(
+  errors: unknown[],
+  chunks: MockChunk[] = OK_CHUNKS,
+  options?: OpenAIChatCompletionsProviderOptions & { model?: string },
+) {
+  const { model = "test-model", ...providerOptions } = options ?? {};
+  const provider = new OpenAIChatCompletionsProvider(
+    "test-key",
+    model,
+    providerOptions,
+  );
+  const requests: CapturedRequest[] = [];
+  const events: ProviderEvent[] = [];
+  const pending = [...errors];
+  Object.assign(provider["client"].chat.completions, {
+    create: async (params: CapturedRequest) => {
+      // Capture each attempt before the fallback mutates its request.
+      requests.push(structuredClone(params));
+      const error = pending.shift();
+      if (error !== undefined) {
+        throw error;
+      }
+      return makeStream(chunks);
+    },
+  });
+  return { provider, requests, events };
+}
+
+async function runStream(
+  provider: OpenAIChatCompletionsProvider,
+  events: ProviderEvent[],
+): Promise<{
+  thinking: string;
+}> {
+  const response = await provider.sendMessage(
+    [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+    {
+      onEvent: (e) => {
+        events.push(e);
+      },
+    },
+  );
+  const thinkingBlock = response.content.find((b) => b.type === "thinking");
+  return { thinking: thinkingBlock?.thinking ?? "" };
+}
+
+describe("OpenAIChatCompletionsProvider reasoning parsing", () => {
+  test("emits flat reasoning_content once (Fireworks/DeepSeek/Together/Groq shape)", async () => {
+    const { provider, events } = stubProvider([
+      { choices: [{ delta: { reasoning_content: "hello " } }] },
+      { choices: [{ delta: { reasoning_content: "world" } }] },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas.map((d) => d.thinking)).toEqual(["hello ", "world"]);
+    expect(thinking).toBe("hello world");
+  });
+
+  test("emits flat reasoning once (OpenRouter non-Kimi shape)", async () => {
+    const { provider, events } = stubProvider([
+      { choices: [{ delta: { reasoning: "step " } }] },
+      { choices: [{ delta: { reasoning: "two" } }] },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas.map((d) => d.thinking)).toEqual(["step ", "two"]);
+    expect(thinking).toBe("step two");
+  });
+
+  test("emits reasoning_details once when only details present", async () => {
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              reasoning_details: [{ type: "reasoning.text", text: "alpha " }],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              reasoning_details: [
+                { type: "reasoning.summary", summary: "beta" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas.map((d) => d.thinking)).toEqual(["alpha ", "beta"]);
+    expect(thinking).toBe("alpha beta");
+  });
+
+  test("skips reasoning.encrypted entries entirely", async () => {
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              reasoning_details: [
+                { type: "reasoning.encrypted", text: "opaque" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas).toEqual([]);
+    expect(thinking).toBe("");
+  });
+
+  test("falls back to flat reasoning when details carry only encrypted entries", async () => {
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              reasoning: "visible ",
+              reasoning_details: [
+                { type: "reasoning.encrypted", text: "opaque" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas.map((d) => d.thinking)).toEqual(["visible "]);
+    expect(thinking).toBe("visible ");
+  });
+
+  test("does NOT double-emit when Kimi K2.6 mirrors text into both fields", async () => {
+    // OpenRouter Kimi K2.6 with `reasoning.summary` set sends the same token
+    // in both `delta.reasoning` and `delta.reasoning_details[].text`. The
+    // structured field is preferred and the flat field is skipped, so each
+    // token appears exactly once in the output stream.
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              reasoning: "it ",
+              reasoning_details: [{ type: "reasoning.text", text: "it " }],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              reasoning: "worked",
+              reasoning_details: [{ type: "reasoning.text", text: "worked" }],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              reasoning: "!",
+              reasoning_details: [{ type: "reasoning.text", text: "!" }],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 3 },
+      },
+    ]);
+    const { thinking } = await runStream(provider, events);
+    const deltas = events.filter((e) => e.type === "thinking_delta");
+    expect(deltas.map((d) => d.thinking)).toEqual(["it ", "worked", "!"]);
+    expect(thinking).toBe("it worked!");
+  });
+
+  test("round-trips prior assistant thinking as reasoning_content when field is set", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "continued" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 4, completion_tokens: 2 },
+        },
+      ],
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "first question" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "hidden chain state", signature: "" },
+          { type: "text", text: "first answer" },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "follow up" }] },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages.find((m) => m.role === "assistant");
+    expect(assistantMsg).toEqual({
+      role: "assistant",
+      content: "first answer",
+      reasoning_content: "hidden chain state",
+    });
+  });
+
+  test("round-trips reasoning_content on assistant messages that carry tool_calls", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            thinking: "need the search tool",
+            signature: "",
+          },
+          { type: "tool_use", id: "call_1", name: "search", input: { q: "x" } },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    expect(params.messages[0]).toEqual({
+      role: "assistant",
+      content: null,
+      reasoning_content: "need the search tool",
+      tool_calls: [
+        {
+          id: "call_1",
+          type: "function",
+          function: { name: "search", arguments: JSON.stringify({ q: "x" }) },
+        },
+      ],
+    });
+  });
+
+  test("uses reasoning field for OpenRouter-style round-trip", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "visible summary", signature: "" },
+          { type: "text", text: "answer" },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    expect(params.messages[0].reasoning).toBe("visible summary");
+    expect(params.messages[0].reasoning_content).toBeUndefined();
+  });
+
+  test("drops thinking blocks when assistantReasoningField is unset", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "reply" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "should be dropped", signature: "" },
+          { type: "text", text: "visible" },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages[0];
+    expect(assistantMsg.content).toBe("visible");
+    expect(assistantMsg.reasoning).toBeUndefined();
+    expect(assistantMsg.reasoning_content).toBeUndefined();
+  });
+
+  test("backfills placeholder content for a reasoning-only assistant turn", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning" },
+    );
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            thinking: "truncated chain of thought",
+            signature: "",
+          },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages.find((m) => m.role === "assistant")!;
+    // content or tool_calls must be set; reasoning alone does not satisfy it.
+    expect(assistantMsg.content).toBe(EMPTY_ASSISTANT_TURN_PLACEHOLDER);
+    expect(assistantMsg.tool_calls).toBeUndefined();
+    expect(assistantMsg.reasoning).toBe("truncated chain of thought");
+    // The placeholder is a recognized sentinel, so it is stripped from
+    // persisted/rendered history if a model echoes it back, and it carries no
+    // control characters that a strict OpenAI-compatible backend might reject.
+    expect(isPlaceholderSentinelText(EMPTY_ASSISTANT_TURN_PLACEHOLDER)).toBe(
+      true,
+    );
+    expect(EMPTY_ASSISTANT_TURN_PLACEHOLDER).not.toContain("\x00");
+  });
+
+  test("backfills placeholder for a whitespace-only assistant turn", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      { role: "assistant", content: [{ type: "text", text: "  \n" }] },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages.find((m) => m.role === "assistant")!;
+    // Validators that trim before checking presence treat whitespace-only
+    // content as absent, so it needs the same placeholder as empty content.
+    expect(assistantMsg.content).toBe(EMPTY_ASSISTANT_TURN_PLACEHOLDER);
+  });
+
+  test("backfills placeholder when thinking is dropped and no text was emitted", async () => {
+    // Custom openai-compatible endpoints do not set assistantReasoningField, so
+    // a Stop during thinking serializes to blank content with no tool calls
+    // unless the backfill guard runs.
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            thinking: "aborted mid-thought",
+            signature: "",
+          },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages.find((m) => m.role === "assistant")!;
+    expect(assistantMsg.content).toBe(EMPTY_ASSISTANT_TURN_PLACEHOLDER);
+    expect(assistantMsg.tool_calls).toBeUndefined();
+    expect(assistantMsg.reasoning).toBeUndefined();
+    expect(assistantMsg.reasoning_content).toBeUndefined();
+  });
+
+  test("backfills placeholder for an empty aborted assistant turn", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "question" }] },
+      { role: "assistant", content: [] },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages.find((m) => m.role === "assistant")!;
+    expect(assistantMsg.content).toBe(EMPTY_ASSISTANT_TURN_PLACEHOLDER);
+  });
+
+  test("does not backfill content when tool calls are present", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "call_1", name: "search", input: { q: "x" } },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    // Tool-call-only assistant messages keep null content (preferred by
+    // Anthropic-proxy/Bedrock backends); the placeholder is only for the
+    // neither-content-nor-tool_calls case. The reasoning field stays omitted
+    // when assistantReasoningField is unset.
+    expect(params.messages[0].content).toBeNull();
+    expect(params.messages[0].reasoning_content).toBeUndefined();
+  });
+
+  test("forwards config.top_p onto the request body", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { top_p: 0.95 } },
+    );
+
+    const params = requests[0];
+    expect(params.top_p).toBe(0.95);
+  });
+
+  test("omits top_p from the request body when not configured", async () => {
+    const { provider, requests } = stubProvider([
+      {
+        choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    const params = requests[0];
+    expect(params.top_p).toBeUndefined();
+  });
+
+  test("skips Anthropic-originated thinking blocks (with signatures)", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            thinking: "anthropic thinking",
+            signature: "sig-abc",
+          },
+          { type: "thinking", thinking: "deepseek thinking", signature: "" },
+          { type: "text", text: "answer" },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    expect(params.messages[0].reasoning_content).toBe("deepseek thinking");
+  });
+
+  test("omits empty reasoning_content on tool-call turns even when the field is set", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "call_1", name: "search", input: { q: "x" } },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    const assistantMsg = params.messages[0];
+    assert(assistantMsg.role === "assistant", "Expected an assistant message");
+    expect(assistantMsg.tool_calls).toEqual([
+      {
+        id: "call_1",
+        type: "function",
+        function: { name: "search", arguments: JSON.stringify({ q: "x" }) },
+      },
+    ]);
+    expect(assistantMsg.reasoning_content).toBeUndefined();
+  });
+
+  test("omits empty reasoning on tool-call turns for the OpenRouter-style field", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "call_1", name: "search", input: { q: "x" } },
+        ],
+      },
+    ]);
+
+    const params = requests[0];
+    expect(params.messages[0].reasoning).toBeUndefined();
+    expect(params.messages[0].reasoning_content).toBeUndefined();
+  });
+
+  test("omits empty reasoning_content on text-only turns even when the field is set", async () => {
+    const { provider, requests } = stubProvider(
+      [
+        {
+          choices: [{ delta: { content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 2, completion_tokens: 1 },
+        },
+      ],
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "plain reply" }],
+      },
+    ]);
+
+    const params = requests[0];
+    expect(params.messages[0].content).toBe("plain reply");
+    expect(params.messages[0].reasoning_content).toBeUndefined();
+  });
+});
+
+function rejection(message: string, status = 400): Error {
+  return Object.assign(new Error(message), { status });
+}
+
+describe("reasoning opt-out rejection fallback", () => {
+  beforeEach(() => {
+    resetReasoningOptOutRejectersForTests();
+  });
+
+  test("remembers a rejecting model and skips the opt-out on later requests", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("reasoning_effort 'none' is not supported for this model")],
+      OK_CHUNKS,
+    );
+    const send = () =>
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        { config: { effort: "none" } },
+      );
+
+    await send();
+    await send();
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2].reasoning_effort).toBeUndefined();
+  });
+
+  test("does not remember when success needed a further compat retry", async () => {
+    // The broad /reasoning/ match misreads the reasoning_content round-trip
+    // error as an opt-out rejection; the request only succeeds after the
+    // backfill retry, so the opt-out itself was never proven unsupported.
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection("reasoning_content must be passed back to the API"),
+        rejection("reasoning_content must be passed back to the API"),
+      ],
+      OK_CHUNKS,
+    );
+    const messages = [
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: "hi" }],
+      },
+      {
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text: "hello" }],
+      },
+      {
+        role: "user" as const,
+        content: [{ type: "text" as const, text: "again" }],
+      },
+    ];
+
+    await provider.sendMessage(messages, { config: { effort: "none" } });
+    await provider.sendMessage(messages, { config: { effort: "none" } });
+
+    expect(requests).toHaveLength(4);
+    expect(requests[3].reasoning_effort).toBe("none");
+  });
+
+  test("retries once without reasoning params when a model rejects the explicit opt-out", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("reasoning_effort 'none' is not supported for this model")],
+      OK_CHUNKS,
+    );
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { effort: "none" } },
+    );
+
+    expect(requests).toHaveLength(2);
+    const first = requests[0];
+    const second = requests[1];
+    expect(first.reasoning_effort).toBe("none");
+    expect(second.reasoning_effort).toBeUndefined();
+    expect(second.reasoning).toBeUndefined();
+    const text = response.content.find((b) => b.type === "text");
+    expect(text?.text).toBe("ok");
+  });
+
+  test("retries once for an OpenRouter-wrapped reasoning rejection (detail in metadata.raw)", async () => {
+    // OpenRouter's SDK APIError.message is the generic wrapper
+    // ("400 Provider returned error"); the real reason lives only in
+    // error.error.metadata.raw, which normalizeOpenAIAPIError promotes into the
+    // normalized message. Matching error.message alone would miss it and the
+    // opt-out rejection would hard-fail instead of retrying.
+    const wrapped = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: "Provider returned error",
+        metadata: {
+          raw: "reasoning_effort 'none' is not supported for this reasoning model",
+          provider_name: "deepseek",
+        },
+      },
+      undefined,
+      new Headers(),
+    );
+    // Guard: the wrapper message carries no reasoning signal, so the fallback
+    // can only fire off the normalized upstream detail.
+    expect(/reasoning/i.test(wrapped.message)).toBe(false);
+
+    const { provider, requests } = stubProviderWithErrors([wrapped], OK_CHUNKS);
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { config: { effort: "none" } },
+    );
+
+    expect(requests).toHaveLength(2);
+    const first = requests[0];
+    const second = requests[1];
+    expect(first.reasoning_effort).toBe("none");
+    expect(second.reasoning_effort).toBeUndefined();
+    expect(second.reasoning).toBeUndefined();
+    const text = response.content.find((b) => b.type === "text");
+    expect(text?.text).toBe("ok");
+  });
+
+  test("does not retry when the request did not opt out of reasoning", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("reasoning_effort is invalid")],
+      OK_CHUNKS,
+    );
+
+    await expect(
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        { config: { effort: "high" } },
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry a 4xx that does not name reasoning", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("invalid api key")],
+      OK_CHUNKS,
+    );
+
+    await expect(
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        { config: { effort: "none" } },
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry server errors", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("reasoning backend unavailable", 500)],
+      OK_CHUNKS,
+    );
+
+    await expect(
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        { config: { effort: "none" } },
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("thinking-mode tool_choice rejection fallback", () => {
+  test("retries once without tool_choice when thinking mode rejects it", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Thinking mode does not support this tool_choice")],
+      OK_CHUNKS,
+    );
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      {
+        tools: [
+          {
+            name: "bash",
+            description: "Run a shell command",
+            input_schema: { type: "object", properties: {} },
+          },
+        ],
+        config: { tool_choice: { type: "none" }, effort: "high" },
+      },
+    );
+
+    expect(requests).toHaveLength(2);
+    const first = requests[0];
+    const second = requests[1];
+    expect(first.tool_choice).toBe("none");
+    expect(first.reasoning_effort).toBe("high");
+    expect(second.tool_choice).toBeUndefined();
+    expect(second.reasoning_effort).toBe("high");
+    expect(
+      jsonObjectSchema.parse(response.rawRequest).tool_choice,
+    ).toBeUndefined();
+    const text = response.content.find((b) => b.type === "text");
+    expect(text?.text).toBe("ok");
+  });
+
+  test("ProviderError.rawRequest is the post-retry params when the retried call fails", async () => {
+    const { provider } = stubProviderWithErrors(
+      [
+        rejection("Thinking mode does not support this tool_choice"),
+        Object.assign(
+          new Error("Thinking mode does not support this tool_choice"),
+          { status: 400 },
+        ),
+      ],
+      OK_CHUNKS,
+    );
+
+    try {
+      await provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        {
+          tools: [
+            {
+              name: "bash",
+              description: "Run a shell command",
+              input_schema: { type: "object", properties: {} },
+            },
+          ],
+          config: { tool_choice: { type: "none" }, effort: "high" },
+        },
+      );
+      throw new Error("expected ProviderError");
+    } catch (error) {
+      assert(error instanceof ProviderError, "Expected ProviderError");
+      const rejected = error;
+      expect(
+        jsonObjectSchema.parse(rejected.rawRequest).tool_choice,
+      ).toBeUndefined();
+      expect(jsonObjectSchema.parse(rejected.rawRequest).reasoning_effort).toBe(
+        "high",
+      );
+    }
+  });
+
+  test("retries once when Kimi rejects a specified tool_choice in thinking mode", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "tool_choice 'specified' is incompatible with thinking enabled",
+        ),
+      ],
+      OK_CHUNKS,
+    );
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      {
+        tools: [
+          {
+            name: "select_pages",
+            description: "Pick relevant memory pages",
+            input_schema: { type: "object", properties: {} },
+          },
+        ],
+        config: {
+          tool_choice: { type: "tool", name: "select_pages" },
+          effort: "high",
+        },
+      },
+    );
+
+    expect(requests).toHaveLength(2);
+    const first = requests[0];
+    const second = requests[1];
+    expect(first.tool_choice).toEqual({
+      type: "function",
+      function: { name: "select_pages" },
+    });
+    expect(first.reasoning_effort).toBe("high");
+    expect(second.tool_choice).toBeUndefined();
+    expect(second.reasoning_effort).toBe("high");
+    const text = response.content.find((b) => b.type === "text");
+    expect(text?.text).toBe("ok");
+  });
+
+  test("retries once for an OpenRouter-wrapped thinking-mode tool_choice rejection", async () => {
+    const wrapped = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: "Provider returned error",
+        metadata: {
+          raw: "[invalid_request_error] Thinking mode does not support this tool_choice",
+          provider_name: "deepseek",
+        },
+      },
+      undefined,
+      new Headers(),
+    );
+    expect(/tool_choice/i.test(wrapped.message)).toBe(false);
+
+    const { provider, requests } = stubProviderWithErrors([wrapped], OK_CHUNKS);
+
+    await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      {
+        tools: [
+          {
+            name: "bash",
+            description: "Run a shell command",
+            input_schema: { type: "object", properties: {} },
+          },
+        ],
+        config: { tool_choice: { type: "none" }, effort: "high" },
+      },
+    );
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].tool_choice).toBe("none");
+    expect(requests[1].tool_choice).toBeUndefined();
+  });
+
+  test("does not retry a 4xx that does not name tool_choice", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("invalid api key")],
+      OK_CHUNKS,
+    );
+
+    await expect(
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        {
+          tools: [
+            {
+              name: "bash",
+              description: "Run a shell command",
+              input_schema: { type: "object", properties: {} },
+            },
+          ],
+          config: { tool_choice: { type: "none" }, effort: "high" },
+        },
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry thinking-mode tool_choice 500s", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Thinking mode does not support this tool_choice", 500)],
+      OK_CHUNKS,
+    );
+
+    await expect(
+      provider.sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        {
+          tools: [
+            {
+              name: "bash",
+              description: "Run a shell command",
+              input_schema: { type: "object", properties: {} },
+            },
+          ],
+          config: { tool_choice: { type: "none" }, effort: "high" },
+        },
+      ),
+    ).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("missing reasoning_content rejection fallback", () => {
+  const toolCallHistory = [
+    {
+      role: "assistant" as const,
+      content: [
+        {
+          type: "tool_use" as const,
+          id: "call_1",
+          name: "search",
+          input: { q: "x" },
+        },
+      ],
+    },
+  ];
+
+  test("retries once with empty reasoning_content when thinking mode requires it", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "The reasoning_content in the thinking mode must be passed back to the API",
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    const response = await provider.sendMessage(toolCallHistory);
+
+    expect(requests).toHaveLength(2);
+    const first = requests[0];
+    const second = requests[1];
+    expect(first.messages[0].reasoning_content).toBeUndefined();
+    expect(second.messages[0].reasoning_content).toBe("");
+    const text = response.content.find((b) => b.type === "text");
+    expect(text?.text).toBe("ok");
+  });
+
+  test("retries once for an OpenRouter-wrapped missing reasoning_content rejection", async () => {
+    const wrapped = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: "Provider returned error",
+        metadata: {
+          raw: "[invalid_request_error] The reasoning_content in the thinking mode must be passed back to the API",
+          provider_name: "deepseek",
+        },
+      },
+      undefined,
+      new Headers(),
+    );
+    expect(/reasoning_content/i.test(wrapped.message)).toBe(false);
+
+    const { provider, requests } = stubProviderWithErrors(
+      [wrapped],
+      OK_CHUNKS,
+      {
+        assistantReasoningField: "reasoning_content",
+      },
+    );
+
+    await provider.sendMessage(toolCallHistory);
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].messages[0].reasoning_content).toBeUndefined();
+    expect(requests[1].messages[0].reasoning_content).toBe("");
+  });
+
+  test("does not retry a 4xx that does not require reasoning_content round-trip", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("invalid api key")],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(toolCallHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry missing reasoning_content 500s", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "The reasoning_content in the thinking mode must be passed back to the API",
+          500,
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(toolCallHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("unknown assistant reasoning field rejection fallback", () => {
+  const thinkingHistory = [
+    {
+      role: "assistant" as const,
+      content: [
+        { type: "thinking" as const, thinking: "hidden chain", signature: "" },
+        { type: "text" as const, text: "answer" },
+      ],
+    },
+  ];
+
+  test.each([
+    [
+      "a strict schema",
+      "Additional properties are not allowed ('reasoning_content' was unexpected)",
+    ],
+    ["Groq", "property 'reasoning_content' is unsupported"],
+  ])(
+    "retries once without reasoning_content when %s rejects it",
+    async (_upstream, message) => {
+      const { provider, requests } = stubProviderWithErrors(
+        [rejection(message)],
+        OK_CHUNKS,
+        { assistantReasoningField: "reasoning_content" },
+      );
+
+      const response = await provider.sendMessage(thinkingHistory);
+
+      expect(requests).toHaveLength(2);
+      const first = requests[0];
+      const second = requests[1];
+      expect(first.messages[0].reasoning_content).toBe("hidden chain");
+      expect(second.messages[0].reasoning_content).toBeUndefined();
+      expect(second.messages[0].content).toBe("answer");
+      const text = response.content.find((b) => b.type === "text");
+      expect(text?.text).toBe("ok");
+    },
+  );
+
+  test("preserves assistant tool calls when stripping an unsupported reasoning_content", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("property 'reasoning_content' is unsupported")],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await provider.sendMessage([
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "hidden chain", signature: "" },
+          {
+            type: "tool_use",
+            id: "call_1",
+            name: "lookup",
+            input: { q: "x" },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "call_1", content: "found" },
+        ],
+      },
+    ]);
+
+    expect(requests).toHaveLength(2);
+    const second = requests[1];
+    const assistant = second.messages.find((m) => m.role === "assistant");
+    expect(assistant?.reasoning_content).toBeUndefined();
+    expect(assistant?.tool_calls?.[0]?.id).toBe("call_1");
+    const toolCall = assistant?.tool_calls?.[0];
+    assert(toolCall?.type === "function", "Expected a function tool call");
+    expect(toolCall.function.name).toBe("lookup");
+  });
+
+  test("does not strip reasoning_content on a must-be-passed-back error", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "The reasoning_content in the thinking mode must be passed back to the API",
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(thinkingHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].messages[0].reasoning_content).toBe("hidden chain");
+  });
+
+  test("does not strip reasoning_content on a 429 output-token limit", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "Rate limit reached for model `qwen/qwen3-32b` in organization `org_x` on tokens per minute (TPM): Limit 1000, Requested 4000.",
+          429,
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(thinkingHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not strip reasoning_content on a 413 input-token limit", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "Request too large for model `qwen/qwen3-32b` in organization `org_x` on tokens per minute (TPM): Limit 7000, Requested 24936.",
+          413,
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(thinkingHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry unknown-field 500s", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "Additional properties are not allowed ('reasoning_content' was unexpected)",
+          500,
+        ),
+      ],
+      OK_CHUNKS,
+      { assistantReasoningField: "reasoning_content" },
+    );
+
+    await expect(provider.sendMessage(thinkingHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("OpenAIChatCompletionsProvider cache usage parsing", () => {
+  test("maps prompt_tokens_details cache fields into usage", async () => {
+    // prompt_tokens is the inclusive total; the cached subset surfaces as
+    // cacheReadInputTokens and the written subset (GPT-5.6+
+    // cache_write_tokens, billed at 1.25x input) as cacheCreationInputTokens.
+    const { provider } = stubProvider([
+      { choices: [{ delta: { content: "ok" } }] },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: {
+          prompt_tokens: 2_006,
+          completion_tokens: 300,
+          prompt_tokens_details: {
+            cached_tokens: 1_920,
+            cache_write_tokens: 64,
+          },
+        },
+      },
+    ]);
+
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    expect(response.usage).toEqual({
+      inputTokens: 2_006,
+      outputTokens: 300,
+      cacheReadInputTokens: 1_920,
+      cacheCreationInputTokens: 64,
+    });
+  });
+
+  test("omits cache fields when prompt_tokens_details is absent", async () => {
+    const { provider } = stubProvider([
+      { choices: [{ delta: { content: "ok" } }] },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 2 },
+      },
+    ]);
+
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    expect(response.usage).not.toHaveProperty("cacheReadInputTokens");
+    expect(response.usage).not.toHaveProperty("cacheCreationInputTokens");
+  });
+});
+
+describe("OpenAIChatCompletionsProvider response model", () => {
+  test("reports the model echoed back by the provider chunks", async () => {
+    const { provider } = stubProvider([
+      { choices: [{ delta: { content: "ok" } }], model: "server-model-xyz" },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+        model: "server-model-xyz",
+      },
+    ]);
+
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    expect(response.model).toBe("server-model-xyz");
+  });
+
+  test("falls back to the configured model when chunks omit `model`", async () => {
+    // opencode/OpenRouter can stream a usage report with no `model` field.
+    // The response must carry the configured model rather than an undefined
+    // that crashes the downstream calibrator and violates the usage-event
+    // NOT NULL constraint on `model`.
+    const { provider } = stubProvider([
+      { choices: [{ delta: { content: "ok" } }] },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 },
+      },
+    ]);
+
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    expect(response.model).toBe("test-model");
+  });
+});
+
+const capturedRequestSchema = z.object({
+  messages: z.array(
+    z.object({
+      role: z.string(),
+      tool_calls: z
+        .array(
+          z.looseObject({
+            id: z.string(),
+            extra_content: z
+              .looseObject({
+                google: z
+                  .looseObject({ thought_signature: z.string().optional() })
+                  .optional(),
+              })
+              .optional(),
+          }),
+        )
+        .optional(),
+    }),
+  ),
+});
+
+const unsignedToolHistory = [
+  {
+    role: "assistant" as const,
+    content: [
+      {
+        type: "tool_use" as const,
+        id: "call_1",
+        name: "search",
+        input: { q: "x" },
+      },
+    ],
+  },
+];
+
+const signedToolHistory = [
+  {
+    role: "assistant" as const,
+    content: [
+      {
+        type: "tool_use" as const,
+        id: "call_1",
+        name: "search",
+        input: { q: "x" },
+        providerMetadata: {
+          gemini: { thoughtSignature: "signed-thought-1" },
+        },
+      },
+    ],
+  },
+];
+
+describe("OpenAIChatCompletionsProvider Gemini thought signature capture", () => {
+  test("captures extra_content.google.thought_signature onto tool_use providerMetadata", async () => {
+    const { provider } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call_signed",
+                  type: "function",
+                  function: { name: "file_read" },
+                  extra_content: {
+                    google: { thought_signature: "signed-thought-1" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  function: { arguments: '{"path":"/tmp/test"}' },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: { prompt_tokens: 4, completion_tokens: 8 },
+      },
+    ]);
+
+    const result = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "Read /tmp/test" }] },
+    ]);
+
+    expect(result.content).toEqual([
+      {
+        type: "tool_use",
+        id: "call_signed",
+        name: "file_read",
+        input: { path: "/tmp/test" },
+        providerMetadata: {
+          gemini: { thoughtSignature: "signed-thought-1" },
+        },
+      },
+    ]);
+  });
+
+  test("captures a thought signature that arrives after the tool call id", async () => {
+    const { provider } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call_signed",
+                  type: "function",
+                  function: { name: "file_read", arguments: '{"path":"/a"}' },
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  extra_content: {
+                    google: { thought_signature: "signed-thought-1" },
+                  },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 3 },
+      },
+    ]);
+
+    const result = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "Read /a" }] },
+    ]);
+
+    expect(result.content[0]).toEqual({
+      type: "tool_use",
+      id: "call_signed",
+      name: "file_read",
+      input: { path: "/a" },
+      providerMetadata: {
+        gemini: { thoughtSignature: "signed-thought-1" },
+      },
+    });
+  });
+
+  test("does not attach providerMetadata when extra_content is absent", async () => {
+    const { provider } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "call_1",
+                  type: "function",
+                  function: { name: "search", arguments: '{"q":"x"}' },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+
+    const result = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "search" }] },
+    ]);
+
+    expect(result.content[0]).toEqual({
+      type: "tool_use",
+      id: "call_1",
+      name: "search",
+      input: { q: "x" },
+    });
+  });
+});
+
+describe("OpenAIChatCompletionsProvider Gemini thought signature replay", () => {
+  test("replays captured thought signatures as extra_content on Gemini 3 models", async () => {
+    const { provider, requests } = stubProvider(OK_CHUNKS, {
+      model: "gemini-3.7-flash",
+    });
+
+    await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "Read /tmp/test" }] },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "call_signed",
+            name: "file_read",
+            input: { path: "/tmp/test" },
+            providerMetadata: {
+              gemini: { thoughtSignature: "signed-thought-1" },
+            },
+          },
+          {
+            type: "tool_use",
+            id: "call_unsigned",
+            name: "file_read",
+            input: { path: "/tmp/other" },
+          },
+        ],
+      },
+    ]);
+
+    const params = capturedRequestSchema.parse(requests[0]);
+    expect(params.messages[1].tool_calls).toEqual([
+      {
+        id: "call_signed",
+        type: "function",
+        function: {
+          name: "file_read",
+          arguments: JSON.stringify({ path: "/tmp/test" }),
+        },
+        extra_content: {
+          google: { thought_signature: "signed-thought-1" },
+        },
+      },
+      {
+        id: "call_unsigned",
+        type: "function",
+        function: {
+          name: "file_read",
+          arguments: JSON.stringify({ path: "/tmp/other" }),
+        },
+      },
+    ]);
+  });
+
+  test("adds Gemini 3 fallback thought signature to unsigned tool_use history", async () => {
+    const { provider, requests } = stubProvider(OK_CHUNKS, {
+      model: "gemini-3.7-flash",
+    });
+
+    await provider.sendMessage(unsignedToolHistory);
+
+    const params = capturedRequestSchema.parse(requests[0]);
+    expect(params.messages[0].tool_calls?.[0].extra_content).toEqual({
+      google: {
+        thought_signature: GEMINI_3_UNSIGNED_TOOL_CALL_THOUGHT_SIGNATURE,
+      },
+    });
+  });
+
+  test("does not add extra_content for unsigned history on non-Gemini-3 models", async () => {
+    const { provider, requests } = stubProvider(OK_CHUNKS);
+
+    await provider.sendMessage(unsignedToolHistory);
+
+    const params = capturedRequestSchema.parse(requests[0]);
+    expect(params.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+  });
+
+  test("does not replay captured thought signatures onto non-Gemini OpenAI requests", async () => {
+    const { provider, requests } = stubProvider(OK_CHUNKS, {
+      model: "gpt-5.2",
+    });
+
+    await provider.sendMessage(signedToolHistory);
+
+    const params = capturedRequestSchema.parse(requests[0]);
+    expect(params.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+  });
+});
+
+describe("missing thought signature rejection fallback", () => {
+  test("retries once with a dummy thought signature on unsigned tool_calls", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Invalid thought signature")],
+      OK_CHUNKS,
+    );
+
+    const response = await provider.sendMessage(unsignedToolHistory);
+
+    expect(requests).toHaveLength(2);
+    const first = capturedRequestSchema.parse(requests[0]);
+    const second = capturedRequestSchema.parse(requests[1]);
+    expect(first.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+    expect(second.messages[0].tool_calls?.[0].extra_content).toEqual({
+      google: {
+        thought_signature: GEMINI_3_UNSIGNED_TOOL_CALL_THOUGHT_SIGNATURE,
+      },
+    });
+    expect(response.content.find((b) => b.type === "text")).toEqual({
+      type: "text",
+      text: "ok",
+    });
+  });
+
+  test("retries once for an OpenRouter-wrapped missing thought signature rejection", async () => {
+    const wrapped = new OpenAI.APIError(
+      400,
+      {
+        code: 400,
+        message: "Provider returned error",
+        metadata: {
+          raw: "[invalid_request_error] Function call search in the 1. content block is missing a thought_signature",
+          provider_name: "google",
+        },
+      },
+      undefined,
+      new Headers(),
+    );
+    expect(/thought_signature/i.test(wrapped.message)).toBe(false);
+
+    const { provider, requests } = stubProviderWithErrors([wrapped], OK_CHUNKS);
+
+    await provider.sendMessage(unsignedToolHistory);
+
+    expect(requests).toHaveLength(2);
+    expect(
+      capturedRequestSchema.parse(requests[1]).messages[0].tool_calls?.[0]
+        .extra_content?.google?.thought_signature,
+    ).toBe(GEMINI_3_UNSIGNED_TOOL_CALL_THOUGHT_SIGNATURE);
+  });
+
+  test("retries a remapped model with the captured signature, not the dummy", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Invalid thought signature")],
+      OK_CHUNKS,
+      { model: "vertex-flash" },
+    );
+
+    await provider.sendMessage(signedToolHistory);
+
+    expect(requests).toHaveLength(2);
+    const first = capturedRequestSchema.parse(requests[0]);
+    const second = capturedRequestSchema.parse(requests[1]);
+    expect(first.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+    expect(second.messages[0].tool_calls?.[0].extra_content).toEqual({
+      google: { thought_signature: "signed-thought-1" },
+    });
+  });
+
+  test("does not retry when Gemini 3 tool_calls already carry a thought signature", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Invalid thought signature")],
+      OK_CHUNKS,
+      { model: "gemini-3.7-flash" },
+    );
+
+    await expect(provider.sendMessage(signedToolHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry thought-signature 500s", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Invalid thought signature", 500)],
+      OK_CHUNKS,
+    );
+
+    await expect(provider.sendMessage(unsignedToolHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+  });
+});
+
+describe("unknown extra_content rejection fallback", () => {
+  test("retries once without extra_content when a strict schema rejects it", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection(
+          "Additional properties are not allowed ('extra_content' was unexpected)",
+        ),
+      ],
+      OK_CHUNKS,
+      { model: "gemini-3.7-flash" },
+    );
+
+    await provider.sendMessage(signedToolHistory);
+
+    expect(requests).toHaveLength(2);
+    const first = capturedRequestSchema.parse(requests[0]);
+    const second = capturedRequestSchema.parse(requests[1]);
+    expect(first.messages[0].tool_calls?.[0].extra_content).toEqual({
+      google: { thought_signature: "signed-thought-1" },
+    });
+    expect(second.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+  });
+
+  test("does not strip extra_content on a missing thought signature error", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [rejection("Invalid thought signature")],
+      OK_CHUNKS,
+      { model: "gemini-3.7-flash" },
+    );
+
+    await expect(provider.sendMessage(signedToolHistory)).rejects.toThrow();
+    expect(requests).toHaveLength(1);
+    expect(
+      capturedRequestSchema.parse(requests[0]).messages[0].tool_calls?.[0]
+        .extra_content,
+    ).toEqual({
+      google: { thought_signature: "signed-thought-1" },
+    });
+  });
+});
+
+describe("stacked openai-compatible fallback retries", () => {
+  test("applies thought-signature backfill then extra_content strip when both 4xx", async () => {
+    const { provider, requests } = stubProviderWithErrors(
+      [
+        rejection("Invalid thought signature"),
+        rejection(
+          "Additional properties are not allowed ('extra_content' was unexpected)",
+        ),
+      ],
+      OK_CHUNKS,
+    );
+
+    const response = await provider.sendMessage(unsignedToolHistory);
+
+    expect(requests).toHaveLength(3);
+    const first = capturedRequestSchema.parse(requests[0]);
+    const second = capturedRequestSchema.parse(requests[1]);
+    const third = capturedRequestSchema.parse(requests[2]);
+    expect(first.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+    expect(second.messages[0].tool_calls?.[0].extra_content).toEqual({
+      google: {
+        thought_signature: GEMINI_3_UNSIGNED_TOOL_CALL_THOUGHT_SIGNATURE,
+      },
+    });
+    expect(third.messages[0].tool_calls?.[0].extra_content).toBeUndefined();
+    expect(response.content.find((b) => b.type === "text")).toEqual({
+      type: "text",
+      text: "ok",
+    });
+  });
+});
+
+const BASH_TOOL = {
+  name: "bash",
+  description: "Run a shell command",
+  input_schema: {
+    type: "object",
+    properties: {
+      command: { type: "string" },
+      activity: { type: "string" },
+      timeout_seconds: { type: "number" },
+    },
+  },
+};
+
+const INVOKE_XML = `<invoke name="bash">
+<parameter name="command">cd /workspace/example && git status</parameter>
+<parameter name="activity">Checking live repo state</parameter>
+<parameter name="timeout_seconds">60</parameter>
+</invoke>`;
+
+function contentChunks(parts: string[], finishReason = "stop"): MockChunk[] {
+  return [
+    ...parts.map((content) => ({
+      choices: [{ delta: { content } }],
+    })),
+    {
+      choices: [{ delta: {}, finish_reason: finishReason }],
+      usage: { prompt_tokens: 1, completion_tokens: 2 },
+    },
+  ];
+}
+
+describe("OpenAIChatCompletionsProvider XML tool-call salvage", () => {
+  test("converts streamed invoke XML into a tool_use block and holds it back from text_delta", async () => {
+    const { provider, events } = stubProvider(
+      contentChunks([
+        "Let me actually run the check.\n\n",
+        "<inv",
+        `oke name="bash">\n`,
+        `<parameter name="command">cd /workspace/example && git status</parameter>\n`,
+        `<parameter name="activity">Checking live repo state</parameter>\n`,
+        `<parameter name="timeout_seconds">60</parameter>\n`,
+        "</invoke>",
+      ]),
+      { salvageXmlToolCalls: true },
+    );
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "check the repo" }] }],
+      {
+        tools: [BASH_TOOL],
+        onEvent: (e) => {
+          events.push(e);
+        },
+      },
+    );
+
+    const textDeltas = events
+      .filter((e) => e.type === "text_delta")
+      .map((e) => e.text ?? "")
+      .join("");
+    expect(textDeltas).toBe("Let me actually run the check.\n\n");
+    expect(textDeltas).not.toContain("<invoke");
+    expect(textDeltas).not.toContain("<inv");
+
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toBe("Let me actually run the check.");
+
+    const toolUse = response.content.filter((b) => b.type === "tool_use");
+    expect(toolUse).toEqual([
+      {
+        type: "tool_use",
+        id: expect.stringMatching(/^call_/),
+        name: "bash",
+        input: {
+          command: "cd /workspace/example && git status",
+          activity: "Checking live repo state",
+          timeout_seconds: 60,
+        },
+      },
+    ]);
+    expect(response.stopReason).toBe("tool_calls");
+  });
+
+  test("salvages invoke XML when parseThinkTags is enabled", async () => {
+    const { provider } = stubProvider(contentChunks([`Okay.\n${INVOKE_XML}`]), {
+      parseThinkTags: true,
+      salvageXmlToolCalls: true,
+    });
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { tools: [BASH_TOOL] },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(true);
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toBe("Okay.");
+  });
+
+  test("leaves XML as text when native tool_calls are already present", async () => {
+    const { provider } = stubProvider(
+      [
+        { choices: [{ delta: { content: `${INVOKE_XML}\n` } }] },
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_native",
+                    function: {
+                      name: "bash",
+                      arguments: '{"command":"pwd"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          choices: [{ delta: {}, finish_reason: "tool_calls" }],
+          usage: { prompt_tokens: 1, completion_tokens: 2 },
+        },
+      ],
+      { salvageXmlToolCalls: true },
+    );
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { tools: [BASH_TOOL] },
+    );
+
+    const toolUse = response.content.filter((b) => b.type === "tool_use");
+    expect(toolUse).toHaveLength(1);
+    expect(toolUse[0]).toMatchObject({
+      id: "call_native",
+      name: "bash",
+      input: { command: "pwd" },
+    });
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toContain("<invoke");
+  });
+
+  test("leaves XML as text when no tools were offered", async () => {
+    const { provider, events } = stubProvider(contentChunks([INVOKE_XML]));
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      {
+        onEvent: (e) => {
+          events.push(e);
+        },
+      },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(false);
+    expect(
+      events
+        .filter((e) => e.type === "text_delta")
+        .map((e) => e.text ?? "")
+        .join(""),
+    ).toContain("<invoke");
+  });
+
+  test("leaves XML as text when tool_choice is none", async () => {
+    const { provider } = stubProvider(contentChunks([INVOKE_XML]), {
+      salvageXmlToolCalls: true,
+    });
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      {
+        tools: [BASH_TOOL],
+        config: { tool_choice: { type: "none" } },
+      },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(false);
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toContain("<invoke");
+  });
+
+  test("leaves XML as text on non-DeepSeek models unless salvage is opted in", async () => {
+    const { provider } = stubProvider(contentChunks([INVOKE_XML]));
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { tools: [BASH_TOOL] },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(false);
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toContain("<invoke");
+  });
+
+  test("salvages by default when the model id is DeepSeek", async () => {
+    const { provider } = stubProvider(contentChunks([INVOKE_XML]), {
+      model: "accounts/fireworks/models/deepseek-v4-flash-0731",
+    });
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { tools: [BASH_TOOL] },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(true);
+  });
+
+  test("does not salvage DeepSeek when salvageXmlToolCalls is false", async () => {
+    const { provider } = stubProvider(contentChunks([INVOKE_XML]), {
+      salvageXmlToolCalls: false,
+      model: "accounts/fireworks/models/deepseek-v4-flash-0731",
+    });
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { tools: [BASH_TOOL] },
+    );
+
+    expect(response.content.some((b) => b.type === "tool_use")).toBe(false);
+    const textBlock: { type: "text"; text: string } | undefined =
+      response.content.find((b) => b.type === "text");
+    expect(textBlock?.text).toContain("<invoke");
+  });
+});
+
+describe("OpenAIChatCompletionsProvider typed response content", () => {
+  test("newer Mistral typed-block deltas join into text, not [object Object]", async () => {
+    // Newer Mistral models stream `delta.content` as OpenAI content parts
+    // where the spec says a string. The old path concatenated the array onto
+    // the running text and every response read "[object Object]".
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              content: [
+                { type: "text", text: "hello " },
+                { type: "text", text: "world" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: { content: [{ type: "text", text: "!" }] } }],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { onEvent: (e) => events.push(e) },
+    );
+
+    const deltas = events.filter((e) => e.type === "text_delta");
+    expect(deltas.map((d) => d.text)).toEqual(["hello world", "!"]);
+    const text = response.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    expect(text).toBe("hello world!");
+  });
+
+  test("a string delta is passed through untouched and mixed shapes compose", async () => {
+    const { provider, events } = stubProvider([
+      { choices: [{ delta: { content: "plain " } }] },
+      {
+        choices: [{ delta: { content: [{ type: "text", text: "typed" }] } }],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { onEvent: (e) => events.push(e) },
+    );
+
+    const text = response.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    expect(text).toBe("plain typed");
+  });
+
+  test("a typed block with no text contributes nothing, not its JSON", async () => {
+    const { provider, events } = stubProvider([
+      {
+        choices: [
+          {
+            delta: {
+              content: [
+                { type: "other_kind", payload: { nested: true } },
+                { type: "text", text: "visible" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      },
+    ]);
+
+    const response = await provider.sendMessage(
+      [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+      { onEvent: (e) => events.push(e) },
+    );
+
+    const text = response.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    expect(text).toBe("visible");
+    expect(text).not.toContain("object");
+  });
+});
+
+// Together's server-side renderer error for MiniMax M3, verbatim.
+const CHAT_TEMPLATE_400 =
+  "Failed to apply chat template: invalid operation: object is not callable (in chat:22)";
+
+// Fireworks' renderer error for DeepSeek, verbatim.
+const FIREWORKS_STR_JOIN_400 =
+  "sequence item 0: expected str instance, list found";
+
+const TINY_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+describe("chat-template rejection flatten fallback", () => {
+  test("retries once with flattened string content when the chat template rejects a text-only content-parts array", async () => {
+    // GIVEN an endpoint whose chat template 400s on structured message content
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(CHAT_TEMPLATE_400),
+    ]);
+
+    // WHEN a multi-block user message of purely textual parts is sent
+    const response = await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "first paragraph" },
+          { type: "text", text: "second paragraph" },
+        ],
+      },
+    ]);
+
+    // THEN the first request carried a content-parts array
+    expect(requests).toHaveLength(2);
+    const first = z
+      .looseObject({
+        messages: z.array(z.looseObject({ content: z.unknown() })),
+      })
+      .parse(requests[0]);
+    expect(Array.isArray(first.messages[0].content)).toBe(true);
+
+    // AND the retry flattened it to a plain string keeping all the text
+    const second = z
+      .looseObject({
+        messages: z.array(z.looseObject({ content: z.unknown() })),
+      })
+      .parse(requests[1]);
+    const flattened = second.messages[0].content;
+    expect(flattened).toBe("first paragraph\n\nsecond paragraph");
+
+    // AND the retry succeeded
+    const text = z
+      .looseObject({ type: z.literal("text"), text: z.string() })
+      .optional()
+      .parse(response.content.find((b) => b.type === "text"));
+    expect(text?.text).toBe("ok");
+  });
+
+  test("retries with flattened content on Fireworks' str-join template error", async () => {
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(FIREWORKS_STR_JOIN_400),
+    ]);
+
+    await provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "[Image: a cat]" },
+          { type: "text", text: "what is this?" },
+        ],
+      },
+    ]);
+
+    expect(requests).toHaveLength(2);
+    const retry = z
+      .looseObject({
+        messages: z.array(z.looseObject({ content: z.unknown() })),
+      })
+      .parse(requests[1]);
+    expect(retry.messages[0].content).toBe("[Image: a cat]\n\nwhat is this?");
+  });
+
+  test("does not retry when a content-parts array carries media (never silently drop an image)", async () => {
+    // GIVEN an endpoint whose chat template 400s on structured message content
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(CHAT_TEMPLATE_400),
+    ]);
+
+    // WHEN a multi-block user message with an image part is sent
+    const promise = provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "what is in this image?" },
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: TINY_PNG,
+            },
+          },
+        ],
+      },
+    ]);
+
+    // THEN the error propagates with no retry, so downstream classification
+    // can surface the capability mismatch instead of answering without the image
+    await expect(promise).rejects.toBeInstanceOf(ProviderError);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry when the messages are already plain strings", async () => {
+    // GIVEN a chat-template 400 on a request whose content is already a
+    // plain string (flattening would change nothing, so retrying is futile)
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(CHAT_TEMPLATE_400),
+    ]);
+
+    // WHEN a single-text-block user message is sent
+    const promise = provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    // THEN the error propagates as a ProviderError with no retry attempt
+    await expect(promise).rejects.toBeInstanceOf(ProviderError);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("does not retry on 5xx even when the message mentions the chat template", async () => {
+    // GIVEN a 500 whose body happens to mention the chat template (a server
+    // fault, not a request-shape rejection)
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(CHAT_TEMPLATE_400, 500),
+    ]);
+
+    // WHEN a multi-block user message is sent
+    const promise = provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "a" },
+          { type: "text", text: "b" },
+        ],
+      },
+    ]);
+
+    // THEN the error propagates with no retry attempt
+    await expect(promise).rejects.toBeInstanceOf(ProviderError);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("surfaces the retry's error when the flattened request also fails", async () => {
+    // GIVEN an endpoint that rejects both the structured and the flattened shape
+    const { provider, requests } = stubProviderWithErrors([
+      rejection(CHAT_TEMPLATE_400),
+      rejection(CHAT_TEMPLATE_400),
+    ]);
+
+    // WHEN a multi-block user message is sent
+    const promise = provider.sendMessage([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "a" },
+          { type: "text", text: "b" },
+        ],
+      },
+    ]);
+
+    // THEN the failure propagates after exactly one retry
+    await expect(promise).rejects.toBeInstanceOf(ProviderError);
+    expect(requests).toHaveLength(2);
   });
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+import { type ClientOptions, OpenAI } from "openai/client";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
@@ -47,70 +48,34 @@ function expectOpenAIConstructorOptions(
   expect(typeof lastConstructorOptions?.fetch).toBe("function");
 }
 
-// Simulate OpenAI.APIError
-class FakeAPIError extends Error {
-  status: number | undefined;
-  headers: Record<string, string>;
-  constructor(
-    status: number | undefined,
-    message: string,
-    headers?: Record<string, string>,
-  ) {
-    super(message);
-    this.status = status;
-    this.headers = headers ?? {};
-    this.name = "APIError";
-  }
-}
-
-// Simulate the SDK's transport-failure and caller-abort subclasses; the
-// error normalizer distinguishes them by class, so the mock must define both
-// for suites that share this process.
-class FakeAPIConnectionError extends FakeAPIError {
-  constructor() {
-    super(undefined, "Connection error.");
-    this.name = "APIConnectionError";
-  }
-}
-class FakeAPIUserAbortError extends FakeAPIError {
-  constructor() {
-    super(undefined, "Request was aborted.");
-    this.name = "APIUserAbortError";
-  }
-}
-
 mock.module("openai", () => ({
-  default: class MockOpenAI {
-    static APIError = FakeAPIError;
-    static APIConnectionError = FakeAPIConnectionError;
-    static APIUserAbortError = FakeAPIUserAbortError;
-    constructor(opts: Record<string, unknown>) {
-      lastConstructorOptions = opts;
-    }
-    responses = {
-      create: async (
-        params: CapturedStreamParams,
-        options?: Record<string, unknown>,
-      ) => {
-        lastStreamParams = params;
-        lastStreamOptions = options ?? null;
-        if (shouldThrow) {
-          throw shouldThrow;
-        }
+  default: class MockOpenAI extends OpenAI {
+    constructor(opts: ClientOptions) {
+      super(opts);
+      lastConstructorOptions = { ...opts };
+      Object.assign(this.responses, {
+        create: async (
+          params: CapturedStreamParams,
+          options?: Record<string, unknown>,
+        ) => {
+          lastStreamParams = params;
+          lastStreamOptions = options ?? null;
+          if (shouldThrow) {
+            throw shouldThrow;
+          }
 
-        return {
-          [Symbol.asyncIterator]: async function* () {
-            for (const event of fakeStreamEvents) {
-              yield event;
-            }
-          },
-        };
-      },
-    };
+          return {
+            [Symbol.asyncIterator]: async function* () {
+              for (const event of fakeStreamEvents) {
+                yield event;
+              }
+            },
+          };
+        },
+      });
+    }
   },
 }));
-
-// Import after mocking
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -1192,7 +1157,12 @@ describe("OpenAIResponsesProvider", () => {
   // API error handling
   // -----------------------------------------------------------------------
   test("wraps API errors in ProviderError", async () => {
-    shouldThrow = new FakeAPIError(429, "Rate limit exceeded");
+    shouldThrow = new OpenAI.APIError(
+      429,
+      undefined,
+      "Rate limit exceeded",
+      new Headers(),
+    );
 
     try {
       await provider.sendMessage([
@@ -1208,9 +1178,12 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("extracts retry-after from API error headers", async () => {
-    shouldThrow = new FakeAPIError(429, "Rate limit exceeded", {
-      "retry-after": "30",
-    });
+    shouldThrow = new OpenAI.APIError(
+      429,
+      undefined,
+      "Rate limit exceeded",
+      new Headers({ "retry-after": "30" }),
+    );
 
     try {
       await provider.sendMessage([
@@ -1246,7 +1219,12 @@ describe("OpenAIResponsesProvider", () => {
   // Tagged AbortReason propagation
   // -----------------------------------------------------------------------
   test("attaches tagged abortReason to ProviderError wrapping an APIError", async () => {
-    shouldThrow = new FakeAPIError(0, "Request was aborted.");
+    shouldThrow = new OpenAI.APIError(
+      0,
+      undefined,
+      "Request was aborted.",
+      new Headers(),
+    );
     const controller = new AbortController();
     const reason = createAbortReason("user_cancel", "test:responses");
     controller.abort(reason);
@@ -1285,7 +1263,12 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("does not attach abortReason when signal has non-tagged reason", async () => {
-    shouldThrow = new FakeAPIError(0, "Request was aborted.");
+    shouldThrow = new OpenAI.APIError(
+      0,
+      undefined,
+      "Request was aborted.",
+      new Headers(),
+    );
     const controller = new AbortController();
     controller.abort(new Error("plain abort"));
 
@@ -2431,5 +2414,66 @@ describe("OpenAIResponsesProvider explicit prompt caching (GPT-5.6+)", () => {
       "gpt-6-luna",
       "gpt-6-sol",
     ]);
+  });
+});
+
+type ResponsesEvent =
+  | { type: "response.output_text.delta"; delta: string }
+  | {
+      type: "response.completed";
+      response: {
+        model: string;
+        usage: { input_tokens: number; output_tokens: number };
+      };
+    };
+
+const OK_RESPONSES_EVENTS: ResponsesEvent[] = [
+  { type: "response.output_text.delta", delta: "ok" },
+  {
+    type: "response.completed",
+    response: {
+      model: "test-model",
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  },
+];
+
+function makeResponsesStream(
+  events: ResponsesEvent[],
+): AsyncIterable<ResponsesEvent> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const e of events) {
+        yield e;
+      }
+    },
+  };
+}
+
+describe("OpenAIResponsesProvider resolvedEndpoint", () => {
+  test("reports the base URL observed from the live SDK client", async () => {
+    // GIVEN a Responses-API provider configured with an explicit base URL
+    // (the transport used for managed OpenAI routing)
+    const provider = new OpenAIResponsesProvider("test-key", "test-model", {
+      baseURL: "https://responses.example.test/v1",
+    });
+
+    // AND a stubbed response stream that leaves the real client instance intact
+
+    const observedBaseUrl = provider["client"].baseURL;
+    Object.assign(provider["client"].responses, {
+      create: async () => makeResponsesStream(OK_RESPONSES_EVENTS),
+    });
+
+    // WHEN a message is sent through the provider
+    const response = await provider.sendMessage([
+      { role: "user", content: [{ type: "text", text: "hi" }] },
+    ]);
+
+    // THEN the response carries the endpoint read off the live client
+    expect(response.resolvedEndpoint).toBe(observedBaseUrl);
+
+    // AND that endpoint reflects the configured host
+    expect(response.resolvedEndpoint).toContain("responses.example.test");
   });
 });

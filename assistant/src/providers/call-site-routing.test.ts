@@ -15,12 +15,22 @@ import assert from "node:assert/strict";
  * `(connectionName, expectedProvider) => Promise<Provider | null>`.
  * Call-site profiles without a connection throw `ConnectionResolutionError`.
  */
-import { beforeEach, describe, expect, test } from "bun:test";
-import { mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import { connectionRow } from "../__tests__/helpers/provider-connection.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { CallSiteRoutingProvider } from "./call-site-routing.js";
 import * as realConnections from "./inference/connections.js";
+import { RateLimitProvider } from "./ratelimit.js";
+import { RetryProvider } from "./retry.js";
 import { ConnectionResolutionError } from "./routing-identity.js";
 import type {
   Message,
@@ -28,6 +38,7 @@ import type {
   ProviderResponse,
   SendMessageOptions,
 } from "./types.js";
+import { UsageTrackingProvider } from "./usage-tracking.js";
 
 const DUMMY_MESSAGES: Message[] = [
   { role: "user", content: [{ type: "text", text: "hi" }] },
@@ -521,61 +532,43 @@ describe("CallSiteRoutingProvider", () => {
  * name match silently bills managed credits for a BYOK-intent profile.
  */
 
-let connectionRows: Array<Record<string, unknown>> = [];
-
-function makeNamedProvider(name: string, onCall: () => void): Provider {
-  return {
-    name,
-    async sendMessage(
-      _messages: Message[],
-      _options?: SendMessageOptions,
-    ): Promise<ProviderResponse> {
-      onCall();
-      return {
-        content: [{ type: "text", text: "ok" }],
-        model: name,
-        usage: { inputTokens: 1, outputTokens: 1 },
-        stopReason: "end_turn",
-      };
-    },
-  };
-}
-
-const PERSONAL_CONNECTION = {
-  name: "anthropic-personal",
-  provider: "anthropic",
-  auth: { type: "api_key", credential: "credential/anthropic/api_key" },
-};
-
-beforeEach(() => {
-  connectionRows = [];
-  // Same provider name as the default transport; no provider_connection on
-  // the profile — the cloud-install shape that must not silently reuse
-  // the default transport.
-  setConfig("llm", {
-    default: {
-      provider: "anthropic",
-      model: "claude-opus-4-8",
-      provider_connection: "cadet",
-    },
-    profiles: {
-      byok: { provider: "anthropic", model: "claude-fable-5" },
-    },
-    callSites: {
-      memoryRetrieval: { profile: "byok" },
-    },
-  });
-});
-
 describe("CallSiteRoutingProvider connection auto-resolve", () => {
-  test("routes a connection-less same-provider profile through the user's own connection", async () => {
-    connectionRows = [PERSONAL_CONNECTION];
+  const personalConnection = connectionRow({
+    name: "anthropic-personal",
+    provider: "anthropic",
+    auth: { type: "api_key", credential: "credential/anthropic/api_key" },
+  });
 
+  beforeEach(() => {
+    // Same provider name as the default transport; no provider_connection on
+    // the profile — the cloud-install shape that must not silently reuse
+    // the default transport.
+    setConfig("llm", {
+      default: {
+        provider: "anthropic",
+        model: "claude-opus-4-8",
+        provider_connection: "cadet",
+      },
+      profiles: {
+        byok: { provider: "anthropic", model: "claude-fable-5" },
+      },
+      callSites: {
+        memoryRetrieval: { profile: "byok" },
+      },
+    });
+  });
+
+  afterEach(() => mock.restore());
+
+  test("routes a connection-less same-provider profile through the user's own connection", async () => {
+    spyOn(realConnections, "listConnections").mockReturnValue([
+      personalConnection,
+    ]);
     const calls = { default: 0, personal: 0 };
-    const defaultProvider = makeNamedProvider("anthropic", () => {
+    const defaultProvider = makeProvider("anthropic", () => {
       calls.default++;
     });
-    const personalProvider = makeNamedProvider("anthropic", () => {
+    const personalProvider = makeProvider("anthropic", () => {
       calls.personal++;
     });
 
@@ -600,10 +593,10 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
   });
 
   test("reuses the default transport when no connection exists for the provider", async () => {
-    connectionRows = [];
+    spyOn(realConnections, "listConnections").mockReturnValue([]);
 
     const calls = { default: 0 };
-    const defaultProvider = makeNamedProvider("anthropic", () => {
+    const defaultProvider = makeProvider("anthropic", () => {
       calls.default++;
     });
 
@@ -625,10 +618,11 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
   });
 
   test("falls back to the default transport when the auto-resolved connection soft-fails", async () => {
-    connectionRows = [PERSONAL_CONNECTION];
-
+    spyOn(realConnections, "listConnections").mockReturnValue([
+      personalConnection,
+    ]);
     const calls = { default: 0 };
-    const defaultProvider = makeNamedProvider("anthropic", () => {
+    const defaultProvider = makeProvider("anthropic", () => {
       calls.default++;
     });
 
@@ -645,7 +639,56 @@ describe("CallSiteRoutingProvider connection auto-resolve", () => {
   });
 });
 
-mock.module("./inference/connections.js", () => ({
-  ...realConnections,
-  listConnections: () => connectionRows,
-}));
+/**
+ * The production conversation provider is wrapped (CallSiteRouting → RateLimit
+ * → Retry → UsageTracking → adapter). `Provider.countInputTokens` is optional,
+ * so each wrapper must forward it or the capability is lost partway up the
+ * chain and `/compact` silently falls back to the local estimate. These tests
+ * pin the forwarding.
+ */
+function providerWithCount(): Provider {
+  return {
+    ...makeProvider("inner", () => {}),
+    countInputTokens: async () => 4242,
+  };
+}
+const wrappers: Array<[string, (inner: Provider) => Provider]> = [
+  ["RetryProvider", (inner) => new RetryProvider(inner)],
+  ["UsageTrackingProvider", (inner) => new UsageTrackingProvider(inner)],
+  [
+    "RateLimitProvider",
+    (inner) => new RateLimitProvider(inner, { maxRequestsPerMinute: 0 }),
+  ],
+  [
+    "CallSiteRoutingProvider",
+    (inner) => new CallSiteRoutingProvider(inner, async () => null),
+  ],
+];
+
+describe("countInputTokens forwarding through provider wrappers", () => {
+  for (const [name, wrap] of wrappers) {
+    test(`${name} forwards the count when the inner provider supports it`, async () => {
+      const wrapped = wrap(providerWithCount());
+      expect(typeof wrapped.countInputTokens).toBe("function");
+      expect(
+        await wrapped.countInputTokens!(DUMMY_MESSAGES, "sys", undefined),
+      ).toBe(4242);
+    });
+
+    test(`${name} omits the count when the inner provider lacks it`, () => {
+      const wrapped = wrap(makeProvider("inner", () => {}));
+      expect(wrapped.countInputTokens).toBeUndefined();
+    });
+  }
+
+  test("capability survives the full nested wrapper chain", () => {
+    const chain = new CallSiteRoutingProvider(
+      new RateLimitProvider(
+        new RetryProvider(new UsageTrackingProvider(providerWithCount())),
+        { maxRequestsPerMinute: 0 },
+      ),
+      async () => null,
+    );
+    expect(typeof chain.countInputTokens).toBe("function");
+  });
+});

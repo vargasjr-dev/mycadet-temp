@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 /**
  * Satellite-path gate test for `CallSiteRoutingProvider`.
  *
- * The dispatcher gate (`dispatch-connection-routing.test.ts`) proves that
+ * The dispatcher gate (`provider-send-message.test.ts`) proves that
  * the canonical `getConfiguredProvider()` path honors `provider_connection`.
  * That path is used by `provider-send-message.ts` directly. The satellite
  * sites — daemon conversation/approval/guardian generators, subagent
