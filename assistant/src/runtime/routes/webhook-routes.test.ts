@@ -5,10 +5,11 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import { getIsCloud } from "../../config/env-registry.js";
 import { InternalError, UnprocessableEntityError } from "./errors.js";
 
-let isPlatform = false;
-let config: Record<string, unknown> = {};
 let cloudContextEnabled = false;
 let registerCallbackRouteError: Error | undefined;
 
@@ -28,25 +29,11 @@ const registerLocalWebhookRouteMock = mock(
     localWebhookRouteRegistered,
 );
 
-// Spread the real modules: these are broad barrels and replacing them wholesale
-// breaks unrelated importers pulled in by the module under test.
-const actualEnvRegistry = await import("../../config/env-registry.js");
-mock.module("../../config/env-registry.js", () => ({
-  ...actualEnvRegistry,
-  getIsCloud: () => isPlatform,
-}));
-
-const actualLoader = await import("../../config/loader.js");
-mock.module("../../config/loader.js", () => ({
-  ...actualLoader,
-  getConfig: () => config,
-}));
-
 mock.module("../../inbound/cloud-callback-registration.js", () => ({
   registerCallbackRoute: registerCallbackRouteMock,
   registerLocalWebhookRoute: registerLocalWebhookRouteMock,
   resolveCloudCallbackRegistrationContext: async () => ({
-    isPlatform,
+    isCloud: getIsCloud(),
     cloudBaseUrl: "https://cloud.mycadet.ai",
     assistantId: cloudContextEnabled ? "assistant-123" : "",
     hasAssistantApiKey: cloudContextEnabled,
@@ -64,10 +51,11 @@ const registerRoute = ROUTES.find(
 const register = (body: Record<string, unknown>) =>
   registerRoute.handler({ body });
 
+useTestEnv("IS_CLOUD");
+
 describe("webhooks_register callback URL resolution", () => {
   beforeEach(() => {
-    isPlatform = false;
-    config = {};
+    setConfig("ingress", {});
     cloudContextEnabled = false;
     registerCallbackRouteError = undefined;
     localWebhookRouteRegistered = true;
@@ -94,11 +82,11 @@ describe("webhooks_register callback URL resolution", () => {
   });
 
   test("a pod claims the subpath and uses the published URL", async () => {
-    isPlatform = true;
+    process.env.IS_CLOUD = "true";
     cloudContextEnabled = true;
-    config = {
-      ingress: { publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123" },
-    };
+    setConfig("ingress", {
+      publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123",
+    });
 
     expect(await register({ type: "telegram", source: "@my_bot" })).toEqual({
       callbackUrl: "https://tunnel.mycadet.ai/assistant-123/webhooks/telegram",
@@ -115,12 +103,12 @@ describe("webhooks_register callback URL resolution", () => {
   });
 
   test("a refused claim falls back to the cloud", async () => {
-    isPlatform = true;
+    process.env.IS_CLOUD = "true";
     cloudContextEnabled = true;
     localWebhookRouteRegistered = false;
-    config = {
-      ingress: { publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123" },
-    };
+    setConfig("ingress", {
+      publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123",
+    });
 
     expect(await register({ type: "telegram" })).toMatchObject({
       callbackUrl: "https://tunnel.mycadet.ai/assistant-123/webhooks/telegram",
@@ -130,7 +118,7 @@ describe("webhooks_register callback URL resolution", () => {
   });
 
   test("a pod with no published URL still registers with the cloud", async () => {
-    isPlatform = true;
+    process.env.IS_CLOUD = "true";
     cloudContextEnabled = true;
 
     expect(await register({ type: "telegram" })).toMatchObject({
@@ -141,9 +129,9 @@ describe("webhooks_register callback URL resolution", () => {
   });
 
   test("a pod with ingress disabled falls back to the cloud", async () => {
-    isPlatform = true;
+    process.env.IS_CLOUD = "true";
     cloudContextEnabled = true;
-    config = { ingress: { enabled: false } };
+    setConfig("ingress", { enabled: false });
 
     expect(await register({ type: "telegram" })).toMatchObject({
       mode: "platform",
@@ -152,7 +140,7 @@ describe("webhooks_register callback URL resolution", () => {
   });
 
   test("disconnected local assistant uses the configured publicBaseUrl", async () => {
-    config = { ingress: { publicBaseUrl: "https://abc.ngrok.io" } };
+    setConfig("ingress", { publicBaseUrl: "https://abc.ngrok.io" });
 
     expect(await register({ type: "telegram" })).toEqual({
       callbackUrl: "https://abc.ngrok.io/webhooks/telegram",
@@ -174,7 +162,7 @@ describe("webhooks_register callback URL resolution", () => {
   // so credential presence must not override an explicitly configured tunnel.
   test("a configured publicBaseUrl wins over platform connectivity", async () => {
     cloudContextEnabled = true;
-    config = { ingress: { publicBaseUrl: "https://abc.ngrok.io" } };
+    setConfig("ingress", { publicBaseUrl: "https://abc.ngrok.io" });
 
     expect(await register({ type: "telegram" })).toMatchObject({
       callbackUrl: "https://abc.ngrok.io/webhooks/telegram",
@@ -189,12 +177,10 @@ describe("webhooks_register callback URL resolution", () => {
   // platform-owned URL through the ingress tier.
   test("a Tunnel-managed publicBaseUrl resolves through the ingress tier", async () => {
     cloudContextEnabled = true;
-    config = {
-      ingress: {
-        publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123",
-        publicBaseUrlManagedBy: "tunnel",
-      },
-    };
+    setConfig("ingress", {
+      publicBaseUrl: "https://tunnel.mycadet.ai/assistant-123",
+      publicBaseUrlManagedBy: "tunnel",
+    });
 
     expect(await register({ type: "twilio_voice" })).toEqual({
       callbackUrl:
@@ -207,7 +193,7 @@ describe("webhooks_register callback URL resolution", () => {
 
   test("explicitly disabled ingress is not routed around via the cloud", async () => {
     cloudContextEnabled = true;
-    config = { ingress: { enabled: false } };
+    setConfig("ingress", { enabled: false });
 
     await expect(register({ type: "telegram" })).rejects.toBeInstanceOf(
       UnprocessableEntityError,

@@ -8,7 +8,7 @@
  * controllable completion so we can flip it to resolved (connected) or rejected
  * (error) without real network.
  *
- * The cloud (manual) path: with `getIsContainerized()` mocked true + the flag on,
+ * The cloud (manual) path: with IS_CONTAINERIZED=true and the flag on,
  * `start` returns `mode: "manual"` with the manual redirect URI, and `exchange`
  * stores the token from a pasted `code#state` (or a raw code + state). With the
  * flag off it fails closed. `exchangeCodeForTokens` is mocked so no real network
@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { z } from "zod";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import type { OAuth2FlowResult } from "../../security/oauth2.js";
 import type { RouteHandlerArgs } from "./types.js";
 
@@ -59,15 +60,6 @@ mock.module("../../acp/acp-claude-oauth.js", () => ({
   ...actualClaudeOauth,
   storeAcpClaudeToken: storeAcpClaudeTokenMock,
   hasAcpClaudeToken: hasAcpClaudeTokenMock,
-}));
-
-// Host detection: default false (local/loopback) so the loopback tests are
-// unaffected; the cloud tests flip it to true.
-const actualEnvRegistry = await import("../../config/env-registry.js");
-const getIsContainerizedMock = mock(() => false);
-mock.module("../../config/env-registry.js", () => ({
-  ...actualEnvRegistry,
-  getIsContainerized: getIsContainerizedMock,
 }));
 
 const {
@@ -137,12 +129,12 @@ function deferredFlow(state: string): {
   return { resolve, reject };
 }
 
+useTestEnv("IS_CONTAINERIZED");
+
 beforeEach(() => {
   prepareOAuth2FlowMock.mockClear();
   exchangeCodeForTokensMock.mockClear();
   storeAcpClaudeTokenMock.mockClear();
-  // Reset host to its default (local/loopback); cloud tests flip it on.
-  getIsContainerizedMock.mockReturnValue(false);
   hasAcpClaudeTokenMock.mockClear();
   hasAcpClaudeTokenMock.mockResolvedValue(false);
 });
@@ -191,7 +183,6 @@ describe("acp_claude_auth_start", () => {
   test("client `preferManual` forces the manual path on a non-containerized host", async () => {
     // A browser remote from a self-hosted (non-containerized) assistant can't
     // reach its loopback, so it opts into the manual paste flow.
-    getIsContainerizedMock.mockReturnValue(false);
 
     const result = await startAuth({
       body: { preferManual: true },
@@ -289,7 +280,7 @@ describe("acp_claude_auth_status", () => {
 
 describe("acp_claude_auth_start (cloud/manual)", () => {
   test("containerized host returns mode:manual with the manual redirect URI", async () => {
-    getIsContainerizedMock.mockReturnValue(true);
+    process.env.IS_CONTAINERIZED = "true";
 
     const result = await startAuth();
 
@@ -322,7 +313,7 @@ describe("acp_claude_auth_start (cloud/manual)", () => {
 describe("acp_claude_auth_exchange", () => {
   /** Start a manual flow and return its state. */
   async function startManual(): Promise<string> {
-    getIsContainerizedMock.mockReturnValue(true);
+    process.env.IS_CONTAINERIZED = "true";
     const result = await startAuth();
     return result.state;
   }

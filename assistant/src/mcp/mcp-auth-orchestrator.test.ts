@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
+
 // ── Module mocks (must precede imports) ───────────────────────────────────────
 
 // Track captured callbacks and deferred code promises for each McpOAuthProvider
@@ -70,13 +73,6 @@ const mockReloadMcpServers = mock(async () => ({
 
 mock.module("../daemon/mcp-reload-service.js", () => ({
   reloadMcpServers: mockReloadMcpServers,
-}));
-
-mock.module("../config/env-registry.js", () => ({
-  getIsContainerized: () => false,
-  // Imported by the real util/logger.js; ESM named-import validation
-  // requires it even though the silent test logger never calls it.
-  getDebugStdoutLogs: () => false,
 }));
 
 // Create a fake UnauthorizedError class that the orchestrator's instanceof check
@@ -150,6 +146,10 @@ function resetMocks() {
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
+
+useTestEnv("IS_CONTAINERIZED");
+// No stored MCP headers. Keep the real credential lookup local.
+useMemorySecureKeys();
 
 describe("orchestrateMcpOAuthConnect", () => {
   beforeEach(() => {

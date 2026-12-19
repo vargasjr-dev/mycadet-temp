@@ -3,13 +3,16 @@
  * protection on inference provider connections.
  *
  * These tests exercise the POST (create) and PATCH (update) route handlers
- * with mocked DB, config, and DNS resolution.
+ * with an in-memory database and credential store, real environment flags,
+ * and stubbed DNS resolution.
  */
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import { schema } from "../schema/index.js";
 import { migrateCreateProviderConnections } from "./243-provider-connections.js";
 import { migrateProviderConnectionStatusLabel } from "./244-provider-connection-status-label.js";
@@ -34,20 +37,6 @@ const testDb = bootDb();
 
 mock.module("../db-connection.js", () => ({
   getDb: () => testDb,
-}));
-
-// Mock platform detection: tests default to platform mode (SSRF enforced).
-// Individual tests can override via `mockIsPlatform = false`. Spread the real
-// module so the config loader's transitive `util/layout` imports still
-// resolve — only `getIsCloud` is overridden.
-let mockIsPlatform = true;
-
-const realEnvRegistry = {
-  ...(await import("../../config/env-registry.js")),
-};
-mock.module("../../config/env-registry.js", () => ({
-  ...realEnvRegistry,
-  getIsCloud: () => mockIsPlatform,
 }));
 
 // Mock DNS resolution: all hostnames resolve to a public IP by default.
@@ -122,6 +111,12 @@ const handleUpdate = ROUTES.find(
 // ---------------------------------------------------------------------------
 // Provider-type gate: base_url rejected for non-openai-compatible providers
 // ---------------------------------------------------------------------------
+
+useMemorySecureKeys();
+useTestEnv("IS_CLOUD");
+beforeEach(() => {
+  process.env.IS_CLOUD = "true";
+});
 
 describe("base_url provider-type gate (create)", () => {
   test("rejects base_url on anthropic provider", async () => {
@@ -232,10 +227,6 @@ describe("base_url provider-type gate (create)", () => {
 // ---------------------------------------------------------------------------
 
 describe("base_url SSRF protection (create)", () => {
-  beforeEach(() => {
-    mockIsPlatform = true;
-  });
-
   test("rejects private IP (192.168.x.x)", async () => {
     await expect(
       handleCreate({
@@ -357,7 +348,7 @@ describe("base_url SSRF protection (create)", () => {
 
 describe("base_url SSRF bypass for self-hosted daemons (create)", () => {
   beforeEach(() => {
-    mockIsPlatform = false;
+    delete process.env.IS_CLOUD;
   });
 
   test("allows localhost when not cloud-hosted", async () => {

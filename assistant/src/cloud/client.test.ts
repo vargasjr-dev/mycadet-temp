@@ -6,6 +6,7 @@ import {
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
 import { setCloudAssistantId } from "../config/env.js";
+import { credentialKey } from "../security/credential-key.js";
 
 // ---------------------------------------------------------------------------
 // Mutable mock state
@@ -28,10 +29,6 @@ let mockResolveCloudProxyContext: () => Promise<
 
 mock.module("../providers/cloud-proxy/context.js", () => ({
   resolveCloudProxyContext: () => mockResolveCloudProxyContext(),
-}));
-
-mock.module("../security/credential-key.js", () => ({
-  credentialKey: (namespace: string, key: string) => `${namespace}:${key}`,
 }));
 
 // ---------------------------------------------------------------------------
@@ -112,8 +109,9 @@ describe("CadetCloudClient", () => {
       };
       setCloudAssistantId("stored-assistant-id");
       reseedMemorySecureKeys(mockSecureKeys, {
-        "cadet:assistant_api_key": "stored-api-key",
-        "cadet:platform_assistant_id": " vault-assistant-id ",
+        [credentialKey("cadet", "assistant_api_key")]: "stored-api-key",
+        [credentialKey("cadet", "platform_assistant_id")]:
+          " vault-assistant-id ",
       });
 
       // The base URL resolves from config or CADET_CLOUD_URL only — the

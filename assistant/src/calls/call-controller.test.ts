@@ -67,10 +67,6 @@ mock.module("../config/cloud-speech-defaults.js", () => ({
   },
 }));
 
-mock.module("../security/credential-key.js", () => ({
-  credentialKey: (...args: string[]) => args.join("/"),
-}));
-
 // ── Call constants mock ──────────────────────────────────────────────
 
 let mockConsultationTimeoutMs = 90_000;
