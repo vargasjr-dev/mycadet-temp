@@ -1,5 +1,5 @@
 /**
- * Tests for `OverridesDetailPanel` call-site enumeration, the Advisor row,
+ * Tests for `OverridesDetailPanel` call-site enumeration,
  * and per-action pin serialization.
  *
  * The editor auto-enumerates every call-site catalog entry except
@@ -63,7 +63,6 @@ const CONFIG = {
     },
     profileOrder: ["my-byok", "quality"],
     activeProfile: null,
-    advisorProfile: "quality",
     callSites: {},
   },
 };
@@ -122,6 +121,18 @@ function Wrapper({ children }: { children: ReactNode }) {
   return createElement(QueryClientProvider, { client }, children);
 }
 
+function toggleFor(displayName: string): HTMLElement {
+  const match = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      '[role="switch"], input[type="checkbox"]',
+    ),
+  ).find((el) => (el.getAttribute("aria-label") ?? "").includes(displayName));
+  if (!match) {
+    throw new Error(`expected a toggle for ${displayName}`);
+  }
+  return match;
+}
+
 function renderedText(): string {
   return document.body.textContent ?? "";
 }
@@ -134,17 +145,6 @@ function getButton(label: string): HTMLButtonElement {
     throw new Error(`expected a "${label}" button`);
   }
   return match;
-}
-
-function pickOption(trigger: HTMLElement, optionLabel: string): void {
-  fireEvent.click(trigger);
-  const option = Array.from(
-    document.querySelectorAll<HTMLElement>('[role="option"]'),
-  ).find((o) => o.textContent?.trim() === optionLabel);
-  if (!option) {
-    throw new Error(`expected option "${optionLabel}"`);
-  }
-  fireEvent.click(option);
 }
 
 beforeEach(() => {
@@ -173,78 +173,6 @@ describe("OverridesDetailPanel - call-site enumeration", () => {
       expect(renderedText()).toContain("Workflow Leaf");
     });
     expect(renderedText()).not.toContain("Main Agent");
-  });
-});
-
-describe("OverridesDetailPanel - advisor", () => {
-  test("renders the advisor row seeded from llm.advisorProfile", async () => {
-    render(
-      <Wrapper>
-        <OverridesDetailPanel assistantId="asst-1" onClose={() => {}} />
-      </Wrapper>,
-    );
-    await waitFor(() => {
-      expect(renderedText()).toContain("Advisor");
-    });
-    expect(renderedText()).toContain("second opinion");
-    // Seeded selection is visible in the row's dropdown trigger.
-    const triggers = Array.from(
-      document.querySelectorAll<HTMLElement>('button[role="combobox"]'),
-    );
-    expect(triggers.some((t) => t.textContent?.includes("Quality"))).toBe(true);
-  });
-
-  test("the advisor row offers no off state", async () => {
-    render(
-      <Wrapper>
-        <OverridesDetailPanel assistantId="asst-1" onClose={() => {}} />
-      </Wrapper>,
-    );
-    await waitFor(() => {
-      expect(renderedText()).toContain("Advisor");
-    });
-
-    const advisorTrigger = Array.from(
-      document.querySelectorAll<HTMLElement>('button[role="combobox"]'),
-    ).find((t) => t.textContent?.includes("Quality"));
-    if (!advisorTrigger) {
-      throw new Error("expected the advisor dropdown trigger");
-    }
-    fireEvent.click(advisorTrigger);
-    const optionLabels = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ).map((o) => o.textContent?.trim());
-    expect(optionLabels).toEqual(["My BYOK", "Quality"]);
-  });
-
-  test("an advisor-only save omits callSites entirely", async () => {
-    render(
-      <Wrapper>
-        <OverridesDetailPanel assistantId="asst-1" onClose={() => {}} />
-      </Wrapper>,
-    );
-    await waitFor(() => {
-      expect(renderedText()).toContain("Advisor");
-    });
-
-    const advisorTrigger = Array.from(
-      document.querySelectorAll<HTMLElement>('button[role="combobox"]'),
-    ).find((t) => t.textContent?.includes("Quality"));
-    if (!advisorTrigger) {
-      throw new Error("expected the advisor dropdown trigger");
-    }
-    pickOption(advisorTrigger, "My BYOK");
-    fireEvent.click(getButton("Save"));
-
-    await waitFor(() => {
-      expect(configPatchBodies.length).toBe(1);
-    });
-    const body = configPatchBodies[0] as { llm: Record<string, unknown> };
-    expect(body.llm.advisorProfile).toBe("my-byok");
-    // No call site was touched. Sending the map anyway would rewrite each
-    // entry from the picker's three fields and drop any tuning field
-    // (effort, thinking, maxTokens) a persisted entry carries.
-    expect("callSites" in body.llm).toBe(false);
   });
 });
 
@@ -280,18 +208,6 @@ describe("OverridesDetailPanel - tuning-only entries (LUM-2949)", () => {
         }),
       ),
     );
-  }
-
-  function toggleFor(displayName: string): HTMLElement {
-    const match = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[role="switch"], input[type="checkbox"]',
-      ),
-    ).find((el) => (el.getAttribute("aria-label") ?? "").includes(displayName));
-    if (!match) {
-      throw new Error(`expected a toggle for ${displayName}`);
-    }
-    return match;
   }
 
   test("a tuning-only entry the user never touched is omitted, not nulled", async () => {
@@ -543,17 +459,10 @@ describe("OverridesDetailPanel - bulk change", () => {
   test("disabled while the editor holds unsaved drafts", async () => {
     renderWith(OVERRIDDEN_CONFIG, PINNED_CATALOG);
     await waitFor(() => {
-      expect(renderedText()).toContain("Advisor");
+      expect(renderedText()).toContain("Workflow Leaf");
     });
 
-    const advisorTrigger = Array.from(
-      document.querySelectorAll<HTMLElement>('button[role="combobox"]'),
-    ).find((t) => t.textContent?.includes("Quality"));
-    if (!advisorTrigger) {
-      throw new Error("expected the advisor dropdown trigger");
-    }
-    pickOption(advisorTrigger, "My BYOK");
-
+    fireEvent.click(toggleFor("Workflow Leaf"));
     expect(getButton("Bulk change").disabled).toBe(true);
   });
 });

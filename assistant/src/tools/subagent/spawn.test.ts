@@ -27,7 +27,6 @@ import {
   SubagentSpawnCancelledError,
 } from "../../subagent/manager.js";
 import { SUBAGENT_ROLE_REGISTRY } from "../../subagent/types.js";
-import { executeSubagentMessage } from "./message.js";
 import { executeSubagentSpawn } from "./spawn.js";
 
 beforeAll(async () => {
@@ -535,9 +534,7 @@ describe("subagent_spawn fork parameter", () => {
   });
 });
 
-// Seed the non-catalog inference profiles these tests exercise: `disabled`
-// drives the "profile is disabled" spawn error, `frontier` is the advisor
-// consult's default `advisorProfile`, and the two model-pinned profiles stand
+// Seed the non-catalog inference profiles these tests exercise. The two model pins fall
 // on either side of the catalog's tool-use verdict (`no-tool-model` is a
 // catalog model declared `supportsToolUse: false`, `byok-unknown-model` is a
 // model the catalog has never heard of). The catalog profiles (balanced,
@@ -548,7 +545,6 @@ describe("subagent_spawn fork parameter", () => {
 const BASE_LLM_CONFIG = {
   profiles: {
     disabled: { status: "disabled" },
-    frontier: {},
     "no-tool-model": {
       provider: "openrouter",
       model: "minimax/minimax-01",
@@ -558,7 +554,6 @@ const BASE_LLM_CONFIG = {
       model: "acme/private-llm-9",
     },
   },
-  advisorProfile: "frontier",
 };
 setConfig("llm", BASE_LLM_CONFIG);
 
@@ -1260,55 +1255,6 @@ describe("Subagent spawn repeat-loop guard", () => {
     expect(JSON.parse(result.content).status).toBe("pending");
   });
 
-  test("completed advisor consults trip the guard for the next one", async () => {
-    // A consult is a background child on a premium profile, so asking the same
-    // question a fourth time in a day is the repetition the guard is for.
-    // Seeded as actual advisor rows: the tally counts every role, and a consult
-    // records the caller's raw brief as its objective the way every other spawn
-    // records its own, which is what lets one fold compare the two.
-    const objective = "Audit the advisor pipeline for drift";
-    for (let i = 0; i < 4; i++) {
-      seedSpawn(`guard-advisor-done-${i}`, objective, { role: "advisor" });
-    }
-
-    const { result, spawned } = await spawnWithGuard({
-      label: "Consult",
-      objective,
-      role: "advisor",
-    });
-
-    expect(spawned).toBe(false);
-    expect(result.content).toContain(
-      "near-identical subagents already completed",
-    );
-    expect(result.content).toContain("confirm_repeat");
-  });
-
-  test("advisor consults still in flight trip the guard", async () => {
-    // The runaway shape: a burst of identical consults fired before any of them
-    // answers, which the completed counts cannot see for the whole burst.
-    const objective = "Audit the in-flight advisor pipeline for drift";
-    for (let i = 0; i < 2; i++) {
-      seedSpawn(`guard-advisor-flight-${i}`, objective, {
-        role: "advisor",
-        status: "running",
-        completedAt: null,
-      });
-    }
-
-    const { result, spawned } = await spawnWithGuard({
-      label: "Consult",
-      objective,
-      role: "advisor",
-    });
-
-    expect(spawned).toBe(false);
-    expect(result.content).toContain(
-      "are already running in this conversation",
-    );
-    expect(result.content).toContain("confirm_repeat");
-  });
-
   test("a burst of identical spawns in one response is held after the limit", async () => {
     // The three guards all run before any of them reaches the row write, so the
     // durable in-flight count reads the whole burst as zero. Only an in-flight
@@ -1375,16 +1321,18 @@ describe("Subagent spawn repeat-loop guard", () => {
     expect(second.result.content).not.toContain("already running");
   });
 
-  test("confirm_repeat spawns a held consult anyway", async () => {
-    const objective = "Audit the confirmed advisor pipeline for drift";
+  test("confirm_repeat spawns a held research task anyway", async () => {
+    const objective = "Audit the confirmed research pipeline for drift";
     for (let i = 0; i < 4; i++) {
-      seedSpawn(`guard-advisor-confirm-${i}`, objective, { role: "advisor" });
+      seedSpawn(`guard-research-confirm-${i}`, objective, {
+        role: "researcher",
+      });
     }
 
     const { result, spawned } = await spawnWithGuard({
       label: "Consult",
       objective,
-      role: "advisor",
+      role: "researcher",
       confirm_repeat: true,
     });
 
@@ -1817,9 +1765,9 @@ describe("Subagent role-based spawn", () => {
     expect(def.input_schema.properties.role.type).toBe("string");
     // Manifest validation runs ahead of the executor, so an enum here would
     // reject the legacy names and personas `resolveSubagentRole` handles. The
-    // three types are named in the description instead.
+    // two types are named in the description instead.
     expect(def.input_schema.properties.role.enum).toBeUndefined();
-    for (const type of ["researcher", "builder", "advisor"]) {
+    for (const type of ["researcher", "builder"]) {
       expect(def.input_schema.properties.role.description).toContain(type);
     }
     // role is not required
@@ -1937,44 +1885,6 @@ describe("Subagent output contract", () => {
     expect(result.isError).toBe(true);
     expect(result.content).toContain("only available to builder-typed");
     expect(config).toBeUndefined();
-  });
-
-  test("the advisor takes no output contract and never spawns", async () => {
-    const { result, config } = await spawnCapturing({
-      label: "Consult",
-      objective: "Check the plan",
-      role: "advisor",
-      output_contract: "verdict",
-    });
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("does not apply to the advisor");
-    expect(config).toBeUndefined();
-  });
-
-  test("an explicit report is rejected for the advisor too", async () => {
-    const { result, config } = await spawnCapturing({
-      label: "Consult",
-      objective: "Check the plan",
-      role: "advisor",
-      output_contract: "report",
-    });
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("does not apply to the advisor");
-    expect(result.content).toContain('"report"');
-    expect(config).toBeUndefined();
-  });
-
-  test("a null contract reads as omitted and reaches the advisor", async () => {
-    const { result, config } = await spawnCapturing({
-      label: "Consult",
-      objective: "Check the plan",
-      role: "advisor",
-      output_contract: null,
-    });
-    // The contract check waved this spawn through, so the advisor ran.
-    expect(result.isError).toBe(false);
-    expect(config!.spawnMode).toBe("advisor_consult");
-    expect(config!.outputContract).toBeUndefined();
   });
 
   test("verdict defaults the child to the cost-optimized tier", async () => {
@@ -2123,608 +2033,5 @@ describe("Subagent output contract", () => {
       "artifact",
     ]);
     expect(def.input_schema.required).not.toContain("output_contract");
-  });
-});
-
-// ── Advisor-role consult ────────────────────────────────────────────
-
-describe("Subagent advisor-role consult", () => {
-  /**
-   * Stub `manager.spawn` to capture the config the tool hands it, the way
-   * every other spawn variety is exercised. The advisor takes the same
-   * fire-and-forget path: the tool returns an id and the guidance arrives
-   * later as a terminal notification.
-   */
-  function stubSpawn(): {
-    captured: { current?: Record<string, unknown> };
-    restore: () => void;
-  } {
-    const manager = getSubagentManager();
-    const originalSpawn = manager.spawn.bind(manager);
-    const captured: { current?: Record<string, unknown> } = {};
-    manager.spawn = async (config: Record<string, unknown>) => {
-      captured.current = config;
-      return "advisor-subagent-id";
-    };
-    return {
-      captured,
-      restore: () => {
-        manager.spawn = originalSpawn;
-      },
-    };
-  }
-
-  test("an advisor spawn returns immediately with the child id", async () => {
-    setConversation(
-      "advisor-sess-1",
-      asConversation({
-        conversationId: "advisor-sess-1",
-        messages: [{ role: "user", content: [{ type: "text", text: "Help" }] }],
-        getCurrentSystemPrompt: () => "PARENT SYSTEM PROMPT",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        {
-          label: "Consult",
-          objective: "advise me",
-          role: "advisor",
-        },
-        makeContext("advisor-sess-1", { sendToClient: () => {} }),
-      );
-      expect(result.isError).toBe(false);
-      const payload = JSON.parse(result.content);
-      expect(payload.subagentId).toBe("advisor-subagent-id");
-      expect(payload.status).toBe("pending");
-      expect(payload.role).toBe("advisor");
-      // An advisor spawn returns without waiting on the run, and the message
-      // directs the caller to the notification the guidance arrives in.
-      expect(payload.message).toContain("background");
-      expect(payload.message).toContain("notification");
-      expect(captured.current).toBeDefined();
-      expect(captured.current!.role).toBe("advisor");
-      // The advisor is a ROLE, not an `LLMCallSiteEnum` value, so its usage
-      // lands under `subagentSpawn` like any other subagent. The declared
-      // spawn mode is what separates it from a plain spawn in cost telemetry.
-      expect(captured.current!.spawnMode).toBe("advisor_consult");
-      // The situational context pack must never ride display surfaces: the
-      // system prompt stays minimal, and `objective` stays the caller's raw
-      // brief, which is what the durable row and the detail panel show and what
-      // the repeat-spawn guard folds. Only `requestText` carries the framing
-      // and the pack.
-      expect(captured.current!.systemPromptOverride).not.toContain(
-        "<agent_environment>",
-      );
-      expect(captured.current!.objective).toBe("advise me");
-      expect(captured.current!.requestText).toContain("advise me");
-      expect(captured.current!.requestText).toContain("<agent_request>");
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("the advisor runs under a wall-clock and tool-call budget", async () => {
-    // The advisor is the only spawn the agent issues unprompted and the only
-    // one on the premium profile, so it is the only one whose cost no user has
-    // implicitly signed off on. The manager holds it to both ceilings.
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-budget", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.maxRuntimeMs).toBe(300_000);
-      expect(captured.current!.maxToolCalls).toBe(8);
-    } finally {
-      restore();
-    }
-  });
-
-  test("delegated work carries no budget of its own", async () => {
-    // A researcher or builder is bounded by the task the user asked for, so it
-    // must not inherit the consult's ceilings.
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        {
-          label: "Dig",
-          objective: "investigate the failure",
-          role: "researcher",
-        },
-        makeContext("advisor-sess-no-budget", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.maxRuntimeMs).toBeUndefined();
-      expect(captured.current!.maxToolCalls).toBeUndefined();
-    } finally {
-      restore();
-    }
-  });
-
-  test("a spawn whose turn was stopped never reaches the manager", async () => {
-    // The stop can land while the advisor's context pack is being assembled, so
-    // the tool checks before paying for that as well as after. Like every
-    // side-effecting tool it hands the abort to the executor, which writes the
-    // cancelled result, rather than answering with a result of its own.
-    const controller = new AbortController();
-    controller.abort();
-    const { captured, restore } = stubSpawn();
-    try {
-      await expect(
-        executeSubagentSpawn(
-          { label: "Consult", objective: "x", role: "advisor" },
-          makeContext("advisor-sess-cancelled", {
-            sendToClient: () => {},
-            signal: controller.signal,
-          }),
-        ),
-      ).rejects.toThrow();
-      expect(captured.current).toBeUndefined();
-    } finally {
-      restore();
-    }
-  });
-
-  test("the advisor takes no follow-up message", async () => {
-    // A consult answers one question once. A follow-up would also escape the
-    // budget its spawn set: the drained turn starts after the run has settled
-    // and the runtime timer is cleared, so it would run on the premium profile
-    // under no ceiling at all.
-    const manager = getSubagentManager();
-    const subagentId = "advisor-one-shot";
-    const originalGetState = manager.getState.bind(manager);
-    manager.getState = (id) =>
-      id === subagentId
-        ? {
-            config: {
-              id: subagentId,
-              parentConversationId: "advisor-sess-one-shot",
-              label: "Consult",
-              objective: "x",
-              role: "advisor",
-            },
-            status: "running",
-            conversationId: `conv-${subagentId}`,
-            isFork: false,
-            createdAt: Date.now(),
-            usage: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
-          }
-        : originalGetState(id);
-    // The refusal itself is the manager's, so every caller gets it, not just
-    // this tool (see the manager-level test in subagent-spawn-and-await). What
-    // is asserted here is that the tool turns it into something the model can
-    // act on rather than a bare failure.
-    const originalSend = manager.sendMessage.bind(manager);
-    manager.sendMessage = async () => "one_shot";
-    try {
-      const result = await executeSubagentMessage(
-        { subagent_id: subagentId, content: "also consider the queue" },
-        makeContext("advisor-sess-one-shot", { sendToClient: () => {} }),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toContain("takes no follow-up");
-      // The model is told what to do instead, or it will just retry.
-      expect(result.content).toContain("subagent_spawn");
-    } finally {
-      manager.getState = originalGetState;
-      manager.sendMessage = originalSend;
-    }
-  });
-
-  test("the advisor's guidance is internal, never relayed to the user", async () => {
-    // The consult answers the agent. Even an explicit send_result_to_user
-    // cannot turn a piece of internal reasoning into a user-facing reply.
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        {
-          label: "Consult",
-          objective: "x",
-          role: "advisor",
-          send_result_to_user: true,
-        },
-        makeContext("advisor-sess-internal", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.sendResultToUser).toBe(false);
-    } finally {
-      restore();
-    }
-  });
-
-  test("advisor carries no parent transcript or system prompt", async () => {
-    // The brief is the consult's whole input, so nothing of the parent
-    // conversation is snapshotted into it.
-    setConversation(
-      "advisor-sess-2",
-      asConversation({
-        conversationId: "advisor-sess-2",
-        messages: [
-          { role: "user", content: [{ type: "text", text: "Do the task" }] },
-          {
-            role: "assistant",
-            content: [{ type: "text", text: "Working on it" }],
-          },
-        ],
-        getCurrentSystemPrompt: () => "PARENT SYSTEM PROMPT",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-2", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.fork).toBeUndefined();
-      expect(captured.current!.parentMessages).toBeUndefined();
-      expect(captured.current!.parentSystemPrompt).toBeUndefined();
-      expect(captured.current!.systemPromptOverride).not.toContain(
-        "PARENT SYSTEM PROMPT",
-      );
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("an advisor asked to fork advises off the brief anyway", async () => {
-    // Inheriting the transcript would both defeat the advice framing and
-    // re-prefill the whole chat at advisor rates.
-    setConversation(
-      "advisor-sess-fork",
-      asConversation({
-        conversationId: "advisor-sess-fork",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "PARENT SYSTEM PROMPT",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor", fork: true },
-        makeContext("advisor-sess-fork", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.fork).toBeUndefined();
-      expect(captured.current!.parentMessages).toBeUndefined();
-      expect(JSON.parse(result.content).isFork).toBeUndefined();
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("the agent's objective reaches the advisor as its brief", async () => {
-    // The brief is the advisor's only account of the work, so it must travel
-    // verbatim inside the request fence.
-    const brief = [
-      "Task: migrate the queue to the new store.",
-      "Plan: dual-write, then cut over.",
-      "Evidence: src/queue/store.ts already exports both writers.",
-      "Question: is dual-write the right shape here?",
-    ].join("\n");
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: brief, role: "advisor" },
-        makeContext("advisor-sess-brief", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.requestText).toContain(
-        `<agent_request>\n${brief}\n</agent_request>`,
-      );
-    } finally {
-      restore();
-    }
-  });
-
-  test("advisor consults still run when the parent conversation is gone", async () => {
-    // Advisor consults do not look up the parent conversation for a skill
-    // catalog snapshot. An evicted parent still gets a consult; the context
-    // pack loads the catalog from disk independently.
-    clearConversations();
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        { label: "Consult", objective: "advise me", role: "advisor" },
-        makeContext("advisor-sess-no-parent", { sendToClient: () => {} }),
-      );
-      expect(result.isError).toBe(false);
-      expect(captured.current!.role).toBe("advisor");
-    } finally {
-      restore();
-    }
-  });
-
-  test("advisor defaults to llm.advisorProfile (forced)", async () => {
-    setConversation(
-      "advisor-sess-4",
-      asConversation({
-        conversationId: "advisor-sess-4",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-4", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.overrideProfile).toBe("frontier");
-      expect(captured.current!.forceOverrideProfile).toBe(true);
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("advisor uses llm.advisorProfile, not the conversation pin", async () => {
-    setConversation(
-      "advisor-sess-isolation",
-      asConversation({
-        conversationId: "advisor-sess-isolation",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    mockConversationOverrideProfile = "quality-optimized";
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-isolation", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.overrideProfile).toBe("frontier");
-      expect(captured.current!.forceOverrideProfile).toBe(true);
-    } finally {
-      restore();
-      mockConversationOverrideProfile = undefined;
-      clearConversations();
-    }
-  });
-
-  test("advisor respects an explicit inference_profile over advisorProfile", async () => {
-    setConversation(
-      "advisor-sess-5",
-      asConversation({
-        conversationId: "advisor-sess-5",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        {
-          label: "Consult",
-          objective: "x",
-          role: "advisor",
-          inference_profile: "quality-optimized",
-        },
-        makeContext("advisor-sess-5", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.overrideProfile).toBe("quality-optimized");
-      expect(captured.current!.forceOverrideProfile).toBe(true);
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("an advisorProfile the catalog denies tools falls back with a note", async () => {
-    // The advisor carries read tools, so a profile that cannot call them
-    // would answer from the brief alone with nothing saying why.
-    setConversation(
-      "advisor-sess-no-tools",
-      asConversation({
-        conversationId: "advisor-sess-no-tools",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    setConfig("llm", { ...BASE_LLM_CONFIG, advisorProfile: "no-tool-model" });
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-no-tools", { sendToClient: () => {} }),
-      );
-      // No override travels with the consult, which is what lands it on the
-      // subagentSpawn call site's own profile while leaving usage attribution
-      // on call_site instead of reporting a pin nobody set.
-      expect(captured.current!.overrideProfile).toBeUndefined();
-      expect(captured.current!.forceOverrideProfile).toBeUndefined();
-      expect(JSON.parse(result.content).note).toContain(
-        'profile "no-tool-model" is not verified for tool calling',
-      );
-    } finally {
-      restore();
-      setConfig("llm", BASE_LLM_CONFIG);
-      clearConversations();
-    }
-  });
-
-  test("an explicit inference_profile the catalog denies tools falls back too", async () => {
-    setConversation(
-      "advisor-sess-no-tools-explicit",
-      asConversation({
-        conversationId: "advisor-sess-no-tools-explicit",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        {
-          label: "Consult",
-          objective: "x",
-          role: "advisor",
-          inference_profile: "no-tool-model",
-        },
-        makeContext("advisor-sess-no-tools-explicit", {
-          sendToClient: () => {},
-        }),
-      );
-      expect(captured.current!.overrideProfile).toBeUndefined();
-      expect(JSON.parse(result.content).note).toContain(
-        "is not verified for tool calling",
-      );
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("a model the catalog does not list keeps the advisor on it", async () => {
-    // Fail open: an unknown model is not evidence of anything, and BYOK
-    // installs point profiles at models the catalog has never heard of.
-    setConversation(
-      "advisor-sess-byok",
-      asConversation({
-        conversationId: "advisor-sess-byok",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      const result = await executeSubagentSpawn(
-        {
-          label: "Consult",
-          objective: "x",
-          role: "advisor",
-          inference_profile: "byok-unknown-model",
-        },
-        makeContext("advisor-sess-byok", { sendToClient: () => {} }),
-      );
-      expect(captured.current!.overrideProfile).toBe("byok-unknown-model");
-      expect(JSON.parse(result.content).note).toBeUndefined();
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("advisor consult runs under the owner-gated read-only guard", async () => {
-    setConversation(
-      "advisor-sess-readonly",
-      asConversation({
-        conversationId: "advisor-sess-readonly",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const { captured, restore } = stubSpawn();
-    try {
-      await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-readonly", { sendToClient: () => {} }),
-      );
-      // Without this the advisor's read-only guarantee is a list of NAMES, and
-      // a workspace tool registered as `file_read` would be handed to it to
-      // execute. The owner check that names cannot express rides on the role,
-      // so it reaches every path that projects the role rather than only the
-      // spawn site that remembered to ask for it.
-      expect(captured.current!.role).toBe("advisor");
-      expect(SUBAGENT_ROLE_REGISTRY.advisor.denySideEffects).toBe(true);
-    } finally {
-      restore();
-      clearConversations();
-    }
-  });
-
-  test("a rejected advisor spawn reports the reason (incl. depth limit)", async () => {
-    setConversation(
-      "advisor-sess-7",
-      asConversation({
-        conversationId: "advisor-sess-7",
-        messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-        getCurrentSystemPrompt: () => "SYS",
-      }),
-    );
-    const manager = getSubagentManager();
-    const originalSpawn = manager.spawn.bind(manager);
-    manager.spawn = async () => {
-      throw new Error(
-        "Cannot spawn subagent: parent is itself a subagent (max depth 1).",
-      );
-    };
-    try {
-      const result = await executeSubagentSpawn(
-        { label: "Consult", objective: "x", role: "advisor" },
-        makeContext("advisor-sess-7", { sendToClient: () => {} }),
-      );
-      // The same reporting every other rejected spawn gets: the caller asked
-      // for a child it cannot have and needs to know why.
-      expect(result.isError).toBe(true);
-      expect(result.content).toContain("Failed to spawn subagent");
-      expect(result.content).toContain("parent is itself a subagent");
-    } finally {
-      manager.spawn = originalSpawn;
-      clearConversations();
-    }
-  });
-
-  test("advisor degrades benignly when no client is connected", async () => {
-    // No sendToClient → the shared client guard fires before any spawn.
-    const result = await executeSubagentSpawn(
-      { label: "Consult", objective: "x", role: "advisor" },
-      makeContext("advisor-sess-8"),
-    );
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("No client connected");
-  });
-});
-
-// ── Advisor role read-only enforcement ──────────────────────────────
-
-describe("Advisor role is read-only", () => {
-  test("the advisor allowlist admits its read tools and nothing write-capable", async () => {
-    // The allowlist is a ceiling, not a hint: build a resolveTools callback
-    // with the advisor's allowlist and confirm a write-capable tool is dropped
-    // while its read tools survive.
-    const { createResolveToolsCallback } =
-      await import("../../daemon/conversation-tool-setup.js");
-    const { SUBAGENT_ROLE_REGISTRY } = await import("../../subagent/types.js");
-    const advisorAllowed = SUBAGENT_ROLE_REGISTRY.advisor.allowedTools;
-    expect(advisorAllowed).toEqual(["file_read", "file_list", "code_search"]);
-
-    const toolDefs = [
-      "bash",
-      "file_write",
-      "file_read",
-      "file_list",
-      "code_search",
-      "recall",
-    ].map((name) => ({
-      name,
-      description: "",
-      input_schema: { type: "object" },
-    }));
-    const ctx = asConversation({
-      skillProjectionState: new Map<string, string>(),
-      skillProjectionCache: {},
-      toolsDisabledDepth: 0,
-      subagentAllowedTools: new Set<string>(advisorAllowed),
-      // Default (absent) gate mode is "wire": the allowlist filters the wire
-      // tool list.
-      isSubagent: true,
-    });
-
-    const resolve = createResolveToolsCallback(toolDefs, ctx);
-    expect(resolve).toBeDefined();
-    const resolvedNames = resolve!([]).map((t) => t.name);
-    expect(resolvedNames.sort()).toEqual([
-      "code_search",
-      "file_list",
-      "file_read",
-    ]);
-    // The per-turn execution gate matches the wire list.
-    const gate = ctx.allowedToolNames;
-    expect(gate?.has("file_read")).toBe(true);
-    expect(gate?.has("bash")).toBe(false);
-    // `recall` reaches memory and prior conversations, which the consult's
-    // contract excludes, so the allowlist does not admit it either.
-    expect(gate?.has("recall")).toBe(false);
   });
 });

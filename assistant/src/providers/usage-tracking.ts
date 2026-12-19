@@ -19,7 +19,7 @@ export class UsageTrackingProvider implements Provider {
   public readonly name: string;
   public readonly tokenEstimationProvider?: string;
   // Forward native web-search capability so it survives the wrapper chain
-  // (callers like the advisor consult gate on it). Fixed at construction.
+  // at construction time.
   public readonly supportsNativeWebSearch?: boolean;
   // Forward the optional token-counting endpoint so the capability survives
   // the wrapper chain. Bound straight to the inner provider — count_tokens is

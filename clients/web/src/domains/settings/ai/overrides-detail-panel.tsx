@@ -11,7 +11,6 @@ import {
   visibleProfilesForPicker,
 } from "@/assistant/profile-pickers";
 import { getDefaultModelForProvider } from "@/assistant/llm-model-catalog";
-import { AdvisorProfileRow } from "@/domains/settings/ai/advisor-profile-row";
 import { BulkOverrideSwapModal } from "@/domains/settings/ai/bulk-override-swap-modal";
 import {
   CUSTOM_SENTINEL,
@@ -35,7 +34,6 @@ import { useLlmConfigPatch } from "@/domains/settings/ai/use-llm-config-patch";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { useTranslation } from "@/i18n";
-import { SectionLabel } from "@/components/detail-primitives";
 import { DetailShell, DetailShellLoading } from "@/components/detail-shell";
 import { Notice } from "@mycadet/design-library/components/notice";
 import { Button } from "@mycadet/design-library/components/button";
@@ -50,7 +48,7 @@ export interface OverridesDetailPanelProps {
 
 /**
  * Sidepanel host for the Action Overrides editor (the Overrides section's
- * Manage action): search, the Advisor row, and per-call-site rows grouped
+ * Manage action): search and per-call-site rows grouped
  * by domain in the scrollable body, with Save / Reset pinned in the
  * DetailShell footer so a long catalog never hides the actions. Hosts
  * remount the panel per open so draft state resets.
@@ -84,10 +82,6 @@ export function OverridesDetailPanel({
   // Older assistants live-inherit blank profile fields at resolution time,
   // so a sparse profile dispatches there and must not be judged incomplete.
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
-  const conversationDispatchOptions = useMemo(
-    () => ({ requireOwnProviderAndModel }),
-    [requireOwnProviderAndModel],
-  );
   const callSiteDispatchOptions = useMemo(
     () => ({ requireOwnProviderAndModel, requireTextGeneration: false }),
     [requireOwnProviderAndModel],
@@ -138,27 +132,17 @@ export function OverridesDetailPanel({
     [gatedCallSites],
   );
 
-  // The advisor is a top-level `llm.advisorProfile` selection, not a call-site
-  // override. It rides this panel's draft/Save cycle but never enters the
-  // `llm.callSites` patch or the Overrides count.
-  const persistedAdvisor = daemonConfig?.llm?.advisorProfile ?? "";
-
   const {
     drafts,
-    advisorProfile,
-    advisorDirty,
-    callSiteDraftsDirty,
     hasUnsavedDrafts,
     hasValidationError,
     setDraft,
-    setAdvisor,
     clearEdits,
     buildSavePatch,
     buildResetPatch,
   } = useOverrideDrafts({
     catalogCallSiteIds,
     persistedOverrides,
-    persistedAdvisor,
     isSeeded,
   });
 
@@ -180,13 +164,11 @@ export function OverridesDetailPanel({
   // current selection. It carries the same warning affordance the Profiles
   // row uses, rather than a word appended to its name.
   const toProfileOption = useCallback(
-    (
-      p: (typeof orderedProfiles)[number],
-      options: typeof conversationDispatchOptions,
-    ) => ({
+    (p: (typeof orderedProfiles)[number]) => ({
       value: p.name,
       label: profilePickerLabel(p),
-      ...(profilePickerIssue(p, orderedProfiles, options) === "undispatchable"
+      ...(profilePickerIssue(p, orderedProfiles, callSiteDispatchOptions) ===
+      "undispatchable"
         ? {
             icon: (
               <AlertCircle className="h-3.5 w-3.5 text-[var(--system-mid-strong)]" />
@@ -195,30 +177,8 @@ export function OverridesDetailPanel({
           }
         : {}),
     }),
-    [orderedProfiles],
+    [orderedProfiles, callSiteDispatchOptions],
   );
-
-  const advisorOptions = useMemo(
-    () =>
-      visibleProfilesForPicker(
-        orderedProfiles,
-        [persistedAdvisor],
-        conversationDispatchOptions,
-      ).map((p) => toProfileOption(p, conversationDispatchOptions)),
-    [
-      orderedProfiles,
-      persistedAdvisor,
-      toProfileOption,
-      conversationDispatchOptions,
-    ],
-  );
-
-  // "advisor" isn't in the call-site catalog, so its row filters on its own
-  // copy rather than falling out of `filteredCallSites`.
-  const advisorMatchesSearch = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return q === "" || "advisor".includes(q) || "second opinion".includes(q);
-  }, [search]);
 
   // The bulk swap needs at least one action currently running on a named
   // profile, via an override or its default. Provider/model ("Custom") pins
@@ -250,7 +210,7 @@ export function OverridesDetailPanel({
         callSiteDispatchOptions,
       );
       return [
-        ...visible.map((p) => toProfileOption(p, callSiteDispatchOptions)),
+        ...visible.map(toProfileOption),
         {
           value: CUSTOM_SENTINEL,
           label: t("overridesDetailPanel.customProfileOption"),
@@ -348,13 +308,7 @@ export function OverridesDetailPanel({
         path: { assistant_id: assistantId },
         body: {
           llm: {
-            // Each key is rewritten from the picker's three fields, which
-            // drops any tuning field (effort, thinking, maxTokens) a
-            // persisted entry carries. Send the map only when a call-site
-            // row actually moved, so an Advisor-only Save cannot reach it.
-            ...(callSiteDraftsDirty ? { callSites: patch } : {}),
-            // Likewise: a no-op key would still rewrite the config file.
-            ...(advisorDirty ? { advisorProfile } : {}),
+            callSites: patch,
           },
         },
       });
@@ -366,16 +320,7 @@ export function OverridesDetailPanel({
     } finally {
       setSaving(false);
     }
-  }, [
-    buildSavePatch,
-    callSiteDraftsDirty,
-    advisorDirty,
-    advisorProfile,
-    onClose,
-    configMutation,
-    assistantId,
-    t,
-  ]);
+  }, [buildSavePatch, onClose, configMutation, assistantId, t]);
 
   const handleReset = useCallback(async () => {
     setSaving(true);
@@ -472,23 +417,6 @@ export function OverridesDetailPanel({
             </Button>
           </div>
 
-          {/* Advisor: a top-level selection, not a catalog call site, so it
-            renders off `daemonConfig` alone and stays put if the call-site
-            catalog fails to load. */}
-          {daemonConfigLoaded && advisorMatchesSearch && (
-            <div>
-              <SectionLabel>
-                {t("overridesDetailPanel.advisorSection")}
-              </SectionLabel>
-              <AdvisorProfileRow
-                value={advisorProfile}
-                profileOptions={advisorOptions}
-                disabled={saving}
-                onChange={setAdvisor}
-              />
-            </div>
-          )}
-
           {/* Loading */}
           {isLoading && <DetailShellLoading placement="panel" />}
 
@@ -514,7 +442,6 @@ export function OverridesDetailPanel({
               drafts={drafts}
               buildProfileOptionsForRow={buildProfileOptionsForRow}
               profileLabelFor={profileLabelFor}
-              advisorMatchesSearch={advisorMatchesSearch}
               connections={connectionsData?.connections}
               onDraftChange={setDraft}
               onToggle={handleToggle}

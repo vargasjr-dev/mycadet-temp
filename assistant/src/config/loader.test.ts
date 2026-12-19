@@ -775,7 +775,6 @@ describe("getConfig startup behavior", () => {
     const llm = {
       default: { provider: "anthropic" },
       activeProfile: "custom-balanced",
-      advisorProfile: "custom-quality-optimized",
       profiles: {
         balanced: {
           provider: "cadet",
@@ -793,9 +792,11 @@ describe("getConfig startup behavior", () => {
         },
       },
     };
-    writeConfig({ llm });
+    writeConfig({ llm: { ...llm, advisorProfile: "retired-missing-profile" } });
     const before = readFileSync(CONFIG_PATH, "utf8");
-    expect(withProfileDefaults(getConfig().llm)).toMatchObject(llm);
+    const view = withProfileDefaults(getConfig().llm);
+    expect(view).toMatchObject(llm);
+    expect(view).not.toHaveProperty("advisorProfile");
     expect(readFileSync(CONFIG_PATH, "utf8")).toBe(before);
   });
 
@@ -872,22 +873,6 @@ describe("getConfig startup behavior", () => {
     const effectiveBalanced = getEffectiveProfile(view.profiles, "balanced");
     expect(effectiveBalanced?.model).toBe(MANAGED_BALANCED_MODEL);
     expect(effectiveBalanced?.provider_connection).toBeUndefined();
-  });
-
-  test("defaults the advisor profile to the cloud Quality profile", () => {
-    writeConfig({ llm: { default: { provider: "anthropic" } } });
-
-    const view = withProfileDefaults(getConfig().llm);
-
-    // The strongest active managed default via the effective view. No
-    // workspace entry backs it — the content is code-owned.
-    expect(view.advisorProfile).toBe("quality-optimized");
-    expect(view.profiles["quality-optimized"]).toBeUndefined();
-    const effectiveQuality = getEffectiveProfile(
-      view.profiles,
-      "quality-optimized",
-    );
-    expect(effectiveQuality?.model).toBe("gpt-5.6-sol");
   });
 
   test("platform boot leaves a drifted managed entry byte-identical; resolution serves catalog content", () => {
@@ -1127,82 +1112,6 @@ describe("getConfig startup behavior", () => {
 
     const view = withProfileDefaults(getConfig().llm);
     expect(view.callSites.recall?.profile).toBe("cost-optimized-backup");
-  });
-
-  test("off-cloud BYOK hatch defaults advisor to quality-optimized", () => {
-    writeConfig({ llm: { default: { provider: "anthropic" } } });
-    const view = withProfileDefaults(getConfig().llm);
-
-    expect(view.activeProfile).toBe("balanced");
-    expect(view.advisorProfile).toBe("quality-optimized");
-  });
-
-  test("off-cloud boot clears a disabled managed advisor even when a personal profile exists", () => {
-    writeConfig({
-      llm: {
-        advisorProfile: "frontier",
-        profiles: {
-          frontier: {
-            provider: "cadet",
-            model: "claude-opus-4-8",
-            status: "disabled",
-          },
-          balanced: {
-            provider: "cadet",
-            model: "open-model",
-            status: "disabled",
-          },
-          "quality-optimized": {
-            provider: "cadet",
-            model: "accounts/fireworks/models/glm-5p2",
-            status: "disabled",
-          },
-          "cost-optimized": {
-            provider: "cadet",
-            model: "accounts/fireworks/models/deepseek-v4-flash",
-            status: "disabled",
-          },
-          "custom-quality-optimized": {
-            provider: "cadet",
-            provider_connection: "anthropic-personal",
-            model: "claude-opus-4-8",
-            label: "Quality",
-          },
-        },
-      },
-    });
-
-    const view = withProfileDefaults(getConfig().llm);
-
-    // Advisor repair only considers the cloud defaults; a user profile is
-    // never auto-selected, so a fully-disabled managed set clears the field.
-    expect(view.advisorProfile).toBeUndefined();
-  });
-
-  test("platform boot repairs a disabled managed advisor to an active cloud profile", () => {
-    process.env.IS_CLOUD = "true";
-    writeConfig({
-      llm: {
-        advisorProfile: "frontier",
-        profiles: {
-          frontier: {
-            provider: "cadet",
-            model: "claude-opus-4-8",
-            status: "disabled",
-          },
-          "custom-quality-optimized": {
-            provider: "cadet",
-            provider_connection: "anthropic-personal",
-            model: "claude-opus-4-8",
-            label: "Quality",
-          },
-        },
-      },
-    });
-
-    const view = withProfileDefaults(getConfig().llm);
-
-    expect(view.advisorProfile).toBe("quality-optimized");
   });
 
   test("on-cloud hatch writes no managed stubs; catalog labels stay bare", () => {

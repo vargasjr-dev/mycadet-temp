@@ -261,14 +261,6 @@ export interface ConversationConstructorOptions {
   cacheTtl?: "5m" | "1h";
   modelOverride?: string;
   /**
-   * Give this conversation's LLM calls provider-native (server-side) web
-   * search when the resolved provider supports it (see
-   * {@link AgentLoopConfig.enableNativeWebSearch}). Set by the subagent manager
-   * for the advisor consult so it can ground guidance with live web access;
-   * non-native providers get nothing. Defaults to false.
-   */
-  enableNativeWebSearch?: boolean;
-  /**
    * For subagent conversations, the id of the parent that spawned this one.
    * Set once here (there is no setter) so it is the authoritative, non-writable
    * source for {@link Conversation.isSubagent} and for routing child → parent
@@ -926,7 +918,6 @@ export class Conversation {
     options?: ConversationConstructorOptions,
   ) {
     const { maxTokens, speedOverride, cacheTtl, modelOverride } = options ?? {};
-    const enableNativeWebSearch = options?.enableNativeWebSearch ?? false;
     this.conversationId = conversationId;
     this.parentConversationId = options?.parentConversationId;
     this.systemPrompt = systemPrompt;
@@ -1003,7 +994,6 @@ export class Conversation {
       effort: resolvedMainAgent.effort,
       ...(resolvedSpeed === "fast" ? { speed: resolvedSpeed } : {}),
       ...(cacheTtl ? { cacheTtl } : {}),
-      ...(enableNativeWebSearch ? { enableNativeWebSearch: true } : {}),
     };
     if (configuredMaxTokens !== undefined) {
       agentLoopConfig.maxTokens = configuredMaxTokens;

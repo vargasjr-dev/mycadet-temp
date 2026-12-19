@@ -376,11 +376,11 @@ export interface Provider {
    */
   defaultModel?: string;
   /**
-   * True when this provider instance was constructed to run web search * server-side (provider-native). The native search only activates when a * `web_search`-named tool is passed in the request, so callers that want to * enable web search on a one-shot completion (e.g. the advisor consult) check * this first — passing the tool to a non-native instance would surface an * unexecutable client tool call. Absent/false on providers without it.
+   * Whether the default provider and model can execute web search server-side.
    */
   supportsNativeWebSearch?: boolean;
   /**
-   * Per-call native web-search capability for the provider/model this specific * request will route to. Unlike the static {@link supportsNativeWebSearch} * flag — fixed to the DEFAULT provider/model at construction — this consults * the resolved call-site (`options.config.callSite` + `overrideProfile`) so a * routing wrapper reports the ROUTED target's capability. Callers that gate a * `web_search` server tool on a possibly-routed call (e.g. the advisor * consult, whose `advisorProfile` may point at a different provider/model) * must use this rather than the construction-time snapshot. Optional: wrappers * forward it to their inner provider; leaf providers may omit it, in which * case callers fall back to {@link supportsNativeWebSearch}.
+   * Whether the routed provider and model can execute web search for this request.
    */
   supportsNativeWebSearchFor?(options?: SendMessageOptions): boolean;
   sendMessage(

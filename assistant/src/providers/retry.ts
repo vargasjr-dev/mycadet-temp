@@ -74,8 +74,7 @@ const USAGE_ATTRIBUTION_HEADER_NAMES = {
   resolvedMixArm: "X-Cadet-Resolved-Mix-Arm",
   // Delegated-work attribution. Every subagent variety shares
   // `llm_call_site = "subagentSpawn"`, so on the authoritative billing path
-  // these two orthogonal dimensions are the only way to tell an advisor
-  // consult from a fork from a regular spawn.
+  // role and spawn mode distinguish delegated work.
   subagentRole: "X-Cadet-Subagent-Role",
   subagentSpawnMode: "X-Cadet-Subagent-Spawn-Mode",
 } as const;

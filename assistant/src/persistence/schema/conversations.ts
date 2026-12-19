@@ -58,7 +58,7 @@ export const conversations = sqliteTable(
     parentConversationId: text("parent_conversation_id"),
     /**
      * Role the subagent that owns this conversation was spawned with, from
-     * `SUBAGENT_ROLE_REGISTRY` (`researcher`, `builder`, `advisor`); a spawn
+     * `SUBAGENT_ROLE_REGISTRY` (`researcher`, `builder`); a spawn
      * that named no role records the default, `builder`. NULL for every
      * conversation that is not a subagent.
      *

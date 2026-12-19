@@ -70,7 +70,7 @@ interface SelectedProviderRoute {
 export class CallSiteRoutingProvider implements Provider {
   public readonly tokenEstimationProvider?: string;
   // Forward native web-search capability so it survives the wrapper chain
-  // (callers like the advisor consult gate on it). Fixed at construction.
+  // at construction time.
   public readonly supportsNativeWebSearch?: boolean;
 
   // Per-call async context that tracks which provider is currently executing.
@@ -193,10 +193,7 @@ export class CallSiteRoutingProvider implements Provider {
    * connection has a transient credential failure at send time, `selectProvider`
    * falls back to the default provider while this probe still reports the routed
    * target — so a non-native default + native routed target with a credential
-   * blip can attach `web_search` to the fallback non-native provider. The probe
-   * stays sync (the loop assembles tools synchronously) and the worst case is
-   * bounded: the advisor consult that hits it degrades benignly (the unhandled
-   * tool surfaces as a caught failure → "(advisor unavailable)"), not a crash.
+   * blip can attach `web_search` to the fallback non-native provider.
    */
   supportsNativeWebSearchFor(options?: SendMessageOptions): boolean {
     const callSite = options?.config?.callSite;

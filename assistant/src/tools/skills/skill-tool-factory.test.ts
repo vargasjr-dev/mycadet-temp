@@ -897,7 +897,6 @@ describe("createSkillTool: subagent_spawn role validation", () => {
   const ROLE_CASES: ReadonlyArray<readonly [string, SubagentRole]> = [
     ["researcher", "researcher"],
     ["builder", "builder"],
-    ["advisor", "advisor"],
     ["planner", "researcher"],
     ["investigator", "researcher"],
     ["coder", "builder"],

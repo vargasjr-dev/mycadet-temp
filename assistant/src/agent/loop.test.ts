@@ -1682,7 +1682,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       sidecarPath,
       JSON.stringify({
         mode: "return-new",
-        systemPrompt: "BASELINE\n\n<!-- advisor:steering -->",
+        systemPrompt: "BASELINE\n\n<!-- plugin:steering -->",
       }),
     );
 
@@ -1711,7 +1711,7 @@ describe("AgentLoop system_prompt_changed event", () => {
     );
     expect(changedEvents).toHaveLength(1);
     expect(changedEvents[0].systemPrompt).toBe(
-      "BASELINE\n\n<!-- advisor:steering -->",
+      "BASELINE\n\n<!-- plugin:steering -->",
     );
   });
 
@@ -1794,7 +1794,7 @@ describe("AgentLoop system_prompt_changed event", () => {
       sidecarPath,
       JSON.stringify({
         mode: "in-place",
-        systemPrompt: "BASELINE\n\n<!-- advisor:steering -->",
+        systemPrompt: "BASELINE\n\n<!-- plugin:steering -->",
       }),
     );
 
@@ -1823,7 +1823,7 @@ describe("AgentLoop system_prompt_changed event", () => {
     );
     expect(changedEvents).toHaveLength(1);
     expect(changedEvents[0].systemPrompt).toBe(
-      "BASELINE\n\n<!-- advisor:steering -->",
+      "BASELINE\n\n<!-- plugin:steering -->",
     );
   });
 });
@@ -2220,7 +2220,6 @@ describe("agent loop output hooks", () => {
       provider,
       systemPrompt: "base prompt",
       conversationId: "test-conversation",
-      config: { enableNativeWebSearch: true },
       resolveTools: () => [tool],
     });
     let prepared: PreparedModelCall | undefined;
@@ -2244,10 +2243,7 @@ describe("agent loop output hooks", () => {
       forceOverrideProfile: true,
       systemPrompt: "base prompt [EDITED]",
     });
-    expect(prepared?.tools.map((item) => item.name)).toEqual([
-      "dynamic_tool",
-      "web_search",
-    ]);
+    expect(prepared?.tools.map((item) => item.name)).toEqual(["dynamic_tool"]);
     expect(calls[0].tools).toEqual(prepared?.tools);
   });
 
@@ -3042,8 +3038,8 @@ describe("AgentLoop subagent billing-header attribution", () => {
   });
 
   test("forwards the spawning role and mode on a subagent conversation's turn", async () => {
-    // GIVEN a conversation stamped as an advisor-consult subagent
-    await seedConversation("conv-loop-advisor", "advisor", "advisor_consult");
+    // GIVEN a conversation stamped as an researcher subagent
+    await seedConversation("conv-loop-researcher", "researcher", "regular");
 
     // AND a cloud-proxy-shaped provider stack (headers forwarded)
     const { provider, configs } = makeConfigRecordingProvider("openai");
@@ -3052,15 +3048,15 @@ describe("AgentLoop subagent billing-header attribution", () => {
     });
 
     // WHEN that subagent's loop runs a turn
-    await runSubagentTurn(wrapped, "conv-loop-advisor");
+    await runSubagentTurn(wrapped, "conv-loop-researcher");
 
     // THEN the transport sees the delegated-work attribution
     expect(configs()).toHaveLength(1);
     const headers = z
       .record(z.string(), z.string())
       .parse(configs()[0]?.usageAttributionHeaders);
-    expect(headers["X-Cadet-Subagent-Role"]).toBe("advisor");
-    expect(headers["X-Cadet-Subagent-Spawn-Mode"]).toBe("advisor_consult");
+    expect(headers["X-Cadet-Subagent-Role"]).toBe("researcher");
+    expect(headers["X-Cadet-Subagent-Spawn-Mode"]).toBe("regular");
     expect(headers["X-Cadet-LLM-Call-Site"]).toBe("subagentSpawn");
 
     // AND the routing-time id itself never reaches the wire config
@@ -5190,7 +5186,7 @@ describe("AgentLoop", () => {
     ]);
   });
 
-  test("onToolsSent sees the provider-native web_search tool the loop appends", async () => {
+  test("onToolsSent sees the resolved tools sent to the provider", async () => {
     const dynamicTools: ToolDefinition[] = [
       {
         name: "dynamic_tool",
@@ -5206,7 +5202,6 @@ describe("AgentLoop", () => {
       provider: provider,
       systemPrompt: "system",
       conversationId: "test-conversation",
-      config: { enableNativeWebSearch: true },
       resolveTools: () => dynamicTools,
       onToolsSent: (tools) => {
         sent.push(tools);
@@ -5219,9 +5214,8 @@ describe("AgentLoop", () => {
       trust: { sourceChannel: "cadet", trustClass: "unknown" },
     });
 
-    // The resolver never saw web_search; the observer sees the wire array.
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.map((t) => t.name)).toEqual(["dynamic_tool", "web_search"]);
+    expect(sent[0]!.map((t) => t.name)).toEqual(["dynamic_tool"]);
     expect(calls[0].tools).toEqual(sent[0]);
   });
 
@@ -9329,154 +9323,6 @@ describe("AgentLoop — exclusive tool deferral", () => {
     for (const result of toolResults(history)) {
       expect(result.content).not.toContain("not run");
     }
-  });
-});
-
-describe("AgentLoop — provider-native web search gate", () => {
-  const baseRun = {
-    requestId: "req-web",
-    onEvent: () => {},
-    callSite: "subagentSpawn" as const,
-    trust: { sourceChannel: "cadet" as const, trustClass: "unknown" as const },
-  };
-
-  const userMessages = [
-    {
-      role: "user" as const,
-      content: [{ type: "text" as const, text: "advise" }],
-    },
-  ];
-
-  /** Build a tool-less loop (mirrors the advisor consult) with the given flag. */
-  function buildAdvisorLoop(
-    provider: Provider,
-    enableNativeWebSearch: boolean,
-  ): AgentLoop {
-    return new AgentLoop({
-      provider,
-      systemPrompt: "advisor system",
-      conversationId: "advisor-1",
-      // Tool-less for client tools — exactly the advisor role's empty allowlist.
-      config: { enableNativeWebSearch },
-    });
-  }
-
-  test("attaches the native web_search server tool when the provider supports it", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    provider.supportsNativeWebSearch = true;
-
-    const loop = buildAdvisorLoop(provider, true);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    expect(calls).toHaveLength(1);
-    const sent = calls[0];
-    // The native web_search SERVER tool is the only tool surfaced.
-    expect(sent.tools?.map((t) => t.name)).toEqual(["web_search"]);
-    // tool_choice is forced to auto so the model may invoke the search.
-    expect(sent.options?.config?.tool_choice).toEqual({ type: "auto" });
-  });
-
-  test("attaches nothing on a non-native provider (consult stays tool-less)", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    // supportsNativeWebSearch is absent (falsy) — a non-native provider.
-
-    const loop = buildAdvisorLoop(provider, true);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    expect(calls).toHaveLength(1);
-    const sent = calls[0];
-    // No web_search tool surfaced — no client tool the one-shot consult can't run.
-    expect(sent.tools).toBeUndefined();
-    // No tool_choice forced when nothing is attached.
-    expect(sent.options?.config?.tool_choice).toBeUndefined();
-  });
-
-  test("attaches nothing when the flag is off, even on a native provider", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    provider.supportsNativeWebSearch = true;
-
-    const loop = buildAdvisorLoop(provider, false);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    expect(calls).toHaveLength(1);
-    const sent = calls[0];
-    expect(sent.tools).toBeUndefined();
-    expect(sent.options?.config?.tool_choice).toBeUndefined();
-  });
-
-  test("does not duplicate web_search when a tool of that name is already present", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    provider.supportsNativeWebSearch = true;
-
-    // A loop that already exposes a `web_search` client tool (e.g. researcher
-    // role). The gate must not append a second `web_search` entry.
-    const loop = new AgentLoop({
-      provider,
-      systemPrompt: "sys",
-      conversationId: "advisor-dup",
-      config: { enableNativeWebSearch: true },
-      tools: [
-        {
-          name: "web_search",
-          description: "",
-          input_schema: { type: "object" },
-        },
-      ],
-    });
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    const sent = calls[0];
-    expect(sent.tools?.filter((t) => t.name === "web_search")).toHaveLength(1);
-  });
-
-  // ── Routed capability drives the decision (not the static default) ────────
-
-  test("false positive: static flag is native but the ROUTED target is not — attaches nothing", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    // The construction-time default supports native search…
-    provider.supportsNativeWebSearch = true;
-    // …but the advisorProfile routes `subagentSpawn` to a provider/model that
-    // does NOT. The routing-aware probe wins, so no unexecutable client tool is
-    // surfaced to the otherwise tool-less advisor.
-    provider.supportsNativeWebSearchFor = () => false;
-
-    const loop = buildAdvisorLoop(provider, true);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    const sent = calls[0];
-    expect(sent.tools).toBeUndefined();
-    expect(sent.options?.config?.tool_choice).toBeUndefined();
-  });
-
-  test("false negative: static flag is non-native but the ROUTED target is — attaches the tool", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    // The construction-time default lacks native search (flag absent/falsy)…
-    // …but the advisorProfile routes to a provider/model that has it.
-    provider.supportsNativeWebSearchFor = () => true;
-
-    const loop = buildAdvisorLoop(provider, true);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    const sent = calls[0];
-    expect(sent.tools?.map((t) => t.name)).toEqual(["web_search"]);
-    expect(sent.options?.config?.tool_choice).toEqual({ type: "auto" });
-  });
-
-  test("the routing probe receives the loop's callSite", async () => {
-    const { provider, calls } = createMockProvider([endTurn("guidance")]);
-    const probeOptions: (SendMessageOptions | undefined)[] = [];
-    provider.supportsNativeWebSearchFor = (o) => {
-      probeOptions.push(o);
-      return true;
-    };
-
-    const loop = buildAdvisorLoop(provider, true);
-    await loop.run({ ...baseRun, messages: userMessages });
-
-    expect(calls).toHaveLength(1);
-    // The probe is resolved against the same callSite the dispatch uses
-    // (`subagentSpawn` per `baseRun`), so the routed (provider, model) matches.
-    expect(probeOptions[0]?.config?.callSite).toBe("subagentSpawn");
   });
 });
 

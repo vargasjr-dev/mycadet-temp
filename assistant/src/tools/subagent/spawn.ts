@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
 import { getConfig } from "../../config/loader.js";
-import { resolveAdvisorProfile } from "../../config/profile-defaults.js";
 import { profileSupportsTools } from "../../config/profile-tool-support.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
 import {
@@ -13,11 +12,6 @@ import {
 } from "../../persistence/subagent-store.js";
 import { throwIfCancelled } from "../../plugin-api/tool-cancellation.js";
 import type { Message } from "../../providers/types.js";
-import { buildAdvisorContext } from "../../subagent/consult-context.js";
-import {
-  advisorRequestText,
-  buildAdvisorSystem,
-} from "../../subagent/consult-prompt.js";
 import {
   getSubagentManager,
   SubagentSpawnCancelledError,
@@ -40,28 +34,6 @@ import {
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 
 const log = getLogger("subagent-spawn");
-
-/**
- * Wall-clock ceiling on one advisor consult.
- *
- * The advisor is the only spawn the agent may issue unprompted, and it is the
- * only one that runs on the premium `llm.advisorProfile`, so it is also the
- * only one whose cost is not implicitly bounded by a user having asked for the
- * work. A consult is meant to answer one question, not to keep going: past
- * this the guidance written so far is worth more than whatever it was still
- * reasoning towards.
- */
-const ADVISOR_MAX_RUNTIME_MS = 300_000;
-
-/**
- * Tool calls one advisor consult may make.
- *
- * A consult is meant to check a decisive fact or two, not to survey a codebase,
- * so a handful of reads is the whole budget. Without it the wall-clock ceiling
- * is the only bound, and five minutes of premium-profile reading is a long way
- * past the point where the brief should have carried the evidence instead.
- */
-const ADVISOR_MAX_TOOL_CALLS = 8;
 
 /** How far back the repeat-spawn guard looks for near-identical runs. */
 const LOOP_GUARD_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -147,15 +119,9 @@ export async function executeSubagentSpawn(
   const inferenceProfile = parsed.inference_profile;
   const outputContract = parsed.output_contract;
 
-  // The advisor answers the agent, not the user, so its guidance is always
-  // internal. For fork mode, sendResultToUser defaults to false unless
-  // explicitly set to true. For regular mode it defaults to true.
-  const isAdvisor = resolvedRole.role === "advisor";
-  const sendResultToUser =
-    !isAdvisor &&
-    (fork
-      ? input.send_result_to_user === true
-      : input.send_result_to_user !== false);
+  const sendResultToUser = fork
+    ? input.send_result_to_user === true
+    : input.send_result_to_user !== false;
 
   if (!label || !objective) {
     return {
@@ -225,7 +191,6 @@ export async function executeSubagentSpawn(
       objective,
       extraContext,
       fork,
-      isAdvisor,
       resolvedRole,
       outputContract,
       sendResultToUser,
@@ -253,7 +218,6 @@ async function spawnReservedSubagent(args: {
   objective: string;
   extraContext: string | undefined;
   fork: boolean;
-  isAdvisor: boolean;
   resolvedRole: ResolvedSubagentRole;
   outputContract: SubagentOutputContract | undefined;
   sendResultToUser: boolean;
@@ -268,7 +232,6 @@ async function spawnReservedSubagent(args: {
     objective,
     extraContext,
     fork,
-    isAdvisor,
     resolvedRole,
     outputContract,
     sendResultToUser,
@@ -285,10 +248,7 @@ async function spawnReservedSubagent(args: {
       }
     | undefined;
 
-  // An advisor never forks: it advises off the brief alone, so inheriting the
-  // parent transcript would both defeat the framing and re-prefill the whole
-  // chat at advisor rates. `fork` is ignored for it, the way `context` is.
-  if (fork && !isAdvisor) {
+  if (fork) {
     const parentConversation = findConversation(context.conversationId);
     if (!parentConversation) {
       return {
@@ -331,13 +291,6 @@ async function spawnReservedSubagent(args: {
 
   let profileNote: string | undefined;
   let inheritedOverrideProfile = requestedOverrideProfile;
-  if (inheritedOverrideProfile === undefined && isAdvisor) {
-    // A consult is worth having only when it brings a stronger read than the
-    // agent's own, so the advisor runs on `llm.advisorProfile` unless the
-    // caller pinned a profile itself.
-    inheritedOverrideProfile = resolveAdvisorProfile(llm);
-    forceOverrideProfile = inheritedOverrideProfile !== undefined;
-  }
   if (inheritedOverrideProfile === undefined) {
     if (outputContract === "verdict") {
       // A verdict is a check rather than an investigation, so it takes the
@@ -368,14 +321,9 @@ async function spawnReservedSubagent(args: {
   }
 
   const roleNote = resolvedRoleNote(resolvedRole);
-  // Assembling the advisor's context pack is itself awaited work the user can
-  // stop, so check before paying for it as well as after.
   if (context.signal?.aborted) {
     return spawnCancelledResult(label);
   }
-  const advisorFields = isAdvisor
-    ? await buildAdvisorFields(context, objective)
-    : undefined;
 
   try {
     const subagentId = await manager.spawn(
@@ -383,13 +331,8 @@ async function spawnReservedSubagent(args: {
         parentConversationId: context.conversationId,
         label,
         objective,
-        ...(isAdvisor ? {} : { context: extraContext }),
+        context: extraContext,
         sendResultToUser,
-        // The resolved type is passed for every spawn, fork and advisor
-        // included: a fork that named no role resolves to `builder`, which
-        // imposes no allowlist, so it keeps the parent's tool surface, which is
-        // what the system prompt it inherits describes. The advisor's role is
-        // what carries its allowlist and its `denySideEffects` read-only gate.
         role: resolvedRole.role,
         ...(resolvedRole.personaText
           ? { persona: resolvedRole.personaText }
@@ -397,12 +340,8 @@ async function spawnReservedSubagent(args: {
         ...(outputContract ? { outputContract } : {}),
         // Declare the spawn mode so delegated LLM spend is separable in
         // telemetry: every variety shares `llm_call_site = "subagentSpawn"`,
-        // and a fork's inherited transcript costs very differently from a
-        // fresh objective-only spawn. The advisor is a ROLE, not an
-        // `LLMCallSiteEnum` value, so its mode is what makes consults
-        // separable from regular spawns.
-        spawnMode: isAdvisor ? "advisor_consult" : fork ? "fork" : "regular",
-        ...advisorFields,
+        // and forks inherit the parent transcript.
+        spawnMode: fork ? "fork" : "regular",
         ...(inheritedOverrideProfile
           ? { overrideProfile: inheritedOverrideProfile }
           : {}),
@@ -428,13 +367,12 @@ async function spawnReservedSubagent(args: {
         label,
         status: "pending",
         role: resolvedRole.role,
-        ...(fork && !isAdvisor ? { isFork: true } : {}),
+        ...(fork ? { isFork: true } : {}),
         ...(profileNote ? { note: profileNote } : {}),
         ...(roleNote ? { roleNote } : {}),
         message: spawnedMessage({
           label,
-          isAdvisor,
-          isFork: fork && !isAdvisor,
+          isFork: fork,
         }),
       }),
       isError: false,
@@ -467,81 +405,13 @@ function spawnCancelledResult(label: string): ToolExecutionResult {
   };
 }
 
-// ── Advisor consult ──────────────────────────────────────────────────
-
-/**
- * The spawn-config fields that turn a background child into an advisor
- * consult: the advice framing, the brief it advises off, and the budget it
- * runs under.
- *
- * The consult sees only what it is handed. The spawning agent's own
- * `objective` IS the brief, so it carries into the request verbatim inside
- * `requestText`, together with the situational pack from
- * `buildAdvisorContext`. Nothing of the parent conversation's transcript or
- * system prompt travels with it, so a consult costs the brief rather than a
- * re-prefill of the whole chat at premium rates.
- *
- * `objective` is left to the caller's raw brief, unframed: it is the field the
- * durable row and the subagent detail panel show, and the field the
- * repeat-spawn guard folds, so a consult has to record it the same way every
- * other spawn does or the guard could never match one consult against another.
- *
- * The context pack is best effort: each section independently falls back to
- * null on failure, so a missing workspace or empty catalog costs only that
- * section, never the consult.
- *
- * The budget is the advisor's alone. It is the only spawn the agent may issue
- * unprompted and the only one that runs on the premium profile, so it is the
- * only one whose cost no user has implicitly signed off on; the manager holds
- * it to both ceilings and tells the parent which one stopped it.
- */
-async function buildAdvisorFields(
-  context: ToolContext,
-  objective: string,
-): Promise<{
-  requestText: string;
-  systemPromptOverride: string;
-  maxRuntimeMs: number;
-  maxToolCalls: number;
-}> {
-  // Situational awareness for the advisor: the parent's live tool set, the
-  // full skill catalog, and its workspace. Assembled off the per-turn
-  // ToolContext snapshot (trust, channel) so the personal-memory sections are
-  // gated exactly like the runtime injectors. A null pack just means the
-  // consult runs on the brief alone. Skills come from a fresh
-  // `loadSkillCatalog()` inside the context pack, not a conversation snapshot.
-  const situationalContext = await buildAdvisorContext({
-    conversationId: context.conversationId,
-    workingDir: context.workingDir,
-    allowedToolNames: context.allowedToolNames,
-    trustClass: context.trustClass,
-    enabledPluginSet: context.enabledPluginSet,
-  });
-  return {
-    requestText: advisorRequestText(objective, situationalContext),
-    systemPromptOverride: buildAdvisorSystem(),
-    maxRuntimeMs: ADVISOR_MAX_RUNTIME_MS,
-    maxToolCalls: ADVISOR_MAX_TOOL_CALLS,
-  };
-}
-
 /**
  * What the spawn tool tells the model it just started. Every variety returns
  * immediately and reports back through the terminal notification, so each
  * message says the same thing in the vocabulary of the type that ran.
  */
-function spawnedMessage(opts: {
-  label: string;
-  isAdvisor: boolean;
-  isFork: boolean;
-}): string {
-  const { label, isAdvisor, isFork } = opts;
-  if (isAdvisor) {
-    return (
-      `Advisor "${label}" is thinking in the background. Its guidance arrives as a notification when it finishes - ` +
-      "do NOT poll subagent_status. Keep working on the task; weigh the guidance in when it lands."
-    );
-  }
+function spawnedMessage(opts: { label: string; isFork: boolean }): string {
+  const { label, isFork } = opts;
   if (isFork) {
     return `Forked subagent "${label}" spawned with full parent context. You will be notified automatically when it completes or fails - do NOT poll subagent_status. Continue the conversation normally.`;
   }
@@ -557,12 +427,7 @@ function spawnedMessage(opts: {
  * The two non-default contracts each need a capability only one type has: a
  * verdict is a claim about what already exists, which is the read-only
  * researcher's job, and an artifact has to be written, which only a builder
- * can do. The advisor takes no contract at all: it answers in its own advice
- * framing, and its child never sees a built system prompt or fork framing to
- * render one into. That includes an explicit `report`, which is checked against
- * the advisor before it is waved through as the default everywhere else: the
- * caller asked for a shape the consult cannot produce, and only an omitted
- * contract means it never asked.
+ * can do.
  *
  * Mismatches are rejected rather than coerced. Silently promoting a verdict
  * spawn to a builder would hand out write access the caller never asked for,
@@ -576,12 +441,6 @@ function outputContractError(
 ): string | undefined {
   if (contract === undefined) {
     return undefined;
-  }
-  if (role === "advisor") {
-    return (
-      `output_contract "${contract}" does not apply to the advisor: it answers with guidance in its own shape. ` +
-      'Drop output_contract, or spawn role "researcher" with output_contract "verdict" to have work checked.'
-    );
   }
   if (contract === "report") {
     return undefined;

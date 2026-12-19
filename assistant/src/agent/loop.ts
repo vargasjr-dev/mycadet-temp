@@ -53,7 +53,6 @@ import type {
   SendMessageOptions,
   TextContent,
 } from "../providers/types.js";
-import { NATIVE_WEB_SEARCH_TOOL_NAME } from "../providers/types.js";
 import {
   boundUnparseableToolArgs,
   isUnparseableToolArgs,
@@ -133,76 +132,6 @@ export interface AgentLoopConfig {
   minTurnIntervalMs?: number;
   /** Override the default prompt cache TTL sent to the provider (e.g. "5m" for short-lived subagents). */
   cacheTtl?: "5m" | "1h";
-  /**
-   * Give every LLM call provider-native (server-side) web search, gated on the
-   * native-search capability of the (provider, model) the call routes to —
-   * {@link Provider.supportsNativeWebSearchFor} when the provider exposes it,
-   * else the static {@link Provider.supportsNativeWebSearch} flag.
-   * When both are true, the loop appends a `web_search`-named tool to the
-   * outbound request — which Anthropic/OpenAI substitute for their server-side
-   * search tool, running the search inline and returning results without a
-   * client tool round-trip — and forces `tool_choice: auto` so the model may
-   * call it. Non-native providers get nothing.
-   *
-   * This is a SERVER tool the provider runs itself, distinct from the client
-   * tool list (`tools` / `resolveTools`): it is never executed by
-   * {@link AgentLoopConstructorOptions.toolExecutor} and does not require any
-   * client-tool allowlist entry. Used by the advisor consult to ground its
-   * guidance with live web access on top of its read-only client tools.
-   * Defaults to false.
-   */
-  enableNativeWebSearch?: boolean;
-}
-
-/**
- * The `web_search`-named tool the loop appends when
- * {@link AgentLoopConfig.enableNativeWebSearch} is set on a native provider.
- * Anthropic/OpenAI intercept a tool with this name and substitute their own
- * server-side web search (run inline, no client execution), so the exact
- * `input_schema` is informational — the provider supplies the real schema.
- */
-const NATIVE_WEB_SEARCH_TOOL: ToolDefinition = {
-  name: NATIVE_WEB_SEARCH_TOOL_NAME,
-  description:
-    "Search the web for current information to ground your response.",
-  input_schema: {
-    type: "object",
-    properties: {
-      query: { type: "string", description: "The search query." },
-    },
-    required: ["query"],
-  },
-};
-
-/**
- * Build the minimal `SendMessageOptions` a routing-aware provider needs to
- * report the native web-search capability of the (provider, model) THIS turn
- * routes to. Mirrors the call-site fields the loop plumbs onto the actual send
- * (`callSite` + `overrideProfile`/`forceOverrideProfile` + per-conversation
- * `selectionSeed`) so the capability probe and the dispatch resolve the same
- * arm. Returns `undefined` when there is no `callSite` (the legacy
- * default-provider path); `selectionSeed` is omitted for standalone loops with
- * no conversation id, matching the dispatch path's own guard.
- */
-function buildNativeWebSearchProbeOptions(
-  callSite: LLMCallSite | undefined,
-  overrideProfile: string | undefined,
-  forceOverrideProfile: boolean,
-  conversationId: string | undefined,
-): SendMessageOptions | undefined {
-  if (!callSite) {
-    return undefined;
-  }
-  return {
-    config: {
-      callSite,
-      ...(overrideProfile ? { overrideProfile } : {}),
-      ...(overrideProfile && forceOverrideProfile
-        ? { forceOverrideProfile: true }
-        : {}),
-      ...(conversationId ? { selectionSeed: conversationId } : {}),
-    },
-  };
 }
 
 export interface CheckpointInfo {
@@ -1016,7 +945,7 @@ export interface AgentLoopConstructorOptions {
   /**
    * Observer for the final tool array of each provider call, invoked
    * immediately before the request leaves with exactly what goes on the wire
-   * (after any provider-native tool is appended, past the inter-call throttle
+   * (past the inter-call throttle
    * and the pre-model hooks, and not at all once the run is aborted). This is
    * the only point that sees the sent array: the dynamic `resolveTools`
    * callback is also consulted out of band (token counting, compaction
@@ -1832,46 +1761,12 @@ export class AgentLoop {
 
         // Resolve tools for this turn: use the dynamic resolver if provided,
         // otherwise fall back to the static tool list.
-        const resolvedTools = this.resolveTools
+        const currentTools = this.resolveTools
           ? this.resolveTools(history)
           : this.tools;
         // Latency: the budget gate (above) and tool resolution are done; what
         // follows is per-call request prep before the wire.
         latencyTracker?.mark("tools_resolved");
-
-        // Provider-native web search: append a `web_search`-named tool that the
-        // provider substitutes for its server-side search (run inline, no client
-        // execution), gated STRICTLY on the capability of the provider/model
-        // this call ACTUALLY routes to so a non-native provider never sees an
-        // unexecutable client tool. The advisor consult's `advisorProfile` can
-        // route `subagentSpawn` to a provider/model whose native-search support
-        // differs from the construction-time default, so the gate resolves the
-        // routed target (providerCallSite + overrideProfile) via
-        // `supportsNativeWebSearchFor` rather than the static
-        // `this.provider.supportsNativeWebSearch` snapshot; providers without
-        // the routing-aware probe fall back to the static flag. This is a SERVER
-        // tool — it bypasses the client allowlist and the tool executor — so the
-        // advisor consult can ground its guidance with live web access on top of
-        // its read-only client tools. Skip when a `web_search` tool is already
-        // present so we never duplicate the name.
-        const supportsRoutedNativeWebSearch = this.provider
-          .supportsNativeWebSearchFor
-          ? this.provider.supportsNativeWebSearchFor(
-              buildNativeWebSearchProbeOptions(
-                providerCallSite,
-                resolveEffectiveOverrideProfile(),
-                forceOverrideProfile,
-                this.conversationId,
-              ),
-            )
-          : this.provider.supportsNativeWebSearch === true;
-        const attachNativeWebSearch =
-          this.config.enableNativeWebSearch === true &&
-          supportsRoutedNativeWebSearch &&
-          !resolvedTools.some((t) => t.name === NATIVE_WEB_SEARCH_TOOL.name);
-        const currentTools = attachNativeWebSearch
-          ? [...resolvedTools, NATIVE_WEB_SEARCH_TOOL]
-          : resolvedTools;
 
         // Field precedence (highest wins):
         //   1. Per-run explicit (`runModel`)
@@ -1915,17 +1810,6 @@ export class AgentLoop {
 
         if (this.config.toolChoice) {
           providerConfig.tool_choice = this.config.toolChoice;
-        } else if (attachNativeWebSearch) {
-          // Let the model decide whether to search rather than forcing it.
-          providerConfig.tool_choice = { type: "auto" };
-        }
-
-        // Mark the sentinel so a route change downstream can tell it from an
-        // app-executed `web_search` of the same name (see
-        // `SendMessageConfig.nativeWebSearchSentinel`). Only set when true so
-        // the wire config stays byte-identical otherwise.
-        if (attachNativeWebSearch) {
-          providerConfig.nativeWebSearchSentinel = true;
         }
 
         if (this.config.cacheTtl) {
@@ -2754,7 +2638,7 @@ export class AgentLoop {
           "Tool execution start",
         );
 
-        // When an exclusive tool (e.g. the advisor) is among this turn's calls,
+        // When an exclusive tool is among this turn's calls,
         // it must run alone: the model should incorporate its output before
         // acting on anything else. Run only the first exclusive call and defer
         // the siblings with a benign, un-run result so the model re-issues them

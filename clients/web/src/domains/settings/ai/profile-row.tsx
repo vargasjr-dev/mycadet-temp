@@ -47,9 +47,6 @@ interface ProfileRowProps {
  * default profile for chats that haven't picked one. "Active"/"Disabled"
  * is the orthogonal `status` dimension (picker visibility), rendered as
  * the dimmed title + "Disabled" chip + Enable/Disable menu items.
- *
- * The advisor (`llm.advisorProfile`) is a per-action model choice, not a
- * per-profile property, so it lives in the Action Overrides panel.
  */
 export function ProfileRow({
   profile,

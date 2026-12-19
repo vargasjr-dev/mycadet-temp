@@ -78,14 +78,6 @@ export interface SubagentConfig {
   label: string;
   /** The task objective for this subagent. */
   objective: string;
-  /**
-   * Optional full model request sent as the subagent's first user message in
-   * place of `objective`. Display surfaces (lifecycle events, persisted
-   * records, the detail panel) keep showing the concise `objective`; use this
-   * when the model request carries bulky internal context that must not leak
-   * into those surfaces (e.g. the advisor's situational context pack).
-   */
-  requestText?: string;
   /** Optional extra context passed from the parent (recent messages, files, etc.). */
   context?: string;
   /** Optional system prompt override. Falls back to a default subagent prompt. */
@@ -116,8 +108,7 @@ export interface SubagentConfig {
    * separable per variety.
    *
    * Set by the spawning call site, which is the only layer that knows: the
-   * manager cannot tell an advisor consult from a plain spawn, nor a live-voice
-   * continuation from a tool-initiated fork. Omitting it falls back to the
+   * manager cannot distinguish a voice continuation from a tool-initiated fork. Omitting it falls back to the
    * mechanical `fork ? "fork" : "regular"`, so a future call site that forgets
    * still lands on an honest value rather than NULL.
    */
@@ -157,8 +148,7 @@ export interface SubagentConfig {
    *
    * Set by callers whose contract is that nothing changes: an unattended pass
    * that must not take an unapproved action while the user isn't watching (the
-   * subagent surfaces the intended action for the user to approve instead), and
-   * the advisor consult, whose whole product is judgment rather than action.
+   * subagent surfaces the intended action for the user to approve instead).
    */
   denySideEffectTools?: boolean;
   /**
@@ -372,8 +362,6 @@ export const SUBAGENT_LIMITS = {
  * - `researcher`: read-only, scoped to a fixed allowlist, owes findings.
  * - `builder`: write-capable, on the parent's whole tool surface, owes the
  *   work done.
- * - `advisor`: read-only, runs on the advisor profile, owes guidance on the
- *   brief it was given rather than an answer it went and produced.
  *
  * Model tier is a separate knob (`inference_profile`), and a persona is free
  * text (`SubagentConfig.persona`), so neither is a type.
@@ -381,7 +369,7 @@ export const SUBAGENT_LIMITS = {
  * The legacy names (`general`, `coder`, `planner`, `investigator`) remain
  * accepted at the tool boundary as aliases; see ./role-resolution.ts.
  */
-export type SubagentRole = "researcher" | "builder" | "advisor";
+export type SubagentRole = "researcher" | "builder";
 
 // ── Output contracts ─────────────────────────────────────────────────────
 
@@ -455,9 +443,6 @@ export function subagentOutputContractText(
  *
  * - `regular`: `subagent_spawn`, fresh objective-only context.
  * - `fork`: `subagent_spawn` with `fork: true`, inherits the parent transcript.
- * - `advisor_consult`: read-only advisor consult on the advisor profile,
- *   running on the spawning agent's written brief plus a snapshot of its
- *   environment, and on neither the parent transcript nor its system prompt.
  * - `voice_continuation`: live-voice background continuation of an interrupted
  *   turn, spawned as a fork with no role and therefore WRITE-CAPABLE: it runs
  *   as {@link DEFAULT_SUBAGENT_ROLE} on the parent's full tool surface, with
@@ -474,11 +459,7 @@ export function subagentOutputContractText(
  * string set on the cloud side: adding a value here needs no coordinated
  * platform release.
  */
-export type SubagentSpawnMode =
-  | "regular"
-  | "fork"
-  | "advisor_consult"
-  | "voice_continuation";
+export type SubagentSpawnMode = "regular" | "fork" | "voice_continuation";
 
 export interface SubagentRoleConfig {
   /**
@@ -486,17 +467,6 @@ export interface SubagentRoleConfig {
    * `undefined` means no filter (all tools available).
    */
   allowedTools?: string[];
-  /**
-   * When true, the role refuses side-effecting tools regardless of trust
-   * class: a name on {@link allowedTools} still has to resolve to a
-   * first-party built-in, so a workspace or plugin tool that claims an
-   * allowed name is kept off the surface and refused at dispatch.
-   *
-   * This lives on the role rather than at a spawn site so every path that
-   * projects the role, the live spawn and the `tools list --agent` preview
-   * alike, applies the same gate.
-   */
-  denySideEffects?: boolean;
   /** Skill IDs to pre-activate on the subagent conversation. */
   skillIds: string[];
   /** Role-specific text prepended to the subagent system prompt. */
@@ -546,25 +516,6 @@ export const SUBAGENT_ROLE_REGISTRY: Record<SubagentRole, SubagentRoleConfig> =
         "Send notify_parent (urgency 'important') when a milestone lands or a decision only the parent can make blocks you.",
         "Your final message must state what you changed, the exact files you touched, and the result of the verification you ran.",
       ].join(" "),
-    },
-    advisor: {
-      // Read-only fact checking, deliberately narrower than the researcher's
-      // list: no web fetch, no skill execution, no memory search, nothing that
-      // persists. The advisor answers from the brief it is handed and opens a
-      // file only when a specific fact would change the advice.
-      //
-      // Names alone are not the guarantee. The advisor spawn also sets
-      // `denySideEffectTools`, so each name must additionally resolve to the
-      // first-party built-in implementation (`READ_ONLY_ALLOWED_TOOLS` plus the
-      // `ownerKind === "default"` check in `isRefusedInReadOnlyPass`) before the
-      // tool reaches the wire or the executor. Every entry here must stay inside
-      // that read-only set, or it is admitted by the role and then refused at
-      // dispatch. `types.test.ts` asserts the subset.
-      allowedTools: ["file_read", "file_list", "code_search"],
-      denySideEffects: true,
-      skillIds: [],
-      systemPromptPreamble:
-        "You are a read-only senior advisor consulted for a one-shot strategic review. Read the brief the agent wrote you, then return focused, high-leverage guidance in a single response. You may read and search the files in the workspace to verify a decisive fact the brief asserts or leaves out, but you cannot change anything and you cannot see other conversations.",
     },
   };
 

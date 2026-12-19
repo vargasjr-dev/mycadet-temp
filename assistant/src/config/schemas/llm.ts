@@ -946,10 +946,6 @@ export const LLMSchema = z
       z.partialRecord(LLMCallSiteEnum, LLMCallSiteConfig).default({}),
     ),
     activeProfile: z.string().min(1).optional(),
-    // The profile the advisor role consults when spawned as a subagent (chosen
-    // under Models & Services). It is excluded from the chat-profile pickers so
-    // it can't be selected as the assistant's chat model.
-    advisorProfile: z.string().min(1).optional(),
     // The base config blob. Carries the default-provider choice in `provider`
     // (clamped by `isDefaultProviderChoice` at read time) and that provider's
     // connection pin in `provider_connection`. No `.catch` here on purpose:
@@ -1008,7 +1004,7 @@ export const LLMSchema = z
     // materialized in `llm.profiles`, so their names are always valid
     // reference targets. The cloud backups (`BACKUP_PROFILE_KEYS`) are
     // code-defined on the same terms and are listed in the effective
-    // catalog, so a selection naming one (`activeProfile`, `advisorProfile`,
+    // catalog, so a selection naming one (`activeProfile`,
     // a call-site pin) must survive the next load rather than being stripped
     // back to a default. Backups are scoped to the cloud column though, so
     // they join the set only under a cloud `llm.default`: on a BYOK
@@ -1064,29 +1060,14 @@ export const LLMSchema = z
         message: `Profile "${config.activeProfile}" referenced by llm.activeProfile ${unresolvableProfileReason(config.activeProfile, backupsResolve)}`,
       });
     }
-    if (
-      config.advisorProfile != null &&
-      !profileNames.has(config.advisorProfile)
-    ) {
+    // The cloud Jev profile is a valid reference target for call-site pins
+    // only. Its model returns structured verdicts rather than chat text.
+    if (config.activeProfile === JEV_MANAGED_PROFILE_KEY) {
       ctx.addIssue({
         code: "custom",
-        path: ["advisorProfile"],
-        message: `Profile "${config.advisorProfile}" referenced by llm.advisorProfile ${unresolvableProfileReason(config.advisorProfile, backupsResolve)}`,
+        path: ["activeProfile"],
+        message: `Profile "${JEV_MANAGED_PROFILE_KEY}" referenced by llm.activeProfile returns structured answers rather than chat text, so it cannot be the conversation profile`,
       });
-    }
-    // The cloud Jev profile is a valid reference target for call-site pins
-    // only. Its model returns structured verdicts rather than chat text, so
-    // the conversation positions reject it here as well as at the write
-    // routes, which keeps a raw config write from handing the main agent or
-    // the advisor a model that cannot answer in prose.
-    for (const field of ["activeProfile", "advisorProfile"] as const) {
-      if (config[field] === JEV_MANAGED_PROFILE_KEY) {
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: `Profile "${JEV_MANAGED_PROFILE_KEY}" referenced by llm.${field} returns structured answers rather than chat text, so it cannot be the conversation or advisor profile`,
-        });
-      }
     }
 
     // --- Mix profile validation --------------------------------------------

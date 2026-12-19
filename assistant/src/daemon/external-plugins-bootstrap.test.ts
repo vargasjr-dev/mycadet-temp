@@ -622,10 +622,7 @@ describe("plugin tool contributions", () => {
     registerPlugin(plugin);
 
     await bootstrapPlugins();
-    // `bootstrapPlugins` also registers the first-party defaults (the advisor
-    // default contributes the `advisor` tool), so the global tool set is not
-    // empty. What matters here is that the no-tools plugin contributed nothing
-    // of its own — its tool refcount stays at zero.
+    // Default plugins may contribute tools, but this plugin has none.
     expect(getPluginRefCount("no-tools")).toBe(0);
   });
 

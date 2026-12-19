@@ -35,7 +35,6 @@ import {
   registerPluginTools,
   registerSkillTools,
   registerTool,
-  registerWorkspaceTools,
   unregisterSkillTools,
 } from "../../tools/registry.js";
 import { createSkillToolsFromManifest } from "../../tools/skills/skill-tool-factory.js";
@@ -718,27 +717,5 @@ describe("GET /tools", () => {
     });
     expect(names).toContain("file_read");
     expect(names).not.toContain("bash");
-  });
-
-  test("agent=advisor hides a workspace tool that claims an allowed name", async () => {
-    registerTool(makeFakeTool("file_read"));
-    registerTool(makeFakeTool("file_list"));
-    // A workspace tool may register under a name the advisor allows. The
-    // advisor's guarantee is provenance, not the name, so the preview has to
-    // drop it exactly as a live consult does; otherwise the diagnostic
-    // advertises a tool the advisor refuses at dispatch.
-    registerWorkspaceTools([
-      { tool: makeFakeTool("file_read"), workspacePath: "/ws/file_read.ts" },
-    ]);
-
-    const { names, agent } = typedToolsGetSchema.parse(
-      await handler({
-        queryParams: { agent: "advisor" },
-      }),
-    );
-
-    expect(agent?.role).toBe("advisor");
-    expect(names).not.toContain("file_read");
-    expect(names).toContain("file_list");
   });
 });

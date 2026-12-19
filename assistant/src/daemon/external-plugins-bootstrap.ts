@@ -229,7 +229,7 @@ export async function bootstrapPlugins(): Promise<void> {
     // this is the plugin's own directory; for default plugins (which
     // live in the source tree) the workspace directory acts as an
     // out-of-band kill switch — the operator creates a directory named
-    // after the plugin's manifest name (e.g. `plugins/default-advisor/`)
+    // after the plugin's manifest name (e.g. `plugins/default-exploration-drift/`)
     // and drops a `.disabled` file inside it. Runs before init so no
     // tools or routes from the disabled plugin are ever wired.
     //
