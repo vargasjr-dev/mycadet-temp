@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
@@ -29,11 +21,22 @@ const secureKeys = useMemorySecureKeyMap();
 const FIRECRAWL_KEY = credentialKey("firecrawl", "api_key");
 
 /** Seed the active web-fetch provider into the workspace config for real. */
-function seedWebFetch(provider: string): void {
-  setConfig("services", { "web-fetch": { provider } });
+function seedWebFetch(provider: string, apiBase?: string): void {
+  const entry: Record<string, string> = { provider };
+  if (apiBase !== undefined) {
+    entry.apiBase = apiBase;
+  }
+  setConfig("services", { "web-fetch": entry });
 }
 
-const { executeFirecrawlScrape, webFetchTool } = await import("./web-fetch.js");
+const FASTCRW_KEY = credentialKey("fastcrw", "api_key");
+const TINYFISH_KEY = credentialKey("tinyfish", "api_key");
+const {
+  executeFastcrwScrape,
+  executeTinyfishFetch,
+  executeFirecrawlScrape,
+  webFetchTool,
+} = await import("./web-fetch.js");
 
 const SCRAPE_URL = "api.firecrawl.dev/v2/scrape";
 
@@ -251,9 +254,10 @@ describe("executeFirecrawlScrape", () => {
   });
 });
 
+const resolveAddresses = () => spyOn(urlSafety, "resolveHostAddresses");
+
 describe("web_fetch provider dispatch", () => {
-  const resolveAddresses = spyOn(urlSafety, "resolveHostAddresses");
-  afterAll(() => resolveAddresses.mockRestore());
+  afterEach(() => resolveAddresses().mockRestore());
   let originalFetch: typeof globalThis.fetch;
 
   const execute = (input: Record<string, unknown>, ctx: any = {}) =>
@@ -263,7 +267,7 @@ describe("web_fetch provider dispatch", () => {
     originalFetch = globalThis.fetch;
     seedWebFetch("default");
     secureKeys.delete(FIRECRAWL_KEY);
-    resolveAddresses.mockResolvedValue([]);
+    resolveAddresses().mockResolvedValue([]);
   });
   afterEach(() => {
     globalThis.fetch = originalFetch;
@@ -272,7 +276,7 @@ describe("web_fetch provider dispatch", () => {
   test("routes to Firecrawl when provider=firecrawl and a key is set", async () => {
     seedWebFetch("firecrawl");
     secureKeys.set(FIRECRAWL_KEY, "fc-key");
-    resolveAddresses.mockResolvedValue(["93.184.216.34"]); // public → passes the DNS safety gate
+    resolveAddresses().mockResolvedValue(["93.184.216.34"]); // public → passes the DNS safety gate
     let hitUrl = "";
     globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
       hitUrl = String(input);
@@ -350,7 +354,7 @@ describe("web_fetch provider dispatch", () => {
   test("a public host that DNS-resolves to a private IP is not sent to Firecrawl", async () => {
     seedWebFetch("firecrawl");
     secureKeys.set(FIRECRAWL_KEY, "fc-key");
-    resolveAddresses.mockResolvedValue(["10.0.0.5"]); // public name, private address → blocked
+    resolveAddresses().mockResolvedValue(["10.0.0.5"]); // public name, private address → blocked
     let firecrawlHit = false;
     globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
       if (
@@ -373,7 +377,7 @@ describe("web_fetch provider dispatch", () => {
   test("non-http(s) schemes are not sent to Firecrawl", async () => {
     seedWebFetch("firecrawl");
     secureKeys.set(FIRECRAWL_KEY, "fc-key");
-    resolveAddresses.mockResolvedValue(["93.184.216.34"]);
+    resolveAddresses().mockResolvedValue(["93.184.216.34"]);
     let firecrawlHit = false;
     globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
       if (
@@ -403,6 +407,36 @@ function installFetchMock(
   );
 }
 
+type RequestExecutor = (
+  url: URL,
+  requestOptions: {
+    signal: AbortSignal;
+    headers: Record<string, string>;
+    resolvedAddress?: string;
+  },
+) => Promise<Response>;
+
+const executeWithMockFetch = (
+  input: Record<string, unknown>,
+  options?: {
+    resolveHostAddresses?: (hostname: string) => Promise<string[]>;
+    requestExecutor?: RequestExecutor;
+  },
+) =>
+  executeWebFetch(input, {
+    resolveHostAddresses:
+      options?.resolveHostAddresses ?? (async () => ["93.184.216.34"]),
+    requestExecutor:
+      options?.requestExecutor ??
+      ((url, requestOptions) =>
+        globalThis.fetch(url.href, {
+          method: "GET",
+          redirect: "manual",
+          signal: requestOptions.signal,
+          headers: requestOptions.headers,
+        })),
+  });
+
 describe("web_fetch tool", () => {
   let originalFetch: typeof globalThis.fetch;
 
@@ -413,33 +447,6 @@ describe("web_fetch tool", () => {
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
-
-  const executeWithMockFetch = (
-    input: Record<string, unknown>,
-    options?: {
-      resolveHostAddresses?: (hostname: string) => Promise<string[]>;
-      requestExecutor?: (
-        url: URL,
-        requestOptions: {
-          signal: AbortSignal;
-          headers: Record<string, string>;
-          resolvedAddress?: string;
-        },
-      ) => Promise<Response>;
-    },
-  ) =>
-    executeWebFetch(input, {
-      ...options,
-      requestExecutor:
-        options?.requestExecutor ??
-        ((url, requestOptions) =>
-          globalThis.fetch(url.href, {
-            method: "GET",
-            redirect: "manual",
-            signal: requestOptions.signal,
-            headers: requestOptions.headers,
-          })),
-    });
 
   test("buildFetchResponseFromNodeResponse handles null-body statuses without throwing", async () => {
     const stream = Object.assign(new PassThrough(), {
@@ -2128,5 +2135,646 @@ describe("web_fetch tool", () => {
     expect(result.content).not.toContain(
       "Extracted text content is very short",
     );
+  });
+});
+
+describe("web_fetch activityMetadata", () => {
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test("populates metadata on a 200 HTML response with a <title>", async () => {
+    const body =
+      "<!doctype html><html><head><title>Example Domain</title></head>" +
+      "<body><p>Hello, world.</p></body></html>";
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({ url: "https://example.com/" });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta).toBeDefined();
+    expect(meta?.url).toBe("https://example.com/");
+    expect(meta?.finalUrl).toBe("https://example.com/");
+    expect(meta?.status).toBe(200);
+    expect(meta?.contentType).toContain("text/html");
+    expect(meta?.title).toBe("Example Domain");
+    expect(meta?.domain).toBe("example.com");
+    expect(meta?.byteCount).toBe(Buffer.byteLength(body));
+    expect(meta?.charCount).toBeGreaterThan(0);
+    expect(meta?.redirectCount).toBe(0);
+    expect(meta?.truncated).toBe(false);
+    expect(meta?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(meta?.errorMessage).toBeUndefined();
+  });
+
+  test("tracks redirect chains in finalUrl and redirectCount", async () => {
+    let callCount = 0;
+    globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+      callCount++;
+      if (callCount === 1) {
+        expect(String(input)).toBe("https://example.com/start");
+        return new Response("", {
+          status: 302,
+          headers: { location: "https://example.com/middle" },
+        });
+      }
+      if (callCount === 2) {
+        return new Response("", {
+          status: 301,
+          headers: { location: "https://example.com/final" },
+        });
+      }
+      return new Response("<!doctype html><title>Final</title><p>done</p>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    });
+
+    const result = await executeWithMockFetch({
+      url: "https://example.com/start",
+    });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta).toBeDefined();
+    expect(meta?.url).toBe("https://example.com/start");
+    expect(meta?.finalUrl).toBe("https://example.com/final");
+    expect(meta?.finalUrl).not.toBe(meta?.url);
+    expect(meta?.redirectCount).toBe(2);
+    expect(meta?.title).toBe("Final");
+  });
+
+  test("flags truncation when content exceeds max_chars", async () => {
+    const longBody = "x".repeat(50_000);
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(longBody, {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        }),
+    );
+
+    const maxChars = 1_000;
+    const result = await executeWithMockFetch({
+      url: "https://example.com/large",
+      max_chars: maxChars,
+    });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta).toBeDefined();
+    expect(meta?.truncated).toBe(true);
+    expect(meta?.charCount).toBe(maxChars);
+  });
+
+  test("flags a start_index past the end of a page it downloaded whole", async () => {
+    const result = await executeWithMockFetch(
+      { url: "https://example.com/short", start_index: 500 },
+      {
+        requestExecutor: async () =>
+          new Response("x".repeat(100), {
+            status: 200,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }),
+      },
+    );
+    expect(result.isError).toBe(false);
+    expect(result.activityMetadata?.webFetch?.startIndexPastEnd).toBe(true);
+  });
+
+  test("does not call a start_index past a capped download the end of the page", async () => {
+    // Over the 2 MB download cap: only a prefix is read, so an offset past it
+    // may still be inside the page.
+    const result = await executeWithMockFetch(
+      { url: "https://example.com/huge", start_index: 2_500_000 },
+      {
+        requestExecutor: async () =>
+          new Response("x".repeat(3_000_000), {
+            status: 200,
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          }),
+      },
+    );
+    expect(result.isError).toBe(false);
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta?.truncated).toBe(true);
+    expect(meta?.startIndexPastEnd).toBe(false);
+  });
+
+  test("populates errorMessage and status on a 404 response", async () => {
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response("<title>Not Found</title>not here", {
+          status: 404,
+          statusText: "Not Found",
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({
+      url: "https://example.com/missing",
+    });
+    expect(result.isError).toBe(true);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta).toBeDefined();
+    expect(meta?.status).toBe(404);
+    expect(meta?.errorMessage).toBeDefined();
+    expect(meta?.errorMessage).toContain("HTTP 404");
+    expect(meta?.url).toBe("https://example.com/missing");
+    expect(meta?.finalUrl).toBe("https://example.com/missing");
+    expect(meta?.domain).toBe("example.com");
+  });
+
+  test("flags mayRequireJavaScript when HTML compresses to <5% text and exceeds 10KB", async () => {
+    const scriptPayload = `var x = ${JSON.stringify("a".repeat(40_000))};`;
+    const body =
+      "<!doctype html><html><head><title>App</title></head>" +
+      `<body><div id="root"></div><script>${scriptPayload}</script></body></html>`;
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({ url: "https://example.com/" });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta?.mayRequireJavaScript).toBe(true);
+    expect(result.status).toContain("Content may be JavaScript-rendered");
+    expect(result.status).toContain(`${meta?.byteCount} bytes`);
+  });
+
+  test("flags mayRequireJavaScript when extracted text is under 200 chars", async () => {
+    const body =
+      '<!doctype html><html><head><title>Tiny</title></head><body><div id="app"></div></body></html>';
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({ url: "https://example.com/" });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta?.mayRequireJavaScript).toBe(true);
+    expect(result.status).toContain("Content may be JavaScript-rendered");
+  });
+
+  test("does not flag mayRequireJavaScript for content-heavy HTML", async () => {
+    const paragraph =
+      "<p>" +
+      "The quick brown fox jumps over the lazy dog. ".repeat(20) +
+      "</p>";
+    const body =
+      "<!doctype html><html><head><title>Article</title></head>" +
+      `<body>${paragraph.repeat(40)}</body></html>`;
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({ url: "https://example.com/" });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta?.mayRequireJavaScript).toBeUndefined();
+    expect(result.status ?? "").not.toContain("JavaScript-rendered");
+  });
+
+  test("does not flag mayRequireJavaScript for markup-heavy pages that still yield substantial text", async () => {
+    // Mirrors a server-rendered GitHub PR page: <5% text-to-byte ratio, yet
+    // the extraction is complete — thousands of chars of real content.
+    const paragraph =
+      "<p>" +
+      "The quick brown fox jumps over the lazy dog. ".repeat(140) +
+      "</p>";
+    const scriptPayload = `var x = ${JSON.stringify("a".repeat(200_000))};`;
+    const body =
+      "<!doctype html><html><head><title>Article</title></head>" +
+      `<body>${paragraph}<script>${scriptPayload}</script></body></html>`;
+    globalThis.fetch = fetchMock(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+    );
+
+    const result = await executeWithMockFetch({ url: "https://example.com/" });
+    expect(result.isError).toBe(false);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta?.mayRequireJavaScript).toBeUndefined();
+    expect(result.status ?? "").not.toContain("JavaScript-rendered");
+  });
+
+  test("populates metadata for blocked private-network targets", async () => {
+    const result = await executeWithMockFetch({
+      url: "http://127.0.0.1/admin",
+    });
+    expect(result.isError).toBe(true);
+
+    const meta = result.activityMetadata?.webFetch;
+    expect(meta).toBeDefined();
+    expect(meta?.errorMessage).toContain(
+      "Refusing to fetch local/private network target",
+    );
+    expect(meta?.domain).toBe("127.0.0.1");
+    expect(meta?.status).toBe(0);
+  });
+});
+
+describe("fastCRW and TinyFish", () => {
+  afterEach(() => resolveAddresses().mockRestore());
+  beforeEach(() => {
+    resolveAddresses().mockResolvedValue(["93.184.216.34"]);
+  });
+  afterEach(() => {
+    secureKeys.delete(FASTCRW_KEY);
+    secureKeys.delete(TINYFISH_KEY);
+    seedWebFetch("default");
+  });
+  describe("executeFastcrwScrape", () => {
+    let originalFetch: typeof globalThis.fetch;
+
+    beforeEach(() => {
+      originalFetch = globalThis.fetch;
+      secureKeys.delete(FASTCRW_KEY);
+    });
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    test("hits the cloud default /v1/scrape endpoint", async () => {
+      let capturedUrl = "";
+      let capturedHeaders: any = null;
+      globalThis.fetch = fetchMock(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          capturedUrl = String(input);
+          capturedHeaders = new Headers(init?.headers);
+          return scrapeResponse({
+            success: true,
+            data: {
+              markdown: "# Hello\n\nFrom fastCRW.",
+              metadata: {
+                title: "Example",
+                url: "https://example.com/",
+                statusCode: 200,
+              },
+            },
+          });
+        },
+      );
+
+      const result = await executeFastcrwScrape(
+        { url: "https://example.com" },
+        { apiKey: "crw_live_test" },
+      );
+
+      expect(result.isError).toBe(false);
+      expect(capturedUrl).toBe("https://api.fastcrw.com/v1/scrape");
+      expect(capturedHeaders?.get("authorization")).toBe(
+        "Bearer crw_live_test",
+      );
+      expect(result.activityMetadata?.webFetch?.provider).toBe("fastcrw");
+      expect(result.content).toContain("From fastCRW.");
+    });
+
+    test("uses a custom API base from config", async () => {
+      seedWebFetch("fastcrw", "http://localhost:3000/");
+      let capturedUrl = "";
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        capturedUrl = String(input);
+        return scrapeResponse({
+          success: true,
+          data: { markdown: "local", metadata: { statusCode: 200 } },
+        });
+      });
+
+      const result = await executeFastcrwScrape(
+        { url: "https://example.com" },
+        { apiKey: "" },
+      );
+
+      expect(result.isError).toBe(false);
+      expect(capturedUrl).toBe("http://localhost:3000/v1/scrape");
+    });
+  });
+
+  describe("webFetchTool fastCRW dispatch", () => {
+    let originalFetch: typeof globalThis.fetch;
+
+    const execute = (input: Record<string, unknown>, ctx: any = {}) =>
+      webFetchTool.execute(input, ctx);
+
+    beforeEach(() => {
+      originalFetch = globalThis.fetch;
+      secureKeys.set(FASTCRW_KEY, "crw_live_test");
+    });
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    test("routes to fastCRW when provider=fastcrw and a key is set", async () => {
+      seedWebFetch("fastcrw");
+      let fastcrwHit = false;
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        if (String(String(input)).includes("api.fastcrw.com")) {
+          fastcrwHit = true;
+        }
+        return scrapeResponse({
+          success: true,
+          data: {
+            markdown: "ok",
+            metadata: { statusCode: 200, url: "https://example.com/" },
+          },
+        });
+      });
+
+      const result = await execute({ url: "https://example.com" });
+      expect(fastcrwHit).toBe(true);
+      expect(result.activityMetadata?.webFetch?.provider).toBe("fastcrw");
+    });
+
+    test("routes to fastCRW without a key when a custom API base is set", async () => {
+      seedWebFetch("fastcrw", "http://127.0.0.1:3000");
+      secureKeys.delete(FASTCRW_KEY);
+      let capturedUrl = "";
+      let capturedHeaders: any = null;
+      globalThis.fetch = fetchMock(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          capturedUrl = String(String(input));
+          capturedHeaders = new Headers(init?.headers);
+          return scrapeResponse({
+            success: true,
+            data: {
+              markdown: "self-host",
+              metadata: { statusCode: 200, url: "https://example.com/" },
+            },
+          });
+        },
+      );
+
+      const result = await execute({ url: "https://example.com" });
+      expect(capturedUrl).toBe("http://127.0.0.1:3000/v1/scrape");
+      expect(capturedHeaders?.get("authorization")).toBeNull();
+      expect(result.activityMetadata?.webFetch?.provider).toBe("fastcrw");
+    });
+  });
+
+  describe("executeTinyfishFetch", () => {
+    let originalFetch: typeof globalThis.fetch;
+
+    beforeEach(() => {
+      originalFetch = globalThis.fetch;
+      seedWebFetch("tinyfish");
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    test("posts the URL and returns markdown with metadata", async () => {
+      let capturedUrl = "";
+      let capturedBody: Record<string, unknown> = {};
+      let capturedApiKey = "";
+      globalThis.fetch = fetchMock(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          capturedUrl = String(input);
+          capturedBody = JSON.parse(String(init?.body));
+          capturedApiKey = new Headers(init?.headers).get("x-api-key") ?? "";
+          return scrapeResponse({
+            results: [
+              {
+                url: "https://example.com/",
+                final_url: "https://www.example.com/",
+                title: "Example",
+                description: "An example page",
+                text: "# Example\n\nHello from TinyFish.",
+                format: "markdown",
+                latency_ms: 120,
+              },
+            ],
+            errors: [],
+          });
+        },
+      );
+
+      const result = await executeTinyfishFetch(
+        { url: "https://example.com", timeout_seconds: 45 },
+        { apiKey: "tf_test" },
+      );
+
+      expect(result.isError).toBe(false);
+      expect(capturedUrl).toBe("https://api.fetch.tinyfish.ai/");
+      expect(capturedBody).toEqual({
+        urls: ["https://example.com/"],
+        format: "markdown",
+        per_url_timeout_ms: 45_000,
+      });
+      expect(capturedApiKey).toBe("tf_test");
+      expect(result.content).toContain("Hello from TinyFish.");
+      expect(result.content).toContain("Title: Example");
+      expect(result.activityMetadata?.webFetch?.provider).toBe("tinyfish");
+      expect(result.activityMetadata?.webFetch?.finalUrl).toBe(
+        "https://www.example.com/",
+      );
+    });
+
+    test("an empty upstream title is no title", async () => {
+      spyOn(globalThis, "fetch").mockResolvedValue(
+        scrapeResponse({
+          results: [
+            {
+              url: "https://example.com/",
+              final_url: "https://example.com/",
+              title: "  ",
+              text: "# Example",
+              format: "markdown",
+            },
+          ],
+          errors: [],
+        }),
+      );
+
+      const result = await executeTinyfishFetch(
+        { url: "https://example.com" },
+        { apiKey: "tf_test" },
+      );
+
+      expect(result.isError).toBe(false);
+      expect(result.activityMetadata?.webFetch?.title).toBeUndefined();
+      expect(result.content).not.toContain("Title:");
+    });
+
+    test("uses a custom API base and applies character windows", async () => {
+      seedWebFetch("tinyfish", "https://fetch.example.com/api/");
+      let capturedUrl = "";
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        capturedUrl = String(input);
+        return scrapeResponse({
+          results: [
+            {
+              url: "https://example.com/",
+              final_url: "https://example.com/",
+              text: "0123456789",
+              format: "markdown",
+            },
+          ],
+          errors: [],
+        });
+      });
+
+      const result = await executeTinyfishFetch(
+        { url: "https://example.com", start_index: 2, max_chars: 4 },
+        { apiKey: "tf_test" },
+      );
+
+      expect(capturedUrl).toBe("https://fetch.example.com/api/");
+      expect(result.content).toContain("Character Window: 2-6 of 10");
+      expect(result.content).toContain("2345");
+      expect(result.activityMetadata?.webFetch?.truncated).toBe(true);
+    });
+
+    test("surfaces per-URL errors from a successful HTTP response", async () => {
+      globalThis.fetch = fetchMock(async () =>
+        scrapeResponse({
+          results: [],
+          errors: [
+            {
+              url: "https://example.com/",
+              error: "bot_blocked",
+              status: 403,
+            },
+          ],
+        }),
+      );
+
+      const result = await executeTinyfishFetch(
+        { url: "https://example.com" },
+        { apiKey: "tf_test" },
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("bot_blocked");
+      expect(result.content).toContain("HTTP 403");
+      expect(result.activityMetadata?.webFetch?.provider).toBe("tinyfish");
+      expect(result.activityMetadata?.webFetch?.status).toBe(403);
+    });
+
+    test("rejects URL-embedded credentials before calling TinyFish", async () => {
+      let fetchCalls = 0;
+      globalThis.fetch = fetchMock(async () => {
+        fetchCalls += 1;
+        return scrapeResponse({ results: [], errors: [] });
+      });
+
+      const result = await executeTinyfishFetch(
+        { url: "https://user:pass@example.com/private" },
+        { apiKey: "tf_test" },
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("embedded credentials");
+      expect(fetchCalls).toBe(0);
+    });
+  });
+
+  describe("webFetchTool TinyFish dispatch", () => {
+    let originalFetch: typeof globalThis.fetch;
+
+    const execute = (input: Record<string, unknown>, context: any = {}) =>
+      webFetchTool.execute(input, context);
+
+    beforeEach(() => {
+      originalFetch = globalThis.fetch;
+      seedWebFetch("tinyfish");
+      secureKeys.set(TINYFISH_KEY, "tf_test");
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    test("routes public URLs to TinyFish when a key is stored", async () => {
+      let tinyfishHit = false;
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        if (String(String(input)).includes("api.fetch.tinyfish.ai")) {
+          tinyfishHit = true;
+        }
+        return scrapeResponse({
+          results: [
+            {
+              url: "https://example.com/",
+              final_url: "https://example.com/",
+              text: "routed",
+              format: "markdown",
+            },
+          ],
+          errors: [],
+        });
+      });
+
+      const result = await execute({ url: "https://example.com" });
+
+      expect(tinyfishHit).toBe(true);
+      expect(result.activityMetadata?.webFetch?.provider).toBe("tinyfish");
+    });
+
+    test("does not send private targets to TinyFish", async () => {
+      let tinyfishHit = false;
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        if (String(String(input)).includes("api.fetch.tinyfish.ai")) {
+          tinyfishHit = true;
+        }
+        return new Response("", { status: 200 });
+      });
+
+      const result = await execute({ url: "http://localhost:8080/admin" });
+
+      expect(tinyfishHit).toBe(false);
+      expect(result.isError).toBe(true);
+      expect(result.activityMetadata?.webFetch?.provider).toBe("default");
+    });
+
+    test("falls back to the built-in fetcher when no TinyFish key is stored", async () => {
+      secureKeys.delete(TINYFISH_KEY);
+      resolveAddresses().mockResolvedValue([]);
+      let tinyfishHit = false;
+      globalThis.fetch = fetchMock(async (input: RequestInfo | URL) => {
+        if (String(String(input)).includes("api.fetch.tinyfish.ai")) {
+          tinyfishHit = true;
+        }
+        return new Response("", { status: 200 });
+      });
+
+      const result = await execute({ url: "https://example.com" });
+
+      expect(tinyfishHit).toBe(false);
+      expect(result.activityMetadata?.webFetch?.provider).toBe("default");
+    });
   });
 });

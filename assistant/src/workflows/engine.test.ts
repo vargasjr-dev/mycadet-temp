@@ -1,16 +1,37 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
+import { getConfig } from "../config/loader.js";
 import type { WorkflowsConfig } from "../config/schemas/workflows.js";
+import { WorkflowsConfigSchema } from "../config/schemas/workflows.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { listUsageEvents } from "../persistence/llm-usage-store.js";
+import * as providerSend from "../providers/provider-send-message.js";
+import type {
+  Message,
+  ProviderResponse,
+  SendMessageOptions,
+} from "../providers/types.js";
+import { registerTool } from "../tools/registry.js";
 import { finalizeTool } from "../tools/tool-defaults.js";
+import { RiskLevel } from "../tools/tool-types.js";
+import type { ToolContext, ToolExecutionResult } from "../tools/types.js";
 import type { ResolvedCapabilities } from "./capabilities.js";
+import { resolveCapabilities } from "./capabilities.js";
 import {
   executeWorkflow,
   extractWorkflowMeta,
@@ -18,6 +39,7 @@ import {
 } from "./engine.js";
 import * as journalStore from "./journal-store.js";
 import type { LeafResult, RunLeafOptions } from "./leaf-runner.js";
+import { runLeaf } from "./leaf-runner.js";
 
 await initializeDb();
 
@@ -1336,3 +1358,687 @@ describe("executeWorkflow — onLeaf observe-only hook", () => {
     expect(events).toEqual([]);
   });
 });
+
+describe("workflow engine integration (real sandbox + leaf runner + agent loop + journal)", () => {
+  /** Live in-flight provider calls, to assert the concurrency high-water mark. */
+  let inFlight = 0;
+  let maxInFlight = 0;
+  /** Per-call delay (ms) so concurrent fan-out actually overlaps in time. */
+  let sendDelayMs = 0;
+
+  /** Extract the latest user prompt text from a provider message array. */
+  function lastUserPrompt(
+    messages: Array<{
+      role: string;
+      content: Array<{ type: string; text?: string }>;
+    }>,
+  ): string {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m?.role !== "user") {
+        continue;
+      }
+      return m.content
+        .filter((b) => b.type === "text")
+        .map((b) => b.text ?? "")
+        .join("");
+    }
+    return "";
+  }
+
+  const sendMessage = mock(
+    async (
+      messages: Message[],
+      options?: SendMessageOptions,
+    ): Promise<ProviderResponse> => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        if (sendDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, sendDelayMs));
+        }
+        if (options?.signal?.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        const forcedTool = z
+          .object({ type: z.literal("tool"), name: z.string() })
+          .safeParse(options?.config?.tool_choice).data;
+        if (forcedTool?.type === "tool") {
+          return {
+            content: [
+              {
+                type: "tool_use",
+                id: "echo",
+                name: forcedTool.name,
+                input: { answer: `processed:${lastUserPrompt(messages)}` },
+              },
+            ],
+            model: "test-model",
+            usage: { inputTokens: 7, outputTokens: 3 },
+            stopReason: "tool_use",
+          };
+        }
+        return {
+          content: [
+            { type: "text", text: `processed:${lastUserPrompt(messages)}` },
+          ],
+          model: "test-model",
+          usage: { inputTokens: 7, outputTokens: 3 },
+          stopReason: "end_turn",
+        };
+      } finally {
+        inFlight -= 1;
+      }
+    },
+  );
+
+  /**
+   * A real, no-op registry tool the manifest declares so leaves take the leaf
+   * runner's REAL tool path (an `AgentLoop` over the provider). The model never
+   * calls it — the provider mock returns final text on the first turn — but its
+   * presence in `capabilities.tools` is what routes the leaf to the agent loop.
+   */
+  const ECHO_TOOL_NAME = "wf_integration_echo";
+  registerTool({
+    name: ECHO_TOOL_NAME,
+    description: "Integration-test no-op tool.",
+    category: "test",
+    defaultRiskLevel: RiskLevel.Low,
+    executionTarget: "sandbox",
+    input_schema: { type: "object", properties: {}, required: [] },
+    async execute(
+      _input: Record<string, unknown>,
+      _ctx: ToolContext,
+    ): Promise<ToolExecutionResult> {
+      return { content: "noop", isError: false };
+    },
+  });
+
+  const capabilities = resolveCapabilities({
+    tools: [ECHO_TOOL_NAME],
+    hostFunctions: [],
+    persona: false,
+  });
+
+  /** Build a `WorkflowsConfig` from schema defaults with optional overrides. */
+  function makeConfig(
+    overrides: Partial<{
+      maxAgentsPerRun: number;
+      maxConcurrentLeaves: number;
+    }> = {},
+  ) {
+    return WorkflowsConfigSchema.parse(overrides);
+  }
+
+  /**
+   * Base options shared by every `executeWorkflow` call: the REAL journal store,
+   * the REAL leaf runner, real capabilities, real trust context.
+   */
+  function baseOptions(
+    runId: string,
+    scriptSource: string,
+    caps: typeof capabilities = capabilities,
+  ) {
+    return {
+      runId,
+      scriptSource,
+      args: {},
+      capabilities: caps,
+      journal: journalStore,
+      leafRunner: runLeaf,
+      trustContext: TRUST,
+    };
+  }
+
+  beforeEach(() => {
+    spyOn(providerSend, "getConfiguredProvider").mockResolvedValue({
+      name: "test-provider",
+      sendMessage,
+    });
+    resetTables();
+    inFlight = 0;
+    maxInFlight = 0;
+    sendMessage.mockClear();
+    sendDelayMs = 0;
+  });
+
+  afterEach(() => {
+    mock.restore();
+    resetTables();
+  });
+  test("map/parallel fan-out: each leaf returns its echoed output, in order", async () => {
+    // The script is SYNCHRONOUS from its own view (asyncify) — no `await`.
+    const scriptSource = `
+export const meta = { name: "fanout", description: "map over items" };
+const items = args.items;
+const results = map(items, (it) => leaf("item-" + it, { label: "leaf-" + it }));
+return results;
+`;
+    const result = await executeWorkflow({
+      ...baseOptions("wf-fanout", scriptSource),
+      args: { items: ["a", "b", "c"] },
+      config: makeConfig(),
+    });
+
+    expect(result.status).toBe("completed");
+    // Each leaf's output is its echoed final text, in spec-array order.
+    expect(result.result).toEqual([
+      "processed:item-a",
+      "processed:item-b",
+      "processed:item-c",
+    ]);
+    expect(result.agentsSpawned).toBe(3);
+    // Real provider mock was hit once per leaf through the real agent loop.
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    // Usage flowed back from the provider through the leaf runner and engine.
+    expect(result.inputTokens).toBe(21);
+    expect(result.outputTokens).toBe(9);
+
+    // The journal persisted one completed agent entry per leaf, in seq order.
+    const journal = journalStore.getJournal("wf-fanout");
+    expect(journal.map((e) => e.seq)).toEqual([0, 1, 2]);
+    expect(journal.every((e) => e.status === "completed")).toBe(true);
+    expect(journal.map((e) => e.result)).toEqual([
+      "processed:item-a",
+      "processed:item-b",
+      "processed:item-c",
+    ]);
+  });
+
+  test("in-process resume: unchanged prefix replays from journal with ZERO duplicate provider calls", async () => {
+    // A script that journals N sequential agent() calls. `args.tail` is the
+    // text of the FINAL call; changing it between runs leaves the prefix
+    // unchanged (same prompt → same call_hash) and changes only the last seq.
+    const scriptSource = `
+export const meta = { name: "resume", description: "sequential agents" };
+const a = agent("step-1");
+const b = agent("step-2");
+const c = agent(args.tail);
+return [a, b, c];
+`;
+    // First run: 3 fresh leaves → 3 provider calls.
+    const first = await executeWorkflow({
+      ...baseOptions("wf-resume", scriptSource),
+      args: { tail: "step-3" },
+      config: makeConfig(),
+    });
+    expect(first.status).toBe("completed");
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    const firstJournal = journalStore.getJournal("wf-resume");
+    expect(firstJournal.map((e) => e.seq)).toEqual([0, 1, 2]);
+
+    // Reset the in-test provider counter so we count ONLY the resume's calls.
+    sendMessage.mockClear();
+
+    // Second run: SAME runId, SAME DB, but the last call's prompt changes.
+    // seq 0 and 1 are unchanged (hash match) and MUST replay from the journal
+    // without touching the provider; seq 2's hash changes and re-runs.
+    const second = await executeWorkflow({
+      ...baseOptions("wf-resume", scriptSource),
+      args: { tail: "step-3-CHANGED" },
+      config: makeConfig(),
+    });
+
+    expect(second.status).toBe("completed");
+    // THE HEADLINE ACCEPTANCE CRITERION: exactly ONE provider call — only the
+    // changed tail. Zero duplicate provider calls for the unchanged prefix,
+    // verified THROUGH the real sandbox + leaf runner + agent loop + journal
+    // stack (not a fake runner).
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    // The engine returns the correct values: the prefix replayed from the
+    // journal, the changed tail re-ran and produced its new output.
+    expect(second.result).toEqual([
+      "processed:step-1",
+      "processed:step-2",
+      "processed:step-3-CHANGED",
+    ]);
+
+    // The prefix journal entries are untouched (same call_hash as the first
+    // run) and there is still exactly one entry per seq.
+    const secondJournal = journalStore.getJournal("wf-resume");
+    expect(secondJournal.map((e) => e.seq)).toEqual([0, 1, 2]);
+    expect(secondJournal[0]!.callHash).toBe(firstJournal[0]!.callHash);
+    expect(secondJournal[1]!.callHash).toBe(firstJournal[1]!.callHash);
+    // NOTE: seq 2's journal row is NOT rewritten on resume — see the
+    // `resume rewrites a changed leaf's journal entry` test.todo below for the
+    // known `INSERT OR IGNORE` staleness bug. The engine's returned value
+    // (asserted above) is correct; only the persisted journal row is stale.
+  });
+
+  test("restart→reconcile→resume: an interrupted run replays its prefix and carries accounting", async () => {
+    // Stage 1 — a first pass that journals a 2-leaf prefix, mirroring a run that
+    // got partway before the process died.
+    const scriptSource = `
+export const meta = { name: "reconcile-resume", description: "sequential agents" };
+const a = agent("step-1");
+const b = agent("step-2");
+const c = agent(args.tail);
+return [a, b, c];
+`;
+    const first = await executeWorkflow({
+      ...baseOptions("wf-reconcile", scriptSource),
+      args: { tail: "step-3" },
+      config: makeConfig(),
+    });
+    expect(first.status).toBe("completed");
+    expect(first.agentsSpawned).toBe(3);
+    const agentsBefore = journalStore.getRun("wf-reconcile")!.agentsSpawned;
+    expect(agentsBefore).toBe(3);
+
+    // Simulate a crash: force the persisted row back to `running` (the state a
+    // mid-flight run leaves on disk), then run startup reconciliation.
+    journalStore.updateRun("wf-reconcile", { status: "running" });
+    const reconciled = journalStore.markRunningAsInterrupted();
+    expect(reconciled).toBeGreaterThanOrEqual(1);
+    const interrupted = journalStore.getRun("wf-reconcile")!;
+    expect(interrupted.status).toBe("interrupted");
+    // Reconciliation is STATUS ONLY — the accounting total is untouched.
+    expect(interrupted.agentsSpawned).toBe(agentsBefore);
+
+    sendMessage.mockClear();
+
+    // Stage 2 — resume re-invokes the engine with the SAME runId. The unchanged
+    // prefix (seq 0,1) replays from the journal with ZERO provider calls; only
+    // the changed tail re-runs. Accounting SEEDS from the persisted total (3)
+    // and grows — it does not reset to 0.
+    const resumed = await executeWorkflow({
+      ...baseOptions("wf-reconcile", scriptSource),
+      args: { tail: "step-3-CHANGED" },
+      config: makeConfig(),
+    });
+
+    expect(resumed.status).toBe("completed");
+    // Only the changed tail hit the provider — the prefix replayed.
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(resumed.result).toEqual([
+      "processed:step-1",
+      "processed:step-2",
+      "processed:step-3-CHANGED",
+    ]);
+    // Accounting carried: seeded from 3, the single re-run tail makes it 4.
+    expect(resumed.agentsSpawned).toBe(4);
+    expect(journalStore.getRun("wf-reconcile")!.agentsSpawned).toBe(4);
+  });
+
+  test("cap abort: a low maxAgentsPerRun yields cap_exceeded with partials persisted", async () => {
+    const scriptSource = `
+export const meta = { name: "cap", description: "more leaves than the cap" };
+const a = agent("c-1");
+const b = agent("c-2");
+const c = agent("c-3");
+return [a, b, c];
+`;
+    const result = await executeWorkflow({
+      ...baseOptions("wf-cap", scriptSource),
+      // Cap at 2 — the third sequential agent() trips the cap before launching.
+      config: makeConfig({ maxAgentsPerRun: 2 }),
+    });
+
+    expect(result.status).toBe("cap_exceeded");
+    expect(result.result).toBeNull();
+    // Exactly 2 leaves ran before the cap tripped on the 3rd.
+    expect(result.agentsSpawned).toBe(2);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+
+    // Partial counters and terminal status are persisted on the run row.
+    const run = journalStore.getRun("wf-cap");
+    expect(run?.status).toBe("cap_exceeded");
+    expect(run?.agentsSpawned).toBe(2);
+    expect(run?.error).toContain("Agent cap of 2 exceeded");
+    // Two completed journal entries were persisted before the abort.
+    expect(journalStore.getJournal("wf-cap").length).toBe(2);
+  });
+
+  test("concurrency high-water: never exceeds maxConcurrentLeaves", async () => {
+    // Delay each provider call so a wide fan-out genuinely overlaps; the mock
+    // tracks the live in-flight count.
+    sendDelayMs = 15;
+    const scriptSource = `
+export const meta = { name: "concurrency", description: "wide parallel fan-out" };
+const items = args.items;
+const results = parallel(items.map((it) => leaf("p-" + it)));
+return results;
+`;
+    const items = Array.from({ length: 12 }, (_, i) => i);
+    const result = await executeWorkflow({
+      ...baseOptions("wf-conc", scriptSource),
+      args: { items },
+      config: makeConfig({ maxConcurrentLeaves: 3 }),
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.agentsSpawned).toBe(12);
+    expect(sendMessage).toHaveBeenCalledTimes(12);
+    // The engine's worker pool capped live concurrency at the configured limit.
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(maxInFlight).toBeLessThanOrEqual(3);
+  });
+
+  test("hash stability: the same script run twice journals identical (seq, call_hash) sequences", async () => {
+    const scriptSource = `
+export const meta = { name: "stable", description: "deterministic hashes" };
+const items = args.items;
+const results = map(items, (it) => leaf("h-" + it));
+const tail = agent("final");
+return { results, tail };
+`;
+    const args = { items: ["x", "y", "z"] };
+
+    await executeWorkflow({
+      ...baseOptions("wf-hash-1", scriptSource),
+      args,
+      config: makeConfig(),
+    });
+    await executeWorkflow({
+      ...baseOptions("wf-hash-2", scriptSource),
+      args,
+      config: makeConfig(),
+    });
+
+    const seqHashes = (runId: string) =>
+      journalStore.getJournal(runId).map((e) => [e.seq, e.callHash] as const);
+
+    const a = seqHashes("wf-hash-1");
+    const b = seqHashes("wf-hash-2");
+    expect(a.length).toBe(4);
+    expect(a).toEqual(b);
+  });
+
+  // ---------------------------------------------------------------------------
+  // FIXED ENGINE↔LEAF-RUNNER GAP (schema-path marshaling + tool forwarding).
+  //
+  // A workflow script declares a per-leaf output `schema` via
+  // `leaf(prompt, { schema })`. That schema crosses the QuickJS sandbox boundary
+  // as a JSON-marshaled plain object (a JSON Schema). The leaf runner's schema
+  // path now duck-types its input: a plain JSON Schema object is used directly as
+  // the forced-tool `input_schema` and validated via `z.fromJSONSchema`, while a
+  // host-side Zod schema keeps the original behavior.
+  //
+  // This run uses the FULL capability set (non-empty `capabilities.tools`, which
+  // every real run carries via the read-only baseline). A schema leaf must NOT
+  // receive those tools — `runLeaf` hard-errors on `schema` + non-empty `tools`.
+  // The engine now omits `tools` for schema leaves, so the structured-output path
+  // works end-to-end even when the run carries baseline tools (the real case).
+  // ---------------------------------------------------------------------------
+  test("schema-path leaves run with the read-only baseline present (tools not forwarded)", async () => {
+    // The script passes a JSON Schema OBJECT LITERAL (the only shape a sandbox
+    // script can produce — Zod is host-side). It marshals across the boundary
+    // and reaches the leaf runner verbatim.
+    const scriptSource = `
+export const meta = { name: "schema", description: "structured leaf output" };
+const schema = {
+  type: "object",
+  properties: { answer: { type: "string" } },
+  required: ["answer"],
+  additionalProperties: false,
+};
+const items = args.items;
+const results = map(items, (it) => leaf("item-" + it, { schema }));
+return results;
+`;
+    // `capabilities` carries a non-empty toolset (the echo tool); a real run's
+    // resolved baseline is likewise non-empty. The schema leaf still succeeds,
+    // proving the engine omits `tools` on the schema path.
+    expect(capabilities.tools.length).toBeGreaterThan(0);
+    const result = await executeWorkflow({
+      ...baseOptions("wf-schema", scriptSource, capabilities),
+      args: { items: ["a", "b"] },
+      config: makeConfig(),
+    });
+
+    expect(result.status).toBe("completed");
+    // Each leaf returned the validated structured object (forced-tool path),
+    // NOT the tool-path's plain echoed text.
+    expect(result.result).toEqual([
+      { answer: "processed:item-a" },
+      { answer: "processed:item-b" },
+    ]);
+    expect(result.agentsSpawned).toBe(2);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+
+    // The journal persisted the structured outputs.
+    const journal = journalStore.getJournal("wf-schema");
+    expect(journal.map((e) => e.result)).toEqual([
+      { answer: "processed:item-a" },
+      { answer: "processed:item-b" },
+    ]);
+  });
+
+  // ---------------------------------------------------------------------------
+  // PERSONA MANIFEST GATE (consent-gated, like tools).
+  //
+  // A leaf may request `persona: true` only if the run's capability manifest
+  // declared `persona`. An undeclared request fails the run loudly through the
+  // real engine + sandbox stack — it must NOT silently downgrade to anonymous.
+  // ---------------------------------------------------------------------------
+  test("a persona leaf in a run WITHOUT declared persona fails the run", async () => {
+    const scriptSource = `
+export const meta = { name: "persona-denied", description: "undeclared persona" };
+return agent("draft in voice", { persona: true });
+`;
+    // `capabilities` (the shared fixture) declares persona:false.
+    expect(capabilities.persona).toBe(false);
+    const result = await executeWorkflow({
+      ...baseOptions("wf-persona-denied", scriptSource),
+      config: makeConfig(),
+    });
+
+    expect(result.status).toBe("failed");
+    // The gate trips before any provider call — nothing was spawned.
+    expect(sendMessage).toHaveBeenCalledTimes(0);
+    expect(result.agentsSpawned).toBe(0);
+  });
+
+  // ---------------------------------------------------------------------------
+  // FIXED RESUME JOURNAL-STALENESS GAP.
+  //
+  // On resume, a leaf whose input CHANGED (new `call_hash`) re-runs and the
+  // engine returns the new value. `appendJournalEntry` now UPSERTs on
+  // `(run_id, seq)`, so the stale first-run row is rewritten with the new hash
+  // and result — the persisted journal agrees with the engine's returned value.
+  // ---------------------------------------------------------------------------
+  test("resume rewrites a changed leaf's journal entry (hash + result) instead of keeping the stale row", async () => {
+    const scriptSource = `
+export const meta = { name: "resume-rewrite", description: "sequential agents" };
+const a = agent("step-1");
+const b = agent(args.tail);
+return [a, b];
+`;
+    // First run: 2 fresh leaves.
+    await executeWorkflow({
+      ...baseOptions("wf-resume-rewrite", scriptSource),
+      args: { tail: "step-2" },
+      config: makeConfig(),
+    });
+    const firstJournal = journalStore.getJournal("wf-resume-rewrite");
+    expect(firstJournal.map((e) => e.seq)).toEqual([0, 1]);
+    const seq1HashBefore = firstJournal[1]!.callHash;
+    expect(firstJournal[1]!.result).toBe("processed:step-2");
+
+    sendMessage.mockClear();
+
+    // Resume: seq 1's input changes, so it re-runs; seq 0 replays from journal.
+    const second = await executeWorkflow({
+      ...baseOptions("wf-resume-rewrite", scriptSource),
+      args: { tail: "step-2-CHANGED" },
+      config: makeConfig(),
+    });
+    expect(second.status).toBe("completed");
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    // The persisted journal row for seq 1 was REWRITTEN (new hash + result),
+    // agreeing with the value the engine returned — not the stale first-run row.
+    const secondJournal = journalStore.getJournal("wf-resume-rewrite");
+    expect(secondJournal.map((e) => e.seq)).toEqual([0, 1]);
+    expect(secondJournal[1]!.callHash).not.toBe(seq1HashBefore);
+    expect(secondJournal[1]!.result).toBe("processed:step-2-CHANGED");
+    expect(second.result).toEqual([
+      "processed:step-1",
+      "processed:step-2-CHANGED",
+    ]);
+  });
+});
+
+/**
+ * OPT-IN, real-provider fan-out load & cost guard for the workflow engine.
+ *
+ * ─── Manual / opt-in only ───────────────────────────────────────────────────
+ * This suite is SKIPPED unless `ANTHROPIC_API_KEY` is set. When a key IS
+ * present it makes ~200 REAL leaf provider calls (one forced-schema
+ * `workflowLeaf` call per leaf), so it is never run in CI. Run it by hand
+ * when you want to validate the engine against the live provider:
+ *
+ *   ANTHROPIC_API_KEY=sk-... bun test src/workflows/engine.test.ts -t "Workflow fan-out load"
+ *
+ * Cost: each leaf is a tiny Haiku-class (cost-optimized) structured-output
+ * call with a small per-leaf context. One full run is ~200 such calls and
+ * typically costs a few US cents (well under $0.25). The assertion band below
+ * caps it at $1 as a blunt runaway-cost tripwire — if a run ever approaches
+ * that, something is mis-resolved (wrong model/profile) and the guard should
+ * fail loudly.
+ *
+ * ─── What it guards against ─────────────────────────────────────────────────
+ * It reproduces the shape that previously caused rate-limit collapse: many
+ * concurrent leaves with non-trivial per-leaf context. The historical failure
+ * mode was a `StructuredOutput` fast-fail cluster — leaves returning null /
+ * zero output tokens en masse, sub-minute "completion", because the token/min
+ * ceiling was blown by an over-wide fan-out. At the default
+ * `maxConcurrentLeaves: 6` the engine throttles the fan-out, so the collapse
+ * must NOT recur. This test asserts that: every leaf returns real non-zero
+ * output, the run completes (not `cap_exceeded` / `failed`), wall-clock lands
+ * in a generous band, and summed cost stays within a sane envelope.
+ */
+
+const apiKey = process.env.ANTHROPIC_API_KEY;
+
+// Number of concurrent leaves the historical collapse fanned out over; the
+// guard runs the same shape at the engine's default concurrency.
+const LEAF_COUNT = 200;
+
+// Generous wall-clock ceiling. At concurrency 6 with ~200 short leaves this
+// is well under a couple minutes in practice; the band only fails on a true
+// stall, not on normal provider jitter.
+const MAX_WALL_CLOCK_MS = 8 * 60_000;
+
+// Runaway-cost tripwire (see header). A healthy run is a few cents.
+const MAX_COST_USD = 1;
+
+describe.skipIf(!apiKey)(
+  "Workflow fan-out load & cost guard — real provider",
+  () => {
+    test(
+      "200-leaf fan-out at default concurrency does not rate-limit-collapse",
+      async () => {
+        // Non-trivial per-leaf context mirrors the real fan-out shape: each
+        // leaf judges a distinct synthetic record, not a one-token prompt.
+        const items = Array.from({ length: LEAF_COUNT }, (_, i) => ({
+          id: i,
+          subject: `synthetic-record-${i}`,
+          body:
+            `Incident report #${i}. A background job processed batch ${i % 7} ` +
+            `with status code ${200 + (i % 5)} and emitted ${3 + (i % 11)} ` +
+            `warnings about resource contention on shard ${i % 13}. The ` +
+            `operator noted latency drift of ${(i % 9) * 4}ms over the window.`,
+        }));
+
+        // Schema-forced judgement per leaf: a small structured output that
+        // forces a real `workflowLeaf` provider call and a non-empty result.
+        const judgement = z.object({
+          severity: z.enum(["low", "medium", "high"]),
+          summary: z.string(),
+        });
+
+        const scriptSource = `
+export const meta = {
+  name: "fanout-load-guard",
+  description: "200-leaf real-provider fan-out load & cost guard",
+};
+
+const results = map(args.items, (item) =>
+  leaf(
+    "Classify the severity of this incident and summarize it in one short " +
+      "sentence.\\n\\n" +
+      "Subject: " + item.subject + "\\n" +
+      "Body: " + item.body,
+    { schema: args.schema, label: "judge-" + item.id },
+  ),
+);
+
+return results;
+`;
+
+        const runId = `fanout-load-${Date.now()}`;
+        const startedAt = Date.now();
+
+        const result = await executeWorkflow({
+          runId,
+          scriptSource,
+          args: { items, schema: judgement },
+          capabilities: resolveCapabilities({
+            tools: [],
+            hostFunctions: [],
+            persona: false,
+          }),
+          config: getConfig().workflows,
+          journal: journalStore,
+          leafRunner: runLeaf,
+          trustContext: TRUST,
+        });
+
+        const wallClockMs = Date.now() - startedAt;
+
+        // The engine must have throttled, not collapsed: the run completes.
+        expect(result.status).toBe("completed");
+        expect(result.agentsSpawned).toBe(LEAF_COUNT);
+
+        // No `StructuredOutput` fast-fail cluster: every leaf returns a real,
+        // schema-valid, non-null result (the collapse manifested as all-null).
+        const leafResults = z
+          .array(
+            z.union([
+              z.null(),
+              z.looseObject({
+                severity: z.union([
+                  z.literal("low"),
+                  z.literal("medium"),
+                  z.literal("high"),
+                ]),
+                summary: z.string(),
+              }),
+            ]),
+          )
+          .parse(result.result);
+        expect(Array.isArray(leafResults)).toBe(true);
+        expect(leafResults).toHaveLength(LEAF_COUNT);
+        const nulls = leafResults.filter((r) => r == null);
+        expect(nulls).toHaveLength(0);
+        const invalid = leafResults.filter(
+          (r) => !judgement.safeParse(r).success,
+        );
+        expect(invalid).toHaveLength(0);
+
+        // Real, non-zero output tokens in aggregate (the collapse zeroed these
+        // out as leaves fast-failed before producing any tokens).
+        expect(result.outputTokens).toBeGreaterThan(0);
+        expect(result.inputTokens).toBeGreaterThan(0);
+
+        // Wall-clock within a generous band: not a sub-second mass-fail, and
+        // not an indefinite stall.
+        expect(wallClockMs).toBeLessThan(MAX_WALL_CLOCK_MS);
+
+        // Summed cost over this run's `workflowLeaf` usage events stays within
+        // a sane envelope. Filter by call site + the run's start time so we
+        // only sum events this run produced (the table is shared).
+        const events = listUsageEvents({ limit: 10_000 });
+        const runCostUsd = events
+          .filter(
+            (e) => e.callSite === "workflowLeaf" && e.createdAt >= startedAt,
+          )
+          .reduce((sum, e) => sum + (e.estimatedCostUsd ?? 0), 0);
+        expect(runCostUsd).toBeGreaterThan(0);
+        expect(runCostUsd).toBeLessThan(MAX_COST_USD);
+      },
+      MAX_WALL_CLOCK_MS + 60_000,
+    );
+  },
+);
