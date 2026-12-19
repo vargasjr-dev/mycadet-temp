@@ -56,7 +56,7 @@ export interface TranscriptMessageBodyProps {
   onInspectMessage?: (messageId: string) => void;
   onOpenRuleEditor?: (context: OpenRuleEditorContext) => void;
   /** Tool-call ids whose chip should display the "command not recognized"
-   *  nudge. Optional — when undefined no nudge ever shows. */
+   *  nudge. Optional - when undefined no nudge ever shows. */
   unknownNudgeToolCallIds?: Set<string>;
   onDismissUnknownNudge?: (toolCallId: string) => void;
   /** Callback when the user clicks Allow or Deny on an inline confirmation. */
@@ -94,13 +94,13 @@ export interface TranscriptMessageBodyProps {
    * True when this message belongs to the turn that is actively streaming.
    * Set by `LatestTurnRow` for the in-progress response cluster; history
    * rows leave it `false`. Keeps the message's last tool-call group expanded
-   * for the whole stream — not just the instants a tool reports `running` —
+   * for the whole stream, not just the instants a tool reports `running` -
    * so the latest activity stays visible while the model fills in the rest
    * of the turn. Collapses back to the compact default once the turn ends.
    */
   isStreaming?: boolean;
   /**
-   * True only for the last message of the latest turn — the one that sits
+   * True only for the last message of the latest turn - the one that sits
    * directly above the parked assistant avatar (trailing non-message rows
    * like the thinking slot don't count). Attaches Retry to that assistant
    * row. Copy and Read aloud stay visible on every copyable row; secondary
@@ -113,7 +113,7 @@ export interface TranscriptMessageBodyProps {
  * Extract the spawned `subagentId` from a `subagent_spawn` tool call's result.
  * The daemon's spawn tool returns `JSON.stringify({ subagentId, label, ... })`
  * (see `assistant/src/tools/subagent/spawn.ts`). Returns `undefined` when the
- * result hasn't landed yet or the payload is malformed — callers fall back to
+ * result hasn't landed yet or the payload is malformed - callers fall back to
  * a subagent-store lookup so `running` spawns still render an inline card.
  */
 function extractSubagentIdFromResult(
@@ -140,7 +140,7 @@ function extractSubagentIdFromResult(
  * `byParent` map. Under single-id semantics the message's `id` is its only
  * identity, and both live-streaming (`parentMessageStableId`) and
  * history-reconstructed (`parentMessageId`) entries are keyed by that same
- * parent id — so a single bucket lookup finds them all.
+ * parent id, so a single bucket lookup finds them all.
  *
  * The matching bucket is returned by reference so unrelated subagent
  * mutations do not change the selector output.
@@ -149,7 +149,7 @@ export function lookupSubagentEntriesForMessage(
   byParent: Map<string, SubagentEntry[]>,
   message: DisplayMessage,
 ): readonly SubagentEntry[] {
-  // Fast path for messages with no spawned subagents — avoids the lookup in
+  // Fast path for messages with no spawned subagents - avoids the lookup in
   // the hot per-render selector.
   if (byParent.size === 0) {
     return EMPTY_SUBAGENT_ENTRIES;
@@ -164,21 +164,21 @@ export function lookupSubagentEntriesForMessage(
  * Resolve the spawned `subagentId` for each `subagent_spawn` tool call in
  * `toolCalls`. Resolution priority per tool call:
  *
- *  1. `byToolUseId.get(tc.id)` — the deterministic, reconcile-proof anchor.
+ *  1. `byToolUseId.get(tc.id)` - the deterministic, reconcile-proof anchor.
  *     During streaming `tc.id === parentToolUseId` (see `tool-call-handlers.ts`
  *     where the tool-call id is set to `event.toolUseId`), and `reconcile.ts`
  *     preserves local tool-call ids (`keepLocalToolState`), so this match holds
- *     the instant the spawn lands and survives message reconcile — no dependence
+ *     the instant the spawn lands and survives message reconcile - no dependence
  *     on `message.id` or the tool result.
- *  2. The id encoded in `toolCall.result` — present once the spawn tool result
+ *  2. The id encoded in `toolCall.result` - present once the spawn tool result
  *     has landed.
  *  3. A positional match against `linkedEntries` (subagent-store entries
  *     already filtered to those spawned by the current message, sorted by
- *     `spawnedAt`) — covers older daemons, history-synthesized tool ids, and
+ *     `spawnedAt`) - covers older daemons, history-synthesized tool ids, and
  *     forks where no tool-use id is available.
  *
  * Positional fallback: the caller owns the `claimed` Set so it persists
- * across every invocation within a single message — that's what stops two
+ * across every invocation within a single message - that's what stops two
  * non-consecutive spawn tool-call groups (each producing a separate
  * `MultiActivityGroup` mount) from both pulling the same first unclaimed
  * entry and rendering duplicate cards. The by-id matches also feed `claimed`
@@ -224,7 +224,7 @@ export function resolveSpawnedSubagentIds(
  * Extract the launched `runId` from a `run_workflow` tool call's result. The
  * daemon's workflow tool returns `JSON.stringify({ runId, status, message })`.
  * Returns `null` when the result hasn't landed yet or the payload is malformed
- * — callers fall back to the `byToolUseId` anchor so `running` workflows still
+ * - callers fall back to the `byToolUseId` anchor so `running` workflows still
  * render an inline card.
  */
 function extractRunIdFromResult(toolCall: ChatMessageToolCall): string | null {
@@ -243,9 +243,9 @@ function extractRunIdFromResult(toolCall: ChatMessageToolCall): string | null {
 }
 
 /**
- * The `runId` a single `run_workflow` tool call resolves to — its
+ * The `runId` a single `run_workflow` tool call resolves to - its
  * `byToolUseId` anchor (from the `workflow_started` event), else the id encoded
- * in its result — or `null` when none is available, e.g. the call FAILED before
+ * in its result, or `null` when none is available, e.g. the call FAILED before
  * returning a `runId` (bad manifest, run cap, invalid meta). The transcript
  * suppresses the raw tool chip ONLY for calls that resolve to a card; a failed
  * call (`null`) keeps rendering its tool result so the error stays visible.
@@ -264,9 +264,9 @@ export function workflowRunIdForCall(
  * Resolve the launched `runId` for each `run_workflow` tool call in
  * `toolCalls`. Resolution priority per tool call:
  *
- *  1. `byToolUseId.get(tc.id)` — the deterministic, reconcile-proof anchor
+ *  1. `byToolUseId.get(tc.id)` - the deterministic, reconcile-proof anchor
  *     carried on the `workflow_started` event.
- *  2. The id encoded in `toolCall.result` — present once the workflow tool
+ *  2. The id encoded in `toolCall.result` - present once the workflow tool
  *     result has landed.
  *
  * The caller owns the `claimed` Set so it persists across every invocation
@@ -304,7 +304,7 @@ export function resolveWorkflowRunIds(
  * The slice of workflow-store state that decides whether a `run_workflow`
  * tool call's raw chip is suppressed in favor of its inline card. Only
  * membership / key-presence is read, so the value types are intentionally
- * opaque — the full store satisfies this structurally.
+ * opaque - the full store satisfies this structurally.
  */
 export interface WorkflowCardBackingState {
   byId: Record<string, unknown>;
@@ -315,10 +315,10 @@ export interface WorkflowCardBackingState {
 
 /**
  * The set of `run_workflow` runIds in `toolCalls` whose inline card is
- * "card-backed" — i.e. the raw tool chip should be suppressed because the card
+ * "card-backed" - i.e. the raw tool chip should be suppressed because the card
  * will render something. A runId is card-backed when an entry already exists
  * (`byId`) OR hydration is still pending. It is NOT card-backed once hydration
- * has definitively failed — a confirmed 404 (`notFoundRunIds`) or a transient
+ * has definitively failed - a confirmed 404 (`notFoundRunIds`) or a transient
  * failure (`hydrationFailedRunIds`) leaves no entry, so the raw result must stay
  * visible instead of a blank card. `byId` is checked first so a later-arriving
  * entry (a live event after a transient failure) overrides a stale failure mark.
@@ -352,7 +352,7 @@ export function computeCardBackedWorkflowRunIds(
  * Extract the spawned `acpSessionId` from an `acp_spawn` tool call's result.
  * The daemon's spawn tool returns `JSON.stringify({ acpSessionId, ... })`.
  * Returns `null` when the result hasn't landed yet or the payload is malformed
- * — callers fall back to the `byToolUseId` anchor so `running` runs still
+ * - callers fall back to the `byToolUseId` anchor so `running` runs still
  * render an inline card.
  */
 function extractAcpSessionIdFromResult(
@@ -404,7 +404,7 @@ export function extractBgIdFromResult(
 /**
  * Resolve the `bg-…` id for each backgrounded `bash`/`host_bash` tool call in
  * `toolCalls`. Unlike the subagent/workflow/ACP triad there is no `byToolUseId`
- * anchor — the id is carried only on the call's synchronous result, so each id
+ * anchor - the id is carried only on the call's synchronous result, so each id
  * resolves via {@link extractBgIdFromResult}. A foreground command or a call
  * whose result hasn't landed resolves to nothing and is skipped.
  *
@@ -433,9 +433,9 @@ export function resolveBackgroundTaskIds(
 }
 
 /**
- * The `acpSessionId` a single `acp_spawn` tool call resolves to — its
+ * The `acpSessionId` a single `acp_spawn` tool call resolves to - its
  * `byToolUseId` anchor (from the `acp_session_spawned` event), else the id
- * encoded in its result — or `null` when none is available (e.g. the call
+ * encoded in its result, or `null` when none is available (e.g. the call
  * FAILED before returning a session id). The transcript suppresses the raw tool
  * chip ONLY for calls that resolve to a card; a failed call (`null`) keeps
  * rendering its tool result so the error stays visible.
@@ -456,9 +456,9 @@ export function acpRunIdForCall(
  * Resolve the spawned `acpSessionId` for each `acp_spawn` tool call in
  * `toolCalls`. Resolution priority per tool call:
  *
- *  1. `byToolUseId.get(tc.id)` — the deterministic, reconcile-proof anchor
+ *  1. `byToolUseId.get(tc.id)` - the deterministic, reconcile-proof anchor
  *     carried on the `acp_session_spawned` event.
- *  2. The id encoded in `toolCall.result` — present once the spawn tool result
+ *  2. The id encoded in `toolCall.result` - present once the spawn tool result
  *     has landed.
  *
  * The caller owns the `claimed` Set so it persists across every invocation

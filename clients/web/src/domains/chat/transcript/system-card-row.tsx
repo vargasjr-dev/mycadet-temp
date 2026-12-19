@@ -4,7 +4,7 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 /**
  * Standalone system notice for daemon-authored status cards (the /compact,
  * /clean, and summarize-up-to results, flagged `isSystemCard`). Renders as a
- * centered, subdued notice — never as assistant-persona speech: no avatar,
+ * centered, subdued notice - never as assistant-persona speech: no avatar,
  * no chat bubble, no hover actions.
  */
 export function SystemCardRow({

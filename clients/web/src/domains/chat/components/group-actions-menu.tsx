@@ -1,15 +1,15 @@
 /**
- * Section-header ("group") actions — the bulk menu shared by every sidebar
+ * Section-header ("group") actions - the bulk menu shared by every sidebar
  * section: Pinned, Chats, each origin-channel section, and each custom group.
  *
  * One prop shape ({@link GroupMenuItemsProps}) feeds three surfaces so they
  * can't drift:
  *
- * - {@link renderGroupMenuItems} — Radix `ContextMenu` / `Menu` items, used
+ * - {@link renderGroupMenuItems} - Radix `ContextMenu` / `Menu` items, used
  *   for the desktop right-click menu on a section header.
- * - {@link renderGroupMenuItemsAsPanelItems} — the same item set flattened
+ * - {@link renderGroupMenuItemsAsPanelItems} - the same item set flattened
  *   into `PanelItem` rows for the popover and the touch bottom sheet.
- * - {@link GroupActionsMenu} — the trailing "…" button on a section header,
+ * - {@link GroupActionsMenu} - the trailing "…" button on a section header,
  *   which renders the PanelItem set in a Popover (desktop) or a BottomSheet
  *   (mobile). Every section carries one, so a section's actions never depend
  *   on the user knowing to right-click.
@@ -49,7 +49,7 @@ import {
 } from "@mycadet/design-library";
 
 // ---------------------------------------------------------------------------
-// Shared group menu items — used by the hover popover, the right-click
+// Shared group menu items - used by the hover popover, the right-click
 // context menu, and the mobile long-press sheet so all three stay in lockstep.
 // ---------------------------------------------------------------------------
 
@@ -378,7 +378,7 @@ export function renderGroupMenuItemsAsPanelItems({
 }
 
 // ---------------------------------------------------------------------------
-// GroupActionsMenu — the trailing "…" button on a section header
+// GroupActionsMenu - the trailing "…" button on a section header
 // ---------------------------------------------------------------------------
 
 export interface GroupActionsMenuProps extends GroupMenuItemsProps {

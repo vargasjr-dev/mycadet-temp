@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// sanitizeDisplayMessages — single home for "this shouldn't be necessary,
+// sanitizeDisplayMessages - single home for "this shouldn't be necessary,
 // but is" frontend cleanup applied to DisplayMessage[] before the transcript
 // renders.
 //
@@ -102,10 +102,10 @@ function isInvalidMessage(message: DisplayMessage): boolean {
 }
 
 // -----------------------------------------------------------------------------
-// Hack #3 — drop a duplicate trailing assistant message
+// Hack #3 - drop a duplicate trailing assistant message
 // -----------------------------------------------------------------------------
 // Why it exists: occasionally the daemon emits two rows for what is logically
-// the same assistant turn — one with a server-assigned `id`, followed
+// the same assistant turn - one with a server-assigned `id`, followed
 // immediately by a sibling row whose `id` is a different value (either another
 // server id or a client-synthesized optimistic id). Dedupe-by-id misses this
 // case because the ids differ between the rows. Without this filter the UI
@@ -114,7 +114,7 @@ function isInvalidMessage(message: DisplayMessage): boolean {
 //
 // Predicate (must ALL hold to filter):
 //   - the last two messages are both `role: "assistant"`,
-//   - the trailing row has SOMETHING substantive to render — at least one of
+//   - the trailing row has SOMETHING substantive to render - at least one of
 //     `textSegments`/`toolCalls` is non-empty. Guards against accidentally
 //     dropping two empty placeholders that happen to be sequentially equal,
 //   - their `textSegments` arrays match position-for-position,
@@ -205,12 +205,12 @@ function toolCallsMatch(a: DisplayMessage, b: DisplayMessage): boolean {
 }
 
 // -----------------------------------------------------------------------------
-// Hack #4 — repair dangling tool calls on older assistant messages
+// Hack #4 - repair dangling tool calls on older assistant messages
 // -----------------------------------------------------------------------------
 // Why it exists: occasionally a `tool_result` SSE event is lost between the
 // daemon and the client (network drop, reconnect race, server-side fanout
 // glitch). The tool call stays `status: "running"` forever in the client's
-// `DisplayMessage[]`, even though the assistant clearly continued — there
+// `DisplayMessage[]`, even though the assistant clearly continued - there
 // is a subsequent assistant message in the transcript, which is only
 // possible if the LLM provider received the tool result on the server side.
 //
@@ -224,7 +224,7 @@ function toolCallsMatch(a: DisplayMessage, b: DisplayMessage): boolean {
 //     last assistant may still be streaming; its dangling tools could
 //     legitimately resolve via an in-flight `tool_result`),
 //   - `isToolCallRunning(tool_call)` (the UI's canonical "no result yet"
-//     signal — see `tool-call-chip.tsx`'s `isRunning`).
+//     signal - see `tool-call-chip.tsx`'s `isRunning`).
 // When all three hold, mutate the tool call to set `isError: true` (so the
 // derived status becomes `"error"`) plus a synthetic result:
 //   - `result: SYNTHETIC_DANGLING_RESULT` (explains the client-side data loss
@@ -234,7 +234,7 @@ function toolCallsMatch(a: DisplayMessage, b: DisplayMessage): boolean {
 // dedup filter's pairwise `result` equality check sees the original (still
 // undefined) values and can correctly identify the duplicate. If both
 // duplicate trailing assistants carry the same dangling tools, dedup drops
-// one and the remaining one becomes the last assistant — at which point this
+// one and the remaining one becomes the last assistant - at which point this
 // step conservatively skips it.
 //
 // SHORT TERM until: the assistant backend reliably delivers `tool_result`
@@ -242,7 +242,7 @@ function toolCallsMatch(a: DisplayMessage, b: DisplayMessage): boolean {
 // tools as authoritative client-side state to repair against /v1/history).
 // -----------------------------------------------------------------------------
 const SYNTHETIC_DANGLING_RESULT =
-  "Tool call completed on the server, but the result never reached the client. Subsequent assistant activity confirms the tool returned — this is a client-side data loss, not a tool failure.";
+  "Tool call completed on the server, but the result never reached the client. Subsequent assistant activity confirms the tool returned. This is a client-side data loss, not a tool failure.";
 
 function repairDanglingToolCalls(messages: DisplayMessage[]): DisplayMessage[] {
   const lastAssistantIdx = findLastAssistantIndex(messages);
@@ -299,12 +299,12 @@ function repairIfDangling(tc: ChatMessageToolCall): ChatMessageToolCall {
 }
 
 // -----------------------------------------------------------------------------
-// Hack #5 — fail stale tool calls on assistant restart / silent daemon death
+// Hack #5 - fail stale tool calls on assistant restart / silent daemon death
 // -----------------------------------------------------------------------------
 // Why it exists: when the assistant daemon restarts (or crashes silently)
 // mid-tool-execution, it never delivers the `tool_result` SSE for the call
-// it was running. Unlike Hack #4 — which patches dangling tools that have a
-// SUBSEQUENT assistant message proving the tool completed server-side —
+// it was running. Unlike Hack #4, which patches dangling tools that have a
+// SUBSEQUENT assistant message proving the tool completed server-side -
 // this case has no subsequent activity at all. The bubble where the tool
 // started simply spins forever, even across page reloads.
 //
@@ -315,12 +315,12 @@ function repairIfDangling(tc: ChatMessageToolCall): ChatMessageToolCall {
 //
 // Predicate (must ALL hold for a tool call to be patched):
 //   - `isToolCallRunning(tool_call)` (the UI's canonical "no result yet"
-//     signal — see `tool-call-chip.tsx`'s `isRunning`),
+//     signal - see `tool-call-chip.tsx`'s `isRunning`),
 //   - `tool_call.startedAt` is set (else we have no clock to measure
 //     against; typically only happens for tool calls hydrated from a
 //     pre-stamping history boundary),
 //   - `tool_call.pendingConfirmation` is null/undefined (a tool waiting on
-//     user approval is correctly stalled and must not be marked stale —
+//     user approval is correctly stalled and must not be marked stale -
 //     the daemon's own execution timeout doesn't start until approval
 //     lands),
 //   - `now - startedAt > DEFAULT_TOOL_EXECUTION_TIMEOUT_MS + STALE_GRACE_MS`.
@@ -328,7 +328,7 @@ function repairIfDangling(tc: ChatMessageToolCall): ChatMessageToolCall {
 // The timeout uses `DEFAULT_TOOL_EXECUTION_TIMEOUT_SEC` (the canonical
 // default the daemon uses when no override is configured), exported from
 // `@mycadet/assistant-api` so backend enforcement and frontend detection
-// reference the same wire-contract default — drift between them would let
+// reference the same wire-contract default - drift between them would let
 // stale tools spin past the server-side ceiling, or worse, fail tools the
 // server still considers in-flight.
 //
@@ -341,7 +341,7 @@ function repairIfDangling(tc: ChatMessageToolCall): ChatMessageToolCall {
 // the stricter evidence (a later assistant message proves the server
 // continued past the tool); whatever it leaves still-running gets
 // evaluated against the timeout here. The two synthetic messages stay
-// distinct on purpose — Hack #4 says "the server continued without us",
+// distinct on purpose - Hack #4 says "the server continued without us",
 // Hack #5 says "we gave up waiting".
 //
 // SHORT TERM until: the assistant runtime survives restarts cleanly,
@@ -350,15 +350,15 @@ function repairIfDangling(tc: ChatMessageToolCall): ChatMessageToolCall {
 // proxy buffering `tool_result` events across a daemon restart.
 // -----------------------------------------------------------------------------
 const SYNTHETIC_STALE_RESULT =
-  "Tool call exceeded the execution timeout with no result. The assistant may have restarted while the tool was in flight — this is a client-side timeout, not a tool failure.";
+  "Tool call exceeded the execution timeout with no result. The assistant may have restarted while the tool was in flight. This is a client-side timeout, not a tool failure.";
 
 /**
  * Grace period added on top of the configured execution timeout before a
  * still-running tool call is treated as stale. Absorbs the daemon-side
  * lag between hitting its own timeout (which produces a synthetic error
  * tool_result) and that result actually crossing the SSE wire. Generous
- * on purpose: false positives — marking a still-running tool as failed
- * — are worse than a few seconds of extra spinner.
+ * on purpose: false positives - marking a still-running tool as failed
+ * - are worse than a few seconds of extra spinner.
  */
 const STALE_GRACE_MS = 30_000;
 

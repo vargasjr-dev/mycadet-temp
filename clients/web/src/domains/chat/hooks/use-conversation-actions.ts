@@ -557,7 +557,7 @@ export function useConversationActions({
   });
 
   // -------------------------------------------------------------------------
-  // Handlers — thin wrappers that compute UI side effects, then fire mutate
+  // Handlers - thin wrappers that compute UI side effects, then fire mutate
   // -------------------------------------------------------------------------
 
   const handleUnarchiveConversation = useCallback(
@@ -753,7 +753,7 @@ export function useConversationActions({
   );
 
   // -------------------------------------------------------------------------
-  // Batch operations — same lifecycle (cancel → snapshot → optimistic → API
+  // Batch operations - same lifecycle (cancel → snapshot → optimistic → API
   // → rollback on error → invalidate) applied per item in the batch.
   // -------------------------------------------------------------------------
 

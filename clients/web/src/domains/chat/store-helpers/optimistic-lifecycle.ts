@@ -2,14 +2,14 @@
  * Generic optimistic cancel / restore / retire lifecycle for entry-map stores
  * (used by the acp-run and background-task stores):
  *
- * - **cancel** — optimistically mark an active entry "cancelling/cancelled"
+ * - **cancel** - optimistically mark an active entry "cancelling/cancelled"
  *   (user pressed Stop). No-op for unknown or already-terminal entries so a
  *   finished entry is never regressed.
- * - **restore** — roll back that optimistic cancel when the cancel request
+ * - **restore** - roll back that optimistic cancel when the cancel request
  *   fails, reverting to the prior status. No-op unless the entry is still in
  *   the optimistic cancelled state (and, where applicable, not yet settled by
  *   a real terminal), so a landed terminal is never regressed back to active.
- * - **retire** — mark active entries that an authoritative daemon snapshot no
+ * - **retire** - mark active entries that an authoritative daemon snapshot no
  *   longer reports as cancelled (the daemon restarted and lost the subprocess
  *   before persisting a terminal row, so no event will ever settle them).
  *
@@ -49,7 +49,7 @@ export interface OptimisticLifecycleConfig<Entry, Status> {
   applyRetire: (entry: Entry) => Entry;
   /**
    * Whether an entry already settled by a real terminal (so restore must not
-   * revive it) — even one that preserved the cancelled status via a racing
+   * revive it) - even one that preserved the cancelled status via a racing
    * failed completion. Defaults to always-false: stores whose optimistic cancel
    * is indistinguishable from a settled terminal rely solely on the status
    * guard.
@@ -73,7 +73,7 @@ export function optimisticCancel<Entry, Status>(
 
 /**
  * Roll back an optimistic cancel, reverting to `prev`. Returns the restored
- * entry, or `null` when there is no change — unknown entry, not in the
+ * entry, or `null` when there is no change - unknown entry, not in the
  * optimistic cancelled state, or already settled by a real terminal.
  */
 export function optimisticRestore<Entry, Status>(

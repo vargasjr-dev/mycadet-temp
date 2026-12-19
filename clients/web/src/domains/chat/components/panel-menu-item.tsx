@@ -1,6 +1,6 @@
 /**
- * Row primitives for the `PanelItem`-based menu surfaces — the desktop
- * popover and the mobile bottom sheet — shared by the per-conversation menu
+ * Row primitives for the `PanelItem`-based menu surfaces - the desktop
+ * popover and the mobile bottom sheet - shared by the per-conversation menu
  * (`conversation-actions-menu.tsx`) and the section-header menu
  * (`group-actions-menu.tsx`).
  *
@@ -61,7 +61,7 @@ export function buildPanelMenuItem({
       leadingSlot={leadingSlot}
       label={label}
       // `disabled` keeps the row's `role="button"` and keyboard semantics and
-      // blocks activation itself — dropping `onSelect` instead falls through
+      // blocks activation itself - dropping `onSelect` instead falls through
       // to PanelItem's non-interactive variant, leaving assistive technology
       // with plain text rather than a disabled action. It carries no visual
       // treatment, so the dimming is applied here to match the Radix menu

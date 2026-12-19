@@ -18,17 +18,17 @@ import type {
 /**
  * Query helpers for the inspector. Two fetch modes:
  *
- * - **Conversation mode** (`messageId` omitted) — calls
+ * - **Conversation mode** (`messageId` omitted) - calls
  *   `GET /v1/conversations/llm-context`, reachable via the cloud's
  *   `RuntimeProxyWildcardView` at
  *   `/v1/assistants/{assistantId}/conversations/llm-context/`. On
  *   daemons that predate the conversation-scoped endpoint, the client
  *   transparently falls back to fanning out per-message fetches.
  *
- * - **Message mode** (`messageId` provided) — calls
+ * - **Message mode** (`messageId` provided) - calls
  *   `GET /v1/messages/{messageId}/llm-context`, reachable at
  *   `/v1/assistants/{assistantId}/messages/{messageId}/llm-context/`.
- *   The page enters this mode when the URL carries `?messageId=…` —
+ *   The page enters this mode when the URL carries `?messageId=…` -
  *   either from the per-message "Inspect this message" hover action,
  *   or from the in-page "filter to this message" control.
  *
@@ -141,7 +141,7 @@ export function useLlmContext(
  * conversation mode. Returns the conversation's message list so the
  * UI can render a labelled scope selector.
  *
- * Cached by `(assistantId, conversationId)` and short-stale (30s) —
+ * Cached by `(assistantId, conversationId)` and short-stale (30s) -
  * the dropdown is rendered alongside the inspector logs and a fresh
  * fetch on every keystroke would be wasteful.
  */
@@ -233,7 +233,7 @@ export async function fetchConversationLlmContext(
 
 /**
  * Fetch the LLM context for a single message. Throws if the request
- * fails — the page renders an error state instead of falling back,
+ * fails - the page renders an error state instead of falling back,
  * since there's no meaningful "all messages" fallback when the user
  * explicitly scoped to one message. Exported for testing.
  */
@@ -278,7 +278,7 @@ export async function fetchMessageLlmContextOrThrow(
  *
  * Each per-message call returns the entire turn that contains the
  * message, so adjacent messages frequently return overlapping log
- * sets — the dedup pass collapses them. Memory recall / v2 activation
+ * sets - the dedup pass collapses them. Memory recall / v2 activation
  * are turn-scoped, so we keep the most recent non-null one observed.
  */
 async function fetchConversationLlmContextFromPerMessage(
@@ -364,7 +364,7 @@ async function fetchConversationLlmContextFromPerMessage(
 
 /**
  * Single per-message fetch used by the legacy fallback. Tolerant of
- * missing data and per-call 404s — those just contribute zero logs.
+ * missing data and per-call 404s - those just contribute zero logs.
  */
 async function fetchMessageLlmContextTolerant(
   assistantId: string,

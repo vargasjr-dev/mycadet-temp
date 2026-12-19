@@ -3,8 +3,8 @@
  * (`subagent-step-projection.test.ts` and `subagent-detail-projection.test.ts`).
  *
  * Both files drive their projector with the SAME deterministic store-mutation
- * stream — a seedable LCG event generator plus an append/coalesce simulator that
- * mirrors `subagent-store.receiveEvent`'s two incremental array shapes — so the
+ * stream - a seedable LCG event generator plus an append/coalesce simulator that
+ * mirrors `subagent-store.receiveEvent`'s two incremental array shapes, so the
  * generator lives here ONCE to keep the two suites in lockstep.
  *
  * The ONE genuine divergence between the two suites is parameterized: when an
@@ -18,7 +18,7 @@ import type { SubagentTimelineEvent } from "@/domains/chat/subagent-store";
 
 export const NOW = 1700000000000;
 
-/** Numerical Recipes LCG — deterministic, seedable; no `Math.random`. */
+/** Numerical Recipes LCG - deterministic, seedable; no `Math.random`. */
 export function makeRng(seed: number): () => number {
   let state = seed >>> 0 || 1;
   return () => {
@@ -54,7 +54,7 @@ export function createMakeEvent(nextEventId: () => string): (
 type MakeEvent = ReturnType<typeof createMakeEvent>;
 
 // ---------------------------------------------------------------------------
-// Store-mutation simulator — mirrors `subagent-store.receiveEvent`'s two
+// Store-mutation simulator - mirrors `subagent-store.receiveEvent`'s two
 // incremental array shapes so the projector is fed precisely what it sees live.
 // ---------------------------------------------------------------------------
 
@@ -71,7 +71,7 @@ export function appendEvent(
 
 /**
  * Grow the trailing text event's content by `delta`, returning a NEW array with
- * only the last element replaced (same `id`, longer `content`) — the store's
+ * only the last element replaced (same `id`, longer `content`) - the store's
  * "Mutate-last" text-coalescing shape. Falls back to appending a fresh text
  * event when the tail isn't text (matching `receiveEvent`).
  */
@@ -115,7 +115,7 @@ export interface GenerateStreamOptions {
 /**
  * Generate a deterministic sequence of store mutations: text deltas (coalesced
  * when consecutive), tool calls, their results/errors, and web_search/web_fetch
- * — covering every reducer branch. Tracks open tool ids so results/errors close
+ * - covering every reducer branch. Tracks open tool ids so results/errors close
  * real in-flight calls.
  */
 export function generateStream(
@@ -170,7 +170,7 @@ export function generateStream(
         });
         openTools.push({ id, toolName: "web_search" });
       } else if (toolRoll < 0.35) {
-        // web_fetch has no follow-up — a thinking step, no open tracking.
+        // web_fetch has no follow-up - a thinking step, no open tracking.
         mutations.push({
           kind: "append",
           event: makeEvent(
@@ -244,7 +244,7 @@ export function generateStream(
       continue;
     }
 
-    // Nothing open — emit a standalone error row.
+    // Nothing open - emit a standalone error row.
     mutations.push({
       kind: "append",
       event: makeEvent({ type: "error", content: `err-${i}` }, ts),

@@ -6,7 +6,7 @@
  * confirmation dialog; on success the panel closes.
  *
  * SKILL.md resolution (files list → SKILL.md entry → content) comes from the
- * shared `useSkillDetailFiles` hook — the same chain the intelligence
+ * shared `useSkillDetailFiles` hook - the same chain the intelligence
  * skill-detail views use, so the caches are shared.
  *
  * Driven by `activeSkillDetailId` in `viewer-store` (see `openSkillDetail`).
@@ -92,7 +92,7 @@ export function SkillDetailPanel({ skillId, onClose }: SkillDetailPanelProps) {
   // `isPending` (no data yet) rather than `isLoading` (actively fetching) so
   // the disabled-query window while `assistantId` resolves also shows the
   // spinner instead of a flash of empty body. The content query only counts
-  // once a SKILL.md entry exists — a skill without one isn't "loading".
+  // once a SKILL.md entry exists - a skill without one isn't "loading".
   const isLoading =
     skillQuery.isPending ||
     isFilesPending ||

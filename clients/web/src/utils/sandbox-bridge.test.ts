@@ -423,7 +423,7 @@ describe("buildLinkInterceptorScript", () => {
   it("uses event delegation via bubble phase with defaultPrevented guard", () => {
     const out = buildLinkInterceptorScript(FRAME_ID);
     expect(out).toContain("parentElement");
-    // Bubble phase — false as third arg to addEventListener (not capture)
+    // Bubble phase - false as third arg to addEventListener (not capture)
     expect(out).toMatch(/},\s*false\)/);
     expect(out).not.toMatch(/},\s*true\)/);
     // Defers to app handlers that already called preventDefault
@@ -467,7 +467,7 @@ describe("buildLinkInterceptorScript", () => {
   });
 });
 
-describe("injectBridge — link interceptor", () => {
+describe("injectBridge - link interceptor", () => {
   it("includes the link interceptor in the bridge output", () => {
     const html = "<html><body></body></html>";
     const out = injectBridge(html, FRAME_ID);
@@ -689,7 +689,7 @@ describe("injectWidgetBridge", () => {
     expect(fitIdx).toBeLessThan(out.indexOf("cadet_widget_height"));
   });
 
-  it("omits the fetch proxy — a visual is not an app", () => {
+  it("omits the fetch proxy - a visual is not an app", () => {
     const out = injectWidgetBridge("<div>widget</div>", FRAME_ID);
     expect(out).not.toContain("cadet_fetch_request");
     expect(out).not.toContain("window.cadet");

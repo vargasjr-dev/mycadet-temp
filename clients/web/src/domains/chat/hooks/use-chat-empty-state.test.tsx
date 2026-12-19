@@ -3,7 +3,7 @@
  * suggestion-library removal.
  *
  * The hook now composes the greeting query and the app-editing override
- * only — the plain empty state carries no suggestion content, and the
+ * only - the plain empty state carries no suggestion content, and the
  * app-editing side panel keeps its contextual chips.
  */
 

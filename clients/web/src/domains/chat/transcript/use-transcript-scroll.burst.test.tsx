@@ -5,7 +5,7 @@
  * Bug: when the user scrolls to the top, the browser fires many scroll
  * events (~60/sec). Each one was independently calling `onLoadOlder()`
  * because the `isLoadingOlder` prop took a React commit + useEffect to
- * propagate into the hook's `latestRef` mirror — by the time the lock
+ * propagate into the hook's `latestRef` mirror - by the time the lock
  * landed, 5–20 events had already fired, overwriting `savedAnchorRef`
  * with progressively different scrollTop values and producing jittery
  * scroll restoration after the prepend.
@@ -15,7 +15,7 @@
  * mirror useEffect that syncs from the prop on settle.
  *
  * These tests mount the real hook against a fake scroll element and
- * dispatch real DOM scroll events — the pure-function test suite in
+ * dispatch real DOM scroll events - the pure-function test suite in
  * `use-transcript-scroll.test.ts` cannot catch this class of bug
  * because it never exercises the latestRef commit timing.
  */
@@ -89,7 +89,7 @@ function makeMessageItem(key: string): TranscriptItem {
 
 // ---------------------------------------------------------------------------
 
-describe("useTranscriptScroll — load-older burst regression", () => {
+describe("useTranscriptScroll - load-older burst regression", () => {
   beforeEach(() => {
     // Make sure each test owns a clean DOM.
     document.body.innerHTML = "";
@@ -220,7 +220,7 @@ describe("useTranscriptScroll — load-older burst regression", () => {
 
     // Page lands: items prepended, isLoadingOlder flips back to false.
     // Scroll restoration would normally bump scrollTop away from the
-    // top — simulate that here so the next burst is at the new top.
+    // top - simulate that here so the next burst is at the new top.
     const itemsAfterPrepend: TranscriptItem[] = [
       makeMessageItem("m0"),
       ...items,
@@ -325,7 +325,7 @@ describe("useTranscriptScroll — load-older burst regression", () => {
     // true→false BEFORE the older-page items have prepended. The
     // previous items-effect implementation listed `isLoadingOlder` in
     // its dep array, so this intermediate commit re-fired the effect
-    // even though items hadn't changed — and the body would:
+    // even though items hadn't changed, and the body would:
     //   - release the in-flight lock,
     //   - have `decideItemsChangeAction` return "anchor-correct" on a
     //     key still present in the unchanged list (consuming
@@ -394,7 +394,7 @@ describe("useTranscriptScroll — load-older burst regression", () => {
     });
 
     // Parent flips loading off BEFORE the items have prepended (the
-    // urgent vs. transition priority split). scrollTop is still 30 —
+    // urgent vs. transition priority split). scrollTop is still 30 -
     // no anchor restoration could possibly have happened because no
     // items changed. The hook must NOT auto-fire onLoadOlder here.
     rerender({
@@ -683,7 +683,7 @@ describe("useTranscriptScroll — load-older burst regression", () => {
     });
 
     // No reveal step anymore (the session groups are gone): the prepend
-    // correction lands immediately — the saved top plus the height delta.
+    // correction lands immediately - the saved top plus the height delta.
     expect(scrollEl.scrollTop).toBe(400);
   });
 });

@@ -4,7 +4,7 @@ import { client } from "@/generated/gateway/client.gen";
 import { getConversationOverride } from "@/lib/threshold-api";
 
 // ---------------------------------------------------------------------------
-// getConversationOverride — gateway-compat for the "no override" signal
+// getConversationOverride - gateway-compat for the "no override" signal
 // ---------------------------------------------------------------------------
 //
 // The gateway used to express "no per-conversation override exists" with a

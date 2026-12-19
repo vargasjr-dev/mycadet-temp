@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
-      // Source maps ship in EVERY bundle so devtools always shows origins —
+      // Source maps ship in EVERY bundle so devtools always shows origins -
       // minified prod and readable dev alike. Minification follows the
       // channel: the prod train sets VITE_WEB_MINIFY (the deploy hands phones
       // a cold cache), while dev-channel and self-hosted builds stay

@@ -52,13 +52,13 @@ export interface UsePluginsListResult {
    */
   catalogError: boolean;
   /**
-   * True once the installed read returns `categoryCounts` — the daemon
+   * True once the installed read returns `categoryCounts` - the daemon
    * understands the Skills category taxonomy. Older daemons omit it; the tab
    * gates the category rail on this (version-skew safeguard).
    */
   categorySupported: boolean;
   /**
-   * True once any installed item carries `enabled` — the daemon understands
+   * True once any installed item carries `enabled` - the daemon understands
    * the plugin enable/disable surface. Older daemons omit it; the toggle gates
    * on this (version-skew safeguard). Sticky, reset per assistant.
    */
@@ -68,7 +68,7 @@ export interface UsePluginsListResult {
    * filter is applied). Undefined on daemons without taxonomy support.
    */
   installedCategoryCounts: Record<string, number> | undefined;
-  /** Unfiltered installed plugins — the client-side fallback for rail counts. */
+  /** Unfiltered installed plugins - the client-side fallback for rail counts. */
   installedPlugins: InstalledPlugin[];
   /** Unfiltered installed total, the rail's installed baseline. */
   installedTotal: number | undefined;
@@ -77,7 +77,7 @@ export interface UsePluginsListResult {
   /**
    * Names of ALL installed plugins, unfiltered by category. Catalog rows and
    * rail counts dedup against this so an installed plugin is never surfaced as
-   * "Available" (nor double-counted) regardless of its category bucket — even
+   * "Available" (nor double-counted) regardless of its category bucket - even
    * when its catalog category sits in a different bucket or degraded to
    * null/system.
    */
@@ -97,7 +97,7 @@ async function fetchInstalled(
     throwOnError: false,
   });
   const status = result.response?.status;
-  // Older daemons return 404 when the list endpoint isn't implemented yet —
+  // Older daemons return 404 when the list endpoint isn't implemented yet -
   // degrade to an empty installed list.
   if (status === 404) {
     return { plugins: [] };
@@ -113,7 +113,7 @@ async function fetchInstalled(
  * daemon supports a feature for the current render; once true it latches so the
  * feature's UI doesn't flicker off while the backing read is momentarily pending
  * (e.g. mid category switch). The latch resets SYNCHRONOUSLY when `assistantId`
- * changes — cleared during render, not in an effect — so a prior assistant's
+ * changes (cleared during render, not in an effect) so a prior assistant's
  * latched `true` never leaks into the first render of a next assistant whose
  * daemon omits the capability.
  */
@@ -147,7 +147,7 @@ function useStickyAssistantCapability(
  * catalog (`pluginsSearchGet`), merged via `mergePlugins` and `sortPlugins`
  * into one `PluginListItem[]`.
  *
- * The installed list is fatal — its failure surfaces as `isError`. The
+ * The installed list is fatal - its failure surfaces as `isError`. The
  * catalog is best-effort: a failure degrades to "installed only" and is
  * exposed via `catalogError` rather than failing the whole list.
  *
@@ -175,7 +175,7 @@ export function usePluginsList(
   });
 
   // Unfiltered installed read so the rail badges reflect totals across every
-  // category while one is selected. Disabled until a category is chosen — when
+  // category while one is selected. Disabled until a category is chosen - when
   // none is, the main read above is already unfiltered (same query key).
   // Reuses the shared installed-plugins query options so the new-chat composer
   // (`useNewChatPlugins`) and this rail resolve to the same cache entry.
@@ -196,7 +196,7 @@ export function usePluginsList(
   // Names of every installed plugin, unfiltered by category. While no category
   // is selected the main read is itself unfiltered; once one is, the parallel
   // counts read backs the set, falling back to the (filtered) main read until
-  // it resolves so we never crash — we only briefly under-suppress.
+  // it resolves so we never crash - we only briefly under-suppress.
   const unfilteredInstalledNames = useMemo(() => {
     const source =
       category !== null
@@ -215,7 +215,7 @@ export function usePluginsList(
     // Installed is filtered server-side; filter the catalog client-side so the
     // "available" section honors the same category. Then drop any match already
     // installed under ANY category (unfiltered) so an installed plugin bucketed
-    // elsewhere — or with a null/system category — is never shown as Available.
+    // elsewhere (or with a null/system category) is never shown as Available.
     const availableMatches = (
       category === null
         ? matches
@@ -255,12 +255,12 @@ export function usePluginsList(
   // daemon's bounded category lookup time out, so the installed read buckets
   // every plugin under `system` and the client caches those counts as fresh. The
   // catalog warms moments later (the daemon caches it), so a later server-side
-  // `?category=` request returns the real categories — leaving a stale `system`
+  // `?category=` request returns the real categories - leaving a stale `system`
   // badge that no longer matches what the filter returns. The catalog query
   // succeeding proves the daemon's catalog is warm: if it disagrees with the
   // cached installed buckets (a plugin the catalog knows is non-`system` that the
   // installed read bucketed `system`), refetch the unfiltered installed read once
-  // so the badges match the warmed server. One-shot per assistant — the refetch
+  // so the badges match the warmed server. One-shot per assistant - the refetch
   // reads the warm catalog and clears the disagreement, so it can't loop.
   const queryClient = useQueryClient();
   const healedAssistant = useRef<string | null>(null);

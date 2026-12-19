@@ -116,8 +116,8 @@ function joinTranscript(a: string, b: string): string {
  *
  * Returns `null` when streaming isn't possible in this environment (no
  * self-hosted ingress/actor token, or no AudioWorklet support) so callers
- * can skip it without branching on platform. All later failures — provider
- * without streaming support, capture denial, socket errors — tear the
+ * can skip it without branching on platform. All later failures - provider
+ * without streaming support, capture denial, socket errors - tear the
  * session down silently; the batch recording path is unaffected.
  */
 export function startDictationStream(
@@ -209,7 +209,7 @@ export function startDictationStream(
       try {
         ws.close(1000);
       } catch {
-        // Already closing — nothing to clean up.
+        // Already closing - nothing to clean up.
       }
     }
     settleStop?.(finished ? committedText : null);

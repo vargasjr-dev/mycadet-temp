@@ -28,7 +28,7 @@ function prettifyEventType(eventType: string): string {
 
 export function CallSummarySurface({
   surface,
-  // Call summaries are always display-only — no actions are ever emitted.
+  // Call summaries are always display-only - no actions are ever emitted.
   // onAction is accepted to satisfy the SurfaceRouter contract but unused.
 }: {
   surface: Surface;

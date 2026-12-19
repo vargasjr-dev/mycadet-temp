@@ -12,14 +12,14 @@ import {
 } from "@/domains/chat/turn-store";
 
 // ---------------------------------------------------------------------------
-// UI context — values provided by the component that are NOT part of the
+// UI context - values provided by the component that are NOT part of the
 // turn state machine but are needed for render decisions.
 // ---------------------------------------------------------------------------
 
 export interface UIContext {
   hasStreamingAssistantMessage: boolean;
   /** True when the live assistant message already carries reasoning/thinking
-   * content — i.e. an inline `SingleActivity` is showing it (and owning the
+   * content - i.e. an inline `SingleActivity` is showing it (and owning the
    * streaming "Thinking" state). Gates off the standalone thinking-dots row so
    * the two don't both render; the dots stay only for the pre-message window. */
   hasStreamingAssistantThinking: boolean;
@@ -70,7 +70,7 @@ export interface UIContext {
  *
  * Unlike macOS, this standalone row hands off to the inline
  * {@link SingleActivity} as soon as the live assistant message carries
- * reasoning content (`hasStreamingAssistantThinking`) — that link renders the
+ * reasoning content (`hasStreamingAssistantThinking`) - that link renders the
  * same shimmering "Thinking" loading state inline and is clickable to open the
  * streaming reasoning. So the standalone row is scoped to the pre-reasoning
  * window (no assistant bubble yet, or a bubble that hasn't emitted reasoning)
@@ -81,7 +81,7 @@ export interface UIContext {
  * still-interactive transcript surface. When a user resolves one of
  * those prompts via the composer (e.g. typing "yes please" instead of
  * clicking a Confirmation card button), the corresponding gate goes
- * false and the dots reappear during the in-flight gap — even if the
+ * false and the dots reappear during the in-flight gap, even if the
  * turn reducer hasn't yet transitioned `phase` out of
  * `awaiting_user_input`. This keeps the user informed that their reply
  * is being processed.
@@ -92,11 +92,11 @@ export function shouldShowThinkingIndicator(
   ctx: UIContext,
 ): boolean {
   // Authoritative close: when the daemon reports this conversation idle
-  // (`snapshotProcessing === false`, 0.8.8+) the turn is over — even if the
+  // (`snapshotProcessing === false`, 0.8.8+) the turn is over, even if the
   // local `phase` never saw the terminal SSE event (dropped while the stream
   // was disconnected). Guarded by `hasPendingAssistantResponse` so the window
-  // right after a send — before the first token, where the snapshot still
-  // legitimately reads the prior idle — keeps showing the dots. `undefined`
+  // right after a send - before the first token, where the snapshot still
+  // legitimately reads the prior idle - keeps showing the dots. `undefined`
   // (older daemons / cold snapshot) leaves the phase-driven behavior untouched.
   if (ctx.snapshotProcessing === false && !ctx.hasPendingAssistantResponse) {
     return false;
@@ -130,7 +130,7 @@ export function shouldShowThinkingIndicator(
  * Single source of truth for the avatar loading spinner and the stop button.
  * When the assistant is waiting for the user to resolve a prompt (secret,
  * confirmation, question, contact request) or an interactive surface, it is
- * not busy — the prompt IS the UI, and neither a spinner nor a stop button
+ * not busy - the prompt IS the UI, and neither a spinner nor a stop button
  * should be shown. Not-busy is driven exclusively by an actually-pending
  * prompt or surface: `phase` alone does not suppress busy, so a turn that
  * keeps streaming after a prompt resolves stays busy even if the phase is
@@ -161,7 +161,7 @@ export function isAssistantBusy(phase: TurnPhase, ctx: UIContext): boolean {
     return false;
   }
 
-  // Only an actually-pending prompt or interactive surface suppresses busy —
+  // Only an actually-pending prompt or interactive surface suppresses busy -
   // the `phase` can lag at `awaiting_user_input` after a prompt resolves while
   // the turn keeps streaming, so it must not gate this on its own.
   if (
@@ -184,7 +184,7 @@ export function isAssistantBusy(phase: TurnPhase, ctx: UIContext): boolean {
 
 /**
  * Sending is blocked only by prompts with a dedicated cancel UI (secret,
- * confirmation). Visible surfaces don't block — sending implicitly dismisses
+ * confirmation). Visible surfaces don't block - sending implicitly dismisses
  * them in `useSendMessage`.
  */
 export function isSendDisabled(ctx: UIContext): boolean {

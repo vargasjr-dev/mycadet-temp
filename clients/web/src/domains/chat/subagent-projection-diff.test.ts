@@ -44,7 +44,7 @@ describe("classifyEventsDiff", () => {
     expect(classifyEventsDiff(null, [])).toEqual({ kind: "first" });
   });
 
-  test("append: same prefix, one new event at the tail — `from` is prevEvents.length", () => {
+  test("append: same prefix, one new event at the tail - `from` is prevEvents.length", () => {
     const a = textEvent("first");
     const prev = [a];
     const events = [a, textEvent("second")];
@@ -81,7 +81,7 @@ describe("classifyEventsDiff", () => {
   test("mutate-last: genuine text coalescing (same id, text→text, strict content extension)", () => {
     const a = textEvent("Investig");
     const prev = [a];
-    // Same id, longer content that strictly extends the old — the store's
+    // Same id, longer content that strictly extends the old - the store's
     // text-delta coalescing shape.
     const grown: SubagentTimelineEvent = { ...a, content: "Investigating" };
     expect(classifyEventsDiff(prev, [grown])).toEqual({ kind: "mutate-last" });

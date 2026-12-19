@@ -26,7 +26,7 @@ interface LoadedApp {
   dirName?: string;
   name: string;
   html: string;
-  /** "workspace" or "plugin:<name>" — read-only apps hide edit/share/deploy. */
+  /** "workspace" or "plugin:<name>" - read-only apps hide edit/share/deploy. */
   origin: string;
 }
 
@@ -143,7 +143,7 @@ export function LibraryDetailPage() {
   // backend hooks so a static Vercel page isn't viable), hand off to the
   // assistant by starting a fresh conversation with the deploy prompt.
   // Without this, confirming "Let your assistant handle it" would clear the
-  // dialog state and silently no-op — the same wiring `library-view.tsx`
+  // dialog state and silently no-op - the same wiring `library-view.tsx`
   // already does via `onStartConversation`.
   const handleStartConversation = useCallback(
     (initialMessage: string) => {

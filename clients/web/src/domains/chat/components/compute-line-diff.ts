@@ -2,7 +2,7 @@
  * Dependency-free line-level diff behind {@link FileDiffView}.
  *
  * Splits both sides on `\n` and runs an LCS to classify each line as added,
- * removed, or unchanged context. Pure — no third-party deps, no I/O.
+ * removed, or unchanged context. Pure - no third-party deps, no I/O.
  */
 
 export type DiffRowType = "add" | "del" | "ctx" | "too-large";

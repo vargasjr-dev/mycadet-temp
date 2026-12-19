@@ -9,7 +9,7 @@
  * `VirtualList.endReached` and needs no DOM sentinel.
  *
  * The expand seam is gone: sections do not cap and do not fold. The tests
- * below pin the cap's absence — every section renders all of its rows and
+ * below pin the cap's absence - every section renders all of its rows and
  * the sidebar body does the scrolling.
  */
 

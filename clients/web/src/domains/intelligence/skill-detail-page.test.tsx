@@ -1,5 +1,5 @@
 /**
- * Tests for the skill detail route (`/assistant/skills/:skillId`) — the
+ * Tests for the skill detail route (`/assistant/skills/:skillId`) - the
  * page-level branching, not the detail rendering:
  *
  * - the not-found guard waits for an in-flight list refetch before declaring
@@ -8,7 +8,7 @@
  *   fresh under the app QueryClient's `staleTime` (the test client mirrors
  *   the production value so this can't silently regress),
  * - a failed mount revalidation degrades to the cached render only when the
- *   cached list resolves the skill — with the skill unresolved (no cached
+ *   cached list resolves the skill - with the skill unresolved (no cached
  *   list, or a cached list that lacks it) the full-page error state renders
  *   instead of a false "Skill not found",
  * - the back button restores the My Superpowers list's query string passed
@@ -49,7 +49,7 @@ const okResponse = { response: new Response(), error: undefined };
 /**
  * Mirrors the app QueryClient's `staleTime` (`components/providers.tsx`) so
  * the suite exercises production mount-refetch semantics: a <10s-old cached
- * list is fresh and would NOT refetch on mount by default — the page must
+ * list is fresh and would NOT refetch on mount by default - the page must
  * force revalidation itself (`refetchOnMount: "always"`) for the not-found
  * guard to ever see a refetch.
  */
@@ -302,7 +302,7 @@ describe("SkillDetailPage stale-list guard", () => {
 describe("SkillDetailPage revalidation failure", () => {
   test("keeps the cached detail rendered when the mount revalidation fails", async () => {
     // Every mount revalidates (`refetchOnMount: "always"`), and in TanStack
-    // v5 a failed refetch sets `isError` while KEEPING the cached data — a
+    // v5 a failed refetch sets `isError` while KEEPING the cached data - a
     // brief daemon blip must not replace an already-rendered detail with the
     // full-page error state.
     listError = new Error("daemon unavailable");

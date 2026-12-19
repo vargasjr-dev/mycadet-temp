@@ -6,7 +6,7 @@
  * call (and a follow-up conversation-list refresh) before patching the
  * TanStack Query cache, which meant the archived row stayed visible in
  * the sidebar for the full duration of the round trip. Unarchive had the
- * inverse problem — patched only after the API resolved. Both paths now
+ * inverse problem - patched only after the API resolved. Both paths now
  * use the TanStack-recommended `useMutation` lifecycle with optimistic
  * updates in `onMutate`, snapshot-based rollback in `onError`, and
  * full cache invalidation in `onSettled`.
@@ -43,7 +43,7 @@ import { listPage } from "@/utils/conversation-list.test-helper";
 // Module mocks. Archive/unarchive impls are pulled from module-level holders
 // so each test can inject a deferred or failing implementation. The mock
 // spreads the real module so unrelated consumers in the import graph keep
-// working — we only override the functions whose timing the hook controls.
+// working - we only override the functions whose timing the hook controls.
 // ---------------------------------------------------------------------------
 
 type ArchiveImpl = (opts: {
@@ -72,7 +72,7 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
   }) => unarchiveImpl(opts),
 }));
 
-// Stub haptics — Capacitor's web shim works fine in a node test environment,
+// Stub haptics - Capacitor's web shim works fine in a node test environment,
 // but stubbing avoids the unrelated side-effect noise.
 mock.module("@/utils/haptics", () => ({
   haptic: { medium: () => {}, light: () => {} },
@@ -172,7 +172,7 @@ afterEach(() => {
 // Archive
 // ---------------------------------------------------------------------------
 
-describe("handleArchiveConversation — optimistic update", () => {
+describe("handleArchiveConversation - optimistic update", () => {
   test("patches archivedAt in the cache before the API resolves", async () => {
     const conv = makeConversation({ conversationId: "conv-1" });
     const { result, client } = setupHook({ conversations: [conv] });
@@ -184,7 +184,7 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // The optimistic patch is the whole point — assert it lands without
+    // The optimistic patch is the whole point - assert it lands without
     // waiting for the network round trip to complete.
     expect(readArchived(client, "conv-1")).toEqual(expect.any(Number));
 
@@ -228,7 +228,7 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // onError restores the snapshot — `archivedAt` reverts to `undefined`
+    // onError restores the snapshot - `archivedAt` reverts to `undefined`
     // so the row reappears in the active sidebar.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBeUndefined();
@@ -239,7 +239,7 @@ describe("handleArchiveConversation — optimistic update", () => {
     const conv = makeConversation({ conversationId: "conv-1" });
     const { result, client } = setupHook({ conversations: [conv] });
 
-    // Seed the archived cache — onSettled should invalidate it.
+    // Seed the archived cache - onSettled should invalidate it.
     client.setQueryData(
       conversationListQueryKey(ASSISTANT_ID, ARCHIVED_FILTER),
       listPage([]),
@@ -278,7 +278,7 @@ describe("handleArchiveConversation — optimistic update", () => {
       result.current.handleArchiveConversation(conv);
     });
 
-    // onSettled runs on both success and error — cache is invalidated so
+    // onSettled runs on both success and error - cache is invalidated so
     // TanStack Query refetches the server-authoritative state.
     await waitFor(() => {
       const afterState = client.getQueryState(
@@ -293,7 +293,7 @@ describe("handleArchiveConversation — optimistic update", () => {
 // Unarchive
 // ---------------------------------------------------------------------------
 
-describe("handleUnarchiveConversation — optimistic update", () => {
+describe("handleUnarchiveConversation - optimistic update", () => {
   test("clears archivedAt in the cache before the API resolves", async () => {
     const conv = makeConversation({
       conversationId: "conv-1",
@@ -308,7 +308,7 @@ describe("handleUnarchiveConversation — optimistic update", () => {
       result.current.handleUnarchiveConversation(conv);
     });
 
-    // The optimistic clear lands before the API resolves —
+    // The optimistic clear lands before the API resolves -
     // mirroring the archive path.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBeUndefined();
@@ -334,7 +334,7 @@ describe("handleUnarchiveConversation — optimistic update", () => {
       result.current.handleUnarchiveConversation(conv);
     });
 
-    // The original timestamp is restored — the row re-archives in the UI.
+    // The original timestamp is restored - the row re-archives in the UI.
     await waitFor(() => {
       expect(readArchived(client, "conv-1")).toBe(1234);
     });

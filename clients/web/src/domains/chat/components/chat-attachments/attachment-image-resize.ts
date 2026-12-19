@@ -70,7 +70,7 @@ export function isHeicAttachment(file: Pick<File, "name" | "type">): boolean {
 }
 
 /**
- * HEIC/HEIF is converted regardless of size — Chromium cannot decode it, so
+ * HEIC/HEIF is converted regardless of size - Chromium cannot decode it, so
  * compatibility (not byte savings) is the goal. Conversion only succeeds where
  * the browser decodes HEIC (WebKit: Safari, the iOS app); on Chromium it fails
  * fast and the original uploads for the daemon to normalize.
@@ -93,7 +93,7 @@ function extensionForImageType(mimeType: string): string {
 /**
  * Rename a re-encoded image to match what the canvas actually produced.
  * `encodedType` defaults to JPEG because that is what {@link encodeJpeg}
- * requests — but a UA that cannot encode JPEG falls back to PNG silently, and
+ * requests, but a UA that cannot encode JPEG falls back to PNG silently, and
  * the extension has to follow the bytes or the daemon stores a lie.
  */
 export function filenameForResizedImage(

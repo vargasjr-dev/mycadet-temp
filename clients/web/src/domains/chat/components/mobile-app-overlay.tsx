@@ -55,7 +55,7 @@ export function MobileAppOverlay({
 
   // Swipe-down on the full overlay minimizes to the strip; swipe-up on the
   // minimized strip restores; swipe-down on the strip closes entirely. These
-  // trigger the same callbacks the nav-bar buttons use — no new state.
+  // trigger the same callbacks the nav-bar buttons use - no new state.
   const handleSwipeDown = useCallback(() => {
     if (isAppMinimized) {
       onClose();
@@ -92,7 +92,7 @@ export function MobileAppOverlay({
       className={cn(
         "fixed inset-x-0 z-30 transition-transform duration-300 ease-out",
         // While minimized, the shell's transparent safe-area padding band
-        // sits directly above the visible strip — over the lifted composer —
+        // sits directly above the visible strip - over the lifted composer -
         // so the shell must not hit-test; the inner sheet wrapper (which
         // starts below the padding) re-enables pointer events for the strip.
         isAppMinimized && "pointer-events-none",
@@ -117,7 +117,7 @@ export function MobileAppOverlay({
     >
       {/* The minimized strip overlays the chat, so it needs a top-directional
           shadow to read as a layer above it. The shadow lives on this inner
-          wrapper — not the outer fixed box — because the outer box's
+          wrapper (not the outer fixed box) because the outer box's
           `paddingTop` (safe-area inset) would paint the shadow above the
           sheet's visible top edge. */}
       <div
@@ -131,7 +131,7 @@ export function MobileAppOverlay({
         // iframes, and AppViewerContainer renders the app content as a
         // sandboxed iframe, so the swipe-down-to-minimize / swipe-up-to-restore
         // gesture only fires on touches that land on the overlay chrome (nav
-        // bar / header) — touches over the app content itself are handled by
+        // bar / header) - touches over the app content itself are handled by
         // the iframe's own document and never reach these parent handlers. An
         // invisible overlay layer on top of the iframe would capture those
         // touches but would also block all app interaction, so we scope the

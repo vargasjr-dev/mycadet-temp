@@ -2,7 +2,7 @@
  * Tests for the chat pull-to-refresh hook.
  *
  * The repo's runner (bun:test) has no DOM environment. The hook itself
- * is a thin wiring layer over a few pure helpers — this file targets
+ * is a thin wiring layer over a few pure helpers - this file targets
  * those helpers directly. Each test maps to one of the acceptance
  * criteria in the PR plan.
  *
@@ -30,7 +30,7 @@ function atDistanceFromBottom(distance: number) {
   return { scrollTop: 1000 - distance, scrollHeight: 1800, clientHeight: 800 };
 }
 
-describe("computePullExtent (gesture direction — single source of truth)", () => {
+describe("computePullExtent (gesture direction - single source of truth)", () => {
   // In flex-col chat, PTR at the visual bottom is the standard iOS
   // gesture: the user pulls DOWN to refresh. clientY increases when
   // the finger moves down, so positive pull extent = currentY - startY.

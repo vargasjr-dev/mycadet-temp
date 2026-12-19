@@ -1,35 +1,6 @@
 /**
- * Custom ESLint rule: no-em-dash.
- *
- * The repo bans em dashes (root `AGENTS.md`, "Em Dashes"): in user-facing
- * copy, code comments, documentation, commit messages, and PR descriptions.
- * The ban existed for a while with nothing enforcing it, and a rule written
- * down but never checked is a rule that gets broken by whoever did not reread
- * the file that morning. This checks the two places ESLint can see: comments,
- * and the strings a bundle ships.
- *
- * User-facing copy is the strict case. The assistant's own system prompt
- * forbids em dashes (`assistant/src/prompts/templates/SOUL.md`), so a UI
- * string carrying one is written in a different voice from the assistant
- * standing next to it.
- *
- * This rule is scoped, not global. `eslint.config.mjs` enables it only for the
- * paths in `emDashEnforcedPaths`, for the same reason
- * `local/no-untranslated-strings` is scoped: `clients/web/src` holds thousands
- * of pre-existing em dashes, `AGENTS.md` says not to sweep them
- * retroactively, and a rule that reports thousands at once gets switched off
- * rather than obeyed. Scoped, an area that has been cleaned cannot regress.
- *
- * No autofix. What replaces an em dash depends on what the sentence is doing:
- * a period when it joins two independent clauses, a comma for an aside,
- * parentheses for a true parenthetical, a colon when what follows explains
- * what precedes. A blanket substitution would produce worse prose than the
- * em dash it replaced, and would do it silently across a whole file.
- *
- * Escape hatch, for text that genuinely must carry the character (a parser
- * fixture, a test asserting this rule, prose quoted from elsewhere):
- *
- *   // eslint-disable-next-line local/no-em-dash -- fixture for the sweeper
+ * Check comments, string literals, template text and JSX in every linted file.
+ * Choose punctuation in context. This rule intentionally has no autofix.
  */
 
 /**
@@ -62,12 +33,12 @@ export const noEmDash = {
     type: "problem",
     docs: {
       description:
-        "Disallow em dashes in comments and string literals. See root AGENTS.md.",
+        "Disallow em dashes in comments and string literals.",
     },
     schema: [],
     messages: {
       [MESSAGE_ID]:
-        "Em dash is not allowed here. Use a period, comma, colon, parentheses, or a plain hyphen instead (see AGENTS.md).",
+        "Em dash is not allowed here. Use a period, comma, colon, parentheses, or a plain hyphen instead.",
     },
   },
 

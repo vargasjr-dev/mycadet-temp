@@ -1,7 +1,7 @@
 /**
  * Confirmation-prompt interaction handlers.
  *
- * Stateless imperative functions — no React hooks, no component state.
+ * Stateless imperative functions - no React hooks, no component state.
  * Coordinates the allow/deny/allow-and-create-rule lifecycle for
  * tool-call confirmation prompts.
  */
@@ -120,16 +120,16 @@ function cleanupAfterConfirmationDecision(
  * Clear a confirmation prompt the daemon has already discarded.
  *
  * A confirmation POST comes back 404 ("No pending interaction found for this
- * requestId") when the server-side pending interaction is gone — the turn
+ * requestId") when the server-side pending interaction is gone - the turn
  * ended, the tool call timed out, the prompt was superseded, or a daemon
  * restart dropped it. This is terminal and non-retryable: the decision is moot
  * because the server has moved on. The matching `interaction_resolved` SSE
  * event that would normally retire the card can be missed entirely (the web /
  * iOS SSE stream tears down on app background and has no replay), so the stale
- * prompt lingers — leaving the user tapping Allow/Deny into the same 404.
+ * prompt lingers - leaving the user tapping Allow/Deny into the same 404.
  *
  * Retire the prompt without surfacing a blocking error so the user is never
- * stranded. No decision is stamped on the tool call — none was applied; the
+ * stranded. No decision is stamped on the tool call - none was applied; the
  * transcript already reflects the tool call's own outcome.
  */
 function clearStaleConfirmation(
@@ -209,7 +209,7 @@ export async function handleConfirmationSubmit(
 
     if (!result.ok) {
       if (result.status === 404) {
-        // Pending interaction already gone server-side — retire the stale
+        // Pending interaction already gone server-side - retire the stale
         // prompt instead of stranding the user on an un-actionable card.
         clearStaleConfirmation(snapshot, mappedToolCallId);
         return;

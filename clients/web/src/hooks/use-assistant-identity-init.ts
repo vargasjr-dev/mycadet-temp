@@ -48,7 +48,7 @@ export function useAssistantIdentityInit({
   ownerScopeId,
 }: UseAssistantIdentityInitParams) {
   // Identity is fetchable whenever the daemon proxy can answer for the
-  // assistant — the web bundle exists only for a resolved assistant, so
+  // assistant - the web bundle exists only for a resolved assistant, so
   // the id is the whole gate.
   const canFetchIdentity =
     Boolean(assistantId) &&

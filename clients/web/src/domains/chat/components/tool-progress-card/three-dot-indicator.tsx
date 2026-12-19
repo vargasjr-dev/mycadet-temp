@@ -6,7 +6,7 @@
  * (1 → 0.85) over 1s, staggered by 150ms each to produce a left-to-right
  * wave. The dots carry the shared `busy-indicator` class so they use the
  * same `busy-pulse` keyframe and `--primary-base` colour as the single-dot
- * `BusyIndicator`, and — crucially — inherit its `prefers-reduced-motion`
+ * `BusyIndicator`, and (crucially) inherit its `prefers-reduced-motion`
  * override (which targets the class, not the keyframe name). Per-dot
  * `animationDelay` supplies the stagger; an inline longhand, so it survives
  * the class's `animation` shorthand resetting delay to 0.

@@ -29,7 +29,7 @@ describe("tier ↔ preset parity", () => {
     ).toBe(true);
   });
 
-  test("labels come from the matching global preset — no redefined names", () => {
+  test("labels come from the matching global preset - no redefined names", () => {
     for (const preset of THRESHOLD_PRESETS) {
       expect(CAPABILITY_TIER_META[preset.riskThreshold].label).toBe(
         preset.label,

@@ -160,7 +160,7 @@ describe("handleSubagentEvent: known subagent id", () => {
   });
 });
 
-describe("handleSubagentEvent — unknown subagent id", () => {
+describe("handleSubagentEvent - unknown subagent id", () => {
   const eventWithoutChildId = {
     type: "subagent_event" as const,
     subagentId: "sa-1",

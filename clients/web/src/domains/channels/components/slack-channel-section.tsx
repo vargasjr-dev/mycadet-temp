@@ -25,7 +25,7 @@ export interface SlackChannelSectionProps {
  * Data container for the Slack sub-tab. When access controls are supported the
  * primary card maps each conversation type (Channels, Direct messages) to its
  * default Assistant Access level, and the per-channel presence list lives in a
- * single "Per-channel overrides" card below it that expands in place — the card
+ * single "Per-channel overrides" card below it that expands in place - the card
  * header is the toggle, so there's no bare trigger stacked on a second card.
  * Individual channels matter less than the type default, so they start
  * collapsed. Against an older assistant (no channel-permission routes) it falls
@@ -62,7 +62,7 @@ export function SlackChannelSection({
   });
   const interactive = thresholdsQuery.data?.interactive ?? null;
   // While the resolve query is pending or errored the fall-through is
-  // unknown — keep the tier null so rows show a plain "Default" badge
+  // unknown - keep the tier null so rows show a plain "Default" badge
   // rather than guessing a tier a broader cell might contradict.
   const defaultTier =
     overrides.defaultCellTier === undefined
@@ -88,7 +88,7 @@ export function SlackChannelSection({
   );
 
   // Older assistant without the channel-permission routes: no per-type defaults
-  // to map, so show the bare presence list in a plain card of its own — nothing
+  // to map, so show the bare presence list in a plain card of its own - nothing
   // to collapse, and no default-access card above to own the framing.
   if (
     !overrides.supported ||
@@ -124,7 +124,7 @@ export function SlackChannelSection({
         onBucketReset={overrides.onBucketReset}
       />
       {/* One card that expands: the header is the toggle, the bare list drops
-          straight in below it — no trigger-then-separate-card double frame. */}
+          straight in below it - no trigger-then-separate-card double frame. */}
       <Card.Root noPadding clipContents>
         <Collapsible.Root type="single" collapsible>
           <Collapsible.Item value="per-channel-overrides">

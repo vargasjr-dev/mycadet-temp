@@ -1,7 +1,7 @@
 // Static catalog of web fetch providers available in the AI settings page.
-// Mirrors assistant/src/providers/fetch-provider-catalog.ts — keep in sync.
+// Mirrors assistant/src/providers/fetch-provider-catalog.ts - keep in sync.
 
-/** Ordered list of provider ids — drives the picker option order. */
+/** Ordered list of provider ids - drives the picker option order. */
 export const WEB_FETCH_PROVIDER_IDS: readonly string[] = [
   "default",
   "firecrawl",

@@ -99,7 +99,7 @@ describe("ChannelAdapterList", () => {
       />,
     );
     // PanelItem forwards the label to the button's aria-label, so it must carry
-    // the connection status — not just the adapter name.
+    // the connection status, not just the adapter name.
     expect(rowFor("Slack").getAttribute("aria-label")).toBe("Slack, Connected");
     expect(rowFor("Telegram").getAttribute("aria-label")).toBe(
       "Telegram, Not connected",
@@ -143,7 +143,7 @@ describe("ChannelAdapterList", () => {
     );
     const phone = rowFor("Phone");
     // Same affordance as the Contacts EntriesList rows: a native <button>, so
-    // it sits in the tab order and Enter/Space activate it natively — there's
+    // it sits in the tab order and Enter/Space activate it natively - there's
     // no custom key handler to keep in parity with.
     expect(phone.tagName).toBe("BUTTON");
     expect(phone.getAttribute("tabindex")).not.toBe("-1");

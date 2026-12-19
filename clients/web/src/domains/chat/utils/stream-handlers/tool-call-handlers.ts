@@ -44,7 +44,7 @@ export function handleToolResult(
   ctx.turnActions.onToolResult();
   // Forward structured tool activity metadata (web_search / web_fetch) onto
   // the turn store so the web-search inline link can render during the
-  // active turn. Metadata is live-only — the store clears it on idle
+  // active turn. Metadata is live-only - the store clears it on idle
   // transitions; the durable tool result is folded into the snapshot by the
   // reducer (which also clears any live `streamedOutput` in favor of the
   // complete `result`).

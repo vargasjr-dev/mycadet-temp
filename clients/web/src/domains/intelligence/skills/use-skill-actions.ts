@@ -14,7 +14,7 @@ interface UseSkillActionsOptions {
 
 interface UseSkillActionsResult {
   handleInstall: (skill: SkillInfo) => void;
-  /** Stages `skill` for removal — confirm via `confirmRemove`. */
+  /** Stages `skill` for removal - confirm via `confirmRemove`. */
   handleRemove: (skill: SkillInfo) => void;
   isInstallingSkill: (skill: SkillInfo) => boolean;
   isRemovingSkill: (skill: SkillInfo) => boolean;

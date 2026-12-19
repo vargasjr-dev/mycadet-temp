@@ -29,7 +29,7 @@ function withPhoto(message: DisplayMessage, id: string): DisplayMessage {
 }
 
 // ---------------------------------------------------------------------------
-// serverSnapshotHasNewContent — the structural "is there anything new?" half.
+// serverSnapshotHasNewContent - the structural "is there anything new?" half.
 // ---------------------------------------------------------------------------
 
 describe("serverSnapshotHasNewContent", () => {
@@ -91,7 +91,7 @@ describe("serverSnapshotHasNewContent", () => {
 });
 
 // ---------------------------------------------------------------------------
-// serverHasAssistantProgress — the assistant-output half of the rescue gate.
+// serverHasAssistantProgress - the assistant-output half of the rescue gate.
 // ---------------------------------------------------------------------------
 
 describe("serverHasAssistantProgress", () => {

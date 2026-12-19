@@ -16,7 +16,7 @@
  * success toast.
  *
  * Persistence goes through the settings-owned `useLlmConfigPatch` mutation
- * (allowed here — `local/no-cross-domain-imports` only restricts imports
+ * (allowed here - `local/no-cross-domain-imports` only restricts imports
  * between peer domains, not from top-level dirs like this one), so the cache
  * write and catalog invalidations match the settings save path. What differs
  * from that path is create-flow hardening the modal's caller can't provide:
@@ -126,7 +126,7 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
   // config PATCH so the daemon records both the entry and its picker position.
   // The PATCH goes through `useLlmConfigPatch`, whose onSuccess writes the
   // merged config to the shared cache and invalidates the profile/call-site
-  // catalogs — same convergence as every settings-surface write.
+  // catalogs - same convergence as every settings-surface write.
   //
   // The order is computed from a FRESH server fetch rather than the
   // `profileOrder` captured when the modal opened. The caller may have opened
@@ -145,7 +145,7 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
       // and the PATCH would reset `profileOrder` (and could overwrite an
       // existing key) on a merely transient read failure. Letting it throw
       // propagates to the modal's save handler, which surfaces the error inline
-      // and keeps the modal open — no PATCH, no success toast.
+      // and keeps the modal open - no PATCH, no success toast.
       const configResult = await configGet({
         path: { assistant_id: assistantId },
         throwOnError: true,
@@ -153,7 +153,7 @@ export function ProfileQuickAddProvider({ children }: { children: ReactNode }) {
       const llm = configResult.data?.llm;
       const serverOrder = llm?.profileOrder ?? [];
       const serverProfiles = llm?.profiles ?? {};
-      // Abort if the name already exists on the server (union of order + map —
+      // Abort if the name already exists on the server (union of order + map -
       // an entry can exist in the map without being in the order). This is a
       // create flow, and config PATCHes deep-merge profile entries, so writing
       // `profiles[name]` for an existing key would silently overwrite that

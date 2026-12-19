@@ -8,7 +8,7 @@ import {
 import { useTranslation } from "@/i18n";
 
 // ---------------------------------------------------------------------------
-// StatusDot — shared status indicator for schedules and runs
+// StatusDot - shared status indicator for schedules and runs
 // ---------------------------------------------------------------------------
 
 export function StatusDot({ status }: { status: string | null }) {
@@ -29,7 +29,7 @@ export function StatusDot({ status }: { status: string | null }) {
 }
 
 // ---------------------------------------------------------------------------
-// ScheduleUsageStats — cost + run count display for schedule rows
+// ScheduleUsageStats - cost + run count display for schedule rows
 // ---------------------------------------------------------------------------
 
 // Rows render bare values (no inline column labels). Zero values are dimmed

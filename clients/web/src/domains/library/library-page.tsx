@@ -52,7 +52,7 @@ export function LibraryPage() {
     [navigate],
   );
 
-  // Page shell, heading, and back chrome come from IntelligenceLayout —
+  // Page shell, heading, and back chrome come from IntelligenceLayout -
   // this route mounts as one of its sections in routes.tsx.
   return (
     <LibraryView

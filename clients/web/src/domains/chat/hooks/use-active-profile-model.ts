@@ -23,8 +23,8 @@ import type { InferenceProfileSummary } from "@/generated/daemon/types.gen";
  * Returns `null` when the data isn't loaded yet or the active profile
  * doesn't declare a provider/model.
  *
- * The profile body comes from `GET /inference/profiles` — the effective
- * view the daemon resolves from its model catalog — because managed
+ * The profile body comes from `GET /inference/profiles` - the effective
+ * view the daemon resolves from its model catalog - because managed
  * profiles persist in the config as thin stubs. `supportsVision` is
  * resolved server-side on that same view: the catalog's answer, with the
  * profile's `inputModalities.image` override winning.
@@ -37,7 +37,7 @@ export interface ActiveProfileModel {
 
 /**
  * @param pendingProfile Profile stashed in the composer for a conversation
- *   whose row hasn't loaded yet (a draft, or one opened by URL mid-load) — see
+ *   whose row hasn't loaded yet (a draft, or one opened by URL mid-load) - see
  *   `pendingDraftProfiles` in `conversation-store`. It's the effective profile
  *   until the row materializes, so capability gating (e.g. image attachments)
  *   should reflect it. A loaded per-conversation override still wins.

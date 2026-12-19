@@ -2,7 +2,7 @@
  * The overview's drill-down section list: a stable order, with nothing gated
  * on backend capability or platform. Whatever the backend reports and
  * whatever shell the app runs in, the list is the same, so a phone user
- * reaches every section — Email included, always last.
+ * reaches every section - Email included, always last.
  */
 import { describe, expect, test } from "bun:test";
 

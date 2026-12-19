@@ -41,7 +41,7 @@ interface UseSwipeHorizontalResult {
  *
  * Thin-wraps the shared {@link useSwipeEngine} state machine, mapping its signed
  * commit delta to left/right callbacks and supplying haptics. Complements
- * on-screen buttons — this is the touch-first path (primarily iOS). Only active
+ * on-screen buttons - this is the touch-first path (primarily iOS). Only active
  * on coarse-pointer (touch) devices; on desktop the handlers are inert no-ops.
  */
 export function useSwipeHorizontal({

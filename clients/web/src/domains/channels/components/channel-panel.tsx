@@ -36,7 +36,7 @@ interface ChannelPanelProps {
   assistantDisplayName: string;
   pending: boolean;
   /**
-   * Open the manual credential form immediately instead of the empty state —
+   * Open the manual credential form immediately instead of the empty state -
    * set for `?setup=<channel>` deep links (e.g. the mobile chat-drawer
    * handoff continues credential entry here).
    */
@@ -71,7 +71,7 @@ interface ChannelPanelProps {
 /**
  * The selected adapter's detail panel in the Channels tab's master-detail
  * surface. Slack renders its own connected/disconnected cards (connection card
- * vs. setup wizard); Telegram and Phone share a single-credential shape —
+ * vs. setup wizard); Telegram and Phone share a single-credential shape -
  * connected shows the connection header plus the trust-floor control,
  * disconnected pitches guided setup with a manual credential-entry escape
  * hatch.
@@ -110,7 +110,7 @@ export function ChannelPanel({
   // reports the outage on the badge, rather than being sent back through the
   // wizard to re-enter credentials that are already correct.
   // Manual credential entry is a connect-time affordance, so it only applies
-  // while disconnected — seeded from a `?setup=<channel>` deep link. Declared
+  // while disconnected - seeded from a `?setup=<channel>` deep link. Declared
   // before the Slack branch to keep hook order stable across renders.
   const incomplete = channel.status === "incomplete";
   const [manualEntry, setManualEntry] = useState(initialManualEntry);
@@ -123,7 +123,7 @@ export function ChannelPanel({
     channel.key === "discord" && manualEntry && discordSaveStatus === "success";
   const connected = channel.configured && !discordFlowActive;
 
-  // Slack is its own adapter shape — a token-pair channel with dedicated
+  // Slack is its own adapter shape - a token-pair channel with dedicated
   // connected/disconnected cards (connection card vs. setup wizard) that own
   // their card chrome, so it returns bare (the parent skips the DetailCard). The
   // cards stack at natural height and the parent section owns the vertical
@@ -198,7 +198,7 @@ export function ChannelPanel({
   // Connected: the connection header plus the trust-floor control. Disconnected:
   // a pitch with guided setup and a manual credential-entry escape hatch. The
   // credential form is a connect-time affordance and never shows while
-  // connected — mirroring Slack's setup wizard, so "Connected" never sits next
+  // connected - mirroring Slack's setup wizard, so "Connected" never sits next
   // to an empty token field.
   const meta = CHANNEL_META[channel.key];
 

@@ -2,7 +2,7 @@
  * Shared helpers for normalizing HeyAPI SSE SDK payloads.
  *
  * The HeyAPI `client.sse.get<T>()` iterator yields
- * `Record<string, unknown> | string` — string when the raw `data:` field
+ * `Record<string, unknown> | string` - string when the raw `data:` field
  * is forwarded as-is, object when the SDK JSON-parses it. These helpers
  * handle both branches so each SSE consumer doesn't repeat the same
  * string-vs-object dance.
@@ -23,7 +23,7 @@ export function normalizeSSEPayload(
         return parsed as Record<string, unknown>;
       }
     } catch {
-      // Not valid JSON — fall through to null.
+      // Not valid JSON - fall through to null.
     }
     return null;
   }

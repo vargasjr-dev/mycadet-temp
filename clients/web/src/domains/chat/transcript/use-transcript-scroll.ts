@@ -8,18 +8,18 @@
 //
 // The coordinator deliberately does NOT auto-follow streaming growth.
 // As a response streams in, the viewport stays put and the "Go to Newest"
-// pill surfaces so the user can catch up on their own — see the
+// pill surfaces so the user can catch up on their own - see the
 // `LatestTurnRow` min-height spacer for the layout half of this pattern.
 //
 // The transcript uses plain `flex-col` (NOT column-reverse): oldest items
 // first, latest at the bottom. scrollTop = 0 is the visual top (oldest);
 // scrollTop = scrollHeight − clientHeight is the visual bottom (latest).
 // Switching off column-reverse is what makes the "stay put while streaming"
-// behavior possible — column-reverse's intrinsic bottom-anchoring fights
+// behavior possible - column-reverse's intrinsic bottom-anchoring fights
 // every attempt to keep the viewport still.
 //
 // The hook only issues scroll commands through the `TranscriptHandle`
-// interface — it never touches `scrollIntoView` directly.
+// interface - it never touches `scrollIntoView` directly.
 
 import type { RefObject } from "react";
 import {
@@ -95,8 +95,8 @@ export function useTranscriptScroll(
 
   // ---------- Latest-props ref (ref-backed fresh-closure pattern) ---------
   // Synced in useLayoutEffect (declared BEFORE the items-effect below)
-  // so the items-effect — whose deps are intentionally narrow
-  // (`items` + `conversationId` + transcriptRef + engageAutoPin) —
+  // so the items-effect - whose deps are intentionally narrow
+  // (`items` + `conversationId` + transcriptRef + engageAutoPin) -
   // reads fresh values for everything else via latestRef without
   // forcing those values into its dep array. Putting them in the
   // items-effect deps would cause it to re-run on transitions that
@@ -147,7 +147,7 @@ export function useTranscriptScroll(
   // through React state: parent calls `setIsLoadingOlder(true)` inside
   // `onLoadOlder`, React commits, then a `useLayoutEffect` mirrors the
   // new value into `latestRef`. Between the firing scroll event and the
-  // latestRef refresh, ~5–20 more scroll events can fire — every one
+  // latestRef refresh, ~5–20 more scroll events can fire - every one
   // sees the stale `isLoadingOlder=false` and re-fires `onLoadOlder`.
   // Even though React Query dedupes the underlying fetch, the rapid
   // re-fires overwrite `savedAnchorRef` with progressively different
@@ -157,7 +157,7 @@ export function useTranscriptScroll(
   // The fix: a ref that flips to `true` SYNCHRONOUSLY at the moment we
   // call `onLoadOlder`. Subsequent scroll events within the same burst
   // see `true` and skip. The lock is released by the dedicated
-  // `isLoadingOlder` transition effect below — declared BEFORE the
+  // `isLoadingOlder` transition effect below - declared BEFORE the
   // items-effect so it fires first in the commit phase when both
   // change together (the underfilled-viewport chain-load case).
   const loadOlderInFlightRef = useRef(false);
@@ -194,11 +194,11 @@ export function useTranscriptScroll(
   // While `shouldAutoPinRef` is true, every layout change of the scroll
   // content re-pins the viewport to the bottom. This is what makes the
   // initial render of a new conversation land at the latest message
-  // even when content height keeps growing across multiple frames —
+  // even when content height keeps growing across multiple frames -
   // `useViewportMinHeight`'s deferred `setHeight`, late image/font
   // loads, etc. The flag is engaged briefly on intentful events
   // (conversation switch, "Go to Newest", user submit) and auto-
-  // disengages on a 500 ms timer or on the first user-input scroll —
+  // disengages on a 500 ms timer or on the first user-input scroll -
   // whichever comes first. The window is intentionally short so a
   // streaming response (which takes the HTTP round-trip plus first
   // token to *start*) does not trigger auto-follow.
@@ -296,14 +296,14 @@ export function useTranscriptScroll(
   }, [conversationId, engageAutoPin]);
 
   // -----------------------------------------------------------------------
-  // Items change handler — runs in useLayoutEffect so the anchor correction
+  // Items change handler - runs in useLayoutEffect so the anchor correction
   // happens before the browser paints.
   //
   // Deps are intentionally narrow: `items`, `conversationId` and visibility
   // (hidden updates are processed on reveal), plus the two
   // stable refs (`transcriptRef`, `engageAutoPin`). Everything else
-  // that the body reads — `hasMore`, `isLoadingOlder`, `onLoadOlder`,
-  // `isPinnedToLatest`, `showScrollToLatest` — comes from `latestRef`,
+  // that the body reads - `hasMore`, `isLoadingOlder`, `onLoadOlder`,
+  // `isPinnedToLatest`, `showScrollToLatest` - comes from `latestRef`,
   // which is synced in the useLayoutEffect declared above this one.
   // Listing those values directly in this effect's deps would cause it
   // to re-run for transitions that didn't change items, and the
@@ -361,7 +361,7 @@ export function useTranscriptScroll(
     // height changes scroll-container clientHeight; new LatestTurnRow's
     // `viewportMinHeight` state may lag behind the underlying
     // ResizeObserver tick). Re-engaging the auto-pin window from
-    // here — gated specifically on "anchor changed" — extends the
+    // here (gated specifically on "anchor changed") extends the
     // content-ResizeObserver re-pin window so it covers the post-submit
     // layout-settling phase, and the unconditional `scrollToLatest`
     // below guarantees we hit the latest bottom even if the upstream
@@ -496,7 +496,7 @@ export function useTranscriptScroll(
   // The observer lifecycle is managed via refs so that we only
   // disconnect/reconnect when the underlying DOM node actually changes
   // (e.g. Transcript remounts inside ResizablePanel). `conversationId`
-  // is the dep-array signal for remounts — it corresponds directly to
+  // is the dep-array signal for remounts - it corresponds directly to
   // the `key={conversationId}` prop on the scroll container.
   //
   // `hasItems` covers the deferred-mount case: `Transcript` only
@@ -609,7 +609,7 @@ export function useTranscriptScroll(
 
   // -----------------------------------------------------------------------
   // User-input scroll cancels the auto-pin window. Any of these gestures
-  // means the user has taken control of the viewport — we stop fighting
+  // means the user has taken control of the viewport - we stop fighting
   // them. We listen on the scroll element rather than the scroll event
   // because the scroll event also fires from our own programmatic pins,
   // which would otherwise disengage their own window mid-pin.
@@ -767,7 +767,7 @@ export function useTranscriptScroll(
   );
 
   // -----------------------------------------------------------------------
-  // Exposed scrollToLatest — engages the auto-pin window so any async
+  // Exposed scrollToLatest - engages the auto-pin window so any async
   // layout settling after the scroll (image loads, etc.) stays anchored
   // at the bottom too.
   // -----------------------------------------------------------------------

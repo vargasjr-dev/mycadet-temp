@@ -11,11 +11,11 @@ import type { ToolProgressCardState } from "@/domains/chat/components/tool-progr
  *   - `loading`  → pulsing {@link ThreeDotIndicator} (no `data-state`)
  *   - `complete` → green {@link CheckCircle2}
  *   - `warning`  → amber {@link AlertTriangle} (e.g. a cancelled-but-completed
- *     run = partial work — distinct from a red error)
+ *     run = partial work - distinct from a red error)
  *   - `denied` / `error` → red {@link AlertCircle}
  *
  * Terminal icons carry `data-state` so the detail panel and tests can read the
- * settled state; the running indicator has none. Icons are `aria-hidden` — the
+ * settled state; the running indicator has none. Icons are `aria-hidden` - the
  * card's open affordance owns the accessible label.
  */
 export const INLINE_CARD_STATUS_TESTID = "inline-card-status-indicator";

@@ -1,14 +1,14 @@
 /**
  * Side-drawer panel showing the FULL steps timeline of one activity group (a
- * contiguous thinking + tool run) — opened by clicking the group's inline
+ * contiguous thinking + tool run) - opened by clicking the group's inline
  * header in the transcript (see `MultiActivityGroup`).
  *
  * Two-level drawer:
  *
- *  - Level 1 — the phase-grouped steps timeline (matches Figma `6405-121430`):
+ *  - Level 1 - the phase-grouped steps timeline (matches Figma `6405-121430`):
  *    every thinking segment, tool call, and web search of the run, grouped
  *    under phase headers with status nodes and durations.
- *  - Level 2 — clicking a step drills into its detail (the reasoning
+ *  - Level 2 - clicking a step drills into its detail (the reasoning
  *    markdown, or the tool's technical details + output) IN PLACE, with an
  *    explicit "All steps" back button to return to the timeline.
  *
@@ -82,7 +82,7 @@ import type {
 /**
  * Hard character cap on the thinking-step pill label. The pill already
  * truncates by container width, but reasoning text can be long enough to
- * dominate the timeline before that fires — this caps it well short so the
+ * dominate the timeline before that fires - this caps it well short so the
  * pill stays compact and the full text lives behind the drill-in level.
  */
 const THINKING_PILL_MAX_CHARS = 60;
@@ -196,7 +196,7 @@ function ActivityStepsPanelTarget({
 }: ActivityStepsPanelProps) {
   const { t } = useTranslation("chat");
   // Level-2 drill-in: the step detail currently open, or null for the
-  // timeline. Local state — the drawer level is navigation within the panel,
+  // timeline. Local state - the drawer level is navigation within the panel,
   // not shared app state.
   const [stepDetail, setStepDetail] = useState<ToolDetailPayload | null>(null);
   const stepTitle = useStepDetailTitle(stepDetail);
@@ -478,7 +478,7 @@ function TimelineStep({
       />
     );
   }
-  // Web rows keep their dedicated rendering — result links open directly.
+  // Web rows keep their dedicated rendering - result links open directly.
   if (step.kind === "web_search") {
     return <WebSearchStepRow step={step} />;
   }
@@ -509,7 +509,7 @@ function TimelineStep({
 }
 
 /**
- * Level 2 — a single step's detail. The back affordance lives in the panel
+ * Level 2 - a single step's detail. The back affordance lives in the panel
  * header (the chevron next to the step title). Thinking details render the
  * live reasoning markdown (`ThinkingDetailMarkdown`); tool details reuse the
  * shared `ToolDetailBody` (technical details + streaming output).

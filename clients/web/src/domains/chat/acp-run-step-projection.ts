@@ -2,12 +2,12 @@
  * Incremental step projection for an ACP run's timeline.
  *
  * Folds the raw ACP event buffer (`AcpRunRawEvent[]` from `acp-run-store.ts`)
- * into an ordered `AcpTimelineStep[]` — a discriminated union of tool / message
+ * into an ordered `AcpTimelineStep[]` - a discriminated union of tool / message
  * / thought / plan steps consumed by the inline card and detail panel.
  *
  * The store appends each event to `entry.events` (see `acp-run-store.ts`
  * `appendEvent`); message/thought chunks are NOT coalesced in the buffer, so
- * the live shape is always a plain **append** — `[...events, ev]`, a new array
+ * the live shape is always a plain **append** - `[...events, ev]`, a new array
  * with every prior element reference-equal and one new element at the tail.
  * Coalescing same-`messageId` chunks into a single rendered message happens
  * here in the projection, not the buffer.
@@ -25,7 +25,7 @@
  * true` once any later step is appended after it (a different message,
  * thought, tool, or plan starts). The trailing message step is left
  * `isComplete: false` until the run produces a subsequent step or terminates.
- * Best-effort — sufficient for the UI to stop showing a live caret.
+ * Best-effort - sufficient for the UI to stop showing a live caret.
  */
 
 import { useRef } from "react";
@@ -301,14 +301,14 @@ export function computeAcpRunSteps(
 
 /**
  * Classify how `next` differs from `prev` at the raw-event-array level.
- *  - `identity` — same array reference.
- *  - `first` — no previous (cold cache).
- *  - `append` — `prev` is a strict prefix of `next` (every prior element
+ *  - `identity` - same array reference.
+ *  - `first` - no previous (cold cache).
+ *  - `append` - `prev` is a strict prefix of `next` (every prior element
  *    reference-equal); replay events from `prev.length`.
- *  - `mutate-last` — same length, all-but-last reference-equal, last element
+ *  - `mutate-last` - same length, all-but-last reference-equal, last element
  *    is a grown message/thought chunk; cheap re-derivation isn't safe so the
  *    caller does a full rebuild.
- *  - `fallback` — anything else (full-replace, truncation, reorder).
+ *  - `fallback` - anything else (full-replace, truncation, reorder).
  */
 function classifyAcpDiff(
   prev: AcpRunRawEvent[] | null,
@@ -354,7 +354,7 @@ function classifyAcpDiff(
  * call. Returns the cached array by reference when the input is unchanged so
  * `React.memo` consumers can bail.
  *
- * One projector instance owns one cache slot — hold it per component instance
+ * One projector instance owns one cache slot - hold it per component instance
  * (see `useAcpRunSteps`), never module-global.
  */
 export function createAcpRunStepProjection() {
@@ -400,7 +400,7 @@ export function createAcpRunStepProjection() {
 
 /**
  * Hook wrapper: holds an incremental projector per component instance (in a
- * `useRef`, tied to the component lifecycle — never a module-global cache).
+ * `useRef`, tied to the component lifecycle - never a module-global cache).
  * Returns a referentially-stable array across renders when the input events
  * are unchanged.
  */

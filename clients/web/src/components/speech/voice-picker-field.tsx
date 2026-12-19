@@ -2,7 +2,7 @@
  * A collapsed, select-style voice control: a trigger showing the current voice
  * that opens the shared {@link VoiceList} (grouped, with per-row preview and a
  * provider badge) in a popover. Used where a form wants a compact field rather
- * than an always-open list — the Models & Services Text-to-Speech card.
+ * than an always-open list - the Models & Services Text-to-Speech card.
  *
  * Controlled: the parent owns the value (so it can stay a draft until Save).
  * The list closes the popover on select. Renders nothing when the assistant

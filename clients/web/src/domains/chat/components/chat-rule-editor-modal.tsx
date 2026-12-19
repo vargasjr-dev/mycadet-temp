@@ -49,7 +49,7 @@ import { useTranslation } from "@/i18n";
  *
  * When the tool call shipped its own allowlist ladder (`handleOpenRuleEditor-
  * ForToolCall`'s 3-tier `riskAllowlistOptions → riskScopeOptions` resolution),
- * we use it verbatim — index 0 is the narrowest exact match, which the UI
+ * we use it verbatim - index 0 is the narrowest exact match, which the UI
  * skips. Otherwise a single tier-3 fallback is synthesized, mirroring macOS
  * `scopeOptions(from:)`: the raw command itself, collapsing to the
  * "Any {toolName} call" wildcard only when the input is natural language
@@ -78,7 +78,7 @@ function buildApplyToOptions(
 /**
  * Detects pipeline decompositions where all generalized options follow the
  * "program *" pattern. Pipeline commands produce per-program wildcards that
- * aren't useful as individual radio choices — collapse to a single static
+ * aren't useful as individual radio choices - collapse to a single static
  * display instead. Matches macOS `isPipelineDecomposition`.
  */
 function isPipelineDecomposition(options: AllowlistOption[]): boolean {
@@ -129,7 +129,7 @@ export interface ChatRuleEditorModalProps {
 // Shared section pieces
 // ---------------------------------------------------------------------------
 
-/** Section heading above each option group — regular body text. */
+/** Section heading above each option group - regular body text. */
 function SectionHeading({
   children,
   className = "",
@@ -178,7 +178,7 @@ function OverlayCard({
   );
 }
 
-/** Radio label — pattern strings are code, so they render in mono. */
+/** Radio label - pattern strings are code, so they render in mono. */
 function OptionLabel({ children, mono }: { children: string; mono?: boolean }) {
   return (
     <Typography
@@ -230,7 +230,7 @@ export function ChatRuleEditorModal({
   const generalizationOffset =
     optionsFromToolCall && effectiveOptions.length > 1 ? 1 : 0;
 
-  // Skip the exact match (index 0) for tool-call ladders — show only
+  // Skip the exact match (index 0) for tool-call ladders - show only
   // generalized patterns, matching the macOS RuleEditorModal behavior.
   const generalizedOptions =
     generalizationOffset > 0
@@ -340,7 +340,7 @@ export function ChatRuleEditorModal({
         }
       }
     } else {
-      // Create mode without suggestion — use risk from context.
+      // Create mode without suggestion - use risk from context.
       setSelectedRiskLevel(context.riskLevel);
       if (isSingleOption) {
         setSelectedPatternIndex(0);
@@ -476,7 +476,7 @@ export function ChatRuleEditorModal({
               </OverlayCard>
             )}
 
-            {/* Apply to — pattern options */}
+            {/* Apply to - pattern options */}
             <section className="flex flex-col gap-2">
               <SectionHeading>
                 {t("chatRuleEditorModal.applyTo")}
@@ -585,7 +585,7 @@ export function ChatRuleEditorModal({
               ) : null}
             </section>
 
-            {/* Treat as — risk level picker */}
+            {/* Treat as - risk level picker */}
             <section className="flex flex-col gap-2">
               <SectionHeading>
                 {t("chatRuleEditorModal.treatAs")}

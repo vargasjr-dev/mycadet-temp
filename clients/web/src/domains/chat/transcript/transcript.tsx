@@ -63,7 +63,7 @@ export interface TranscriptProps {
    *  different lifecycle than interaction prompts, so it stays as a
    *  render-prop for now. */
   renderOnboardingChoice?: () => ReactNode;
-  /** Click handler on a tool-call risk badge — opens the rule editor. The
+  /** Click handler on a tool-call risk badge - opens the rule editor. The
    *  ToolCallChip forwards the active tool-call's metadata so the modal can
    *  pre-fill its fields. */
   onOpenRuleEditor?: (context: {
@@ -105,9 +105,9 @@ export interface TranscriptProps {
   /** Optional render-prop that produces the chat avatar element to mount
    *  at the bottom of the conversation. Rendered inside the latest-edge
    *  region so the avatar pins to the bottom of the viewport while the
-   *  anchor user message pins to the top — regardless of whether the
-   *  latest turn has an anchor message at all. A function — rather than
-   *  a `ReactNode` — lets callers compute lazily and gives them a stable
+   *  anchor user message pins to the top - regardless of whether the
+   *  latest turn has an anchor message at all. A function - rather than
+   *  a `ReactNode` - lets callers compute lazily and gives them a stable
    *  identity via `useCallback`. Called once per render inside
    *  `Transcript`. */
   renderAvatar?: () => ReactNode;
@@ -122,7 +122,7 @@ export interface TranscriptProps {
    *  gated). When `false`, no spinner element renders and no touch
    *  listeners attach. */
   pullRefreshEnabled?: boolean;
-  /** Scroll coordinator state snapshot for debug API inspection. Optional —
+  /** Scroll coordinator state snapshot for debug API inspection. Optional -
    *  when omitted, getScrollState() falls back to defaults. `isPinned`
    *  is derived from scroll geometry inside `getScrollState()` rather
    *  than passed in. */
@@ -430,7 +430,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
             : ""
         }`}
       >
-        {/* Inner content wrapper — observed by the scroll coordinator's
+        {/* Inner content wrapper - observed by the scroll coordinator's
          *  ResizeObserver so we can re-pin to bottom when scroll content
          *  height changes (async min-height settle, late image loads,
          *  streaming growth). Wrapping all rows in a single observed
@@ -449,7 +449,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
               className="pointer-events-none sticky top-0 z-10 -mb-7 h-7 w-full shrink-0 bg-gradient-to-b from-[var(--surface-base)] to-transparent"
             />
           )}
-          {/* History items in chronological order — oldest at top. In the
+          {/* History items in chronological order - oldest at top. In the
            *  no-anchor mode (assistant-only history, e.g. recovered
            *  conversation) the avatar renders directly below the history
            *  list, so its last message-kind item is the "latest message"
@@ -469,7 +469,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
            *     sentinel sits at the bottom of the viewport (preserving
            *     the bottom-pin scroll target).
            *  2. No anchor (assistant-only history, e.g. recovered
-           *     conversation or first paint before a submit) — neither
+           *     conversation or first paint before a submit) - neither
            *     the viewport-height min-height NOR the flex-1 spacer
            *     render. The avatar appears inline directly below the
            *     last history item.
@@ -478,7 +478,7 @@ export const Transcript = forwardRef<TranscriptHandle, TranscriptProps>(
            *  most recent assistant content. No giant empty gap between
            *  the response and the avatar. The spacer is purely a layout
            *  device to keep the latest-edge sentinel at the viewport
-           *  bottom for the anchor-pinning UX — it must NOT push the
+           *  bottom for the anchor-pinning UX - it must NOT push the
            *  avatar away from its content.
            *
            *  The avatar is intentionally decoupled from `partition.anchorMessage`

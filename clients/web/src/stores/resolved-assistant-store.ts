@@ -1,20 +1,20 @@
 /**
- * The resolved assistant store — the one assistant this web surface serves.
+ * The resolved assistant store - the one assistant this web surface serves.
  *
  * The web bundle exists only for a resolved assistant: the shell that mounts
  * it (the app bundle's iframe, the gateway-served host page) has already
- * resolved the assistant and stamps the id before the first render — locally
+ * resolved the assistant and stamps the id before the first render - locally
  * from the served synthesis, in the gateway-served world from the same
  * synthesis the host owns. There is no roster, no selection, and no
  * hydration question. The store is deliberately remote-agnostic: it carries
- * the assistant's identity (the id) and nothing about the serving topology —
+ * the assistant's identity (the id) and nothing about the serving topology -
  * the bundle's transport is same-origin regardless of which host serves it,
  * so no surface ever needed the topology fields a full assistant entry
  * would drag in.
  *
  * The id is non-nullable: there is no "unresolved" state to model, only the
  * empty id the cloud platform's own SPA observes before its projection
- * stamps — the platform serves this bundle for account/auth surfaces where
+ * stamps - the platform serves this bundle for account/auth surfaces where
  * no assistant has been resolved yet, and the projection replaces the shell
  * wholesale in the same tick it lands. Assistant-scoped surfaces never see
  * the empty id: they mount only under a projected shell.
@@ -38,7 +38,7 @@ interface ResolvedAssistantActions {
    * production surface never clears the store.
    */
   setAssistantId: (assistantId: string) => void;
-  /** Back to unresolved — the test reset. */
+  /** Back to unresolved - the test reset. */
   resetAssistant: () => void;
 }
 

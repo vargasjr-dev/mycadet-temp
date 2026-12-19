@@ -3,7 +3,7 @@ import { requireElement } from "@/lib/require-element.test-helper";
  * Tests for the `ChatComposer` extraction.
  *
  * Exercises behavior through two channels:
- *   1. The pure `shouldSubmitOnEnter` policy helper — used by the textarea's
+ *   1. The pure `shouldSubmitOnEnter` policy helper - used by the textarea's
  *      onKeyDown handler in production. Asserting on the helper is equivalent
  *      to asserting on the keyboard handler since the production handler is a
  *      thin shim around it.
@@ -56,7 +56,7 @@ mock.module("@/runtime/is-electron", () => ({
 // Capacitor-iOS detection, kept as a regression guard. The first-run prefs card
 // is now shown on EVERY platform, the native iOS shell included (a deliberate
 // parity choice that knowingly deviates from `docs/CAPACITOR.md` § OS permission
-// requests — see the composer's `handleLiveVoiceStart` note), so setting this to
+// requests - see the composer's `handleLiveVoiceStart` note), so setting this to
 // iOS must NOT suppress the card. Defaults to non-iOS (web).
 let mockIsNativeIOS = false;
 // The Android shell alone, where Capacitor's file chooser cannot offer a
@@ -91,7 +91,7 @@ mock.module("@/runtime/native-platform", () => ({
 }));
 
 // Live-voice integration. The session controller (`useLiveVoice`) lives in
-// the layout-mounted `useLiveVoiceSessionController`, NOT in the composer —
+// the layout-mounted `useLiveVoiceSessionController`, NOT in the composer -
 // the composer only reads the real `useLiveVoiceStore` (self-contained
 // zustand, no heavy imports) and drives the session through the
 // `starter`/`controls` seams registered there. Tests therefore seed the real
@@ -153,7 +153,7 @@ mock.module("@/domains/chat/components/voice-input-button", () => ({
 }));
 
 // First-run prefs card. Stubbed to a lightweight probe that exposes the two
-// wired callbacks — the real card pulls in `useAssistantAvatar` (React Query),
+// wired callbacks - the real card pulls in `useAssistantAvatar` (React Query),
 // irrelevant to the composer's interception wiring, which is all these tests
 // assert. Full card behavior lives in `voice-first-run-card.test.tsx`.
 mock.module("@/domains/chat/voice/voice-room/voice-first-run-card", () => ({
@@ -287,7 +287,7 @@ mock.module("@/hooks/use-assistant-avatar", () => ({
   }),
 }));
 
-// `useNavigate` — the composer deep-links to voice settings from the
+// `useNavigate` - the composer deep-links to voice settings from the
 // "configure voice" prompt. Mock the whole module (the composer's only
 // react-router import is `useNavigate`) so the not-tree-mounted composer can
 // still call it, and so a test can assert the destination.
@@ -378,7 +378,7 @@ const { ChatComposer } =
   await import("@/domains/chat/components/chat-composer/chat-composer");
 
 // ---------------------------------------------------------------------------
-// shouldSubmitOnEnter — keyboard policy
+// shouldSubmitOnEnter - keyboard policy
 // ---------------------------------------------------------------------------
 
 const ENTER = {
@@ -403,12 +403,12 @@ const READY_POLICY = {
   cmdEnterMode: false,
 };
 
-describe("shouldSubmitOnEnter — desktop submit", () => {
+describe("shouldSubmitOnEnter - desktop submit", () => {
   test("Enter on desktop with content submits", () => {
     expect(shouldSubmitOnEnter(ENTER, false, READY_POLICY)).toBe("submit");
   });
 
-  test("Enter on pointer:coarse (mobile) is ignored — newline kept", () => {
+  test("Enter on pointer:coarse (mobile) is ignored - newline kept", () => {
     expect(shouldSubmitOnEnter(ENTER, true, READY_POLICY)).toBe("ignore");
   });
 
@@ -431,7 +431,7 @@ describe("shouldSubmitOnEnter — desktop submit", () => {
   });
 });
 
-describe("shouldSubmitOnEnter — guards still preventDefault but skip submit", () => {
+describe("shouldSubmitOnEnter - guards still preventDefault but skip submit", () => {
   test("empty input + no attachments returns 'prevent' (no submit, but caller preventDefaults)", () => {
     expect(
       shouldSubmitOnEnter(ENTER, false, {
@@ -489,7 +489,7 @@ describe("shouldSubmitOnEnter — guards still preventDefault but skip submit", 
   });
 });
 
-describe("shouldSubmitOnEnter — dictation in flight", () => {
+describe("shouldSubmitOnEnter - dictation in flight", () => {
   const DICTATING_POLICY = {
     input: "",
     canSendAttachments: false,
@@ -534,7 +534,7 @@ describe("shouldSubmitOnEnter — dictation in flight", () => {
   });
 });
 
-describe("shouldSubmitOnEnter — non-Enter keys", () => {
+describe("shouldSubmitOnEnter - non-Enter keys", () => {
   test("Space is ignored (key !== 'Enter')", () => {
     expect(
       shouldSubmitOnEnter(
@@ -554,10 +554,10 @@ describe("shouldSubmitOnEnter — non-Enter keys", () => {
 });
 
 // ---------------------------------------------------------------------------
-// shouldSubmitOnEnter — cmdEnterMode
+// shouldSubmitOnEnter - cmdEnterMode
 // ---------------------------------------------------------------------------
 
-describe("shouldSubmitOnEnter — cmdEnterMode=true", () => {
+describe("shouldSubmitOnEnter - cmdEnterMode=true", () => {
   const CMD_ENTER_POLICY = { ...READY_POLICY, cmdEnterMode: true };
 
   test("plain Enter inserts newline (returns 'ignore')", () => {
@@ -680,7 +680,7 @@ describe("isDraftPastOneLine", () => {
 });
 
 // ---------------------------------------------------------------------------
-// HTML rendering — placeholder and send/stop button surface
+// HTML rendering - placeholder and send/stop button surface
 // ---------------------------------------------------------------------------
 
 afterEach(() => {
@@ -965,7 +965,7 @@ function typeDraft(container: HTMLElement, value: string) {
   fireEvent.change(textareaOf(container), { target: { value } });
 }
 
-describe("ChatComposer — placeholder", () => {
+describe("ChatComposer - placeholder", () => {
   test("renders the `placeholder` prop on the textarea", () => {
     const html = renderComposer({ placeholder: "Type something cool" });
     expect(html).toContain('placeholder="Type something cool"');
@@ -977,7 +977,7 @@ describe("ChatComposer — placeholder", () => {
   });
 });
 
-describe("ChatComposer — send/stop button visibility", () => {
+describe("ChatComposer - send/stop button visibility", () => {
   test("isAssistantBusy=false renders a Send button (aria-label='Send message')", () => {
     const html = renderComposer({ isAssistantBusy: false });
     expect(html).toContain('aria-label="Send message"');
@@ -1005,8 +1005,8 @@ describe("ChatComposer — send/stop button visibility", () => {
     expect(html).toContain('aria-label="Send message"');
   });
 
-  // A roomy touch device (tablet) cannot submit from the keyboard —
-  // `shouldSubmitOnEnter` refuses under a coarse pointer — but the draft's own
+  // A roomy touch device (tablet) cannot submit from the keyboard -
+  // `shouldSubmitOnEnter` refuses under a coarse pointer, but the draft's own
   // Send is the interrupt regardless, the same as on desktop. LUM-3224.
   test("a roomy touch device (tablet) with user input gets Send, since Enter cannot submit there", () => {
     viewport.set({ narrow: false, coarsePointer: true });
@@ -1024,7 +1024,7 @@ describe("ChatComposer — send/stop button visibility", () => {
   //
   // The blocked-draft rows are the ones that invariant is load-bearing for. A
   // send disabled by an in-flight upload or a prompt holding the send cannot
-  // interrupt, so the slot hands control to Stop — without that swap those rows
+  // interrupt, so the slot hands control to Stop - without that swap those rows
   // would leave a running turn with no usable control at all. Both are
   // reachable on a phone as much as a tablet: the attachment drop zone is not
   // gated on `isAssistantBusy`, so an upload can start mid-turn.
@@ -1074,7 +1074,7 @@ describe("ChatComposer — send/stop button visibility", () => {
 
     // Stop owns the slot exactly while there is no press to make: nothing to
     // send, an upload in flight, a prompt holding the send. Every draft that
-    // can go somewhere keeps its Send — which is the interrupt.
+    // can go somewhere keeps its Send, which is the interrupt.
     expect(offered).toEqual({
       "desktop / no draft": "Stop generating",
       "desktop / draft": "Send message",
@@ -1235,7 +1235,7 @@ describe("ChatComposer: send/stop while the assistant is busy", () => {
 /**
  * The Button primitive sets HTML `disabled=""` only as a real attribute
  * (without quotes value rendering matters). It also emits Tailwind classes
- * like `disabled:[--vbtn-fg:…]` whose substring contains "disabled" — so we
+ * like `disabled:[--vbtn-fg:…]` whose substring contains "disabled", so we
  * isolate the send button's tag and look for ` disabled` (the attribute) by
  * checking the substring up to the first `>`.
  */
@@ -1257,14 +1257,14 @@ function sendButtonHasDisabledAttr(html: string): boolean {
   return /\sdisabled(?:=""|\s|>)/.test(tag);
 }
 
-describe("ChatComposer — disabled submit guard", () => {
+describe("ChatComposer - disabled submit guard", () => {
   test("sendDisabled=true emits a disabled <button type=submit> (browser suppresses click)", () => {
     const html = renderComposer({
       input: "ready to send",
       sendDisabled: true,
     });
     // The Button primitive renders a real <button>; with disabled set, the
-    // browser will not dispatch click events — that is the no-op contract.
+    // browser will not dispatch click events - that is the no-op contract.
     expect(sendButtonHasDisabledAttr(html)).toBe(true);
   });
 
@@ -1306,7 +1306,7 @@ describe("ChatComposer — disabled submit guard", () => {
   });
 });
 
-describe("ChatComposer — Stop button click invokes onStopGenerating", () => {
+describe("ChatComposer - Stop button click invokes onStopGenerating", () => {
   test("onStopGenerating wiring is verified by direct invocation", () => {
     // The Button primitive forwards onClick when not disabled (covered by
     // Button.test.tsx). We assert the prop wiring contract by invoking the
@@ -1321,10 +1321,10 @@ describe("ChatComposer — Stop button click invokes onStopGenerating", () => {
 });
 
 // ---------------------------------------------------------------------------
-// HTML rendering — slot composition (the optional surface area)
+// HTML rendering - slot composition (the optional surface area)
 // ---------------------------------------------------------------------------
 
-describe("ChatComposer — optional slots", () => {
+describe("ChatComposer - optional slots", () => {
   test("noticesAboveFormSlot renders ABOVE the form, not inside it", () => {
     const html = renderComposer({
       noticesAboveFormSlot: <div data-testid="banner">banner</div>,
@@ -2005,10 +2005,10 @@ describe("ChatComposer: the mobile row holds focus through a press", () => {
 // Empty composer with no attachments
 // ---------------------------------------------------------------------------
 
-describe("ChatComposer — attachments strip", () => {
+describe("ChatComposer - attachments strip", () => {
   test("renders no attachment chip when chatAttachments is empty", () => {
     const html = renderComposer({ chatAttachments: [] });
-    // ChatAttachmentsStrip renders nothing when the list is empty — sanity
+    // ChatAttachmentsStrip renders nothing when the list is empty - sanity
     // check that no obvious attachment chip markup leaks in.
     expect(html).not.toContain('aria-label="Remove attachment"');
   });
@@ -2031,14 +2031,14 @@ describe("ChatComposer — attachments strip", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Slash popup — SSR rendering
+// Slash popup - SSR rendering
 //
 // Pure-function slash/emoji state-machine tests live in
 // useComposerController.test.ts. This section only covers component-level
 // rendering checks.
 // ---------------------------------------------------------------------------
 
-describe("Slash popup — SSR rendering", () => {
+describe("Slash popup - SSR rendering", () => {
   test("popup listbox markup is absent when no slash input is active", () => {
     // The hook starts with showSlashMenu=false, so the popup is NOT in the
     // initial render. We verify the component renders without errors and
@@ -2060,7 +2060,7 @@ describe("Slash popup — SSR rendering", () => {
  * Render the composer with the dictation voice props supplied.
  *
  * Also returns `rerenderWith`, which re-renders the same mounted instance with
- * overridden props — used to simulate the user switching chats. The refs are
+ * overridden props - used to simulate the user switching chats. The refs are
  * hoisted so a re-render doesn't hand the composer fresh ones.
  */
 function renderVoiceComposer(
@@ -2173,7 +2173,7 @@ describe("ChatComposer document context before live voice", () => {
   });
 });
 
-describe("ChatComposer — live-voice integration", () => {
+describe("ChatComposer - live-voice integration", () => {
   test("assistant too old for live voice: no voice button, dictation mic stays enabled", () => {
     // GIVEN an assistant below the live-voice version gate
     useTurnStore.setState(INITIAL_TURN_STATE);
@@ -2182,8 +2182,8 @@ describe("ChatComposer — live-voice integration", () => {
     // WHEN the voice-enabled composer renders
     const { queryByLabelText } = renderVoiceComposer();
 
-    // THEN the live-voice control is absent — a click could otherwise sail
-    // past the (404ing, fail-open) preflight into a raw WebSocket failure —
+    // THEN the live-voice control is absent - a click could otherwise sail
+    // past the (404ing, fail-open) preflight into a raw WebSocket failure -
     // and dictation is unaffected.
     expect(queryByLabelText("Start voice mode")).toBeNull();
     const dictation = queryByLabelText(
@@ -2411,7 +2411,7 @@ describe("ChatComposer — live-voice integration", () => {
     expect(queryByText("Add a voice provider to start talking.")).toBeNull();
   });
 
-  test("a preflight error fails OPEN — the session still starts", async () => {
+  test("a preflight error fails OPEN - the session still starts", async () => {
     // GIVEN the preflight call itself fails (returns null)
     useTurnStore.setState(INITIAL_TURN_STATE);
     mockPreflightVerdict = null;
@@ -2421,7 +2421,7 @@ describe("ChatComposer — live-voice integration", () => {
     fireEvent.click(getByLabelText("Start voice mode"));
     await flushPreflight();
 
-    // THEN a preflight outage does not block voice — the session starts and
+    // THEN a preflight outage does not block voice - the session starts and
     // the WS-level handshake surfaces any real credential problem
     expect(liveStarterSpy).toHaveBeenCalledTimes(1);
     expect(liveStarterSpy).toHaveBeenCalledWith("asst_test", "conv_test", {
@@ -2453,7 +2453,7 @@ describe("ChatComposer — live-voice integration", () => {
     resolvePreflight({ status: "ready" });
     await flushPreflight();
 
-    // THEN the stale verdict is dropped — no room is opened, and critically it
+    // THEN the stale verdict is dropped - no room is opened, and critically it
     // is not opened against `conv_test`, the chat the user already left
     expect(preflightSpy).toHaveBeenCalledWith("asst_test");
     expect(liveStarterSpy).not.toHaveBeenCalled();
@@ -2592,7 +2592,7 @@ describe("ChatComposer — live-voice integration", () => {
     // it: send is still there, so the user can type and send mid-session
     expect(getByRole("group", { name: "Voice session" })).toBeTruthy();
     expect(getByLabelText("Send message")).toBeTruthy();
-    // ...while both voice entry points are gone — the bar is the session's
+    // ...while both voice entry points are gone - the bar is the session's
     // control, and a second mic capture flow must not be startable
     expect(queryByLabelText("Start voice mode")).toBeNull();
     expect(queryByLabelText("Start voice input")).toBeNull();
@@ -2626,7 +2626,7 @@ describe("ChatComposer — live-voice integration", () => {
       renderVoiceComposer();
 
     // THEN no voice bar, no transcript region, and the textarea stays
-    // editable — thread B behaves like a normal composer. The empty send slot
+    // editable - thread B behaves like a normal composer. The empty send slot
     // holds the voice-mode button (disabled below), so the send arrow is absent.
     expect(queryByRole("group", { name: "Voice session" })).toBeNull();
     expect(queryByLabelText("Send message")).toBeNull();
@@ -2659,7 +2659,7 @@ describe("ChatComposer — live-voice integration", () => {
     // WHEN the draft composer (bound to no conversation) renders
     const { getByRole } = renderVoiceComposer({ conversationId: undefined });
 
-    // THEN it still owns the session — the voice bar stays, so the user
+    // THEN it still owns the session - the voice bar stays, so the user
     // sitting at the composer that started the session never sees it
     // handed off to the title-bar pill
     expect(getByRole("group", { name: "Voice session" })).toBeTruthy();
@@ -2699,7 +2699,7 @@ describe("ChatComposer — live-voice integration", () => {
     expect(liveControls.stop).toHaveBeenCalledTimes(1);
   });
 
-  test("voice bar offers no manual send — turns release themselves", () => {
+  test("voice bar offers no manual send - turns release themselves", () => {
     // GIVEN a listening session owned by this composer
     useTurnStore.setState(INITIAL_TURN_STATE);
     seedLiveVoiceSession("listening");
@@ -2732,7 +2732,7 @@ describe("ChatComposer — live-voice integration", () => {
     // `processing` is one of the two phases that make the composer's
     // `isVoiceActive` true (alongside `recording`); we use it because
     // `recording` additionally spins up amplitude analysis (getUserMedia),
-    // which happy-dom doesn't provide — the mutual-exclusion signal is the
+    // which happy-dom doesn't provide - the mutual-exclusion signal is the
     // same either way.
     useTurnStore.setState(INITIAL_TURN_STATE);
     mockVoicePhase = "processing";
@@ -2808,7 +2808,7 @@ describe("ChatComposer — live-voice integration", () => {
     // WHEN the composer renders (dictation idle)
     const { getByLabelText, queryByRole } = renderVoiceComposer();
 
-    // THEN the voice bar is unmounted and the normal row is back — with an
+    // THEN the voice bar is unmounted and the normal row is back - with an
     // empty draft the send slot shows the voice-mode entry point again...
     expect(queryByRole("group", { name: "Voice session" })).toBeNull();
     expect(getByLabelText("Start voice mode")).toBeTruthy();
@@ -2983,7 +2983,7 @@ describe("ChatComposer — live-voice integration", () => {
     // WHEN the app-editing variant renders (no voiceInputRef/onVoiceTranscript)
     const html = renderComposer();
 
-    // THEN its action row is untouched — no voice bar, normal send button
+    // THEN its action row is untouched - no voice bar, normal send button
     expect(html).not.toContain('aria-label="Voice session"');
     expect(html).toContain('aria-label="Send message"');
   });
@@ -2995,7 +2995,7 @@ describe("ChatComposer — live-voice integration", () => {
 // The session's surface is the bar above the card, so the text area is an
 // ordinary text area throughout: mounted, editable, and never given over to
 // the user's own speech. "Show the words you say" is served by the room's
-// transcript instead — minimizing is the gesture that puts the user back on
+// transcript instead - minimizing is the gesture that puts the user back on
 // the thread rather than on their words.
 //
 // The textarea's own `className` is not the signal: the row wrapping it is
@@ -3011,7 +3011,7 @@ function textareaRowHidden(container: HTMLElement): boolean {
   return textarea.closest("div.hidden") !== null;
 }
 
-describe("ChatComposer — text area during a live-voice session", () => {
+describe("ChatComposer - text area during a live-voice session", () => {
   test("streaming speech never takes the text area, even with the pref on", () => {
     // GIVEN a listening owned session with an in-flight partial transcript,
     // and the user opted in to seeing their own words
@@ -3048,7 +3048,7 @@ describe("ChatComposer — text area during a live-voice session", () => {
     const { container, queryByLabelText } = renderVoiceComposer();
 
     // THEN no transcript region mounts and this composer keeps a normal,
-    // editable input — thread A's speech must not leak into thread B's input,
+    // editable input - thread A's speech must not leak into thread B's input,
     // and thread B's own row is not a session surface
     expect(queryByLabelText("Voice transcript")).toBeNull();
     expect(textareaRowHidden(container)).toBe(false);

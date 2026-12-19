@@ -6,7 +6,7 @@
  * rendering deps (`ChatMarkdownMessage`, `MessageHoverActions`, `ToolCallChip`,
  * `surfaces`, `ChatAttachments`) so the real `TranscriptRow` runs and
  * produces queryable text content. We deliberately do NOT mock
- * `./TranscriptRow` — `// The Inspect-availability gate reads live daemon config over react-query;
+ * `./TranscriptRow` - `// The Inspect-availability gate reads live daemon config over react-query;
 // this suite pins the row's render order, not the gate, so hold the door open.
 mock.module("@/domains/chat/inspector/use-inspect-available", () => ({
   useInspectAvailable: () => true,
@@ -17,7 +17,7 @@ mock.module()` is process-global in bun:test and
  * files (e.g. `Transcript.test.tsx`) that still need the real component.
  *
  * The latest-edge region's avatar slot, flex-1 spacer, and
- * `data-latest-edge` sentinel all live in `Transcript` itself — see
+ * `data-latest-edge` sentinel all live in `Transcript` itself - see
  * `transcript.test.tsx` for their tests.
  */
 
@@ -52,7 +52,7 @@ mock.module(
 );
 
 // ---------------------------------------------------------------------------
-// Subjects under test — imported AFTER mocks are registered.
+// Subjects under test - imported AFTER mocks are registered.
 // ---------------------------------------------------------------------------
 
 import { renderToStaticMarkup } from "react-dom/server";

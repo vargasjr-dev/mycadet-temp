@@ -3,8 +3,8 @@
  *
  * A turn's "complete" state is split across two stores:
  *
- *   - `turn-store.phase` — the active turn's lifecycle (one per tab)
- *   - `conversation-store.processingConversationIds` — the sidebar's
+ *   - `turn-store.phase` - the active turn's lifecycle (one per tab)
+ *   - `conversation-store.processingConversationIds` - the sidebar's
  *     view of "which conversations are processing" (multi-conversation;
  *     includes background conversations from Slack, Telegram, etc.)
  *
@@ -15,7 +15,7 @@
  * stay lit after the assistant message rendered.
  *
  * `endTurn` makes the two-store transition a single call. New terminal
- * paths can't accidentally skip the conversation-store cleanup — there
+ * paths can't accidentally skip the conversation-store cleanup - there
  * is only one call to make.
  *
  * The six terminal reasons map 1:1 onto turn-store's terminal actions:
@@ -49,7 +49,7 @@ export interface EndTurnArgs {
    * still transitions, the processing-key clear is skipped.
    */
   conversationId: string | null | undefined;
-  /** Why the turn ended — selects the matching turn-store action. */
+  /** Why the turn ended - selects the matching turn-store action. */
   reason: TurnTerminalReason;
   /**
    * Required when `reason === "rescued"`. Scopes the polling-rescue
@@ -65,13 +65,13 @@ export function endTurn(args: EndTurnArgs): void {
   // `rescued` is the only non-definitive reason. The other five
   // (`complete`, `cancelled`, `error`, `session_error`, `timeout`) are sent
   // from terminal-event handlers and represent definitive "this turn
-  // is over" signals — the processing-key clear is always correct.
+  // is over" signals - the processing-key clear is always correct.
   //
   // `rescued` is fundamentally different: it's a defense-in-depth
   // call from polling / `.finally()` paths that fire even when the
   // turn has already settled via the SSE happy path or has been
   // replaced by a newer turn. `onPollReconciled` self-guards on
-  // those cases (mismatched turnId, already-idle) and no-ops — but
+  // those cases (mismatched turnId, already-idle) and no-ops - but
   // the processing-key clear must mirror the same guards. Without
   // it, a stale `.finally()` resolving after the user has started a
   // new turn in the same conversation would clear the new turn's

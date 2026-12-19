@@ -59,7 +59,7 @@ export const MixedRun: Story = {
         info: "date",
         durationLabel: "<1s",
       }),
-      thinkingStep("Got it — 17:33 UTC. Now I can respond."),
+      thinkingStep("Got it - 17:33 UTC. Now I can respond."),
     ],
   },
 };
@@ -74,7 +74,7 @@ export const ToolOnly: Story = {
   },
 };
 
-/** A run that ends in a failed tool step — the phase header renders the error icon. */
+/** A run that ends in a failed tool step - the phase header renders the error icon. */
 export const ErrorStep: Story = {
   args: {
     steps: [
@@ -88,7 +88,7 @@ export const ErrorStep: Story = {
   },
 };
 
-/** A thinking-only list — a single "Thinking" phase section. */
+/** A thinking-only list - a single "Thinking" phase section. */
 export const ThinkingOnly: Story = {
   args: {
     steps: [
@@ -111,7 +111,7 @@ export const Timeline: Story = {
       thinkingStep("Let me check the current time before I answer."),
       toolStep({ info: "date", durationLabel: "<1s" }),
       toolStep({ info: "git status", durationLabel: "2s" }),
-      thinkingStep("Got it — now I can respond."),
+      thinkingStep("Got it - now I can respond."),
       toolStep({
         info: "nonexistent-command --help",
         durationLabel: "<1s",

@@ -205,7 +205,7 @@ describe("event-bus", () => {
     const handler = mock(() => {});
     const unsub1 = subscribe("app.online", handler);
     const unsub2 = subscribe("app.online", handler);
-    // unsub1 and unsub2 close over the same handler — first call removes
+    // unsub1 and unsub2 close over the same handler - first call removes
     // it, second call is a no-op.
     unsub1();
     publish("app.online", {});

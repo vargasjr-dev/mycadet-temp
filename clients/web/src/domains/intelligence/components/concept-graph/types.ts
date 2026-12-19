@@ -2,7 +2,7 @@ import type { PositionedNode } from "@/domains/intelligence/components/constella
 
 /** Node taxonomy the renderer colors by. Unknown backend kinds fall to "other".
  * "pending" marks buffer entries consolidation has not yet filed into concept
- * pages — drawn dash-ringed so "saved but not filed" reads at a glance. */
+ * pages - drawn dash-ringed so "saved but not filed" reads at a glance. */
 export type ConceptNodeKind =
   | "concept"
   | "skill"
@@ -23,7 +23,7 @@ export interface GraphLayoutNode extends PositionedNode {
   label: string;
   kind: ConceptNodeKind;
   summary?: string;
-  /** Number of incident edges — drives node size and hover neighborhoods. */
+  /** Number of incident edges - drives node size and hover neighborhoods. */
   degree: number;
   updatedAtMs?: number;
 }

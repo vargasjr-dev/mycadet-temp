@@ -24,7 +24,7 @@ export interface MemoryWorkerToggleProps {
 /**
  * Sub-row of the Memory settings card that controls the out-of-process memory
  * worker. The worker is spun up by default; this row lets you stop it (SIGTERM)
- * or respawn it. The toggle reflects the worker process's live liveness — the
+ * or respawn it. The toggle reflects the worker process's live liveness - the
  * daemon respawns it on the next restart, so this is a transient process
  * control, not a persisted setting.
  *

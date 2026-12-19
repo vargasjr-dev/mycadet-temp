@@ -19,7 +19,7 @@ export interface CadetFileActionTarget {
   /**
    * Workspace-relative path when the file lives in the assistant workspace.
    * Absent for `cadet://host/` links, which cannot open in the workspace
-   * browser — the modal then offers download only.
+   * browser - the modal then offers download only.
    */
   workspacePath?: string;
 }
@@ -65,7 +65,7 @@ export function CadetFileActionModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation("chat");
-  // Mounted only while a link click is pending an action choice — the
+  // Mounted only while a link click is pending an action choice - the
   // transcript renders one instance per message row, so an always-mounted
   // dialog would add per-row Radix overhead for a modal that is almost
   // never open.

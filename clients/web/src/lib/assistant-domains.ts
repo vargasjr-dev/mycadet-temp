@@ -1,9 +1,9 @@
 /**
  * The assistant's domain surface, dialed at the bundle's scoped assistant
- * paths — the same `/v1/assistants/{id}` surface every other panel reads.
+ * paths - the same `/v1/assistants/{id}` surface every other panel reads.
  * The serving host's chain (gateway proxy, then its cloud forward) carries
  * these to the cloud, so the browser needs no direct cloud session. Every
- * response is parsed at this boundary — the shapes here are the callers'
+ * response is parsed at this boundary - the shapes here are the callers'
  * own, not a generated sdk's.
  */
 

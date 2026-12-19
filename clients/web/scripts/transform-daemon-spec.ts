@@ -11,7 +11,7 @@
  *
  * Usage: bun run scripts/transform-daemon-spec.ts
  * Output: openapi-schemas/daemon.json (gitignored, consumed by openapi-ts)
- * Source: assistant/openapi.yaml — itself generated on the fly by the
+ * Source: assistant/openapi.yaml - itself generated on the fly by the
  * `openapi-ts` script (nothing spec-shaped is checked in).
  */
 
@@ -172,7 +172,7 @@ function rewriteRefs(
 const raw = readFileSync(DAEMON_SPEC_PATH, "utf-8");
 const spec = YAML.load(raw) as Record<string, unknown>;
 
-// Override server URL — the web app calls the same-origin gateway, not
+// Override server URL - the web app calls the same-origin gateway, not
 // the daemon directly.
 spec.servers = [{ url: "", description: "Same-origin (platform gateway)" }];
 
@@ -236,7 +236,7 @@ const info = spec.info as Record<string, unknown>;
 info.title = "Cadet Assistant Daemon API (gateway paths)";
 info.description =
   "Daemon spec with gateway-prefixed paths for web app codegen. " +
-  "Auto-generated — do not edit. Regenerate: cd clients/web && bun run scripts/transform-daemon-spec.ts";
+  "Auto-generated. Do not edit. Regenerate: cd clients/web && bun run scripts/transform-daemon-spec.ts";
 
 mkdirSync(dirname(OUTPUT_PATH), { recursive: true });
 writeFileSync(OUTPUT_PATH, JSON.stringify(spec, null, 2) + "\n");

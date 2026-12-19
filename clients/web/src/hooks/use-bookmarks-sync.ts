@@ -11,8 +11,8 @@
  * than narrowing the `@mycadet/assistant-api` event union.
  *
  * References:
- * - EVENT_BUS.md — bus subscription contract
- * - hooks/use-document-editor-sync.ts — sibling SSE bus consumer
+ * - EVENT_BUS.md - bus subscription contract
+ * - hooks/use-document-editor-sync.ts - sibling SSE bus consumer
  */
 
 import { useQueryClient } from "@tanstack/react-query";

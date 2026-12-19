@@ -2,7 +2,7 @@
  * Handles actions a sandboxed app viewer dispatches through
  * `window.cadet.sendAction(actionId, data)`. Three independent actions:
  *
- * - `relay_prompt` ({ prompt, conversation }) — sends `prompt` to a conversation
+ * - `relay_prompt` ({ prompt, conversation }) - sends `prompt` to a conversation
  *   via the `?prompt=` auto-send pathway (see `use-auto-send-effects.ts`),
  *   with the in-app `autoSendPromptState` marker that distinguishes it from a
  *   clicked link. `conversation` is `"active"` (default, the open
@@ -17,14 +17,14 @@
  *   conversation the relay started. No-op for `"active"` when no conversation
  *   is open.
  *
- * - `open_conversation` ({ conversationId }) — navigates to an existing
+ * - `open_conversation` ({ conversationId }) - navigates to an existing
  *   conversation by ID without sending a message. On a wide viewport the
  *   app stays open in the side-by-side layout, named in the URL's app
  *   segment, so the conversation is visible beside it. Used by plugins that
  *   manage their own background conversations (e.g. battleship) to let the
  *   user view the conversation from within the app UI.
  *
- * - `set_view` ({ view }) — moves the app panel: `"split"` (side by side with
+ * - `set_view` ({ view }) - moves the app panel: `"split"` (side by side with
  *   chat), `"full"` (full-width), or `"chat"` (`closeAppRoute`, which closes
  *   the viewer and returns through the entry the app was opened from, landing
  *   on a conversation URL that names no app). Side-by-side

@@ -48,7 +48,7 @@ type Story = StoryObj<typeof SingleActivity>;
 // ---------------------------------------------------------------------------
 
 /**
- * Settled — a static "Thinking" label. The thinking link has exactly two
+ * Settled - a static "Thinking" label. The thinking link has exactly two
  * states: this one, and the shimmering streaming state below.
  */
 export const Thinking: Story = {
@@ -59,7 +59,7 @@ export const Thinking: Story = {
 };
 
 /**
- * Streaming — the link owns the loading state: the "Thinking" label renders
+ * Streaming - the link owns the loading state: the "Thinking" label renders
  * through the avatar-tinted `StreamingShimmerText` sweep. It stays clickable
  * so the reasoning-so-far opens in the drawer mid-stream, and renders even
  * before any reasoning text has landed so it can be the single thinking
@@ -74,7 +74,7 @@ export const ThinkingStreaming: Story = {
 };
 
 /**
- * Active state — the link whose reasoning is currently open in the side drawer
+ * Active state - the link whose reasoning is currently open in the side drawer
  * renders its label in `--content-default`. The decorator primes the viewer
  * store with a matching thinking payload on mount.
  */
@@ -128,7 +128,7 @@ export const ToolSkill: Story = {
 };
 
 /**
- * Active state — the chip whose detail drawer is currently open renders the
+ * Active state - the chip whose detail drawer is currently open renders the
  * filled highlight. The decorator primes the viewer store with a matching tool
  * payload on mount.
  */
@@ -177,7 +177,7 @@ const WEB_RESULTS: WebSearchResultItem[] = [
   },
   {
     rank: 2,
-    title: "Visit Toronto — Official Tourism",
+    title: "Visit Toronto - Official Tourism",
     url: "https://www.destinationtoronto.com",
     domain: "destinationtoronto.com",
   },
@@ -200,14 +200,14 @@ const WEB_ERROR_STEP: Extract<ToolCallCardStep, { kind: "web_search_error" }> =
   };
 
 /**
- * Collapsed — an inline "Web Search | <rotating chips>" link. The rotating
+ * Collapsed - an inline "Web Search | <rotating chips>" link. The rotating
  * `WebsiteCarousel` cycles through the searched sites in the info slot; the
  * trailing down-chevron signals it expands in place.
  */
 export const WebSearchCollapsed: Story = {
   args: {
     variant: "web",
-    info: "Visit Toronto — Official Tourism",
+    info: "Visit Toronto - Official Tourism",
     carouselItems: WEB_RESULTS,
     state: "complete",
     step: WEB_STEP,
@@ -217,13 +217,13 @@ export const WebSearchCollapsed: Story = {
 };
 
 /**
- * Expanded — the same link with the favicon result row revealed in place
+ * Expanded - the same link with the favicon result row revealed in place
  * beneath the header (and `+N more` overflow when clamped).
  */
 export const WebSearchExpanded: Story = {
   args: {
     variant: "web",
-    info: "Visit Toronto — Official Tourism",
+    info: "Visit Toronto - Official Tourism",
     carouselItems: WEB_RESULTS,
     state: "complete",
     step: WEB_STEP,
@@ -233,7 +233,7 @@ export const WebSearchExpanded: Story = {
 };
 
 /**
- * Loading — the "Web Search" label shimmers while the search is in flight.
+ * Loading - the "Web Search" label shimmers while the search is in flight.
  */
 export const WebSearchLoading: Story = {
   args: {
@@ -248,7 +248,7 @@ export const WebSearchLoading: Story = {
 };
 
 /**
- * Error — the header takes the negative tone and, when expanded, the step body
+ * Error - the header takes the negative tone and, when expanded, the step body
  * renders the error chip with the provider message.
  */
 export const WebSearchError: Story = {

@@ -7,7 +7,7 @@
 
 export function formatDurationMs(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) {
-    return "—";
+    return "-";
   }
   if (ms < 1000) {
     return `${Math.round(ms)} ms`;
@@ -17,7 +17,7 @@ export function formatDurationMs(ms: number | null | undefined): string {
 
 export function formatTimelineCost(usd: number | null | undefined): string {
   if (usd == null || !Number.isFinite(usd)) {
-    return "—";
+    return "-";
   }
   if (usd >= 1) {
     return `$${usd.toFixed(2)}`;
@@ -27,7 +27,7 @@ export function formatTimelineCost(usd: number | null | undefined): string {
 
 export function formatClockTime(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) {
-    return "—";
+    return "-";
   }
   const date = new Date(ms);
   const hh = String(date.getHours()).padStart(2, "0");

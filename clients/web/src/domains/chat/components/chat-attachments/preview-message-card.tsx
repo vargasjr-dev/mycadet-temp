@@ -12,7 +12,7 @@ interface PreviewMessageCardProps {
 }
 
 /**
- * Centered "can't show it inline — here's a download" card used by the
+ * Centered "can't show it inline - here's a download" card used by the
  * attachment preview modal and its text preview (load failure, file too large,
  * unsupported type). White tints are intentional and theme-independent: this
  * always renders on the modal's fixed `bg-black/80` backdrop, so design-token

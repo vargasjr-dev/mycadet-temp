@@ -92,7 +92,7 @@ afterEach(() => {
   useInteractionStore.getState().resetAll({ assistantChanged: true });
 });
 
-describe("chat-session-store — snapshot + optimistic", () => {
+describe("chat-session-store - snapshot + optimistic", () => {
   test("seedSnapshot with no buffered tail uses the snapshot as-is", () => {
     const snap = snapshot([textRow("a1", "persisted")], 5);
     store().seedSnapshot(CONV, snap);
@@ -186,10 +186,10 @@ describe("chat-session-store — snapshot + optimistic", () => {
 
   test("seedSnapshot drops a stale-anchored fetch the ring can't bridge (send flicker)", () => {
     // The logged incident: the live view seeded at seq 100, then folded the
-    // send's user_message_echo (seq 500 — other conversations' events advanced
+    // send's user_message_echo (seq 500 - other conversations' events advanced
     // the global counter in between, so the ring can't bridge from 100). The
     // echo handler already retired the optimistic copy, so a pre-send fetch
-    // committing now (anchor still 100, no user row) must be dropped — taking
+    // committing now (anchor still 100, no user row) must be dropped - taking
     // it wholesale would erase the just-sent message from the screen.
     const id = registerSseClient(new AbortController().signal);
     store().seedSnapshot(CONV, snapshot([textRow("a1", "earlier")], 100));
@@ -227,7 +227,7 @@ describe("chat-session-store — snapshot + optimistic", () => {
     store().applyEnvelopeToSnapshot(echo);
 
     // The authoritative reconcile refetch lands with the persisted user row
-    // and an anchor at (or past) the live watermark — reseeds normally.
+    // and an anchor at (or past) the live watermark - reseeds normally.
     const fresh = snapshot(
       [
         textRow("a1", "earlier"),
@@ -277,7 +277,7 @@ describe("chat-session-store — snapshot + optimistic", () => {
 
   test("seedSnapshot prunes optimistic sends the snapshot already represents", () => {
     // A retained attachment-carrying send (upgraded to the server id by its
-    // echo) is retired once the reseeded snapshot carries the persisted row —
+    // echo) is retired once the reseeded snapshot carries the persisted row -
     // matched by any shared identity key (server id or nonce).
     store().addOptimisticSend({
       ...textRow("msg-server-1", "pic"),
@@ -320,7 +320,7 @@ describe("chat-session-store — snapshot + optimistic", () => {
   test("reseed keeps an attachment-carrying send until its snapshot twin is hydrated", () => {
     // A stale in-flight /messages fetch can commit after the echo: the reseed
     // replays the buffered echo into a text-only twin row. Pruning against
-    // that unhydrated twin would drop the only blob-preview copy — the send
+    // that unhydrated twin would drop the only blob-preview copy - the send
     // must survive until a snapshot row with attachments lands.
     const send: DisplayMessage = {
       ...textRow("msg-server-1", "pic"),
@@ -345,7 +345,7 @@ describe("chat-session-store — snapshot + optimistic", () => {
     );
     expect(store().optimisticSends).toEqual([send]);
 
-    // Hydrated reseed: the twin now carries attachment data — send retires.
+    // Hydrated reseed: the twin now carries attachment data - send retires.
     store().seedSnapshot(
       CONV,
       snapshot(

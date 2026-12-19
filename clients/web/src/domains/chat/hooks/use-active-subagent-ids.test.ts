@@ -1,5 +1,5 @@
 /**
- * Tests for `useActiveSubagentIds` — the atomic selector that exposes the
+ * Tests for `useActiveSubagentIds` - the atomic selector that exposes the
  * currently-active (running | pending | awaiting_input) subagent ids in
  * stable `orderedIds` order.
  *
@@ -82,12 +82,12 @@ describe("useActiveSubagentIds", () => {
       });
     });
 
-    // THEN `useShallow` suppresses the churn — same reference, no re-render
+    // THEN `useShallow` suppresses the churn - same reference, no re-render
     expect(result.current).toBe(first);
   });
 });
 
-describe("useActiveSubagentIds — conversation scoping", () => {
+describe("useActiveSubagentIds - conversation scoping", () => {
   /** Seed an entry scoped to `parentConversationId` (the viewed conversation). */
   function seedIn(
     subagentId: string,

@@ -15,7 +15,7 @@ import { createSelectors } from "@/utils/create-selectors";
  *   single left-edge swipe would otherwise fire both. The back gesture is the
  *   more specific intent and wins: each enabled back-swipe owner registers
  *   here, and the drawer suppresses itself while any are active. The result is
- *   the iOS navigation-stack model — a pushed page pops, the stack root
+ *   the iOS navigation-stack model - a pushed page pops, the stack root
  *   reveals the menu.
  *
  * - **Open swipe-action rows.** A `SwipeActionReveal` row that is currently

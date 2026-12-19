@@ -7,7 +7,7 @@ export interface EdgeSwipeHitZoneProps {
 
 /**
  * Transparent left-edge strip that recovers edge-swipe gestures over content
- * that would otherwise swallow the touch — notably a sandboxed `srcDoc`
+ * that would otherwise swallow the touch - notably a sandboxed `srcDoc`
  * iframe, whose opaque origin stops touch events from propagating to the
  * `document` listener that `useEdgeSwipe` installs. Layered above such content
  * so a left-edge touch lands on the host document and arms the gesture.

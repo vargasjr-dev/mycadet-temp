@@ -2,11 +2,11 @@
  * Request/response interceptors for the generated HeyAPI clients.
  *
  * For daemon + gateway requests, attaches:
- *   - `X-Cadet-Client-Id` + `X-Cadet-Interface-Id` — identify the
+ *   - `X-Cadet-Client-Id` + `X-Cadet-Interface-Id` - identify the
  *     originating tab/interface to the daemon. Required by self-echo
  *     suppression: the daemon echoes the client id back on the resulting
  *     `sync_changed` so the originator's SSE subscriber can be skipped.
- *   - `Cadet-Device-Id` — the daemon's platform-path identity: the
+ *   - `Cadet-Device-Id` - the daemon's platform-path identity: the
  *     client's own device id, generated and persisted client side like
  *     every other client's.
  *
@@ -37,7 +37,7 @@ function createRequestInterceptor() {
   const route = async (request: Request): Promise<Request> => {
     const newRequest = new Request(request);
 
-    // Per-tab client identity — sent on *every* request (GET included)
+    // Per-tab client identity - sent on *every* request (GET included)
     // so SSE-via-fetch readers and short-lived mutations carry the same
     // id.
     for (const [name, value] of Object.entries(
@@ -80,7 +80,7 @@ const gatewayRequestInterceptor = createRequestInterceptor();
  * Only applies when the caller set `throwOnError: true` (generated
  * query factories). Callers using `throwOnError: false` inspect the
  * raw error body for machine-readable fields (e.g. `error: "secret_blocked"`
- * from `postChatMessage`) — wrapping those into `ApiError` would discard
+ * from `postChatMessage`) - wrapping those into `ApiError` would discard
  * the structured payload.
  *
  * Reference: https://heyapi.dev/openapi-ts/clients/fetch#interceptors
@@ -124,7 +124,7 @@ gatewayClient.interceptors.error.use(daemonErrorInterceptor);
 // response header. When the header is absent (observed on iOS WKWebView
 // under concurrent fetch load), the client falls back to `'stream'`
 // mode and returns `response.body` (a ReadableStream or null) as
-// `data` — producing the "body=null" errors reported in LUM-2371.
+// `data` - producing the "body=null" errors reported in LUM-2371.
 //
 // Every endpoint in these OpenAPI specs returns JSON; non-JSON call
 // sites (blob downloads) explicitly override `parseAs` per-request.

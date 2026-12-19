@@ -18,7 +18,7 @@ export interface SortableWorkspaceEntry {
 /**
  * Re-sort tree entries on the client to match the active sort mode.
  *
- * - `name` mode is a passthrough — the server has already ordered entries.
+ * - `name` mode is a passthrough - the server has already ordered entries.
  * - `size` mode sorts everything by size descending in one pool (files and
  *   dirs mixed) so the heaviest entries float to the top regardless of type.
  *   Entries whose size couldn't be computed (`size: null`, typically because

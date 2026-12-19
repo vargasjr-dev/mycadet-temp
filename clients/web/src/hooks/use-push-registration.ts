@@ -7,13 +7,13 @@
  * suspended, where the local-notification path cannot reach the device).
  *
  * No-ops outside native mobile. Token deletion on logout is handled by the
- * app bundle's logout flow (`@app/lib/auth/logout-account`), not here —
+ * app bundle's logout flow (`@app/lib/auth/logout-account`), not here -
  * the assistant-id change on logout races session teardown, so the cloud
  * delete must run while the session is still valid.
  *
  * References:
- * - runtime/push-registration.ts — registration + token upsert
- * - hooks/use-notification-intent-sync.ts — sibling local-notification path
+ * - runtime/push-registration.ts - registration + token upsert
+ * - hooks/use-notification-intent-sync.ts - sibling local-notification path
  */
 
 import { useEffect, useRef } from "react";
@@ -32,7 +32,7 @@ import {
 /**
  * Registers for native remote push whenever an assistant is active.
  *
- * @param assistantId — current assistant; `null` disables registration
+ * @param assistantId - current assistant; `null` disables registration
  */
 export function usePushRegistration(assistantId: string | null): void {
   const { pathname } = useLocation();

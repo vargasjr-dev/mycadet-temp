@@ -76,8 +76,8 @@ interface ProfileEditorProviderSectionProps {
   connectionNotFound: boolean;
   /**
    * Hide the Provider dropdown (and its empty-state hint). The create-mode
-   * profile editor renders its own provider picker — with a "+ Create new
-   * provider" sentinel and inline create form — and reuses this component
+   * profile editor renders its own provider picker - with a "+ Create new
+   * provider" sentinel and inline create form, and reuses this component
    * only for the Connection + Model fields below.
    */
   hideProviderField?: boolean;
@@ -148,7 +148,7 @@ export function ProfileEditorProviderSection({
     onModelChange(value);
   }
 
-  // Providers backed by at least one connection — picking a provider with zero
+  // Providers backed by at least one connection - picking a provider with zero
   // connections binds a profile to a route the daemon can't dispatch through.
   // The Cadet Cloud connection expands into every managed-routable provider
   // (see `providersServedByConnections`). The currently-bound `provider` is
@@ -165,7 +165,7 @@ export function ProfileEditorProviderSection({
   // resolved its `listConnections` fetch yet. Fall back to the full catalog
   // so the trigger isn't empty during that gap. An EMPTY-but-loaded
   // `connections === []` is distinct: zero connections confirmed, so the
-  // filter runs and yields empty — the empty-state hint fires.
+  // filter runs and yields empty - the empty-state hint fires.
   const providerOptionsSource =
     connections === undefined ? CATALOG_PROVIDERS : visibleProviders;
 
@@ -191,7 +191,7 @@ export function ProfileEditorProviderSection({
       ? t("profileEditor.subscriptionSteeringHint")
       : undefined;
 
-  // For openai-compatible providers the static catalog is empty — use models
+  // For openai-compatible providers the static catalog is empty - use models
   // from the selected connection instead. When no specific connection is
   // selected, merge models from all available openai-compatible connections.
   const availableModels: readonly { id: string; displayName: string }[] =
@@ -212,7 +212,7 @@ export function ProfileEditorProviderSection({
         }
         return catalogModels;
       }
-      // Static catalog is empty (openai-compatible) — derive from connections.
+      // Static catalog is empty (openai-compatible) - derive from connections.
       if (providerConnection) {
         const conn = availableConnectionsForProvider.find(
           (c) => c.name === providerConnection,
@@ -235,7 +235,7 @@ export function ProfileEditorProviderSection({
     }, [provider, providerConnection, availableConnectionsForProvider]);
 
   // The Model dropdown always offers the profile's currently-bound model, even
-  // when it's absent from the static catalog — a profile can be bound (via Chat)
+  // when it's absent from the static catalog - a profile can be bound (via Chat)
   // to a model this build doesn't list: a new or cloaked provider model, or one
   // carried only on the connection. Label it from the catalog, then connection
   // models, then the raw id.
@@ -255,7 +255,7 @@ export function ProfileEditorProviderSection({
       return [...availableModels, { id: model, displayName }];
     }, [model, availableModels, provider, availableConnectionsForProvider]);
 
-  // Single discriminator for the Model field's empty states — the dropdown
+  // Single discriminator for the Model field's empty states - the dropdown
   // placeholder and the hint below both derive from it so the two can't
   // drift apart.
   const modelEmptyState = !provider
@@ -418,7 +418,7 @@ export function ProfileEditorProviderSection({
 
   return (
     <>
-      {/* Provider — required. Filtered to providers with at least one
+      {/* Provider - required. Filtered to providers with at least one
           connection so users can't bind a profile to a non-dispatchable
           route. Hidden when the parent renders its own provider picker. */}
       {!hideProviderField && (
@@ -481,7 +481,7 @@ export function ProfileEditorProviderSection({
         </Typography>
       )}
 
-      {/* Model — required once a provider is selected. The dropdown offers the
+      {/* Model - required once a provider is selected. The dropdown offers the
           provider's known models plus a free-text escape hatch for ids this
           build doesn't list (e.g. a new OpenRouter model). */}
       <div className="space-y-1">

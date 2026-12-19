@@ -159,7 +159,7 @@ export function SystemTaskDetailPanel({
     query: { limit: SCHEDULE_RUNS_PAGE_SIZE },
   };
 
-  // Extract queryKey/queryFn individually — spreading the full options union
+  // Extract queryKey/queryFn individually - spreading the full options union
   // triggers TS2769 because the three generated option types have subtly
   // different `enabled` callback generics that don't unify.
   const infiniteOpts =
@@ -187,7 +187,7 @@ export function SystemTaskDetailPanel({
 
   // The config endpoint reports lastRunAt from daemon-process state, which
   // can lag the run history (e.g. right after a restart on older daemons).
-  // Fall back to the newest completed run so completed runs never show "—".
+  // Fall back to the newest completed run so completed runs never show "-".
   const newestCompletedRun = runs?.find(
     (run) => isExecutedRun(run) && run.status !== "running",
   );

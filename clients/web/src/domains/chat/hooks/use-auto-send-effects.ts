@@ -11,7 +11,7 @@
  *    `prompt` stripped from the URL after dispatch so a refresh can't replay
  *    it; relay callers keep theirs to re-fire on a new token.
  *
- * 2. **Onboarding initial message** — once the assistant resolution is
+ * 2. **Onboarding initial message** - once the assistant resolution is
  *    active, reads the staged pre-chat context from sessionStorage and
  *    auto-sends the initial message. Consumed exactly once per mount.
  */
@@ -41,7 +41,7 @@ export interface UseAutoSendEffectsOptions {
   /** Reads the staged pre-chat initial message from sessionStorage. */
   getPendingInitialMessage: () => string | undefined;
   /**
-   * Whether the staged pre-chat initial message should be sent hidden — driving
+   * Whether the staged pre-chat initial message should be sent hidden - driving
    * the assistant's reply but rendering no user bubble (used by the
    * research-onboarding "Let's chat" handoff for a proactive greeting).
    */
@@ -97,7 +97,7 @@ export function useAutoSendEffects({
       prefillComposer(prompt);
     }
     // One-shot callers (no relay token) dedupe only on this component ref,
-    // which resets on refresh/remount — so a deep link like the Day-2 check-in
+    // which resets on refresh/remount, so a deep link like the Day-2 check-in
     // (`?prompt=…&vref=…`) would replay on reload. Strip the prompt once
     // dispatched so the dispatch is durably once-only. In-app relay callers
     // intentionally re-fire (each new token is a fresh dispatch), so their URL
@@ -124,7 +124,7 @@ export function useAutoSendEffects({
     navigationState,
   ]);
 
-  // 2. Onboarding initial message — fires once when the assistant is active.
+  // 2. Onboarding initial message - fires once when the assistant is active.
   const initialMessageConsumedRef = useRef(false);
   useEffect(() => {
     if (

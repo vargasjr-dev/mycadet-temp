@@ -4,8 +4,8 @@
  * The browser emits no native event when the OS timezone changes, so there is
  * nothing to subscribe to for a live zone switch. Instead we re-read the
  * effective zone on window focus and on the cross-domain bus `app.resume`
- * signal — the moments a user is most likely to return after changing their
- * system clock or crossing a timezone — plus on `device:timezone` setting
+ * signal - the moments a user is most likely to return after changing their
+ * system clock or crossing a timezone - plus on `device:timezone` setting
  * changes (manual override) via the device-setting watcher.
  *
  * Visibility is intentionally not listened to directly here: the EVENT_BUS

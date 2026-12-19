@@ -4,7 +4,7 @@
  * Plugins can carry a custom icon served by the daemon's plugin-icon
  * endpoint. The web app renders that icon via an `<img>` pointed at the
  * endpoint, so it must only do so when the active assistant is known to
- * serve it — an older daemon 404s the request and the image breaks.
+ * serve it - an older daemon 404s the request and the image breaks.
  *
  * The web app always serves the latest bundle, but the assistant can be
  * any locally-installed version. Emoji/text icons degrade naturally via
@@ -23,7 +23,7 @@ export const MIN_VERSION = "0.10.5";
  * the assistant version crosses `MIN_VERSION`.
  *
  * Returns `false` while the identity store has no version yet, when the
- * version is unparseable, or when it falls below `MIN_VERSION` — callers
+ * version is unparseable, or when it falls below `MIN_VERSION` - callers
  * fall back to the non-`<img>` icon on the `false` branch.
  */
 export function useSupportsPluginIcons(): boolean {

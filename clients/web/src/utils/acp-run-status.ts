@@ -51,7 +51,7 @@ export function acpRunStatusLabel(status: AcpRunStatus): string {
  * Badge label + color, accounting for the stop reason. A run cancelled
  * mid-flight lands as `completed` + `stopReason: "cancelled"` (partial work),
  * which the plain status helpers would mislabel as a green "Completed". Surface
- * it as an amber "Cancelled" instead — matching the inline card's `warning`
+ * it as an amber "Cancelled" instead - matching the inline card's `warning`
  * state and the terminal system block's copy.
  */
 export function acpRunStatusBadge(

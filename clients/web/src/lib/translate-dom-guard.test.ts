@@ -130,7 +130,7 @@ describe("translate-dom-guard", () => {
     expect(parent.firstChild).toBe(b);
   });
 
-  test("is idempotent — repeated installs do not re-wrap", () => {
+  test("is idempotent - repeated installs do not re-wrap", () => {
     const before = Node.prototype.removeChild;
     installTranslateDomGuard();
     expect(Node.prototype.removeChild).toBe(before);

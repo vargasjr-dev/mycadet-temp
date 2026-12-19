@@ -26,7 +26,7 @@ export interface TTSProvider {
   displayName: string;
   subtitle: string;
   supportsVoiceSelection: boolean;
-  /** Absent for keyless providers — local engines need no API key. */
+  /** Absent for keyless providers - local engines need no API key. */
   apiKeyPlaceholder?: string;
   credentialsGuide: ProviderCredentialsGuide;
   /** Setup help shown for keyless providers whose setup is local. */
@@ -38,7 +38,7 @@ export const TTS_PROVIDERS: readonly TTSProvider[] = [
     id: "cadet",
     displayName: "Cadet",
     subtitle:
-      "Text-to-speech through your Cadet account — billed to Cadet credits, no separate API key needed.",
+      "Text-to-speech through your Cadet account uses Cadet credits. No separate API key needed.",
     // Deliberately false in the static fallback: this entry stands in for
     // daemons whose live catalog is unavailable or predates cloud voice
     // selection, and those daemons ignore `providers.cadet.model` writes.
@@ -121,7 +121,7 @@ export const TTS_PROVIDERS: readonly TTSProvider[] = [
       linkLabel: "Open the Piper repository",
     },
     setupWarning:
-      "Install the Piper binary and a voice model, then set services.tts.providers.local-piper (voice or voicePath) in your daemon config. Batch synthesis only — phone-call audio falls back to a cloud provider.",
+      "Install the Piper binary and a voice model, then set services.tts.providers.local-piper (voice or voicePath) in your daemon config. Batch synthesis only. Phone-call audio falls back to a cloud provider.",
   },
 ];
 
@@ -158,7 +158,7 @@ interface NativeSttProviderCopy {
  * Stable id for native desktop recognition. The macOS-prefixed value is kept
  * for persisted settings compatibility. Native recognition never calls
  * `/v1/stt/transcribe`. Duplicated as a literal in
- * `@/domains/chat/voice/stt-api.ts` (`prefersMacosNativeStt`) — cross-domain
+ * `@/domains/chat/voice/stt-api.ts` (`prefersMacosNativeStt`) - cross-domain
  * constants stay duplicated there, like the `LS_STT_*` keys.
  */
 export const MACOS_NATIVE_STT_PROVIDER_ID = "macos-native";
@@ -168,7 +168,7 @@ export const STT_PROVIDERS: readonly STTProvider[] = [
     id: "cadet",
     displayName: "Cadet",
     subtitle:
-      "Transcription through your Cadet account — billed to Cadet credits, no separate API key needed.",
+      "Transcription through your Cadet account uses Cadet credits. No separate API key needed.",
   },
   {
     id: "local-whisper",
@@ -176,7 +176,7 @@ export const STT_PROVIDERS: readonly STTProvider[] = [
     subtitle:
       "Whisper running on this machine via whisper.cpp. No API key; audio never leaves your device.",
     setupWarning:
-      "Install whisper.cpp and ffmpeg, place a ggml model at /workspace/models/ggml-base.bin, and set services.stt.providers.local-whisper in your daemon config. Batch dictation only — live partials are not supported yet.",
+      "Install whisper.cpp and ffmpeg, place a ggml model at /workspace/models/ggml-base.bin, and set services.stt.providers.local-whisper in your daemon config. Batch dictation only. Live partials are not supported yet.",
   },
   {
     id: "deepgram",
@@ -210,7 +210,7 @@ export const STT_PROVIDERS: readonly STTProvider[] = [
       "Apple's on-device speech recognition, running locally through the macOS helper. Works offline and needs no API key.",
     requiresNativeDictation: true,
     setupWarning:
-      "Requires macOS Dictation to be turned on: open System Settings → Keyboard, then enable Dictation. macOS downloads the on-device speech model the first time Dictation is enabled — without it, voice input produces no transcript.",
+      "Requires macOS Dictation to be turned on: open System Settings → Keyboard, then enable Dictation. macOS downloads the on-device speech model the first time Dictation is enabled. Without it, voice input produces no transcript.",
   },
 ];
 

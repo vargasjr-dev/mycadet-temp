@@ -22,7 +22,7 @@ import {
 import { conversationIdForPath, routes } from "@/utils/routes";
 
 /**
- * Global deep-link consumer — mounted at `RootLayout` so it's alive
+ * Global deep-link consumer - mounted at `RootLayout` so it's alive
  * for every authenticated assistant route, not just `/assistant`
  * (`ChatPage`). Without it, a `cadet://thread/...` click while the
  * user is on `/assistant/settings` would be dropped.
@@ -128,7 +128,7 @@ export function useGlobalDeepLinkConsumer(): void {
   });
 
   const openThread = (threadId: string) => {
-    // Same thread: skip store resets — the id doesn't change, so re-seed effects wouldn't re-run and live cards would vanish.
+    // Same thread: skip store resets - the id doesn't change, so re-seed effects wouldn't re-run and live cards would vanish.
     if (threadId === useConversationStore.getState().activeConversationId) {
       revealConversationView(threadId);
       navigateRef.current(routes.conversation(threadId, keptAppId()));
@@ -169,8 +169,8 @@ export function useGlobalDeepLinkConsumer(): void {
   );
 
   // `mode` is deliberately not read. The two modes have collapsed onto the
-  // same behavior — `resume` degrades to `new` with nothing running, and `new`
-  // degrades to surfacing the call with something running — so consulting it
+  // same behavior - `resume` degrades to `new` with nothing running, and `new`
+  // degrades to surfacing the call with something running, so consulting it
   // today would only look like a distinction the code does not make. It comes
   // back the moment there is a product answer for what "new conversation"
   // should do to a call in progress; the field stays on the payload for that,
@@ -178,7 +178,7 @@ export function useGlobalDeepLinkConsumer(): void {
   useBusSubscription("deeplink.startVoice", ({ prompt, provenance }) => {
     void ensureMainWindowVisible();
     const session = useLiveVoiceStore.getState();
-    // A running session is surfaced, never doubled — for *either* mode. The
+    // A running session is surfaced, never doubled - for *either* mode. The
     // room renders itself off `useIsVoiceRoomVisible` once the owning composer
     // is on screen, so landing on the right conversation is the whole job.
     //
@@ -186,7 +186,7 @@ export function useGlobalDeepLinkConsumer(): void {
     // it degrades to `new`. `new` degrades the other way: the starter already
     // returns early for any active phase (`use-live-voice.ts`), so falling
     // through to it mid-call would navigate the user *away* from the
-    // conversation that owns their live session and then start nothing — the
+    // conversation that owns their live session and then start nothing - the
     // Action Button and the Control Center control would read as broken. Until
     // there is a product answer for what "new conversation" should do to a call
     // in progress (end and replace it, or refuse), surfacing the session the
@@ -202,14 +202,14 @@ export function useGlobalDeepLinkConsumer(): void {
         usePendingDeepLinkStore.getState().setPendingComposerMessage(prompt);
       }
       // Un-minimize first. The room is what the user tapped the island *for*,
-      // and `useIsVoiceRoomVisible` gates on `!roomMinimized` — so without this
+      // and `useIsVoiceRoomVisible` gates on `!roomMinimized`, so without this
       // a session minimized before the phone was locked lands back on the
       // composer's voice bar and the tap reads as doing nothing at all (worse
       // on the same-conversation path, where the navigation below is a no-op
       // and nothing on screen changes). Tapping the island is an explicit
       // "show me the call", which outranks a minimize from before the lock.
       restoreVoiceRoom();
-      // `startedConversationId` first — ownership is a *composer binding*, not
+      // `startedConversationId` first - ownership is a *composer binding*, not
       // wire identity, and this is the id the owning composer is bound to. A
       // composer that started the session on a client-side draft id keeps that
       // id here while `conversationId` becomes the server's, so landing on the
@@ -222,7 +222,7 @@ export function useGlobalDeepLinkConsumer(): void {
       if (target !== null) {
         openThread(target);
       } else {
-        // Pre-`ready` draft session — the draft composer owns it.
+        // Pre-`ready` draft session - the draft composer owns it.
         navigateRef.current(routes.assistant);
       }
       return;

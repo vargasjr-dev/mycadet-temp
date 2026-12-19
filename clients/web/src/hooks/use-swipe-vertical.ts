@@ -40,7 +40,7 @@ interface UseSwipeVerticalResult {
  * back. Horizontal-dominant gestures are ignored so horizontal pans and the
  * browser's own scrolling are never hijacked.
  *
- * Complements on-screen buttons — this is the touch-first path (primarily iOS).
+ * Complements on-screen buttons - this is the touch-first path (primarily iOS).
  * Only active on coarse-pointer (touch) devices; on desktop the handlers are
  * inert no-ops.
  *

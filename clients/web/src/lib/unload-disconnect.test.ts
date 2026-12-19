@@ -5,7 +5,7 @@
  * fire a single `keepalive` POST to `/v1/clients/disconnect` carrying the
  * page's client id and registration headers, and swallow failures (the
  * daemon 404s when the abort-path dispose already removed the
- * subscriber — that outcome is success from the page's point of view).
+ * subscriber - that outcome is success from the page's point of view).
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -52,7 +52,7 @@ function stubFetch(): {
 
 /**
  * Each `freshImport()` yields a fresh module instance whose `armed` flag
- * starts false, but `window` listeners attach to the one shared window —
+ * starts false, but `window` listeners attach to the one shared window -
  * without cleanup, earlier tests' listeners pile onto later tests' pagehide
  * dispatches. Capture every pagehide listener as it registers and remove
  * them all in `afterEach`.

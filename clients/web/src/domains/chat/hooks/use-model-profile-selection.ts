@@ -48,18 +48,18 @@ const DEFAULT_PREFERENCES: ComposerSettingsGetResponse["preferences"] = {
 };
 
 /**
- * use-model-profile-selection — the composer's model profile picker: the
+ * use-model-profile-selection - the composer's model profile picker: the
  * current profile plus the write that changes it (optimistically, then parked
  * as a draft's pending profile or serialized as the row's inference profile,
- * with the choice recorded in the composer preferences — the daemon wire keys
- * stay `lastModeId`/`favoriteModeIds`). The autonomy hook's twin — the
+ * with the choice recorded in the composer preferences - the daemon wire keys
+ * stay `lastModeId`/`favoriteModeIds`). The autonomy hook's twin - the
  * settings menu is its only call site, and the selection state lives here
  * rather than in the composer configuration context. The in-flight write
  * counts against the composer store's `selectionSaving` so the composer's
  * send gate keeps holding sends during a profile change.
  */
 /**
- * The model profile picker's selection surface — what the settings menu
+ * The model profile picker's selection surface - what the settings menu
  * renders from.
  */
 export type ModelProfileSelection = ReturnType<typeof useModelProfileSelection>;
@@ -222,10 +222,10 @@ export function useModelProfileSelection() {
   /**
    * The preferences leg of a selection: waits for the write to settle, then
    * records the choice as `lastModeId` (+ its favorite standing) in the
-   * composer settings — only when the assistant supports preferences and the
+   * composer settings - only when the assistant supports preferences and the
    * session that started the selection is still the one on screen. Enqueued
    * at selection time so cross-chat settling selections record `lastModeId`
-   * in selection order — the latest choice wins.
+   * in selection order - the latest choice wins.
    */
   async function saveLastModelProfile(
     selection: Promise<void>,

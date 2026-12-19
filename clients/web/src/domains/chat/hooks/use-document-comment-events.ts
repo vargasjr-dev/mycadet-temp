@@ -5,7 +5,7 @@
  *
  * Wires the SSE event handlers from `document-comment-events.ts` into
  * the document viewer's comment panel via the `refreshComments` callback.
- * The hook subscribes to the global event stream — it does not open its
+ * The hook subscribes to the global event stream - it does not open its
  * own SSE connection.
  */
 

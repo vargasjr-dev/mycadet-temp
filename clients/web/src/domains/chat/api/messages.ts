@@ -84,7 +84,7 @@ export function toBackgroundTaskEntryFromCompletion(
  * the transcript. The wire base already carries every shared field (`name`,
  * `input`, `result`, the risk/approval fields, the `risk*Options` ladders), so
  * we only layer the client-only live state: the stable `id`. The `id` is the
- * provider tool-use id the wire now carries — the same id the live
+ * provider tool-use id the wire now carries - the same id the live
  * `tool_use_start` stream uses, so reconcile matches snapshot and stream tool
  * calls by it. We fall back to a positional synthesized id only for daemons
  * predating the wire `id` field. Execution `status` is not stored; it is
@@ -159,7 +159,7 @@ export function normalizeContentOrder(
  * The daemon emits `contentBlocks` directly from the model-native content
  * (`renderHistoryContent`) as the authoritative, single-ordered list of
  * text / thinking / tool_use / surface / attachment blocks. Any defined value
- * — including an empty array — is returned verbatim: the server having sent
+ * (including an empty array) is returned verbatim: the server having sent
  * the field at all means it is authoritative (an empty list is a genuinely
  * contentless message, not a missing projection), so the renderer consumes
  * the canonical wire shape with no client-side reshaping.
@@ -297,7 +297,7 @@ export async function getChatHistory(
  * Default page size for reconciliation/seq snapshot fetches. The silent-stall
  * watchdog and post-send seq probes only ever inspect the conversation tail
  * (the current turn and any newly-appended rows) plus the snapshot `seq`, so
- * pulling the latest page is sufficient — and avoids re-downloading the entire
+ * pulling the latest page is sufficient, and avoids re-downloading the entire
  * conversation, which on a long chat is a large payload fetched alongside the
  * paginated history query that already loads the same tail.
  */
@@ -318,7 +318,7 @@ export const RECONCILE_LATEST_PAGE_LIMIT = 50;
  * of the full conversation. Reconciliation and seq probes use this: they only
  * read the tail and `seq`, both of which the `page=latest` response carries
  * (the daemon emits `seq`/`processing` on the paginated path identically to the
- * full-snapshot path). Omit it — as the inspector does — to download every
+ * full-snapshot path). Omit it (as the inspector does) to download every
  * message, which the inspector genuinely needs to enumerate the conversation.
  */
 export async function fetchConversationMessages(
@@ -351,7 +351,7 @@ export type PostMessageResult =
       assistantId: string;
       /** The authoritative conversation id from the assistant. Always
        *  populated regardless of whether the caller supplied an id on
-       *  input — on the server-minted flow this is the freshly minted
+       *  input - on the server-minted flow this is the freshly minted
        *  id, on the legacy flow it's the resolved/echoed id. */
       conversationId: string;
       messageId: string;
@@ -365,7 +365,7 @@ export type PostMessageResult =
       assistantId: string;
       /** The authoritative conversation id from the assistant. Always
        *  populated regardless of whether the caller supplied an id on
-       *  input — on the server-minted flow this is the freshly minted
+       *  input - on the server-minted flow this is the freshly minted
        *  id, on the legacy flow it's the resolved/echoed id. */
       conversationId: string;
       requestId?: string;
@@ -376,7 +376,7 @@ export type UploadAttachmentResult =
   | {
       ok: true;
       id: string;
-      /** Stored metadata — may differ from the uploaded file when the
+      /** Stored metadata - may differ from the uploaded file when the
        *  assistant normalizes the format (e.g. HEIC stored as JPEG). */
       filename?: string;
       mimeType?: string;
@@ -487,7 +487,7 @@ export type PostChatMessageOptions = Pick<
   | "bypassSecretCheck"
   | "scripted"
 > & {
-  /** PreChat onboarding context — see the `postChatMessage` docs. */
+  /** PreChat onboarding context - see the `postChatMessage` docs. */
   onboarding?: PreChatOnboardingContext;
 };
 
@@ -505,7 +505,7 @@ export type PostChatMessageOptions = Pick<
  *     (empty `tools`/`tasks` arrays are valid and represent "user skipped that
  *     screen").
  *   - `userName` and `assistantName` are included when defined (i.e. not
- *     `undefined`). Empty strings ARE preserved on the wire — Swift's
+ *     `undefined`). Empty strings ARE preserved on the wire - Swift's
  *     `if let` semantics in `MessageClient.swift` accept any non-nil value
  *     including `""`, so producers that intend to omit the field should
  *     pass `undefined` explicitly. Current callers trim-or-undefined
@@ -534,19 +534,19 @@ export async function postChatMessage(
   //
   // The single skip case is the server-minted flow: `conversationId ===
   // null` on a 0.8.6+ assistant. Caller is asking the assistant to mint
-  // a conversation row and echo its id back in the response — both
+  // a conversation row and echo its id back in the response - both
   // fields must be omitted so the assistant takes the mint branch (see
   // `assistant/src/runtime/routes/conversation-routes.ts`
   // `handleSendMessage`). Callers gate `null` on
   // `supportsServerMintedConversation()`.
   //
-  // Pre-0.8.6 assistants always receive `conversationKey` — including
+  // Pre-0.8.6 assistants always receive `conversationKey` - including
   // `conversationKey: null` for safety, since they have no mint branch
   // and need the legacy create-or-lookup path either way.
   const body: MessagesPostData["body"] = {
     content,
     sourceChannel: "cadet",
-    // The embedding shell's interface — turns record the desktop client the
+    // The embedding shell's interface - turns record the desktop client the
     // user is actually using. "web" in a plain browser.
     interface: getClientInterfaceId(),
     clientOs: detectClientOs(),
@@ -583,7 +583,7 @@ export async function postChatMessage(
   if (clientMessageId) {
     body.clientMessageId = clientMessageId;
   }
-  // Per-conversation model profile for the conversation this message mints — a
+  // Per-conversation model profile for the conversation this message mints - a
   // brand-new draft chat where the user picked a model in the composer before
   // sending. The daemon persists it as the conversation's `inferenceProfile`
   // override (see `conversation-routes.ts` `requestedInferenceProfile`). Omitted
@@ -594,7 +594,7 @@ export async function postChatMessage(
   if (inferenceProfile) {
     body.inferenceProfile = inferenceProfile;
   }
-  // Per-chat plugin selection for the conversation this message mints — the
+  // Per-chat plugin selection for the conversation this message mints - the
   // user picked an explicit plugin set in the composer before sending. The
   // daemon persists it as the conversation's enabled-plugin set. Omitted when
   // `null`/`undefined` so the conversation inherits the default set. The caller
@@ -609,7 +609,7 @@ export async function postChatMessage(
   }
   // Single-use override for the daemon's `secret_blocked` ingress guard,
   // set only when the user explicitly confirmed a client-side blocked send
-  // (the composer's "Send anyway" action). Applies to this message alone —
+  // (the composer's "Send anyway" action). Applies to this message alone -
   // never persisted, and omitted from every ordinary send.
   if (bypassSecretCheck) {
     body.bypassSecretCheck = true;
@@ -703,7 +703,7 @@ export async function postChatMessage(
     // The daemon's non-standard error envelopes use `errorBody.error` as a
     // bare code string (e.g. "secret_blocked") and `errorBody.message` for
     // the user-facing copy. Treat `errorBody.error` (string) only as a code
-    // candidate, never as the user-facing `detail` — otherwise the UI shows
+    // candidate, never as the user-facing `detail` - otherwise the UI shows
     // the raw code instead of the friendly explanation.
     return {
       ok: false,
@@ -741,7 +741,7 @@ export async function postChatMessage(
     };
   }
 
-  // The assistant is the source of truth for the conversation id —
+  // The assistant is the source of truth for the conversation id -
   // `handleSendMessage` returns it on every success path (echoed when
   // the caller supplied one, minted when both wire fields were
   // omitted). Treat a missing id as a contract violation so the caller
@@ -749,7 +749,7 @@ export async function postChatMessage(
   // URL navigation, draft resolution).
   //
   // Followup: once `PostMessageResult` lives in the assistant API
-  // schema, swap this for a zod parse — at that point `conversationId`
+  // schema, swap this for a zod parse - at that point `conversationId`
   // will be guaranteed-present by the schema and this branch becomes
   // unreachable.
   const resolvedConversationId =

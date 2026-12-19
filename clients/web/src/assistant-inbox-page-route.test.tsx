@@ -2,8 +2,8 @@
  * The inbox route as the wizard lands on it after an upgrade: entitled, with
  * no address and no domain, it is the setup card with the handle open; once
  * Confirm registers the address, it is the mailbox. Since #774 the email and
- * domain surfaces are plain `fetch` at scoped assistant paths — no generated
- * sdk to mock — so the data seam is a fetch router below; the daemon legs
+ * domain surfaces are plain `fetch` at scoped assistant paths - no generated
+ * sdk to mock, so the data seam is a fetch router below; the daemon legs
  * stay mocked at their generated module boundary.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -82,7 +82,7 @@ const json = (body: unknown, status = 200) =>
   });
 
 // The operator paths key on the RESOLVED assistant's id (the handle, from
-// the store), not the active-assistant id — match on the tail after the id.
+// the store), not the active-assistant id - match on the tail after the id.
 const routes = new Map<string, (init?: RequestInit) => Promise<Response>>();
 
 routes.set(`GET email-addresses/`, () =>
@@ -117,7 +117,7 @@ routes.set(`POST domains/`, async (init) => {
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = String(input).split("?")[0];
-  // .../v1/assistants/{id}/{tail} — the tail carries the surface.
+  // .../v1/assistants/{id}/{tail} - the tail carries the surface.
   const tail = path.split("/assistants/")[1]?.split("/").slice(1).join("/");
   const handler = routes.get(
     `${(init?.method ?? "GET").toUpperCase()} ${tail ?? ""}`,

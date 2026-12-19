@@ -124,7 +124,7 @@ export const LabeledTabs: Story = {
   ),
 };
 
-// Single-page form (top-level fields, no pages) — no progress indicator.
+// Single-page form (top-level fields, no pages) - no progress indicator.
 export const SinglePage: Story = {
   render: () => (
     <FormPreview

@@ -99,7 +99,7 @@ function CostDisplay({
   return (
     <div className="inline-flex w-fit items-baseline gap-1.5 rounded-md bg-[var(--surface-sunken)] px-2.5 py-1">
       <span className="text-title-small text-[var(--content-default)]">
-        {costStatus === "error" ? "—" : costLabel}
+        {costStatus === "error" ? "-" : costLabel}
       </span>
       <span className="text-body-small-default text-[var(--content-tertiary)]">
         {t("scheduleSummaryCard.costCaption", {

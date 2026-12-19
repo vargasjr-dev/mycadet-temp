@@ -159,7 +159,7 @@ export function SystemTasksSection({
     return null;
   }
 
-  // Aggregate only the visible jobs — a hidden job's query can still hold
+  // Aggregate only the visible jobs - a hidden job's query can still hold
   // cached usage (e.g. consolidation after memory is turned off).
   const readyUsages = [
     ...(showHeartbeat ? [heartbeatUsage] : []),
@@ -242,7 +242,7 @@ export function SystemTasksSection({
                 // switch is off, not memory itself.
                 t("systemTasksSection.retrospectivePausedHelper")
           }
-          // Always null — retrospectives are event-driven, not scheduled;
+          // Always null - retrospectives are event-driven, not scheduled;
           // the row simply omits the "Next:" timestamp.
           nextRunAt={retrospectiveConfig.nextRunAt}
           lastRunAt={retrospectiveConfig.lastRunAt}

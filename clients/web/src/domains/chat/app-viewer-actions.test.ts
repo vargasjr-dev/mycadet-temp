@@ -36,7 +36,7 @@ afterEach(() => {
   });
 });
 
-describe("handleAppViewerAction — relay_prompt", () => {
+describe("handleAppViewerAction - relay_prompt", () => {
   it("relays to the active conversation without touching the view", () => {
     useConversationStore.setState({ activeConversationId: "conv-1" });
     showOpenAppRoute({ conversationId: "conv-1", mainView: "app-editing" });
@@ -120,7 +120,7 @@ describe("handleAppViewerAction — relay_prompt", () => {
   });
 });
 
-describe("handleAppViewerAction — set_view", () => {
+describe("handleAppViewerAction - set_view", () => {
   it("'chat' closes the viewer and lands on the conversation URL", () => {
     useConversationStore.setState({ activeConversationId: "conv-1" });
     showOpenAppRoute({ conversationId: "conv-1" });
@@ -216,7 +216,7 @@ describe("handleAppViewerAction — set_view", () => {
   });
 });
 
-describe("handleAppViewerAction — open_conversation", () => {
+describe("handleAppViewerAction - open_conversation", () => {
   it("navigates to the specified conversation without sending a prompt", () => {
     useConversationStore.setState({ activeConversationId: "old-conv" });
     const ctx = makeCtx();
@@ -261,7 +261,7 @@ describe("handleAppViewerAction — open_conversation", () => {
   });
 });
 
-describe("handleAppViewerAction — other", () => {
+describe("handleAppViewerAction - other", () => {
   it("ignores unknown actions and empty prompts", () => {
     useConversationStore.setState({ activeConversationId: "conv-1" });
     useViewerStore.setState({ mainView: "app", openedAppState: SAMPLE_APP });

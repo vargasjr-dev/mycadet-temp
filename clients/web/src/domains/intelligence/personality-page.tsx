@@ -1,5 +1,5 @@
 /**
- * The personality page — drilled into from the assistant overview. Same
+ * The personality page - drilled into from the assistant overview. Same
  * avatar-tinted stage (eyes peeking from the bottom) with the five trait
  * sliders from research onboarding; "Update personality" composes the
  * slider values into the personality system-message and runs it as an

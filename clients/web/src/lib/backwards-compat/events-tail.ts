@@ -1,7 +1,7 @@
 /**
  * Backwards-compat gate: server-side event-tail catch-up.
  *
- * The daemon build stamped in `MIN_VERSION` adds `GET /events/tail` — the
+ * The daemon build stamped in `MIN_VERSION` adds `GET /events/tail` - the
  * request/response twin of reconnecting the SSE stream with `lastSeenSeq`.
  * It returns the daemon's ring-buffered events for one conversation above
  * a seq anchor, so a recovery reconcile can pair a `/messages` snapshot
@@ -20,7 +20,7 @@
  *
  * The floor is pinned to the exact dev build that introduced the endpoint
  * (`dev.<timestamp>.<sha>`) rather than the bare `0.10.7` base so that
- * `0.10.7-dev.*` builds PREDATING the endpoint are correctly excluded —
+ * `0.10.7-dev.*` builds PREDATING the endpoint are correctly excluded -
  * they would otherwise be treated as "ahead of" the stable base by
  * `supportsVersion` and falsely report support, causing the client to
  * skip the loop while `/events/tail` 404s. Note the tradeoff (see

@@ -1,16 +1,16 @@
 /**
  * Ambient declaration of the `window.cadet` bridge exposed by the Electron
  * preload script (see `clients/macos/src/preload/index.ts`). Types are imported
- * from `@mycadet/ipc-contract` — the single source of truth for IPC payload
+ * from `@mycadet/ipc-contract` - the single source of truth for IPC payload
  * shapes shared by main, preload, and renderer.
  *
  * Feature code in `clients/web/` should NOT call `window.cadet.*` directly.
  * Instead, wrap each persisted capability in a per-feature module under
  * `clients/web/src/runtime/` with named functions (see `native-biometric.ts`
  * for the established shape: `isBiometricEnabled()` / `setBiometricEnabled()`).
- * The module owns the cross-platform branch — `isElectron()` calls into
+ * The module owns the cross-platform branch - `isElectron()` calls into
  * `window.cadet`, `isNativePlatform()` calls Capacitor, and the web branch
- * uses `localStorage` — so consumers stay platform-agnostic.
+ * uses `localStorage`, so consumers stay platform-agnostic.
  */
 import type {
   AppVersionInfo,
@@ -349,7 +349,7 @@ declare global {
 
 /**
  * True when the renderer is running inside the Electron host. Safe to call
- * server-side / before hydration — falls through to `false` when `window`
+ * server-side / before hydration - falls through to `false` when `window`
  * isn't defined yet.
  *
  * Use this to branch behavior that differs between the web host and the

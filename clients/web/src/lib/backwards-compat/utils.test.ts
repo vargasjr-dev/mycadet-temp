@@ -106,7 +106,7 @@ describe("useAssistantSupports", () => {
     expect(check("0.10.0-dev.202606211252.5cf8576", min)).toBe(true);
     expect(check("0.10.0-dev.202606211300.abcdef", min)).toBe(true);
     expect(check("0.10.0-dev.202606211200.abcdef", min)).toBe(false);
-    // Different base — higher base wins regardless of dev suffix.
+    // Different base - higher base wins regardless of dev suffix.
     expect(check("0.10.0-dev.202606211252.5cf8576", "0.10.1")).toBe(false);
     expect(check("0.10.1-dev.1", "0.10.0-dev.202606211252.5cf8576")).toBe(true);
   });

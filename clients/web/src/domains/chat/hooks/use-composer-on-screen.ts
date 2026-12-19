@@ -11,9 +11,9 @@
  * like the inspector (`/assistant/conversations/:id/inspect`) render no
  * composer.
  *
- * Extracted so the two live-voice surfaces that gate on it — the full-screen
+ * Extracted so the two live-voice surfaces that gate on it - the full-screen
  * voice room ({@link useIsVoiceRoomVisible}) and the title-bar session pill
- * ({@link VoiceSessionPillHost}) — derive the predicate from one place and can
+ * ({@link VoiceSessionPillHost}) - derive the predicate from one place and can
  * never drift.
  */
 

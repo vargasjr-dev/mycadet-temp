@@ -1,5 +1,5 @@
 /**
- * Tests for `inspector-detail-api.ts` — the lazy per-call context
+ * Tests for `inspector-detail-api.ts` - the lazy per-call context
  * fetch. Mocks the generated daemon `client` to stage responses and
  * assert request shape, including the 404 → `null` legacy fallback.
  */

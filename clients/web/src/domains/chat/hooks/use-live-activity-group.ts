@@ -25,7 +25,7 @@ import type { ToolCallCardItem } from "@/domains/chat/utils/tool-call-card-utils
 
 /**
  * The store slices that decide whether a process tool call (`run_workflow`,
- * `acp_spawn`, backgrounded `bash`) is "card-backed" — rendered by its own
+ * `acp_spawn`, backgrounded `bash`) is "card-backed" - rendered by its own
  * inline process card at the transcript level, and therefore suppressed from
  * the activity group's steps. Membership-only reads; the full stores satisfy
  * the shapes structurally.
@@ -152,8 +152,8 @@ export function mergeTurnActivity(groups: readonly ContentBlockGroup[]): {
 /**
  * The ordered card items + tool calls of one activity group, re-derived from
  * the rendered transcript (server history ⊕ the in-flight turn) on every
- * render so an OPEN activity-steps panel streams — new steps append, running
- * steps settle — instead of freezing the snapshot captured when the panel was
+ * render so an OPEN activity-steps panel streams - new steps append, running
+ * steps settle - instead of freezing the snapshot captured when the panel was
  * opened. The group-level sibling of {@link useLiveThinkingText} /
  * {@link useLiveToolCall}, sharing {@link activityItemsToCardData} and the
  * card-backed process suppression with the transcript's `MultiActivityGroup`

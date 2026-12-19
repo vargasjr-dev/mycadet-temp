@@ -15,11 +15,11 @@ import { StreamingShimmerText } from "@/domains/chat/components/streaming-shimme
  * fade) so the card-wide motion vocabulary stays consistent. Slightly
  * tighter `duration` since text labels feel snappier than chip swaps.
  *
- * Honours `prefers-reduced-motion` — falls back to an opacity-only fade
+ * Honours `prefers-reduced-motion` - falls back to an opacity-only fade
  * with duration 0.
  *
  * `currentStepInfo` accepts a `ReactNode` (not just a string) so callers
- * can pass rich content — e.g. the lone web-search link passes a
+ * can pass rich content, e.g. the lone web-search link passes a
  * `<WebsiteCarousel />` in carousel mode while other consumers pass plain
  * text. The component compares `info` references via `Object.is` so memoised
  * nodes (e.g. the carousel) don't trigger a transition on every parent render.
@@ -38,13 +38,13 @@ const HEADER_STEP_MIN_DWELL_MS = 400;
 /**
  * Latch a value to its previous render until at least `minDwellMs` has
  * elapsed, then update to the latest pending value. Multiple updates inside
- * the window collapse into the final one — last value always wins.
+ * the window collapse into the final one - last value always wins.
  *
  * Used to throttle the header step (title + info tuple) so the user can
  * actually read each step before it transitions out, regardless of how
  * fast the daemon streams metadata.
  *
- * When `bypass` is `true`, the dwell is skipped entirely — the latest value
+ * When `bypass` is `true`, the dwell is skipped entirely - the latest value
  * is applied synchronously on the next effect tick and any pending timer is
  * cancelled. Used by callers that need terminal-state values (e.g.
  * `complete`) to land immediately instead of trailing the loading-state
@@ -68,7 +68,7 @@ function useThrottledValue<T>(
       pending.current = null;
       return;
     }
-    // Bypass mode flushes immediately — terminal-state header content (e.g.
+    // Bypass mode flushes immediately - terminal-state header content (e.g.
     // green check + "Searched the web") must appear in the same paint as
     // the icon swap, not 400ms later.
     if (bypass) {
@@ -84,7 +84,7 @@ function useThrottledValue<T>(
     pending.current = value;
     const nowMs = Date.now();
     if (lastChangeAt.current === null) {
-      // First swap — anchor the dwell clock to "now" so the very first
+      // First swap - anchor the dwell clock to "now" so the very first
       // transition still respects `minDwellMs`.
       lastChangeAt.current = nowMs;
     }
@@ -94,7 +94,7 @@ function useThrottledValue<T>(
       clearTimeout(timer.current);
     }
     timer.current = setTimeout(() => {
-      // Land on whatever the latest pending value is — newer updates that
+      // Land on whatever the latest pending value is - newer updates that
       // arrived while we were waiting will have overwritten it.
       if (pending.current !== null) {
         setDisplayed(pending.current);
@@ -141,21 +141,21 @@ export function HeaderStepCarousel({
    * the old content out and the new content in. When the header's only
    * changing part is a live value (e.g. a ticking "Working for 8s"), pass a
    * constant key here so the same element stays mounted and the text updates
-   * in place — no per-tick slide.
+   * in place - no per-tick slide.
    */
   animationKey?: string;
   /**
    * When `true`, the primary header label (the title, or the promoted
-   * title-less info text) renders through {@link StreamingShimmerText} — the
+   * title-less info text) renders through {@link StreamingShimmerText} - the
    * avatar-tinted gradient sweep that marks in-flight work. Secondary info
    * subtext stays plain.
    */
   shimmer?: boolean;
   /**
    * Inline (bare-header) mode, passed through from the shell's `bare`
-   * variant. The primary label mirrors the inline `SingleActivity` link —
+   * variant. The primary label mirrors the inline `SingleActivity` link -
    * 13px medium in `--content-secondary`, flush left (no `ml-1`, since bare
-   * headers render no leading status icon) — so the multi-activity header
+   * headers render no leading status icon), so the multi-activity header
    * reads as the same affordance family and left-aligns with the links
    * around it. Boxed cards (web search, subagent) keep the Typography
    * emphasised title.
@@ -186,7 +186,7 @@ export function HeaderStepCarousel({
   // Stable per-frame key so identical sequential tuples don't trigger a
   // wasted transition. For string / number info we interpolate the value
   // directly; for ReactNode info we use a constant sentinel so the key
-  // changes only with the title — the info node's own React identity
+  // changes only with the title - the info node's own React identity
   // (preserved across renders by the caller via memoisation) drives
   // reconciliation of its subtree.
   const isTextInfo =
@@ -205,7 +205,7 @@ export function HeaderStepCarousel({
   // string, null, and undefined all count as "no info".
   const hasInfo = isTextInfo ? displayed.info !== "" : displayed.info != null;
 
-  // Some tools (e.g. bash) intentionally carry no collapsed-header title —
+  // Some tools (e.g. bash) intentionally carry no collapsed-header title -
   // the info subtext alone is the label. When the title is empty we drop both
   // the title element and the leading pipe, and promote the info into the
   // primary (emphasised) slot so it doesn't read as de-emphasised subtext.
@@ -236,7 +236,7 @@ export function HeaderStepCarousel({
       >
         {hasTitle ? (
           inline ? (
-            // typography: off-scale — pixel-matches the inline
+            // typography: off-scale - pixel-matches the inline
             // `SingleActivity` label (13px medium, secondary) so the bare
             // multi-activity header reads as the same affordance.
             // `leading-[16px]` overrides the Button's `label-medium-default`
@@ -282,7 +282,7 @@ export function HeaderStepCarousel({
                 // Title-less inline header: the info IS the primary label, so
                 // it takes the same off-scale `SingleActivity`-matched style
                 // as the inline title above (13px medium, secondary, flush
-                // left — no `ml-1` since it's the row's first element).
+                // left - no `ml-1` since it's the row's first element).
                 <span className="block min-w-0 flex-1 truncate text-left text-[13px] font-medium leading-[16px] text-[var(--content-secondary)]">
                   {shimmer && typeof displayed.info === "string" ? (
                     <StreamingShimmerText>
@@ -302,8 +302,8 @@ export function HeaderStepCarousel({
                   }
                   // `body-small-default` ships line-height: 1, which clips
                   // descenders (e.g. the "g" in "subagent") once `truncate`
-                  // adds overflow:hidden. Bump to 16px — the same ~1.3 ratio
-                  // the title's `body-medium-default` (18/14) uses — so the
+                  // adds overflow:hidden. Bump to 16px - the same ~1.3 ratio
+                  // the title's `body-medium-default` (18/14) uses, so the
                   // glyphs get vertical breathing room while staying centered.
                   // `ml-1` adds 4px on top of the row's `gap-1` (also 4px) so
                   // the descriptor sits ~8px clear of the `|` separator (or, when

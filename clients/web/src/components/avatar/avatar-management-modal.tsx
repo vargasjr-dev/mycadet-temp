@@ -42,17 +42,17 @@ interface AvatarManagementModalProps {
   onUploadImage: () => void;
   /** The accent was saved; the caller refetches the avatar. */
   onSaveAccent: () => void;
-  /** Current assistant name — shows the name editor when provided
+  /** Current assistant name - shows the name editor when provided
    *  together with `onRenameSubmit`. */
   assistantName?: string;
   /** Called with the new trimmed name; the caller runs the rename. */
   onRenameSubmit?: (name: string) => void;
-  /** A rename is in flight — the name editor locks and shows progress. */
+  /** A rename is in flight - the name editor locks and shows progress. */
   isRenaming?: boolean;
 }
 
 /** What the preview area shows: the character builder (primary) or the
- *  uploaded custom image (secondary — only reachable when one exists). */
+ *  uploaded custom image (secondary - only reachable when one exists). */
 type PreviewMode = "character" | "custom";
 
 function cycleIndex(
@@ -121,7 +121,7 @@ export function AvatarManagementModal({
     }
   }, [open, assistantName]);
 
-  // Start on the custom image when one is set, but only on open — mid-session
+  // Start on the custom image when one is set, but only on open - mid-session
   // prop refreshes (e.g. the post-upload refetch) must not yank the user out
   // of the builder.
   const wasOpenRef = useRef(false);
@@ -184,7 +184,7 @@ export function AvatarManagementModal({
     };
   }, [localUploadUrl]);
 
-  // Drop the local upload preview once the modal closes — the modal stays
+  // Drop the local upload preview once the modal closes - the modal stays
   // mounted between opens, and on the next open the parent's refetched
   // `customImageUrl` is the source of truth. Without this, a stale blob keeps
   // resurrecting the "uploaded image" affordance after the image was replaced
@@ -258,7 +258,7 @@ export function AvatarManagementModal({
         onRenameSubmit(trimmedDraft);
       }
 
-      // Traits are only written from the builder view — saving while viewing
+      // Traits are only written from the builder view - saving while viewing
       // the uploaded image keeps that image.
       const shouldSaveTraits =
         resolvedComponents && previewMode === "character";

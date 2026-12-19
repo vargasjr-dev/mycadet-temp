@@ -26,7 +26,7 @@ import {
 import { composerGlobalThresholdOptions } from "@/domains/chat/utils/draft-composer-configuration";
 
 /**
- * use-autonomy-selection — the composer's autonomy dial: the current level
+ * use-autonomy-selection - the composer's autonomy dial: the current level
  * plus the write that changes it (optimistically, then parked as a draft's
  * pending autonomy or serialized as the row's override, with the choice
  * recorded as `lastAutonomy` last).
@@ -68,7 +68,7 @@ export function useAutonomySelection() {
   const autonomy = AutonomySchema.safeParse(rawAutonomy).data ?? null;
   const autonomyReady = !!autonomy && !!id && (hasRow || supportsPreferences);
 
-  // All hooks have run — a conversation-less composer short-circuits here.
+  // All hooks have run - a conversation-less composer short-circuits here.
   if (!id) {
     return { autonomy: null, autonomyReady: false, selectAutonomy: noop };
   }
@@ -111,7 +111,7 @@ export function useAutonomySelection() {
       const selection = runSelection();
       // The preferences leg queues behind the selection in the write
       // serializer at selection time, so two chats' settling selections
-      // record `lastAutonomy` in selection order — the latest choice wins.
+      // record `lastAutonomy` in selection order - the latest choice wins.
       const preferencesSaved = saveLastAutonomy(selection, value).catch(() => {
         if (
           useComposerStore.getState().sessionGeneration === sessionGeneration
@@ -150,7 +150,7 @@ export function useAutonomySelection() {
 
   /**
    * The preferences leg of a selection: waits for the write to settle, then
-   * records the choice as `lastAutonomy` in the composer settings — only
+   * records the choice as `lastAutonomy` in the composer settings - only
    * when the assistant supports preferences and the session that started
    * the selection is still the one on screen.
    */

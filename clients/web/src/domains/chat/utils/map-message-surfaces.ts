@@ -3,7 +3,7 @@
  *
  * The transcript renders surfaces straight off the `surface` blocks in
  * `contentBlocks`, so any client-side change to a surface (data/title refresh,
- * optimistic completion, dismissal) must patch the block copy too — otherwise
+ * optimistic completion, dismissal) must patch the block copy too - otherwise
  * the change never reaches the screen. A `surface` block is matched to its
  * positional `surfaces` entry by `surfaceId`, the same key the streaming and
  * ingest builders use.

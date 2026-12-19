@@ -11,7 +11,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 
 // Stub the avatar renderer so rows don't depend on the lazily-imported bundled
-// SVG chunk. (Mock the renderer, not `useBundledAvatarComponents` — Bun module
+// SVG chunk. (Mock the renderer, not `useBundledAvatarComponents` - Bun module
 // mocks are process-global and survive `mock.restore()`, so mocking the hook
 // here would leak into other files' tests that rely on the real one.)
 mock.module("@/components/avatar-renderer", () => ({

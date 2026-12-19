@@ -153,7 +153,7 @@ const SETTINGS_TAB_ROUTE_ALIASES: Record<string, string> = {
   // General, so the archive alias carries the ?tab= param.
   archive: `${routes.settings.debug}?tab=archive`,
   // The billing/usage client-tab names all land on the same page: the
-  // settings usage page is plain now (no in-page tabs — billing management
+  // settings usage page is plain now (no in-page tabs - billing management
   // moved off web to the cloud's account pages).
   billing: routes.settings.usage,
   "billing & usage": routes.settings.usage,

@@ -23,11 +23,11 @@ import { useTranslation } from "@/i18n";
 /**
  * Inline PDF preview rendered via pdfjs-dist canvas. Bypasses Safari/WebKit
  * iframe sandbox restrictions that block PDF plugin rendering (WHATWG HTML
- * spec removed "secured plugins" — sandboxed iframes never display PDFs on
+ * spec removed "secured plugins" - sandboxed iframes never display PDFs on
  * WebKit). Works identically on all platforms including WKWebView/Capacitor.
  *
- * @see https://github.com/nicedoc/nicedoc/pull/6946 — WHATWG spec change
- * @see https://bugs.webkit.org/show_bug.cgi?id=118859 — WebKit sandbox+PDF
+ * @see https://github.com/nicedoc/nicedoc/pull/6946 - WHATWG spec change
+ * @see https://bugs.webkit.org/show_bug.cgi?id=118859 - WebKit sandbox+PDF
  */
 
 /**

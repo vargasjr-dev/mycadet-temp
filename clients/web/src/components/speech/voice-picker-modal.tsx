@@ -1,6 +1,6 @@
 /**
  * The voice-picker modal: the full catalog with every voice's description on
- * its own line and a per-voice preview — what a cramped trigger can't hold.
+ * its own line and a per-voice preview - what a cramped trigger can't hold.
  * Serves the callers with no dialog of their own to host the list: the
  * voice-room settings popover and the Settings voice card.
  *
@@ -11,7 +11,7 @@
  * voice is chosen the same way everywhere.
  *
  * Selection is held here rather than left to the list so a pick doesn't close
- * the modal — auditioning several voices in a row is the whole point, and each
+ * the modal - auditioning several voices in a row is the whole point, and each
  * one hot-applies on the assistant's next reply (there is nothing to save).
  * Done is the only exit, and it waits out an in-flight write.
  */
@@ -38,7 +38,7 @@ export function VoicePickerModal({
     <Modal.Root open={open} onOpenChange={onOpenChange}>
       <Modal.Content size="md">
         {/* The picker's own component, so its daemon queries run only while the
-            modal is open — hosts keep this mounted across a whole session (the
+            modal is open - hosts keep this mounted across a whole session (the
             voice room parks it outside its popover), and a closed dialog has no
             business holding a React Query subscription. */}
         <VoicePickerContent onDone={() => onOpenChange(false)} />

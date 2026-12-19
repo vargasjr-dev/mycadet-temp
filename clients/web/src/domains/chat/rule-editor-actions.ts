@@ -1,7 +1,7 @@
 /**
  * Trust-rule editor interaction handlers.
  *
- * Stateless imperative functions — no React hooks, no component state.
+ * Stateless imperative functions - no React hooks, no component state.
  * Coordinates opening the rule editor, fetching LLM suggestions,
  * and persisting rules via the trust-rules API.
  */
@@ -335,7 +335,7 @@ export function fireSuggestion(params: {
         useRuleEditorStore.getState().updateRuleEditorContext({ suggestion });
       }
     } catch {
-      // Suggestion is best-effort — silently ignore failures.
+      // Suggestion is best-effort - silently ignore failures.
     }
   })();
 }
@@ -391,7 +391,7 @@ export function handleOpenRuleEditorForToolCall(
           );
         }
       } catch {
-        // Failed to fetch matched rule — fall through to create mode.
+        // Failed to fetch matched rule - fall through to create mode.
       }
     }
 

@@ -6,7 +6,7 @@
  * without waiting for a child route to mount and register a callback.
  *
  * Search-specific state (query, selectedIndex, results) stays local to
- * `useCommandPalette` — it resets whenever `isOpen` transitions to false.
+ * `useCommandPalette` - it resets whenever `isOpen` transitions to false.
  */
 
 import { create } from "zustand";

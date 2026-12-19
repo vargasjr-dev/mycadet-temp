@@ -26,7 +26,7 @@ const isKnownUnsupportedDesktopBrowser = (): boolean => {
  *
  * iPadOS 13+ sends a macOS user agent by default ("Request Desktop Website"),
  * so `navigator.userAgent` alone misses iPads. We detect them via
- * `navigator.maxTouchPoints > 1` combined with a Mac platform string —
+ * `navigator.maxTouchPoints > 1` combined with a Mac platform string -
  * real Macs report 0 or 1 touch points.
  *
  * Ref: https://developer.apple.com/forums/thread/119186
@@ -163,7 +163,7 @@ export function clientOsDisplayName(clientOs: ClientOs): string {
 
 /**
  * Detect the Electron host OS from the renderer's navigator. The bridge
- * carries no host marker — the desktop shell always runs on its own OS, so
+ * carries no host marker - the desktop shell always runs on its own OS, so
  * the platform string is the single source.
  */
 export function detectElectronHostOS(): ElectronHostOS | null {
@@ -194,7 +194,7 @@ export function resolveDesktopHostOS(): ElectronHostOS {
  * (`assistant/src/daemon/conversation-runtime-assembly.ts`).
  *
  * It must NOT drive the message body's `interface` field or the
- * `X-Cadet-Interface-Id` registration header — those are the *transport*
+ * `X-Cadet-Interface-Id` registration header - those are the *transport*
  * surface and are intentionally hardcoded to `"web"` (the web/native/macOS
  * apps all run this one renderer = one transport). The daemon keys host-proxy
  * and transport capabilities off that transport interface, so reporting the OS
@@ -229,12 +229,12 @@ export function detectClientOs(): ClientOs {
 }
 
 /**
- * True only on the native Capacitor iOS runtime (the WKWebView shell) —
+ * True only on the native Capacitor iOS runtime (the WKWebView shell) -
  * `Capacitor.isNativePlatform()` AND `Capacitor.getPlatform() === "ios"`.
  *
  * Distinct from `isIOSBrowser()` (iOS mobile Safari/Chrome, NOT the shell) and
  * from `isNativePlatform()` (true for the iOS AND Android shells). Use this to
- * gate iOS-shell-only behavior — most notably any pre-permission UI before an
+ * gate iOS-shell-only behavior - most notably any pre-permission UI before an
  * OS permission alert (`getUserMedia`, `Notification.requestPermission`, etc.),
  * which per `docs/CAPACITOR.md` § OS permission requests must be skipped (or
  * carry zero exit affordances) so it leads directly to the system alert per
@@ -298,7 +298,7 @@ function browserFromBrands(
  * `userAgentData`). Order matters: Edge UAs contain "Chrome/", Chrome and
  * Firefox UAs contain "Safari/", so Safari's `Version/` pattern goes last.
  * iOS third-party browsers use injected engine tokens (EdgiOS / CriOS /
- * FxiOS — same token set as `isSafariBrowser`).
+ * FxiOS - same token set as `isSafariBrowser`).
  */
 function browserFromUserAgent(ua: string): BrowserInfo | null {
   const patterns = [
@@ -335,7 +335,7 @@ export function detectBrowserInfo(): BrowserInfo {
 }
 
 // ---------------------------------------------------------------------------
-// React hooks — safe thin wrappers for use in component render bodies
+// React hooks - safe thin wrappers for use in component render bodies
 // ---------------------------------------------------------------------------
 
 const noop = () => () => {};

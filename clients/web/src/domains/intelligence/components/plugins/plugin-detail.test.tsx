@@ -5,7 +5,7 @@
  * drifted behind the marketplace pin. The back button invokes `onBack`.
  *
  * `PluginDetail` is callback-driven with no routing, so there's no
- * `MemoryRouter` or identity-store seeding here — just the React Query cache
+ * `MemoryRouter` or identity-store seeding here - just the React Query cache
  * pre-populated so the detail (and, for installed copies, the drift inspect)
  * queries resolve on mount instead of hitting the network. Uses
  * `@testing-library/react` (happy-dom) so the back-button click can be
@@ -41,8 +41,8 @@ const ASSISTANT_ID = "asst-1";
 const LOCAL_COMMIT = "60a392b0000000000000000000000000000000aa";
 const REMOTE_COMMIT = "3eae1820000000000000000000000000000000bb";
 
-const PACKAGE = "\u{1F4E6}"; // 📦 — external (catalog) glyph
-const PUZZLE = "\u{1F9E9}"; // 🧩 — local glyph
+const PACKAGE = "\u{1F4E6}"; // 📦 - external (catalog) glyph
+const PUZZLE = "\u{1F9E9}"; // 🧩 - local glyph
 
 const realFetch = globalThis.fetch;
 
@@ -429,7 +429,7 @@ describe("PluginDetail", () => {
   });
 
   test("gate off (older daemon) renders no <img> even with hasIcon", () => {
-    // Version stays null (default) — the daemon doesn't serve the icon endpoint.
+    // Version stays null (default) - the daemon doesn't serve the icon endpoint.
     const { container } = renderDetail(
       "simple-memory",
       {

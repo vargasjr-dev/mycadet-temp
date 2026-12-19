@@ -7,7 +7,7 @@ import type { DisplayAttachment } from "@/types/attachment-types";
 //     [File attachment] <filename>, type=<mime>[, size=<human-readable>]
 //
 // Optional `Attachment text: …` lines may follow when the daemon extracted
-// text from the file; we discard those — they are LLM context, not user copy.
+// text from the file; we discard those - they are LLM context, not user copy.
 const ATTACHMENT_LINE_RE =
   /^\[File attachment\] (.+?), type=([^,\n]+?)(?:, size=([^\n]+))?$/;
 
@@ -52,7 +52,7 @@ function parseHumanReadableSize(s: string): number {
  * server sync) to keep displayed message content clean.
  *
  * The synthesized `id` is prefixed `rehydrated:` so callers can tell these
- * stubs from real upload ids — the modal's `/v1/.../attachments/{id}/content`
+ * stubs from real upload ids - the modal's `/v1/.../attachments/{id}/content`
  * fetch will 404 against a rehydrated id and fall through to its error state.
  */
 export function parseAttachmentSummariesFromContent(content: string): {
@@ -65,7 +65,7 @@ export function parseAttachmentSummariesFromContent(content: string): {
     return { cleanedContent: content, attachments: undefined };
   }
 
-  // Only treat the marker as a summary block when it starts at line boundary —
+  // Only treat the marker as a summary block when it starts at line boundary -
   // otherwise it's just user text that happens to mention the phrase.
   const startsAtLineStart = idx === 0 || content[idx - 1] === "\n";
   if (!startsAtLineStart) {

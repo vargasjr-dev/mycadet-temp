@@ -4,13 +4,13 @@
  * own views), the voice-room settings popover (via `VoicePickerModal`), and the
  * Voice settings page (which renders it inline, having the room for it).
  *
- * Lives under `components/speech/` — alongside the shared TTS/STT provider
- * forms — because both the `chat` and `settings` domains render it, and domains
+ * Lives under `components/speech/` - alongside the shared TTS/STT provider
+ * forms - because both the `chat` and `settings` domains render it, and domains
  * don't import from each other.
  *
  * Each row shows the voice's short character description (e.g.
- * "American · warm, clear") — NOT the catalog's proper name (the assistant has
- * its own name) — with a per-row preview button and a check on the current
+ * "American · warm, clear") - NOT the catalog's proper name (the assistant has
+ * its own name) - with a per-row preview button and a check on the current
  * selection. The upstream provider ("ElevenLabs", "Deepgram") is shown as a
  * quiet badge only when `showSource` is set (the settings surfaces); the
  * first-run onboarding card leaves it off.
@@ -73,14 +73,14 @@ export interface VoiceListProps {
    * scrolls the dropdown out of view instead of the voices.
    */
   listClassName?: string;
-  /** Called after a voice is chosen — e.g. to close the picker modal. */
+  /** Called after a voice is chosen, e.g. to close the picker modal. */
   onSelect?: () => void;
   /**
-   * Controlled mode. Pass both to let the parent own the selection — the list
+   * Controlled mode. Pass both to let the parent own the selection - the list
    * calls `onChange` instead of writing to daemon config, so a batched form
    * (Models & Services) can hold the pick in a draft until Save. Omit both and
    * the list self-commits via {@link useCloudVoiceSelection} (instant
-   * hot-apply — the voice room and Voice settings picker).
+   * hot-apply - the voice room and Voice settings picker).
    */
   value?: string;
   onChange?: (model: string) => void;
@@ -92,7 +92,7 @@ export interface VoiceListProps {
   showSource?: boolean;
   /**
    * Add a provider dropdown above the list that scopes it to one upstream
-   * source (ElevenLabs, Deepgram, …), grouped by accent within that choice —
+   * source (ElevenLabs, Deepgram, …), grouped by accent within that choice -
    * the Voice-page picker modal. When on, the per-row source badge is dropped
    * (the chosen provider already labels the whole list) and the list gets more
    * height. The dropdown hides itself when the catalog has a single provider.
@@ -186,14 +186,14 @@ export function VoiceList({
     if (!autoScrollToSelected) {
       return;
     }
-    // `?.` on the method too — not every environment implements scrollIntoView.
+    // `?.` on the method too, not every environment implements scrollIntoView.
     selectedRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [autoScrollToSelected]);
 
   // Render nothing when there's no catalog, so the surrounding chrome collapses
   // with it. Uncontrolled surfaces also require the assistant to be managed
   // (`available`); a controlled parent (the Text-to-Speech card) owns that
-  // decision via its own draft provider, so gate only on having voices —
+  // decision via its own draft provider, so gate only on having voices -
   // otherwise switching the draft provider to Cadet would show an empty picker
   // until the first Save persists the provider.
   const hasCatalog = voices.length > 0;
@@ -260,7 +260,7 @@ export function VoiceList({
                   className={cn(
                     "flex cursor-pointer items-center gap-2 rounded-md px-3 py-2.5 transition-colors",
                     // Selected reads as a soft persistent fill + a trailing
-                    // check — not a form-field border.
+                    // check, not a form-field border.
                     isSelected
                       ? "bg-[var(--surface-active)]"
                       : "hover:bg-[var(--surface-hover)]",
@@ -304,7 +304,7 @@ export function VoiceList({
                         }
                         data-reveal=""
                         className="size-full"
-                        // Preview / stop only — don't let the row's select fire.
+                        // Preview / stop only - don't let the row's select fire.
                         onClick={(event) => {
                           event.stopPropagation();
                           if (isPreviewing) {

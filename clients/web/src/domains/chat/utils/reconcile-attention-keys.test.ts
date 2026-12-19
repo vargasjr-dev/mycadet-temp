@@ -1,5 +1,5 @@
 /**
- * Unit tests for reconcileAttentionKeys — a pure async function that
+ * Unit tests for reconcileAttentionKeys - a pure async function that
  * reconciles sidebar attention/processing state against the daemon's
  * pending-interactions snapshot.
  */
@@ -122,7 +122,7 @@ describe("reconcileAttentionKeys", () => {
 
     await reconcileAttentionKeys("asst-1", { pruneStale: true });
 
-    // State unchanged — the function returned early.
+    // State unchanged - the function returned early.
     const state = useConversationStore.getState();
     expect(state.attentionConversationIds.has("conv-keep")).toBe(true);
   });

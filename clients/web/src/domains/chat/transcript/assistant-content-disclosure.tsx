@@ -30,9 +30,9 @@ export interface AssistantContentDisclosureProps {
  * Collapses the intermediate work in a completed assistant response while
  * keeping it available on demand.
  *
- * The trigger is styled as one more inline activity link — same 13px medium
+ * The trigger is styled as one more inline activity link - same 13px medium
  * label, same `--content-secondary` tone, same trailing `ChevronRight` as
- * `SingleActivity` — so the row that turns the section reads as a peer of the
+ * `SingleActivity`, so the row that turns the section reads as a peer of the
  * rows it reveals rather than a second kind of control.
  *
  * The revealed run is a *branch* of the response, so it renders as a timeline:

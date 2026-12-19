@@ -2,7 +2,7 @@
  * Audio-reactive motion for the voice room's eyes.
  *
  * The eyes already blink, drift toward the cursor, and resize per session
- * state — but every one of those is driven by a timer, the pointer, or a
+ * state, but every one of those is driven by a timer, the pointer, or a
  * discrete state change. None of them is driven by sound, so through a whole
  * spoken turn the eyes hold exactly one pose. Against a band of waves that
  * *does* move, they read as artwork pasted on top.
@@ -12,14 +12,14 @@
  * animate. What it can address is the group as a whole, and two whole-group
  * gestures carry the two audio states:
  *
- * - `listening` — the eyes *open up* toward the speaker as the mic gets loud:
+ * - `listening` - the eyes *open up* toward the speaker as the mic gets loud:
  *   a widening dominated by `scaleY`, plus a small lift. Reads as attention.
- * - `responding` — the eyes ride the assistant's own voice with a rounder
+ * - `responding` - the eyes ride the assistant's own voice with a rounder
  *   `scale` pulse and a slight bounce, the same "energy going out" language
  *   the responding treatment uses behind them.
  *
  * Both are deliberately small (a few percent). The eyes are the room's
- * fixed point — the reference everything else moves against — so the goal is
+ * fixed point (the reference everything else moves against) so the goal is
  * for them to look *alive*, not to make them dance. Anything larger fights the
  * per-state resize tween and reads as the "spastic" pass that JARVIS-1263
  * already had to walk back.
@@ -33,7 +33,7 @@ import { useEffect, useRef } from "react";
 
 import { createAmplitudeSmoother } from "./voice-motion";
 
-/** Which gesture the eyes express — `null` silences the reaction entirely. */
+/** Which gesture the eyes express - `null` silences the reaction entirely. */
 export type VoiceEyeReaction = "listening" | "responding" | null;
 
 /**

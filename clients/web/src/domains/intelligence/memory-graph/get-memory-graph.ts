@@ -29,7 +29,7 @@ export function memoryGraphOptions(assistantId: string) {
     queryKey: ["memory-graph", assistantId] as const,
     // The daemon rebuilds the whole graph per request (page reads + a
     // selection-log scan), and the graph only changes on the timescale of
-    // memory writes — don't refire it on every window refocus.
+    // memory writes - don't refire it on every window refocus.
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<MemoryGraphResult> => {
       const { data, error, response } = await memorygraphGet({

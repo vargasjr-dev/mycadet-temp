@@ -7,7 +7,7 @@
  *    conversation-change reset must run *before* that capture; as a passive
  *    effect it would run *after* the child (effects fire children-first), so the
  *    card would capture a stale generation and then discard its own hydration as
- *    invalidated — leaving the card blank. Running the reset as a layout effect
+ *    invalidated - leaving the card blank. Running the reset as a layout effect
  *    closes that race because every layout effect fires before any passive one.
  *
  * 2. The conversation-switch reset clears a still-running subagent. Reconcile-
@@ -57,7 +57,7 @@ afterEach(() => {
   fetchSubagentDetail.mockClear();
 });
 
-describe("useConversationChangeEffects — reset ordering", () => {
+describe("useConversationChangeEffects - reset ordering", () => {
   test("resets the workflow store before a child's passive hydration effect captures generation", async () => {
     // Seed a stale run so the conversation-change reset actually bumps
     // `generation` (reset is a no-op-on-empty otherwise it still bumps, but a
@@ -93,7 +93,7 @@ describe("useConversationChangeEffects — reset ordering", () => {
   });
 });
 
-describe("useConversationChangeEffects — subagent reset on conversation switch", () => {
+describe("useConversationChangeEffects - subagent reset on conversation switch", () => {
   test("clears a still-running subagent when the conversation switches", () => {
     function Harness({ conversationId }: { conversationId: string }) {
       useConversationChangeEffects("asst-1", conversationId);
@@ -112,7 +112,7 @@ describe("useConversationChangeEffects — subagent reset on conversation switch
     });
     expect(useSubagentStore.getState().byId["sa-running"]).toBeDefined();
 
-    // Switching the active conversation must wipe the live subagent — otherwise
+    // Switching the active conversation must wipe the live subagent - otherwise
     // reconcile-on-hydration would preserve it into conversation B's store.
     rerender(<Harness conversationId="conv-B" />);
 

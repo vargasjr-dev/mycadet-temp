@@ -55,23 +55,23 @@ export interface EventStreamOptions {
    */
   onReconnect?: (cause: StreamReconnectCause) => void | Promise<void>;
   /**
-   * Fired when an SSE connection is genuinely established — the first frame
+   * Fired when an SSE connection is genuinely established - the first frame
    * (a data event or a heartbeat comment) has arrived, proving the lazily
-   * started fetch actually connected and bytes are flowing — for both the
+   * started fetch actually connected and bytes are flowing - for both the
    * initial connect and every internal reconnect attempt. Pairs with
    * {@link onStreamClose}.
    *
    * This is deliberately later than both the handle returned by
    * {@link subscribeEvents} (which exists synchronously, while the fetch is
    * still in flight and across every backoff retry) and the `client.sse.get`
-   * await (which only builds the lazy generator — the fetch fires on the
+   * await (which only builds the lazy generator - the fetch fires on the
    * first iterator pull). Keying off either would report "connected"
    * throughout a failing initial connect, when nothing is open.
    */
   onStreamOpen?: () => void;
   /**
-   * Fired when an established connection attempt ends — transport error,
-   * idle-watchdog abort, natural close, or cancel — before any reconnect
+   * Fired when an established connection attempt ends - transport error,
+   * idle-watchdog abort, natural close, or cancel - before any reconnect
    * backoff begins. Pairs with {@link onStreamOpen}; only fires for attempts
    * that previously opened.
    */
@@ -108,7 +108,7 @@ export interface EventStreamOptions {
    * defaults to omitting the tag entirely (absent tags read as
    * `"<absent>"` in Discover grouping).
    *
-   * Implementations should be cheap and synchronous — the callback fires
+   * Implementations should be cheap and synchronous - the callback fires
    * inside the watchdog `setTimeout` handler, before the abort cascade,
    * and must never throw.
    */
@@ -149,7 +149,7 @@ const LAST_SEEN_SEQ_WIRE_FIELD = "lastSeenSeq";
  * the latter opens `/events?lastSeenSeq=S` so the gap between the
  * `/messages` snapshot and the stream attaching is replayed.
  *
- * A fresh page load with no cursor seeded yet has nothing to resume —
+ * A fresh page load with no cursor seeded yet has nothing to resume -
  * the cursor is `null` and the param is omitted, byte-identical to a
  * cursor-less cold connect.
  */
@@ -167,7 +167,7 @@ function buildEventsQuery(): Record<string, string> {
  * events via the provided callback.  Automatically reconnects with
  * exponential backoff when the stream drops (up to
  * {@link STREAM_MAX_RECONNECT_ATTEMPTS} times).  Falls back silently if
- * all attempts are exhausted — callers should use the existing polling
+ * all attempts are exhausted - callers should use the existing polling
  * path as a fallback when `onError` fires.
  *
  * Returns a handle with a `cancel()` method to tear down the stream.
@@ -250,7 +250,7 @@ export function subscribeEvents(
           },
           signal: abortController.signal,
           // All reconnect behavior is owned by this function's
-          // reconnect() loop — SDK-level retries would bypass the
+          // reconnect() loop - SDK-level retries would bypass the
           // watchdog, debug registry, reconnect cursor, and the
           // onReconnect reconciliation callback.
           sseMaxRetryAttempts: 0,
@@ -262,7 +262,7 @@ export function subscribeEvents(
             // comments (which the SDK surfaces with `data === undefined`
             // because comment frames have no `data:` line).
             // The first frame of any kind proves the stream is genuinely
-            // live — the lazy fetch connected and bytes are flowing — so
+            // live (the lazy fetch connected and bytes are flowing) so
             // this, not handle creation or the generator-setup await, is
             // the real "connected" boundary. Pairs with onStreamClose.
             if (!cancelled && !streamOpened) {
@@ -295,8 +295,8 @@ export function subscribeEvents(
 
       // Arm the watchdog after the onReconnect callback resolves and
       // immediately before the for-await loop pulls the first chunk.
-      // client.sse.get returns a lazy async generator — the
-      // underlying fetch only kicks off on the first iterator pull —
+      // client.sse.get returns a lazy async generator - the
+      // underlying fetch only kicks off on the first iterator pull -
       // and onReconnect performs an HTTP reconcile roundtrip that can
       // take several seconds. Arming the timer earlier would charge
       // that reconcile time against idleTimeoutMs and could abort
@@ -323,7 +323,7 @@ export function subscribeEvents(
             continue;
           }
 
-          // Stream proved healthy — reset the reconnect counter so transient
+          // Stream proved healthy - reset the reconnect counter so transient
           // drops after a long-lived connection get a fresh budget.
           if (!receivedEvent) {
             receivedEvent = true;
@@ -341,15 +341,15 @@ export function subscribeEvents(
         }
       } finally {
         // The watchdog only protects the for-await read loop. Clear
-        // here so any timer still armed when the loop exits — via
-        // natural end, abort, SDK transport error, or cancel — cannot
+        // here so any timer still armed when the loop exits - via
+        // natural end, abort, SDK transport error, or cancel - cannot
         // fire after the attempt has ended. Without this, a non-stall
         // teardown that happens close to the idle deadline lets the
         // timer run during the reconnect backoff and falsely set
         // lastAbortCause = "watchdog" on a recoverable error path.
         watchdog.clear();
         // An attempt that actually opened has now ended (drop, error,
-        // watchdog abort, natural close, or cancel) — fired before
+        // watchdog abort, natural close, or cancel) - fired before
         // reconnect() schedules the next attempt, so a backoff window
         // reads as disconnected. Gated on streamOpened so a connect that
         // never received a frame doesn't emit a spurious close. Pairs

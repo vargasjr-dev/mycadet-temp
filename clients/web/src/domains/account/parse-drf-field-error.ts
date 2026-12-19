@@ -4,8 +4,8 @@
  * DRF validation errors arrive in two shapes depending on whether the
  * serializer raises with a ``code=`` keyword:
  *
- *   { field: [{ code, string }] }   — preferred (machine-readable code)
- *   { field: ["message"] }          — fallback (human-readable only)
+ *   { field: [{ code, string }] }   - preferred (machine-readable code)
+ *   { field: ["message"] }          - fallback (human-readable only)
  *
  * Both the user-handle (profile.ts) and assistant-handle (handle.ts)
  * surfaces share this wire format; this helper avoids duplicating the

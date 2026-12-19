@@ -37,8 +37,8 @@ export function pickDefaultFilePath(
  *
  * `assistantId` may be `null` while the active assistant is still resolving
  * (the chat panel reads it from a store); both queries stay disabled until it
- * arrives. The `isPending` flags stay `true` through that disabled window —
- * use them where the window should render as loading (the panel) — while the
+ * arrives. The `isPending` flags stay `true` through that disabled window -
+ * use them where the window should render as loading (the panel) - while the
  * `isLoading` flags only cover active fetches.
  */
 export function useSkillDetailFiles(

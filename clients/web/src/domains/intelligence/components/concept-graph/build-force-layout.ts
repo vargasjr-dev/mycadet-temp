@@ -2,7 +2,7 @@
  * Deterministic 3D force-directed layout for the memory concept graph.
  *
  * Pure and dependency-free: seeds node positions in a sphere (index-based, NO
- * RNG — identical layout across renders, never reshuffles), then relaxes them
+ * RNG - identical layout across renders, never reshuffles), then relaxes them
  * in 3D with repulsion + link springs + centering gravity, and finishes with a
  * radius-aware collision pass. The result is a rounded "brain mass" volume
  * (even disconnected nodes are pulled into the sphere rather than scattered).
@@ -194,7 +194,7 @@ export function buildForceLayout(
     alpha *= 1 - alphaDecay;
   }
 
-  // Radius-aware 3D collision resolution — keeps nodes from interpenetrating.
+  // Radius-aware 3D collision resolution - keeps nodes from interpenetrating.
   for (let pass = 0; pass < 10; pass++) {
     let moved = false;
     for (let i = 0; i < n; i++) {

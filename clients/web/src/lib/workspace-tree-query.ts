@@ -27,8 +27,8 @@ export interface WorkspaceTreeQueryParams {
  *
  * The workspace browser (and the intelligence page's directory stats) read
  * directory listings. Routing them through one factory gives them one cache
- * entry per directory when their parameters agree, and — because the key
- * prefix is fixed here — puts every reader behind the browser's post-mutation
+ * entry per directory when their parameters agree, and - because the key
+ * prefix is fixed here - puts every reader behind the browser's post-mutation
  * invalidation, so a file created, renamed, or deleted in the browser is
  * reflected everywhere.
  *

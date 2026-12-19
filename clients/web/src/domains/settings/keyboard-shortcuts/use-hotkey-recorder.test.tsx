@@ -2,7 +2,7 @@
  * The recorder's write path, specifically what a caller is told about it.
  *
  * `onBound` exists so a caller can settle a binding this hook knows nothing
- * about — Settings, Voice clears Fn when a chord is recorded, because the two
+ * about - Settings, Voice clears Fn when a chord is recorded, because the two
  * are one choice. That makes the timing load-bearing: a caller that acts on a
  * write which never landed clears the binding that still worked and saves
  * nothing in its place.

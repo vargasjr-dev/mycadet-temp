@@ -85,7 +85,7 @@ describe("VoiceSessionPill: state announcement", () => {
     expect(screen.queryByText("Working on App…")).toBeNull();
   });
 
-  test("renders no thread title — the pill takes no secondary label", () => {
+  test("renders no thread title - the pill takes no secondary label", () => {
     renderPill();
     expect(screen.queryByText("Thread name here")).toBeNull();
   });

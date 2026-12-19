@@ -92,7 +92,7 @@ export function usePairDevice(
   }, []);
 
   // Run a 1s clock only while a code is live so the countdown advances and the
-  // UI flips to "expired" on its own — no background timer the rest of the time.
+  // UI flips to "expired" on its own - no background timer the rest of the time.
   useEffect(() => {
     if (phase.kind !== "ready") {
       return;

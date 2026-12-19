@@ -21,8 +21,8 @@ import { isChannelConversation } from "@/domains/chat/utils/conversation-channel
  *
  * Categorization (mirrors backend conventions in `web/src/lib/chat/api.ts`):
  *
- * - `pinned` — `isPinned === true`. Takes priority over every other bucket.
- * - `channelSections` — conversations that originate from an external channel
+ * - `pinned` - `isPinned === true`. Takes priority over every other bucket.
+ * - `channelSections` - conversations that originate from an external channel
  *   (Slack, Telegram, WhatsApp, phone, …) with no explicit group assignment
  *   (or legacy `groupId === "system:all"`). Each origin channel is a
  *   first-class collapsible section, not a foreground/background status; one
@@ -31,7 +31,7 @@ import { isChannelConversation } from "@/domains/chat/utils/conversation-channel
  *   produced at all and those conversations go to `recents` instead, at the
  *   same point in the precedence chain, so which bucket a conversation is
  *   visible in changes but whether it is visible does not.
- * - `recents` — everything else (foreground, non-pinned), sorted by
+ * - `recents` - everything else (foreground, non-pinned), sorted by
  *   `lastMessageAt` descending.
  *
  * Excluded from every bucket, because no section renders them:
@@ -113,7 +113,7 @@ export function isInCustomGroup(conversation: Conversation): boolean {
  * (non-system) group except the one it already belongs to.
  *
  * System buckets (Pinned, Recents, channel sections) are intentionally
- * excluded — Pinning has its own menu item, and the rest are derived sections,
+ * excluded - Pinning has its own menu item, and the rest are derived sections,
  * not folders an arbitrary conversation can be filed into.
  */
 export function buildMoveToGroupTargets(
@@ -164,7 +164,7 @@ export function groupConversations(
   }
 
   for (const c of conversations) {
-    // Skip archived — they live in a separate view, not the sidebar.
+    // Skip archived - they live in a separate view, not the sidebar.
     if (c.archivedAt != null) {
       continue;
     }
@@ -175,7 +175,7 @@ export function groupConversations(
       continue;
     }
 
-    // Explicit custom group assignment wins over system-type routing —
+    // Explicit custom group assignment wins over system-type routing -
     // a scheduled conversation moved to a custom group should stay
     // there because the server-provided groupId takes precedence over
     // deriveGroupId() heuristics.

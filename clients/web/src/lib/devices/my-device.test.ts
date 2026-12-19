@@ -22,7 +22,7 @@ describe("fetchMyDevice", () => {
     // the request rides the browser's own session at the same-origin
     // gateway path.
     // Object container, not bare `let`s: TS narrows a captured let to its
-    // initializer's type at the read site — closure assignments don't reset it.
+    // initializer's type at the read site - closure assignments don't reset it.
     const seen: { path: string } = { path: "" };
     globalThis.fetch = withPreconnect(async (input) => {
       seen.path = String(input);

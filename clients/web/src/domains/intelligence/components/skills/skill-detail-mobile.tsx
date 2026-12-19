@@ -48,7 +48,7 @@ interface SkillDetailMobileProps {
   swipeContainerRef?: RefObject<HTMLDivElement | null>;
   /**
    * Source conversation this skill was distilled from (assistant-memory
-   * skills only) — renders a quiet lineage link when present.
+   * skills only) - renders a quiet lineage link when present.
    */
   sourceConversationId?: string;
 }
@@ -56,7 +56,7 @@ interface SkillDetailMobileProps {
 /**
  * Single-column phone layout for viewing a skill's details.
  *
- * Renders as a full-screen overlay that takes over the whole viewport — its own
+ * Renders as a full-screen overlay that takes over the whole viewport - its own
  * back · title · trash action bar replaces the app's mobile chrome (hamburger /
  * home / search) and the Intelligence tab row, matching the iOS mock. The
  * overlay is portaled into `RootLayout`'s `#viewport-overlays` container so a
@@ -152,7 +152,7 @@ export function SkillDetailMobile({
         />
       </div>
 
-      {/* Header block — 16px below the action bar */}
+      {/* Header block - 16px below the action bar */}
       <div className="mt-4 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -180,7 +180,7 @@ export function SkillDetailMobile({
         />
       </div>
 
-      {/* Content card — 24px below the description */}
+      {/* Content card - 24px below the description */}
       <Card.Root asChild noPadding>
         <div
           className="mt-6 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-[var(--surface-lift)]"

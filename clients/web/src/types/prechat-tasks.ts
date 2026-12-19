@@ -25,7 +25,7 @@ export interface PreChatTaskCategory {
 
 /**
  * Ordered catalog of task categories. Order matches macOS
- * `TaskToneSelectionView.swift` (lines 31-38) — do not reorder without
+ * `TaskToneSelectionView.swift` (lines 31-38) - do not reorder without
  * updating the macOS source as well.
  */
 export const PRECHAT_TASKS: readonly PreChatTaskCategory[] = [

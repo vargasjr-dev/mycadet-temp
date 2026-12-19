@@ -102,7 +102,7 @@ function buildNotePreview(content: string): string {
  * "Read full note" / "Show less" toggle; short notes render whole with no
  * toggle. Because only the currently-shown content is in the DOM (a real
  * content slice rather than a clipped-and-hidden full body), everything visible
- * is in the a11y tree and nothing off-screen is focusable — the preview reads
+ * is in the a11y tree and nothing off-screen is focusable - the preview reads
  * the same for screen-reader and sighted users.
  */
 function ConceptNote({ content }: { content: string }) {
@@ -181,7 +181,7 @@ export function ConceptDetailPanel({
       onPointerMove={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
     >
-      {/* Light scrim — kept clickable (backdrop-to-close) but barely tinted so
+      {/* Light scrim - kept clickable (backdrop-to-close) but barely tinted so
           the ego-dimmed focused node + its labeled neighbors stay visible on the
           canvas beside the drawer instead of being blacked out. */}
       <div
@@ -199,7 +199,7 @@ export function ConceptDetailPanel({
           borderLeft: "1px solid var(--border-base)",
         }}
       >
-        {/* Breadcrumb header — only when the trail runs deeper than the current
+        {/* Breadcrumb header - only when the trail runs deeper than the current
             node (the single-crumb case just repeats the title below). Crumbs
             jump back + re-center via onCrumb; the ‹ back control mirrors it. */}
         {trail.length > 1 ? (
@@ -318,7 +318,7 @@ export function ConceptDetailPanel({
             </p>
           )}
 
-          {/* WIRED-TO — a flat neighbor list (no category grouping) with a
+          {/* WIRED-TO - a flat neighbor list (no category grouping) with a
               connection count. Clicking a neighbor travels to it: pushes the
               trail and re-centers the canvas without closing the drawer. */}
           {neighbors.length > 0 ? (

@@ -1,5 +1,5 @@
 /**
- * `useLiveActivityMirror()` — mirrors the running live-voice session into the
+ * `useLiveActivityMirror()` - mirrors the running live-voice session into the
  * platform's out-of-app session surface: the Dynamic Island and Lock Screen on
  * iOS, the floating panel on macOS. Both are presence for a session that
  * otherwise lives entirely in the web layer.
@@ -17,7 +17,7 @@
  * Mounted by {@link useLiveVoiceSessionController}, so the mirror's lifetime is
  * exactly the session's. It is deliberately a *separate module* from the
  * controller: the controller owns session lifecycle, this owns an optional
- * platform flourish. Nothing here may reach the session — every bridge call
+ * platform flourish. Nothing here may reach the session - every bridge call
  * no-ops off its host, on an older shell, and when the user has turned Live
  * Activities off in Settings (see each module's skew contract), and is then
  * fired and forgotten.
@@ -29,7 +29,7 @@
  * mounting layout; a selector here would subscribe that layout to session churn
  * all over again. *Settled* state, not raw: a session transition is several
  * `set()` calls, and a reconnect's `reset()` → `setState("connecting")` pair
- * would otherwise end and immediately re-request the activity — a visible
+ * would otherwise end and immediately re-request the activity - a visible
  * island flicker on every retry.
  *
  * **Updates are pushed only when the content actually changes.** ActivityKit
@@ -134,11 +134,11 @@ function toActivityContent(
     // The accent the avatar (and therefore the voice room) renders. `""` for
     // an avatar with no color to match: the native side canonicalizes
     // unparseable input to its neutral gray. An avatar still loading when the
-    // session starts is picked up by the next phase change — it is content,
+    // session starts is picked up by the next phase change - it is content,
     // not an attribute, so it is not frozen at `start`.
     accentHex: getPublishedAvatarAccentHex() ?? "",
     muted: session.muted,
-    // Only this path carries it — the APNs path composes content from the
+    // Only this path carries it - the APNs path composes content from the
     // push registration, which has no `outputMuted` in it. See the field's
     // docs in `native-live-activity.ts`.
     outputMuted: session.outputMuted,
@@ -251,7 +251,7 @@ export function useLiveActivityMirror(): void {
      * been requested. Intent, not confirmation: `start` resolves `false` when
      * the user has Live Activities switched off, and tracking the resolved
      * value would make the mirror's own sequencing depend on bridge timing for
-     * no gain — `update`/`end` are native no-ops when nothing is running.
+     * no gain - `update`/`end` are native no-ops when nothing is running.
      */
     let pushed: VoiceLiveActivityContent | null = null;
     /**
@@ -339,7 +339,7 @@ export function useLiveActivityMirror(): void {
      * session's identity are both known.
      *
      * This is what lets the island keep updating after iOS suspends this web
-     * view — see `live-activity-push-registration.ts`.
+     * view - see `live-activity-push-registration.ts`.
      */
     const syncPushRegistration = (
       session: LiveVoiceState,
@@ -440,7 +440,7 @@ export function useLiveActivityMirror(): void {
       updateVoiceActivity({ ...content, work });
     }
 
-    // A session can already be running when this mounts — the controller
+    // A session can already be running when this mounts - the controller
     // remounts across layout-level route changes while the store persists. The
     // plugin holds at most one activity, so a redundant `start` updates the
     // running one rather than stacking a second island.

@@ -3,7 +3,7 @@ import { PanelItem } from "@mycadet/design-library";
 import type { SlashCommand } from "@/domains/chat/components/chat-composer/slash-command-catalog";
 
 // ---------------------------------------------------------------------------
-// SlashCommandPopup — floating listbox rendered above the composer form
+// SlashCommandPopup - floating listbox rendered above the composer form
 // ---------------------------------------------------------------------------
 
 interface SlashCommandPopupProps {
@@ -38,7 +38,7 @@ export function SlashCommandPopup({
 }
 
 // ---------------------------------------------------------------------------
-// SlashCommandRow — individual option in the listbox
+// SlashCommandRow - individual option in the listbox
 //
 // Uses PanelItem with `asChild` to get the design system's hover / active
 // surface tokens without applying them directly on a raw element.

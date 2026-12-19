@@ -7,7 +7,7 @@ import {
 
 describe("guardianDecisionTone", () => {
   it("marks a leave-unverified park as neutral, not a denial", () => {
-    // A park holds the contact at `unverified` — neither trusted nor kept out —
+    // A park holds the contact at `unverified` - neither trusted nor kept out -
     // so its completed card must not show the red rejection cross.
     expect(
       guardianDecisionTone("apr:req1:leave_unverified", { applied: true }),

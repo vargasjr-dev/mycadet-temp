@@ -1,5 +1,5 @@
 /**
- * Tests for `useLiveThinkingText` — the selector that re-derives a thinking
+ * Tests for `useLiveThinkingText` - the selector that re-derives a thinking
  * drawer's reasoning text from the rendered transcript (the materialized
  * snapshot ⊕ optimistic sends) so an open drawer streams while the assistant
  * thinks and stays whole after the turn commits, instead of freezing its
@@ -43,7 +43,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 const render = <T,>(hook: () => T) => renderHook(hook, { wrapper });
 
-/** Seed the materialized snapshot — the single source the transcript renders. */
+/** Seed the materialized snapshot - the single source the transcript renders. */
 function seed(messages: DisplayMessage[]) {
   act(() => {
     useChatSessionStore.setState({

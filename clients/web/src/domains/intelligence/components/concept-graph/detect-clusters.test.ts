@@ -41,7 +41,7 @@ describe("detectClusters", () => {
     expect(new Set(clusters.values()).size).toBe(1);
   });
 
-  test("is deterministic — identical input yields an identical map", () => {
+  test("is deterministic - identical input yields an identical map", () => {
     const ns = nodes("a", "b", "c", "d", "e", "f");
     const es = [...triangle("a", "b", "c"), ...triangle("d", "e", "f")];
     expect([...detectClusters(ns, es)]).toEqual([...detectClusters(ns, es)]);

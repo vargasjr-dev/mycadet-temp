@@ -1,7 +1,7 @@
 /**
  * Settings → Voice, output section: which voice the assistant speaks in.
  *
- * Title on top, control below — the layout every other card on the page uses.
+ * Title on top, control below - the layout every other card on the page uses.
  * The current voice sits on its own row under the title with Change beside it,
  * opening the full catalog (grouped, with per-voice preview) in the same
  * {@link VoicePickerModal} the voice room uses, so a voice is chosen the same
@@ -33,7 +33,7 @@ export function VoicePickerCard() {
   const [pickerOpen, setPickerOpen] = useState(false);
 
   // Name the card after the assistant so the "output = theirs" read lands (the
-  // input cards below stay plain — those are yours). Falls back to a bare
+  // input cards below stay plain - those are yours). Falls back to a bare
   // "Voice" when the assistant has no name yet, never "'s Voice".
   const assistantName = useAssistantIdentityStore.use.name();
   const voiceTitle = assistantName

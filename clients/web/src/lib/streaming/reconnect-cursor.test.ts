@@ -31,7 +31,7 @@ describe("reconnect-cursor", () => {
     expect(getReconnectCursor()).toBe(5);
   });
 
-  test("advance is monotonic — never lowers the cursor", () => {
+  test("advance is monotonic - never lowers the cursor", () => {
     // GIVEN a cursor at seq 10
     advanceReconnectCursor(10);
 
@@ -64,12 +64,12 @@ describe("reconnect-cursor", () => {
     // WHEN it is reset (e.g. attaching a connection for a new assistant)
     resetReconnectCursor();
 
-    // THEN it reads null again — the next connect starts cold
+    // THEN it reads null again - the next connect starts cold
     expect(getReconnectCursor()).toBeNull();
   });
 });
 
-describe("reconnect-cursor — abandoned generation ceiling", () => {
+describe("reconnect-cursor - abandoned generation ceiling", () => {
   test("starts null before any generation reset is observed", () => {
     expect(getAbandonedGenerationCeiling()).toBeNull();
   });
@@ -82,7 +82,7 @@ describe("reconnect-cursor — abandoned generation ceiling", () => {
     expect(getAbandonedGenerationCeiling()).toBe(907779);
   });
 
-  test("is monotonic — retains the highest ceiling across resets", () => {
+  test("is monotonic - retains the highest ceiling across resets", () => {
     // GIVEN a recorded ceiling
     recordAbandonedGeneration(907779);
 
@@ -104,12 +104,12 @@ describe("reconnect-cursor — abandoned generation ceiling", () => {
     // WHEN the connection resets for a new assistant
     resetReconnectCursor();
 
-    // THEN the ceiling clears too — the old seq space is gone
+    // THEN the ceiling clears too - the old seq space is gone
     expect(getAbandonedGenerationCeiling()).toBeNull();
   });
 });
 
-describe("reconnect-cursor — seq generation", () => {
+describe("reconnect-cursor - seq generation", () => {
   test("starts at 0 before any reset is observed", () => {
     expect(getSeqGeneration()).toBe(0);
   });
@@ -132,7 +132,7 @@ describe("reconnect-cursor — seq generation", () => {
     // WHEN the connection resets for a new assistant
     resetReconnectCursor();
 
-    // THEN the generation clears too — the old seq space is gone
+    // THEN the generation clears too - the old seq space is gone
     expect(getSeqGeneration()).toBe(0);
   });
 });

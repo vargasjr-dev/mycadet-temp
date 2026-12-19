@@ -383,7 +383,7 @@ describe("useComposerSubmit bypassSecretCheck plumbing", () => {
   test("a blocking gate keeps the override off the wire entirely", async () => {
     useComposerStore.getState().setInput(`edited to ${SYNTHETIC_PROJECT_KEY}`);
     // The draft changed since the block, so the content-bound bypass
-    // missed and the gate re-blocks — the stale Send-anyway click must not
+    // missed and the gate re-blocks - the stale Send-anyway click must not
     // send anything, override or not.
     const beforeSend = mock((_content: string) => false);
     const { result, sendMessage } = renderSubmit({ beforeSend });

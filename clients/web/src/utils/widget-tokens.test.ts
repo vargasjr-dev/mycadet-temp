@@ -82,7 +82,7 @@ describe("WIDGET_TOKEN_PROPERTIES", () => {
       property.startsWith("--color-"),
     );
 
-    // THEN the two agree exactly — an allowlisted step that the tokens file
+    // THEN the two agree exactly - an allowlisted step that the tokens file
     // never declares resolves to nothing inside the frame, which silently
     // drops the widget's fill/color declaration.
     expect(declared.size).toBeGreaterThan(0);
@@ -134,7 +134,7 @@ describe("WIDGET_RAMP_DARK_MIRROR", () => {
       property.startsWith("--color-"),
     );
 
-    // THEN the mirror spans exactly the ramps — a missed stop would fall back
+    // THEN the mirror spans exactly the ramps - a missed stop would fall back
     // to reading itself and break the matched triple it belongs to.
     expect([...WIDGET_RAMP_DARK_MIRROR.keys()].sort()).toEqual(
       [...rampProperties].sort(),
@@ -175,7 +175,7 @@ describe("readWidgetTokens", () => {
     // WHEN the light snapshot is taken
     const tokens = readWidgetTokens(undefined, "light");
 
-    // THEN each name carries its own declared value — ramps included.
+    // THEN each name carries its own declared value - ramps included.
     for (const property of WIDGET_TOKEN_PROPERTIES) {
       expect(tokens[property]).toBe(`value-for${property}`);
     }

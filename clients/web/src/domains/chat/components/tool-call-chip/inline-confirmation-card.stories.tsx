@@ -87,7 +87,7 @@ export const Default: Story = {
   },
 };
 
-/** No allowlist options — the Allow button renders plain (no split chevron). */
+/** No allowlist options - the Allow button renders plain (no split chevron). */
 export const PlainAllow: Story = {
   args: {
     toolCall: makeConfirmationToolCall({ allowlistOptions: false }),
@@ -95,7 +95,7 @@ export const PlainAllow: Story = {
 };
 
 /**
- * Older daemons send only `riskReason` — it takes the body slot so the user
+ * Older daemons send only `riskReason` - it takes the body slot so the user
  * still sees why the gate fired.
  */
 export const RiskReasonBody: Story = {
@@ -109,14 +109,14 @@ export const RiskReasonBody: Story = {
   },
 };
 
-/** No input payload — the divider + Show Details disclosure are omitted. */
+/** No input payload - the divider + Show Details disclosure are omitted. */
 export const NoDetails: Story = {
   args: {
     toolCall: makeConfirmationToolCall({ input: null }),
   },
 };
 
-/** Submission in flight — buttons disabled, spinner on Allow. */
+/** Submission in flight - buttons disabled, spinner on Allow. */
 export const Submitting: Story = {
   args: {
     toolCall: makeConfirmationToolCall(),

@@ -7,7 +7,7 @@
  * land here as often as on the main process's own connection (the renderer
  * is usually the most recently active surface). The frames mean nothing to
  * the UI itself, so they go up to the app shell, which owns the
- * `cadet.hostProxy` bridge. No-op when not embedded — a plain browser or
+ * `cadet.hostProxy` bridge. No-op when not embedded - a plain browser or
  * Capacitor host has no app shell to ask.
  */
 export function forwardHostProxyFrame(message: unknown): void {

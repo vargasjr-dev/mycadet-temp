@@ -87,12 +87,12 @@ import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
  *    once: it fetches `/assistant/`, projects the result into the
  *    resolved-assistants store and the self-hosted connection slots,
  *    and re-projects on selection change. Every layout / route reads
- *    the shared query cache — there is no runtime state machine to
+ *    the shared query cache - there is no runtime state machine to
  *    manage.
  * 3. The event-bus owner (`useEventBusInit`). Bus producers (SSE
  *    connection, visibility / online / offline listeners, Capacitor
- *    app-state) need to be alive on every authenticated route — not
- *    just chat — so cross-tab sync invalidations keep firing while the
+ *    app-state) need to be alive on every authenticated route - not
+ *    just chat, so cross-tab sync invalidations keep firing while the
  *    user is on settings, logs, etc.
  * 4. Android system Back routing. The active UI layer gets first refusal,
  *    followed by WebView history and app minimization at the root.
@@ -111,8 +111,8 @@ export function RootLayout() {
   const navigate = useNavigate();
   // Channel-setup close auto-notify watcher. Mounted at this always-mounted
   // layer (not the chat layout) so a wizard-visibility transition triggered
-  // from any route — including setMainView("chat") calls made while the chat
-  // layout is unmounted — still sends the close signal.
+  // from any route, including setMainView("chat") calls made while the chat
+  // layout is unmounted - still sends the close signal.
   useChannelSetupCloseNotify();
 
   // Option+S and Option+D while a call is running, from whatever application
@@ -123,11 +123,11 @@ export function RootLayout() {
   useCallChords();
 
   const assistantId = useActiveAssistantId();
-  // The scope is keyed on the resolved assistant — a resolved assistant is
+  // The scope is keyed on the resolved assistant - a resolved assistant is
   // the whole fact; there is no separate session question to ask first.
   const notificationScopeId = resolveNotificationIdentityScope();
   // Hydrate the assistant identity store (name + version) at the app root so
-  // the name is ready on every authenticated route — chat, settings, logs —
+  // the name is ready on every authenticated route - chat, settings, logs -
   // and the Electron window title / tray / About panel (published below by
   // useElectronIdentitySync) track it everywhere, not only on chat routes.
   // No-ops until an assistant id resolves in a fetchable lifecycle state.
@@ -167,7 +167,7 @@ export function RootLayout() {
   // (and any future accent-tinted UI) can read it from plain CSS.
   useAvatarAccentVar(avatar.accentHex);
   const retainedNotificationIdentityOwners = useMemo(() => {
-    // Keyed on the served assistant — the bundle exists only for a resolved
+    // Keyed on the served assistant - the bundle exists only for a resolved
     // assistant, so the id is the whole fact and there is no resolution
     // state to wait on.
     const scopeId = resolveNotificationIdentityScope();
@@ -249,7 +249,7 @@ export function RootLayout() {
   // hand off via `pending-deep-link-store`.
   useGlobalDeepLinkConsumer();
   // Conversationless `open_url` directives (CLI OAuth hand-offs). Mounted
-  // here so the browser opens even when no chat stream consumer exists —
+  // here so the browser opens even when no chat stream consumer exists -
   // Settings/Logs routes, or a draft conversation that isn't persisted yet.
   useOpenUrlDirectives();
   // The assistant's name and the tail of the open conversation, mirrored onto

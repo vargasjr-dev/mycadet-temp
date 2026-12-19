@@ -1,5 +1,5 @@
 /**
- * Tests for `seedHatchAvatar` — the shared hatch-avatar seed used by both the
+ * Tests for `seedHatchAvatar` - the shared hatch-avatar seed used by both the
  * standalone hatching screen and the cast flow's background hatch.
  *
  * Pins:

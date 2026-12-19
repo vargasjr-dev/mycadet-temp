@@ -34,7 +34,7 @@ import { isElectron } from "@/runtime/is-electron";
 // nothing and the tool call keeps its plain error rendering.
 //
 // The transcript's own `assistantId` is passed in (rather than read via
-// `useActiveAssistantId()`, which throws outside `ActiveAssistantGate` — and
+// `useActiveAssistantId()`, which throws outside `ActiveAssistantGate` - and
 // `ChatPage` renders outside it): a transcript row can render during a
 // self-hosted/transition state before the active id resolves, so we take the
 // (nullable) prop and render nothing when it's absent.
@@ -71,7 +71,7 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
   );
 
   // Self-heal: if Claude is already connected (e.g. connected from Settings out
-  // of band), the store-held prompt is stale — retire it rather than show a CTA
+  // of band), the store-held prompt is stale - retire it rather than show a CTA
   // for something already done. Best-effort: a thrown check (an older daemon
   // without the route) is treated as "unknown" and leaves the prompt in place.
   // Only acts while the user hasn't started a flow in this card (`phase` still
@@ -97,7 +97,7 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
         }
       })
       .catch(() => {
-        // Ignore — leave the prompt in place when the check is unavailable.
+        // Ignore - leave the prompt in place when the check is unavailable.
       });
     return () => {
       cancelled = true;
@@ -125,7 +125,7 @@ function AcpConnectAffordanceInner({ assistantId }: { assistantId: string }) {
 
   // When the in-card connect flow completes, signal the chat view to
   // auto-continue the failed task (via a hidden "retry" send) so the user
-  // doesn't have to re-ask. One-shot — the continuation's own send clears the
+  // doesn't have to re-ask. One-shot - the continuation's own send clears the
   // card, but guard so a re-render can't re-trigger it.
   // Publish that this tab owns a live flow, so the invalidation its own token
   // write triggers does not dismiss the card before it can auto-continue.

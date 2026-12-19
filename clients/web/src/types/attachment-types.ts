@@ -5,7 +5,7 @@ import type {
 
 /**
  * Server-canonical attachment metadata, sourced from the daemon's generated
- * attachment schema — the single source of truth for these field names/types.
+ * attachment schema - the single source of truth for these field names/types.
  * Do not re-declare `id`/`filename`/`mimeType`/`sizeBytes` by hand; if a field
  * is wrong or missing, fix the route `responseBody` schema and regenerate.
  */
@@ -31,10 +31,10 @@ export type ConversationAttachmentSummary =
 export interface DisplayAttachment extends AttachmentMetadata {
   /** True when the assistant automatically linked this computer-use screenshot. */
   computerUseScreenshot?: boolean;
-  /** Client-only URL for the attachment's actual content — either an inline
+  /** Client-only URL for the attachment's actual content - either an inline
    *  data URI (when the daemon sent `data`) or a blob URL lazily fetched from
    *  the daemon's content endpoint. When null, the preview modal fetches from
-   *  the daemon. Must NOT be a thumbnail — see `thumbnailUrl`.
+   *  the daemon. Must NOT be a thumbnail - see `thumbnailUrl`.
    *
    *  For video attachments with a storage id, this is always null: the
    *  daemon may send inline data for small videos, but the Electron CSP

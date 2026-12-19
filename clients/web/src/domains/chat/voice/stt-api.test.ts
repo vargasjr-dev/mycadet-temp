@@ -1,5 +1,5 @@
 /**
- * Tests for `prefersMacosNativeStt` — the forced-native gate must require
+ * Tests for `prefersMacosNativeStt` - the forced-native gate must require
  * BOTH the persisted provider choice and a live helper dictation bridge. A
  * stale "macos-native" value in a renderer without the bridge (older
  * Electron preload, web/iOS) must not suppress the daemon STT paths, or

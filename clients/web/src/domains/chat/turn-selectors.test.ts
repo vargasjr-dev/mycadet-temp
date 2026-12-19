@@ -6,7 +6,7 @@ import {
   type UIContext,
 } from "@/domains/chat/turn-selectors";
 
-// A context with every gate off — the caller overrides only what a case needs.
+// A context with every gate off - the caller overrides only what a case needs.
 const ctx = (over: Partial<UIContext> = {}): UIContext => ({
   hasStreamingAssistantMessage: false,
   hasStreamingAssistantThinking: false,
@@ -20,7 +20,7 @@ const ctx = (over: Partial<UIContext> = {}): UIContext => ({
   ...over,
 });
 
-describe("shouldShowThinkingIndicator — authoritative processing close-gate", () => {
+describe("shouldShowThinkingIndicator - authoritative processing close-gate", () => {
   test("hides a stuck 'thinking' phase when the server reports the turn idle", () => {
     // The incident: SSE terminal event dropped, so `phase` never left
     // `thinking`; the reseeded snapshot reports `processing: false` and an
@@ -36,7 +36,7 @@ describe("shouldShowThinkingIndicator — authoritative processing close-gate", 
 
   test("keeps showing in the just-sent window (waiting for the first token)", () => {
     // Right after a send the snapshot still reads the prior idle, but we are
-    // legitimately awaiting the assistant's first row — the dots must stay.
+    // legitimately awaiting the assistant's first row - the dots must stay.
     expect(
       shouldShowThinkingIndicator(
         "thinking",
@@ -67,7 +67,7 @@ describe("shouldShowThinkingIndicator — authoritative processing close-gate", 
   });
 });
 
-describe("shouldShowThinkingIndicator — step stack handoff", () => {
+describe("shouldShowThinkingIndicator - step stack handoff", () => {
   test("stands down once the live message renders a step stack", () => {
     // Under send-user-message the step stack is the turn's one progress
     // label; the standalone row would read as a second status under it.
@@ -91,7 +91,7 @@ describe("shouldShowThinkingIndicator — step stack handoff", () => {
   });
 });
 
-describe("isAssistantBusy — authoritative processing close-gate", () => {
+describe("isAssistantBusy - authoritative processing close-gate", () => {
   test("cannot stop once the server reports the turn idle", () => {
     expect(
       isAssistantBusy("thinking", ctx({ snapshotProcessing: false })),
@@ -157,10 +157,10 @@ describe("isAssistantBusy: authoritative processing open-gate", () => {
   });
 });
 
-describe("isAssistantBusy — awaiting_user_input without a pending prompt", () => {
+describe("isAssistantBusy - awaiting_user_input without a pending prompt", () => {
   test("stays busy when a prompt resolved but the turn keeps streaming (LUM-2786)", () => {
     // The incident state: the phase is stranded at `awaiting_user_input` after
-    // an ask_question card resolved, yet the assistant is still processing —
+    // an ask_question card resolved, yet the assistant is still processing -
     // an assistant message is streaming, the conversation is processing, the
     // snapshot reports processing, and no prompt/surface is actually pending.
     expect(

@@ -35,7 +35,7 @@ mock.module("@mycadet/design-library/components/toast", () => ({
 // leaves the daemon with no tts provider, so the happy-path tests still PATCH it.
 let daemonConfigData: { services: Record<string, unknown> } = { services: {} };
 // When set, the tts-providers query resolves to this catalog (as `initialData`,
-// so no async settling) — lets tests exercise a daemon-fetched provider list.
+// so no async settling) - lets tests exercise a daemon-fetched provider list.
 let ttsCatalogData: { providers: unknown[] } | undefined;
 let managedVoicesData:
   | { voices: unknown[]; defaultModel: string | null }
@@ -80,7 +80,7 @@ const credentialsSetCalls: SdkCall[] = [];
 const configPatchCalls: SdkCall[] = [];
 // The card's import graph transitively loads modules that named-import daemon
 // SDK functions (the legacy api.ts, workspace queries, message hooks, …). The
-// mock must carry EVERY name those links resolve — bun fails between tests
+// mock must carry EVERY name those links resolve - bun fails between tests
 // with a missing-export SyntaxError otherwise (a Proxy does not satisfy the
 // link check; the names must be own properties). Only the two provisioning
 // calls are recorded; everything else stubs a 200.
@@ -154,7 +154,7 @@ function selectProvider(label: string): void {
   fireEvent.click(option);
 }
 
-describe("TextToSpeechCard — daemon provisioning on Save", () => {
+describe("TextToSpeechCard - daemon provisioning on Save", () => {
   beforeEach(() => {
     localStorage.clear();
     credentialsSetCalls.length = 0;
@@ -213,7 +213,7 @@ describe("TextToSpeechCard — daemon provisioning on Save", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(credentialsSetCalls.length).toBe(1));
-    // The config PATCH (if any) must not carry a `provider` key — re-saving a
+    // The config PATCH (if any) must not carry a `provider` key - re-saving a
     // key must not switch the live provider.
     const ttsBody = configPatchCalls[0]?.body as
       | { services?: { tts?: Record<string, unknown> } }
@@ -243,7 +243,7 @@ describe("TextToSpeechCard — daemon provisioning on Save", () => {
   });
 });
 
-describe("TextToSpeechCard — Cadet provider", () => {
+describe("TextToSpeechCard - Cadet provider", () => {
   beforeEach(() => {
     localStorage.clear();
     credentialsSetCalls.length = 0;
@@ -435,7 +435,7 @@ describe("TextToSpeechCard — Cadet provider", () => {
   });
 
   test("a successful empty catalog hides the voice picker instead of falling back", () => {
-    // An empty catalog is authoritative ("nothing offered right now") — the
+    // An empty catalog is authoritative ("nothing offered right now") - the
     // static fallback must not resurface voices the cloud would reject.
     daemonConfigData = { services: { tts: { provider: "cadet" } } };
     ttsCatalogData = {

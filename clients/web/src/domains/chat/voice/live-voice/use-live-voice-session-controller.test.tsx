@@ -1,5 +1,5 @@
 /**
- * Tests for `useLiveVoiceSessionController` — the persistent (layout-mounted)
+ * Tests for `useLiveVoiceSessionController` - the persistent (layout-mounted)
  * owner of the live-voice session controller.
  *
  * Uses the shared fakes from `live-voice-fakes.test-helper.ts` so no
@@ -60,8 +60,8 @@ mock.module("@/runtime/native-audio-session", () => ({
 // `mock.module` replaces a module *wholesale*: anything the controller's graph
 // imports from here and this factory omits fails to resolve at import time, as
 // a `SyntaxError` naming an export that plainly does exist. The graph grows on
-// its own — the island's control handler reaching `confirmation-actions` pulled
-// in `api/messages`, and with it `detectClientOs` — so enumerating exports here
+// its own - the island's control handler reaching `confirmation-actions` pulled
+// in `api/messages`, and with it `detectClientOs`, so enumerating exports here
 // makes an unrelated import a test failure. Only the three platform predicates
 // need to be steerable; the rest should behave normally.
 const actualPlatformDetection = await import("@/runtime/platform-detection");
@@ -489,7 +489,7 @@ describe("re-draining on an assistant switch", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Session lifetime — the reason the controller lives in the layout
+// Session lifetime - the reason the controller lives in the layout
 // ---------------------------------------------------------------------------
 
 describe("session lifetime", () => {
@@ -525,7 +525,7 @@ describe("session lifetime", () => {
     expect(h.lastCapture().shutdownCount).toBe(1);
   });
 
-  test("starter survives session teardown — a second session can start after the first ends", async () => {
+  test("starter survives session teardown - a second session can start after the first ends", async () => {
     const h = renderPersistentController();
     await startListeningViaStarter(h, "conv-1");
     await act(async () => {
@@ -558,7 +558,7 @@ describe("session lifetime", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Native audio session — held for exactly the span of a voice session
+// Native audio session - held for exactly the span of a voice session
 // ---------------------------------------------------------------------------
 
 describe("native audio session", () => {

@@ -62,13 +62,13 @@ describe("resolveProfileParamVisibility", () => {
       resolveProfileParamVisibility("together", "MiniMaxAI/MiniMax-M3").topP,
     ).toBe(true);
     // Custom OpenAI-compatible connections route through the OpenAI adapter,
-    // which forwards top_p — so the control must be visible for them too.
+    // which forwards top_p, so the control must be visible for them too.
     expect(
       resolveProfileParamVisibility("openai-compatible", "some-custom-model")
         .topP,
     ).toBe(true);
     // Native `openai` uses the Responses API, which doesn't forward sampling
-    // params — topP is hidden there (same as temperature).
+    // params - topP is hidden there (same as temperature).
     expect(resolveProfileParamVisibility("openai", "gpt-5").topP).toBe(false);
     expect(resolveProfileParamVisibility("openai", "gpt-4o").topP).toBe(false);
     expect(
@@ -125,7 +125,7 @@ describe("resolveProfileParamVisibility", () => {
       expect(vis.thinking).toBe(true);
       expect(vis.effort).toBe(true);
       // anthropic/* gateway models ride the Anthropic Messages wire, which
-      // forwards temperature — same as their openrouter twins.
+      // forwards temperature - same as their openrouter twins.
       expect(vis.temperature).toBe(true);
       expect(vis.topP).toBe(true);
     }
@@ -151,7 +151,7 @@ describe("resolveProfileParamVisibility", () => {
 
   test("vercel-ai-gateway non-anthropic catalog reasoning model gets effort but no thinking toggle", () => {
     // xai/grok-4.3 is supportsThinking in the catalog, so effort is exposed
-    // (reasoning_effort works on the OpenAI-compat path) — but the thinking
+    // (reasoning_effort works on the OpenAI-compat path), but the thinking
     // toggle is hidden because that path has no thinking translation.
     const vis = resolveProfileParamVisibility(
       "vercel-ai-gateway",

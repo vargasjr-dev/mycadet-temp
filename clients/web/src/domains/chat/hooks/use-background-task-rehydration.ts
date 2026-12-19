@@ -2,7 +2,7 @@
  * Rehydrate in-flight background tasks from the daemon on conversation load.
  *
  * On conversation change, fetch the daemon's `background-tools` snapshot for the
- * conversation — both still-active tools and the recently-completed ring — and
+ * conversation (both still-active tools and the recently-completed ring) and
  * `seedFromHistory` the background-task store so tasks still running reappear as
  * active entries, and tasks that finished while the chat was unmounted (or with
  * another conversation active) settle to their real terminal status instead of
@@ -12,11 +12,11 @@
  * `background_tool_completed` event settles them; completed-ring entries carry
  * the terminal status/exitCode/output directly.
  *
- * The snapshot also retires tasks the daemon reports in NEITHER list — the
+ * The snapshot also retires tasks the daemon reports in NEITHER list - the
  * daemon restarted and lost the subprocess, so no completion event will ever
  * land. `knownIds` is captured BEFORE the fetch (scoped to this conversation) so
- * a task spawned mid-flight — present in the store but absent from the pre-fetch
- * snapshot — is left running rather than wrongly retired.
+ * a task spawned mid-flight - present in the store but absent from the pre-fetch
+ * snapshot - is left running rather than wrongly retired.
  */
 
 import { useEffect } from "react";
@@ -115,7 +115,7 @@ function knownTaskIdsFor(conversationId: string): string[] {
  * recently-completed ones (so a task that finished while the chat was unmounted
  * settles to its real terminal status instead of being retired as cancelled),
  * then retire any task known before the fetch that the daemon reports in
- * neither list — it was genuinely lost (e.g. daemon restart). A `null` snapshot
+ * neither list - it was genuinely lost (e.g. daemon restart). A `null` snapshot
  * means the fetch failed, so nothing is reconciled.
  */
 export function applyBackgroundTaskSnapshot(
@@ -174,7 +174,7 @@ export function useBackgroundTaskRehydration(
   // Reconcile on SSE reopen: a connection that dropped past the daemon's replay
   // ring can miss a `background_tool_completed`, leaving the entry stuck
   // `running` (stale overlay + Stop control). Re-fetching the authoritative
-  // active snapshot retires those tasks. `fresh`/`anchor` opens are skipped —
+  // active snapshot retires those tasks. `fresh`/`anchor` opens are skipped -
   // the conversation effect above already owns the initial load.
   useBusSubscription(
     "sse.opened",

@@ -5,7 +5,7 @@ import { publishLifecycleEdge } from "@/runtime/event-sources/lifecycle-edge";
  * Capacitor iOS shell's `App.appStateChange` →
  * `app.resume(signal: "app_state")` on active, `app.hidden(signal:
  * "app_state")` on inactive. Off Capacitor iOS the function is a no-op
- * — web and Electron get their lifecycle signals from
+ * - web and Electron get their lifecycle signals from
  * `publishVisibilitySource` / `publishWindowOnlineSource`
  * / `publishElectronPowerSource` instead.
  *

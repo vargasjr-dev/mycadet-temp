@@ -1,5 +1,5 @@
 /**
- * Utility functions for tool call display — friendly labels and icons.
+ * Utility functions for tool call display - friendly labels and icons.
  * Ported from the macOS desktop app's ChatBubbleToolHelpers.swift.
  */
 
@@ -386,7 +386,7 @@ export function friendlyRunningLabel(
     return browserOpRunningLabel(browserOp);
   }
 
-  // buildingStatus override for app tools — mirrors macOS ChatBubbleToolHelpers.swift
+  // buildingStatus override for app tools - mirrors macOS ChatBubbleToolHelpers.swift
   if (buildingStatus) {
     const name = toolName.toLowerCase();
     if (

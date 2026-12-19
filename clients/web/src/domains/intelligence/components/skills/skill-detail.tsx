@@ -75,7 +75,7 @@ interface SkillDetailProps {
   isRemoving?: boolean;
   /**
    * Source conversation this skill was distilled from (assistant-memory
-   * skills only) — renders a quiet lineage link when present.
+   * skills only) - renders a quiet lineage link when present.
    */
   sourceConversationId?: string;
 }

@@ -18,7 +18,7 @@ export function SetupScreen() {
         className="flex h-16 w-16 items-center justify-center rounded-xl bg-[var(--system-positive-weak)]"
         style={{ animation: "fadeInUp 0.5s ease-out forwards" }}
       >
-        {/* typography: off-scale — emoji hero sized via text-3xl */}
+        {/* typography: off-scale - emoji hero sized via text-3xl */}
         <span className="text-3xl" role="img" aria-label="seedling">
           🌱
         </span>

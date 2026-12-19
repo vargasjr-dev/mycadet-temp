@@ -19,7 +19,7 @@ const EMPTY: StickyProfiles = { profiles: {}, profileOrder: [] };
  * retaining the last non-empty snapshot.
  *
  * Cloud profiles are always daemon-seeded, so an empty profile map is never a
- * legitimate steady state — it only appears transiently (e.g. a partial config
+ * legitimate steady state - it only appears transiently (e.g. a partial config
  * payload written into the shared query cache while the daemon rewrites
  * settings.json). Falling back to the last non-empty list during that window
  * stops the profile pickers (composer Model Profile menu, settings Default
@@ -27,7 +27,7 @@ const EMPTY: StickyProfiles = { profiles: {}, profileOrder: [] };
  * a momentary empty config latched the picker empty until a full page reload.
  *
  * Pass `resetKey` (the assistant id) so the retained snapshot is dropped when
- * the context it belongs to changes — otherwise switching assistants could
+ * the context it belongs to changes - otherwise switching assistants could
  * briefly show the previous assistant's profiles before the new config loads.
  */
 export function useStickyProfiles(

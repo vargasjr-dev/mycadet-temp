@@ -76,7 +76,7 @@ const INDICATOR_CLASS: Record<Exclude<GroupIndicatorState, null>, string> = {
 
 /**
  * The colored activity dot for a group of conversations. Renders nothing when
- * there's no activity. Callers position it — the collapsed rail overlays it on
+ * there's no activity. Callers position it - the collapsed rail overlays it on
  * the icon corner; the expanded section header renders it inline.
  */
 export function GroupIndicatorDot({
@@ -113,7 +113,7 @@ export interface CollapsedGroupIconProps {
   label: string;
   /** Drives the indicator dot overlay. */
   indicatorState: GroupIndicatorState;
-  /** When true, the group has no conversations — renders a muted icon with no popover. */
+  /** When true, the group has no conversations - renders a muted icon with no popover. */
   disabled?: boolean;
   /**
    * Called when the popover opens or closes. Lets callers react to the user

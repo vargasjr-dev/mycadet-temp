@@ -1,7 +1,7 @@
 /**
  * `useActiveConversation` resolves the open conversation's metadata row from
  * either list cache, and fetches the single row on demand when an open
- * background/scheduled thread is in neither — without loading the whole
+ * background/scheduled thread is in neither - without loading the whole
  * background backlog.
  */
 

@@ -1,5 +1,5 @@
 /**
- * Completion tone for a resolved surface card — the icon + color shown once a
+ * Completion tone for a resolved surface card - the icon + color shown once a
  * card is done. One tone is derived two ways that must agree:
  *
  * - {@link guardianDecisionTone} from the action the guardian took (the

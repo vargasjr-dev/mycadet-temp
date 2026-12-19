@@ -1,13 +1,13 @@
 /**
  * Pure derivation of the turn timeline from the two sources the inspector
- * already fetches — the conversation transcript (user turns, tool calls with
+ * already fetches - the conversation transcript (user turns, tool calls with
  * names/durations/results) and the LLM request logs (model/cost/latency per
  * call). Nothing here fetches; the reshape's future data layer will replace
  * the joining heuristics, not the UI above them.
  *
  * A "turn" is headed by a user message, mirroring the inspector's existing
- * message-scope grouping. Every other event — transcript tool calls and
- * results, LLM calls — interleaves by timestamp under the turn head whose
+ * message-scope grouping. Every other event - transcript tool calls and
+ * results, LLM calls - interleaves by timestamp under the turn head whose
  * timestamp it follows.
  */
 
@@ -123,10 +123,10 @@ function firstUserText(message: ConversationMessage): string {
  * The log's row kind. Precedence: compaction (by call site) → aborted (by
  * recorded error or loop exit reason) → thinking (the call's first token was
  * a thinking delta) → assistant. A call with no summary and no error has not
- * landed yet — an in-flight assistant row.
+ * landed yet - an in-flight assistant row.
  *
  * A call that emitted tool calls renders as the transcript's tool/result
- * rows instead of an assistant row — the timeline's rows are content kinds
+ * rows instead of an assistant row - the timeline's rows are content kinds
  * (board 07: text panes, tool panes), and one call contributes the kind it
  * produced. A call may contribute a thinking row AND tool rows.
  */
@@ -332,7 +332,7 @@ function turnStats(rows: TimelineRow[], logs: LLMRequestLogEntry[]): TurnStats {
     .filter((cost): cost is number => cost != null && Number.isFinite(cost));
   // Call durations come from the logs (tool-emitting calls contribute no
   // assistant row, but their time still passed); tool execution spans come
-  // from the transcript rows. Result rows share the tool row's span —
+  // from the transcript rows. Result rows share the tool row's span -
   // never counted twice.
   const durationParts = [
     ...logs
@@ -356,7 +356,7 @@ function turnStats(rows: TimelineRow[], logs: LLMRequestLogEntry[]): TurnStats {
 
 /**
  * Builds the turn timeline. Logs attach to the latest turn head at or
- * before their timestamp (logs preceding every head join the first turn —
+ * before their timestamp (logs preceding every head join the first turn -
  * e.g. calls replayed before the transcript window begins).
  */
 export function buildTurnTimeline(
@@ -398,7 +398,7 @@ export function buildTurnTimeline(
     turns[turn]?.rows.push(...logRows(log));
   }
 
-  // A tool/result row's detail pane is the call that emitted the tool use —
+  // A tool/result row's detail pane is the call that emitted the tool use -
   // the latest log at or before the row's timestamp.
   const logsByTime = [...logs].sort((a, b) => a.createdAt - b.createdAt);
   const emittingLog = (ts: number): string | null => {

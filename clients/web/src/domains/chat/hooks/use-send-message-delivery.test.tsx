@@ -1,5 +1,5 @@
 /**
- * Reply delivery is owned by the SSE stream + the reconciliation loop — the
+ * Reply delivery is owned by the SSE stream + the reconciliation loop - the
  * send path has no client-side `/messages` polling fallback.
  *
  * When a send dispatches with no matching active stream (a brand-new
@@ -23,7 +23,7 @@ import type { PostMessageResult } from "@/domains/chat/api/messages";
 import { useSetupLocalAssistant } from "@/testing/use-setup-local-assistant";
 
 // ---------------------------------------------------------------------------
-// Module mocks — control the send seam and stub side-effect-only deps so the
+// Module mocks - control the send seam and stub side-effect-only deps so the
 // test can drive the exact `hasMatchingActiveStream === false` fallback.
 // ---------------------------------------------------------------------------
 const realMessages = await import("@/domains/chat/api/messages");
@@ -56,7 +56,7 @@ mock.module("@/lib/sounds/sound-manager", () => ({
   getSoundManager: () => ({ play: () => {} }),
 }));
 
-// Best-effort, detached network calls fired along the send path — stub them so
+// Best-effort, detached network calls fired along the send path - stub them so
 // the test never hits the network (an unhandled ECONNREFUSED would otherwise
 // surface between tests and can fail strict CI runners).
 const realConversationsApi = await import("@/domains/chat/api/conversations");
@@ -139,7 +139,7 @@ afterEach(() => {
   useChatSessionStore.setState({ error: null });
 });
 
-describe("useSendMessage — SSE + reconciliation own delivery (no poll)", () => {
+describe("useSendMessage - SSE + reconciliation own delivery (no poll)", () => {
   test("hidden send starts reconciliation and sets no error", async () => {
     // GIVEN no active stream (streamStore.stream is null by default), so the
     // send takes the reconciliation-backed fallback path.

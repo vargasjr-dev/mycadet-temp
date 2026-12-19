@@ -26,7 +26,7 @@ export const MIN_VERSION = "0.10.3";
  * re-render when the assistant version crosses `MIN_VERSION`.
  *
  * Returns `false` while the identity store has no version yet, when the
- * version is unparseable, or when it falls below `MIN_VERSION` — callers
+ * version is unparseable, or when it falls below `MIN_VERSION` - callers
  * hide the tab / redirect the route on the `false` branch.
  */
 export function useSupportsPluginsSurface(): boolean {

@@ -12,7 +12,7 @@ import { isNativePlatform } from "@/runtime/native-platform";
  * removes the just-registered listener instead of leaking it.
  *
  * `subscribe` must lazy-import the plugin and call `addListener`
- * inline, per CAPACITOR.md's "lazy-import rule" — the plugin Proxy
+ * inline, per CAPACITOR.md's "lazy-import rule" - the plugin Proxy
  * must never cross a Promise-resolution context, so it stays inside
  * the caller's closure and only the listener handle escapes:
  *

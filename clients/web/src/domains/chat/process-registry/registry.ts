@@ -8,7 +8,7 @@ import type { BackgroundProcessDescriptor } from "@/domains/chat/process-registr
  * The registry of background-process descriptors.
  *
  * The array ORDER is load-bearing: it encodes the left-to-right order in which
- * the overlay pills are stacked above the composer — subagents, then acp-runs,
+ * the overlay pills are stacked above the composer - subagents, then acp-runs,
  * then workflows, then background-tasks. Reordering this array reorders the
  * overlay.
  */

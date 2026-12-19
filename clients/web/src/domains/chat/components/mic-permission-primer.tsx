@@ -8,7 +8,7 @@ import { useTranslation } from "@/i18n";
 const MIC_PRIMER_STORAGE_KEY = "cadet:voice:permissionPrimerSeen";
 
 /**
- * Returns `true` when the microphone permission primer should be shown —
+ * Returns `true` when the microphone permission primer should be shown -
  * i.e. the browser supports SpeechRecognition and the user has not yet
  * dismissed the primer dialog.
  */

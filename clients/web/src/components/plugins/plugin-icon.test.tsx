@@ -3,7 +3,7 @@
  * fallback), the author `icon` emoji, glyph defaulting by `external`, and the
  * `sm` / `md` container sizing that matches `SkillIcon`.
  *
- * Mounted via `@testing-library/react` (happy-dom — see
+ * Mounted via `@testing-library/react` (happy-dom - see
  * `clients/web/test-setup.ts`); fires a real `error` event on the `<img>` to
  * exercise the `useState`-driven fallback.
  */

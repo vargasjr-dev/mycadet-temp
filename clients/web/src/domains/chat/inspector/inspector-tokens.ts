@@ -1,6 +1,6 @@
 /**
  * Palette for the timeline inspector, mirrored 1:1 from the approved
- * mockups (`designer/scripts/generate-inspector-svg.py` — the generator is
+ * mockups (`designer/scripts/generate-inspector-svg.py` - the generator is
  * the source of truth for these views). These accents (assistant violet,
  * thinking violet, mockup positive green) have no semantic tokens in the
  * design library, so the module pins the mockup values verbatim and gives

@@ -2,7 +2,7 @@
  * Store-wiring host for the off-conversation voice-session surface (Light 736
  * desktop, Light 743 mobile).
  *
- * Mounted once by `ChatLayout` — composed directly with the header's
+ * Mounted once by `ChatLayout` - composed directly with the header's
  * `topBarRightSlot` content rather than registered through
  * `useChatLayoutSlotsStore`, because slot registration is owned by per-route
  * hooks that unmount on navigation, which is exactly when the pill must
@@ -14,28 +14,28 @@
  * corner: a session carried to another conversation via in-window switching
  * (Cmd+Up/Down) must still have a visible control.
  *
- * Visibility is the exact complement of the owning-composer voice surface — the
- * one the full-screen voice room also renders against — so that in the main
+ * Visibility is the exact complement of the owning-composer voice surface - the
+ * one the full-screen voice room also renders against, so that in the main
  * window, for any active session, exactly one of {room, voice bar, pill} is
  * the visible control. The room and the pill both derive from the shared
  * {@link useOwningComposerSurfaceVisible} predicate (session active AND the
  * on-screen composer owns it): the pill shows when a session is active and it
  * is `false`; the room when it is `true`, this is the main window, and the
- * room is not minimized. Because the pill keys off that primitive alone — not
- * the room's own `!isPopout` / `!roomMinimized` gates — a headerless
+ * room is not minimized. Because the pill keys off that primitive alone - not
+ * the room's own `!isPopout` / `!roomMinimized` gates - a headerless
  * pop-out's standalone pill still hides while the composer's voice bar owns
  * the session, and minimizing the room on the owning thread hands control to
- * the voice bar underneath, not the pill — no double control. Concretely, the
+ * the voice bar underneath, not the pill - no double control. Concretely, the
  * pill shows when:
  *
  * - the user is viewing a different conversation than the session's,
  * - the user is off the chat routes entirely (Home, Library, …) or on a
  *   composer-less conversation subroute like the inspector
- *   (`/assistant/conversations/:id/inspect`) — `activeConversationId`
+ *   (`/assistant/conversations/:id/inspect`) - `activeConversationId`
  *   deliberately persists across route changes (see `chat-layout.tsx`), so
  *   the id comparison alone can't detect this,
  * - the desktop fullscreen app viewer covers the thread (`mainView === "app"`;
- *   on mobile that view keeps the composer — the owning surface — mounted,
+ *   on mobile that view keeps the composer (the owning surface) mounted,
  *   but under the `MobileAppOverlay` portal, which covers the composer AND
  *   the header, so neither surface is actually visible while the overlay is
  *   expanded. Accepted limitation: the mic stays hot with no on-screen
@@ -46,7 +46,7 @@
  *
  * A session not yet attached to a conversation (started from a draft, before
  * the server's `ready` frame) still shows the pill when the user is away from
- * the owning composer — a live mic must always have a visible control — just
+ * the owning composer (a live mic must always have a visible control) just
  * without a navigation target, leaving the band's middle inert rather than a
  * dead button.
  *
@@ -54,7 +54,7 @@
  * must not vanish silently: when no composer is on screen to render its
  * failure `Notice` (see `chat-composer.tsx`), this host renders a dismissible
  * `VoiceSessionErrorChip` in the same slot instead. On composer routes the
- * chip stays hidden — the composer's Notice owns the error there — so the
+ * chip stays hidden (the composer's Notice owns the error there) so the
  * two error surfaces never double-render. Dismissing the chip resets the
  * store to idle, mirroring the composer Notice's dismiss.
  *
@@ -112,7 +112,7 @@ export interface VoiceSessionPillHostProps {
 }
 
 /**
- * Whether this host renders anything — an active-session pill, or the failure
+ * Whether this host renders anything - an active-session pill, or the failure
  * chip that replaces it.
  */
 function useVoiceSessionPillPresence(): {
@@ -160,7 +160,7 @@ export function VoiceSessionPillHost({
 
   // Both flags come from the shared hook above:
   //
-  // - `visible` is the exact complement of the owning-composer voice surface —
+  // - `visible` is the exact complement of the owning-composer voice surface -
   //   the pill shows for an active session precisely when that surface is NOT
   //   on screen. This is the room's popout-free core, so in a pop-out the pill
   //   still hides while the composer's voice bar owns the session.

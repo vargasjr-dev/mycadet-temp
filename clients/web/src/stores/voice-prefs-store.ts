@@ -39,22 +39,22 @@ import { createSelectors } from "@/utils/create-selectors";
 // ---------------------------------------------------------------------------
 
 /**
- * "Interrupt sensitivity" — how easily the user's speech cuts off the
+ * "Interrupt sensitivity" - how easily the user's speech cuts off the
  * assistant mid-reply. Higher sensitivity interrupts sooner (less sustained
  * speech required); lower is more forgiving of coughs, filler words, and the
  * assistant's own TTS bleeding through imperfect echo cancellation. Maps to the
- * daemon's `bargeInMinSpeechMs` — note the mapping is *inverse* (more sensitive
+ * daemon's `bargeInMinSpeechMs` - note the mapping is *inverse* (more sensitive
  * ⇒ fewer ms). See {@link INTERRUPT_SENSITIVITY_TO_MS}.
  */
 export type InterruptSensitivity = "low" | "medium" | "high";
 
-/** Default "pause before reply" (ms) — mirrors the daemon `liveVoice.vad.silenceThresholdMs` default. */
+/** Default "pause before reply" (ms) - mirrors the daemon `liveVoice.vad.silenceThresholdMs` default. */
 export const DEFAULT_PAUSE_BEFORE_REPLY_MS = 1200;
 /** Bounds for the "pause before reply" slider (ms); stays inside the daemon's accepted range. */
 export const MIN_PAUSE_BEFORE_REPLY_MS = 500;
 export const MAX_PAUSE_BEFORE_REPLY_MS = 3000;
 
-/** Default interrupt sensitivity — the ms value mirrors the daemon `bargeInMinSpeechMs` default (250). */
+/** Default interrupt sensitivity - the ms value mirrors the daemon `bargeInMinSpeechMs` default (250). */
 export const DEFAULT_INTERRUPT_SENSITIVITY: InterruptSensitivity = "medium";
 
 /**
@@ -119,11 +119,11 @@ export interface VoicePrefsState {
   cameraExplainerSeen: boolean;
   /**
    * Trailing-silence duration (ms) after the user stops speaking before the
-   * assistant replies — the "pause before reply" setting. Sent as the session's
+   * assistant replies - the "pause before reply" setting. Sent as the session's
    * `silenceThresholdMs`. A longer pause tolerates mid-thought pauses without
    * the assistant jumping in.
    *
-   * `null` means the user hasn't set a preference — the session omits the
+   * `null` means the user hasn't set a preference - the session omits the
    * override so the daemon's configured `liveVoice.vad.silenceThresholdMs`
    * governs (never silently clobbering a self-hosted workspace's config). The
    * UI still shows {@link DEFAULT_PAUSE_BEFORE_REPLY_MS} as the resting value.
@@ -131,7 +131,7 @@ export interface VoicePrefsState {
   pauseBeforeReplyMs: number | null;
   /**
    * How easily the user can interrupt the assistant mid-reply. `null` means no
-   * preference set — the daemon's configured `bargeInMinSpeechMs` governs (see
+   * preference set - the daemon's configured `bargeInMinSpeechMs` governs (see
    * {@link pauseBeforeReplyMs}); the UI shows
    * {@link DEFAULT_INTERRUPT_SENSITIVITY} as the resting value.
    */
@@ -188,7 +188,7 @@ const INITIAL_STATE: VoicePrefsState = {
   showAssistantTranscript: false,
   firstRunSeen: false,
   cameraExplainerSeen: false,
-  // Unset until the user picks a value — see the field docs. Omitting the
+  // Unset until the user picks a value - see the field docs. Omitting the
   // override lets the daemon's configured VAD defaults stand.
   pauseBeforeReplyMs: null,
   interruptSensitivity: null,

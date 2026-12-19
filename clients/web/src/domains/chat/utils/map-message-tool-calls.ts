@@ -4,7 +4,7 @@
  * The transcript renders tool activity straight off the `tool_use` blocks in
  * `contentBlocks`, so any client-side change to a tool call's state
  * (confirmation attach/clear, risk stamping, dangling/stale repair,
- * force-complete) must patch the block copy too — otherwise the change never
+ * force-complete) must patch the block copy too - otherwise the change never
  * reaches the screen. This mirrors the streaming-side `upsertToolUseBlock`
  * lockstep, applied to whole-message lifecycle/repair transforms.
  */

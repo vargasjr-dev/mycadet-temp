@@ -3,7 +3,7 @@
  *
  * - {@link ConversationRowList} - the one way conversation rows render as a
  *   list, used by every section and by the All view's flat list.
- * - {@link ConversationNavSection} — a `CollapsibleNavSection.Section`
+ * - {@link ConversationNavSection} - a `CollapsibleNavSection.Section`
  *   shell (icon + label + trailing + context menu) wrapping a
  *   `ConversationRowList`. Used by channel sections and custom groups.
  *
@@ -21,7 +21,7 @@
  * Sections do not cap and do not fold: every section renders all of its
  * rows and the sidebar's own scrollport does the scrolling, so the number of
  * visible conversations is the rail's to give, not a section's to ration.
- * A windowed list is the one exception — it fills the rail's leftover height
+ * A windowed list is the one exception - it fills the rail's leftover height
  * because a virtualized list needs a definite height to know what to render.
  *
  * The overlay drawer and the flat list scroll against the sidebar body
@@ -214,7 +214,7 @@ export interface ConversationNavSectionProps extends ConversationRowListProps {
   trailing?: ReactNode;
   /**
    * Bulk/group actions for this section's header. Rendered as a right-click
-   * context menu on desktop and a long-press bottom sheet on touch — both
+   * context menu on desktop and a long-press bottom sheet on touch - both
    * from this one prop, so the two surfaces can't drift. Omit (or pass a
    * props object with no callbacks) for a section with no header actions.
    */

@@ -29,7 +29,7 @@ const { useAcpRunStore } = await import("@/domains/chat/acp-run-store");
 const { AcpRunChatView } = await import("./acp-run-chat-view");
 
 // Reset only the data slices (merge, not replace) so the store's action
-// methods — `appendLocalMarker`, etc. — survive between tests.
+// methods (`appendLocalMarker`, etc.) survive between tests.
 function freshState() {
   return {
     byId: {},
@@ -323,7 +323,7 @@ describe("AcpRunChatView", () => {
       });
     });
 
-    // The open diff re-derives from the live blocks — no Back/reopen needed.
+    // The open diff re-derives from the live blocks - no Back/reopen needed.
     expect(screen.getByText("after-v2")).toBeDefined();
     expect(screen.queryByText("after-v1")).toBeNull();
     expect(screen.getByTestId("acp-chat-diff-back")).toBeDefined();

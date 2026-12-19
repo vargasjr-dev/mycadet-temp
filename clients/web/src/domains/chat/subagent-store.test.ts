@@ -483,7 +483,7 @@ describe("changeStatus", () => {
 
   it("preserves accumulated tokens when an abort ships zero usage", () => {
     // Stop button → the daemon emits an abort status carrying `usage: {0,0,0}`.
-    // The already-spent tokens must survive (not flush to zero) — `||`, not
+    // The already-spent tokens must survive (not flush to zero) - `||`, not
     // `??`, so the incoming 0 falls back to the running tally.
     const store = getState();
     store.spawnSubagent({
@@ -527,7 +527,7 @@ describe("changeStatus", () => {
       outputTokens: 340,
     });
 
-    // Completion ships the authoritative final totals — non-zero, so they
+    // Completion ships the authoritative final totals - non-zero, so they
     // replace the running tally (the abort guard only catches zeros).
     getState().changeStatus({
       subagentId: "sa-1",
@@ -650,7 +650,7 @@ describe("receiveEvent", () => {
       subagentId: "sa-1",
       // `activityMetadata` rides through on the subagent wire as a passthrough
       // field (not on the inferred `SubagentInnerEvent` type), so cast to attach
-      // it — this is the only live source of the web_search query, since the
+      // it - this is the only live source of the web_search query, since the
       // originating `tool_use_start` carries empty input.
       event: {
         type: "tool_result",
@@ -1200,7 +1200,7 @@ describe("updateUsage", () => {
       outputTokens: 200,
     });
 
-    // This should be ignored — terminal guard
+    // This should be ignored - terminal guard
     getState().updateUsage({
       subagentId: "sa-1",
       inputTokens: 9999,
@@ -1268,7 +1268,7 @@ describe("edge cases", () => {
 });
 
 // ---------------------------------------------------------------------------
-// byParent index — exercised by `TranscriptMessageBody` to avoid O(M*N)
+// byParent index - exercised by `TranscriptMessageBody` to avoid O(M*N)
 // store scans per message body per update (fix-r1-c #2).
 // ---------------------------------------------------------------------------
 
@@ -1376,7 +1376,7 @@ describe("byParent index", () => {
     expect(getState().byParent).toBe(before);
   });
 
-  it("isolates buckets — adding a subagent under a different parent leaves the other bucket reference stable", () => {
+  it("isolates buckets - adding a subagent under a different parent leaves the other bucket reference stable", () => {
     // Two distinct messages, one subagent each. Adding a third under msg-2
     // must not change the bucket for msg-1 (no re-render for msg-1's
     // subscriber).
@@ -1417,7 +1417,7 @@ describe("byParent index", () => {
 });
 
 // ---------------------------------------------------------------------------
-// byToolUseId index — lets the transcript anchor the inline card to its exact
+// byToolUseId index - lets the transcript anchor the inline card to its exact
 // spawn tool call (toolUseId → subagentId), surviving optimistic message-id
 // reconciliation.
 // ---------------------------------------------------------------------------
@@ -1461,7 +1461,7 @@ describe("byToolUseId index", () => {
     });
     const afterFirst = getState().byToolUseId;
 
-    // Replay with a different toolUseId — guard short-circuits, index unchanged.
+    // Replay with a different toolUseId - guard short-circuits, index unchanged.
     getState().spawnSubagent({
       subagentId: "sa-dup",
       label: "agent",
@@ -1511,7 +1511,7 @@ describe("byToolUseId index", () => {
 });
 
 // ---------------------------------------------------------------------------
-// reanchorToMessage — migrate entries from the optimistic streaming bubble id
+// reanchorToMessage - migrate entries from the optimistic streaming bubble id
 // to the durable server messageId so the subagent card survives reconcile.
 // ---------------------------------------------------------------------------
 
@@ -1664,7 +1664,7 @@ describe("reanchorToMessage", () => {
 });
 
 // ---------------------------------------------------------------------------
-// ensureEntry — stub recovery for a missed subagent_spawned (LUM-2875)
+// ensureEntry - stub recovery for a missed subagent_spawned (LUM-2875)
 // ---------------------------------------------------------------------------
 
 describe("ensureEntry", () => {
@@ -1769,7 +1769,7 @@ describe("ensureEntry", () => {
 });
 
 // ---------------------------------------------------------------------------
-// hydrationPending — live events defer to the authoritative backfill
+// hydrationPending - live events defer to the authoritative backfill
 // ---------------------------------------------------------------------------
 
 describe("hydrationPending", () => {
@@ -1815,7 +1815,7 @@ describe("hydrationPending", () => {
 });
 
 // ---------------------------------------------------------------------------
-// loadDetail — identity backfill for recovered stubs
+// loadDetail - identity backfill for recovered stubs
 // ---------------------------------------------------------------------------
 
 describe("loadDetail identity backfill", () => {

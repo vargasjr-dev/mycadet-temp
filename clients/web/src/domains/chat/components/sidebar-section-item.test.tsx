@@ -94,7 +94,7 @@ afterEach(() => {
   useAssistantIdentityStore.getState().clearIdentity();
 });
 
-describe("SidebarSectionItem — every other section", () => {
+describe("SidebarSectionItem - every other section", () => {
   test("keeps its rows, so the empty-state branch cannot blank them", () => {
     // The regression this guards: `children` is resolved with `??`, so a
     // non-undefined value here would replace the row list for every section.
@@ -112,7 +112,7 @@ describe("SidebarSectionItem — every other section", () => {
   });
 });
 
-describe("SidebarSectionItem — an empty Chats section", () => {
+describe("SidebarSectionItem - an empty Chats section", () => {
   test("says so once its own read has answered", () => {
     renderSection(chatsSection());
 

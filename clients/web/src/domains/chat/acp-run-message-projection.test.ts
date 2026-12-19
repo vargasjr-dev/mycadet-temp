@@ -42,7 +42,7 @@ function steerMarker(n: number, instruction: string): AcpRunRawEvent {
 }
 
 // ---------------------------------------------------------------------------
-// computeAcpRunChatBlocks — chronological ordering
+// computeAcpRunChatBlocks - chronological ordering
 // ---------------------------------------------------------------------------
 
 describe("computeAcpRunChatBlocks ordering", () => {
@@ -287,7 +287,7 @@ describe("user blocks", () => {
       // The agent echoes the accepted steer as a real user chunk.
       userChunk("u-echo", "focus on tests"),
     ]);
-    // One bubble, upgraded to the real id — not the marker plus a duplicate.
+    // One bubble, upgraded to the real id, not the marker plus a duplicate.
     expect(blocks).toEqual([
       { kind: "user", id: "u-echo", content: "focus on tests" },
     ]);
@@ -315,7 +315,7 @@ describe("user blocks", () => {
   it("reconciles a steer echo that streams across multiple chunks", () => {
     const blocks = computeAcpRunChatBlocks([
       steerMarker(1, "focus on tests"),
-      // Same messageId, echoed in pieces — only fully matches the marker once
+      // Same messageId, echoed in pieces - only fully matches the marker once
       // both chunks are assembled.
       userChunk("u-echo", "focus "),
       userChunk("u-echo", "on tests"),
@@ -495,7 +495,7 @@ describe("tool blocks", () => {
         rawInput: { command: "ls" },
         rawOutput: "first",
       }),
-      // Updates rawOutput but omits rawInput — the prior rawInput is preserved.
+      // Updates rawOutput but omits rawInput - the prior rawInput is preserved.
       event({
         updateType: "tool_call_update",
         toolCallId: "tc1",
@@ -518,7 +518,7 @@ describe("tool blocks", () => {
         rawInput: { command: "ls" },
         rawOutput: "first",
       }),
-      // A JSON `null` is a real value, not an omission — it must overwrite the
+      // A JSON `null` is a real value, not an omission - it must overwrite the
       // prior rawInput/rawOutput rather than be treated as "field absent".
       event({
         updateType: "tool_call_update",
@@ -550,7 +550,7 @@ describe("tool blocks", () => {
         rawInput: null,
         rawOutput: null,
       }),
-      // ...then a later update omits both fields entirely — the prior (null)
+      // ...then a later update omits both fields entirely - the prior (null)
       // value is preserved, not reset to undefined.
       event({
         updateType: "tool_call_update",
@@ -611,7 +611,7 @@ describe("plan upsert", () => {
 });
 
 // ---------------------------------------------------------------------------
-// incremental projector — append fast path
+// incremental projector - append fast path
 // ---------------------------------------------------------------------------
 
 describe("incremental projector", () => {

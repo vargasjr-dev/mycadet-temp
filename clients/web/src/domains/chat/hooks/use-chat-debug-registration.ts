@@ -1,9 +1,9 @@
 /**
- * useChatDebugRegistration — wires up the dev-facing `window._cadetDebug.chat`
+ * useChatDebugRegistration - wires up the dev-facing `window._cadetDebug.chat`
  * API so DevTools consumers can inspect chat state at any time.
  *
  * Getters read the same state the render path uses: turn state from the
- * turn store, and the `UIContext` straight from `uiContextRef` — the exact
+ * turn store, and the `UIContext` straight from `uiContextRef` - the exact
  * object `ChatMainPanel` computes and renders from each frame. Reading
  * the rendered value (rather than recomputing it from raw stores) keeps the
  * debug snapshot tightly coupled to what's actually on screen, so e.g.

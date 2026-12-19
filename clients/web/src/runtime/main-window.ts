@@ -2,7 +2,7 @@ import { isElectron } from "@/runtime/is-electron";
 
 /**
  * Per-capability wrapper for the Electron host's main-window control
- * surface. Imperative — `ensureMainWindowVisible()` brings the main
+ * surface. Imperative - `ensureMainWindowVisible()` brings the main
  * window forward (recreate if destroyed, restore from minimize, show,
  * focus). Off Electron the call no-ops; web and Capacitor iOS have
  * their own foregrounding semantics (web is already the foreground
@@ -31,12 +31,12 @@ export async function ensureMainWindowVisible(): Promise<void> {
 /**
  * Switch the Electron main window between the onboarding layout (440×630
  * default, matching the macOS Swift client) and the main-app layout. Drive
- * it from the active route — `true` while an onboarding step is showing,
+ * it from the active route - `true` while an onboarding step is showing,
  * `false` otherwise.
  *
  * No-op off Electron: web is a single resizable browser viewport and
  * Capacitor iOS is system-managed, so neither has a window to resize.
- * Safe to call on every navigation — the main process treats re-asserting
+ * Safe to call on every navigation - the main process treats re-asserting
  * the current mode as a no-op.
  */
 export async function setOnboardingWindow(active: boolean): Promise<void> {

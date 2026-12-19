@@ -18,7 +18,7 @@ import { WebSearchCard } from "@/domains/settings/ai/web-search-card";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 
 // ---------------------------------------------------------------------------
-// AiPage — layout shell
+// AiPage - layout shell
 // ---------------------------------------------------------------------------
 
 export function AiPage() {

@@ -1,7 +1,7 @@
 import { CircleAlert } from "lucide-react";
 
 // ---------------------------------------------------------------------------
-// ThreadStatusIndicator — trailing status glyph for thread rows
+// ThreadStatusIndicator - trailing status glyph for thread rows
 // ---------------------------------------------------------------------------
 
 export interface ThreadStatusIndicatorProps {

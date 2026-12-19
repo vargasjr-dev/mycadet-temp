@@ -7,7 +7,7 @@
  * any component tree. It must stay quiet for same-wizard re-shows and stop
  * observing after unmount.
  *
- * NOTE: `bun mock.module` can leak across files — run this file singly:
+ * NOTE: `bun mock.module` can leak across files - run this file singly:
  *   bun test src/domains/chat/hooks/use-channel-setup-close-notify.test.tsx
  */
 
@@ -79,7 +79,7 @@ describe("useChannelSetupCloseNotify", () => {
 
   test("treats another panel replacing the drawer as a close", () => {
     // openToolDetail changes mainView but leaves activeChannelSetup set, and
-    // resolveViewBefore collapses overlay views so the wizard never returns —
+    // resolveViewBefore collapses overlay views so the wizard never returns -
     // the drawer is gone for good and the assistant must still be notified.
     render(<Harness />);
 
@@ -103,7 +103,7 @@ describe("useChannelSetupCloseNotify", () => {
 
   test("stays quiet when the same wizard is re-shown over itself", () => {
     // The assistant re-issuing ui_show for the channel it already has open
-    // swaps the payload object without closing anything — notifying would
+    // swaps the payload object without closing anything - notifying would
     // trigger a premature verification.
     render(<Harness />);
 

@@ -20,8 +20,8 @@ const UNKNOWN_SLOT: CredentialSlot = { service: "", field: "" };
 /**
  * Suggested vault slot per detection label from the shared secret-detection
  * patterns (`@mycadet/service-contracts/secret-detection`). Labels without
- * an entry — including the token-shape label and "Private Key", where the
- * owning service is unknowable — fall back to empty fields for the user to
+ * an entry, including the token-shape label and "Private Key", where the
+ * owning service is unknowable - fall back to empty fields for the user to
  * fill in. Suggestions only; every field stays editable in the dialog.
  */
 const SLOT_BY_DETECTION_LABEL: Record<string, CredentialSlot> = {
@@ -84,7 +84,7 @@ export function suggestCredentialSlot(label: string): CredentialSlot {
 /**
  * True when storing this secret and rewriting the draft removes the entire
  * secret. A `Private Key` match whose value lacks the PEM END footer is only
- * the block header (the footer is absent from the draft — truncated or
+ * the block header (the footer is absent from the draft - truncated or
  * partial paste): storing it would vault the header alone and the rewrite
  * would strip just the header, leaving the key body in the composer with
  * nothing left for the detector to flag. Such a match must not be offered
@@ -101,20 +101,20 @@ export function isStorableSecret(secret: DetectedSecret): boolean {
  * True when rewriting the composer INPUT actually removes this secret from
  * everything that will be submitted.
  *
- * "Store securely" can only rewrite the raw composer `input` — staged quotes
+ * "Store securely" can only rewrite the raw composer `input` - staged quotes
  * and path references live in separate stores this flow never touches. The
  * pre-send gate (`checkBeforeSend`), however, scans the fully assembled
  * outgoing content (quote text + appended path references + input), so a
  * secret can be flagged (and staged as `matches[0]`) while living ONLY in a
  * quote or a path reference, never in `input`. Rewriting `input` would then
  * remove nothing, yet a success toast would falsely claim the key was
- * stored — and the untouched secret still rides the follow-up "Send anyway".
+ * stored, and the untouched secret still rides the follow-up "Send anyway".
  *
  * Restricting the action to input-originated matches keeps the save honest:
  * the value must be present in `input` (so `replaceAll` removes it) AND the
  * whole secret must be storable ({@link isStorableSecret}, the header-only
  * PEM guard). For a quote/path-reference-originated match the user removes the
- * quote/reference or uses "Send anyway" deliberately — no false success.
+ * quote/reference or uses "Send anyway" deliberately - no false success.
  */
 export function isStorableFromInput(
   secret: DetectedSecret,
@@ -147,12 +147,12 @@ export interface StoreCredentialDialogProps {
    * Routing-truth id of the conversation whose draft the staged secret was
    * detected in. The save rewrites THIS conversation's draft; if the active
    * conversation changes while the dialog is open (browser Back, a deep link,
-   * sidebar switch — the modal stays mounted), the dialog cancels rather than
+   * sidebar switch - the modal stays mounted), the dialog cancels rather than
    * rewrite, or claim success against, whatever draft is now current.
    */
   conversationId: string | null;
   open: boolean;
-  /** Called when the dialog closes — dismissal, Cancel, or a completed save. */
+  /** Called when the dialog closes - dismissal, Cancel, or a completed save. */
   onClose: () => void;
   /**
    * Called after the credential is saved and the draft rewrite has been
@@ -164,11 +164,11 @@ export interface StoreCredentialDialogProps {
 /**
  * "Store securely" flow for a secret detected in the chat draft: wraps the
  * shared {@link AddCredentialModal} pre-filled with the detected value
- * (password input — never echoed as plaintext) and a service/field
+ * (password input - never echoed as plaintext) and a service/field
  * suggestion derived from the detection label. On save it rewrites the
  * composer draft, replacing the secret with its vault-slot placeholder, so
- * the plaintext key never enters the transcript. Cancel leaves the draft —
- * and the composer secret notice — untouched.
+ * the plaintext key never enters the transcript. Cancel leaves the draft -
+ * and the composer secret notice - untouched.
  *
  * Never opens for a non-{@link isStorableFromInput} match: a header-only
  * private key (storing it would rewrite only the header and leave the key
@@ -180,7 +180,7 @@ export interface StoreCredentialDialogProps {
  * The staged secret is bound to the conversation it was detected in. The
  * composer store only mutates the ACTIVE conversation's draft (`setInput`),
  * so if the active conversation changes while the modal is open the dialog
- * cancels the store action rather than rewrite the wrong thread's draft — the
+ * cancels the store action rather than rewrite the wrong thread's draft - the
  * source draft keeps its plaintext and the detection guard re-fires when the
  * user returns.
  */
@@ -209,7 +209,7 @@ export function StoreCredentialDialog({
 
   // Cancel on conversation switch. When the active conversation changes while
   // the modal stays mounted, a save would read and rewrite whatever composer
-  // draft is CURRENT at save time — not the draft that produced `secret` —
+  // draft is CURRENT at save time, not the draft that produced `secret` -
   // which could leave the plaintext in the source draft under a success toast
   // or drop the placeholder into the wrong thread. Close instead of rewrite.
   // Layout effect so the unstage lands before the switched route paints,
@@ -231,9 +231,9 @@ export function StoreCredentialDialog({
     const slot: CredentialSlot = { service: meta.service, field: meta.field };
     const { input, setInput } = useComposerStore.getState();
     // Fail closed: only rewrite + report success when the value is actually
-    // present in `input` at save time. If it isn't — a header-only PEM, or a
+    // present in `input` at save time. If it isn't - a header-only PEM, or a
     // quote/path-reference-originated match that never lived in `input`, or an
-    // edit that removed it after the modal opened — `replaceAll` would be a
+    // edit that removed it after the modal opened - `replaceAll` would be a
     // no-op and `onStored` would falsely advance the success path over a
     // secret still headed for the wire. Skip both.
     if (!secret || !isStorableFromInput(secret, input)) {

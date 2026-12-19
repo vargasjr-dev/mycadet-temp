@@ -28,7 +28,7 @@ export interface UseLongPressOptions {
   /**
    * Optional predicate evaluated against the touch target at touchstart. When
    * it returns `true`, the long-press is not armed for that touch. Use it to
-   * suppress the action sheet where another gesture owns the long-press — e.g.
+   * suppress the action sheet where another gesture owns the long-press - e.g.
    * assistant-message text, where a long-press starts a quote-reply text
    * selection and the two must not compete. Evaluated at touchstart (not at
    * the threshold) so the timer is never armed, avoiding the race where the
@@ -37,7 +37,7 @@ export interface UseLongPressOptions {
   shouldSkip?: (target: Element | null) => boolean;
   /**
    * By default the long-press is skipped when the touch lands on an
-   * interactive element (link, button, form control, `[role="button"]`) — the
+   * interactive element (link, button, form control, `[role="button"]`) - the
    * user is interacting with that control, not the surface. Set this `true`
    * when the long-press target IS itself an interactive element (e.g. a
    * `PanelItem` sidebar row that renders `role="button"`), so the gesture can
@@ -54,7 +54,7 @@ export interface UseLongPressOptions {
  * end, touch cancel, or excessive movement (scrolling). Fires `haptic.light()`
  * on activation so the user feels the long-press register.
  *
- * Only activates on coarse-pointer (touch) devices — on desktop the
+ * Only activates on coarse-pointer (touch) devices - on desktop the
  * handlers are inert stubs so callers can spread them unconditionally
  * without conditional rendering.
  */
@@ -85,18 +85,18 @@ export function useLongPress(
       }
       const target = e.target as Element | null;
       // Skip if the touch landed on an interactive element (inline link,
-      // button, form control, [role="button"], etc.) — the user's intent
+      // button, form control, [role="button"], etc.) - the user's intent
       // is to interact with that control, not to open the long-press
       // action sheet. Mirrors the `isInteractiveTarget` guard in
       // `handleBubbleClick` (transcript-message-body.tsx). Bypassed when the
       // long-press target is itself interactive (see `ignoreInteractiveTarget`)
-      // — the caller then skips nested controls via `shouldSkip`.
+      // - the caller then skips nested controls via `shouldSkip`.
       if (!ignoreInteractiveTarget && isInteractiveTarget(target)) {
         return;
       }
       // Skip where another gesture owns the long-press for this target (e.g.
       // assistant-message text, which long-presses into a quote-reply
-      // selection). Evaluated here at touchstart so the timer never arms —
+      // selection). Evaluated here at touchstart so the timer never arms -
       // deciding at the threshold would race the text selection, which on iOS
       // often settles only after the threshold fires.
       if (shouldSkip?.(target)) {
@@ -105,7 +105,7 @@ export function useLongPress(
       startPosRef.current = { x: touch.clientX, y: touch.clientY };
       clearTimer();
       timerRef.current = setTimeout(() => {
-        // Skip if the user has selected text — the browser's text
+        // Skip if the user has selected text - the browser's text
         // selection long-press is the user's intent, not the action
         // sheet. Without this, selecting text to copy would also
         // pop the BottomSheet.

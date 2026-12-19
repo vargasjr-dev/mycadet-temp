@@ -3,7 +3,7 @@
  *
  * - `unavailable`: no managed mailbox for this assistant (not
  *   cloud-hosted). Nothing to draw and no rail entry. Composed by the
- *   hook, not by {@link resolveInboxStatus} — email inboxes for
+ *   hook, not by {@link resolveInboxStatus} - email inboxes for
  *   non-cloud assistants are planned, so the pure decision does not
  *   read hosting.
  * - `loading`: the reads that decide have not settled.

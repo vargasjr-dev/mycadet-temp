@@ -1,5 +1,5 @@
 /**
- * Unit tests for use-draft-persistence — keeps the composer draft alive across
+ * Unit tests for use-draft-persistence - keeps the composer draft alive across
  * reloads via debounced autosave, an unload flush, and cold-load restore.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -122,7 +122,7 @@ describe("cold-load restore", () => {
     setActiveConversation("conv-B");
 
     // THEN restoreDraftIfEmpty should NOT have run (mount-only), so the
-    // composer stays empty — handleConversationSwitch owns navigation restore.
+    // composer stays empty - handleConversationSwitch owns navigation restore.
     expect(useComposerStore.getState().input).toBe("");
   });
 });
@@ -156,7 +156,7 @@ describe("debounced autosave", () => {
     act(() => {
       useComposerStore.getState().setInput("autosaved text");
     });
-    // Nothing written yet — the save is debounced.
+    // Nothing written yet - the save is debounced.
     expect(storedDraft("assistant-1", "conv-A")).toBeUndefined();
 
     await act(async () => {

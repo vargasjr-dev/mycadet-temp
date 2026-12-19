@@ -45,11 +45,11 @@ import { AlertCircle } from "lucide-react";
 const TURN_WINDOW = 20;
 
 /**
- * `/assistant/conversations/:conversationId/inspect` — the timeline
+ * `/assistant/conversations/:conversationId/inspect` - the timeline
  * inspector (approved mockups: boards 03/06/07/08). The transcript and the
  * conversation's LLM call logs interleave into turn cards; the right pane
  * shows either the conversation summary (no selection) or the selected
- * call's detail. Selection is `?callId=` in the URL — every row is a real
+ * call's detail. Selection is `?callId=` in the URL - every row is a real
  * link state, back/forward navigable.
  */
 export function InspectPage(): ReactNode {
@@ -134,7 +134,7 @@ function Inspector({ conversationId }: InspectorProps): ReactNode {
   }, [hiddenTurns, turns, timeline.turns.length]);
 
   // Newest turns land at the bottom; anchor the first paint there. Only
-  // the initial settle scrolls — windowed loading and reads above the
+  // the initial settle scrolls - windowed loading and reads above the
   // fold must not fight the user's scroll position.
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const didInitialScroll = useRef(false);

@@ -3,9 +3,9 @@ import { isElectron } from "@/runtime/is-electron";
 /**
  * Whether a location search string marks the window as an Electron pop-out
  * thread window (`?popout=1`, appended by the desktop shell's popout-window
- * loader). Pop-out URLs carry the flag only on the window's initial load —
+ * loader). Pop-out URLs carry the flag only on the window's initial load -
  * in-window navigations (e.g. conversation switching via Cmd+Up/Down) drop
- * the query — so callers that need the answer for the window's lifetime must
+ * the query, so callers that need the answer for the window's lifetime must
  * capture it once at mount (see `ChatLayout` / `WindowDragRegion`).
  */
 export function isPopoutWindow(search: string): boolean {
@@ -18,9 +18,9 @@ const INITIAL_LOAD_IS_POPOUT = isPopoutWindow(window.location.search);
 
 /**
  * Whether THIS window is an Electron pop-out thread window, valid for the
- * window's whole lifetime. Unlike `isPopoutWindow(location.search)` — which
+ * window's whole lifetime. Unlike `isPopoutWindow(location.search)` - which
  * per-route components can only trust at their own mount time, and which
- * reads false after an in-window navigation drops the query — this is the
+ * reads false after an in-window navigation drops the query - this is the
  * initial-load answer, so components that remount mid-lifetime (e.g. the
  * composer) get the correct window-lifetime value.
  */

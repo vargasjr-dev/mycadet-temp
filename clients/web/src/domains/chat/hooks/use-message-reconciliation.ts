@@ -69,7 +69,7 @@ export interface ReconcileActiveConversationResult {
   /** Number of messages the server view has beyond the local view. */
   messagesAdded: number;
   /** Whether the server's view of the current turn shows assistant progress
-   *  beyond what the local view has — i.e., genuine new content the
+   *  beyond what the local view has - i.e., genuine new content the
    *  silent-stall caused us to miss, not just bookkeeping diffs. */
   assistantProgress: boolean;
 }
@@ -121,7 +121,7 @@ export function useMessageReconciliation({
   }, []);
 
   // The transcript the user currently sees: the materialized snapshot overlaid
-  // with the client's optimistic sends — the same union `useTranscriptMessages`
+  // with the client's optimistic sends - the same union `useTranscriptMessages`
   // renders. Compared against the server snapshot to detect missed content.
   const currentLocalView = useCallback((): DisplayMessage[] => {
     const { snapshot, optimisticSends } = useChatSessionStore.getState();
@@ -151,7 +151,7 @@ export function useMessageReconciliation({
         return { changed: false, assistantProgress: false, messagesAdded: 0 };
       }
 
-      // Advance the local seq frontier — we've observed this server snapshot.
+      // Advance the local seq frontier - we've observed this server snapshot.
       recordLocalSeq(conversationId, serverSeq, issuedGeneration);
 
       const localView = currentLocalView();
@@ -207,7 +207,7 @@ export function useMessageReconciliation({
       const serverClearedProcessing =
         serverProcessing === false && localSnapshotProcessing !== false;
 
-      // Refresh the single source — history flows into the query cache and the
+      // Refresh the single source - history flows into the query cache and the
       // transcript (its union with the live turn) re-renders. No client-side
       // merge: the server snapshot is authoritative for persisted history. A
       // reseed also carries the fresh `processing: false` onto the snapshot, so
@@ -303,7 +303,7 @@ export function useMessageReconciliation({
       //     doesn't have. Without this gate the rescue would fire on every
       //     sync-tag reconcile that lands mid-stream, because
       //     `assistantProgress` returns true the moment we have a
-      //     local-streaming row matched to a server row — that's the exact
+      //     local-streaming row matched to a server row - that's the exact
       //     normal mid-stream state, not a stuckness signal.
       //   - `assistantProgress`: server-confirmed evidence that the
       //     assistant turn produced output (matched row with newer
@@ -329,7 +329,7 @@ export function useMessageReconciliation({
         // The rescue must clear BOTH the turn-store (so the local
         // lifecycle becomes idle) AND the conversation-level processing
         // key (so `isAssistantBusy` and the sidebar processing dot
-        // can settle). `endTurn` does both atomically — without that
+        // can settle). `endTurn` does both atomically - without that
         // pairing the rescue would leave `activeConversationIsProcessing`
         // stuck because the graduation effect in `useAttentionTracking`
         // explicitly skips the active conversation, making this the
@@ -412,13 +412,13 @@ export function useMessageReconciliation({
           return empty;
         }
         // If the epoch changed during the fetch (e.g. page went hidden
-        // and back), this reconciliation is stale — bail out.
+        // and back), this reconciliation is stale - bail out.
         if (useStreamStore.getState().streamEpoch !== snapshotEpoch) {
           return empty;
         }
         // Pair the snapshot with the daemon's buffered event tail above its
         // anchor BEFORE reconciling: the reconcile invalidates history, and
-        // the reseed replay reads the client event ring — priming it first
+        // the reseed replay reads the client event ring - priming it first
         // lets the reseed fold events the live connection never delivered
         // (snapshot at anchor + log from anchor), instead of trusting the
         // snapshot alone. No-op below the events-tail floor.

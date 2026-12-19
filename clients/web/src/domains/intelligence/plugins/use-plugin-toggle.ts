@@ -31,12 +31,12 @@ export interface UsePluginToggleResult {
  * daemon (which also broadcasts `sync_changed`). Mirrors the optimistic
  * pattern in `settings/pages/sounds-page.tsx`.
  *
- * No confirm dialog — the action is reversible.
+ * No confirm dialog - the action is reversible.
  */
 export function usePluginToggle(assistantId: string): UsePluginToggleResult {
   const queryClient = useQueryClient();
 
-  // Partial key matching every `pluginsGet` cache for this assistant — the
+  // Partial key matching every `pluginsGet` cache for this assistant - the
   // unfiltered list AND each server-side `?category=` filtered read. Omitting
   // `query` makes TanStack partial-match all variants (same idiom as
   // `invalidatePluginQueries`); patching only the unfiltered key would leave a
@@ -71,7 +71,7 @@ export function usePluginToggle(assistantId: string): UsePluginToggleResult {
             path: { assistant_id: assistantId, name },
             throwOnError: false,
           }));
-      // 409 means the plugin is already in the desired state — a no-op from a
+      // 409 means the plugin is already in the desired state - a no-op from a
       // stale cache or a second client. The end state holds, so treat it as
       // success and let `onSettled` refetch the truth; only other non-ok
       // statuses are real failures.
@@ -86,7 +86,7 @@ export function usePluginToggle(assistantId: string): UsePluginToggleResult {
       setRowEnabled(name, nextEnabled);
     },
     onError: (_error, { name, nextEnabled }) => {
-      // Roll back only this row's `enabled` — a full-snapshot restore would
+      // Roll back only this row's `enabled` - a full-snapshot restore would
       // clobber a concurrent toggle's newer value on a different row.
       setRowEnabled(name, !nextEnabled);
       toast.error(PLUGIN_TOGGLE_ERROR);

@@ -6,30 +6,30 @@
  * previous `events` array and the new one into one of the store's known
  * mutation shapes, then replay only the changed events through their own
  * reducer. The classification guards are subtle (especially the cross-subagent
- * `detail-1` id-collision guard), so they live here ONCE — extracting them
+ * `detail-1` id-collision guard), so they live here ONCE - extracting them
  * prevents the two copies from drifting apart.
  *
- * Background — the store mutates `entry.events` in exactly three shapes
+ * Background - the store mutates `entry.events` in exactly three shapes
  * (verified in `subagent-store.ts` `receiveEvent` / `loadDetail`):
  *
- *  1. **Append-1** — a new `tool_call` / `tool_result` / `error` / first `text`
+ *  1. **Append-1** - a new `tool_call` / `tool_result` / `error` / first `text`
  *     event lands → `events: [...existing.events, ev]`. A new array, but every
  *     prior element keeps its reference and exactly one element is appended at
  *     the tail.
- *  2. **Mutate-last** — consecutive `assistant_text_delta`s coalesce → the array
+ *  2. **Mutate-last** - consecutive `assistant_text_delta`s coalesce → the array
  *     is copied (`[...existing.events]`) with only the **last** element replaced
  *     by `{ ...lastEvent, content: lastEvent.content + delta }`. Same length,
  *     same element references except the last, the last keeps the **same `id`**,
  *     and its `content` only grows. Always a `text` event. We classify this shape
- *     by the text-coalescing CONTENT shape — both last events `type: "text"` and
+ *     by the text-coalescing CONTENT shape - both last events `type: "text"` and
  *     the new content strictly EXTENDS the old (`startsWith` + non-shrinking
- *     length) — not just last-id equality. `mapDetailEvents` restarts ids at
+ *     length), not just last-id equality. `mapDetailEvents` restarts ids at
  *     `detail-1` per subagent, so two different subagents whose detail arrays each
  *     have one event collide on `id === "detail-1"`; matching only by id would
  *     misclassify a subagent switch as mutate-last and leave a stale step/entry
  *     that a full rebuild drops (then a stale pill/key could open the previous
  *     subagent's detail).
- *  3. **Full-replace** — `loadDetail` swaps the whole array (history hydration /
+ *  3. **Full-replace** - `loadDetail` swaps the whole array (history hydration /
  *     subagent switch).
  *
  * Any diff that doesn't fit the append / mutate-last shapes (full-replace,
@@ -42,13 +42,13 @@ import type { SubagentTimelineEvent } from "@/domains/chat/subagent-store";
 /**
  * The classification of a diff between `prevEvents` and `events`.
  *
- * - `identity` — same array reference; nothing changed.
- * - `first` — no previous array (first call / empty cache); build from scratch.
- * - `append` — same prefix, one-or-more new events at the tail. `from` is the
+ * - `identity` - same array reference; nothing changed.
+ * - `first` - no previous array (first call / empty cache); build from scratch.
+ * - `append` - same prefix, one-or-more new events at the tail. `from` is the
  *   index to start replaying the appended events (i.e. `prevEvents.length`).
- * - `mutate-last` — text-delta coalescing: same length, only the last element
+ * - `mutate-last` - text-delta coalescing: same length, only the last element
  *   replaced by a strict content extension, every earlier element shared.
- * - `fallback` — full-replace / truncation / reorder / violated assumption.
+ * - `fallback` - full-replace / truncation / reorder / violated assumption.
  */
 export type EventsDiff =
   | { kind: "identity" }
@@ -59,14 +59,14 @@ export type EventsDiff =
 
 /**
  * Classify the diff between the previous `events` array and the new one into one
- * of the store's known mutation shapes. Pure and O(1) — only reference and
+ * of the store's known mutation shapes. Pure and O(1) - only reference and
  * tail-content checks, no walk of the arrays.
  */
 export function classifyEventsDiff(
   prevEvents: SubagentTimelineEvent[] | null,
   events: SubagentTimelineEvent[],
 ): EventsDiff {
-  // Identity — also covers events-stable status/usage updates (the entry object
+  // Identity - also covers events-stable status/usage updates (the entry object
   // changes but its events array reference does not).
   if (events === prevEvents) {
     return { kind: "identity" };
@@ -99,7 +99,7 @@ export function classifyEventsDiff(
   // equality: both last events must be `type: "text"` and the new content must
   // strictly EXTEND the old (`content: lastEvent.content + delta`). Id equality
   // alone is insufficient because `mapDetailEvents` restarts event ids at
-  // `detail-1` per subagent — a single-event subagent switch collides on
+  // `detail-1` per subagent - a single-event subagent switch collides on
   // `id === "detail-1"` and would be misclassified, surviving a stale step/entry.
   // The type + content-extension guards reject that collision (different type, or
   // content that isn't a strict extension → Fallback full rebuild).
@@ -117,6 +117,6 @@ export function classifyEventsDiff(
     return { kind: "mutate-last" };
   }
 
-  // Fallback — full-replace / truncation / reorder / violated assumption.
+  // Fallback - full-replace / truncation / reorder / violated assumption.
   return { kind: "fallback" };
 }

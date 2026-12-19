@@ -64,7 +64,7 @@ import {
 /**
  * Mark the conversation as seen in the local cache. The matching server
  * call (`markConversationSeen` in `chat/api/conversations.ts`) is fired
- * separately by callers — keep them independent so the cache update can
+ * separately by callers - keep them independent so the cache update can
  * run regardless of network success.
  */
 export function markConversationSeenLocal(
@@ -386,13 +386,13 @@ export function surfaceConversationInCaches(
  * `use-conversation-sync.ts`: when the assistant emits a
  * `conversation:<id>:metadata` invalidation for a content-only change
  * (seen state, title, attention cursor), the consumer GETs that single
- * row instead of refetching the full paginated list — a single request
+ * row instead of refetching the full paginated list - a single request
  * per signal instead of the legacy ~14-request drain at a few hundred
  * conversations.
  *
  * Behavior:
  * - Row present and server returns a payload: replace the cached row
- *   with the server copy (shape is identical — both ends serialize via
+ *   with the server copy (shape is identical - both ends serialize via
  *   `serializeConversationSummary`).
  * - Row absent from cache but server returns a payload: append; the
  *   row will sort into place on the next list refetch.

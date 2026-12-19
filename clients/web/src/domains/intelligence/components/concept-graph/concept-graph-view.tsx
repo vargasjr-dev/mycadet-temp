@@ -77,13 +77,13 @@ const FOG_FLOOR = 0.12;
 
 // Focus ego-dim: while a concept is open in the detail drawer, its immediate
 // neighborhood (the node + direct neighbors) stays lit and everything else
-// fades to near-zero — a stronger dim than hover — so the focused node reads
+// fades to near-zero (a stronger dim than hover) so the focused node reads
 // clearly (e.g. beside the panel). Non-neighbor edges dim to the same near-zero
 // as an already-ghosted edge.
 const SELECTION_DIM_NODE = 0.05;
 const SELECTION_DIM_EDGE = 0.03;
 
-// Below this node count the graph is small enough to scan by eye — no search box.
+// Below this node count the graph is small enough to scan by eye - no search box.
 const SEARCH_MIN_NODES = 12;
 
 // How long a just-created memory announces itself: expanding rings around the
@@ -149,7 +149,7 @@ function isStale(
   return updatedAtMs == null || now - updatedAtMs > windowMs;
 }
 
-// Predicate for the selected concept's ego-network — the node itself plus its
+// Predicate for the selected concept's ego-network - the node itself plus its
 // direct neighbors. The neighbor set is resolved once so per-node checks stay
 // O(1). Shared by the render loop and the hit-test so click targets always
 // match what's drawn lit (like isStale for the recency lens).
@@ -336,14 +336,14 @@ export function ConceptGraphView({
   // A just-created memory announcing itself: the render loop draws expanding
   // rings around this node for BORN_PULSE_MS after the camera lands on it.
   const bornRef = useRef<{ id: string; start: number } | null>(null);
-  // A focusNode() request for an id the current layout doesn't know yet —
+  // A focusNode() request for an id the current layout doesn't know yet -
   // applied by the layout effect once the post-create refetch delivers it.
   const pendingFocusRef = useRef<string | null>(null);
 
   // Bumped only when the focused node changes, so the DOM tooltip re-renders.
   // The canvas itself never needs React state.
   const [focusLabel, setFocusLabel] = useState<string | null>(null);
-  // Set while the pointer is over an EDGE (and no node) — the tooltip then
+  // Set while the pointer is over an EDGE (and no node) - the tooltip then
   // explains why two concepts connect. Node hover always wins (onPointerMove).
   const [edgeLabel, setEdgeLabel] = useState<string | null>(null);
   // Navigable trail of opened concepts: each open pushes onto the stack, and the
@@ -373,7 +373,7 @@ export function ConceptGraphView({
   // user dismisses it; the dismissal sticks per-assistant.
   const [introDismissed, dismissIntro] = useGraphIntroDismissed(assistantId);
 
-  // Name search: as the graph grows, typing narrows it to matching concepts —
+  // Name search: as the graph grows, typing narrows it to matching concepts -
   // matches stay lit, everything else ghosts. The set of matching ids lives in
   // a ref the 60fps render loop reads (so keystrokes don't re-run the effect),
   // and `dirty` is bumped whenever it changes so reduced-motion redraws.
@@ -390,8 +390,8 @@ export function ConceptGraphView({
       searchInputRef.current?.focus();
     }
   }, [searchOpen]);
-  // Latch so the "search" interaction is emitted once per search session — on
-  // the empty→non-empty transition — not per keystroke. Reset whenever the box
+  // Latch so the "search" interaction is emitted once per search session - on
+  // the empty→non-empty transition, not per keystroke. Reset whenever the box
   // empties (see the effect below), so a fresh search re-emits.
   const searchEmittedRef = useRef(false);
   const searchLower = search.trim().toLowerCase();
@@ -415,8 +415,8 @@ export function ConceptGraphView({
     filterRef.current = { active: Boolean(matchIds), matches: matchIds };
     view.current.dirty = true;
   }, [matchIds]);
-  // Reset the "search started" latch whenever the box empties — by keystroke,
-  // the clear button, Escape, or an assistant switch — so the next search
+  // Reset the "search started" latch whenever the box empties - by keystroke,
+  // the clear button, Escape, or an assistant switch, so the next search
   // re-emits its start event.
   useEffect(() => {
     if (!search.trim()) {
@@ -436,7 +436,7 @@ export function ConceptGraphView({
   }, [matchIds, layout.nodes]);
 
   // Recency time-lens: "All · Month · Week" narrows the graph to concepts
-  // updated within the window — older ones ghost like non-search-matches, so
+  // updated within the window - older ones ghost like non-search-matches, so
   // "what did it learn recently?" pops. The window (in ms, or null for "all")
   // lives in a ref the 60fps loop reads (so segment clicks don't re-run it), and
   // `dirty` is bumped whenever it changes so reduced-motion redraws.
@@ -452,8 +452,8 @@ export function ConceptGraphView({
     view.current.dirty = true;
   }, [recency]);
   // Whether any node carries a recency timestamp. Without one the lens has
-  // nothing to narrow by — showing it would let Week/Month ghost the entire
-  // graph — so the lens stays hidden.
+  // nothing to narrow by - showing it would let Week/Month ghost the entire
+  // graph, so the lens stays hidden.
   const hasRecencyData = useMemo(
     () => layout.nodes.some((n) => n.updatedAtMs != null),
     [layout.nodes],
@@ -566,7 +566,7 @@ export function ConceptGraphView({
   // (closing the drawer), clear any active search (the box hides behind the
   // drawer, so a stale search would ghost the map after close), and drop the
   // focus label. Wired to the panel's X / Escape / backdrop so any of those
-  // closes the whole drawer from any trail depth — not just one level.
+  // closes the whole drawer from any trail depth, not just one level.
   const dismiss = useCallback(() => {
     setTrail([]);
     setSearch("");
@@ -579,7 +579,7 @@ export function ConceptGraphView({
 
   // Jump to a breadcrumb (the ‹ back control and crumb clicks): truncate the
   // trail to `index` (keep 0..index) and re-center on that concept. A real crumb
-  // index is always >= 0, so the panel stays open — crumb clicks rewind the
+  // index is always >= 0, so the panel stays open - crumb clicks rewind the
   // multi-level trail without closing the drawer. Clears any active search first:
   // the box is hidden behind the open drawer, so a stale search would leave a
   // traveled-to non-match node centered but ghosted with no way to clear it.
@@ -666,7 +666,7 @@ export function ConceptGraphView({
     const nodeClusters = clusters;
     const hubIds = clusterHubs;
     const adj = adjacency;
-    // Ids present in the current graph — used to ignore a stale selection (e.g.
+    // Ids present in the current graph - used to ignore a stale selection (e.g.
     // a same-assistant refetch that drops the open node) so focus-dim never
     // blanks the whole map against a node that no longer exists.
     const presentNodeIds = new Set(nodes.map((n) => n.id));
@@ -699,7 +699,7 @@ export function ConceptGraphView({
     // Label/edge colors are sampled from CSS variables, which only change when
     // the root's theme attributes do: a live theme switch (data-theme/class) or
     // a workspace-theme inline-var write (style). Re-sample on those mutations
-    // so the canvas doesn't keep painting the previous theme's colors — e.g.
+    // so the canvas doesn't keep painting the previous theme's colors - e.g.
     // light-theme label ink on a dark background.
     const themeObserver = new MutationObserver(() => {
       colorsRef.current = resolveColors(container);
@@ -777,7 +777,7 @@ export function ConceptGraphView({
       }
 
       // With reduced motion there is no auto-rotation, so the scene is static
-      // between inputs — don't re-project and redraw identical frames.
+      // between inputs - don't re-project and redraw identical frames.
       if (reduceMotion && !v.dirty) {
         raf = requestAnimationFrame(render);
         return;
@@ -894,7 +894,7 @@ export function ConceptGraphView({
           selectedId != null &&
           (e.fromId === selectedId || e.toId === selectedId);
         // A hidden kind is neither drawn nor collected for edge-hover, so the
-        // hit-test stays consistent with what's on screen — unless it's an ego
+        // hit-test stays consistent with what's on screen - unless it's an ego
         // edge, which selection keeps visible even when its kind is filtered.
         if (!egoEdge && (learned ? !edgeKinds.learned : !edgeKinds.link)) {
           continue;
@@ -907,7 +907,7 @@ export function ConceptGraphView({
         const incident =
           activeId != null && (e.fromId === activeId || e.toId === activeId);
         const depth = (a.depth + b.depth) / 2;
-        // Only offer hover on edges that read as present — skip faded ones. With
+        // Only offer hover on edges that read as present - skip faded ones. With
         // a selection, only the lit ego edges are hit-testable (the rest dim).
         if (!ghost && (!selectionActive || egoEdge)) {
           projEdges.push({
@@ -921,7 +921,7 @@ export function ConceptGraphView({
           });
         }
         // Learned edges fade with density in the resting web; authored links
-        // don't. A focused hover neighborhood reads at full contrast, though —
+        // don't. A focused hover neighborhood reads at full contrast, though -
         // so lit edges use the unfogged base even in a dense graph.
         const litAlpha = (learned ? 0.34 : 0.28) * (0.4 + 0.6 * depth);
         const restAlpha = learned ? litAlpha * learnedFog : litAlpha;
@@ -1006,8 +1006,8 @@ export function ConceptGraphView({
         ctx.shadowColor = color;
         ctx.shadowBlur = lit ? glow : 0;
 
-        // Pending buffer entries render as a lighter fill with a dashed ring —
-        // "saved but not yet filed" — so they read apart from settled concepts
+        // Pending buffer entries render as a lighter fill with a dashed ring -
+        // "saved but not yet filed", so they read apart from settled concepts
         // even where the amber overlaps a cluster hue.
         const isPending = node.kind === "pending";
 
@@ -1026,7 +1026,7 @@ export function ConceptGraphView({
         ctx.setLineDash([]);
 
         // Born pulse: a just-created memory announces itself with staggered
-        // expanding rings for BORN_PULSE_MS after the camera lands on it —
+        // expanding rings for BORN_PULSE_MS after the camera lands on it -
         // a single static highlight ring under reduced motion.
         const born = bornRef.current;
         if (born && born.id === node.id) {
@@ -1064,11 +1064,11 @@ export function ConceptGraphView({
         const p = proj[idx];
         const node = p.node;
         // When nothing is focused, only label front-facing hubs (depth-gated) so
-        // the dense middle of the mass doesn't turn into unreadable label soup —
+        // the dense middle of the mass doesn't turn into unreadable label soup -
         // but always label each cluster's hub so every theme reads with a name.
         // While searching, label the matches instead (that's what you're after).
         // With a selection, name the whole focused neighborhood. Ghosted nodes
-        // (search or recency) never get labels — but the selected ego-network
+        // (search or recency) never get labels, but the selected ego-network
         // overrides the recency window.
         const inEgo = inSelectedEgo(node.id);
         if (
@@ -1338,7 +1338,7 @@ export function ConceptGraphView({
     [layout.edges],
   );
   // The Link/Learned toggles only render when both kinds are present. If a
-  // refetch leaves only one kind, the controls disappear — so clear any active
+  // refetch leaves only one kind, the controls disappear, so clear any active
   // filter, otherwise a previously-hidden kind stays hidden with no way to
   // restore it. Mirrors the recency-window reset.
   useEffect(() => {
@@ -1364,7 +1364,7 @@ export function ConceptGraphView({
     `${n} ${word}${n === 1 ? "" : "s"}`;
 
   // Header slots. The hover pill (node/edge label) wins the center slot over
-  // the stats, and both yield to the intro banner — the same precedence the
+  // the stats, and both yield to the intro banner - the same precedence the
   // pills had when they floated over the canvas, now enforced by one slot.
   const hoverLabel = !showIntro ? (focusLabel ?? edgeLabel) : null;
   const showSearch =
@@ -1490,7 +1490,7 @@ export function ConceptGraphView({
       className={`@container flex select-none flex-col overflow-hidden rounded-xl ${className ?? ""}`}
       style={{ backgroundColor: "var(--surface-base)" }}
     >
-      {/* Header — one flex row that owns the top-of-page controls (fullscreen,
+      {/* Header - one flex row that owns the top-of-page controls (fullscreen,
           search, the stats/hover center slot, and the page-provided action).
           Flex siblings in a single row cannot overlap at any width, and the
           row degrades by container width: the search field collapses to an
@@ -1636,7 +1636,7 @@ export function ConceptGraphView({
                               label: node.label,
                               updatedAtMs: node.updatedAtMs,
                             });
-                            // The search found its target — clear it so the
+                            // The search found its target - clear it so the
                             // dropdown (z-30, header layer) doesn't sit over
                             // the detail drawer this opens.
                             setSearch("");

@@ -25,7 +25,7 @@
  * 2. **SSE service.** Calls `sseService.attach(assistantId)` when an
  *    assistant becomes active and the returned detach when it
  *    changes or unmounts. All connection lifecycle, dedup windows,
- *    and bounce policy live inside the service — paralleling
+ *    and bounce policy live inside the service - paralleling
  *    the SSE service.
  *
  * The daemon dedups SSE subscribers by `clientId`, so this hook MUST

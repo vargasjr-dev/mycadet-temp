@@ -2,7 +2,7 @@
  * Resolve the metadata row for the currently-open conversation.
  *
  * The foreground list query holds only foreground conversations, while the
- * Background and Scheduled lists load lazily through separate queries — only
+ * Background and Scheduled lists load lazily through separate queries - only
  * once the user reveals their sidebar sections. A background or scheduled
  * thread opened directly (by URL or a deep link) is therefore absent from
  * every loaded list, which would leave the chat header, action menu,
@@ -39,8 +39,8 @@ export function useActiveConversation(
   const queryClient = useQueryClient();
   const { conversations: foreground } = useConversationListQuery(assistantId);
   // Read-only subscriptions (`enabled: false`): reflect background, scheduled,
-  // and archived rows already in cache — including the single row fetched below
-  // — without triggering any lazy list fetch.
+  // and archived rows already in cache, including the single row fetched below
+  // - without triggering any lazy list fetch.
   const { conversations: background } = useBackgroundConversationListQuery(
     assistantId,
     false,

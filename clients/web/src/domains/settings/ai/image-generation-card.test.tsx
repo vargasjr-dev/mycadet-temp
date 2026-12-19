@@ -1,6 +1,6 @@
 /**
  * Tests for `ImageGenerationCard`'s provider-only configuration (the
- * Managed / Your Own mode toggle is gone — Cadet is a provider):
+ * Managed / Your Own mode toggle is gone - Cadet is a provider):
  *
  *   1. No mode segmented-control renders; the picker offers Cadet,
  *      Gemini, OpenAI, and OpenRouter.
@@ -100,7 +100,7 @@ mock.module("@/domains/settings/ai/use-daemon-config", () => ({
   },
 }));
 
-// Version gate for `provider: "cadet"` — supported by default; the
+// Version gate for `provider: "cadet"` - supported by default; the
 // old-daemon test flips it off.
 let daemonSupportsCadetProvider = true;
 mock.module(
@@ -166,13 +166,13 @@ function selectOption(label: string): void {
   ).find((o) => o.textContent?.trim() === label);
   if (!option) {
     throw new Error(
-      `expected option "${label}" — saw: ${visibleOptions().join(", ")}`,
+      `expected option "${label}" - saw: ${visibleOptions().join(", ")}`,
     );
   }
   fireEvent.click(option);
 }
 
-describe("ImageGenerationCard — provider-only configuration", () => {
+describe("ImageGenerationCard - provider-only configuration", () => {
   beforeEach(() => {
     localStorage.clear();
     configPatchCalls.length = 0;
@@ -257,7 +257,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
 
     fireEvent.click(trigger("Image generation model"));
     expect(visibleOptions()).toEqual(["Nano Banana 2", "Nano Banana Pro"]);
-    // The stored gpt model is not servable by a Gemini key — snapped.
+    // The stored gpt model is not servable by a Gemini key - snapped.
     expect(trigger("Image generation model").textContent).toContain(
       "Nano Banana 2",
     );
@@ -385,7 +385,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
     // The narrowest variant: no daemon data, provider falls back to the
     // localStorage default (gemini) while the stored model is a gpt one.
     // The derived reconciliation must still gate the save and the key
-    // provisioning — never a gemini provider with an openai model/key.
+    // provisioning - never a gemini provider with an openai model/key.
     localStorage.setItem("cadet:ai:imageGenModel", "gpt-image-2");
     daemonConfigData = { services: {} };
     renderCard();
@@ -517,7 +517,7 @@ describe("ImageGenerationCard — provider-only configuration", () => {
   });
 });
 
-describe("ImageGenerationCard — local server", () => {
+describe("ImageGenerationCard - local server", () => {
   beforeEach(() => {
     configPatchCalls.length = 0;
     modelPutCalls.length = 0;

@@ -67,7 +67,7 @@ export interface WorkflowEntry {
    * Tool-use block ID of the spawning tool call in the parent conversation.
    * Lets the transcript anchor the inline card to its exact spawn tool call
    * regardless of optimistic→reconciled message id swaps. Indexed in
-   * `byToolUseId`. Optional — older daemons omit it.
+   * `byToolUseId`. Optional - older daemons omit it.
    */
   toolUseId?: string;
   /** Leaf agents/workflows spawned by this run, keyed by `seq`. */
@@ -101,12 +101,12 @@ export interface WorkflowState {
   /**
    * RunIds whose row has been hydrated on demand (or attempted) for
    * history / post-reload cards that have no live store entry. Prevents
-   * re-issuing the run-row fetch — including for genuinely unknown runs
-   * that 404 — so a perpetually-null card doesn't spam requests.
+   * re-issuing the run-row fetch, including for genuinely unknown runs
+   * that 404, so a perpetually-null card doesn't spam requests.
    */
   hydratedRunIds: Set<string>;
   /**
-   * RunIds whose row genuinely no longer exists (a hydration 404 — e.g. the run
+   * RunIds whose row genuinely no longer exists (a hydration 404, e.g. the run
    * outlived its retention-pruned row). The transcript un-suppresses the raw
    * tool chip for these so a historical `run_workflow` call whose card can never
    * hydrate stays visible (its stored result) instead of vanishing.
@@ -114,18 +114,18 @@ export interface WorkflowState {
   notFoundRunIds: Set<string>;
   /**
    * RunIds whose last on-demand hydration failed transiently (daemon
-   * unreachable / 5xx — `fetchWorkflowRun` returned `null`). Unlike a 404 this
+   * unreachable / 5xx - `fetchWorkflowRun` returned `null`). Unlike a 404 this
    * is retryable, so the in-flight marker is cleared; recording it here lets the
    * transcript keep the raw tool result visible instead of suppressing it behind
    * a card that has no entry to render. An entry arriving later (a live event,
-   * or a successful retry) overrides this — the transcript checks `byId` first.
+   * or a successful retry) overrides this - the transcript checks `byId` first.
    */
   hydrationFailedRunIds: Set<string>;
   /**
    * Monotonic counter bumped on every `reset()` (a conversation switch).
    * Async actions capture it before their network await and bail on resume if
    * it changed, so a late response from a previous conversation cannot
-   * repopulate the cleared store. Not part of the rendered state — selectors
+   * repopulate the cleared store. Not part of the rendered state - selectors
    * never subscribe to it.
    */
   generation: number;
@@ -244,7 +244,7 @@ function makeShellEntry(runId: string, startedAt: number): WorkflowEntry {
 }
 
 /**
- * Flip every still-running leaf to terminal `cancelled` — applied when a run
+ * Flip every still-running leaf to terminal `cancelled` - applied when a run
  * ends abnormally (aborted / cap_exceeded / interrupted / failed): the engine
  * emits no `leaf_finished` event and writes no journal row for in-flight leaves,
  * so they would otherwise spin forever. Returns the SAME Map reference when
@@ -294,7 +294,7 @@ function mapJournalLeafStatus(status: string): WorkflowLeafStatus {
  * The run status after a live activity event (progress / leaf start). A run
  * hydrated as `interrupted` and then resumed emits no `workflow_started`
  * (`resume()` suppresses it), so its first live signal is a progress or leaf
- * event — which proves the run is active again, so flip it back to `running`.
+ * event, which proves the run is active again, so flip it back to `running`.
  * Genuine terminals (completed/failed/aborted/cap_exceeded) are preserved so a
  * late, out-of-order event after completion can't resurrect a finished run.
  */
@@ -365,7 +365,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
     const base = existing ?? makeShellEntry(params.runId, Date.now());
     const updated: WorkflowEntry = {
       ...base,
-      // A live progress event proves the run is active — a resumed interrupted
+      // A live progress event proves the run is active - a resumed interrupted
       // run flips back to running (resume() emits no workflow_started).
       status: statusAfterLiveActivity(base.status),
       phase: params.phase ?? base.phase,
@@ -387,7 +387,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
     const existing = byId[params.runId];
     const base = existing ?? makeShellEntry(params.runId, Date.now());
 
-    // A live leaf event proves the run is active — a resumed interrupted run
+    // A live leaf event proves the run is active - a resumed interrupted run
     // flips back to running (resume() emits no workflow_started).
     const nextStatus = statusAfterLiveActivity(base.status);
 
@@ -415,7 +415,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
     // workflow_leaf_started is the live spawn signal, so keep the run-level
     // Agents metric (which reads agentsSpawned first) at least the number of
     // leaves seen. Otherwise it stays stale between the sparser progress events
-    // — e.g. a second batch shows the prior batch's count until the next
+    //, e.g. a second batch shows the prior batch's count until the next
     // progress/completion arrives. Monotonic: progress/backfill/completion only
     // raise it further.
     const nextAgentsSpawned = Math.max(base.agentsSpawned, nextLeaves.size);
@@ -470,8 +470,8 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
     // Surface live run-level token usage (the panel metrics read the run, not
     // the leaves) without staying 0 until workflow_completed. Take the per-leaf
     // SUM but never drop below an aggregate a server snapshot already set
-    // (backfillFromJournal / completeRun). Recomputing the sum — rather than
-    // delta-accumulating — counts each leaf exactly once regardless of arrival
+    // (backfillFromJournal / completeRun). Recomputing the sum - rather than
+    // delta-accumulating - counts each leaf exactly once regardless of arrival
     // order: a journal fetch that already folded a leaf's usage into the run
     // aggregate cannot be double-counted by a late workflow_leaf_finished (whose
     // journal-repaired leaf carries no tokens), and a duplicate finish is
@@ -651,7 +651,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
       return;
     }
 
-    // A conversation switch (reset) during the await invalidates this fetch —
+    // A conversation switch (reset) during the await invalidates this fetch -
     // backfilling now would leak this run into the new conversation's store.
     if (get().generation !== generation) {
       return;
@@ -662,7 +662,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
 
   hydrateRunIfNeeded: async (assistantId, runId) => {
     const { byId, hydratedRunIds } = get();
-    // Already live / hydrated — don't clobber an entry built from live
+    // Already live / hydrated - don't clobber an entry built from live
     // events or a prior hydration.
     if (byId[runId]) {
       return;
@@ -682,7 +682,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
       return;
     }
     // A genuine 404 stays marked so a missing run's card doesn't re-fetch on
-    // every render. A transient failure (null — daemon unreachable / 5xx) clears
+    // every render. A transient failure (null - daemon unreachable / 5xx) clears
     // the marker so a later mount can retry instead of leaving the card blank.
     if (run === "not_found") {
       // Record the missing run so the transcript stops suppressing its chip.
@@ -733,7 +733,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
         throwOnError: true,
       });
     } catch {
-      // Best-effort — the workflow may have already completed.
+      // Best-effort - the workflow may have already completed.
     }
   },
 

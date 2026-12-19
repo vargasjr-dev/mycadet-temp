@@ -6,7 +6,7 @@
  * event into TanStack Query cache operations. Debounces list-level
  * signals so rapid-fire sync_changed bursts collapse into a single
  * first-page window refresh (`refreshConversationListWindows`) rather
- * than a full paginated re-drain — at thousands of conversations the
+ * than a full paginated re-drain - at thousands of conversations the
  * drain is hundreds of sequential GETs, which exhausts the daemon's
  * per-client rate-limit budget during active turns.
  *
@@ -14,12 +14,12 @@
  * debounced window refresh to catch events missed during the gap.
  *
  * Per-conversation content events (text deltas, tool calls) are
- * ignored — those remain owned by the conversation-scoped
+ * ignored - those remain owned by the conversation-scoped
  * `useEventStream` mounted in ChatPage.
  *
  * References:
- * - EVENT_BUS.md — bus subscription contract
- * - CONVENTIONS.md — domain-first decomposition
+ * - EVENT_BUS.md - bus subscription contract
+ * - CONVENTIONS.md - domain-first decomposition
  */
 
 import { captureError } from "@/lib/error-reporting/capture-error";
@@ -61,7 +61,7 @@ const CONVERSATION_LIST_DEBOUNCE_MS = 250;
  * (shape-changing: create, delete, reorder), the debounced first-page
  * window refresh reconciles dropped rows. For metadata-only events
  * (seen_changed), dropped rows stay stale until the next
- * reconnect/refresh — acceptable as a rate-limit guard. The long-term
+ * reconnect/refresh - acceptable as a rate-limit guard. The long-term
  * fix is a typed event with inline state so the client can patch the
  * cache without a GET.
  */
@@ -71,9 +71,9 @@ const MAX_CONCURRENT_ROW_REFRESHES = 6;
  * Subscribes to conversation-related sync events via the event bus.
  *
  * Handles two bus channels:
- * - `sse.event` — routes `conversationsList` and `conversation:<id>:metadata`
+ * - `sse.event` - routes `conversationsList` and `conversation:<id>:metadata`
  *   tags from `sync_changed` events
- * - `sse.opened` — schedules a debounced first-page window refresh on
+ * - `sse.opened` - schedules a debounced first-page window refresh on
  *   reconnect to catch events missed during the transport gap
  */
 export function useConversationSync(assistantId: string | null): void {
@@ -147,7 +147,7 @@ export function useConversationSync(assistantId: string | null): void {
 
 /**
  * Module-scoped concurrency-limited row refresher. Shared across all
- * hook instances (only one exists — RootLayout), but the module scope
+ * hook instances (only one exists - RootLayout), but the module scope
  * ensures the active-count survives React strict-mode double-invoke.
  */
 const limitedRefreshConversationRow = createConcurrencyLimiter(
@@ -271,7 +271,7 @@ function handleConversationSyncTags(
     } else {
       // Per-conversation metadata tags (`conversation:<id>:metadata`)
       // GET-and-patch the single row via `refreshConversationRow`.
-      // `:messages` tags are intentionally ignored — refetching the
+      // `:messages` tags are intentionally ignored - refetching the
       // conversation list on every message persist is disproportionate
       // work for fields the UI tolerates going slightly stale.
       const parsed = parseConversationSyncTag(tag);

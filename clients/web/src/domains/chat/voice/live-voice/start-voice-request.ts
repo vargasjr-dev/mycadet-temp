@@ -51,8 +51,8 @@ import { VOICE_START_REQUEST_TTL_MS } from "@mycadet/ipc-contract";
 /**
  * How long a parked start-voice request stays live.
  *
- * The park exists for one race — a deep link that lands before `ChatLayout`
- * mounts — which resolves in seconds or not at all. Without a bound it never
+ * The park exists for one race - a deep link that lands before `ChatLayout`
+ * mounts, which resolves in seconds or not at all. Without a bound it never
  * expires: a link whose `navigate(routes.assistant)` is bounced by a route
  * guard (unauthenticated, mid-onboarding) leaves the request sitting there
  * until some unrelated `ChatLayout` mount drains it and a full-screen voice
@@ -266,8 +266,8 @@ export function askVoiceFromSurface(
  * A no-op when nothing is parked, so the repeat calls are free.
  *
  * **The park is consumed last.** Everything before the consume is a *precondition
- * that can still become true* — no starter yet, an identity fetch that has not
- * landed, a controller that unmounted across the await — and on each of those
+ * that can still become true* - no starter yet, an identity fetch that has not
+ * landed, a controller that unmounted across the await, and on each of those
  * the request stays parked for the next drain rather than being thrown away
  * with nothing to show for it. Consuming up front would drop the command
  * outright on exactly the slowest path there is: a cold Siri / Action-Button
@@ -280,7 +280,7 @@ export async function drainPendingVoiceStart(
   if (usePendingDeepLinkStore.getState().pendingVoiceStartAt === null) {
     return;
   }
-  // No controller mounted yet — leave the request parked for the one that
+  // No controller mounted yet - leave the request parked for the one that
   // eventually mounts.
   if (useLiveVoiceStore.getState().starter === null) {
     return;

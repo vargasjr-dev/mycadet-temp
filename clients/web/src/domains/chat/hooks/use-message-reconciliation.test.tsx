@@ -1,5 +1,5 @@
 /**
- * `useMessageReconciliation` — the reconcile path adopts the daemon's
+ * `useMessageReconciliation` - the reconcile path adopts the daemon's
  * authoritative `processing` flag.
  *
  * The load-bearing behavior for the "stuck on thinking until refresh" bug: when
@@ -37,7 +37,7 @@ mock.module("@/domains/chat/utils/map-runtime-message", () => ({
   mapRuntimeToDisplayMessage: (m: unknown) => m,
 }));
 
-// Server fetch is driven per-test — spied (not module-mocked) so the rest of
+// Server fetch is driven per-test - spied (not module-mocked) so the rest of
 // the messages module's exports stay real for other importers in the graph.
 import * as messagesApi from "@/domains/chat/api/messages";
 import * as eventsTailApi from "@/domains/chat/api/events-tail";
@@ -130,7 +130,7 @@ afterEach(() => {
   fetchResult = undefined;
 });
 
-describe("useMessageReconciliation — server processing flag drives reseed", () => {
+describe("useMessageReconciliation - server processing flag drives reseed", () => {
   test("reseeds when the server clears processing but the snapshot still shows it active", async () => {
     seedSnapshotProcessing(true);
     seedServerFetch(false);
@@ -171,7 +171,7 @@ describe("useMessageReconciliation — server processing flag drives reseed", ()
   });
 
   test("does not reseed when the snapshot already reflects the idle turn", async () => {
-    // Turn already idle locally — no stale spinner to clear, so no refetch.
+    // Turn already idle locally - no stale spinner to clear, so no refetch.
     seedSnapshotProcessing(false);
     seedServerFetch(false);
     const { result, invalidateSpy } = renderReconciliation();
@@ -192,7 +192,7 @@ describe("useMessageReconciliation — server processing flag drives reseed", ()
   });
 });
 
-describe("useMessageReconciliation — server event-tail catch-up", () => {
+describe("useMessageReconciliation - server event-tail catch-up", () => {
   test("pairs the snapshot with the tail from its anchor before reseeding", async () => {
     // GIVEN a reconcile that will reseed (server cleared processing)
     seedSnapshotProcessing(true);
@@ -217,8 +217,8 @@ describe("useMessageReconciliation — server event-tail catch-up", () => {
   });
 });
 
-describe("startReconciliationLoop — off above the floor, poll loop below", () => {
-  test("tail-capable daemon: fully off — no fetch, no loop", async () => {
+describe("startReconciliationLoop - off above the floor, poll loop below", () => {
+  test("tail-capable daemon: fully off - no fetch, no loop", async () => {
     // GIVEN a daemon at/above the events-tail floor
     useAssistantIdentityStore
       .getState()
@@ -250,7 +250,7 @@ describe("startReconciliationLoop — off above the floor, poll loop below", () 
     const { result } = renderReconciliation();
 
     // WHEN cancel is invoked (as the stream handlers do on live events)
-    // THEN it does not throw and there is nothing to cancel — no loop runs.
+    // THEN it does not throw and there is nothing to cancel - no loop runs.
     expect(() => result.current.cancelReconciliation()).not.toThrow();
   });
 
@@ -269,7 +269,7 @@ describe("startReconciliationLoop — off above the floor, poll loop below", () 
     await Promise.resolve();
     await Promise.resolve();
 
-    // THEN nothing fetched yet — the first tick is behind the 5s debounce
+    // THEN nothing fetched yet - the first tick is behind the 5s debounce
     // timer, the legacy poll-until-stable path.
     expect(fetchSpy).not.toHaveBeenCalled();
 

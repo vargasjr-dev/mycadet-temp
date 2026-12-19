@@ -1,7 +1,7 @@
 /**
  * Tests for the `useLiveVoice` session controller.
  *
- * The three merged primitives — client, capture, player — are replaced with
+ * The three merged primitives (client, capture, player) are replaced with
  * the shared fakes from `live-voice-fakes.test-helper.ts`, injected through
  * `useLiveVoice`'s factory options, so no WebSocket, microphone, or
  * AudioContext is touched.
@@ -75,7 +75,7 @@ function renderController(
     endAfterSeedReplyQuietMs?: number;
     playEndTone?: () => void;
     /**
-     * Configure each FakeCapture at creation — before the controller calls
+     * Configure each FakeCapture at creation - before the controller calls
      * `capture.start()`, which happens synchronously at connect time (so
      * mutating the capture after `start()` returns is too late for
      * `deferStart`/`startResult`).
@@ -126,7 +126,7 @@ async function startListening(
     await h.view.result.current.start("assistant-1", "conv-1", options);
   });
   // Capture started at connect time; `ready` awaits its (already settled)
-  // result — flush that microtask.
+  // result - flush that microtask.
   // A current daemon echoes the session's turn-detection mode.
   await act(async () => {
     h.client.emit("ready", {
@@ -142,7 +142,7 @@ async function startListening(
 
 beforeEach(() => {
   useLiveVoiceStore.getState().reset();
-  // The voice-prefs store is a persisted singleton — reset the two turn-taking
+  // The voice-prefs store is a persisted singleton - reset the two turn-taking
   // settings to unset (null) so a test that sets them can't leak into the
   // connect-args assertions of the next.
   useVoicePrefsStore.setState({
@@ -152,7 +152,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Unmount any still-mounted controller so its session teardown runs — with
+  // Unmount any still-mounted controller so its session teardown runs - with
   // continuous listening a session stays live (mic open) until stop()/unmount,
   // so without this the store/session would leak into the next test.
   cleanup();
@@ -291,7 +291,7 @@ describe("full turn", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Assistant-audio activity (mid-turn tool run) — JARVIS-1279
+// Assistant-audio activity (mid-turn tool run) - JARVIS-1279
 // ---------------------------------------------------------------------------
 
 describe("assistant-audio activity", () => {
@@ -316,7 +316,7 @@ describe("assistant-audio activity", () => {
     expect(h.view.result.current.state).toBe("speaking");
     expect(useLiveVoiceStore.getState().assistantAudioActive).toBe(true);
 
-    // The ack audio finishes but the turn stays open — the assistant is now
+    // The ack audio finishes but the turn stays open - the assistant is now
     // running a tool, so no `tts_done` arrives.
     act(() => {
       h.player.finishPlayback();
@@ -348,7 +348,7 @@ describe("assistant-audio activity", () => {
     // FakePlayer.enqueue leaves isPlaying true; never finish playback here.
     expect(h.player.isPlaying).toBe(true);
 
-    // The idle check fires but re-arms because audio is still playing out — the
+    // The idle check fires but re-arms because audio is still playing out - the
     // avatar must not blink to `thinking` over audible speech.
     await act(async () => {
       await sleep(650);
@@ -505,7 +505,7 @@ describe("barge-in", () => {
     expect(h.client.pttReleaseCount).toBe(1);
     expect(h.view.result.current.state).toBe("transcribing");
 
-    // Server thinks, then streams TTS — we move to speaking.
+    // Server thinks, then streams TTS - we move to speaking.
     act(() => {
       h.client.emit("thinking", { type: "thinking", seq: 4, turnId: "t1" });
       h.client.emit("ttsAudio", {
@@ -680,7 +680,7 @@ describe("hands-free mode", () => {
     expect(h.view.result.current.finalTranscript).toBe("can you tell me about");
 
     // The user resumes: the daemon re-fires speech_started for the SAME
-    // utterance. The finalized prefix must survive — clearing belongs to
+    // utterance. The finalized prefix must survive - clearing belongs to
     // the first onset after the utterance closed, not a hold resume.
     act(() => {
       h.client.emit("speechStarted", { type: "speech_started", seq: 4 });
@@ -1128,8 +1128,8 @@ describe("hands-free session controls (send now / stop response / mute)", () => 
 
     act(() => controls().release());
     expect(h.client.pttReleaseCount).toBe(1);
-    // The state transition is frame-driven — the daemon's utterance_end owns
-    // it — and forwarding must stay on (the hands-free listening return never
+    // The state transition is frame-driven - the daemon's utterance_end owns
+    // it, and forwarding must stay on (the hands-free listening return never
     // re-enables it, so flipping it off would strand the session).
     expect(h.view.result.current.state).toBe("listening");
     act(() => {
@@ -1308,7 +1308,7 @@ describe("hands-free session controls (send now / stop response / mute)", () => 
     expect(h.client.connectArgs).toMatchObject({ entry: "companion" });
   });
 
-  test("muted survives a retryable reconnect — no hot mic after a blip", async () => {
+  test("muted survives a retryable reconnect - no hot mic after a blip", async () => {
     const h = renderController({ reconnectBackoffMs: [10] });
     await startListening(h, { handsFree: true });
     act(() => controls().setMuted(true));
@@ -1339,7 +1339,7 @@ describe("hands-free session controls (send now / stop response / mute)", () => 
   test("the assistant mute is re-applied to the graph a reconnect builds", async () => {
     // The mute lives in the player's gain stage, which a reconnect replaces
     // along with the rest of the graph. The store keeps the user's answer, so
-    // whatever player comes back has to be told it before audio flows again —
+    // whatever player comes back has to be told it before audio flows again -
     // otherwise the assistant is audible after a blip the user never asked to
     // end the mute.
     const h = renderController({ reconnectBackoffMs: [10] });
@@ -1398,7 +1398,7 @@ describe("hands-free session controls (send now / stop response / mute)", () => 
       await Promise.resolve();
     });
     expect(h.view.result.current.state).toBe("listening");
-    // The same logical session is continuing — the room must not remount
+    // The same logical session is continuing - the room must not remount
     // over whatever the user minimized it to look at.
     expect(useLiveVoiceStore.getState().roomMinimized).toBe(true);
   });
@@ -1435,7 +1435,7 @@ describe("hands-free session controls (send now / stop response / mute)", () => 
 
   test("publishes handsFree to the store, downgraded on the version-skew fallback", async () => {
     const h = renderController();
-    // Ready echoes manual — an older daemon ignored turnDetection.
+    // Ready echoes manual - an older daemon ignored turnDetection.
     await act(async () => {
       await h.view.result.current.start("assistant-1", "conv-1", {
         handsFree: true,
@@ -1488,7 +1488,7 @@ describe("hands-free fallback to manual (older daemon)", () => {
     expect(h.view.result.current.state).toBe("transcribing");
 
     // Client-local amplitude barge-in fires again and ends the (manual,
-    // single-turn) session — no silent hang against the older daemon.
+    // single-turn) session - no silent hang against the older daemon.
     act(() => {
       h.client.emit("thinking", { type: "thinking", seq: 2, turnId: "t1" });
       h.client.emit("ttsAudio", {
@@ -1998,7 +1998,7 @@ describe("turn latency", () => {
       });
       h.client.emit("thinking", { type: "thinking", seq: 3, turnId: "t1" });
     });
-    // Utterance B ends while t1 is still thinking (allowed in hands-free —
+    // Utterance B ends while t1 is still thinking (allowed in hands-free -
     // no turn_cancelled follows a pre-audio overlap).
     act(() => {
       h.client.emit("speechStarted", { type: "speech_started", seq: 4 });
@@ -2011,7 +2011,7 @@ describe("turn latency", () => {
     await act(async () => {
       await sleep(10);
     });
-    // t1's first audio measures against A's bound stamp — it must not
+    // t1's first audio measures against A's bound stamp - it must not
     // consume B's pending one.
     act(() => {
       h.client.emit("ttsAudio", {
@@ -2071,7 +2071,7 @@ describe("turn latency", () => {
     await act(async () => {
       await sleep(10);
     });
-    // B's turn still measures — cancellation only dropped t1's bound stamp.
+    // B's turn still measures - cancellation only dropped t1's bound stamp.
     act(() => {
       h.client.emit("thinking", { type: "thinking", seq: 6, turnId: "t2" });
       h.client.emit("ttsAudio", {
@@ -2202,7 +2202,7 @@ describe("failure", () => {
 
   test("mic denial before ready fails the session and closes the socket", async () => {
     // Capture starts at connect time, so the denial must be configured at
-    // creation — it resolves while the server's `ready` is still in flight.
+    // creation - it resolves while the server's `ready` is still in flight.
     const h = renderController({
       onCaptureCreated: (capture) => {
         capture.startResult = { ok: false, error: "permission-denied" };
@@ -2374,7 +2374,7 @@ describe("concurrent mic acquisition", () => {
     expect(capture.shutdownCount).toBe(1);
     expect(capture.stopCount).toBe(0);
 
-    // The acquisition resolves after the session died — the settle hook must
+    // The acquisition resolves after the session died - the settle hook must
     // release the MediaStream it just opened.
     await act(async () => {
       capture.resolveStart();
@@ -2634,7 +2634,7 @@ describe("draft materialization", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Playback-progress provider — feeds the transcript's spoken-word cursor
+// Playback-progress provider - feeds the transcript's spoken-word cursor
 // ---------------------------------------------------------------------------
 
 describe("playback-progress provider", () => {
@@ -2682,7 +2682,7 @@ describe("playback-progress provider", () => {
 });
 
 // ---------------------------------------------------------------------------
-// observeAudioState — high-frequency subscription opt-out
+// observeAudioState - high-frequency subscription opt-out
 // ---------------------------------------------------------------------------
 
 describe("observeAudioState", () => {
@@ -2691,7 +2691,7 @@ describe("observeAudioState", () => {
     await startListening(h);
 
     // Amplitude below the speech/barge-in thresholds so no phase transition
-    // can account for the re-render — only the amplitude subscription.
+    // can account for the re-render - only the amplitude subscription.
     act(() => {
       h.getCapture().pushAmplitude(0.02);
     });
@@ -2902,7 +2902,7 @@ describe("stop/start races", () => {
     });
 
     // First stop is paused mid-await; a second stop (no session ref left)
-    // resets the store to idle immediately — which unblocks start().
+    // resets the store to idle immediately, which unblocks start().
     const releaseDispose = holdDisposeOpen(h.players[0]!);
     let firstStop!: Promise<void>;
     act(() => {
@@ -2920,7 +2920,7 @@ describe("stop/start races", () => {
     expect(h.clients).toHaveLength(2);
     expect(useLiveVoiceStore.getState().state).toBe("connecting");
 
-    // The first stop() finally finishes — its trailing reset must yield to
+    // The first stop() finally finishes - its trailing reset must yield to
     // the newer session instead of wiping its store state.
     await act(async () => {
       releaseDispose();
@@ -3024,7 +3024,7 @@ describe("hands-free reconnect (retryable tunnel close)", () => {
 
   test("does not reconnect a manual (non-server_vad) session even on 1013", async () => {
     const h = renderController();
-    await startListening(h); // manual — `ready` echoes turnDetection "manual"
+    await startListening(h); // manual - `ready` echoes turnDetection "manual"
     await act(async () => {
       h.client.emit("closed", {
         code: 1013,
@@ -3049,7 +3049,7 @@ describe("hands-free reconnect (retryable tunnel close)", () => {
     expect(h.view.result.current.state).toBe("idle");
     expect(h.player.disposeCount).toBe(1);
 
-    // The backoff would have elapsed by now — but the timer was cancelled, so
+    // The backoff would have elapsed by now, but the timer was cancelled, so
     // no reconnect connect fires.
     await act(async () => {
       await sleep(80);
@@ -3067,7 +3067,7 @@ describe("hands-free reconnect (retryable tunnel close)", () => {
     expect(useLiveVoiceStore.getState().state).toBe("connecting");
 
     // Unmount mid-gap (sessionRef is null, store still shows an active session
-    // with live controls) — e.g. navigating away from the chat layout. The
+    // with live controls), e.g. navigating away from the chat layout. The
     // controller's unmount cleanup must reset the store, not strand it.
     const connectArgsAtUnmount = h.client.connectArgs;
     await act(async () => {
@@ -3077,7 +3077,7 @@ describe("hands-free reconnect (retryable tunnel close)", () => {
     expect(useLiveVoiceStore.getState().controls).toBeNull();
     expect(h.player.disposeCount).toBe(1);
 
-    // The pending reconnect was cancelled — nothing reconnects after the gap.
+    // The pending reconnect was cancelled - nothing reconnects after the gap.
     await act(async () => {
       await sleep(80);
     });
@@ -3098,7 +3098,7 @@ describe("hands-free reconnect (retryable tunnel close)", () => {
     });
 
     // The reconnect's socket closes retryably again (tunnel still down). The
-    // controller must spend the next attempt rather than fail — this is the
+    // controller must spend the next attempt rather than fail - this is the
     // budget the transport now preserves for pre-`ready` retryable closes.
     await act(async () => {
       h.client.emit("closed", { code: 1013, reason: "drop 2" });
@@ -3420,7 +3420,7 @@ describe("initial-connect resilience (JARVIS-1282)", () => {
     });
     expect(h.view.result.current.state).toBe("idle");
 
-    // The backoff would have elapsed — but the timer was cancelled, so no
+    // The backoff would have elapsed, but the timer was cancelled, so no
     // retry connect fires.
     await act(async () => {
       await sleep(40);

@@ -1,5 +1,5 @@
 /**
- * Test preload — registers happy-dom globals (window, document,
+ * Test preload - registers happy-dom globals (window, document,
  * localStorage, sessionStorage, etc.) so component and hook tests
  * can run in Bun's test runner without a real browser.
  *

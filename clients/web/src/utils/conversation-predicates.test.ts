@@ -90,7 +90,7 @@ describe("isScheduledConversation", () => {
     ).toBe(false);
   });
 
-  test("ignores surfacedAt — surfaced scheduled rows are still scheduled jobs", () => {
+  test("ignores surfacedAt - surfaced scheduled rows are still scheduled jobs", () => {
     // Type classifier, not a visibility predicate: surfacing adds Recents
     // visibility but the row stays in the scheduled filtered listing/cache.
     expect(

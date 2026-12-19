@@ -1,16 +1,16 @@
 /**
- * Tests for `NameInputDialog` — the shared name entry/edit dialog used for
+ * Tests for `NameInputDialog` - the shared name entry/edit dialog used for
  * conversation rename and group create/rename.
  *
  * The component is a thin composition over `@mycadet/design-library`'s
  * `Modal` primitive (Radix Dialog under the hood). We mount it via
- * `@testing-library/react` (backed by happy-dom — see
+ * `@testing-library/react` (backed by happy-dom - see
  * `clients/web/test-setup.ts`) and exercise the user-facing behaviors that
  * matter: typing into the field, submitting, cancelling, and the
  * disabled-state heuristics that prevent empty / no-op edits.
  *
  * Behaviors delegated to Radix (focus trap, Escape, portal mount) aren't
- * re-asserted here — they're tested upstream by the design library.
+ * re-asserted here - they're tested upstream by the design library.
  */
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -50,7 +50,7 @@ function getButton(label: string): HTMLButtonElement {
   const match = buttons.find((b) => b.textContent?.trim() === label);
   if (!match) {
     throw new Error(
-      `expected to find a "${label}" button — saw: ${buttons
+      `expected to find a "${label}" button - saw: ${buttons
         .map((b) => `"${b.textContent?.trim()}"`)
         .join(", ")}`,
     );

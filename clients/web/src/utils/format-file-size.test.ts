@@ -1,5 +1,5 @@
 /**
- * Tests for `formatFileSize` — the human-readable byte formatter used by the
+ * Tests for `formatFileSize` - the human-readable byte formatter used by the
  * workspace browser, file viewer, and bundle confirmation page.
  *
  * Pure function (no React, no mocks), so these run fast and standalone.

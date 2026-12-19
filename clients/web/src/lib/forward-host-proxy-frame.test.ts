@@ -21,7 +21,7 @@ describe("forwardHostProxyFrame", () => {
     posted.length = 0;
   });
 
-  test("no-ops when not embedded — a standalone window has no app shell", () => {
+  test("no-ops when not embedded - a standalone window has no app shell", () => {
     let called = false;
     window.parent.postMessage = () => {
       called = true;

@@ -410,7 +410,7 @@ export async function drainConversationList(
  * Whether the assistant has ANY active (non-archived) foreground conversation.
  * One page answers existence, so this never walks the full list. Used by the
  * onboarding established-assistant guard to detect a lived-in assistant before
- * the flow fires anything at it. Throws on fetch failure — callers own the
+ * the flow fires anything at it. Throws on fetch failure - callers own the
  * fail-open policy.
  */
 export async function hasAnyActiveConversation(
@@ -467,7 +467,7 @@ export async function fetchNewestForegroundConversation(
  * section is fetched through the same parameter as every other one. The
  * daemon narrows it to the ungrouped set, so pinning one of those threads or
  * filing it into a custom group moves it out of this section rather than
- * listing it twice — the same "exactly one section" rule the two above keep.
+ * listing it twice - the same "exactly one section" rule the two above keep.
  */
 export const SYSTEM_PINNED_GROUP_ID = "system:pinned";
 export const SYSTEM_ALL_GROUP_ID = "system:all";

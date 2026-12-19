@@ -12,7 +12,7 @@
  * header's title dropdown. Both draw in the same box, so the row's geometry
  * does not depend on the flag.
  *
- * Rendered in every list surface — Pinned, Recents, channel sections,
+ * Rendered in every list surface - Pinned, Recents, channel sections,
  * custom groups, and the collapsed-rail flyout. The flyout passes
  * `withContextMenu={false}` (no right-click menu) and `marquee={false}`.
  */
@@ -183,7 +183,7 @@ function buildSwipeActions(
   }
 
   // Trailing (swipe left): Archive / Unarchive. Available for channel
-  // conversations too — archive is an organizational action that doesn't write
+  // conversations too - archive is an organizational action that doesn't write
   // to the source channel (matches the row menu, which keeps archive available
   // for read-only channel threads). Only Pin above is channel-excluded.
   const isArchived = conversation.archivedAt != null;
@@ -326,7 +326,7 @@ export function ConversationRow({
 
   // Touch: replace the right-click ContextMenu with a long-press → bottom sheet.
   // The gesture wrapper adds no layout box (`display: contents`) so the
-  // swipe-to-reveal geometry is unaffected, and the sheet is its sibling — see
+  // swipe-to-reveal geometry is unaffected, and the sheet is its sibling - see
   // {@link useLongPressSheet}. Gated on `withContextMenu` so the rail flyout,
   // which opts out of the row menu on desktop, stays consistent on touch.
   if (isTouch && withContextMenu) {

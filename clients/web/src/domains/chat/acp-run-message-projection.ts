@@ -4,12 +4,12 @@
  * Sibling to `acp-run-step-projection.ts`: where the step projection folds the
  * raw ACP event buffer into a timeline of agent steps (user echoes dropped),
  * this projection folds the same `AcpRunRawEvent[]` (from `acp-run-store.ts`)
- * into an ordered `AcpChatBlock[]` for a Devin-style chat transcript — user
+ * into an ordered `AcpChatBlock[]` for a Devin-style chat transcript - user
  * turns INCLUDED, rendered as their own bubbles.
  *
  * The store appends each event to `entry.events` (see `acp-run-store.ts`
  * `appendEvent`) without coalescing message/thought chunks, so the live shape
- * is always a plain **append** — `[...events, ev]`, a new array with every
+ * is always a plain **append** - `[...events, ev]`, a new array with every
  * prior element reference-equal and one new element at the tail. Coalescing
  * same-`messageId` chunks into a single block happens here, mirroring the step
  * projection so the two never drift on chunk handling.
@@ -268,7 +268,7 @@ export function applyAcpChatEvent(
       const target = blocks[index] as Extract<AcpChatBlock, { kind: "tool" }>;
       // A valid `locations` array (including `[]`) REPLACES the snapshot; an
       // empty array clears stale locations. `undefined` means the field is
-      // absent/malformed — preserve the previous value.
+      // absent/malformed - preserve the previous value.
       const parsedLocations = parseLocations(event);
       blocks[index] = {
         ...target,
@@ -308,7 +308,7 @@ export function applyAcpChatEvent(
  * Normalize a tool event's typed `locations` field for a chat block.
  *
  * Returns `undefined` when the field is ABSENT or not an array (the caller
- * treats this as "no change"). A VALID array — including an empty one — returns
+ * treats this as "no change"). A VALID array (including an empty one) returns
  * a parsed array (possibly `[]`), so an ACP `locations: []` update can clear
  * stale locations rather than preserving the previous value. The runtime guard
  * tolerates off-wire shapes that don't match the declared type.
@@ -391,12 +391,12 @@ export function computeAcpRunChatBlocks(
 
 /**
  * Classify how `next` differs from `prev` at the raw-event-array level.
- *  - `identity` — same array reference.
- *  - `first` — no previous (cold cache).
- *  - `append` — `prev` is a strict prefix of `next`; replay from `prev.length`.
- *  - `mutate-last` — same length, last element changed; full rebuild (a grown
+ *  - `identity` - same array reference.
+ *  - `first` - no previous (cold cache).
+ *  - `append` - `prev` is a strict prefix of `next`; replay from `prev.length`.
+ *  - `mutate-last` - same length, last element changed; full rebuild (a grown
  *    coalesced block can't be cheaply re-derived).
- *  - `fallback` — anything else (full-replace, truncation, reorder).
+ *  - `fallback` - anything else (full-replace, truncation, reorder).
  */
 function classifyAcpDiff(
   prev: AcpRunRawEvent[] | null,
@@ -435,7 +435,7 @@ function classifyAcpDiff(
  * Returns the cached array by reference when the input is unchanged so
  * `React.memo` consumers can bail.
  *
- * One projector instance owns one cache slot — hold it per component instance
+ * One projector instance owns one cache slot - hold it per component instance
  * (see `useAcpRunChatBlocks`), never module-global.
  */
 export function createAcpRunChatProjection() {
@@ -479,7 +479,7 @@ export function createAcpRunChatProjection() {
 
 /**
  * Hook wrapper: holds an incremental projector per component instance (in a
- * `useRef`, tied to the component lifecycle — never a module-global cache).
+ * `useRef`, tied to the component lifecycle - never a module-global cache).
  * Returns a referentially-stable array across renders when the input events
  * are unchanged.
  */

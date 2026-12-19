@@ -13,7 +13,7 @@ import { publicAsset } from "@/utils/public-asset";
  * `fixed` resolves against the viewport. `viewport-fit=cover` (index.html)
  * makes the layout viewport span the full physical screen.
  *
- * Uses a plain `<img>` (Vite serves static assets — no Next.js Image needed).
+ * Uses a plain `<img>` (Vite serves static assets - no Next.js Image needed).
  */
 export function CreatureFooter({ className = "" }: { className?: string }) {
   return (

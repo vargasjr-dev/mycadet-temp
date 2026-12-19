@@ -29,7 +29,7 @@ const ACTIVATION_ZONE_VW_RATIO = 0.5;
 const COMMIT_THRESHOLD_PX = 100;
 
 /**
- * Alternative commit threshold expressed as a fraction of viewport width —
+ * Alternative commit threshold expressed as a fraction of viewport width -
  * whichever of `COMMIT_THRESHOLD_PX` and `viewportWidth * this` is smaller
  * wins, so narrow viewports commit sooner (see `commitThresholdPx`).
  */
@@ -219,7 +219,7 @@ export function computeVisualOffset(dx: number, threshold: number): number {
  * slides in from off-screen-left, given the touch's absolute viewport `x`.
  * Anchoring the panel's right edge to the finger's absolute position (rather
  * than the drag delta) keeps the drawer under the finger no matter where in
- * the activation band the swipe began — a delta-based reveal would trail a
+ * the activation band the swipe began - a delta-based reveal would trail a
  * mid-screen start by the start offset.
  */
 export function computeDrawerOffset(x: number, viewportWidth: number): number {
@@ -245,7 +245,7 @@ export interface UseEdgeSwipeCallbacks {
   /**
    * Fired on every confirmed drag frame with the raw horizontal delta (`dx`,
    * always > 0), the current commit `threshold`, and the touch's absolute
-   * viewport position (`x`, i.e. `clientX`). Consumers own the visual mapping —
+   * viewport position (`x`, i.e. `clientX`). Consumers own the visual mapping -
    * use `dx` with `computeVisualOffset` for a delta-tracked translateX, or `x`
    * with `computeDrawerOffset` to anchor an element to the finger.
    */
@@ -288,9 +288,9 @@ function findTouch(list: TouchList, id: number): Touch | null {
 /**
  * Framework-agnostic left-edge swipe detector: the shared engine behind
  * swipe-to-go-back (`useEdgeSwipeBack`) and swipe-to-open-menu
- * (`useEdgeSwipeDrawer`). It owns gesture *detection* only — edge-zone
+ * (`useEdgeSwipeDrawer`). It owns gesture *detection* only - edge-zone
  * arming, deadzone, horizontal/vertical direction decision, mid-gesture
- * vertical-escape, the commit threshold, and the threshold-crossing haptic —
+ * vertical-escape, the commit threshold, and the threshold-crossing haptic -
  * and delegates all visuals to the consumer via callbacks.
  *
  * Touch listeners are attached to `document` (passive) so the full viewport

@@ -39,7 +39,7 @@ interface UseAttentionTrackingParams {
  * `processingSnapshots` directly from `useConversationStore`. Mounted
  * in `ChatLayout` so the sidebar's processing/attention indicators stay
  * live on every chat-layout route (home, library, contacts, identity,
- * chat) — not only `/assistant`.
+ * chat), not only `/assistant`.
  *
  * Handles:
  * - Graduating processing keys when the assistant finishes responding
@@ -97,7 +97,7 @@ export function useAttentionTracking({
   });
 
   // -------------------------------------------------------------------------
-  // Processing keys cleanup — graduate keys when assistant finishes responding
+  // Processing keys cleanup - graduate keys when assistant finishes responding
   //
   // One bulk fetch covers every graduating key. The previous shape fanned out
   // N per-conversation requests in a serial `for await` loop.
@@ -138,7 +138,7 @@ export function useAttentionTracking({
         pendingKeys =
           await listConversationIdsWithPendingInteractions(assistantId);
       } catch {
-        // See `decideGraduationDispatches` — null signals "do nothing".
+        // See `decideGraduationDispatches` - null signals "do nothing".
         return;
       }
       if (cancelled) {
@@ -175,18 +175,18 @@ export function useAttentionTracking({
   // connection the instant a pending interaction transitions to resolved
   // (approved, rejected, answered, cancelled, or superseded). When that
   // event fires for a non-active conversation, drop it from both
-  // `attentionConversationIds` and `processingConversationIds` — the user has either responded
+  // `attentionConversationIds` and `processingConversationIds` - the user has either responded
   // elsewhere or the daemon discarded the prompt.
   //
   // Only the user-facing interaction kinds (confirmation, secret,
-  // question, acp_confirmation — see `USER_FACING_INTERACTION_KINDS`)
+  // question, acp_confirmation - see `USER_FACING_INTERACTION_KINDS`)
   // signal that the daemon has handed control back to a person and the
   // attention indicator should clear. Every other kind (today, the
   // host-proxy family: `host_bash`, `host_file`, `host_cu`,
   // `host_browser`, `host_transfer`) resolves as
   // an intermediate tool step during a turn that is still running, so
   // those must not clear the processing indicator. Filtering by an
-  // explicit allowlist — rather than denylisting `host_*` — means
+  // explicit allowlist (rather than denylisting `host_*`) means
   // future intermediate-step kinds without that prefix stay
   // silently-ignored by default instead of accidentally clearing
   // processing state.
@@ -224,7 +224,7 @@ export function useAttentionTracking({
   // -------------------------------------------------------------------------
   // Post-reconnect reconciliation.
   //
-  // The bus-owned SSE connection is live-only — it tears down on
+  // The bus-owned SSE connection is live-only - it tears down on
   // `app.hidden` and reopens on `app.resume` or a reachability bounce.
   // Any `interaction_resolved` event published while the stream is down
   // is permanently missed, which would leave a stale attention dot on

@@ -1,13 +1,13 @@
 /**
- * Commit-pressure probe — what was updating React when something went wrong.
+ * Commit-pressure probe - what was updating React when something went wrong.
  *
  * Motivation: `Maximum update depth exceeded` (React error 185) is thrown from
  * whatever `setState` happens to run *after* the limit is already breached, so
  * the reported stack frame names a victim rather than a cause. React increments
  * its counter on every commit that finishes with an ordinary update already
- * queued (`react-dom-client` — `committedLanes & 261930 && pendingLanes & 42`,
+ * queued (`react-dom-client` - `committedLanes & 261930 && pendingLanes & 42`,
  * where `42` is `Sync | InputContinuous | Default`) and resets it on the first
- * commit that does not. Fifty-one consecutive such commits throw — which a
+ * commit that does not. Fifty-one consecutive such commits throw, which a
  * genuine render loop produces, but so does enough independent update traffic
  * landing mid-commit, which is what a streaming conversation looks like.
  *
@@ -17,7 +17,7 @@
  * events; the next occurrence names the traffic instead of a bystander.
  *
  * Hot-path constraints: recording is a couple of integer writes against two
- * fixed buckets — no allocation, no timers, no array growth. The source set is
+ * fixed buckets - no allocation, no timers, no array growth. The source set is
  * capped so an unexpected caller cannot grow the payload without bound.
  */
 
@@ -33,7 +33,7 @@ const BUCKET_MS = 1000;
 /**
  * Gap below which two commits count as back-to-back. A frame is ~16.7ms, so
  * anything under half a frame means React re-entered the commit phase without
- * yielding to paint — the observable analogue of the counter React itself
+ * yielding to paint - the observable analogue of the counter React itself
  * keeps.
  */
 const BACK_TO_BACK_MS = 8;
@@ -44,7 +44,7 @@ const MAX_SOURCES = 24;
 
 /**
  * Known high-frequency update sources on the conversation route. Callers are
- * not restricted to these — the type documents the ones we deliberately
+ * not restricted to these - the type documents the ones we deliberately
  * instrumented, and `query:*` keys are minted from live query ids.
  */
 export type UpdateSource =
@@ -130,7 +130,7 @@ function roll(ts: number): void {
     return;
   }
   if (age >= BUCKET_MS * 2) {
-    // Idle gap — everything on record is stale.
+    // Idle gap - everything on record is stale.
     previous = emptyBucket(ts);
     maxBackToBackRun = 0;
     backToBackRun = 0;
@@ -200,7 +200,7 @@ export function recordCommit(): void {
 }
 
 /**
- * Current tallies, or `null` when nothing has been recorded — a null snapshot
+ * Current tallies, or `null` when nothing has been recorded - a null snapshot
  * means the probe never ran (route never mounted, error raised elsewhere) and
  * should be read as "no data", not as "no pressure".
  */
@@ -256,7 +256,7 @@ function queryLabel(queryKey: readonly unknown[]): string {
 /**
  * Tally every query-cache update as an update source. Query notifications
  * re-render through `useSyncExternalStore`, so they are part of the same
- * commit traffic as the timer-driven sources — and the notify path is what the
+ * commit traffic as the timer-driven sources, and the notify path is what the
  * LUM-2859 stack was standing in when the limit tripped.
  *
  * Returns the unsubscribe handle.
@@ -272,7 +272,7 @@ export function installQueryPressureProbe(
   });
 }
 
-/** Test seam — drops all recorded history. */
+/** Test seam - drops all recorded history. */
 export function resetCommitPressure(): void {
   current = emptyBucket(0);
   previous = emptyBucket(0);

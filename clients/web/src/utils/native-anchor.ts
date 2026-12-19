@@ -7,7 +7,7 @@ import { isNativePlatform } from "@/runtime/native-platform";
  * Click handler for external `target="_blank"` anchors that must also work
  * in the iOS Capacitor shell. On iOS WKWebView without a
  * `WKUIDelegate createWebViewWith` implementation, `target="_blank"` links
- * silently do nothing — the webview won't open a new "tab". Route through
+ * silently do nothing - the webview won't open a new "tab". Route through
  * Capacitor's `SFSafariViewController` instead so the user actually sees
  * the destination. Web and Electron keep the default new-tab behavior
  * (right-click → copy link still works because the `href` is preserved).

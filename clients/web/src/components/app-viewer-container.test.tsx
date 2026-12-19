@@ -3,7 +3,7 @@ import { requireElement } from "@/lib/require-element.test-helper";
  * Tests for `AppViewerContainer`: fullscreen mode and that app actions are
  * forwarded to the sandbox fetch proxy.
  *
- * We mount via `@testing-library/react` (backed by happy-dom — see
+ * We mount via `@testing-library/react` (backed by happy-dom - see
  * `clients/web/test-setup.ts`). The bridge injection is a no-op and the
  * sandbox fetch-proxy hook is mocked to capture its options so the forwarding
  * test can assert on the `onAction` it received.

@@ -16,14 +16,14 @@
  * reach the device. (LUM-1159)
  *
  * Lifecycle:
- *   - {@link registerForRemotePush} — call once an assistant is active. Requests
+ *   - {@link registerForRemotePush} - call once an assistant is active. Requests
  *     notification permission, registers for APNs or FCM, and upserts the resulting
  *     token to the cloud. Idempotent and safe to call on every mount.
- *   - {@link unregisterFromRemotePush} — call from the logout path BEFORE the
+ *   - {@link unregisterFromRemotePush} - call from the logout path BEFORE the
  *     session cookie is cleared (the app bundle's logout flow owns that
  *     path) so the cloud delete is authenticated. Removes the token for the
  *     bound assistant.
- *   - Tap routing — a `pushNotificationActionPerformed` listener publishes
+ *   - Tap routing - a `pushNotificationActionPerformed` listener publishes
  *     `deeplink.openThread` when the tapped notification carries a
  *     conversation id.
  *
@@ -35,7 +35,7 @@
  * `runtime/apns-environment.ts`; see its docblock for the rationale.
  *
  * Per `docs/CAPACITOR.md`, the `@capacitor/*` plugins are destructured inline
- * at each call site — never returned through an `async` boundary — because the
+ * at each call site (never returned through an `async` boundary) because the
  * plugin Proxy's `.then` trap would hang the awaiting caller forever.
  */
 
@@ -111,13 +111,13 @@ function parseRegisteredToken(raw: string): RegisteredToken | null {
  * The last successfully-upserted registration, persisted to user-scoped
  * storage. Module memory alone is insufficient: the WebView/app process can
  * reload (dropping `lastRegistered`) before `usePushRegistration` re-runs, and
- * `/logout` is a standalone route outside `RootLayout` — so logout could fire
+ * `/logout` is a standalone route outside `RootLayout`, so logout could fire
  * with empty module state and skip the cloud DELETE, leaving a signed-out
  * device still receiving remote pushes. The `cadet:` (user) scope is cleared
  * by the logout storage sweep, and we also remove it explicitly after delete.
  *
  * The stored value is a device push-routing registration (native destination
- * token + bundle + assistant), not auth/session material — losing it to XSS
+ * token + bundle + assistant), not auth/session material - losing it to XSS
  * does not grant access to anything, so JS-readable storage is appropriate
  * here (unlike session tokens, which must stay in HttpOnly cookies).
  */
@@ -144,11 +144,11 @@ let androidUpsertQueue = Promise.resolve();
  * Track every in-flight upsert so logout can await all of them before
  * concluding there is nothing to delete. Without this, a `registration` event
  * whose `upsertToken` is still mid-POST when logout fires would leave
- * `lastRegistered` unset — the DELETE would be skipped while the upsert still
+ * `lastRegistered` unset - the DELETE would be skipped while the upsert still
  * succeeds, leaving a signed-out device registered. A set (not a single
- * promise) is required because concurrent upserts can overlap — e.g. an
+ * promise) is required because concurrent upserts can overlap, e.g. an
  * assistant switch starts a manual re-upsert and `register()` re-emits the
- * cached token — and awaiting only the latest would let an earlier, slower
+ * cached token, and awaiting only the latest would let an earlier, slower
  * upsert re-register the token after the delete.
  */
 function trackUpsert(upsert: Promise<void>): void {
@@ -211,7 +211,7 @@ async function readAndroidCapabilities(): Promise<string[]> {
  */
 async function upsertToken(token: string, assistantId: string): Promise<void> {
   try {
-    // `@capacitor/app` is a plugin Proxy — destructure inline (see CAPACITOR.md).
+    // `@capacitor/app` is a plugin Proxy - destructure inline (see CAPACITOR.md).
     const { App } = await import("@capacitor/app");
     const { id: bundleId } = await App.getInfo();
     const platform = Capacitor.getPlatform();
@@ -270,7 +270,7 @@ async function upsertToken(token: string, assistantId: string): Promise<void> {
  * Conversation id a tapped push routes to: `data.deep_link.conversationId`
  * (daemon `deep_link_metadata`, relayed by the cloud into the APNs
  * payload), falling back to a top-level `conversationId`. Undefined for
- * absent/malformed shapes — the tap then just foregrounds the app.
+ * absent/malformed shapes - the tap then just foregrounds the app.
  */
 export function extractPushConversationId(data: unknown): string | undefined {
   if (typeof data !== "object" || data === null) {
@@ -560,7 +560,7 @@ export async function registerForRemotePush(
   }
 
   try {
-    // `@capacitor/push-notifications` is a plugin Proxy — destructure inline.
+    // `@capacitor/push-notifications` is a plugin Proxy - destructure inline.
     const { PushNotifications } = await import("@capacitor/push-notifications");
     await ensureListeners();
     if (

@@ -136,7 +136,7 @@ const MIXED_RUN: AssistantContentDisclosureItem[] = [
 ];
 
 /**
- * Settled and closed — the whole run sits behind one trigger styled as another
+ * Settled and closed - the whole run sits behind one trigger styled as another
  * inline activity link, so the response reads as its final answer plus a single
  * line of chrome.
  */
@@ -147,7 +147,7 @@ export const Collapsed: Story = {
 };
 
 /**
- * Open — each collapsed group takes a glyph in the timeline gutter (from the
+ * Open - each collapsed group takes a glyph in the timeline gutter (from the
  * same `ICON_MAP` the steps panel reads), with a connector segment running
  * between consecutive glyphs. Collapsed prose renders in the muted content
  * tone; the rows' labels sit indented under the trigger's text.

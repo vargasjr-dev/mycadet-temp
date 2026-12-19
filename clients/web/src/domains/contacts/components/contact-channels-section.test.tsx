@@ -76,7 +76,7 @@ function getButton(label: string): HTMLButtonElement {
   const match = buttons.find((b) => b.textContent?.trim() === label);
   if (!match) {
     throw new Error(
-      `expected a "${label}" button — saw: ${buttons
+      `expected a "${label}" button - saw: ${buttons
         .map((b) => `"${b.textContent?.trim()}"`)
         .join(", ")}`,
     );

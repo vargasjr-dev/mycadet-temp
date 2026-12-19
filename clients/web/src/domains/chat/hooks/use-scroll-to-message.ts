@@ -20,7 +20,7 @@ import type { SetURLSearchParams } from "react-router";
 import type { TranscriptHandle } from "@/domains/chat/transcript/transcript";
 import { SCROLL_TO_MESSAGE_PARAM } from "@/utils/routes";
 
-/** Poll cadence and ceiling — ~3s total to cover async history settling. */
+/** Poll cadence and ceiling - ~3s total to cover async history settling. */
 const POLL_INTERVAL_MS = 150;
 const MAX_ATTEMPTS = 20;
 

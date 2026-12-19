@@ -1,11 +1,11 @@
 /**
- * Mesh waves — the "wireframe ribbon" alternative to the filled band.
+ * Mesh waves - the "wireframe ribbon" alternative to the filled band.
  *
  * Where `voice-reactive-waves.tsx` draws three filled layers, this draws the
  * *same* signal as a woven surface: several dozen hairline curves, each one the
  * wave field sampled at a different depth. Neighbouring depths are phase-shifted
  * relative to one another, so the sheet twists and folds through itself, and
- * the crossings pile strokes on top of each other into bright ridges — the
+ * the crossings pile strokes on top of each other into bright ridges - the
  * oscilloscope-mesh look, where all the luminance is emergent rather than
  * painted.
  *
@@ -14,14 +14,14 @@
  * rewriting that many path attributes every frame would thrash style and paint
  * for a purely decorative layer. On a canvas the whole sheet is one draw pass
  * with `globalCompositeOperation = "lighter"`, which is also what produces the
- * additive glow where lines converge — there is no blur or shadow anywhere in
+ * additive glow where lines converge - there is no blur or shadow anywhere in
  * here. `streaming-waveform.tsx` sets the same canvas precedent for the
  * dictation waveform.
  *
  * Audio drives the *envelope*, not the wave: the shared amplitude history
  * scales how far the sheet displaces at each x, so a loud syllable swells the
  * ribbon into a lobe that then travels left and flattens, while the underlying
- * ripple keeps its shape. That split is what keeps the look coherent — an
+ * ripple keeps its shape. That split is what keeps the look coherent - an
  * amplitude-driven ribbon still reads as one continuous surface, where
  * amplitude-driven *frequency* would read as noise.
  *
@@ -44,8 +44,8 @@ import type {
  * The knobs that decide what the sheet looks like.
  *
  * These are exposed rather than baked in because the woven look is genuinely
- * sensitive to their ratios — `spread` vs `displace` in particular is the
- * difference between a folded ribbon and a flat stack of parallel lines — and
+ * sensitive to their ratios - `spread` vs `displace` in particular is the
+ * difference between a folded ribbon and a flat stack of parallel lines - and
  * that is a judgement call best made by looking, not by reasoning. See the
  * `MESH_PRESETS` in the stories for the ones worth comparing.
  */
@@ -61,7 +61,7 @@ export interface VoiceMeshTuning {
   /**
    * How far the sheet's near and far edges sit apart, as a fraction of the band
    * height. Small values make the curves nearly coincide so they only separate
-   * where the phase shift pulls them apart — that is what reads as a bundle of
+   * where the phase shift pulls them apart - that is what reads as a bundle of
    * filaments rather than as ruled lines.
    */
   spread: number;
@@ -81,7 +81,7 @@ export interface VoiceMeshTuning {
   driftSpeed: number;
   /**
    * Speed of the second ripple as a fraction of the first. Both travel the
-   * *same* direction — that is deliberate. Counter-propagating waves form a
+   * *same* direction - that is deliberate. Counter-propagating waves form a
    * standing pattern whose nodes oscillate around fixed centres, which is what
    * made the twists appear pinned to the same few spots. Same direction at
    * different speeds gives a beat that translates instead.
@@ -92,7 +92,7 @@ export interface VoiceMeshTuning {
    *
    * Phase accumulates as a running total of the envelope, so where the voice
    * was loud the phase advances faster and the weave bunches tighter. That
-   * makes the twists land where the speech was — and because the history
+   * makes the twists land where the speech was, and because the history
    * scrolls left, they travel with it. Without this, the audio only scales the
    * sheet's height and the *structure* is a fixed formula, which is what reads
    * as static however much the sheet swells.
@@ -108,7 +108,7 @@ export interface VoiceMeshTuning {
   wander: number;
   wanderHzA: number;
   wanderHzB: number;
-  /** Stroke alpha at the far and near edges — the sheet's depth cue. */
+  /** Stroke alpha at the far and near edges - the sheet's depth cue. */
   alphaFar: number;
   alphaNear: number;
   /** Displacement floor, so the sheet still breathes through silence. */
@@ -119,7 +119,7 @@ export interface VoiceMeshTuning {
    * Opacity and displacement both used to scale linearly with amplitude, which
    * multiplied out: at half volume the sheet was half as tall *and* half as
    * visible, so presence fell off with the square of the signal and ordinary
-   * speech — which rarely holds near full amplitude — barely registered.
+   * speech (which rarely holds near full amplitude) barely registered.
    * Displacement is what should carry dynamics; opacity only has to say that a
    * voice is present, so it saturates at `1 / opacityKnee` of full amplitude
    * and stays there. Still reaches zero in silence.
@@ -134,7 +134,7 @@ export interface VoiceMeshTuning {
  * The "filament" tuning: many lines at low alpha with the sheet's near and far
  * edges almost coincident, so the curves separate only where the twist pulls
  * them apart. That is what reads as a bundle of filaments rather than as ruled
- * lines at different heights — the earlier 46-line/0.3-spread tuning looked
+ * lines at different heights - the earlier 46-line/0.3-spread tuning looked
  * like a stack before it looked like one folded surface.
  *
  * `idleEnvelope` is 0 on purpose: displacement is now proportional to
@@ -172,7 +172,7 @@ export const DEFAULT_MESH_TUNING: VoiceMeshTuning = {
  * about 24. At the room's 92 lines that is a quarter-pixel of separation each,
  * so the weave collapses into a solid smear and every line's individual alpha
  * stacks into a flat block. Fewer lines with more separation and more alpha
- * each keeps it legible as a woven ribbon at strip height — the same
+ * each keeps it legible as a woven ribbon at strip height - the same
  * accommodation `WAVE_LAYERS_INLINE` makes for the filled band.
  */
 export const MESH_INLINE_TUNING: Partial<VoiceMeshTuning> = {
@@ -187,8 +187,8 @@ export const MESH_INLINE_TUNING: Partial<VoiceMeshTuning> = {
  * The sheet's normalized vertical displacement at one point, in roughly −1..1.
  *
  * Pure and exported so the weave's behaviour can be tested directly rather than
- * by rendering seconds of canvas: the property that matters — that the pinches
- * where depth lines converge *travel* rather than sit in fixed spots — is only
+ * by rendering seconds of canvas: the property that matters - that the pinches
+ * where depth lines converge *travel* rather than sit in fixed spots - is only
  * visible when averaged over ten-odd seconds, which is not something a
  * component test can afford to wait for.
  *
@@ -209,7 +209,7 @@ export function meshDisplacement(
   const wanderB =
     config.wander * Math.sin(timeSec * config.wanderHzB * Math.PI * 2 + 1.9);
   // Both ripples travel the same direction at different speeds, so their beat
-  // — and every pinch in it — translates across the band. Counter-propagating
+  // (and every pinch in it) translates across the band. Counter-propagating
   // them (the first cut) made a standing pattern whose nodes only oscillated
   // around fixed centres, which is what read as static.
   return (
@@ -224,7 +224,7 @@ export function meshDisplacement(
   );
 }
 
-/** Fixed cyan for the `aurora` palette — matches the filled band's accent. */
+/** Fixed cyan for the `aurora` palette - matches the filled band's accent. */
 const AURORA_HEX = "#22D3EE";
 
 /**
@@ -232,7 +232,7 @@ const AURORA_HEX = "#22D3EE";
  *
  * Only the forms the avatar/tone tokens actually take need handling: hex (the
  * bundled avatar palette) and `rgb()` / `rgba()` (the tone tokens). Anything
- * else falls back rather than throwing — a decorative layer must never take the
+ * else falls back rather than throwing - a decorative layer must never take the
  * room down.
  */
 function toRgb(
@@ -292,12 +292,12 @@ function resolveStroke(
 /**
  * Which compositing mode the sheet's overlapping strokes accumulate under.
  *
- * This is not a style preference — it is forced by the ink. `lighter` is
+ * This is not a style preference - it is forced by the ink. `lighter` is
  * additive, so it can only ever brighten what is already on the canvas: a
  * black stroke contributes zero and the entire sheet renders invisible. Dark
  * ink therefore has to composite normally, where each stroke's alpha pulls the
  * pixel further toward the stroke color. Overlaps still accumulate either way,
- * which is what keeps the woven ridges emergent rather than painted — they
+ * which is what keeps the woven ridges emergent rather than painted - they
  * just accumulate toward white in one mode and toward black in the other.
  *
  * Chosen from perceived luminance rather than exposed as a knob, because
@@ -326,7 +326,7 @@ export function VoiceMeshWaves({
   placement?: VoiceWavePlacement;
   /**
    * Explicit stroke color, overriding `palette`. The room uses this to tell
-   * the two voices apart by ink instead of by position — see `BAND_VOICE`.
+   * the two voices apart by ink instead of by position - see `BAND_VOICE`.
    * Compositing follows the color's luminance automatically.
    */
   color?: string;
@@ -401,13 +401,13 @@ export function VoiceMeshWaves({
       periodMs: config.historyPeriodMs,
     });
     const envelope = new Float32Array(config.historySize);
-    // Phase warp accumulated along x from the envelope — see `swirl`. Held
+    // Phase warp accumulated along x from the envelope - see `swirl`. Held
     // alongside the envelope so it is rebuilt once per frame, not per line.
     const warp = new Float32Array(config.historySize);
 
     const draw = (timeSec: number) => {
       ctx.clearRect(0, 0, width, height);
-      // Where the folded sheet stacks strokes, the pile accumulates — toward
+      // Where the folded sheet stacks strokes, the pile accumulates - toward
       // white under `lighter`, toward the ink under `source-over`. That is the
       // entire lighting model; there is no shadow or blur anywhere in here.
       ctx.globalCompositeOperation = composite;

@@ -1,5 +1,5 @@
 /**
- * Tests for `AcpRunDetailPanel` — a thin delegator that renders an ACP run as
+ * Tests for `AcpRunDetailPanel` - a thin delegator that renders an ACP run as
  * the Devin-style chat view (`AcpRunChatView`). The conversation's own behavior
  * (streaming, tool cards, steering, terminal states) is covered by
  * acp-run-chat-view.test.tsx; here we only assert the panel wires the run and

@@ -1,6 +1,6 @@
 /**
  * Per-conversation record of the `seq` the `/messages` snapshot is
- * durably persisted through — "this conversation's transcript reflects
+ * durably persisted through - "this conversation's transcript reflects
  * every event up to global seq S".
  *
  * The daemon advertises this on the `/messages` response (see
@@ -21,7 +21,7 @@
  * reload. Persisting it would dangle against a restarted daemon's
  * counter (which restarts at 1) and manufacture false gaps.
  *
- * `null` means "no honest server position" — consumers fall back to
+ * `null` means "no honest server position" - consumers fall back to
  * today's cold-start behavior (no alignment, no gating).
  *
  * The map grows by distinct conversations visited within a single page
