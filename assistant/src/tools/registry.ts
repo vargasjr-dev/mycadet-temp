@@ -127,6 +127,12 @@ function withProviderSafeToolName(tool: Tool): Tool {
  */
 const finalizedByDefinition = new WeakMap<ToolDefinition, Tool>();
 
+function assertCallableName(name: string) {
+  if (name.startsWith("harness_")) {
+    throw new Error("The harness_ prefix is reserved for synthetic tool calls");
+  }
+}
+
 export function registerTool(definition: ToolDefinition): void {
   const name = definition.name;
   if (typeof name !== "string" || name.length === 0) {
@@ -134,6 +140,7 @@ export function registerTool(definition: ToolDefinition): void {
       "registerTool: tool.name is required — set it on the literal or finalize through `finalizeTool(def, name)` first",
     );
   }
+  assertCallableName(name);
   let tool = finalizedByDefinition.get(definition);
   if (!tool) {
     tool = finalizeTool(definition, name);
@@ -236,6 +243,7 @@ export function registerSkillTools(skillId: string, newTools: Tool[]): Tool[] {
   // Filter out tools that collide with core tools, and validate the rest.
   const accepted: Tool[] = [];
   for (const tool of newTools) {
+    assertCallableName(tool.name);
     // A workspace `.removed` sentinel stripped a core tool of this name —
     // the slot is reserved by the stash even though `tools` has no live
     // entry. Refuse to fill the slot from a non-workspace surface.
@@ -322,6 +330,7 @@ export function registerPluginTools(
 
   const accepted: Tool[] = [];
   for (const tool of stamped) {
+    assertCallableName(tool.name);
     // A workspace `.removed` sentinel stripped a core tool of this name —
     // the slot is reserved by the stash even though `tools` has no live
     // entry. Refuse to fill the slot from a non-workspace surface.
@@ -527,6 +536,7 @@ export function unregisterSkillTools(skillId: string): void {
 export function registerMcpTools(serverId: string, newTools: Tool[]): Tool[] {
   const accepted: Tool[] = [];
   for (const tool of newTools) {
+    assertCallableName(tool.name);
     // A workspace `.removed` sentinel stripped a core tool of this name —
     // the slot is reserved by the stash even though `tools` has no live
     // entry. Refuse to fill the slot from a non-workspace surface.
@@ -709,6 +719,7 @@ export function registerWorkspaceTools(
   // phase below only fires once every entry has passed.
   const seenInBatch = new Set<string>();
   for (const { tool } of stamped) {
+    assertCallableName(tool.name);
     if (seenInBatch.has(tool.name)) {
       throw new Error(
         `Workspace tool batch contains duplicate name "${tool.name}"`,

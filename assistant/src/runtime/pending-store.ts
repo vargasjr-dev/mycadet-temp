@@ -84,7 +84,10 @@ type Summary = {
   toolName: string | null;
   riskLevel: string | null;
 };
-const pending = "answer IS NULL AND expiresAt IS NULL";
+// A delivered decision awaiting a transcript write is still retryable.
+// Legacy timed rows are excluded, including their old free-text answers.
+const pending =
+  "expiresAt IS NULL AND (answer IS NULL OR (kind='plugin' AND answer IN ('accepted','dismissed')))";
 function alive(pid: number) {
   if (pid === process.pid) {
     return true;
@@ -158,20 +161,32 @@ export function claimPlugin(requestId: string, conversationId: string) {
   const db = database();
   const row = db
     .query<
-      { owner: number },
+      { owner: number; answer: string | null },
       [string, string]
-    >("SELECT owner FROM interactions WHERE requestId=? AND conversationId=? AND kind='plugin' AND expiresAt IS NULL")
+    >("SELECT owner, answer FROM interactions WHERE requestId=? AND conversationId=? AND kind='plugin' AND expiresAt IS NULL")
     .get(requestId, conversationId);
   if (!row || (row.owner !== 0 && alive(row.owner))) {
     return false;
   }
-  return (
-    db
-      .query(
-        "UPDATE interactions SET owner=? WHERE requestId=? AND conversationId=? AND kind='plugin' AND owner=?",
-      )
-      .run(process.pid, requestId, conversationId, row.owner).changes === 1
-  );
+  const claimed = db
+    .query(
+      "UPDATE interactions SET owner=? WHERE requestId=? AND conversationId=? AND kind='plugin' AND owner=? AND answer IS ?",
+    )
+    .run(process.pid, requestId, conversationId, row.owner, row.answer);
+  return claimed.changes === 1 ? { delivered: row.answer } : false;
+}
+
+// Never store the submitted text. A retry after a successful CLI execution
+// only has to finish the corresponding transcript write.
+export function recordPluginDelivery(requestId: string, accepted: boolean) {
+  const result = database()
+    .query(
+      "UPDATE interactions SET answer=? WHERE requestId=? AND owner=? AND kind='plugin' AND answer IS NULL",
+    )
+    .run(accepted ? "accepted" : "dismissed", requestId, process.pid);
+  if (!result.changes) {
+    throw new Error("Lost interaction claim");
+  }
 }
 
 export function finishPlugin(requestId: string, success: boolean) {

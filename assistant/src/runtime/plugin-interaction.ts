@@ -47,6 +47,13 @@ const command = z
       .refine((arg) => !arg.includes("\0")),
   );
 const requestSchema = interactionSchema.safeExtend({
+  // The host supplies the owner. Default the resource ID to the request ID.
+  resource: z
+    .strictObject({
+      type: z.string().trim().min(1).max(128),
+      id: z.string().trim().min(1).max(256).optional(),
+    })
+    .optional(),
   accept: action.extend({ command }),
   dismiss: action.extend({ command: command.optional() }),
 });
@@ -58,9 +65,12 @@ const legacyAction = action
   .transform(({ label }) => ({ label, command: undefined }));
 export const storedInteractionSchema = z.object({
   plugin: z.string().min(1),
+  // Absent on outstanding requests from before transcript support.
+  responseMessageId: z.string().uuid().optional(),
   request: z.union([
     requestSchema,
     interactionSchema.safeExtend({
+      resource: z.undefined().optional(),
       accept: legacyAction,
       dismiss: legacyAction,
     }),
@@ -70,6 +80,8 @@ export type StoredInteraction = z.infer<typeof storedInteractionSchema>;
 export type InteractionRequest = z.input<typeof requestSchema>;
 export type InteractionResult = { requestId: string };
 export type InteractionResponseContext = {
+  /** Reserved ID of the transcript response, stable across retries. */
+  messageId: string;
   requestId: string;
   conversationId: string;
 } & ({ accepted: true; values: Record<string, string> } | { accepted: false });
@@ -108,7 +120,11 @@ export async function requestInteraction(
   register(requestId, {
     conversationId,
     kind: "plugin",
-    pluginDetails: { plugin, request: input },
+    pluginDetails: {
+      plugin,
+      request: input,
+      responseMessageId: crypto.randomUUID(),
+    },
   });
   return { requestId };
 }
@@ -116,7 +132,7 @@ export async function requestInteraction(
 export async function dispatchInteractionResponse(
   requestId: string,
   conversationId: string,
-  { plugin, request }: StoredInteraction,
+  { plugin, request, responseMessageId }: StoredInteraction,
   text: string | null,
 ) {
   const argv = text === null ? request.dismiss.command : request.accept.command;
@@ -147,11 +163,13 @@ export async function dispatchInteractionResponse(
     throw new Error("Invalid interaction command");
   }
 
+  const messageId = responseMessageId ?? requestId;
   const input: InteractionResponseContext =
     text === null
-      ? { requestId, conversationId, accepted: false }
+      ? { requestId, conversationId, messageId, accepted: false }
       : {
           requestId,
+          messageId,
           conversationId,
           accepted: true,
           values: { [request.fields[0].name]: text },

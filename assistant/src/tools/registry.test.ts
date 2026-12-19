@@ -361,6 +361,13 @@ describe("tool ownership metadata", () => {
     __resetRegistryForTesting();
   });
 
+  test("reserves harness_ for synthetic calls", () => {
+    const tool = makeFakeTool("harness_request_interaction");
+    expect(() => registerTool(tool)).toThrow("reserved");
+    expect(() => registerPluginTools("demo", [tool])).toThrow("reserved");
+    expect(getTool(tool.name)).toBeUndefined();
+  });
+
   test("registerTool reports the default owner (bare-install path)", () => {
     registerTool(makeFakeTool("test-bare-tool"));
 
