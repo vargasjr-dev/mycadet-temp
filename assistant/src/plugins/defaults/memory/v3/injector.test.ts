@@ -4,7 +4,7 @@
  *
  * SCOPE / ALTITUDE. A full daemon-assembly run is too heavy and too
  * mock-fragile for a unit test (same altitude call as the sibling
- * `live-integration.test.ts` / `shadow-integration.test.ts`). Instead this
+ * `render-injection.test.ts` / `orchestrate.test.ts`). Instead this
  * drives a scripted 10-turn conversation through the REAL pipeline units:
  *
  *   orchestrate (core+hot stable prefix from real `loadCoreSet` /

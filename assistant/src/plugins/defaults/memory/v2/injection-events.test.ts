@@ -5,7 +5,7 @@
  * Coverage matrix:
  *   - Migration 256 creates the main-side table + both indexes; safe to
  *     re-run. (The table is subsequently relocated to the memory DB by
- *     migration 326 — see table-relocation.test.ts for drain coverage.)
+ *     migration 326 — see relocation.test.ts for drain coverage.)
  *   - Backfill replays router-sourced concepts from memory_v2_activation_logs
  *     and is idempotent on a forced re-run with cleared checkpoint.
  *   - Backfill is a no-op when the activation-logs table doesn't exist
