@@ -102,9 +102,8 @@ beforeEach(() => {
   wakeQueued = false;
 });
 
-test("internal advisor and silent-fork work cannot suppress the user's reply", () => {
+test("silent work cannot suppress the user's reply", () => {
   tasks = [
-    { role: "advisor", isFork: false, sendResultToUser: null },
     { role: "worker", isFork: true, sendResultToUser: null },
     { role: "worker", isFork: false, sendResultToUser: false },
   ];

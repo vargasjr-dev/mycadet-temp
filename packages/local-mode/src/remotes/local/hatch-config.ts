@@ -13,42 +13,12 @@ import {
   isSupportedLlmProvider,
 } from "../../provider-credentials";
 
-/**
- * Supply the provider choice and timezone from the hatching client.
- *
- * The timezone seed is what keeps zone-less recurring schedules off the
- * container's host clock (UTC): the scheduler resolves a schedule's zone as
- * explicit zone → `ui.userTimezone` → `ui.detectedTimezone` → host clock, and
- * nothing but the web app ever writes the detected tier. Seeding it here pins
- * the zone ONCE, at creation, from the client doing the hatching —
- * deliberately a snapshot, not a per-message sync: a schedule defined in EST
- * must not silently re-anchor when a later message arrives from PST.
- */
-export function buildHatchConfigValues(
-  provider: string | null | undefined,
-): Record<string, string> {
-  if (!provider) {
-    return {};
-  }
-  const withProvider: Record<string, string> = {
-    "llm.default.provider": provider,
-  };
-
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (timeZone) {
-    withProvider["ui.detectedTimezone"] = timeZone;
-  }
-  return withProvider;
-}
-
 export interface ApplyHatchConfigOptions {
   /** The assistant's gateway base URL. */
   gatewayUrl: string;
   /** Guardian bearer token leased for this hatch (settings.write scope). */
   bearerToken?: string;
-  /** Flat dot-notation config values to set, e.g. `llm.default.provider`. */
-  configValues: Record<string, string>;
-  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+  provider: string | null | undefined;
   log?: (message: string) => void;
 }
 
@@ -67,8 +37,8 @@ export async function applyHatchConfig(
   options: ApplyHatchConfigOptions,
 ): Promise<void> {
   const log = options.log ?? console.log;
-  const keys = Object.keys(options.configValues);
-  if (keys.length === 0) {
+  const { provider } = options;
+  if (!provider) {
     return;
   }
 
@@ -80,10 +50,9 @@ export async function applyHatchConfig(
     return;
   }
 
-  const fetchImpl = options.fetchImpl ?? fetch;
   const base = options.gatewayUrl.replace(/\/+$/, "");
   const post = (endpoint: string, body: unknown) =>
-    fetchImpl(`${base}/v1/${endpoint}`, {
+    fetch(`${base}/v1/${endpoint}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -95,8 +64,7 @@ export async function applyHatchConfig(
 
   // The Assistant's connection backfill already ran before hatch. The
   // catalog resolves BYOK defaults through this name on the very first turn.
-  const provider = options.configValues["llm.default.provider"];
-  if (provider && isSupportedLlmProvider(provider)) {
+  if (isSupportedLlmProvider(provider)) {
     const name = `${provider}-personal`;
     try {
       const response = await post("inference/provider-connections", {
@@ -117,11 +85,11 @@ export async function applyHatchConfig(
     }
   }
 
-  for (const path of keys) {
+  async function setConfig(path: string, value: string) {
     try {
       const response = await post("config/set", {
         path,
-        value: options.configValues[path],
+        value,
       });
       if (!response.ok) {
         const body = await response.text().catch(() => "");
@@ -135,4 +103,10 @@ export async function applyHatchConfig(
       );
     }
   }
+
+  await setConfig("llm.default.provider", provider);
+  // Anchor recurring schedules to the hatching client's timezone, even if
+  // the assistant runs in a UTC container.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone) await setConfig("ui.detectedTimezone", zone);
 }

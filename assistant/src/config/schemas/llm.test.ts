@@ -180,29 +180,6 @@ describe("LLMSchema backup profile references vs llm.default", () => {
     }
   });
 
-  test("advisorProfile naming a backup follows the same split", () => {
-    expect(
-      LLMSchema.safeParse({
-        default: managed,
-        advisorProfile: backupKey,
-      }).success,
-    ).toBe(true);
-    for (const blob of nonManaged) {
-      const result = LLMSchema.safeParse({
-        default: blob,
-        advisorProfile: backupKey,
-      });
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(
-          result.error.issues.some(
-            (i) => i.path.join(".") === "advisorProfile",
-          ),
-        ).toBe(true);
-      }
-    }
-  });
-
   test("a call-site pin on a backup follows the same split", () => {
     expect(
       LLMSchema.safeParse({
@@ -1006,14 +983,12 @@ describe("jev-managed as a call-site pin target", () => {
     );
   });
 
-  test("is rejected as the active or advisor profile even on the cloud column", () => {
-    for (const field of ["activeProfile", "advisorProfile"] as const) {
-      const result = LLMSchema.safeParse({ [field]: "jev-managed" });
-      expect(result.success).toBe(false);
-      expect(JSON.stringify(result.error?.issues)).toContain(
-        "structured answers rather than chat text",
-      );
-    }
+  test("is rejected as the active profile even on the cloud column", () => {
+    const result = LLMSchema.safeParse({ activeProfile: "jev-managed" });
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain(
+      "structured answers rather than chat text",
+    );
     expect(LLMSchema.safeParse({ activeProfile: "balanced" }).success).toBe(
       true,
     );

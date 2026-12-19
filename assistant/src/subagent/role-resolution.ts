@@ -1,5 +1,5 @@
 /**
- * Resolution of the `role` a spawn asks for into one of the three subagent
+ * Resolution of the `role` a spawn asks for into one of the two subagent
  * types.
  *
  * The model writes this field freely: it names a type, an older type name, a
@@ -23,7 +23,7 @@ export interface ResolvedSubagentRole {
 }
 
 /**
- * The role names that predate the three types. They stay accepted because
+ * The role names that predate the two types. They stay accepted because
  * every prompt, skill, and habit that names one is still in circulation, and a
  * spawn is a poor place to learn a taxonomy changed.
  */
@@ -53,7 +53,7 @@ function toPersonaText(raw: string): string {
  *   A spawn that names no role has always run on the parent's full surface,
  *   and a task delegated without a stated shape is as likely to need a file
  *   written as read.
- * - The three type names pass through, case-insensitively.
+ * - The two type names pass through, case-insensitively.
  * - A legacy name resolves to its successor type and is reported in `alias`.
  * - Anything else resolves to `researcher` with the text kept as
  *   `personaText`. This is least privilege for a value nobody defined: a typo
@@ -73,7 +73,7 @@ export function resolveSubagentRole(
   // reaches inherited members and would resolve to something that is not a
   // role at all.
   const key = trimmed.toLowerCase();
-  if (key === "researcher" || key === "builder" || key === "advisor") {
+  if (key === "researcher" || key === "builder") {
     return { role: key };
   }
   if (Object.hasOwn(ROLE_ALIASES, key)) {

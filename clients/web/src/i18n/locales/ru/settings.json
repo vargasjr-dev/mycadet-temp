@@ -1,9 +1,4 @@
 {
-  "advisorProfileRow": {
-    "chooseProfilePlaceholder": "Выбор профиля…",
-    "description": "Профиль, к которому ассистент обращается за вторым мнением, когда хочет проверить план или свою работу.",
-    "title": "Советник"
-  },
   "aiProviderPicker": {
     "defaultEntryMeta": "По умолчанию"
   },
@@ -450,7 +445,6 @@
     "emptySearch": "Нет действий по твоему поиску."
   },
   "overridesDetailPanel": {
-    "advisorSection": "Советник",
     "bulkChange": "Массовая смена",
     "bulkChangeNoCandidatesTitle": "Сейчас ни одно действие не использует профиль",
     "bulkChangeUnsavedTitle": "Сначала сохранение или сброс изменений",

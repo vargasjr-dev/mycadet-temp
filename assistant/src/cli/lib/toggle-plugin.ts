@@ -66,7 +66,7 @@ export class InvalidPluginNameError extends Error {
 export class PluginDirectoryNotFoundError extends Error {
   constructor(public readonly name: string) {
     super(
-      `No plugin directory found for "${name}". Run \`assistant plugins list\` to see installed plugins. To disable a default plugin, prefix the name with "default-" (e.g. "default-advisor").`,
+      `No plugin directory found for "${name}". Run \`assistant plugins list\` to see installed plugins. To disable a default plugin, prefix the name with "default-" (e.g. "default-exploration-drift").`,
     );
     this.name = "PluginDirectoryNotFoundError";
   }

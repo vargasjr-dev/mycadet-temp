@@ -21,11 +21,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-interface CapturedApply {
-  gatewayUrl: string;
-  bearerToken?: string;
-  configValues: Record<string, string>;
-}
+import type { ApplyHatchConfigOptions as CapturedApply } from "./hatch-config";
 
 let capturedApply: CapturedApply | undefined;
 
@@ -202,8 +198,6 @@ describe("hatchLocal's config API handoff", () => {
     expect(capturedApply).toBeDefined();
     expect(capturedApply?.bearerToken).toBe("test-token");
     expect(capturedApply?.gatewayUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(capturedApply?.configValues).toMatchObject({
-      "llm.default.provider": "fireworks",
-    });
+    expect(capturedApply?.provider).toBe("fireworks");
   });
 });

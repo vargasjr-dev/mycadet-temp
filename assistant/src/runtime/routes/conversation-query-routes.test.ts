@@ -1564,7 +1564,7 @@ describe("config GET serves profiles verbatim", () => {
   test("GET /v1/config resolves selection defaults without persisting them", async () => {
     const before = structuredClone(rawConfigFixture);
     expect(await configGetRoute.handler({})).toMatchObject({
-      llm: { activeProfile: "balanced", advisorProfile: "quality-optimized" },
+      llm: { activeProfile: "balanced" },
     });
     expect(rawConfigFixture).toEqual(before);
   });

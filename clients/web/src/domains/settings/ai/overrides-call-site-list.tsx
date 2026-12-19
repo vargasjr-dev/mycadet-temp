@@ -38,7 +38,6 @@ export interface OverridesCallSiteListProps {
     selectedProfile: string | null,
   ) => ProfileOption[];
   profileLabelFor: (name: string) => string;
-  advisorMatchesSearch: boolean;
   /** Passed through to each row's model picker; see CallSiteOverrideRowProps. */
   connections?: ProviderConnection[];
   onDraftChange: (id: string, draft: CallSiteOverrideDraft | null) => void;
@@ -58,7 +57,6 @@ export function OverridesCallSiteList({
   drafts,
   buildProfileOptionsForRow,
   profileLabelFor,
-  advisorMatchesSearch,
   connections,
   onDraftChange,
   onToggle,
@@ -68,13 +66,9 @@ export function OverridesCallSiteList({
   return (
     <div className="space-y-4">
       {groups.length === 0 ? (
-        // Suppressed when the Advisor row above already answered the
-        // search: "no matches" next to a visible match reads as a bug.
-        advisorMatchesSearch ? null : (
-          <p className="py-8 text-center text-body-medium-lighter text-[var(--content-tertiary)]">
-            {t("overridesCallSiteList.emptySearch")}
-          </p>
-        )
+        <p className="py-8 text-center text-body-medium-lighter text-[var(--content-tertiary)]">
+          {t("overridesCallSiteList.emptySearch")}
+        </p>
       ) : (
         groups.map(({ domain, sites }) => (
           <div key={domain.id}>

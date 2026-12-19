@@ -405,10 +405,7 @@ export interface RecentSimilarSpawns {
  * split by whether each run finished with an answer or is still under way.
  *
  * Runs that ended without an answer are left out entirely: spawning their
- * objective again is recovery rather than repetition. Every role counts,
- * advisor included: a consult is a background child on a premium profile, so a
- * standing re-ask of one brief is exactly the spend the guard exists to
- * surface.
+ * objective again is recovery rather than repetition. Every role counts.
  *
  * Both scopes come from one bounded scan because the assistant-wide set
  * contains the conversation's, so a second query would read the same rows

@@ -1,9 +1,4 @@
 {
-  "advisorProfileRow": {
-    "chooseProfilePlaceholder": "Choose profile…",
-    "description": "The profile your assistant consults for a second opinion when it wants to check a plan or review its own work.",
-    "title": "Advisor"
-  },
   "aiProviderPicker": {
     "defaultEntryMeta": "Default"
   },
@@ -533,7 +528,6 @@
     "emptySearch": "No actions match your search."
   },
   "overridesDetailPanel": {
-    "advisorSection": "Advisor",
     "bulkChange": "Bulk change",
     "bulkChangeNoCandidatesTitle": "No actions currently use a profile",
     "bulkChangeUnsavedTitle": "Save or reset your changes first",

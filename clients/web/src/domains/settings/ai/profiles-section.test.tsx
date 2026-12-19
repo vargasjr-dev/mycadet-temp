@@ -6,11 +6,6 @@
  * user profiles get the full kebab, the status re-enable PATCHes exactly
  * `{status: "active"}`, and the Default chip tracks `llm.activeProfile`.
  *
- * The advisor selection is not surfaced here at all - it lives in the
- * Action Overrides panel. `llm.advisorProfile` still appears below because
- * deleting the profile it points at must clear the reference in the same
- * patch, which is this section's job.
- *
  * Make Default is version-gated: assistants serving
  * `PUT /v1/inference/active-profile` get the validated route (whose 400 is
  * the daemon's verdict on the selection), older ones the raw config PATCH.
@@ -40,7 +35,6 @@ import type {
 let configPatchBodies: unknown[] = [];
 let profilesState: Record<string, ProfileEntry> = {};
 let activeProfileState: string | null = null;
-let advisorProfileState: string | null = null;
 let activeProfileBodies: unknown[] = [];
 /** When set, the next active-profile PUT rejects with this error. */
 let activeProfileError: unknown = null;
@@ -53,7 +47,6 @@ function configPayload(): ConfigGetResponse {
       profiles: profilesState,
       profileOrder: Object.keys(profilesState),
       activeProfile: activeProfileState,
-      advisorProfile: advisorProfileState,
       callSites: {},
     },
   } as ConfigGetResponse;
@@ -220,7 +213,6 @@ beforeEach(() => {
   toastErrors = [];
   capturedErrorContexts = [];
   activeProfileState = null;
-  advisorProfileState = null;
   schedulesByProfile = {};
   seedProfiles();
   // A version below every gate this section consults: the validated
@@ -260,14 +252,6 @@ describe("ProfilesSection - chips", () => {
     expect(customRow?.textContent).not.toContain("Default");
   });
 
-  test("no row carries an Advisor chip, whatever llm.advisorProfile says", () => {
-    activeProfileState = "balanced";
-    advisorProfileState = "my-custom";
-    renderSection();
-
-    expect(document.body.textContent).not.toContain("Advisor");
-  });
-
   test("a disabled profile shows the Disabled chip", () => {
     renderSection();
     const rows = Array.from(
@@ -296,7 +280,6 @@ describe("ProfilesSection - kebab menus", () => {
     const items = menuItems(menu);
     expect(items).toContain("View");
     expect(items).toContain("Make Default");
-    expect(items).not.toContain("Make Advisor");
     expect(items).not.toContain("Disable");
     expect(items).not.toContain("Delete");
     expect(items).not.toContain("Edit");
@@ -322,15 +305,12 @@ describe("ProfilesSection - kebab menus", () => {
     expect(items).not.toContain("View");
   });
 
-  test("the current default profile hides Make Default and offers no advisor actions", async () => {
+  test("the current default profile hides Make Default", async () => {
     activeProfileState = "my-custom";
-    advisorProfileState = "my-custom";
     renderSection();
     const menu = await openKebab("My Custom");
     const items = menuItems(menu);
     expect(items).not.toContain("Make Default");
-    expect(items).not.toContain("Make Advisor");
-    expect(items).not.toContain("Remove as Advisor");
   });
 
   test("a non-text catalog profile hides Make Default", async () => {
@@ -377,8 +357,7 @@ describe("ProfilesSection - kebab menus", () => {
     expect(activeProfileBodies).toEqual([]);
   });
 
-  test("deleting the advisor profile clears the advisor reference in the same patch", async () => {
-    advisorProfileState = "my-custom";
+  test("deleting a profile also removes it from the picker order", async () => {
     renderSection();
     const menu = await openKebab("My Custom");
     clickMenuItem(menu, "Delete");
@@ -390,7 +369,6 @@ describe("ProfilesSection - kebab menus", () => {
       llm: {
         profiles: { "my-custom": null },
         profileOrder: ["balanced", "speed-tier"],
-        advisorProfile: null,
       },
     });
   });

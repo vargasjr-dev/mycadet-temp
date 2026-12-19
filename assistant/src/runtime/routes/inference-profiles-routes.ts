@@ -455,7 +455,7 @@ function fragmentFromBody(
 
 /**
  * Enumerate every live reference to profile `name` in the raw `llm` config
- * block: `activeProfile`, `advisorProfile`, each `callSites.<id>.profile`,
+ * block: `activeProfile`, each `callSites.<id>.profile`,
  * every mix arm (`profiles.<mix>.mix[].profile`), and every fallback pointer
  * (`profiles.<p>.fallbackProfile`). Deleting a profile while any
  * of these point at it would leave a dangling reference that `LLMSchema`'s
@@ -472,9 +472,6 @@ export function collectProfileReferences(
   const refs: string[] = [];
   if (llm.activeProfile === name) {
     refs.push("llm.activeProfile");
-  }
-  if (llm.advisorProfile === name) {
-    refs.push("llm.advisorProfile");
   }
   const callSites = asPlainObject(llm.callSites);
   if (callSites) {
@@ -1067,7 +1064,7 @@ export const ROUTES: RouteDefinition[] = [
       "404": { description: "Profile not found" },
       "409": {
         description:
-          "Profile is still referenced by activeProfile, advisorProfile, a call site, a default-tier override, a mix arm, or another profile's fallbackProfile",
+          "Profile is still referenced by activeProfile, a call site, a default-tier override, a mix arm, or another profile's fallbackProfile",
       },
     },
     handler: handleDeleteProfile,

@@ -1033,14 +1033,11 @@ describe("background result ownership", () => {
       expect(signals).toHaveLength(0);
     },
   );
-  test("silent forks, explicit silence and advisor work stay quiet", async () => {
+  test("silent forks and explicitly silent tasks stay quiet", async () => {
     task.isFork = true;
     await emit();
     task.isFork = false;
     task.sendResultToUser = false;
-    await emit();
-    task.sendResultToUser = true;
-    task.role = "advisor";
     await emit();
     expect(signals).toHaveLength(0);
   });

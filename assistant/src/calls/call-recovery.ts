@@ -7,6 +7,7 @@
  * accordingly.
  */
 
+import { isDbOpen } from "../persistence/db-connection.js";
 import { getLogger } from "../util/logger.js";
 import { reconcileActiveCallLeases } from "./active-call-lease.js";
 import { isTerminalState } from "./call-state-machine.js";
@@ -15,12 +16,24 @@ import {
   listRecoverableCalls,
   updateCallSession,
 } from "./call-store.js";
+import { TwilioVoiceProvider } from "./twilio-provider.js";
 import type { CallStatus } from "./types.js";
 import type { VoiceProvider } from "./voice-provider.js";
 
 type Logger = ReturnType<typeof getLogger>;
 
 const defaultLog = getLogger("call-recovery");
+
+export async function recoverCalls(): Promise<void> {
+  if (!isDbOpen()) {
+    return;
+  }
+  try {
+    await reconcileCallsOnStartup(new TwilioVoiceProvider());
+  } catch (err) {
+    defaultLog.warn({ err }, "Call recovery failed — continuing startup");
+  }
+}
 
 /**
  * Grace period (in ms) for no-SID sessions during startup recovery.

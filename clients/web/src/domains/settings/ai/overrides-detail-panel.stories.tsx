@@ -74,7 +74,6 @@ const CONFIG = makeConfigFixture({
     },
     profileOrder: ["quality-optimized", "balanced", "speed-tier"],
     activeProfile: "balanced",
-    advisorProfile: "quality-optimized",
     callSites: {},
     profileSession: { defaultTtlSeconds: 1800, maxTtlSeconds: 43200 },
     pricingOverrides: [],
@@ -138,11 +137,6 @@ const meta: Meta<typeof OverridesDetailPanel> = {
 export default meta;
 type Story = StoryObj<typeof OverridesDetailPanel>;
 
-/**
- * The Advisor setting sits above the call-site groups: a top-level
- * `llm.advisorProfile` selection that rides this panel's Save button but
- * never enters the `llm.callSites` patch.
- */
 export const Default: Story = {};
 
 // A config carrying every state the picker has to judge. Only the two
@@ -202,7 +196,6 @@ const MIXED_HEALTH_CONFIG = makeConfigFixture({
     // Deliberately pointing at a profile that cannot dispatch, to show the
     // carve-out: the current selection is never hidden, or the trigger would
     // render blank with no way out.
-    advisorProfile: "half-made",
     callSites: {},
     profileSession: { defaultTtlSeconds: 1800, maxTtlSeconds: 43200 },
     pricingOverrides: [],
@@ -212,15 +205,11 @@ const MIXED_HEALTH_CONFIG = makeConfigFixture({
 /**
  * What the pickers hide and what they keep.
  *
- * Open the Advisor dropdown, or toggle a call-site row on and open its
+ * Toggle a call-site row on and open its
  * dropdown: only Balanced, Quality, and Sound Mix are offered. Half Made
  * (no model), Retired (disabled), and Flaky Mix (one arm with no model) are
  * all absent, because the resolver would skip each of them and run something
  * else while the picker showed your choice.
- *
- * The Advisor is set to Half Made, so it renders as the current selection
- * labeled "(Unavailable)": the one entry that stays visible whatever its
- * state, so the trigger has a label and there is a way back.
  */
 export const UndispatchableProfilesHidden: Story = {
   // Kept off the autodocs page: it and the legacy variant below need

@@ -7,8 +7,7 @@ import { config as dotenvConfig } from "dotenv";
 import { startAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
-import { reconcileCallsOnStartup } from "./calls/call-recovery.js";
-import { TwilioVoiceProvider } from "./calls/twilio-provider.js";
+import { recoverCalls } from "./calls/call-recovery.js";
 import { expireInteractionBoundGuardianRequests } from "./channels/gateway-guardian-requests.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { validateEnv } from "./config/env.js";
@@ -132,6 +131,7 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
+    recoverCalls,
     startCommitEnrichmentService,
     initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.
@@ -435,13 +435,6 @@ async function initializeWorkspace(): Promise<void> {
         { err },
         "Startup guardian-request expiry failed — continuing in degraded mode",
       );
-    }
-
-    try {
-      const twilioProvider = new TwilioVoiceProvider();
-      await reconcileCallsOnStartup(twilioProvider, log);
-    } catch (err) {
-      log.warn({ err }, "Call recovery failed — continuing startup");
     }
   } // end if (dbReady)
 }

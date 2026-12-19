@@ -14,17 +14,15 @@ describe("resolveSubagentRole", () => {
     }
   });
 
-  test("the three type names pass through unchanged", () => {
+  test("the two type names pass through unchanged", () => {
     expect(resolveSubagentRole("researcher")).toEqual({ role: "researcher" });
     expect(resolveSubagentRole("builder")).toEqual({ role: "builder" });
-    expect(resolveSubagentRole("advisor")).toEqual({ role: "advisor" });
   });
 
   test("type names are case- and whitespace-insensitive", () => {
     expect(resolveSubagentRole("  Researcher ")).toEqual({
       role: "researcher",
     });
-    expect(resolveSubagentRole("ADVISOR")).toEqual({ role: "advisor" });
   });
 
   test("legacy read-only names resolve to researcher and report the alias", () => {

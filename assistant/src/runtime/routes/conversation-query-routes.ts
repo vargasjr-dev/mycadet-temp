@@ -570,7 +570,6 @@ const ConfigPatchRequestSchema = z
           .optional(),
         profileOrder: z.array(z.string().min(1)).optional(),
         activeProfile: z.string().min(1).nullable().optional(),
-        advisorProfile: z.string().min(1).nullable().optional(),
         callSites: z
           .record(z.string(), CallSiteOverrideDraftSchema.nullable())
           .optional(),

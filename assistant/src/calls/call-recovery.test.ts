@@ -14,6 +14,7 @@ import {
   logDeadLetterEvent,
   NO_SID_GRACE_PERIOD_MS,
   reconcileCallsOnStartup,
+  recoverCalls,
 } from "./call-recovery.js";
 import {
   createCallSession,
@@ -226,8 +227,7 @@ describe("reconcileCallsOnStartup", () => {
 
     expect(listActiveCallLeases()).toHaveLength(1);
 
-    const provider = createMockProvider();
-    await reconcileCallsOnStartup(provider, silentLog);
+    await recoverCalls();
 
     expect(listActiveCallLeases()).toHaveLength(0);
   });

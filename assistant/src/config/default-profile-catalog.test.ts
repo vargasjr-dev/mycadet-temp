@@ -386,9 +386,6 @@ describe("schema validation", () => {
   test("always-available default names are valid references", () => {
     expect(() => LLMSchema.parse({ activeProfile: "balanced" })).not.toThrow();
     expect(() =>
-      LLMSchema.parse({ advisorProfile: "quality-optimized" }),
-    ).not.toThrow();
-    expect(() =>
       LLMSchema.parse({
         callSites: { mainAgent: { profile: "cost-optimized" } },
       }),
@@ -405,7 +402,6 @@ describe("schema validation", () => {
     // the next load strips the selection and silently reverts it.
     for (const key of BACKUP_PROFILE_KEYS) {
       expect(() => LLMSchema.parse({ activeProfile: key })).not.toThrow();
-      expect(() => LLMSchema.parse({ advisorProfile: key })).not.toThrow();
       expect(() =>
         LLMSchema.parse({ callSites: { mainAgent: { profile: key } } }),
       ).not.toThrow();

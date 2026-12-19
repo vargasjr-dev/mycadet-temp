@@ -4,16 +4,13 @@ import {
   type SubagentRecord,
 } from "../persistence/subagent-store.js";
 
-/** Match the parent delivery contract: advisors and silent forks stay internal. */
+/** Match the parent delivery contract: silent forks stay internal. */
 export function isUserFacingSubagent(
-  task: Pick<SubagentRecord, "role" | "isFork" | "sendResultToUser">,
+  task: Pick<SubagentRecord, "isFork" | "sendResultToUser">,
 ): boolean {
-  return (
-    task.role !== "advisor" &&
-    (task.isFork
-      ? task.sendResultToUser === true
-      : task.sendResultToUser !== false)
-  );
+  return task.isFork
+    ? task.sendResultToUser === true
+    : task.sendResultToUser !== false;
 }
 
 export function workStartedAfter(

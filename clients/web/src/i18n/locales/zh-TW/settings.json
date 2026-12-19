@@ -1,9 +1,4 @@
 {
-  "advisorProfileRow": {
-    "chooseProfilePlaceholder": "選擇設定檔…",
-    "description": "當您的助理想要檢查方案或審查自己的工作時，它會諮詢此設定檔以獲得第二意見。",
-    "title": "顧問"
-  },
   "aiProviderPicker": {
     "defaultEntryMeta": "預設"
   },
@@ -457,7 +452,6 @@
     "emptySearch": "沒有符合您搜尋的動作。"
   },
   "overridesDetailPanel": {
-    "advisorSection": "建議",
     "bulkChange": "批次變更",
     "bulkChangeNoCandidatesTitle": "目前沒有動作使用設定檔",
     "bulkChangeUnsavedTitle": "請先儲存或重設您的變更",

@@ -2045,7 +2045,7 @@ describe("scheduled subagent turns", () => {
 });
 
 describe("buildSubagentSystemPrompt: framing and constraints", () => {
-  const ALL_ROLES: SubagentRole[] = ["researcher", "builder", "advisor"];
+  const ALL_ROLES: SubagentRole[] = ["researcher", "builder"];
   const cfg = (
     objective: string,
     extra: Partial<SubagentConfig> = {},
@@ -2382,43 +2382,6 @@ describe("buildSubagentTerminalMessage", () => {
     });
 
     expect(msg).not.toContain("[stats:");
-  });
-
-  test("names an advisor consult and asks the parent to weigh its guidance", () => {
-    // A consult is the one child whose result the parent acts on rather than
-    // reports, and it arrives long after the tool call that asked for it, so
-    // the message has to say which of its children is answering.
-    const msg = buildSubagentTerminalMessage({
-      label: "review-the-plan",
-      subagentId: "sa-adv-1",
-      isFork: false,
-      outcome: "completed",
-      silent: true,
-      isAdvisor: true,
-      finalText: "Lead with the data model; wire reminders last.",
-    });
-
-    expect(msg).toContain('[Advisor "review-the-plan" completed');
-    expect(msg).toContain("Lead with the data model; wire reminders last.");
-    expect(msg).toContain("Weigh it into how you proceed");
-    expect(msg).not.toContain("Subagent");
-    expect(msg).not.toContain("subagent_read");
-  });
-
-  test("a failed advisor consult is named as one", () => {
-    const msg = buildSubagentTerminalMessage({
-      label: "review-the-plan",
-      subagentId: "sa-adv-2",
-      isFork: false,
-      outcome: "failed",
-      silent: true,
-      isAdvisor: true,
-      error: "provider timeout",
-    });
-
-    expect(msg).toContain('[Advisor "review-the-plan" failed]');
-    expect(msg).toContain("provider timeout");
-    expect(msg).toContain("Do NOT re-spawn or retry this advisor");
   });
 });
 
@@ -3648,7 +3611,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("an abort carries the partial assistant text on the rejection", async () => {
       // The real runAgentLoop consumes the cancellation and resolves, so the
       // success branch captures whatever trailing assistant text was streamed
-      // before the abort. A timed-out caller (e.g. the advisor consult) must be
+      // before the abort. A timed-out caller must be
       // able to recover that partial text rather than have it discarded.
       const controller = new AbortController();
       nextConversationConfig = {
@@ -3714,7 +3677,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
   });
 
   describe("SubagentManager — first user message framing", () => {
-    const advisorTrailingText = {
+    const trailingText = {
       messages: [
         {
           role: "assistant" as const,
@@ -3727,31 +3690,8 @@ describe("Synchronous and budget-limited subagent runs", () => {
       lastPersistedUserMessage = undefined;
     });
 
-    test("advisor consult sends the bare advice request (no FORK TASK wrapper)", async () => {
-      nextConversationConfig = advisorTrailingText;
-
-      const manager = new SubagentManager();
-      await manager.spawnAndAwait(
-        makeConfig({
-          objective: "Please advise.",
-          role: "advisor",
-          spawnMode: "advisor_consult",
-          // The advisor always supplies its own framing; setUpSubagent uses it
-          // in place of a built subagent preamble.
-          systemPromptOverride: "You are a senior advisor.",
-        }),
-        () => {},
-      );
-
-      // The consult's user turn is the brief itself: the fork directive would
-      // fight the advisor system prompt. Framing is shared by both entry points,
-      // so awaiting here exercises the same path the advisor's own spawn takes.
-      expect(lastPersistedUserMessage).toBe("Please advise.");
-      expect(lastPersistedUserMessage).not.toContain("FORK TASK");
-    });
-
-    test("a non-advisor fork still wraps the objective in FORK TASK framing", async () => {
-      nextConversationConfig = advisorTrailingText;
+    test("a fork still wraps the objective in FORK TASK framing", async () => {
+      nextConversationConfig = trailingText;
 
       const manager = new SubagentManager();
       await manager.spawnAndAwait(
@@ -3771,7 +3711,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     });
 
     test("a non-fork subagent sends the bare objective (no FORK TASK wrapper)", async () => {
-      nextConversationConfig = advisorTrailingText;
+      nextConversationConfig = trailingText;
 
       const manager = new SubagentManager();
       await manager.spawnAndAwait(
@@ -3906,61 +3846,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
 
       expect(runLoopInvoked).toBe(true);
       expect(manager.getState(subagentId)?.status).toBe("completed");
-    });
-  });
-
-  // ── Advisor follow-ups ──────────────────────────────────────────────────────
-
-  describe("SubagentManager.sendMessage on an advisor", () => {
-    beforeEach(() => {
-      clearConversations();
-      bootstrapGate = undefined;
-    });
-
-    test("an advisor refuses a follow-up rather than running an unbudgeted turn", async () => {
-      // A queued follow-up drains after `runSubagent` has already settled the run
-      // and cleared the runtime timer, so it would run on the premium profile
-      // under neither the time nor the tool-call ceiling. The advisor is
-      // documented as one-shot, so the refusal is the consistent answer.
-      const cfg = makeConfig({ role: "advisor", maxToolCalls: 8 });
-      registerFakeParent(cfg.parentConversationId);
-      nextConversationConfig = { waitForAbort: true };
-
-      const manager = new SubagentManager();
-      const subagentId = await manager.spawn(cfg, () => {});
-      // Mid-run, which is exactly when a follow-up would be queued.
-      expect(manager.getState(subagentId)?.status).toBe("running");
-
-      await expect(
-        manager.sendMessage(subagentId, "one more thing"),
-      ).resolves.toBe("one_shot");
-
-      // Nothing was queued, so no drained turn can escape the budget later.
-      expect(manager.getState(subagentId)?.status).toBe("running");
-      manager.abort(subagentId, () => {}, undefined, {
-        suppressNotification: true,
-      });
-      clearConversations();
-    });
-
-    test("other roles still take follow-ups", async () => {
-      // The refusal is the advisor's alone: delegated work is steerable mid-run,
-      // which is what subagent_message is for.
-      const cfg = makeConfig({ role: "researcher" });
-      registerFakeParent(cfg.parentConversationId);
-      nextConversationConfig = { waitForAbort: true };
-
-      const manager = new SubagentManager();
-      const subagentId = await manager.spawn(cfg, () => {});
-
-      await expect(
-        manager.sendMessage(subagentId, "also check the queue"),
-      ).resolves.not.toBe("one_shot");
-
-      manager.abort(subagentId, () => {}, undefined, {
-        suppressNotification: true,
-      });
-      clearConversations();
     });
   });
 
@@ -4317,8 +4202,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     });
 
     test("a child with no declared budget is bounded by neither", async () => {
-      // Delegated work whose length is the point must not inherit the advisor's
-      // ceilings, so an unbudgeted spawn runs to its own completion.
+      // Ordinary delegated work runs without a time or tool-call ceiling.
       const cfg = makeConfig();
       registerFakeParent(cfg.parentConversationId);
       nextConversationConfig = {

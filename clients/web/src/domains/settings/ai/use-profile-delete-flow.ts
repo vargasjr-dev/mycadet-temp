@@ -70,8 +70,7 @@ function scheduleReassignErrorMessage(err: unknown): string {
  * The delete-with-reassign flow shared by the Profiles rows (kebab Delete)
  * and the profile sidepanel (header Delete). Unreferenced profiles delete
  * immediately; referenced ones route through BlockedDeleteModal to pick a
- * replacement first. Deleting the advisor profile clears the advisor
- * reference in the same patch.
+ * replacement first.
  *
  * Schedules carry a concrete profile pin, so deleting a profile is the main
  * way a schedule ends up naming a profile that no longer exists. That is not
@@ -97,7 +96,6 @@ export function useProfileDeleteFlow(
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
 
   const activeProfile = config?.llm?.activeProfile ?? null;
-  const advisorProfile = config?.llm?.advisorProfile ?? null;
   const callSites = config?.llm?.callSites ?? {};
   const profiles = useMemo(
     () => config?.llm?.profiles ?? {},
@@ -191,9 +189,7 @@ export function useProfileDeleteFlow(
 
   async function deleteNow(name: string) {
     try {
-      await actions.deleteProfile(name, profileOrder, {
-        isAdvisor: name === advisorProfile,
-      });
+      await actions.deleteProfile(name, profileOrder);
       options?.onDeleted?.(name);
     } catch {
       // Surfaced via toast in useProfileActions.

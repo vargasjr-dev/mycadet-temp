@@ -21,8 +21,6 @@ export interface UseOverrideDraftsOptions {
   catalogCallSiteIds: string[];
   /** `llm.callSites` as the daemon currently persists it. */
   persistedOverrides: CallSiteDraftMap;
-  /** `llm.advisorProfile` as the daemon currently persists it. */
-  persistedAdvisor: string;
   /** True once both the call-site catalog and the daemon config have loaded. */
   isSeeded: boolean;
 }
@@ -30,13 +28,9 @@ export interface UseOverrideDraftsOptions {
 export interface OverrideDrafts {
   /** Persisted overrides merged with this session's edits, keyed by id. */
   drafts: CallSiteDraftMap;
-  advisorProfile: string;
-  advisorDirty: boolean;
-  callSiteDraftsDirty: boolean;
   hasUnsavedDrafts: boolean;
   hasValidationError: boolean;
   setDraft: (id: string, draft: CallSiteOverrideDraft | null) => void;
-  setAdvisor: (profile: string) => void;
   /**
    * Drop every session edit so each row falls back through to the persisted
    * override. Callers use this after a write they did not route through
@@ -108,14 +102,12 @@ export function buildResetPatch(
 // ---------------------------------------------------------------------------
 
 /**
- * Owns the Action Overrides panel's draft model: the per-call-site edits and
- * the Advisor selection made this session, plus everything derived from them.
+ * Owns the Action Overrides panel's per-call-site edits.
  *
  * A draft is the persisted value merged with this session's edit for that
  * row; a row the user never touched falls through to the persisted override
  * (or to an empty draft when there is none), so a config refetch is picked up
- * rather than pinned to a stale snapshot. The same rule governs the Advisor:
- * an untouched selection reads from `llm.advisorProfile`.
+ * rather than pinned to a stale snapshot.
  *
  * `buildSavePatch` and `buildResetPatch` apply the serialization rules that
  * protect tuning-only entries: a persisted entry holding only tuning fields
@@ -126,13 +118,9 @@ export function buildResetPatch(
 export function useOverrideDrafts({
   catalogCallSiteIds,
   persistedOverrides,
-  persistedAdvisor,
   isSeeded,
 }: UseOverrideDraftsOptions): OverrideDrafts {
   const [draftEdits, setDraftEdits] = useState<CallSiteDraftMap>({});
-  // `undefined` means "untouched this session": the row falls through to the
-  // persisted `llm.advisorProfile` rather than pinning a stale snapshot.
-  const [advisorEdit, setAdvisorEdit] = useState<string | undefined>(undefined);
 
   // Derive the full draft map: persisted server values merged with any
   // user edits made this session. When the user hasn't touched a row,
@@ -153,10 +141,7 @@ export function useOverrideDrafts({
     return merged;
   }, [isSeeded, catalogCallSiteIds, persistedOverrides, draftEdits]);
 
-  const advisorProfile = advisorEdit ?? persistedAdvisor;
-  const advisorDirty = advisorProfile !== persistedAdvisor;
-
-  const callSiteDraftsDirty = useMemo(() => {
+  const hasUnsavedDrafts = useMemo(() => {
     if (!isSeeded) {
       return false;
     }
@@ -167,8 +152,6 @@ export function useOverrideDrafts({
     }
     return false;
   }, [isSeeded, drafts, persistedOverrides]);
-
-  const hasUnsavedDrafts = advisorDirty || callSiteDraftsDirty;
 
   const hasValidationError = useMemo(
     () =>
@@ -185,13 +168,8 @@ export function useOverrideDrafts({
     [],
   );
 
-  const setAdvisor = useCallback((profile: string) => {
-    setAdvisorEdit(profile);
-  }, []);
-
   const clearEdits = useCallback(() => {
     setDraftEdits({});
-    setAdvisorEdit(undefined);
   }, []);
 
   const savePatchBuilder = useCallback(
@@ -206,13 +184,9 @@ export function useOverrideDrafts({
 
   return {
     drafts,
-    advisorProfile,
-    advisorDirty,
-    callSiteDraftsDirty,
     hasUnsavedDrafts,
     hasValidationError,
     setDraft,
-    setAdvisor,
     clearEdits,
     buildSavePatch: savePatchBuilder,
     buildResetPatch: resetPatchBuilder,

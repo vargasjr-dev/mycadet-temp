@@ -241,28 +241,8 @@ export function buildSubagentSystemPrompt(
   return sections.join("\n");
 }
 
-/**
- * What the parent calls this child in a message about it. The parent asked a
- * different question of each, so every injection names which one is answering:
- * a consult is guidance to weigh, a fork or a plain subagent is delegated work
- * that came back.
- */
-function terminalPrefix(opts: {
-  isAdvisor?: boolean;
-  isFork: boolean;
-}): string {
-  if (opts.isAdvisor) {
-    return "Advisor";
-  }
-  return opts.isFork ? "Fork" : "Subagent";
-}
-
-/** {@link terminalPrefix} for a live child, read off its own state. */
-function subagentTerminalPrefix(state: SubagentState): string {
-  return terminalPrefix({
-    isAdvisor: state.config.role === "advisor",
-    isFork: state.isFork,
-  });
+function terminalPrefix(isFork: boolean): string {
+  return isFork ? "Fork" : "Subagent";
 }
 
 /**
@@ -290,8 +270,6 @@ export function buildSubagentTerminalMessage(opts: {
   deniedTools?: string[];
   /** What the subagent actually ran, harvested when the run ended. */
   stats?: SubagentToolStatsSummary;
-  /** An advisor consult, whose result the parent reads as guidance. */
-  isAdvisor?: boolean;
 }): string {
   const {
     label,
@@ -304,9 +282,8 @@ export function buildSubagentTerminalMessage(opts: {
     deferred,
     deniedTools,
     stats,
-    isAdvisor,
   } = opts;
-  const prefix = terminalPrefix({ isAdvisor, isFork });
+  const prefix = terminalPrefix(isFork);
 
   // When the subagent reached for tools its role does not permit, tell the
   // parent so it re-spawns with a capable role instead of blindly retrying (a
@@ -335,11 +312,9 @@ export function buildSubagentTerminalMessage(opts: {
     return (
       `[${prefix} "${label}" completed — result below]\n\n` +
       `${trimmed}\n\n` +
-      (isAdvisor
-        ? `(This is the guidance you asked for. Weigh it into how you proceed; do not relay it to the user verbatim.)`
-        : silent
-          ? `(Use these findings internally; do not relay the raw ${prefix.toLowerCase()} output to the user.)`
-          : `(Incorporate this into your reply to the user as appropriate.)`) +
+      (silent
+        ? `(Use these findings internally; do not relay the raw ${prefix.toLowerCase()} output to the user.)`
+        : `(Incorporate this into your reply to the user as appropriate.)`) +
       deniedNote +
       statsNote
     );
@@ -539,11 +514,9 @@ export class SubagentManager {
     }
 
     // ── Kick off the agent loop (fire-and-forget) ───────────────────
-    this.runSubagent(subagentId, config.requestText ?? config.objective).catch(
-      (err) => {
-        log.error({ subagentId, err }, "Subagent run failed unexpectedly");
-      },
-    );
+    this.runSubagent(subagentId, config.objective).catch((err) => {
+      log.error({ subagentId, err }, "Subagent run failed unexpectedly");
+    });
 
     // The run above finds the child terminal, releases its conversation and
     // stops. Returning its id here would have the tool answer with a pending
@@ -582,7 +555,7 @@ export class SubagentManager {
     }
 
     // ── Resolve role ─────────────────────────────────────────────────
-    // A role is one of the three types, or absent for an internal caller that
+    // A role is one of the two types, or absent for an internal caller that
     // states no shape and runs on the default. The `subagent_spawn` tool
     // resolves whatever the model wrote into a type before it gets here (see
     // subagent/role-resolution.ts), so an unregistered value at this point is
@@ -597,12 +570,6 @@ export class SubagentManager {
     const roleConfig = SUBAGENT_ROLE_REGISTRY[role];
 
     // ── Resolve spawn mode ───────────────────────────────────────────
-    // The spawning call site is the only layer that can tell an advisor
-    // consult apart from a plain spawn, or a live-voice continuation apart
-    // from a plain fork, so it declares its mode. The fallback is mechanical
-    // rather than NULL: a future call site that forgets still records honest
-    // context-inheritance shape instead of dropping out of the telemetry
-    // breakdown entirely.
     const spawnMode: SubagentSpawnMode =
       config.spawnMode ?? (isFork ? "fork" : "regular");
 
@@ -741,13 +708,6 @@ export class SubagentManager {
         // Records the parent at construction; drives isSubagent and notify
         // routing from non-writable in-process state.
         parentConversationId: config.parentConversationId,
-        // The advisor consult is scoped to read-only CLIENT tools and should
-        // also ground its guidance with provider-native web search when the
-        // resolved provider supports it. This is a server tool the provider
-        // runs itself, so no client tool is surfaced and the allowlist is
-        // unchanged.
-        // Other roles keep the default (no native search appended).
-        ...(role === "advisor" ? { enableNativeWebSearch: true } : {}),
       },
     );
 
@@ -812,9 +772,8 @@ export class SubagentManager {
 
     // A read-only subagent refuses side-effecting tools regardless of trust
     // class; the executor gate rejects any such dispatch and they are kept off
-    // the model's tool surface. The role carries the gate so a caller cannot
-    // spawn a role past it, and a spawn can still ask for it on top.
-    if (config.denySideEffectTools || roleConfig.denySideEffects) {
+    // the model's tool surface.
+    if (config.denySideEffectTools) {
       conversation.setSubagentDenySideEffects(true);
     }
 
@@ -940,13 +899,10 @@ export class SubagentManager {
     }
 
     try {
-      const finalText = await this.runSubagent(
-        subagentId,
-        config.requestText ?? config.objective,
-      );
+      const finalText = await this.runSubagent(subagentId, config.objective);
       // Surface aborts as a rejection so the caller's timeout path is
       // observable — but carry the partial text on the error so a caller that
-      // timed out a long generation (e.g. the advisor consult) can still
+      // timed out a long generation can still
       // surface what was produced instead of throwing it away.
       if (signal?.aborted) {
         throw new SubagentAbortedError(finalText);
@@ -1270,7 +1226,7 @@ export class SubagentManager {
       return;
     }
     // Durable: the repeat guard reads it to tell a run that burned its ceiling
-    // apart from one the user cancelled, so a consult that keeps hitting the
+    // apart from one the user cancelled, so a child that keeps hitting the
     // same wall stops reading as a fresh retry. Never cleared.
     managed.state.budgetStopReason = reason;
     this.persistState(managed.state);
@@ -1300,7 +1256,7 @@ export class SubagentManager {
     // One notification per run, whichever teardown path reaches here.
     managed.pendingBudgetStopNotice = undefined;
     const { id, label } = managed.state.config;
-    const prefix = subagentTerminalPrefix(managed.state);
+    const prefix = terminalPrefix(managed.state.isFork);
     const trimmed = finalText.trim();
     const body = trimmed
       ? `It ${reason} and was stopped. What it had written by then:\n\n${trimmed}`
@@ -1402,7 +1358,7 @@ export class SubagentManager {
       // Skip when the parent LLM itself called subagent_abort (it already has the tool result).
       if (!options?.suppressNotification) {
         const label = managed.state.config.label;
-        const prefix = subagentTerminalPrefix(managed.state);
+        const prefix = terminalPrefix(managed.state.isFork);
         const message =
           options?.notificationMessage ??
           `[${prefix} "${label}" was explicitly aborted]\n\n` +
@@ -1568,19 +1524,12 @@ export class SubagentManager {
    * subagent was spawned under: a continuation turn's spend belongs to the
    * firing that asked for it. Both immediate turns and queued messages carry
    * that ownership through the conversation loop.
-   *
-   * An advisor takes no follow-up (`one_shot`). A consult answers one question
-   * once, and a follow-up would escape the budget its spawn set: the drained
-   * turn starts after `runSubagent` has already settled the run and cleared the
-   * runtime timer, so it would run on the premium profile under no ceiling at
-   * all. Asking the advisor something else is a new consult, which gets its own
-   * budget and passes the repeat guard on the way in.
    */
   async sendMessage(
     subagentId: string,
     content: string,
     opts?: { cronRunId?: string | null },
-  ): Promise<"sent" | "empty" | "not_found" | "terminal" | "one_shot"> {
+  ): Promise<"sent" | "empty" | "not_found" | "terminal"> {
     const trimmed = content?.trim();
     if (!trimmed) {
       return "empty";
@@ -1589,9 +1538,6 @@ export class SubagentManager {
     const managed = this.subagents.get(subagentId);
     if (!managed) {
       return "not_found";
-    }
-    if (managed.state.config.role === "advisor") {
-      return "one_shot";
     }
     if (TERMINAL_STATUSES.has(managed.state.status) || !managed.conversation) {
       return "terminal";
@@ -2190,7 +2136,6 @@ export class SubagentManager {
       error: managed.state.error,
       deferred,
       deniedTools,
-      ...(config.role === "advisor" ? { isAdvisor: true } : {}),
       // Same staleness applies to the counters, and worse: the queued turn has
       // not run yet at this point, so any number quoted here would under-report
       // it, permanently, in a message that is never rewritten. The deferred

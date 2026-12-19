@@ -649,7 +649,6 @@ describe("collectProfileReferences", () => {
   test("detects each reference kind", () => {
     const llm = {
       activeProfile: "my-fast",
-      advisorProfile: "my-fast",
       callSites: {
         memoryExtraction: { profile: "my-fast" },
         recall: { profile: "other" },
@@ -670,7 +669,6 @@ describe("collectProfileReferences", () => {
     expect(collectProfileReferences(llm, "my-fast").sort()).toEqual(
       [
         "llm.activeProfile",
-        "llm.advisorProfile",
         "llm.callSites.memoryExtraction",
         "llm.profiles.my-mix.mix",
         "llm.profiles.my-primary.fallbackProfile",

@@ -1,9 +1,4 @@
 {
-  "advisorProfileRow": {
-    "chooseProfilePlaceholder": "选择配置文件…",
-    "description": "当您的助手想要检查计划或审查自己的工作时，它会咨询此配置文件以获取第二意见。",
-    "title": "顾问"
-  },
   "aiProviderPicker": {
     "defaultEntryMeta": "默认"
   },
@@ -464,7 +459,6 @@
     "emptySearch": "没有与您的搜索匹配的操作。"
   },
   "overridesDetailPanel": {
-    "advisorSection": "建议",
     "bulkChange": "批量更改",
     "bulkChangeNoCandidatesTitle": "当前没有操作使用配置文件",
     "bulkChangeUnsavedTitle": "请先保存或重置您的更改",

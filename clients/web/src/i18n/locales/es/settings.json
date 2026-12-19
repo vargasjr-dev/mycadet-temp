@@ -1,9 +1,4 @@
 {
-  "advisorProfileRow": {
-    "chooseProfilePlaceholder": "Elegir perfil…",
-    "description": "El perfil que tu asistente consulta para una segunda opinión cuando quiere revisar un plan o su propio trabajo.",
-    "title": "Asesor"
-  },
   "aiProviderPicker": {
     "defaultEntryMeta": "Predeterminado"
   },
@@ -457,7 +452,6 @@
     "emptySearch": "Ninguna acción coincide con tu búsqueda."
   },
   "overridesDetailPanel": {
-    "advisorSection": "Asesor",
     "bulkChange": "Cambio masivo",
     "bulkChangeNoCandidatesTitle": "Ninguna acción usa actualmente un perfil",
     "bulkChangeUnsavedTitle": "Guarda o restablece tus cambios primero",

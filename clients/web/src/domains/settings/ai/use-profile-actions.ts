@@ -23,15 +23,9 @@ export interface ProfileActions {
   /** Enable/disable a profile via a deep-merge status patch. */
   setStatus: (name: string, active: boolean) => Promise<void>;
   /**
-   * Delete a profile fragment and drop it from `profileOrder`. When the
-   * profile is the current advisor, the advisor reference clears in the
-   * same patch so no dangling name survives the delete.
+   * Delete a profile fragment and drop it from `profileOrder`.
    */
-  deleteProfile: (
-    name: string,
-    profileOrder: string[],
-    options?: { isAdvisor?: boolean },
-  ) => Promise<void>;
+  deleteProfile: (name: string, profileOrder: string[]) => Promise<void>;
   /** Arbitrary `llm` patch used by the blocked-delete reassign step. */
   patchLlm: (
     llm: NonNullable<ConfigPatchRequestWritable["llm"]>,
@@ -126,12 +120,11 @@ export function useProfileActions(assistantId: string): ProfileActions {
         "settings-ai-profile-toggle",
         "Failed to update the profile. Please try again.",
       ),
-    deleteProfile: (name, profileOrder, options) =>
+    deleteProfile: (name, profileOrder) =>
       patchLlm(
         {
           profiles: { [name]: null },
           profileOrder: profileOrder.filter((n) => n !== name),
-          ...(options?.isAdvisor ? { advisorProfile: null } : {}),
         },
         "settings-ai-profile-delete",
         "Failed to delete the profile. Please try again.",
