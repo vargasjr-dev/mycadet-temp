@@ -22,6 +22,11 @@ import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js"
 import { installAcpConfigStub } from "../../acp/__tests__/helpers/acp-config-stub.js";
 import { installExecFileStub } from "../../acp/__tests__/helpers/exec-file-stub.js";
 import { installWhichStub } from "../../acp/__tests__/helpers/which-stub.js";
+import type { AcpSessionState } from "../../acp/index.js";
+import {
+  type AcpSessionUpdateEvent,
+  AcpSessionUpdateEventSchema,
+} from "../../api/events/acp-session-update.js";
 import { sessionEntrySchema } from "./acp-routes.js";
 
 const {
@@ -60,6 +65,8 @@ interface FakeSessionState {
     outputTokens?: number;
   };
 }
+
+const bufferedUpdates = new Map<string, AcpSessionUpdateEvent[]>();
 
 let fakeInMemorySessions: FakeSessionState[] = [];
 
@@ -105,7 +112,7 @@ mock.module("../../acp/index.js", () => ({
   getAcpSessionManager: () => ({
     getStatus: () => fakeInMemorySessions,
     getActiveAndPendingIds: () => fakeInMemorySessions.map((s) => s.id),
-    getBufferedUpdates: () => [],
+    getBufferedUpdates: (id: string) => bufferedUpdates.get(id) ?? [],
     spawn: spawnMock,
     steerOrResume: steerOrResumeMock,
   }),
@@ -201,6 +208,7 @@ const sessionsResponseSchema = z.looseObject({
 
 beforeEach(() => {
   fakeInMemorySessions = [];
+  bufferedUpdates.clear();
   clearHistory();
   resetExecFileStub();
   spawnMock.mockClear();
@@ -1614,5 +1622,246 @@ describe("GET /v1/acp/sessions: a marker in the merged overflow", () => {
 
     expect(body.sessions).toHaveLength(1);
     expect(body.sessions[0].id).toBe("live-c");
+  });
+});
+
+function makeInMemoryState(
+  id: string,
+  parentConversationId: string,
+  extra?: Pick<AcpSessionState, "task" | "parentToolUseId" | "latestUsage">,
+): AcpSessionState {
+  return {
+    id,
+    agentId: "claude",
+    acpSessionId: `proto-${id}`,
+    parentConversationId,
+    status: "running",
+    startedAt: 1_700_000_000_000,
+    ...extra,
+  };
+}
+
+function makeUpdate(seq: number, content: string): AcpSessionUpdateEvent {
+  return {
+    type: "acp_session_update",
+    acpSessionId: "active",
+    updateType: "agent_message_chunk",
+    content,
+    seq,
+  };
+}
+
+const sessionListSchema = z.object({
+  sessions: z.array(
+    sessionEntrySchema.loose().extend({
+      eventLog: z.array(AcpSessionUpdateEventSchema.loose()).optional(),
+    }),
+  ),
+});
+
+describe("GET /v1/acp/sessions — eventLog", () => {
+  test("active in-memory session returns eventLog from the live ring buffer with seq", async () => {
+    fakeInMemorySessions.push(makeInMemoryState("active", "conv-1"));
+    bufferedUpdates.set("active", [
+      makeUpdate(1, "hello"),
+      makeUpdate(2, "world"),
+    ]);
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "active");
+    expect(session).toBeDefined();
+    const eventLog = session?.eventLog;
+    expect(eventLog).toHaveLength(2);
+    expect(eventLog?.map((u) => u.seq)).toEqual([1, 2]);
+    expect(eventLog?.[0]?.content).toBe("hello");
+  });
+
+  test("active in-memory session carries task and parentToolUseId from the SessionEntry", async () => {
+    fakeInMemorySessions.push(
+      makeInMemoryState("active", "conv-1", {
+        task: "Refactor the auth module",
+        parentToolUseId: "tool-use-abc",
+      }),
+    );
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "active");
+    expect(session).toBeDefined();
+    expect(session?.task).toBe("Refactor the auth module");
+    expect(session?.parentToolUseId).toBe("tool-use-abc");
+  });
+
+  test("terminal DB row returns its persisted eventLog", async () => {
+    insertHistoryRow({
+      id: "terminal",
+      agentId: "claude",
+      acpSessionId: "proto-terminal",
+      parentConversationId: "conv-1",
+      status: "completed",
+      startedAt: 1_699_000_000_000,
+      completedAt: 1_699_000_001_000,
+      error: null,
+      stopReason: "end_turn",
+      eventLogJson: JSON.stringify([makeUpdate(7, "persisted")]),
+    });
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "terminal");
+    expect(session).toBeDefined();
+    const eventLog = session?.eventLog;
+    expect(eventLog).toHaveLength(1);
+    expect(eventLog?.[0]?.seq).toBe(7);
+    expect(eventLog?.[0]?.content).toBe("persisted");
+  });
+
+  test("active and terminal sessions both surface tool_call rawInput/rawOutput in eventLog", async () => {
+    const rawInput = { command: "grep -rn foo", pattern: "foo" };
+    const rawOutput = "src/a.ts:1: foo\nsrc/b.ts:9: foo";
+
+    const activeToolCall: AcpSessionUpdateEvent = {
+      type: "acp_session_update",
+      acpSessionId: "active",
+      updateType: "tool_call",
+      toolCallId: "tc-active",
+      toolKind: "search",
+      toolStatus: "completed",
+      rawInput,
+      rawOutput,
+      seq: 1,
+    };
+    fakeInMemorySessions.push(makeInMemoryState("active", "conv-1"));
+    bufferedUpdates.set("active", [activeToolCall]);
+
+    insertHistoryRow({
+      id: "terminal",
+      parentConversationId: "conv-1",
+      eventLogJson: JSON.stringify([
+        {
+          type: "acp_session_update",
+          acpSessionId: "terminal",
+          updateType: "tool_call",
+          toolCallId: "tc-terminal",
+          toolKind: "search",
+          toolStatus: "completed",
+          rawInput,
+          rawOutput,
+          seq: 1,
+        } satisfies AcpSessionUpdateEvent,
+      ]),
+    });
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    for (const id of ["active", "terminal"]) {
+      const session = result.sessions.find((s) => s.id === id);
+      expect(session).toBeDefined();
+      const eventLog = session?.eventLog;
+      expect(eventLog).toHaveLength(1);
+      expect(eventLog?.[0]?.rawInput).toEqual(rawInput);
+      expect(eventLog?.[0]?.rawOutput).toBe(rawOutput);
+    }
+  });
+
+  test("active in-memory session surfaces latestUsage as the usage fields", async () => {
+    fakeInMemorySessions.push(
+      makeInMemoryState("active", "conv-1", {
+        latestUsage: {
+          usedTokens: 1234,
+          contextSize: 200_000,
+          costAmount: 0.5,
+          costCurrency: "USD",
+        },
+      }),
+    );
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "active");
+    expect(session).toBeDefined();
+    expect(session?.usedTokens).toBe(1234);
+    expect(session?.contextSize).toBe(200_000);
+    expect(session?.costAmount).toBe(0.5);
+    expect(session?.costCurrency).toBe("USD");
+  });
+
+  test("terminal DB row returns persisted task, parentToolUseId, and usage", async () => {
+    insertHistoryRow({
+      id: "terminal-usage",
+      parentConversationId: "conv-1",
+      task: "Refactor the parser",
+      parentToolUseId: "tool-use-xyz",
+      usedTokens: 8000,
+      contextSize: 200_000,
+      costAmount: 0.0456,
+      costCurrency: "USD",
+    });
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "terminal-usage");
+    expect(session).toBeDefined();
+    expect(session?.task).toBe("Refactor the parser");
+    expect(session?.parentToolUseId).toBe("tool-use-xyz");
+    expect(session?.usedTokens).toBe(8000);
+    expect(session?.contextSize).toBe(200_000);
+    expect(session?.costAmount).toBe(0.0456);
+    expect(session?.costCurrency).toBe("USD");
+  });
+
+  test("pre-migration terminal row (NULL usage columns) degrades to undefined", async () => {
+    insertHistoryRow({
+      id: "terminal-legacy",
+      parentConversationId: "conv-1",
+      // task/parentToolUseId/usage columns default to NULL.
+    });
+
+    const handler = getSessionsHandler();
+    const result = sessionListSchema.parse(
+      await handler({
+        queryParams: { conversationId: "conv-1" },
+      }),
+    );
+
+    const session = result.sessions.find((s) => s.id === "terminal-legacy");
+    expect(session).toBeDefined();
+    expect(session?.task).toBeUndefined();
+    expect(session?.parentToolUseId).toBeUndefined();
+    expect(session?.usedTokens).toBeUndefined();
+    expect(session?.contextSize).toBeUndefined();
+    expect(session?.costAmount).toBeUndefined();
+    expect(session?.costCurrency).toBeUndefined();
   });
 });

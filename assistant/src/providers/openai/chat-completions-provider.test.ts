@@ -27,7 +27,10 @@ import type {
 } from "../types.js";
 import { type ContentBlock, ContextOverflowError } from "../types.js";
 import {
+  detectVisionNotSupported,
   EMPTY_ASSISTANT_TURN_PLACEHOLDER,
+  isThinkingEnabledOnWire,
+  mapNeutralToolChoice,
   OpenAIChatCompletionsProvider,
   OpenAIChatCompletionsProvider as OpenAIProvider,
   type OpenAIChatCompletionsProviderOptions,
@@ -4975,5 +4978,405 @@ describe("chat-template rejection flatten fallback", () => {
     // THEN the failure propagates after exactly one retry
     await expect(promise).rejects.toBeInstanceOf(ProviderError);
     expect(requests).toHaveLength(2);
+  });
+});
+
+function providerThatThrows(error: unknown): OpenAIChatCompletionsProvider {
+  const provider = new OpenAIChatCompletionsProvider("test-key", "test-model", {
+    baseURL: "http://127.0.0.1:1/v1",
+    providerName: "openai-compatible",
+    providerLabel: "OpenAI-compatible",
+  });
+  Object.assign(provider["client"].chat.completions, {
+    create: async () => {
+      throw error;
+    },
+  });
+  return provider;
+}
+
+describe("connection-error wrapping", () => {
+  test("wraps APIConnectionError with reason network_error and the original as cause", async () => {
+    const cause = Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+    });
+    const sdkError = new OpenAI.APIConnectionError({ cause });
+    const thrown = await providerThatThrows(sdkError)
+      .sendMessage([{ role: "user", content: [{ type: "text", text: "hi" }] }])
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+    assert(thrown instanceof ProviderError, "Expected ProviderError");
+    const providerError = thrown;
+    expect(providerError.reason).toBe("network_error");
+    expect(providerError.statusCode).toBeUndefined();
+    expect(providerError.cause).toBe(sdkError);
+  });
+});
+
+function buildApiError(
+  status: number,
+  body: Record<string, unknown>,
+): InstanceType<typeof OpenAI.APIError> {
+  return new OpenAI.APIError(status, body, undefined, new Headers());
+}
+
+describe("detectVisionNotSupported", () => {
+  test("detects OpenRouter 'No endpoints found that support image input'", () => {
+    const err = buildApiError(404, {
+      error: {
+        message: "No endpoints found that support image input",
+        code: 404,
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(true);
+  });
+
+  test("detects 'does not support image' phrasing", () => {
+    const err = buildApiError(400, {
+      error: {
+        message: "This model does not support image input",
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(true);
+  });
+
+  test("detects 'image input is not supported'", () => {
+    const err = buildApiError(400, {
+      error: {
+        message: "image input is not supported for this model",
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(true);
+  });
+
+  test("detects 'vision is not supported'", () => {
+    const err = buildApiError(400, {
+      error: {
+        message: "Vision is not supported by this model",
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(true);
+  });
+
+  test("returns false for unrelated errors", () => {
+    const err = buildApiError(429, {
+      error: {
+        message: "Rate limit exceeded",
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(false);
+  });
+
+  test("returns false for context overflow", () => {
+    const err = buildApiError(400, {
+      error: {
+        code: "context_length_exceeded",
+        message: "This model's maximum context length is 128000 tokens",
+      },
+    });
+    expect(detectVisionNotSupported(err)).toBe(false);
+  });
+});
+
+const TOOLS: ToolDefinition[] = [
+  {
+    name: "bash",
+    description: "Run a shell command",
+    input_schema: { type: "object", properties: {} },
+  },
+];
+
+const USER_MESSAGE: Message[] = [
+  { role: "user", content: [{ type: "text", text: "hi" }] },
+];
+
+function stubChatProvider(
+  options?: OpenAIChatCompletionsProviderOptions,
+  model = "test-model",
+) {
+  const provider = new OpenAIChatCompletionsProvider(
+    "test-key",
+    model,
+    options,
+  );
+  return { provider, ...stubCreate(provider) };
+}
+describe("isThinkingEnabledOnWire", () => {
+  test("detects flat reasoning_effort and nested reasoning flags", () => {
+    expect(isThinkingEnabledOnWire({})).toBe(false);
+    expect(isThinkingEnabledOnWire({ reasoning_effort: "none" })).toBe(false);
+    expect(isThinkingEnabledOnWire({ reasoning_effort: "high" })).toBe(true);
+    expect(isThinkingEnabledOnWire({ reasoning: { effort: "none" } })).toBe(
+      false,
+    );
+    expect(isThinkingEnabledOnWire({ reasoning: { effort: "medium" } })).toBe(
+      true,
+    );
+    expect(isThinkingEnabledOnWire({ reasoning: { enabled: true } })).toBe(
+      true,
+    );
+  });
+});
+
+describe("mapNeutralToolChoice (chat-completions wire format)", () => {
+  // Each neutral tool_choice variant maps to its OpenAI-compatible form.
+  test("maps the Anthropic-shaped union to OpenAI's tool_choice values", () => {
+    // GIVEN the neutral (Anthropic-shaped) tool_choice union
+    // WHEN each variant is mapped to the chat-completions wire format
+    // THEN it produces the OpenAI-compatible value
+    expect(mapNeutralToolChoice({ type: "auto" })).toBe("auto");
+    expect(mapNeutralToolChoice({ type: "any" })).toBe("required");
+    expect(mapNeutralToolChoice({ type: "none" })).toBe("none");
+    expect(mapNeutralToolChoice({ type: "tool", name: "bash" })).toEqual({
+      type: "function",
+      function: { name: "bash" },
+    });
+  });
+
+  // Unmappable input yields undefined so the request omits tool_choice.
+  test("returns undefined for absent or unrecognized values", () => {
+    // GIVEN values that don't describe a valid tool_choice
+    // WHEN they are mapped
+    // THEN the mapper returns undefined (request falls back to the API default)
+    expect(mapNeutralToolChoice(undefined)).toBeUndefined();
+    expect(mapNeutralToolChoice(null)).toBeUndefined();
+    expect(mapNeutralToolChoice("none")).toBeUndefined();
+    expect(mapNeutralToolChoice({ type: "bogus" })).toBeUndefined();
+    // AND a forced tool with no name can't be expressed
+    expect(mapNeutralToolChoice({ type: "tool" })).toBeUndefined();
+  });
+});
+
+describe("OpenAIChatCompletionsProvider tool_choice wiring", () => {
+  // A `{ type: "none" }` config forces a text-only answer on the wire.
+  test("forwards config.tool_choice on the wire when tools are present", async () => {
+    // GIVEN a provider with a stubbed SDK client
+    const { provider, requests } = stubChatProvider();
+
+    // WHEN sendMessage is called with tools and tool_choice `{ type: "none" }`
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "none" } },
+    });
+
+    // THEN the outgoing request carries `tool_choice: "none"`
+    expect(requests).toHaveLength(1);
+    expect(requests[0].tool_choice).toBe("none");
+    expect(requests[0].tools).toBeDefined();
+  });
+
+  // A `{ type: "tool", name }` config forces that specific tool call.
+  test("maps a forced tool choice to the named-function wire shape", async () => {
+    // GIVEN a provider with a stubbed SDK client
+    const { provider, requests } = stubChatProvider();
+
+    // WHEN sendMessage is called with a forced tool choice
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" } },
+    });
+
+    // THEN the request carries the OpenAI named-function shape
+    expect(requests[0].tool_choice).toEqual({
+      type: "function",
+      function: { name: "bash" },
+    });
+  });
+
+  // tool_choice is only meaningful alongside tools, so it is dropped.
+  test("omits tool_choice when no tools are supplied", async () => {
+    // GIVEN a provider with a stubbed SDK client
+    const { provider, requests } = stubChatProvider();
+
+    // WHEN sendMessage is called with a tool_choice but no tools
+    await provider.sendMessage(USER_MESSAGE, {
+      config: { tool_choice: { type: "none" } },
+    });
+
+    // THEN the request omits both tools and tool_choice
+    expect(requests[0].tools).toBeUndefined();
+    expect(requests[0].tool_choice).toBeUndefined();
+  });
+
+  // `"auto"` is the chat-completions default when tools are present. Sending it
+  // alongside reasoning_effort 400s DeepSeek thinking mode, so it is omitted.
+  test("omits redundant tool_choice auto when thinking is on the wire", async () => {
+    const { provider, requests } = stubChatProvider();
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "auto" }, effort: "high" },
+    });
+
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBeUndefined();
+    expect(requests[0].tools).toBeDefined();
+  });
+
+  test("omits redundant tool_choice auto when nested reasoning.enabled is set", async () => {
+    const { provider, requests } = stubChatProvider({
+      extraCreateParams: { reasoning: { enabled: true } },
+    });
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "auto" } },
+    });
+
+    expect(requests[0].tool_choice).toBeUndefined();
+  });
+
+  test("forwards tool_choice auto when thinking is off", async () => {
+    const { provider, requests } = stubChatProvider();
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "auto" } },
+    });
+
+    expect(requests[0].tool_choice).toBe("auto");
+  });
+
+  // Catalog providers (Fireworks, Together) honor `none` with thinking.
+  test("forwards tool_choice none with thinking when omitToolChoiceWhenReasoning is off", async () => {
+    const { provider, requests } = stubChatProvider();
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "none" }, effort: "high" },
+    });
+
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBe("none");
+  });
+
+  test("forwards a forced tool_choice with thinking when omitToolChoiceWhenReasoning is off", async () => {
+    const { provider, requests } = stubChatProvider();
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" }, effort: "high" },
+    });
+
+    expect(requests[0].tool_choice).toEqual({
+      type: "function",
+      function: { name: "bash" },
+    });
+  });
+
+  test("omits a forced tool choice for OpenRouter Kimi K2.6 with thinking", async () => {
+    const { provider, requests } = stubChatProvider(
+      { providerName: "openrouter" },
+      "moonshotai/kimi-k2.6-20260420",
+    );
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" }, effort: "high" },
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBeUndefined();
+  });
+
+  test("omits required for OpenRouter Kimi K2.6 with thinking", async () => {
+    const { provider, requests } = stubChatProvider(
+      { providerName: "openrouter" },
+      "moonshotai/kimi-k2.6-20260420",
+    );
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "any" }, effort: "high" },
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBeUndefined();
+  });
+
+  test("keeps tool_choice none for OpenRouter Kimi K2.6 with thinking", async () => {
+    const { provider, requests } = stubChatProvider(
+      { providerName: "openrouter" },
+      "moonshotai/kimi-k2.6-20260420",
+    );
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "none" }, effort: "high" },
+    });
+
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBe("none");
+  });
+
+  test("keeps a forced tool choice for OpenRouter Kimi K2.6 when thinking is off", async () => {
+    const { provider, requests } = stubChatProvider(
+      { providerName: "openrouter" },
+      "moonshotai/kimi-k2.6-20260420",
+    );
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" } },
+    });
+
+    expect(requests[0].tool_choice).toEqual({
+      type: "function",
+      function: { name: "bash" },
+    });
+  });
+
+  test("keeps a forced tool choice for Vercel Kimi K2.6 with thinking", async () => {
+    const { provider, requests } = stubChatProvider(
+      { providerName: "vercel-ai-gateway" },
+      "moonshotai/kimi-k2.6",
+    );
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" }, effort: "high" },
+    });
+
+    expect(requests[0].tool_choice).toEqual({
+      type: "function",
+      function: { name: "bash" },
+    });
+  });
+
+  test("omits every tool_choice in thinking mode when omitToolChoiceWhenReasoning is on", async () => {
+    const { provider, requests } = stubChatProvider({
+      omitToolChoiceWhenReasoning: true,
+    });
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "none" }, effort: "high" },
+    });
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "tool", name: "bash" }, effort: "high" },
+    });
+
+    expect(requests[0].reasoning_effort).toBe("high");
+    expect(requests[0].tool_choice).toBeUndefined();
+    expect(requests[1].tool_choice).toBeUndefined();
+  });
+
+  test("still forwards tool_choice when omitToolChoiceWhenReasoning is on but thinking is off", async () => {
+    const { provider, requests } = stubChatProvider({
+      omitToolChoiceWhenReasoning: true,
+    });
+
+    await provider.sendMessage(USER_MESSAGE, {
+      tools: TOOLS,
+      config: { tool_choice: { type: "none" } },
+    });
+
+    expect(requests[0].reasoning_effort).toBeUndefined();
+    expect(requests[0].tool_choice).toBe("none");
   });
 });

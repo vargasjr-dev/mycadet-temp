@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   afterAll,
   afterEach,
@@ -21,11 +23,17 @@ import {
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { seedApp } from "../__tests__/helpers/seed-app.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { AssistantEvent, AssistantEventEnvelope } from "../api/index.js";
+import { getAppDirPath } from "../apps/app-store.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
 import type { Conversation } from "../daemon/conversation.js";
+import {
+  getDbMigrationReadiness,
+  setDbReady,
+} from "../daemon/daemon-readiness.js";
 import {
   linkAttachmentToMessage,
   uploadAttachment,
@@ -45,6 +53,14 @@ import { initializeDb } from "../persistence/db-init.js";
 import * as deliveryChannels from "../persistence/delivery-channels.js";
 import { rawRun, resetTestTables } from "../persistence/raw-query.js";
 import type { Message } from "../providers/types.js";
+import { openBunWebSocket } from "../util/bun-websocket.js";
+import {
+  actorIdentityHeaders,
+  gatewayIdentityHeaders,
+  requireHttpAuth,
+  upgradeHeaders,
+  waitForClose,
+} from "./__tests__/runtime-ws-test-utils.js";
 import { AssistantEventHub } from "./assistant-event-hub.js";
 import { RuntimeHttpServer } from "./http-server.js";
 import type { ApprovalConversationGenerator } from "./http-types.js";
@@ -2399,5 +2415,270 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(guardianRequest!.status).toBe("denied");
 
     await stopServer();
+  });
+});
+
+describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
+  let server: RuntimeHttpServer;
+  let baseUrl: string;
+  let restoreAuthEnv: () => void;
+  const originalContainerized = process.env.IS_CONTAINERIZED;
+  const originalPlatform = process.env.IS_CLOUD;
+
+  beforeEach(async () => {
+    restoreAuthEnv = requireHttpAuth();
+    const port = 0;
+    server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
+    await server.start();
+    baseUrl = `127.0.0.1:${server.actualPort}`;
+    process.env.IS_CLOUD = "true";
+  });
+
+  afterEach(async () => {
+    await server.stop();
+    restoreAuthEnv();
+    if (originalContainerized === undefined) {
+      delete process.env.IS_CONTAINERIZED;
+    } else {
+      process.env.IS_CONTAINERIZED = originalContainerized;
+    }
+    if (originalPlatform === undefined) {
+      delete process.env.IS_CLOUD;
+    } else {
+      process.env.IS_CLOUD = originalPlatform;
+    }
+  });
+
+  test("refuses a non-private origin with 403", async () => {
+    const res = await fetch(`http://${baseUrl}/v1/desktop/stream`, {
+      headers: {
+        ...upgradeHeaders,
+        ...gatewayIdentityHeaders,
+        Origin: "https://external.example.com",
+      },
+    });
+    expect(res.status).toBe(403);
+    const body = z
+      .looseObject({ error: z.looseObject({ message: z.string() }) })
+      .parse(await res.json());
+    expect(body.error.message).toContain(
+      "Direct desktop stream access disabled",
+    );
+  });
+
+  test("refuses a missing or non-gateway identity with 401", async () => {
+    const missing = await fetch(`http://${baseUrl}/v1/desktop/stream`, {
+      headers: upgradeHeaders,
+    });
+    expect(missing.status).toBe(401);
+
+    const actor = await fetch(`http://${baseUrl}/v1/desktop/stream`, {
+      headers: { ...upgradeHeaders, ...actorIdentityHeaders },
+    });
+    expect(actor.status).toBe(401);
+  });
+
+  test("upgrades a gateway request and reports the feature gate as close code 4008", async () => {
+    // The test daemon is not containerized, so the socket opens and is then
+    // closed by the desktop-stream open handler rather than refused pre-upgrade.
+    const ws = openBunWebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
+      headers: gatewayIdentityHeaders,
+    });
+    const closed = await waitForClose(ws);
+    expect(closed.code).toBe(4008);
+    expect(closed.reason).toBe(
+      "Virtual desktop is available only on enabled cloud-hosted assistants",
+    );
+  });
+});
+
+test("self-hosted containers cannot stream", async () => {
+  const originalPlatform = process.env.IS_CLOUD;
+  const originalContainerized = process.env.IS_CONTAINERIZED;
+  const restoreAuth = requireHttpAuth();
+  const server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+  try {
+    await server.start();
+    process.env.IS_CLOUD = "false";
+    process.env.IS_CONTAINERIZED = "true";
+    const baseUrl = `127.0.0.1:${server.actualPort}`;
+    const ws = openBunWebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
+      headers: gatewayIdentityHeaders,
+    });
+    expect((await waitForClose(ws)).code).toBe(4008);
+  } finally {
+    await server.stop();
+    restoreAuth();
+    if (originalPlatform === undefined) {
+      delete process.env.IS_CLOUD;
+    } else {
+      process.env.IS_CLOUD = originalPlatform;
+    }
+    if (originalContainerized === undefined) {
+      delete process.env.IS_CONTAINERIZED;
+    } else {
+      process.env.IS_CONTAINERIZED = originalContainerized;
+    }
+  }
+});
+
+describe("Live voice through the shared runtime upgrade", () => {
+  let restoreAuth: () => void;
+  beforeEach(() => {
+    restoreAuth = requireHttpAuth();
+  });
+  afterEach(() => restoreAuth());
+
+  function upgrade(
+    identity: Record<string, string>,
+    guardianPrincipalId?: string,
+  ) {
+    const runtime = new RuntimeHttpServer();
+    const server = {
+      requestIP: () => ({
+        address: "127.0.0.1",
+        family: "IPv4" as const,
+        port: 0,
+      }),
+      upgrade: mock(() => true),
+    };
+    const query = new URLSearchParams();
+    if (guardianPrincipalId !== undefined) {
+      query.set("guardianPrincipalId", guardianPrincipalId);
+    }
+    const response = runtime["handleLiveVoiceUpgrade"](
+      new Request(`http://127.0.0.1/v1/live-voice?${query}`, {
+        headers: { ...upgradeHeaders, ...identity },
+      }),
+      server,
+    );
+    return { response, server };
+  }
+
+  test("forwards the gateway-admitted guardian identity to the session", () => {
+    const { response, server } = upgrade(gatewayIdentityHeaders, "user-123");
+    expect(response).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
+      data: { wsType: "live-voice", guardianPrincipalId: "user-123" },
+    });
+  });
+
+  test("accepts gateway clients without a guardian identity", () => {
+    const { response, server } = upgrade(gatewayIdentityHeaders);
+    expect(response).toBeUndefined();
+    expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
+      data: { wsType: "live-voice" },
+    });
+  });
+
+  test("rejects a forwarded actor identity — the dial asserts the gateway service", () => {
+    const { response, server } = upgrade(actorIdentityHeaders, "user-123");
+    expect(response?.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+
+  test("rejects an upgrade with no forwarded identity", () => {
+    const { response, server } = upgrade({});
+    expect(response?.status).toBe(401);
+    expect(server.upgrade).not.toHaveBeenCalled();
+  });
+});
+
+const APP_ID = "app-under-test";
+
+const ACTOR_IDENTITY = {
+  "x-cadet-subject": "actor:self:test-principal",
+  "x-cadet-principal-type": "actor",
+  "x-cadet-scope-profile": "actor_client_v1",
+};
+
+/** The grant `assistant oauth proxy-url` hands to a third-party binary. */
+const PROXY_GRANT_IDENTITY = {
+  "x-cadet-subject": "local:self:oauth-proxy.stripe_link",
+  "x-cadet-principal-type": "local",
+  "x-cadet-scope-profile": "oauth_proxy_v1",
+};
+
+describe("GET /pages/:appId enforces its route policy", () => {
+  let server: InstanceType<typeof RuntimeHttpServer>;
+  let port = 0;
+  let restoreAuth: () => void;
+  let wasReady: boolean;
+
+  beforeAll(async () => {
+    restoreAuth = requireHttpAuth();
+    wasReady = getDbMigrationReadiness().ready;
+    // Real store row + real dist/index.html in the per-process workspace.
+    seedApp({ id: APP_ID, name: "Test App" });
+    const appDir = getAppDirPath(APP_ID);
+    mkdirSync(join(appDir, "dist"), { recursive: true });
+    writeFileSync(
+      join(appDir, "dist", "index.html"),
+      '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
+    );
+    setDbReady(true);
+    server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+    await server.start();
+    port = server.actualPort;
+  });
+
+  afterAll(async () => {
+    await server?.stop();
+    restoreAuth();
+    setDbReady(wasReady);
+  });
+
+  function fetchPage(
+    identity: Record<string, string>,
+    appId = APP_ID,
+  ): Promise<Response> {
+    return fetch(`http://127.0.0.1:${port}/pages/${appId}`, {
+      headers: identity,
+    });
+  }
+
+  test("serves the page to a client holding settings.read", async () => {
+    const response = await fetchPage(ACTOR_IDENTITY);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "text/html; charset=utf-8",
+    );
+    // Relative asset paths are rewritten onto the HTTP dist route.
+    expect(await response.text()).toContain(
+      `src="/v1/apps/${APP_ID}/dist/main.js"`,
+    );
+  });
+
+  test("refuses an oauth_proxy_v1 grant", async () => {
+    const response = await fetchPage(PROXY_GRANT_IDENTITY);
+
+    expect(response.status).toBe(403);
+    const body = z
+      .looseObject({ error: z.looseObject({ code: z.string() }) })
+      .parse(await response.json());
+    expect(body.error.code).toBe("FORBIDDEN");
+  });
+
+  test("refuses a request with no token at all", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/pages/${APP_ID}`);
+
+    expect(response.status).toBe(401);
+  });
+
+  test("an unknown app is a 404, not a 500", async () => {
+    const response = await fetchPage(ACTOR_IDENTITY, "no-such-app");
+
+    expect(response.status).toBe(404);
+  });
+
+  test("an id that decodes to a traversal is a 404, not a 500", async () => {
+    // The router percent-decodes its path params, so the handler is asked to
+    // resolve "../foo". Traversal is refused either way; the caller reads it
+    // as an app that does not exist rather than a fault in the daemon.
+    const response = await fetchPage(ACTOR_IDENTITY, "%2E%2E%2Ffoo");
+
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("..");
   });
 });
