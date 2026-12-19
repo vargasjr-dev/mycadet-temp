@@ -28,7 +28,7 @@
  *    children. Pass `loading` instead; the Button owns the spinner,
  *    `aria-busy` and click blocking.
  *
- * Scoped, not global, like `local/no-em-dash`: `eslint.config.mjs` enables it
+ * The ESLint configuration enables this rule
  * only for `designLibraryEnforcedPaths`. The audit's leftovers are cleaned an
  * area at a time, and each migration PR adds its area to that list so it
  * cannot regress. A rule that reported all 268 at once would be switched off

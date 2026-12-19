@@ -561,8 +561,6 @@ describe("DELETE /v1/conversations/:id (deleteConversation)", () => {
  * - Correct header clears data
  */
 
-// Auth is NOT disabled — we need enforcePolicy to actually check scopes.
-
 /** Look up a route's policy by endpoint+method on the route module's ROUTES. */
 function routePolicy(endpoint: string, method?: string) {
   const route = ROUTES.find(

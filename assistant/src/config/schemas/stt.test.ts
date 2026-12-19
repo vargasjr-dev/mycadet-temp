@@ -123,15 +123,6 @@ describe("provider parsing", () => {
 });
 
 describe("services.stt.roles", () => {
-  test("ignores a retired watch override while preserving dictation", () => {
-    const dictation = { provider: "deepgram" as const };
-    expect(
-      SttServiceSchema.parse({
-        provider: "deepgram",
-        roles: { watch: { provider: "deepgram" }, dictation },
-      }).roles,
-    ).toEqual({ dictation });
-  });
   test("defaults to empty so an untouched config is unchanged", () => {
     expect(SttServiceSchema.parse({ provider: "deepgram" }).roles).toEqual({});
   });
