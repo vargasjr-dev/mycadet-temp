@@ -21,12 +21,6 @@ mock.module("./metadata-store.js", () => ({
   listCredentialMetadata: () => credentialMetadataList,
 }));
 
-mock.module("../network/script-proxy/certs.js", () => ({
-  ensureLocalCA: async () => {},
-  issueLeafCert: async () => ({ cert: "", key: "" }),
-  getCAPath: (dataDir: string) => `${dataDir}/proxy-ca/ca.pem`,
-}));
-
 import {
   createSession,
   startSession,

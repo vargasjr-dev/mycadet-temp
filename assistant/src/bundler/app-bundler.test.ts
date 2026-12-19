@@ -66,11 +66,6 @@ mock.module("./app-compiler.js", () => ({
   compileApp: compileAppFixture,
 }));
 
-// Mock bundle-signer (not exercised in these tests)
-mock.module("../__tests__/bundle-signer.js", () => ({
-  signBundle: async () => ({}),
-}));
-
 import { getAppsDir } from "../apps/app-store.js";
 import { packageApp } from "./app-bundler.js";
 import type { AppManifest } from "./manifest.js";

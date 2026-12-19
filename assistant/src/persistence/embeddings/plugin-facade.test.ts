@@ -34,8 +34,6 @@ mock.module("./plugin-index.js", () => ({
     received.plugin = plugin;
   },
 }));
-mock.module("../../config/loader.js", () => ({ getConfig: () => ({}) }));
-
 const facade = await import("./plugin-facade.js");
 
 beforeEach(() => {

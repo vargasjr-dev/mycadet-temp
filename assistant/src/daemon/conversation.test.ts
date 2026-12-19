@@ -914,10 +914,6 @@ mock.module("../context/token-estimator.js", () => ({
   estimatePromptTokensWithTools: () => 1000,
   estimateToolsTokens: () => 0,
 }));
-mock.module("../memory/archive-store.js", () => ({
-  insertCompactionEpisode: () => {},
-}));
-
 // ---------------------------------------------------------------------------
 // Mocks — must precede the Conversation import so Bun applies them at load time.
 // ---------------------------------------------------------------------------
