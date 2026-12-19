@@ -25,12 +25,8 @@ import {
   DEFAULT_MAX_AX_TREES,
   DEFAULT_MAX_ENTRIES,
   DEFAULT_MAX_RENDER_BYTES,
-  drainOrphanedWatchTimelineEntries,
-  purgeAllWatchTimelines,
-  purgeWatchTimelineForConversation,
   readWatchScreenshot,
   renderWatchTimeline,
-  sweepOrphanedWatchTimelineEntries,
   WATCH_SCREENSHOT_MIME,
 } from "./watch-timeline.js";
 
@@ -490,199 +486,18 @@ describe("watch timeline", () => {
     expect(renderWatchTimeline(sessionId).totalEntries).toBe(0);
   });
 
-  test("purges a conversation's rows and the frames they carry", () => {
+  test("deleting a conversation rolls its timeline back with it", () => {
     const { sessionId, conversationId } = newSession();
-    const other = newSession();
-
-    appendObservation(sessionId, {
-      conversationId,
-      atMs: 1_000,
-      observation: { axTree: "window Mail", screenshot: SCREENSHOT_BASE64 },
-      attachScreenshot: true,
-    });
-    appendNarration(sessionId, {
-      conversationId,
-      atMs: 2_000,
-      text: "filing it here",
-    });
-    appendNarration(other.sessionId, {
-      conversationId: other.conversationId,
-      atMs: 1_000,
-      text: "a different conversation",
-    });
-
-    const [entryId] = renderWatchTimeline(sessionId).screenshotEntryIds;
-    expect(readWatchScreenshot(entryId)).not.toBeNull();
-
-    expect(purgeWatchTimelineForConversation(conversationId)).toBe(2);
-
-    expect(renderWatchTimeline(sessionId).totalEntries).toBe(0);
-    expect(readWatchScreenshot(entryId)).toBeNull();
-    expect(renderWatchTimeline(other.sessionId).totalEntries).toBe(1);
-  });
-
-  test("purges every session's rows and frames", () => {
-    const first = newSession();
-    const second = newSession();
-
-    for (const session of [first, second]) {
-      appendObservation(session.sessionId, {
-        conversationId: session.conversationId,
-        atMs: 1_000,
-        observation: { axTree: "window Mail", screenshot: SCREENSHOT_BASE64 },
-        attachScreenshot: true,
-      });
-    }
-
-    const entryIds = [first, second].map(
-      (session) => renderWatchTimeline(session.sessionId).screenshotEntryIds[0],
-    );
-    for (const id of entryIds) {
-      expect(readWatchScreenshot(id)).not.toBeNull();
-    }
-
-    expect(purgeAllWatchTimelines()).toBeGreaterThanOrEqual(2);
-
-    expect(renderWatchTimeline(first.sessionId).totalEntries).toBe(0);
-    expect(renderWatchTimeline(second.sessionId).totalEntries).toBe(0);
-    for (const id of entryIds) {
-      expect(readWatchScreenshot(id)).toBeNull();
-    }
-  });
-});
-
-describe("watch timeline orphan sweep", () => {
-  /**
-   * Delete the conversation row without going through `deleteConversation`,
-   * which purges the timeline on its way out. This is the state a purge that
-   * failed after the row was committed as deleted leaves behind, and the state
-   * a crash between the two writes leaves behind.
-   */
-  function orphanConversation(conversationId: string): void {
-    getSqlite()
-      .query("DELETE FROM conversations WHERE id = ?")
-      .run(conversationId);
-  }
-
-  test("drains a backlog larger than one sweep page", async () => {
-    // A single sweep is deliberately one page. Startup drains, because on an
-    // install where database maintenance never runs it is the only pass the
-    // residue will ever see.
-    await drainOrphanedWatchTimelineEntries();
-
-    const { sessionId, conversationId } = newSession();
-    const PAGE = 5_000;
-    // More than two pages on purpose: with a single leftover page, a `drain`
-    // that never looped would still clear the remainder in its one sweep and
-    // the test would pass without exercising the loop at all.
-    const TOTAL = PAGE * 2 + 25;
-    const sqlite = getSqlite();
-    const insert = sqlite.query(
-      "INSERT INTO watch_timeline_entries (id, session_id, conversation_id, at_ms, kind, text, created_at) VALUES (?, ?, ?, ?, 'narration', ?, ?)",
-    );
-    sqlite.exec("BEGIN");
-    for (let i = 0; i < TOTAL; i += 1) {
-      insert.run(`drain-${i}`, sessionId, conversationId, i, "step", i);
-    }
-    sqlite.exec("COMMIT");
-    orphanConversation(conversationId);
-
-    // One page, and the remainder is still there: this is what a single
-    // startup sweep would have left behind for good.
-    expect(sweepOrphanedWatchTimelineEntries()).toBe(PAGE);
-    expect(
-      sqlite
-        .query<
-          { n: number },
-          SQLQueryBindings[]
-        >("SELECT count(*) AS n FROM watch_timeline_entries WHERE conversation_id = ?")
-        .get(conversationId)!,
-    ).toEqual({ n: TOTAL - PAGE });
-
-    // The drain finishes the job, which takes two more pages.
-    expect(await drainOrphanedWatchTimelineEntries()).toBe(TOTAL - PAGE);
-    expect(
-      sqlite
-        .query<
-          { n: number },
-          SQLQueryBindings[]
-        >("SELECT count(*) AS n FROM watch_timeline_entries WHERE conversation_id = ?")
-        .get(conversationId)!,
-    ).toEqual({ n: 0 });
-  });
-
-  test("sweeps entries whose conversation is gone, frames included", () => {
-    // Drain anything earlier tests orphaned so the count below is this
-    // session's rows and nothing else.
-    sweepOrphanedWatchTimelineEntries();
-
-    const { sessionId, conversationId } = newSession();
-    appendObservation(sessionId, {
-      conversationId,
-      atMs: 1_000,
-      observation: { axTree: "window Mail", screenshot: SCREENSHOT_BASE64 },
-      attachScreenshot: true,
-    });
-    appendNarration(sessionId, {
-      conversationId,
-      atMs: 2_000,
-      text: "filing it here",
-    });
-    const [entryId] = renderWatchTimeline(sessionId).screenshotEntryIds;
-    expect(readWatchScreenshot(entryId)).not.toBeNull();
-
-    orphanConversation(conversationId);
-
-    expect(sweepOrphanedWatchTimelineEntries()).toBe(2);
-    expect(renderWatchTimeline(sessionId).totalEntries).toBe(0);
-    expect(readWatchScreenshot(entryId)).toBeNull();
-  });
-
-  test("leaves entries whose conversation still exists", () => {
-    sweepOrphanedWatchTimelineEntries();
-
-    const live = newSession();
-    const orphaned = newSession();
-    appendNarration(live.sessionId, {
-      conversationId: live.conversationId,
-      atMs: 1_000,
-      text: "still here",
-    });
-    appendNarration(orphaned.sessionId, {
-      conversationId: orphaned.conversationId,
-      atMs: 1_000,
-      text: "conversation deleted",
-    });
-
-    orphanConversation(orphaned.conversationId);
-
-    expect(sweepOrphanedWatchTimelineEntries()).toBe(1);
-    expect(renderWatchTimeline(orphaned.sessionId).totalEntries).toBe(0);
-    expect(renderWatchTimeline(live.sessionId).totalEntries).toBe(1);
-  });
-
-  test("reports nothing swept when there is nothing to sweep", () => {
-    sweepOrphanedWatchTimelineEntries();
-
-    expect(sweepOrphanedWatchTimelineEntries()).toBe(0);
-  });
-
-  test("reports nothing swept rather than throwing when the table is gone", () => {
-    const sqlite = getSqlite();
-    sqlite
-      .query(
-        "ALTER TABLE watch_timeline_entries RENAME TO watch_timeline_entries_hidden",
-      )
-      .run();
-    try {
-      expect(sweepOrphanedWatchTimelineEntries()).toBe(0);
-    } finally {
-      sqlite
-        .query(
-          "ALTER TABLE watch_timeline_entries_hidden RENAME TO watch_timeline_entries",
-        )
-        .run();
-    }
+    appendNarration(sessionId, { conversationId, atMs: 0, text: "private" });
+    const db = getSqlite();
+    expect(() =>
+      db.transaction(() => {
+        db.query("DELETE FROM conversations WHERE id=?").run(conversationId);
+        expect(renderWatchTimeline(sessionId).totalEntries).toBe(0);
+        throw new Error("rollback");
+      })(),
+    ).toThrow("rollback");
+    expect(renderWatchTimeline(sessionId).totalEntries).toBe(1);
   });
 });
 
@@ -694,9 +509,7 @@ describe("watch timeline orphan sweep", () => {
  *
  * `clearAll` is the sharpest case. Its bulk deletes run in a sqlite3
  * subprocess, so the daemon's event loop is free between them and an append
- * can land mid-wipe. The timeline purge is the wipe's last statement, after
- * `conversations` is emptied: an append that beat it is a row it deletes, and
- * one that follows it has no conversation to key itself to.
+ * can land mid-wipe. SQLite removes it when deleting the conversation.
  */
 
 // Keep the rest of the module real; only the Qdrant collection drop is
@@ -846,8 +659,7 @@ describe("an append that lands inside a clear-all", () => {
 
     // The append runs where the wipe is most exposed: mid-sequence, with
     // `conversations` still populated so its existence check has nothing to
-    // catch. Only the timeline purge coming after `conversations` keeps the
-    // row from surviving.
+    // catch. The conversation delete must take this entry with it.
     let landed: WatchAppendResult | null = null;
     appendDuringWipe = {
       onStatement: "DELETE FROM messages",

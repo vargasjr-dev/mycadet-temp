@@ -1128,8 +1128,7 @@ const accessRequestResolver: GuardianRequestResolver = {
         requestId: request.id,
         conversationId: request.sourceConversationId,
         // Leave-unverified is a silent park: the sender stays an `unverified`
-        // contact and is never told (per docs/trusted-contact-access.md — they
-        // only learn if they message again). Unlike `block`, this notice is
+        // contact and only learns if they message again. Unlike `block`, this notice is
         // always suppressed, in both denied and admitted modes; the
         // guardian-facing lifecycle signals still emit.
         suppressRequesterNotice: true,

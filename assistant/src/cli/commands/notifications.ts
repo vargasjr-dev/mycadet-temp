@@ -499,18 +499,17 @@ export function registerNotificationsCommand(program: Command): void {
               body.offset = offset.value;
             }
 
-            const result = await cliIpcCall<ListNotificationInboxPayload>(
-              "list_notification_inbox",
-              { body },
-            );
-
-            if (!result.ok) {
-              writeOutput(cmd, { ok: false, error: result.error });
-              process.exitCode = exitCodeFromIpcResult(result);
+            const {
+              listNotificationInbox,
+              listNotificationInboxRequestSchema,
+            } = await import("../../notifications/list-inbox.js");
+            const parsed = listNotificationInboxRequestSchema.safeParse(body);
+            if (!parsed.success) {
+              writeOutput(cmd, { ok: false, error: parsed.error.message });
+              process.exitCode = 2;
               return;
             }
-
-            const payload = result.result!;
+            const payload = listNotificationInbox(parsed.data);
             writeOutput(cmd, { ok: true, ...payload });
 
             if (!shouldOutputJson(cmd)) {

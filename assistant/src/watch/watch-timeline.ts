@@ -28,31 +28,13 @@
  * select around the column, so a session's pixels reach memory only when a
  * caller asks for a specific frame through {@link readWatchScreenshot}.
  *
- * Deletion needs no coordination beyond ordering. An append runs to completion
- * in one synchronous step, so nothing can land between its existence check and
- * its insert; every purge runs after the conversation rows it covers are
- * already gone. An append therefore either finishes before the purge, and is
- * swept by it, or starts after it and is refused by
- * {@link conversationStillExists}.
- *
- * A purge that never ran is not permanent. Nothing cascades into this table, so
- * a failed purge or a crash between the conversation delete and the purge would
- * otherwise strand frames of the user's screen for good;
- * {@link sweepOrphanedWatchTimelineEntries} deletes entries whose conversation
- * is gone, and reclaims them on the next startup or maintenance pass.
+ * SQLite deletes timeline rows in the same transaction as the conversation
+ * and rejects inserts for a conversation that has already disappeared.
  */
 
 import { randomUUID } from "node:crypto";
 
-import {
-  count,
-  desc,
-  eq,
-  inArray,
-  notExists,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { count, desc, eq, sql } from "drizzle-orm";
 
 import { escapeAxTreeContent } from "../context/outbound-sanitize.js";
 import { getDb } from "../persistence/db-connection.js";
@@ -257,16 +239,8 @@ function normalizeAtMs(atMs: number): number {
   return Number.isFinite(atMs) ? Math.max(0, Math.floor(atMs)) : 0;
 }
 
-/**
- * Whether the conversation an entry is keyed to is still in the store.
- *
- * This is what keeps an append from outliving a delete. Every purge runs after
- * the conversation rows it covers are gone, so an append that starts once a
- * purge could no longer reach it finds nothing to key itself to and is
- * refused. The check is a read rather than a foreign key because a cascade
- * would delete on the store's terms rather than refuse on the append's, and a
- * cascade cannot refuse a row that arrives afterwards at all.
- */
+// Give the caller a specific result for late observations. The insert trigger
+// also guards against a concurrent deletion from a different connection.
 function conversationStillExists(conversationId: string): boolean {
   return (
     getDb()
@@ -280,13 +254,6 @@ function conversationStillExists(conversationId: string): boolean {
 /** The row an append writes, screenshot included. */
 type WatchTimelineRow = typeof watchTimelineEntries.$inferInsert;
 
-/**
- * Persist one entry, refusing one a deletion has overtaken.
- *
- * The check and the insert are one synchronous step, so no purge can run
- * between them: the entry either predates the purge that covers it or is
- * turned away here.
- */
 function insertEntry(row: WatchTimelineRow): WatchAppendResult {
   if (!conversationStillExists(row.conversationId)) {
     log.debug(
@@ -693,155 +660,4 @@ export function renderWatchTimeline(
       .filter((entry) => entry.screenshotBytes !== null)
       .map((entry) => entry.id),
   };
-}
-
-/**
- * Delete the timeline entries matching `where` and return how many went.
- *
- * One statement takes the narration, the screen, and the pixels together, and
- * `RETURNING` counts them without a second pass. It runs in process and
- * synchronously, which is what makes it uninterruptible: no append can slip
- * between the rows this statement matches and the rows it removes.
- */
-function purgeEntries(where: SQL | undefined): number {
-  return getDb()
-    .delete(watchTimelineEntries)
-    .where(where)
-    .returning({ id: watchTimelineEntries.id })
-    .all().length;
-}
-
-/**
- * Delete every timeline entry belonging to a conversation and return how many
- * went. Every conversation-delete path calls this: the entries hold frames of
- * the user's screen, so a delete that left them behind would strand the
- * conversation's most sensitive artifact in the database.
- *
- * Call it after the `conversations` row is gone. An append that arrives later
- * has nothing to key itself to and is refused, so the purge is the last thing
- * that has to reach a timeline row rather than one step among several.
- */
-export function purgeWatchTimelineForConversation(
-  conversationId: string,
-): number {
-  return purgeEntries(eq(watchTimelineEntries.conversationId, conversationId));
-}
-
-/**
- * Delete every timeline entry in the store and return how many went. The
- * clear-all wipe's counterpart to
- * {@link purgeWatchTimelineForConversation}, with the same ordering
- * requirement: it runs after `conversations` is emptied, so an append racing
- * the wipe either lands before this statement and is swept by it or arrives
- * afterwards and is refused.
- */
-export function purgeAllWatchTimelines(): number {
-  return purgeEntries(undefined);
-}
-
-/**
- * Entries one sweep pass removes.
- *
- * A session runs to hundreds of entries, so a pass covers several whole
- * sessions of residue while the statements it issues stay bounded rather than
- * scaling with however large a backlog grew. Anything past the bound is left
- * for the next pass.
- */
-const MAX_SWEEP_ENTRIES = 5_000;
-
-/**
- * Delete timeline entries whose conversation is no longer in the store and
- * return how many went.
- *
- * This is the recovery path for a purge that did not happen.
- * {@link purgeWatchTimelineForConversation} runs after the `conversations` row
- * is already committed as deleted, so its caller reports a completed delete
- * even when the purge fails, and a crash between those two writes leaves the
- * same residue. Nothing cascades into this table, so without a sweep either
- * case keeps narration, AX trees, and screenshots of the user for as long as
- * the database lives.
- *
- * Two bounded statements rather than one anti-join `DELETE`: a `LIMIT`ed select
- * picks a page of orphan ids, then the delete matches them by primary key.
- * Conversation ids are never reused, so a row the select called an orphan is
- * still one by the time the delete runs.
- *
- * Best-effort and idempotent. It runs from daemon startup and from database
- * maintenance, neither of which has anything useful to do with a failure, so a
- * failing statement logs and reports nothing swept and the next pass tries
- * again; a second run over swept rows finds none.
- */
-export function sweepOrphanedWatchTimelineEntries(): number {
-  try {
-    const db = getDb();
-    const orphanIds = db
-      .select({ id: watchTimelineEntries.id })
-      .from(watchTimelineEntries)
-      .where(
-        notExists(
-          db
-            .select({ id: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, watchTimelineEntries.conversationId)),
-        ),
-      )
-      .limit(MAX_SWEEP_ENTRIES)
-      .all()
-      .map((row) => row.id);
-    if (orphanIds.length === 0) {
-      return 0;
-    }
-    return purgeEntries(inArray(watchTimelineEntries.id, orphanIds));
-  } catch (err) {
-    log.warn({ err }, "Failed to sweep orphaned watch timeline entries");
-    return 0;
-  }
-}
-
-/**
- * How many pages one drain will take before it stops.
- *
- * A ceiling on the work a single drain can do, not on the backlog it expects:
- * at {@link MAX_SWEEP_ENTRIES} a page this covers half a million rows, far past
- * any plausible residue. It exists so a page that reports rows swept without
- * shrinking the orphan set cannot spin, and whatever a capped drain leaves is
- * picked up by the next one.
- */
-const MAX_SWEEP_PASSES = 100;
-
-/**
- * Sweep until a pass comes back short, and return everything it removed.
- *
- * {@link sweepOrphanedWatchTimelineEntries} is deliberately one page, which is
- * what the periodic maintenance pass wants: bounded work on a tick that has
- * other things to do. Startup wants the opposite. It runs once, and on an
- * install where database maintenance never runs (it is driven by the memory
- * plugin's jobs worker, so a disabled plugin or `memory.enabled: false` stops
- * it), a single page is the only sweep the residue will ever see. A backlog
- * larger than one page would then keep narration, AX trees, and screenshots of
- * the user for the life of the database, which is the outcome the sweep exists
- * to prevent.
- *
- * A short page means the orphan set is exhausted, so the drain stops there
- * rather than paying for a pass that finds nothing. A failing page reports zero
- * and ends the drain; the next startup tries again.
- *
- * Async only to yield between pages. A page is a synchronous select and a
- * synchronous delete of rows carrying image blobs, and the caller runs at
- * startup with the HTTP server already bound, so a multi-page drain that never
- * came up for air would hold the event loop through every one of them and stall
- * requests the server has begun accepting. Yielding costs a macrotask per page
- * and gives that time back.
- */
-export async function drainOrphanedWatchTimelineEntries(): Promise<number> {
-  let total = 0;
-  for (let pass = 0; pass < MAX_SWEEP_PASSES; pass += 1) {
-    const swept = sweepOrphanedWatchTimelineEntries();
-    total += swept;
-    if (swept < MAX_SWEEP_ENTRIES) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-  return total;
 }

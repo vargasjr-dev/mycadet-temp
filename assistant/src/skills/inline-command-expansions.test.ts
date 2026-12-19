@@ -315,8 +315,6 @@ describe("parseInlineCommandExpansions", () => {
  *    ignored by the parser and not treated as live commands — verified by
  *    fixture coverage below.
  *
- * See assistant/docs/skills.md "Inline Command Expansions" for the full
- * syntax specification and security model.
  */
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -474,53 +472,5 @@ describe("inline skill authoring guard", () => {
 
     expect(result.expansions).toHaveLength(0);
     expect(result.errors).toHaveLength(0);
-  });
-
-  test("skills docs file itself contains no accidentally live inline expansion tokens", () => {
-    // The skills.md documentation describes the `!\`command\`` syntax
-    // extensively. Verify that all examples are inside fenced code blocks
-    // and the parser does not detect any live or malformed tokens.
-    const docsPath = join(import.meta.dir, "../../docs", "skills.md");
-    if (!existsSync(docsPath)) {
-      // Skip if the docs file doesn't exist (should not happen in normal checkout)
-      return;
-    }
-
-    const content = readFileSync(docsPath, "utf-8");
-    const result = parseInlineCommandExpansions(content);
-
-    if (result.errors.length > 0) {
-      const message = [
-        "assistant/docs/skills.md contains malformed inline command expansion tokens.",
-        "Ensure all examples are inside fenced code blocks.",
-        "",
-        "Errors:",
-        ...result.errors.map(
-          (e) =>
-            `  - ${e.reason} at offset ${e.offset}: ${JSON.stringify(e.raw)}`,
-        ),
-      ].join("\n");
-
-      expect(result.errors, message).toEqual([]);
-    }
-
-    // Also verify no tokens are accidentally detected as live expansions
-    // outside of fenced code blocks. The docs should only have examples
-    // inside fences.
-    if (result.expansions.length > 0) {
-      const message = [
-        "assistant/docs/skills.md has inline expansion tokens outside fenced code blocks.",
-        "These would be treated as live commands if the file were loaded as a skill.",
-        "Move all examples inside ``` or ~~~ fenced blocks.",
-        "",
-        "Live tokens found:",
-        ...result.expansions.map(
-          (e) =>
-            "  - !" + "`" + e.command + "`" + " at offset " + e.startOffset,
-        ),
-      ].join("\n");
-
-      expect(result.expansions, message).toEqual([]);
-    }
   });
 });

@@ -25,4 +25,4 @@ This policy covers the code in this repository, including:
 
 ## Security Model
 
-For details on Cadet's security architecture — including sandboxing, credential storage, permission modes, and trust rules — see the [Security Architecture documentation](assistant/docs/architecture/security.md).
+For details on Cadet's security architecture — including sandboxing, credential storage, permission modes, and trust rules — see the [Security Architecture documentation](https://www.mycadet.ai/docs/developer-guide/internals/security).

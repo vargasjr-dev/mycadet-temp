@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import {
   type FeedItem,
   type FeedItemGuardianRequest,
@@ -10,17 +7,9 @@ import {
 } from "../api/responses/notification-inbox.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { broadcastMessage } from "../runtime/assistant-event-hub.js";
-import { getDataDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import { parseFeedFile } from "./legacy-inbox.js";
-
 const log = getLogger("notification-inbox");
 type InboxDb = ReturnType<typeof getSqlite>;
-
-export const LEGACY_INBOX_FILENAME = "home-feed.json";
-export function getLegacyInboxPath(): string {
-  return join(getDataDir(), LEGACY_INBOX_FILENAME);
-}
 
 function put(db: InboxDb, item: FeedItem): void {
   const expiry = Date.parse(item.expiresAt ?? "");
@@ -39,60 +28,6 @@ function timestamp(db: InboxDb) {
     .get()?.updated_at;
 }
 
-// Import on first access, after workspace migrations normalize older files.
-// The second check under the write lock prevents another worker replaying
-// stale JSON over a read/dismiss action. Never update the legacy file.
-function initialize(db: InboxDb): string {
-  const current = timestamp(db);
-  if (current !== undefined) {
-    return current;
-  }
-  return db
-    .transaction(() => {
-      const existing = timestamp(db);
-      if (existing !== undefined) {
-        return existing;
-      }
-      let updatedAt = new Date(0).toISOString();
-      let raw: string | undefined;
-      try {
-        raw = readFileSync(getLegacyInboxPath(), "utf8");
-      } catch (err) {
-        if (!(err instanceof Error && "code" in err && err.code === "ENOENT")) {
-          throw err;
-        }
-      }
-      if (raw !== undefined) {
-        let legacy;
-        try {
-          legacy = parseFeedFile(JSON.parse(raw));
-        } catch (err) {
-          log.warn(
-            { err },
-            "Invalid legacy inbox, preserving file and starting empty",
-          );
-        }
-        if (legacy) {
-          if (legacy.droppedCount) {
-            log.warn(
-              { droppedCount: legacy.droppedCount },
-              "Skipped malformed legacy notifications",
-            );
-          }
-          updatedAt = legacy.updatedAt;
-          for (const item of legacy.items) {
-            put(db, item);
-          }
-        }
-      }
-      db.query("INSERT INTO notification_inbox_state VALUES (1, ?)").run(
-        updatedAt,
-      );
-      return updatedAt;
-    })
-    .immediate();
-}
-
 function items(db: InboxDb): FeedItem[] {
   return db
     .query<{ payload: string }, [number]>(
@@ -104,10 +39,9 @@ function items(db: InboxDb): FeedItem[] {
 
 export function readNotificationInbox() {
   const db = getSqlite();
-  initialize(db);
   return db.transaction(() => ({
     items: items(db).sort(compareFeedItems),
-    updatedAt: timestamp(db)!,
+    updatedAt: timestamp(db) ?? new Date(0).toISOString(),
   }))();
 }
 
@@ -117,7 +51,6 @@ function write<T>(apply: (db: InboxDb) => T, failure: T): T {
   let result;
   try {
     const db = getSqlite();
-    initialize(db);
     result = db
       .transaction(() => {
         db.query("DELETE FROM notification_inbox WHERE expires_at <= ?").run(
@@ -126,7 +59,7 @@ function write<T>(apply: (db: InboxDb) => T, failure: T): T {
         const value = apply(db);
         const updatedAt = new Date().toISOString();
         db.query(
-          "UPDATE notification_inbox_state SET updated_at=? WHERE singleton=1",
+          `INSERT INTO notification_inbox_state(singleton,updated_at) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET updated_at=excluded.updated_at`,
         ).run(updatedAt);
         const newItemCount = db
           .query<
