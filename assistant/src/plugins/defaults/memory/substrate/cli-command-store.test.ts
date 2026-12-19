@@ -121,10 +121,6 @@ mock.module("../anisotropy.js", () => ({
   applyCorrectionIfCalibrated: async (v: number[]) => v,
 }));
 
-mock.module("./page-index.js", () => ({
-  invalidatePageIndex: () => {},
-}));
-
 mock.module("./qdrant.js", () => ({
   upsertConceptPageEmbedding: async (params: UpsertCall) => {
     if (state.upsertThrows) {

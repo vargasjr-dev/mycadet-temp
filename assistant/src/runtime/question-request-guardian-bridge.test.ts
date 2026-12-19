@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { initializeDb } from "../persistence/db-init.js";
 
 const emitSignalMock = mock(
   (_params: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -35,11 +36,9 @@ mock.module("../notifications/guardian-delivery-recorder.js", () => ({
 mock.module("./channel-verification-service.js", () => ({
   getGuardianBinding: () => Promise.resolve(binding),
 }));
-// The cadet-card pin mirrors the target conversation's source; no DB here,
-// so resolve "conversation not found" and let the helper fall back to "user".
-mock.module("../persistence/conversation-crud.js", () => ({
-  getConversation: () => null,
-}));
+
+// No matching conversation, so the card falls back to the user source.
+await initializeDb();
 
 const { bridgeQuestionRequestToGuardian } =
   await import("./question-request-guardian-bridge.js");

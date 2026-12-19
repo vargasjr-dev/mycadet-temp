@@ -63,12 +63,6 @@ import {
 } from "./schedule-routes.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
-mock.module("../../heartbeat/heartbeat-service.js", () => ({
-  HeartbeatService: {
-    getInstance: () => null,
-  },
-}));
-
 const getOrCreateCalls: Array<{
   conversationId: string;
   options?: Record<string, unknown>;

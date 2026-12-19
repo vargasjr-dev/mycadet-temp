@@ -41,14 +41,6 @@ mock.module("../channels/gateway-guardian-requests.js", () => ({
     guardianRequests.get(id) ?? null,
 }));
 
-// Callback handoff helper dependencies — cut the real notification graph.
-mock.module("../contacts/contact-store.js", () => ({
-  findContactChannel: () => null,
-}));
-mock.module("../runtime/member-verdict-cache.js", () => ({
-  getCachedMemberAcl: () => null,
-}));
-
 let emitSignalCalls: Array<Record<string, unknown>> = [];
 mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: (params: Record<string, unknown>) => {
@@ -77,12 +69,15 @@ mock.module("./call-store.js", () => ({
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { initializeDb } from "../persistence/db-init.js";
 import {
   GuardianWaitController,
   type GuardianWaitControllerDeps,
   type GuardianWaitResolutionContext,
   IN_WAIT_REPLY_COOLDOWN_MS,
 } from "./guardian-wait-controller.js";
+
+await initializeDb();
 
 // Seed the intervals the wait controller reads from config. All values sit at
 // or near the schema minimums so fake-timer advances stay small; polling and

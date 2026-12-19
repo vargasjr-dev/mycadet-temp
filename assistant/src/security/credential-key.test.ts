@@ -8,15 +8,6 @@ import { credentialKey } from "./credential-key.js";
 
 const mockSecureKeys = useMemorySecureKeys();
 
-// Spread the real module: mocks are shared across files in a combined run,
-mock.module("../calls/twilio-rest.js", () => ({
-  hasTwilioCredentials: () => false,
-}));
-
-mock.module("../calls/twilio-config.js", () => ({
-  resolveTwilioPhoneNumber: () => undefined,
-}));
-
 type SocketHealth = {
   channel: string;
   status: "connected" | "disconnected" | "not_configured" | "unsupported";

@@ -6,28 +6,13 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { invalidateConfigCache } from "../../config/loader.js";
 import { ROUTES } from "./heartbeat-routes.js";
 import type { RouteDefinition } from "./types.js";
-
-// ─── Module mocks ──────────────────────────────────────────────────────────
-
-// Stub the heartbeat service so the response-path's getInstance() returns
-// undefined (no scheduler running in tests).
-mock.module("../../heartbeat/heartbeat-service.js", () => ({
-  HeartbeatService: {
-    getInstance: () => undefined,
-  },
-}));
-
-mock.module("../../schedule/schedule-timezone.js", () => ({
-  resolveScheduleTimezone: (explicit: string | null | undefined) =>
-    explicit ?? "America/Los_Angeles",
-}));
 
 // ─── Setup ─────────────────────────────────────────────────────────────────
 
@@ -157,7 +142,14 @@ describe("getHeartbeatConfig handler", () => {
   test("returns the resolved timezone separately from the stored override", async () => {
     writeFileSync(
       configPath,
-      JSON.stringify({ heartbeat: { enabled: true } }, null, 2) + "\n",
+      JSON.stringify(
+        {
+          heartbeat: { enabled: true },
+          ui: { userTimezone: "America/Los_Angeles" },
+        },
+        null,
+        2,
+      ) + "\n",
     );
     invalidateConfigCache();
 

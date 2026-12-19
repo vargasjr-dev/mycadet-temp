@@ -104,10 +104,6 @@ mock.module("../guardian-action-service.js", () => ({
   processGuardianDecision: async () => ({ ok: true, applied: true }),
 }));
 
-mock.module("./channel-route-shared.js", () => ({
-  parseCallbackData: () => null,
-}));
-
 // Defer route import until after mocks are installed.
 const { ROUTES } = await import("./surface-action-routes.js");
 const { NotFoundError } = await import("./errors.js");

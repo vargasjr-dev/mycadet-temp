@@ -101,11 +101,6 @@ const upsertContactChannelMock = mock(
     return localResult;
   },
 );
-const actualContactStore = await import("./contact-store.js");
-mock.module("./contact-store.js", () => ({
-  ...actualContactStore,
-  findContactChannel: () => null,
-}));
 
 const actualContactsWrite = await import("./contacts-write.js");
 mock.module("./contacts-write.js", () => ({
