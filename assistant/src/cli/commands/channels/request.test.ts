@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 // command never takes that path. The exit-code helpers stay real, so the
 // tests assert the mapping that ships.
 const ipcCalls: string[] = [];
+let requestError: Error | undefined;
 const handleRequestCalls: Array<{ body: Record<string, unknown> }> = [];
 
 const actualCliClient = await import("../../../ipc/cli-client.js");
@@ -20,6 +21,9 @@ mock.module("../../../ipc/cli-client.js", () => ({
 mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
   handleRequest: async (args: { body: Record<string, unknown> }) => {
     handleRequestCalls.push(args);
+    if (requestError) {
+      throw requestError;
+    }
     return {
       ok: true,
       status: 200,
@@ -41,6 +45,7 @@ const { exitCodeFromIpcResult } = actualCliClient;
 beforeEach(() => {
   ipcCalls.length = 0;
   handleRequestCalls.length = 0;
+  requestError = undefined;
 });
 
 /**
@@ -149,11 +154,7 @@ describe("assistant channels request", () => {
   });
 
   test("names the channel command, not the OAuth one, in its diagnostics hint", async () => {
-    mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
-      handleRequest: async () => {
-        throw new Error("boom");
-      },
-    }));
+    requestError = new Error("boom");
 
     const { stderr, exitCode } = await runChannelsRequest([
       "slack",
@@ -167,15 +168,11 @@ describe("assistant channels request", () => {
 
   test("a structured route failure keeps the JSON envelope and the hint", async () => {
     const { RouteError } = await import("../../../runtime/routes/errors.js");
-    mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
-      handleRequest: async () => {
-        throw new RouteError(
-          "Provider not configured: slack_channel",
-          "NOT_FOUND",
-          404,
-        );
-      },
-    }));
+    requestError = new RouteError(
+      "Provider not configured: slack_channel",
+      "NOT_FOUND",
+      404,
+    );
 
     const { stdout, exitCode } = await runChannelsRequest([
       "slack",

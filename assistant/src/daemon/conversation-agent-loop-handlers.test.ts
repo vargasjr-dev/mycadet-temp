@@ -28,6 +28,7 @@ import type { AgentEvent } from "../agent/loop.js";
 import type { AssistantEvent, AssistantEventEnvelope } from "../api/index.js";
 import { readSlackMetadataFromMessageMetadata } from "../messaging/providers/slack/message-metadata.js";
 import { getConversationPersistedSeq } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { AnthropicProvider } from "../providers/anthropic/client.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 import { isNativeWebSearchCapableProvider } from "../providers/registry.js";
@@ -64,6 +65,8 @@ import {
   selectFinalComputerUseScreenshotCandidate,
 } from "./conversation-agent-loop-handlers.js";
 import type { TrustContext } from "./trust-context-types.js";
+
+await initializeDb();
 
 // ---------------------------------------------------------------------------
 // Mock Anthropic SDK — must be before importing the provider
@@ -1082,12 +1085,6 @@ mock.module("../persistence/llm-request-log-store.js", () => ({
   recordRequestLog: () => {},
   backfillMessageIdOnLogs: () => {},
 }));
-mock.module("../plugins/defaults/memory/memory-recall-log-store.js", () => ({
-  backfillMemoryRecallLogMessageId: () => {},
-}));
-mock.module("../plugins/defaults/memory/v2/activation-log-store.js", () => ({
-  backfillMemoryV2ActivationMessageId: () => {},
-}));
 
 const recordedOutboundPosts: Array<Record<string, string>> = [];
 mock.module("../persistence/delivery-crud.js", () => ({
@@ -1102,10 +1099,6 @@ mock.module("../runtime/gateway-client.js", () => ({
     ok: true,
     ...(nextDeliveryTs ? { ts: nextDeliveryTs } : {}),
   }),
-}));
-
-mock.module("../persistence/attachments-store.js", () => ({
-  getAttachmentMetadataForMessage: () => [],
 }));
 
 function makeDeps(

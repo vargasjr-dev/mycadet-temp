@@ -8,12 +8,15 @@
  * stale redirect URI produces authorization requests the server rejects,
  * and re-registering unnecessarily is the accumulation this exists to stop.
  */
+import { writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import * as secureKeysModule from "../security/secure-keys.js";
+import { getWorkspacePromptPath } from "../util/layout.js";
 import type { McpOAuthCredentialTarget } from "./credential-target.js";
 
 const CALLBACK_URL =
@@ -23,28 +26,14 @@ const DIRECT_CALLBACK_URL = `${PUBLIC_BASE_URL}/webhooks/oauth/callback`;
 const CLIENT_METADATA_URL = `${PUBLIC_BASE_URL}/oauth/client-metadata.json`;
 
 let resolvedCallbackUrl = CALLBACK_URL;
-let publicBaseUrl: string | undefined = PUBLIC_BASE_URL;
+writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Jarvis\n");
 
 mock.module("../inbound/cloud-callback-registration.js", () => ({
   resolveCallbackUrl: async () => resolvedCallbackUrl,
 }));
 
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  getOAuthCallbackUrl: () => `${publicBaseUrl}/webhooks/oauth/callback`,
-  getMcpOAuthClientMetadataUrl: () =>
-    `${publicBaseUrl}/oauth/client-metadata.json`,
-}));
-
-mock.module("../config/loader.js", () => ({
-  getConfig: () => ({ ingress: { publicBaseUrl } }),
-}));
-
 /** In-memory stand-in for the credential store. */
 const { store, setAllUnreachable } = useFaultableSecureKeyMap();
-
-mock.module("../daemon/identity-helpers.js", () => ({
-  getAssistantName: () => "Jarvis",
-}));
 
 import { setCloudAssistantId } from "../config/env.js";
 setCloudAssistantId("019d6d4f-6dbd-779f-91d3-cb273b9429a5");
@@ -99,7 +88,7 @@ beforeEach(() => {
   store.clear();
   setAllUnreachable(false);
   resolvedCallbackUrl = CALLBACK_URL;
-  publicBaseUrl = PUBLIC_BASE_URL;
+  setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
 });
 
 describe("McpOAuthProvider client registration reuse", () => {
@@ -266,7 +255,8 @@ describe("McpOAuthProvider client metadata", () => {
   });
 
   test("preserves DCR fallback when direct ingress is not HTTPS", async () => {
-    publicBaseUrl = "http://localhost:8501/assistant-123";
+    const publicBaseUrl = "http://localhost:8501/assistant-123";
+    setConfig("ingress", { publicBaseUrl });
     resolvedCallbackUrl = `${publicBaseUrl}/webhooks/oauth/callback`;
     const provider = newProvider();
 

@@ -6,27 +6,15 @@
  * Mirrors the mocked-dependency collector pattern used in
  * tool-result-metadata-plumbing.test.ts.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
+import { z } from "zod";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
-
-// The finalize path indexes tool-result messages into memory; keep it inert
-// (the old partial mock omitted memory, leaving it disabled) so no real
-// embedding backend is touched.
-setConfig("memory", { enabled: false, v2: { enabled: false } });
-
-mock.module("../persistence/llm-request-log-store.js", () => ({
-  recordRequestLog: () => {},
-  backfillMessageIdOnLogs: () => {},
-}));
-
-// ── Imports (after mocks) ─────────────────────────────────────────────────────
-import { z } from "zod";
-
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { Message } from "../providers/types.js";
 import { WEB_SEARCH_BACKEND_FAILURE_MESSAGE } from "../tools/network/web-search-error.js";
 import type {
@@ -38,6 +26,10 @@ import {
   dispatchAgentEvent,
 } from "./conversation-agent-loop-handlers.js";
 import { stripHistoricalWebSearchResults } from "./web-search-history.js";
+
+// Keep tool-result finalization from invoking the embedding backend.
+setConfig("memory", { enabled: false, v2: { enabled: false } });
+await initializeDb();
 
 type ToolResultEvent = Extract<AssistantEvent, { type: "tool_result" }>;
 

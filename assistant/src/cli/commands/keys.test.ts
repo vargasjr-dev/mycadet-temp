@@ -31,10 +31,10 @@ interface DeleteResultStub {
   code?: string;
 }
 
-let mockSetSecureKeyViaDaemon = mock<typeof setSecureKeyViaDaemon>(() =>
+const mockSetSecureKeyViaDaemon = mock<typeof setSecureKeyViaDaemon>(() =>
   Promise.resolve({ ok: true }),
 );
-let mockDeleteSecureKeyViaDaemon = mock<typeof deleteSecureKeyViaDaemon>(
+const mockDeleteSecureKeyViaDaemon = mock<typeof deleteSecureKeyViaDaemon>(
   (): Promise<DeleteResultStub> => Promise.resolve({ result: "deleted" }),
 );
 
@@ -57,12 +57,8 @@ let savedSkillContextJson: string | undefined;
 beforeEach(() => {
   // Any stray direct secure-keys write lands in memory, not the vault.
   useMemorySecureKeys();
-  mockSetSecureKeyViaDaemon = mock<typeof setSecureKeyViaDaemon>(() =>
-    Promise.resolve({ ok: true }),
-  );
-  mockDeleteSecureKeyViaDaemon = mock<typeof deleteSecureKeyViaDaemon>(
-    (): Promise<DeleteResultStub> => Promise.resolve({ result: "deleted" }),
-  );
+  mockSetSecureKeyViaDaemon.mockClear();
+  mockDeleteSecureKeyViaDaemon.mockClear();
   savedConversationId = process.env.__CONVERSATION_ID;
   savedSkillContextJson = process.env.__SKILL_CONTEXT_JSON;
   delete process.env.__CONVERSATION_ID;
@@ -89,11 +85,6 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 async function runKeysCommand(...args: string[]) {
-  mock.module("../lib/daemon-credential-client.js", () => ({
-    setSecureKeyViaDaemon: mockSetSecureKeyViaDaemon,
-    deleteSecureKeyViaDaemon: mockDeleteSecureKeyViaDaemon,
-  }));
-
   const { registerKeysCommand } = await import("./keys.js");
 
   return runCliCommand(registerKeysCommand, args);
@@ -210,7 +201,7 @@ describe("assistant keys delete (in-use guard)", () => {
 
   test("names dependent connections and points at --force when refused", async () => {
     // GIVEN a key an LLM provider connection resolves its auth through
-    mockDeleteSecureKeyViaDaemon = mock(
+    mockDeleteSecureKeyViaDaemon.mockImplementationOnce(
       (): Promise<DeleteResultStub> =>
         Promise.resolve({
           result: "error",

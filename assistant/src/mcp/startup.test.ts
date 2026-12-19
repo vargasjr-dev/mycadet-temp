@@ -44,13 +44,6 @@ mock.module("./manager.js", () => ({
   stopMcpServerManager: stopManager,
 }));
 
-// Plugin-declared servers are read off disk, so leaving this real would make
-// "no servers configured" depend on which plugins the machine running the
-// tests happens to have installed.
-mock.module("../plugins/mcp-servers.js", () => ({
-  readPluginMcpServers: () => ({ servers: [], issues: [] }),
-}));
-
 const { restartConfiguredMcpServers, startConfiguredMcpServers } =
   await import("./startup.js");
 const { __resetRegistryForTesting, getTool } =

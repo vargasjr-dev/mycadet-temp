@@ -44,7 +44,6 @@ const mockPinoLogger = Object.assign(() => mockChildLogger, {
   multistream: () => ({}),
 });
 mock.module("pino", () => ({ default: mockPinoLogger }));
-mock.module("pino-pretty", () => ({ default: () => ({}) }));
 
 mock.module("node:fs", () => ({
   writeFileSync: writeFileSyncFn,

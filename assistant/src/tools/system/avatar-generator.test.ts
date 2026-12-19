@@ -261,9 +261,6 @@ mock.module("pino", () => {
     default: pino,
   };
 });
-mock.module("pino-pretty", () => ({
-  default: () => ({ write: () => true }),
-}));
 mock.module("@google/genai", () => ({
   GoogleGenAI: class {
     models = {
