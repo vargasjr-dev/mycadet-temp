@@ -24,10 +24,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 setHubPublishOverrideForTesting(async () => {});
 
-mock.module("../../runtime/assistant-event.js", () => ({
-  buildAssistantEvent: () => ({}),
-}));
-
 // ── Session runtime assembly mock ──────────────────────────────────
 
 mock.module("../../daemon/conversation-runtime-assembly.js", () => ({

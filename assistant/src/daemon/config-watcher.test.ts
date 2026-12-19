@@ -123,10 +123,6 @@ mock.module("./mcp-reload-service.js", () => ({
   },
 }));
 
-mock.module("../signals/user-message.js", () => ({
-  handleUserMessageSignal: async () => {},
-}));
-
 // The watcher reacts to file changes by calling these directly; capture the
 // reaction counts so tests can assert dispatch without driving real eviction
 // or client broadcasts.
@@ -746,13 +742,4 @@ mock.module("../persistence/cleanup-schedule-state.js", () => ({
   },
   getLastScheduledCleanupEnqueueMs: () => 0,
   markScheduledCleanupEnqueued: () => {},
-}));
-mock.module("../signals/cancel.js", () => ({
-  handleCancelSignal: () => {},
-}));
-mock.module("../signals/conversation-undo.js", () => ({
-  handleConversationUndoSignal: () => {},
-}));
-mock.module("../signals/emit-event.js", () => ({
-  handleEmitEventSignal: () => {},
 }));
