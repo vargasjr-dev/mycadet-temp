@@ -11,6 +11,7 @@ import { createAbortReason } from "../../util/abort-reasons.js";
 import { ProviderError } from "../../util/errors.js";
 import type { Message, ProviderEvent } from "../types.js";
 import {
+  mapNeutralToolChoiceForResponses,
   OpenAIResponsesProvider,
   OpenAIResponsesProvider as ReExportedResponsesProvider,
 } from "./responses-provider.js";
@@ -2475,5 +2476,21 @@ describe("OpenAIResponsesProvider resolvedEndpoint", () => {
 
     // AND that endpoint reflects the configured host
     expect(response.resolvedEndpoint).toContain("responses.example.test");
+  });
+});
+
+describe("mapNeutralToolChoiceForResponses (Responses API wire format)", () => {
+  // The Responses API named shape omits the chat-completions function wrapper.
+  test("uses the un-nested named-function shape", () => {
+    // GIVEN the neutral tool_choice union
+    // WHEN mapped to the Responses API format
+    // THEN string variants match and the named shape has no `function` wrapper
+    expect(mapNeutralToolChoiceForResponses({ type: "auto" })).toBe("auto");
+    expect(mapNeutralToolChoiceForResponses({ type: "any" })).toBe("required");
+    expect(mapNeutralToolChoiceForResponses({ type: "none" })).toBe("none");
+    expect(
+      mapNeutralToolChoiceForResponses({ type: "tool", name: "bash" }),
+    ).toEqual({ type: "function", name: "bash" });
+    expect(mapNeutralToolChoiceForResponses({ type: "bogus" })).toBeUndefined();
   });
 });
