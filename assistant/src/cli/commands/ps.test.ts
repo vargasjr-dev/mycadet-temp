@@ -24,8 +24,6 @@ let mockResponse: {
   statusCode?: number;
 } = { ok: true, result: { processes: [] } };
 
-let logLines: string[] = [];
-
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -39,21 +37,6 @@ mock.module("../../ipc/cli-client.js", () => ({
     process.stderr.write((r.error ?? "error") + "\n");
     process.exit(1);
   },
-}));
-
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-  getCliLogger: () => ({
-    info: (msg: string) => logLines.push(msg),
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -116,7 +99,6 @@ async function runPsCommand(
 
 beforeEach(() => {
   ipcCalls = [];
-  logLines = [];
   mockResponse = { ok: true, result: { processes: [] } };
   process.exitCode = 0;
 });
@@ -162,9 +144,8 @@ describe("ps table", () => {
         ],
       },
     };
-    await runPsCommand();
+    const { stdout } = await runPsCommand();
     expect(ipcCalls).toEqual([{ method: "ps" }]);
-    const text = logLines.join("\n");
     for (const header of [
       "PROCESS",
       "PID",
@@ -173,23 +154,22 @@ describe("ps table", () => {
       "CPU",
       "RAM",
     ]) {
-      expect(text).toContain(header);
+      expect(stdout).toContain(header);
     }
-    expect(text).not.toContain("workspace");
-    expect(text).toContain("tool:bash");
-    expect(text).toContain("conv-123");
-    expect(text).toContain("224.3%");
-    expect(text).toContain("3072.0 MiB");
-    expect(text).toContain("0.0%");
-    expect(logLines.filter((line) => line.startsWith("─"))).toHaveLength(2);
-    const child = logLines.find((line) => line.startsWith("  bash"))!;
+    expect(stdout).not.toContain("workspace");
+    expect(stdout).toContain("tool:bash");
+    expect(stdout).toContain("conv-123");
+    expect(stdout).toContain("224.3%");
+    expect(stdout).toContain("3072.0 MiB");
+    expect(stdout).toContain("0.0%");
+    const lines = stdout.split("\n");
+    expect(lines.filter((line) => line.startsWith("─"))).toHaveLength(2);
+    const child = lines.find((line) => line.startsWith("  bash"))!;
     expect(child.indexOf("…")).toBe(14);
     expect(child.slice(0, 30)).toHaveLength(30);
     expect(child.slice(30, 32)).toBe("  ");
-    expect(
-      logLines.find((line) => line.startsWith("    bun test")),
-    ).toBeDefined();
-    const root = logLines.find((line) => line.startsWith("assistant"))!;
+    expect(lines.find((line) => line.startsWith("    bun test"))).toBeDefined();
+    const root = lines.find((line) => line.startsWith("assistant"))!;
     expect(root.indexOf("tool:bash")).toBe(-1);
     expect(root.indexOf("%")).toBe(child.indexOf("%"));
   });
@@ -207,14 +187,14 @@ describe("ps table", () => {
         ],
       },
     };
-    await runPsCommand();
-    expect(logLines.join("\n")).toContain("plugin:default-memory");
-    expect(logLines.join("\n")).toContain("—");
+    const { stdout } = await runPsCommand();
+    expect(stdout).toContain("plugin:default-memory");
+    expect(stdout).toContain("—");
   });
 
   test("prints a placeholder for an empty tree", async () => {
-    await runPsCommand();
-    expect(logLines.join("\n")).toContain("No processes reported.");
+    const { stdout } = await runPsCommand();
+    expect(stdout).toContain("No processes reported.");
   });
 
   test("JSON preserves the complete route payload", async () => {
@@ -224,7 +204,6 @@ describe("ps table", () => {
     mockResponse = { ok: true, result };
     const { stdout } = await runPsCommand(["--json"]);
     expect(JSON.parse(stdout)).toEqual(result);
-    expect(logLines).toEqual([]);
   });
 
   test("IPC failure exits nonzero", async () => {

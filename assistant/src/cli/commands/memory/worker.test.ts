@@ -8,12 +8,12 @@
  *     (`--json` emits the raw route payload).
  *   - IPC failures surface a non-zero exit.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
 
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
+import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
 // ---------------------------------------------------------------------------
@@ -25,7 +25,6 @@ const responses = new Map<
   string,
   { ok: boolean; result?: unknown; error?: string }
 >();
-let logOutput: string[] = [];
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -42,68 +41,24 @@ mock.module("../../../ipc/cli-client.js", () => ({
   },
 }));
 
-const capture = (...args: unknown[]) => {
-  logOutput.push(args.map(String).join(" "));
-};
-mock.module("../../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: capture,
-    warn: capture,
-    error: capture,
-    debug: () => {},
-  }),
-  getCliLogger: () => ({
-    info: capture,
-    warn: capture,
-    error: capture,
-    debug: () => {},
-  }),
-}));
-
 const { registerMemoryWorkerCommand } = await import("./worker.js");
 
 // ---------------------------------------------------------------------------
 // Test helpers
 // ---------------------------------------------------------------------------
 
-function buildProgram(): Command {
-  const program = new Command();
-  program.exitOverride();
-  program.configureOutput({ writeErr: () => {}, writeOut: () => {} });
+function register(program: Command) {
   const memory = program.command("memory");
   applyCommandHelp(memory, memoryHelp);
   registerMemoryWorkerCommand(memory);
+}
+function buildProgram() {
+  const program = new Command();
+  register(program);
   return program;
 }
-
-async function runCommand(
-  args: string[],
-): Promise<{ stdout: string; exitCode: number }> {
-  const originalStdoutWrite = process.stdout.write.bind(process.stdout);
-  const originalStderrWrite = process.stderr.write.bind(process.stderr);
-  const stdoutChunks: string[] = [];
-
-  process.stdout.write = (chunk: unknown) => {
-    stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
-    return true;
-  };
-  process.stderr.write = () => true;
-  process.exitCode = 0;
-
-  try {
-    await buildProgram().parseAsync(["node", "assistant", ...args]);
-  } catch {
-    if (process.exitCode === 0) {
-      process.exitCode = 1;
-    }
-  } finally {
-    process.stdout.write = originalStdoutWrite;
-    process.stderr.write = originalStderrWrite;
-  }
-
-  const exitCode = process.exitCode ?? 0;
-  process.exitCode = 0;
-  return { exitCode, stdout: stdoutChunks.join("") };
+function runCommand(args: string[]) {
+  return runCliCommand(register, args);
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +67,6 @@ async function runCommand(
 
 beforeEach(() => {
   ipcCalls = [];
-  logOutput = [];
   responses.clear();
   process.exitCode = 0;
 });
@@ -150,11 +104,15 @@ describe("memory worker start", () => {
       },
     });
 
-    const { exitCode } = await runCommand(["memory", "worker", "start"]);
+    const { exitCode, stdout } = await runCommand([
+      "memory",
+      "worker",
+      "start",
+    ]);
 
     expect(exitCode).toBe(0);
     expect(ipcCalls).toEqual(["memory_worker_start"]);
-    expect(logOutput.join("\n")).toContain("Memory worker started (PID 4242)");
+    expect(stdout).toContain("Memory worker started (PID 4242)");
   });
 
   test("--json emits the raw route payload", async () => {
@@ -197,13 +155,11 @@ describe("memory worker stop", () => {
       result: { workerWasRunning: true, pid: 555 },
     });
 
-    const { exitCode } = await runCommand(["memory", "worker", "stop"]);
+    const { exitCode, stdout } = await runCommand(["memory", "worker", "stop"]);
 
     expect(exitCode).toBe(0);
     expect(ipcCalls).toEqual(["memory_worker_stop"]);
-    expect(logOutput.join("\n")).toContain(
-      "Memory worker stop signal sent (PID 555)",
-    );
+    expect(stdout).toContain("Memory worker stop signal sent (PID 555)");
   });
 });
 
