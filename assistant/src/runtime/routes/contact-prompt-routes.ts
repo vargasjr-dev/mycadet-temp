@@ -45,7 +45,7 @@ import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
  * Form kinds on the guardian-form rail that carry a contact card.
  *
  * The gateway names the same kind when it claims, so these two strings are a
- * cross-package contract. `contact-form-kinds.test.ts` on each side pins the
+ * cross-package contract. Tests in both packages pin the
  * literals, since a rename on one side alone would only surface as claims
  * rejected at runtime.
  */

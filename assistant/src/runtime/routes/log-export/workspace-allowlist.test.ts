@@ -11,7 +11,6 @@
  * `conversations/` subdirectory before each test and tear it down
  * afterwards.
  */
-
 import {
   existsSync,
   mkdirSync,
@@ -23,8 +22,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import * as dirs from "../../../persistence/conversation-directories.js";
 import { getConversationsDir } from "../../../util/layout.js";
 import { collectWorkspaceData } from "./workspace-allowlist.js";
 
@@ -720,5 +728,38 @@ describe("collectWorkspaceData — conversations entry", () => {
     } finally {
       rmSync(externalTarget, { recursive: true, force: true });
     }
+  });
+});
+
+describe("collectWorkspaceData — entry contract on unexpected error", () => {
+  afterEach(() => mock.restore());
+  test("synthesizes a conversations entry summary even when the loop throws", () => {
+    seedConversations();
+    spyOn(dirs, "parseConversationDirName").mockImplementation(() => ({
+      conversationId: "bad",
+      get createdAtMs(): number {
+        throw new Error("simulated parser corruption");
+      },
+    }));
+    // The mocked parser returns a poisoned object whose `createdAtMs` accessor
+    // throws. The first read happens inside the time-filter checks in the
+    // candidate-collection loop, which is NOT wrapped in a per-iteration
+    // try/catch. The throw should propagate up to the outer try/catch in
+    // `collectWorkspaceData`, where it must be swallowed without dropping
+    // the entry summary.
+    const result = collectWorkspaceData({
+      staging,
+      // Force the time-filter branch to read `createdAtMs`.
+      startTime: 0,
+    });
+
+    // Contract: exactly one entry, named "conversations", regardless of error.
+    expect(result.entries).toHaveLength(1);
+    const [entry] = result.entries;
+    expect(entry.entry).toBe("conversations");
+    expect(entry.itemCount).toBe(0);
+    expect(entry.bytes).toBe(0);
+    expect(entry.skippedDueToCap).toBe(0);
+    expect(result.totalBytes).toBe(0);
   });
 });

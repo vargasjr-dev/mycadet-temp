@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 /**
  * Unit tests for the contacts read API.
  *
@@ -22,13 +23,23 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
-let ipcCalls: { method: string; params?: Record<string, unknown> }[] = [];
-let ipcResult: unknown = {};
+type IpcCall = {
+  method: string;
+  params?: Record<string, unknown>;
+  timeoutMs?: number;
+};
+
+let ipcCalls: IpcCall[] = [];
+let ipcResult: unknown = { ok: true };
 let ipcError: Error | undefined;
 
 const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
+  async (
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => {
+    ipcCalls.push({ method, params, timeoutMs });
     if (ipcError) {
       throw ipcError;
     }
@@ -65,11 +76,6 @@ mock.module("../../util/logger.js", () => ({
 
 const actualGatewayClient = await import("../../ipc/gateway-client.js");
 
-mock.module("../../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
-
 // Guard: fail loudly if any read path falls back to the assistant DB for ACL
 // fields. The relay read paths must source role/status/stats from the gateway.
 const actualContactStore = await import("../../contacts/contact-store.js");
@@ -85,32 +91,165 @@ const contactStoreReadGuard = mock(() => {
 let searchContactsResult: unknown[] = [];
 const searchContactsMock = mock(() => searchContactsResult);
 
-mock.module("../../contacts/contact-store.js", () => ({
-  ...actualContactStore,
-  getContact: contactStoreReadGuard,
-  listContacts: contactStoreReadGuard,
-  getAssistantContactMetadata: contactStoreReadGuard,
-  searchContacts: searchContactsMock,
-}));
-
 // Role + the guardian name override derive from the gateway guardian id set,
 // never the local `contacts.role` column. Drive the set deterministically.
 let guardianIds = new Set<string>();
 const getGuardianContactIdsMock = mock(async () => guardianIds);
 
-mock.module("../../contacts/guardian-contact-reader.js", () => ({
-  getGuardianContactIds: getGuardianContactIdsMock,
-}));
-
 // Make the guardian display-name override observable without a persona file.
 const actualUserReference = await import("../../prompts/user-reference.js");
+const contactStoreWriteGuard = mock(() => {
+  throw new Error("Relayed writes must go through the gateway");
+});
+type IpcStub = (method: string, params?: Record<string, unknown>) => unknown;
+let relayReadsActive = false;
+const relayIpcCalls: Array<{
+  method: string;
+  params?: Record<string, unknown>;
+}> = [];
+let ipcStub: IpcStub = () => undefined;
+const localCalls: string[] = [];
+const listContactsArgs: Array<{ limit?: number; contactType?: string }> = [];
+let relayGuardianIds = new Set<string>();
+let relaySearchContactsResult: unknown[] | null = null;
+
 mock.module("../../prompts/user-reference.js", () => ({
   ...actualUserReference,
-  resolveGuardianName: (name?: string | null) => `guardian:${name}`,
+  resolveGuardianName: (name?: string | null) =>
+    relayReadsActive ? "Your Guardian" : `guardian:${name}`,
 }));
 
-const { handleListContacts, handleGetContact, ROUTES } =
-  await import("./contact-routes.js");
+mock.module("../../contacts/guardian-contact-reader.js", () => ({
+  getGuardianContactIds: async () =>
+    relayReadsActive ? relayGuardianIds : getGuardianContactIdsMock(),
+}));
+
+mock.module("../../ipc/gateway-client.js", () => ({
+  ...actualGatewayClient,
+  ipcCallPersistent: async (
+    method: string,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
+  ) => {
+    if (relayReadsActive) {
+      relayIpcCalls.push({ method, params });
+      return ipcStub(method, params);
+    }
+    return ipcCallPersistentMock(method, params, timeoutMs);
+  },
+}));
+
+mock.module("../../contacts/contact-store.js", () => ({
+  ...actualContactStore,
+  mergeContactMirror: contactStoreWriteGuard,
+  updateChannelStatus: contactStoreWriteGuard,
+  getContact: (id: string) => {
+    if (!relayReadsActive) {
+      return contactStoreReadGuard();
+    }
+    localCalls.push("getContact");
+    if (id === "missing") {
+      return null;
+    }
+    return {
+      id,
+      displayName: "Local Contact",
+      role: "contact",
+      contactType: "human",
+      interactionCount: 0,
+      channels: [],
+    };
+  },
+  listContacts: (limit?: number, contactType?: string) => {
+    if (!relayReadsActive) {
+      return contactStoreReadGuard();
+    }
+    localCalls.push("listContacts");
+    listContactsArgs.push({ limit, contactType });
+    return [
+      {
+        id: "local-1",
+        displayName: "Local Contact",
+        role: "contact",
+        contactType: contactType ?? "human",
+        interactionCount: 0,
+        channels: [],
+      },
+    ];
+  },
+  getAssistantContactMetadata: () => {
+    if (!relayReadsActive) {
+      return contactStoreReadGuard();
+    }
+    localCalls.push("getAssistantContactMetadata");
+    return undefined;
+  },
+  searchContacts: () => {
+    if (!relayReadsActive) {
+      return searchContactsMock();
+    }
+    localCalls.push("searchContacts");
+    return (
+      relaySearchContactsResult ?? [
+        {
+          id: "search-1",
+          displayName: "Search Contact",
+          role: "contact",
+          contactType: "human",
+          interactionCount: 0,
+          channels: [],
+        },
+      ]
+    );
+  },
+}));
+
+// `invites_trigger_call` is daemon-local: the handler invokes the local
+// `triggerInviteCall` provider logic directly (never `ipcCallPersistent`).
+let triggerInviteCallResult: unknown = { ok: true, data: { callSid: "CA000" } };
+const triggerInviteCallMock = mock(
+  async (_params: Record<string, unknown>) => triggerInviteCallResult,
+);
+
+// Presentation composition is daemon-owned: the create relay invokes it
+// exactly once on the gateway's raw mint payload. Passthrough by default so
+// the relay-shape tests observe the gateway payload unchanged.
+let composeInvitePresentationResult:
+  | ((params: { invite: Record<string, unknown> }) => Record<string, unknown>)
+  | undefined;
+const composeInvitePresentationMock = mock(
+  async (params: {
+    contactId?: string;
+    invite: Record<string, unknown>;
+    rawToken?: string;
+  }) =>
+    composeInvitePresentationResult
+      ? composeInvitePresentationResult(params)
+      : params.invite,
+);
+
+const actualInviteService = await import("../invite-service.js");
+
+mock.module("../invite-service.js", () => ({
+  ...actualInviteService,
+  triggerInviteCall: triggerInviteCallMock,
+  composeInvitePresentation: composeInvitePresentationMock,
+  // Deterministic guardian label so the voice-create passthrough is assertable
+  // (the real resolver reads the guardian persona file).
+  resolveInviteGuardianName: () => "Guardian Name",
+}));
+
+const {
+  handleMergeContactsRoute,
+  handleUpdateContactChannelRoute,
+  handleListInvites,
+  handleCreateInvite,
+  handleRevokeInvite,
+  handleTriggerInviteCall,
+  handleListContacts,
+  handleGetContact,
+  ROUTES,
+} = await import("./contact-routes.js");
 
 // Daemon-native contact: INFO is hydrated locally; channel-level ACL fields
 // (status/policy/verification) are gateway-owned and absent on native reads.
@@ -964,111 +1103,571 @@ describe("handleGetContact relay", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Relay-reads integration coverage (folded from src/contacts-relay-reads.test.ts)
-//
-// The route-contract describes above run against STRICT guards: any
-// assistant-DB read on the relay path throws. The folded describes exercise
-// the daemon-native filter surfaces and telemetry overlays, which need
-// permissive fixtures, so the shared seams' registrations below branch on a
-// flag that only the folded describes set.
-// ---------------------------------------------------------------------------
 
-type IpcStub = (method: string, params?: Record<string, unknown>) => unknown;
-let relayReadsActive = false;
-const relayIpcCalls: Array<{
-  method: string;
-  params?: Record<string, unknown>;
-}> = [];
-let ipcStub: IpcStub = () => undefined;
-const localCalls: string[] = [];
-const listContactsArgs: Array<{ limit?: number; contactType?: string }> = [];
-let relayGuardianIds = new Set<string>();
-let relaySearchContactsResult: unknown[] | null = null;
+describe("merge contacts relay", () => {
+  beforeEach(() => {
+    ipcCalls = [];
+    ipcResult = { ok: true };
+    ipcError = undefined;
+    ipcCallPersistentMock.mockClear();
+    contactStoreWriteGuard.mockClear();
+  });
 
-mock.module("../../prompts/user-reference.js", () => ({
-  ...actualUserReference,
-  resolveGuardianName: (name?: string | null) =>
-    relayReadsActive ? "Your Guardian" : `guardian:${name}`,
-}));
-
-mock.module("../../contacts/guardian-contact-reader.js", () => ({
-  getGuardianContactIds: async () =>
-    relayReadsActive ? relayGuardianIds : getGuardianContactIdsMock(),
-}));
-
-mock.module("../../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcCallPersistent: async (
-    method: string,
-    params?: Record<string, unknown>,
-  ) => {
-    if (relayReadsActive) {
-      relayIpcCalls.push({ method, params });
-      return ipcStub(method, params);
-    }
-    return ipcCallPersistentMock(method, params);
-  },
-}));
-
-mock.module("../../contacts/contact-store.js", () => ({
-  ...actualContactStore,
-  getContact: (id: string) => {
-    if (!relayReadsActive) {
-      return contactStoreReadGuard();
-    }
-    localCalls.push("getContact");
-    if (id === "missing") {
-      return null;
-    }
-    return {
-      id,
-      displayName: "Local Contact",
-      role: "contact",
-      contactType: "human",
-      interactionCount: 0,
-      channels: [],
-    };
-  },
-  listContacts: (limit?: number, contactType?: string) => {
-    if (!relayReadsActive) {
-      return contactStoreReadGuard();
-    }
-    localCalls.push("listContacts");
-    listContactsArgs.push({ limit, contactType });
-    return [
-      {
-        id: "local-1",
-        displayName: "Local Contact",
-        role: "contact",
-        contactType: contactType ?? "human",
-        interactionCount: 0,
+  test("forwards { keepId, mergeId } unchanged and returns the gateway contact", async () => {
+    const gatewayResponse = {
+      ok: true as const,
+      contact: {
+        id: "ct_keep",
+        displayName: "Alice",
+        contactType: "human",
         channels: [],
       },
-    ];
-  },
-  getAssistantContactMetadata: () => {
-    if (!relayReadsActive) {
-      return contactStoreReadGuard();
+    };
+    ipcResult = gatewayResponse;
+
+    const result = await handleMergeContactsRoute({
+      body: { keepId: "ct_keep", mergeId: "ct_merge" },
+    });
+
+    expect(ipcCalls).toEqual([
+      {
+        method: "merge_contacts",
+        params: { keepId: "ct_keep", mergeId: "ct_merge" },
+        timeoutMs: undefined,
+      },
+    ]);
+    expect(result).toEqual(gatewayResponse);
+    // Must NOT write the assistant DB directly.
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("coerces degraded assistant-owned fields to the contact schema (null contactType → human)", async () => {
+    ipcResult = {
+      ok: true as const,
+      // A mirror soft-fail on the gateway leaves assistant-owned info fields
+      // null; the relay must still satisfy the route's non-null contactType.
+      contact: {
+        id: "ct_keep",
+        displayName: "Alice",
+        contactType: null,
+        channels: [{ id: "ch_1", type: "telegram", address: "alice" }],
+      },
+    };
+
+    const result = z
+      .looseObject({
+        ok: z.boolean(),
+        contact: z
+          .looseObject({ contactType: z.string().optional() })
+          .optional(),
+      })
+      .parse(
+        await handleMergeContactsRoute({
+          body: { keepId: "ct_keep", mergeId: "ct_merge" },
+        }),
+      );
+
+    expect(result.contact?.contactType).toBe("human");
+  });
+
+  test("missing keepId/mergeId is rejected before any relay call", async () => {
+    for (const body of [
+      {},
+      { keepId: "ct_keep" },
+      { mergeId: "ct_merge" },
+      { keepId: "", mergeId: "ct_merge" },
+    ]) {
+      try {
+        await handleMergeContactsRoute({ body });
+        throw new Error("expected handler to throw");
+      } catch (err) {
+        const e = z
+          .looseObject({
+            statusCode: z.number().optional(),
+            message: z.string(),
+          })
+          .parse(err);
+        expect(e.message).toBe("keepId and mergeId are required");
+        expect(e.statusCode).toBe(400);
+      }
     }
-    localCalls.push("getAssistantContactMetadata");
-    return undefined;
-  },
-  searchContacts: () => {
-    if (!relayReadsActive) {
-      return searchContactsMock();
+    expect(ipcCalls).toHaveLength(0);
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("relayed IpcCallError surfaces with its statusCode/errorCode", async () => {
+    ipcError = new IpcCallError("Cannot merge a contact with itself", {
+      statusCode: 400,
+      errorCode: "MERGE_CONTACTS_INVALID",
+    });
+
+    try {
+      await handleMergeContactsRoute({
+        body: { keepId: "ct_same", mergeId: "ct_same" },
+      });
+      throw new Error("expected handler to throw");
+    } catch (err) {
+      const e = z
+        .looseObject({
+          statusCode: z.number().optional(),
+          code: z.string().optional(),
+          message: z.string(),
+        })
+        .parse(err);
+      expect(e.message).toBe("Cannot merge a contact with itself");
+      expect(e.statusCode).toBe(400);
+      expect(e.code).toBe("MERGE_CONTACTS_INVALID");
     }
-    localCalls.push("searchContacts");
-    return (
-      relaySearchContactsResult ?? [
-        {
-          id: "search-1",
-          displayName: "Search Contact",
-          role: "contact",
-          contactType: "human",
-          interactionCount: 0,
-          channels: [],
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("gateway unreachable: the rejection propagates and the assistant DB is untouched (no local merge)", async () => {
+    ipcError = new Error("ipc transport exploded");
+
+    try {
+      await handleMergeContactsRoute({
+        body: { keepId: "ct_keep", mergeId: "ct_merge" },
+      });
+      throw new Error("expected handler to throw");
+    } catch (err) {
+      assert(err instanceof Error);
+      expect(err.message).toBe("ipc transport exploded");
+    }
+    // No daemon-side fallback write.
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+    expect(ipcCalls).toHaveLength(1);
+  });
+
+  test("the merge_contacts route is registered and wired to the relay", () => {
+    const route = ROUTES.find((r) => r.operationId === "merge_contacts");
+    expect(route).toBeDefined();
+    expect(route?.endpoint).toBe("contacts/merge");
+    expect(route?.method).toBe("POST");
+  });
+});
+
+describe("update contact channel relay", () => {
+  beforeEach(() => {
+    ipcCalls = [];
+    ipcResult = { ok: true };
+    ipcError = undefined;
+    ipcCallPersistentMock.mockClear();
+    contactStoreWriteGuard.mockClear();
+  });
+
+  test("forwards { contactChannelId, status, policy, reason } unchanged and returns the gateway response verbatim", async () => {
+    const gatewayResponse = {
+      ok: true,
+      contact: { id: "ct_1", displayName: "Alice", channels: [] },
+    };
+    ipcResult = gatewayResponse;
+
+    const result = await handleUpdateContactChannelRoute({
+      pathParams: { contactChannelId: "ch_1" },
+      body: { status: "revoked", policy: "deny", reason: "user request" },
+    });
+
+    expect(ipcCalls).toEqual([
+      {
+        method: "update_contact_channel",
+        params: {
+          contactChannelId: "ch_1",
+          status: "revoked",
+          policy: "deny",
+          reason: "user request",
         },
-      ]
-    );
-  },
-}));
+        timeoutMs: undefined,
+      },
+    ]);
+    expect(result).toEqual(gatewayResponse);
+    // Must NOT write the assistant DB directly.
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("omits absent body fields from the relayed params", async () => {
+    ipcResult = { ok: true };
+
+    await handleUpdateContactChannelRoute({
+      pathParams: { contactChannelId: "ch_2" },
+      body: { status: "active" },
+    });
+
+    expect(ipcCalls).toEqual([
+      {
+        method: "update_contact_channel",
+        params: { contactChannelId: "ch_2", status: "active" },
+        timeoutMs: undefined,
+      },
+    ]);
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("relayed IpcCallError surfaces with its statusCode/errorCode", async () => {
+    ipcError = new IpcCallError("Channel not found", {
+      statusCode: 404,
+      errorCode: "NOT_FOUND",
+    });
+
+    try {
+      await handleUpdateContactChannelRoute({
+        pathParams: { contactChannelId: "missing" },
+        body: { status: "active" },
+      });
+      throw new Error("expected handler to throw");
+    } catch (err) {
+      const e = z
+        .looseObject({
+          statusCode: z.number().optional(),
+          code: z.string().optional(),
+          message: z.string(),
+        })
+        .parse(err);
+      expect(e.message).toBe("Channel not found");
+      expect(e.statusCode).toBe(404);
+      expect(e.code).toBe("NOT_FOUND");
+    }
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+  });
+
+  test("an unexpected relay rejection propagates (no fallback, no second write)", async () => {
+    ipcError = new Error("ipc transport exploded");
+
+    try {
+      await handleUpdateContactChannelRoute({
+        pathParams: { contactChannelId: "ch_3" },
+        body: { status: "active" },
+      });
+      throw new Error("expected handler to throw");
+    } catch (err) {
+      assert(err instanceof Error);
+      expect(err.message).toBe("ipc transport exploded");
+    }
+    // No daemon-side fallback write.
+    expect(contactStoreWriteGuard).not.toHaveBeenCalled();
+    expect(ipcCalls).toHaveLength(1);
+  });
+
+  test("the updateContactChannel route is registered and wired to the relay", () => {
+    const route = ROUTES.find((r) => r.operationId === "updateContactChannel");
+    expect(route).toBeDefined();
+    expect(route?.endpoint).toBe("contact-channels/:contactChannelId");
+    expect(route?.method).toBe("PATCH");
+  });
+});
+
+describe("invite relay routes", () => {
+  beforeEach(() => {
+    ipcCalls = [];
+    ipcResult = {};
+    ipcError = undefined;
+    ipcCallPersistentMock.mockClear();
+    triggerInviteCallResult = { ok: true, data: { callSid: "CA000" } };
+    triggerInviteCallMock.mockClear();
+    composeInvitePresentationResult = undefined;
+    composeInvitePresentationMock.mockClear();
+  });
+
+  describe("handleListInvites", () => {
+    test("relays invites_list with filters from queryParams", async () => {
+      ipcResult = {
+        invites: [{ id: "i1", sourceChannel: "telegram", status: "active" }],
+      };
+      const result = await handleListInvites({
+        queryParams: { sourceChannel: "telegram", status: "active" },
+      });
+
+      expect(ipcCalls).toEqual([
+        {
+          method: "invites_list",
+          params: { sourceChannel: "telegram", status: "active" },
+          // List uses the default IPC timeout (no longer-timeout relay needed).
+          timeoutMs: undefined,
+        },
+      ]);
+      expect(result).toEqual({
+        ok: true,
+        invites: [{ id: "i1", sourceChannel: "telegram", status: "active" }],
+      });
+    });
+
+    test("omits absent filters", async () => {
+      ipcResult = { invites: [] };
+      await handleListInvites({ queryParams: {} });
+
+      expect(ipcCalls).toEqual([
+        { method: "invites_list", params: {}, timeoutMs: undefined },
+      ]);
+    });
+  });
+
+  describe("handleCreateInvite", () => {
+    test("relays invites_create with mapped body and returns invite + rawToken", async () => {
+      ipcResult = {
+        invite: {
+          id: "i9",
+          sourceChannel: "telegram",
+          status: "active",
+          token: "tok-9",
+        },
+        rawToken: "tok-9",
+      };
+      const result = await handleCreateInvite({
+        body: {
+          contactId: "c1",
+          sourceChannel: "telegram",
+          note: "hi",
+          maxUses: 2,
+        },
+      });
+
+      expect(ipcCalls).toEqual([
+        {
+          method: "invites_create",
+          params: {
+            contactId: "c1",
+            sourceChannel: "telegram",
+            note: "hi",
+            maxUses: 2,
+            expiresInMs: undefined,
+            expectedExternalUserId: undefined,
+          },
+          // The gateway mint is a fast native DB write; the LLM presentation
+          // step runs daemon-side after the relay, so the default timeout fits.
+          timeoutMs: undefined,
+        },
+      ]);
+      expect(result).toEqual({
+        ok: true,
+        invite: {
+          id: "i9",
+          sourceChannel: "telegram",
+          status: "active",
+          token: "tok-9",
+        },
+        rawToken: "tok-9",
+      });
+    });
+
+    test("composes presentation daemon-side exactly once on the relayed mint payload", async () => {
+      ipcResult = {
+        invite: {
+          id: "i9",
+          sourceChannel: "telegram",
+          status: "active",
+          token: "tok-9",
+        },
+        rawToken: "tok-9",
+      };
+      composeInvitePresentationResult = (params) => ({
+        ...params.invite,
+        share: { url: "https://t.me/example_bot?start=tok-9" },
+        guardianInstruction: "Send the link to your friend.",
+      });
+
+      const result = await handleCreateInvite({
+        body: { contactId: "c1", sourceChannel: "telegram" },
+      });
+
+      expect(composeInvitePresentationMock).toHaveBeenCalledTimes(1);
+      expect(composeInvitePresentationMock.mock.calls[0][0]).toEqual({
+        contactId: "c1",
+        invite: {
+          id: "i9",
+          sourceChannel: "telegram",
+          status: "active",
+          token: "tok-9",
+        },
+        rawToken: "tok-9",
+      });
+      expect(result).toEqual({
+        ok: true,
+        invite: {
+          id: "i9",
+          sourceChannel: "telegram",
+          status: "active",
+          token: "tok-9",
+          share: { url: "https://t.me/example_bot?start=tok-9" },
+          guardianInstruction: "Send the link to your friend.",
+        },
+        rawToken: "tok-9",
+      });
+    });
+
+    test("omits rawToken when the gateway returns none", async () => {
+      ipcResult = {
+        invite: { id: "i9", sourceChannel: "phone", status: "active" },
+      };
+      const result = await handleCreateInvite({
+        body: { contactId: "c1", sourceChannel: "phone" },
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        invite: { id: "i9", sourceChannel: "phone", status: "active" },
+      });
+    });
+
+    test("supplies guardianName (voice) and sourceConversationId passthrough", async () => {
+      ipcResult = {
+        invite: { id: "iv", sourceChannel: "phone", status: "active" },
+      };
+      await handleCreateInvite({
+        body: {
+          contactId: "c1",
+          sourceChannel: "phone",
+          expectedExternalUserId: "+15551234567",
+          sourceConversationId: "conv-1",
+        },
+      });
+
+      expect(ipcCalls[0].params).toMatchObject({
+        contactId: "c1",
+        sourceChannel: "phone",
+        expectedExternalUserId: "+15551234567",
+        guardianName: "Guardian Name",
+        sourceConversationId: "conv-1",
+      });
+    });
+
+    test("omits guardianName for non-voice creates", async () => {
+      ipcResult = {
+        invite: { id: "i9", sourceChannel: "telegram", status: "active" },
+      };
+      await handleCreateInvite({
+        body: { contactId: "c1", sourceChannel: "telegram" },
+      });
+
+      expect("guardianName" in (ipcCalls[0].params ?? {})).toBe(false);
+    });
+  });
+
+  describe("handleRevokeInvite", () => {
+    test("relays invites_revoke with id from pathParams", async () => {
+      ipcResult = {
+        invite: { id: "i3", sourceChannel: "telegram", status: "revoked" },
+      };
+      const result = await handleRevokeInvite({ pathParams: { id: "i3" } });
+
+      expect(ipcCalls).toEqual([
+        {
+          method: "invites_revoke",
+          params: { id: "i3" },
+          timeoutMs: undefined,
+        },
+      ]);
+      expect(result).toEqual({
+        ok: true,
+        invite: { id: "i3", sourceChannel: "telegram", status: "revoked" },
+      });
+    });
+  });
+
+  describe("handleTriggerInviteCall (daemon-local carve-out)", () => {
+    test("invokes the local triggerInviteCall with the gateway-supplied body fields and does NOT relay to the gateway", async () => {
+      triggerInviteCallResult = { ok: true, data: { callSid: "CA123" } };
+      const result = await handleTriggerInviteCall({
+        pathParams: { id: "i7" },
+        body: {
+          phoneNumber: "+15551234567",
+          friendName: "Alice",
+          guardianName: "Guardian Label",
+        },
+      });
+
+      expect(triggerInviteCallMock).toHaveBeenCalledTimes(1);
+      expect(triggerInviteCallMock).toHaveBeenCalledWith({
+        phoneNumber: "+15551234567",
+        friendName: "Alice",
+        guardianName: "Guardian Label",
+      });
+      // Must NOT relay: relaying invites_trigger_call would loop
+      // gateway→assistant→gateway (the gateway calls THIS to place the call).
+      expect(ipcCalls).toEqual([]);
+      expect(result).toEqual({ ok: true, callSid: "CA123" });
+    });
+
+    test("route is gateway-only and stays dispatchable over the gateway's direct IPC path", () => {
+      const route = ROUTES.find(
+        (r) => r.operationId === "invites_trigger_call",
+      );
+      expect(route).toBeDefined();
+      // Gateway-only policy: the handler dials whatever number the body
+      // supplies, so it must never be reachable by actor principals (see
+      // route-policy.test.ts for the enforcement assertions).
+      expect(route!.policy!.allowedPrincipalTypes).toEqual(["svc_gateway"]);
+      expect(route!.policy!.requiredScopes).toEqual(["internal.write"]);
+      // The gateway invokes it via ipcCallAssistant("invites_trigger_call"),
+      // which dispatches shared routes that pass the IPC-eligibility filter.
+      expect(route!.requireGuardian).toBeUndefined();
+      expect(route!.isPublic).toBeUndefined();
+    });
+
+    test("surfaces a failed provider call as a 400", async () => {
+      triggerInviteCallResult = { ok: false, error: "Invite not eligible" };
+
+      try {
+        await handleTriggerInviteCall({
+          pathParams: { id: "i7" },
+          body: { phoneNumber: "+15551234567" },
+        });
+        throw new Error("expected handler to throw");
+      } catch (err) {
+        const e = z
+          .looseObject({
+            statusCode: z.number().optional(),
+            message: z.string(),
+          })
+          .parse(err);
+        expect(e.message).toBe("Invite not eligible");
+        expect(e.statusCode).toBe(400);
+      }
+      expect(ipcCalls).toEqual([]);
+    });
+  });
+
+  describe("error propagation", () => {
+    test("a schema-invalid gateway response fails closed (throws, no partial result)", async () => {
+      // Missing the pinned id/status fields.
+      ipcResult = { invites: [{ sourceChannel: "telegram" }] };
+
+      await expect(handleListInvites({ queryParams: {} })).rejects.toThrow(
+        "malformed invites_list response",
+      );
+    });
+
+    test("relayed IpcCallError surfaces with its statusCode/errorCode", async () => {
+      ipcError = new IpcCallError("Invite not found", {
+        statusCode: 404,
+        errorCode: "NOT_FOUND",
+      });
+
+      try {
+        await handleRevokeInvite({ pathParams: { id: "missing" } });
+        throw new Error("expected handler to throw");
+      } catch (err) {
+        const e = z
+          .looseObject({
+            statusCode: z.number().optional(),
+            code: z.string().optional(),
+            message: z.string(),
+          })
+          .parse(err);
+        expect(e.message).toBe("Invite not found");
+        expect(e.statusCode).toBe(404);
+        expect(e.code).toBe("NOT_FOUND");
+      }
+    });
+  });
+
+  describe("invites_redeem carve-out", () => {
+    test("redeem route is registered but NOT relayed to the gateway", () => {
+      const redeemRoute = ROUTES.find(
+        (r) => r.operationId === "invites_redeem",
+      );
+      expect(redeemRoute).toBeDefined();
+      // The redeem handler is daemon-local; it must not appear in the relayed
+      // operation set above. No gateway IPC call is made by registering it.
+      expect(ipcCalls).toEqual([]);
+    });
+  });
+});

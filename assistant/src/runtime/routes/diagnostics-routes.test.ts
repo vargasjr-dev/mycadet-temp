@@ -1,54 +1,82 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
 import type { DictationProfile } from "../../daemon/dictation-profile-store.js";
+import * as profiles from "../../daemon/dictation-profile-store.js";
+import * as providers from "../../providers/provider-send-message.js";
+import { computeMaxTokens, ROUTES } from "./diagnostics-routes.js";
 
+const toolChoiceSchema = z.object({
+  type: z.literal("tool"),
+  name: z.string(),
+});
+const toolSchema = z.object({ properties: z.record(z.string(), z.unknown()) });
 let profile: DictationProfile;
-let nextToolInput: { mode?: string; text?: string } | null;
+let nextToolInput: { mode?: string; kind?: string; text?: string } | null;
 let providerAvailable: boolean;
 let providerFails: boolean;
 let providerResolutions: number;
 let requestedProperties: Record<string, unknown> | undefined;
 
-mock.module("../../providers/provider-send-message.js", () => ({
-  getConfiguredProvider: async () => {
-    providerResolutions += 1;
+let forcedTool: string | undefined;
+beforeEach(() => {
+  profile = { id: "general", name: "General" };
+  nextToolInput = { mode: "dictation", text: "We should ship it." };
+  providerAvailable = true;
+  providerFails = false;
+  providerResolutions = 0;
+  requestedProperties = undefined;
+  forcedTool = undefined;
+  spyOn(profiles, "resolveProfile").mockImplementation(() => ({
+    profile,
+    source: "default",
+  }));
+  spyOn(providers, "getConfiguredProvider").mockImplementation(async () => {
+    providerResolutions++;
     if (!providerAvailable) {
       return null;
     }
     return {
-      sendMessage: async (
-        _messages: unknown,
-        options: {
-          tools: Array<{
-            input_schema: { properties: Record<string, unknown> };
-          }>;
-        },
-      ) => {
+      name: "dictation-test",
+      sendMessage: async (_messages, options) => {
         if (providerFails) {
           throw new Error("Provider unavailable");
         }
-        requestedProperties = options.tools[0]?.input_schema.properties;
+        forcedTool = toolChoiceSchema.safeParse(options?.config?.tool_choice)
+          .data?.name;
+        requestedProperties = toolSchema.safeParse(
+          options?.tools?.[0]?.input_schema,
+        ).data?.properties;
         return {
           content: nextToolInput
-            ? [{ type: "tool_use", input: nextToolInput }]
+            ? [
+                {
+                  type: "tool_use",
+                  id: "tool-1",
+                  name: forcedTool ?? "process_dictation",
+                  input: nextToolInput,
+                },
+              ]
             : [{ type: "text", text: "Rewritten text." }],
+          model: "test",
+          usage: { inputTokens: 1, outputTokens: 1 },
+          stopReason: nextToolInput ? "tool_use" : "end_turn",
         };
       },
     };
-  },
-  extractToolUse: (response: { content: Array<{ type: string }> }) =>
-    response.content.find((block) => block.type === "tool_use"),
-  userMessage: (text: string) => ({ role: "user", content: text }),
-  createTimeout: () => ({ signal: undefined, cleanup: () => undefined }),
-}));
+  });
+});
+afterEach(() => mock.restore());
 
-mock.module("../../daemon/dictation-profile-store.js", () => ({
-  resolveProfile: () => ({ profile, source: "default" }),
-}));
-
-const { ROUTES, computeMaxTokens } = await import("./diagnostics-routes.js");
 const route = ROUTES.find((entry) => entry.operationId === "dictation_post")!;
 
 async function dictate(
@@ -69,15 +97,6 @@ async function dictate(
       }),
     );
 }
-
-beforeEach(() => {
-  profile = { id: "general", name: "General" };
-  nextToolInput = { mode: "dictation", text: "We should ship it." };
-  providerAvailable = true;
-  providerFails = false;
-  providerResolutions = 0;
-  requestedProperties = undefined;
-});
 
 describe("dictation preserves recognized words", () => {
   test.each([
@@ -176,5 +195,65 @@ describe("selected-text output budget", () => {
   test("reserves space for the edit and tool-call JSON", () => {
     expect(computeMaxTokens(900)).toBeGreaterThan(600);
     expect(computeMaxTokens(5)).toBe(512);
+  });
+});
+
+const SELECTION = "Please send me the files.";
+
+async function speakOverSelection(transcription: string) {
+  return z.looseObject({ text: z.string(), mode: z.string() }).parse(
+    await route.handler({
+      body: {
+        transcription,
+        context: {
+          bundleIdentifier: "com.example.mail",
+          appName: "Example Mail",
+          windowTitle: "New Message",
+          selectedText: SELECTION,
+          cursorInTextField: true,
+        },
+      },
+    }),
+  );
+}
+
+describe("dictation command mode", () => {
+  test("answers an instruction with the edit", async () => {
+    nextToolInput = { kind: "edit", text: "Could you send the files over?" };
+
+    const result = await speakOverSelection("make this friendlier");
+
+    expect(forcedTool).toBe("transform_selection");
+    expect(result).toMatchObject({
+      mode: "command",
+      text: "Could you send the files over?",
+    });
+  });
+
+  test("answers a question with the words as they were", async () => {
+    nextToolInput = { kind: "answer", text: "" };
+
+    const result = await speakOverSelection("what does this mean");
+
+    expect(result).toMatchObject({
+      mode: "question",
+      text: "what does this mean",
+    });
+  });
+
+  test("an edit with nothing in it is a question", async () => {
+    nextToolInput = { kind: "edit", text: "  " };
+
+    const result = await speakOverSelection("is this right");
+
+    expect(result.mode).toBe("question");
+  });
+
+  test("a model that answers in prose hands the selection back unchanged", async () => {
+    nextToolInput = null;
+
+    const result = await speakOverSelection("make this friendlier");
+
+    expect(result).toMatchObject({ mode: "command", text: SELECTION });
   });
 });

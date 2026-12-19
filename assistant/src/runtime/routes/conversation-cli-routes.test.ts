@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { z } from "zod";
+
+import {
+  addMessage,
+  createConversation,
+} from "../../persistence/conversation-crud.js";
+import { initializeDb } from "../../persistence/db-init.js";
 type GatewayCall = {
   method: string;
   params?: Record<string, unknown>;
@@ -276,5 +284,72 @@ describe("conversation_slack_detach_cli route", () => {
     );
     expect(gatewayCalls).toHaveLength(1);
     expect(slackReplyCalls).toHaveLength(1);
+  });
+});
+
+function exportHandler() {
+  const route = CONVERSATION_CLI_ROUTES.find(
+    (r) => r.endpoint === "conversations/cli/export",
+  );
+  if (!route) {
+    throw new Error("export route not registered");
+  }
+  return route.handler;
+}
+
+describe("conversation export", () => {
+  let conversationId: string;
+  beforeAll(async () => {
+    await initializeDb();
+    const conversation = await createConversation("Export me");
+    conversationId = conversation.id;
+    await addMessage(
+      conversationId,
+      "user",
+      JSON.stringify([{ type: "text", text: "what is on my calendar?" }]),
+    );
+    await addMessage(
+      conversationId,
+      "assistant",
+      JSON.stringify([
+        { type: "text", text: "You have two meetings today." },
+        {
+          type: "tool_use",
+          id: "tu_1",
+          name: "bash",
+          input: { command: "cal" },
+        },
+      ]),
+    );
+    await addMessage(
+      conversationId,
+      "assistant",
+      JSON.stringify([{ type: "text", text: "an ordinary reply" }]),
+    );
+  }, 30000);
+  test("markdown export carries each row's rendered blocks", async () => {
+    const result = z.looseObject({ output: z.string() }).parse(
+      await exportHandler()({
+        body: { conversationId: conversationId, format: "md" },
+      }),
+    );
+
+    expect(result.output).toContain("# Export me");
+    expect(result.output).toContain("what is on my calendar?");
+    expect(result.output).toContain("You have two meetings today.");
+    expect(result.output).toContain("[Tool: bash]");
+    expect(result.output).toContain("an ordinary reply");
+  });
+
+  test("json export carries the same rows", async () => {
+    const result = z.looseObject({ output: z.string() }).parse(
+      await exportHandler()({
+        body: { conversationId: conversationId, format: "json" },
+      }),
+    );
+
+    expect(result.output).toContain("You have two meetings today.");
+    expect(result.output).toContain("what is on my calendar?");
+    expect(result.output).toContain("an ordinary reply");
   });
 });

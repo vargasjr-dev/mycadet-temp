@@ -402,7 +402,7 @@ describe("handleListSlackChannels", () => {
 // This file covers the share HANDLER's contract: token-not-configured, input
 // validation, app lookup, and the success response shape. Which Slack identity
 // the post authenticates as (always the bot) is proven end-to-end at the wire
-// level in the routes' token-routing.test.ts, so it is deliberately not
+// level in integrations/slack/share.test.ts, so it is deliberately not
 // re-asserted here.
 
 // The route resolves auth via messaging/providers/slack/auth.ts, which imports

@@ -11,11 +11,19 @@
  * directory, so `getWorkspaceSkillsDir()` / `getWorkspacePluginsDir()` already
  * resolve under our temp workspace. We seed those subdirectories per test.
  */
-
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
+import * as skills from "../../../skills/available-skills.js";
 import {
   getWorkspacePluginsDir,
   getWorkspaceSkillsDir,
@@ -196,5 +204,21 @@ describe("collectInstalledInventory", () => {
     expect(inventory.skills.some((s) => s.name === "inv-skill-c")).toBe(true);
     expect(inventory.plugins.some((p) => p.name === "inv-plugin-c")).toBe(true);
     expect(inventory.errors).toBeUndefined();
+  });
+});
+
+describe("collectInstalledInventory — section failure", () => {
+  afterEach(() => mock.restore());
+  test("records a skills error instead of a silently-empty section", async () => {
+    spyOn(skills, "listInstalledSkills").mockImplementation(() => {
+      throw new Error("skill catalog unreadable");
+    });
+    const inventory = await collectInstalledInventory();
+
+    expect(inventory.skills).toEqual([]);
+    expect(inventory.errors?.skills).toContain("skill catalog unreadable");
+    // The plugins half is independent and still collected.
+    expect(Array.isArray(inventory.plugins)).toBe(true);
+    expect(inventory.errors?.plugins).toBeUndefined();
   });
 });
