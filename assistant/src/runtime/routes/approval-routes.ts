@@ -20,6 +20,7 @@ import {
 } from "../../security/secret-normalize.js";
 import { getLogger } from "../../util/logger.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
+import { summarizePending } from "../pending-index.js";
 import {
   get,
   getAll,
@@ -235,13 +236,7 @@ function handleListPendingInteractions({ queryParams }: RouteHandlerArgs) {
   if (!conversationId && !conversationKey) {
     const all = getAll();
     return {
-      interactions: all.map((i) => ({
-        requestId: i.requestId,
-        conversationId: i.conversationId,
-        kind: i.kind,
-        toolName: i.confirmationDetails?.toolName,
-        riskLevel: i.confirmationDetails?.riskLevel,
-      })),
+      interactions: all.map(summarizePending),
     };
   }
 

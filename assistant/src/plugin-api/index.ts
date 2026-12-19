@@ -506,3 +506,8 @@ export type {
   ToolDefinition,
   ToolExecutionResult,
 } from "../tools/types.js";
+export {
+  type InteractionRequest,
+  type InteractionResult,
+  requestInteraction,
+} from "./request-interaction.js";

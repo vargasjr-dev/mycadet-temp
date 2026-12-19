@@ -5,7 +5,7 @@ import type { CliCommandHelp } from "../lib/cli-command-help.js";
 export const pendingHelp: CliCommandHelp = {
   name: "pending",
   description:
-    "Inspect pending interactions (confirmations, secrets, host proxy requests)",
+    "Inspect pending interactions (confirmations, questions, secrets, host proxy requests)",
   subcommands: [
     {
       name: "list",

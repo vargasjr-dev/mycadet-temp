@@ -23,6 +23,7 @@ import type { QuestionEntry } from "../api/events/question-request.js";
 import type { UserDecision } from "../permissions/types.js";
 import { getLogger } from "../util/logger.js";
 import { assistantEventHub, broadcastMessage } from "./assistant-event-hub.js";
+import { publishPendingIndex } from "./pending-index.js";
 
 const log = getLogger("pending-interactions");
 
@@ -152,6 +153,7 @@ export function register(
     ...interaction,
     ...(targetConnectionId != null ? { targetConnectionId } : {}),
   });
+  publishPendingIndex(getAll());
 }
 
 /**
@@ -174,6 +176,7 @@ export function resolvePendingInteraction(
     return undefined;
   }
   pending.delete(requestId);
+  publishPendingIndex(getAll());
   if (interaction.timer != null) {
     clearTimeout(interaction.timer);
   }
@@ -362,4 +365,5 @@ export function getAll(): Array<{ requestId: string } & PendingInteraction> {
 /** Clear all pending interactions. Useful for testing. */
 export function clear(): void {
   pending.clear();
+  publishPendingIndex([]);
 }

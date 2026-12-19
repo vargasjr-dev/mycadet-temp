@@ -637,3 +637,52 @@ describe("QuestionPromptCard width", () => {
     expect(collapsibleRegion()).toBe(before);
   });
 });
+
+describe("editable plugin decision", () => {
+  const entries: QuestionEntry[] = [
+    {
+      id: "q1",
+      question: "Save <b>this</b>?",
+      initialValue: "Original",
+      options: [],
+    },
+    {
+      id: "q2",
+      question: "Save?",
+      options: [
+        { id: "accept", label: "Teach Cadet" },
+        { id: "dismiss", label: "Just this once" },
+      ],
+    },
+  ];
+  test("renders text literally and submits edits with an explicit acceptance", () => {
+    const batches: QuestionResponseEntry[][] = [];
+    renderCard({ entries, onSubmitAll: (batch) => batches.push(batch) });
+    const input = screen.getByRole("textbox", { name: "Save <b>this</b>?" });
+    expect(input.getAttribute("maxlength")).toBe("4096");
+    expect(screen.getByDisplayValue("Original")).toBe(input);
+    const submit = screen.getByRole("button", { name: "Teach Cadet" });
+    fireEvent.change(input, { target: { value: " " } });
+    expect(submit.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(input, { target: { value: "Revised" } });
+    expect(batches).toHaveLength(0);
+    fireEvent.click(submit);
+    expect(batches).toEqual([
+      [
+        { questionId: "q1", kind: "free_text", text: "Revised" },
+        { questionId: "q2", kind: "option", optionId: "accept" },
+      ],
+    ]);
+  });
+  test("dismissal does not submit the draft", () => {
+    const batches: QuestionResponseEntry[][] = [];
+    renderCard({ entries, onSubmitAll: (batch) => batches.push(batch) });
+    fireEvent.click(screen.getByRole("button", { name: "Just this once" }));
+    expect(batches).toEqual([
+      [
+        { questionId: "q1", kind: "skip" },
+        { questionId: "q2", kind: "option", optionId: "dismiss" },
+      ],
+    ]);
+  });
+});

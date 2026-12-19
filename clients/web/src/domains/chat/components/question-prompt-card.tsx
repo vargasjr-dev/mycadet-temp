@@ -68,8 +68,80 @@ export function QuestionPromptCard(props: QuestionPromptCardProps) {
 
   return (
     <Card.Root noPadding ref={cardRef}>
-      <QuestionPromptBody {...props} isCompact={isCompact} />
+      {props.entries.length === 2 &&
+      props.entries[0]?.initialValue !== undefined &&
+      props.entries[1]?.options[0]?.id === "accept" &&
+      props.entries[1]?.options[1]?.id === "dismiss" ? (
+        <EditableDecision key={props.requestId} {...props} />
+      ) : (
+        <QuestionPromptBody {...props} isCompact={isCompact} />
+      )}
     </Card.Root>
+  );
+}
+
+// Render untrusted plugin strings as text, never as HTML or Markdown.
+function EditableDecision({
+  entries,
+  isSubmitting,
+  onSubmitAll,
+  onClose,
+}: QuestionPromptCardProps) {
+  const [field, action] = entries;
+  const [value, setValue] = useState(field.initialValue ?? "");
+  const submit = (accepted: boolean) => {
+    if (isSubmitting || (accepted && !value.trim())) {
+      return;
+    }
+    onSubmitAll([
+      accepted
+        ? { questionId: field.id, kind: "free_text", text: value.trim() }
+        : { questionId: field.id, kind: "skip" },
+      {
+        questionId: action.id,
+        kind: "option",
+        optionId: accepted ? "accept" : "dismiss",
+      },
+    ]);
+  };
+  return (
+    <div
+      className="flex flex-col gap-3 p-4"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !isSubmitting) {
+          event.stopPropagation();
+          onClose?.();
+        }
+      }}
+    >
+      <label className="flex flex-col gap-2 break-words">
+        {field.question}
+        <textarea
+          className="w-full resize-y rounded-lg border bg-transparent p-2"
+          rows={3}
+          value={value}
+          maxLength={4096}
+          disabled={isSubmitting}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </label>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          variant="outlined"
+          disabled={isSubmitting}
+          onClick={() => submit(false)}
+        >
+          {action.options[1].label}
+        </Button>
+        <Button
+          variant="primary"
+          disabled={isSubmitting || !value.trim()}
+          onClick={() => submit(true)}
+        >
+          {action.options[0].label}
+        </Button>
+      </div>
+    </div>
   );
 }
 

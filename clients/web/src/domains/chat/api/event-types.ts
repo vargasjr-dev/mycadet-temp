@@ -78,6 +78,9 @@ export function normalizeQuestionRequest(
       description: entry.description,
       options: Array.isArray(entry.options) ? entry.options : [],
       freeTextPlaceholder: entry.freeTextPlaceholder,
+      ...(entry.initialValue !== undefined
+        ? { initialValue: entry.initialValue }
+        : {}),
       ...(entry.presentation ? { presentation: entry.presentation } : {}),
     }));
   }
