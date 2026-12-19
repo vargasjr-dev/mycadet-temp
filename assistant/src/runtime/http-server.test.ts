@@ -843,9 +843,8 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
       // The pending interaction should have been auto-registered
       const interaction = pendingInteractions.get("auto-req-1");
-      expect(interaction).toBeDefined();
-      expect(interaction!.kind).toBe("confirmation");
-      expect(interaction!.confirmationDetails?.toolName).toBe("shell_command");
+      assert(interaction?.kind === "confirmation");
+      expect(interaction.confirmationDetails?.toolName).toBe("shell_command");
 
       // Now resolve it via the confirm endpoint
       const confirmRes = await fetch(url("confirm"), {

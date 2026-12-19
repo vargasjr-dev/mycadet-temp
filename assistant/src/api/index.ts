@@ -467,6 +467,8 @@ export {
   InteractionResolutionStateSchema,
   type InteractionResolvedEvent,
   InteractionResolvedEventSchema,
+  USER_PROMPT_INTERACTION_KINDS,
+  type UserPromptInteractionKind,
 } from "./events/interaction-resolved.js";
 export {
   type MemoryRecalledCandidateDebug,
@@ -630,6 +632,7 @@ export {
   SubagentUsageStatsSchema,
 } from "./events/subagent-status-changed.js";
 export {
+  pluginInteractionsSyncTag,
   type SyncChangedEvent,
   SyncChangedEventSchema,
 } from "./events/sync-changed.js";

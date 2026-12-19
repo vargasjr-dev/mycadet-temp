@@ -22,7 +22,7 @@ import {
 } from "../runtime/assistant-event-hub.js";
 import { snapshotHostProxyActorPrincipalId } from "../runtime/auth/same-actor.js";
 import {
-  type PendingInteraction,
+  type HostInteractionKind,
   register,
   resolvePendingInteraction,
 } from "../runtime/pending-interactions.js";
@@ -88,7 +88,7 @@ export interface HostProxyBaseOptions {
   /** Outbound message `type` for cancellation (e.g. `"host_cu_cancel"`). */
   cancelEventName: string;
   /** Tag used to identify this proxy's requests in `pendingInteractions`. */
-  resultPendingKind: PendingInteraction["kind"];
+  resultPendingKind: HostInteractionKind;
   /** Per-request timeout. Defaults to 60s. */
   timeoutMs?: number;
   /** Customizable disposed-rejection message (used in test assertions). */
@@ -101,7 +101,7 @@ export abstract class HostProxyBase<TRequest, TResultPayload> {
   protected readonly capabilityName: HostProxyCapability;
   protected readonly requestEventName: string;
   protected readonly cancelEventName: string;
-  protected readonly resultPendingKind: PendingInteraction["kind"];
+  protected readonly resultPendingKind: HostInteractionKind;
   protected readonly timeoutMs: number;
   protected readonly disposedMessage: string;
 

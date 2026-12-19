@@ -131,8 +131,7 @@ describe("secret response routing", () => {
     );
     const msg = getSecretRequest();
     const entry = _piStore.get(msg.requestId);
-    assert(entry);
-    expect(entry.kind).toBe("secret");
+    assert(entry?.kind === "secret");
     expect(entry.secretDetails).toMatchObject({
       service: "github",
       field: "token",

@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useConversationListQuery } from "@/hooks/conversation-queries";
 import { listConversationIdsWithPendingInteractions } from "@/domains/chat/api/interactions";
-import { USER_FACING_INTERACTION_KINDS } from "@/types/event-types";
+import { USER_PROMPT_INTERACTION_KINDS } from "@mycadet/assistant-api";
 import { useBusSubscription } from "@/hooks/use-bus-subscription";
 import { decideGraduationDispatches } from "@/domains/chat/hooks/attention-tracking-utils";
 import { reconcileAttentionKeys } from "@/domains/chat/utils/reconcile-attention-keys";
@@ -179,7 +179,7 @@ export function useAttentionTracking({
   // elsewhere or the daemon discarded the prompt.
   //
   // Only the user-facing interaction kinds (confirmation, secret,
-  // question, acp_confirmation — see `USER_FACING_INTERACTION_KINDS`)
+  // question, plugin, acp_confirmation — see `USER_PROMPT_INTERACTION_KINDS`)
   // signal that the daemon has handed control back to a person and the
   // attention indicator should clear. Every other kind (today, the
   // host-proxy family: `host_bash`, `host_file`, `host_cu`,
@@ -202,7 +202,7 @@ export function useAttentionTracking({
     if (event.kind === "question") {
       useDesktopPreviewStore.getState().resolveHelpSubmission(event.requestId);
     }
-    if (!USER_FACING_INTERACTION_KINDS.has(event.kind)) {
+    if (!USER_PROMPT_INTERACTION_KINDS.has(event.kind)) {
       return;
     }
     const key = event.conversationId;

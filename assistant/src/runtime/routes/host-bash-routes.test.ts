@@ -101,7 +101,7 @@ const handleHostBashResult = ROUTES.find(
 
 function registerPending(
   requestId: string,
-  overrides: Partial<PendingInteraction> = {},
+  overrides: Partial<Omit<PendingInteraction, "kind">> = {},
 ): void {
   // Mirror the production proxy behavior: capture the target's actor
   // principal at registration time so the result-route check compares

@@ -119,7 +119,9 @@ const handleTransferResult = ROUTES.find(
 const TEST_TRANSFER_ID = "transfer-abc";
 const TEST_REQUEST_ID = "req-1";
 
-function registerPending(overrides: Partial<PendingInteraction> = {}): void {
+function registerPending(
+  overrides: Partial<Omit<PendingInteraction, "kind">> = {},
+): void {
   // Mirror the production proxy: capture the target's actor principal at
   // registration time so the result-route check compares against a stable
   // value rather than the live hub.

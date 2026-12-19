@@ -1260,12 +1260,8 @@ export function ChatMainPanel({
       scrollAreaProps={chatBodyScrollAreaPropsBase}
       composerSlot={
         <>
-          {assistantId && activeConversationId && (
-            <PluginInteractionSlot
-              assistantId={assistantId}
-              conversationId={activeConversationId}
-              busy={isAssistantBusy}
-            />
+          {activeConversationId && (
+            <PluginInteractionSlot conversationId={activeConversationId} />
           )}
           {composerNode}
         </>

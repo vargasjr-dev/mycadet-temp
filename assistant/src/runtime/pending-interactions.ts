@@ -89,31 +89,37 @@ export interface SecretDetails {
   allowOneTimeSend?: boolean;
 }
 
-export interface PendingInteraction {
+export type HostInteractionKind =
+  | "host_bash"
+  | "host_file"
+  | "host_cu"
+  | "host_browser"
+  | "host_transfer"
+  | "host_ui_snapshot";
+
+// Legacy prompts and detached RPCs can lack display details. A plugin
+// request always has a conversation and a complete, replayable payload.
+export type PendingInteraction = InteractionLifecycle &
+  (
+    | {
+        kind: "plugin";
+        conversationId: string;
+        pluginDetails: { request: InteractionRequest; expiresAt: number };
+      }
+    | { kind: "confirmation"; confirmationDetails?: ConfirmationDetails }
+    | { kind: "acp_confirmation"; confirmationDetails?: ConfirmationDetails }
+    | { kind: "secret"; secretDetails?: SecretDetails }
+    | { kind: "question"; questionDetails?: QuestionDetails }
+    | { kind: HostInteractionKind }
+  );
+
+interface InteractionLifecycle {
   /**
    * Owning conversation, when the interaction was raised inside one. Absent
    * for interactions raised outside any conversation (e.g. the CLI
    * `credentials prompt` command), which resolve via {@link rpcResolve}.
    */
   conversationId?: string;
-  kind:
-    | "plugin"
-    | "confirmation"
-    | "secret"
-    | "question"
-    | "host_bash"
-    | "host_file"
-    | "host_cu"
-    | "host_browser"
-    | "host_transfer"
-    | "host_ui_snapshot"
-    | "acp_confirmation";
-  pluginDetails?: { request: InteractionRequest; expiresAt: number };
-  confirmationDetails?: ConfirmationDetails;
-  /** For a pending `question`: the full batched entries, so a history-load render can rehydrate the question card. */
-  questionDetails?: QuestionDetails;
-  /** For a pending `secret`: the public prompt metadata, so a cold load can rehydrate the secret prompt. */
-  secretDetails?: SecretDetails;
   /** For ACP permissions: resolves directly without a Conversation object. */
   directResolve?: (decision: UserDecision) => void;
   /** When set, the host_bash request should be routed to this specific client. */
@@ -155,9 +161,6 @@ export function register(
   interaction: PendingInteraction,
 ): void {
   if (interaction.kind === "plugin") {
-    if (!interaction.pluginDetails || !interaction.conversationId) {
-      throw new Error("Invalid plugin interaction");
-    }
     insertPending(requestId, interaction);
     return;
   }
@@ -233,7 +236,7 @@ export function resolvePluginInteraction(
 
 function emitResolved(
   requestId: string,
-  interaction: PendingInteraction,
+  interaction: Pick<PendingInteraction, "kind" | "conversationId">,
   state: InteractionResolutionState,
 ): void {
   log.info(
