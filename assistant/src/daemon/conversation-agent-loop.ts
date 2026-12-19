@@ -274,6 +274,7 @@ export type AssistantSurface = CurrentTurnSurface;
  * waiting on a machine rather than on a person.
  */
 const USER_PROMPT_INTERACTION_KINDS = new Set([
+  "plugin",
   "confirmation",
   "acp_confirmation",
   "question",

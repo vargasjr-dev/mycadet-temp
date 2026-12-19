@@ -501,13 +501,13 @@ export type {
 export { createLiveVoiceConnection } from "../live-voice/live-voice-connection.js";
 export type { LiveVoiceSessionCloseReason } from "../live-voice/live-voice-session-manager.js";
 export type { LiveVoiceServerFrame } from "../live-voice/protocol.js";
+export {
+  type InteractionRequest,
+  type InteractionResult,
+  requestInteraction,
+} from "../runtime/plugin-interaction.js";
 export type {
   ToolContext,
   ToolDefinition,
   ToolExecutionResult,
 } from "../tools/types.js";
-export {
-  type InteractionRequest,
-  type InteractionResult,
-  requestInteraction,
-} from "./request-interaction.js";

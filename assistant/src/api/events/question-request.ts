@@ -48,7 +48,6 @@ export const QuestionEntrySchema = z.object({
   description: z.string().optional(),
   options: z.array(QuestionOptionSchema),
   freeTextPlaceholder: z.string().optional(),
-  initialValue: z.string().max(4096).optional(),
   presentation: z.literal("virtual_desktop").optional(),
 });
 

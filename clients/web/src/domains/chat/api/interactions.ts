@@ -38,7 +38,7 @@ import { isTransientNetworkError } from "@mycadet/design-library/utils/is-transi
  */
 export type ConversationPendingInteractions = Pick<
   PendinginteractionsGetResponse,
-  "pendingConfirmation" | "pendingSecret" | "pendingQuestion"
+  "pendingConfirmation" | "pendingSecret" | "pendingQuestion" | "pendingPlugin"
 >;
 
 export async function getPendingInteractions(

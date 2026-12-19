@@ -270,11 +270,11 @@ Reads and writes on the host conversation store (rows, message history, processi
 | `UsageTotals`      | type  | Return shape of `getUsageTotals`.                                                                                                                                                                                                                                                                                                                                                |
 | `UsageTotalsRange` | type  | The `{ from, to }` range `getUsageTotals` takes.                                                                                                                                                                                                                                                                                                                                 |
 
-#### Notifications
+#### Guardian interactions and notifications
 
 | Export                       | Kind  | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestInteraction` | value | Request an editable Guardian decision in a foreground plugin binary. See [Binaries](binaries.md). |
+| `requestInteraction` | value | Request an editable Guardian decision. See [Interactions](interactions.md). |
 | `InteractionRequest` | type | Title, one textarea, and accept and dismiss labels. |
 | `InteractionResult` | type | Discriminated result with edited field values only on acceptance. |
 | `notifyGuardian`             | value | Send the guardian a notification from the calling plugin, delivered as written through the same path as `assistant notifications send` (no classifier call); it lands in the inbox and home feed. Takes `message`, an optional `title`, `urgency` (default `"low"`), and `dedupeKey`: a message with a key goes out at most once, even across processes, and keys are namespaced by plugin. Call it from a hook, tool, or route handler: it throws `GuardianNotificationError` with no plugin in context, an empty message, or a pipeline failure. |
@@ -291,5 +291,4 @@ The assistant supports these surfaces today, but they are not yet contributed th
 | Artifacts    | Versioned outputs the assistant produces and tracks (documents, diagrams, generated files). |
 | Prompts      | Reusable system prompt fragments and templates.                                             |
 | UIs          | Custom UI surfaces rendered in the conversation or workspace.                               |
-| Bin          | CLI commands the assistant exposes as tools.                                                |
 | Integrations | OAuth-connected external services (Google, Linear, Slack, etc.) with credential management. |

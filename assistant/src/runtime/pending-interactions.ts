@@ -1,9 +1,11 @@
 /**
- * In-memory tracker that maps requestId to conversation info for pending
+ * Workspace registry. SQLite holds the shared listing and plugin decisions.
+ * Only the originating process owns live callbacks and timers for
  * confirmation, secret, host_bash, host_file, host_cu, host_browser, and
  * host_transfer interactions.
  *
- * All request types self-register with their full RPC lifecycle state
+ * Plugin requests keep their payload and one-shot response in SQLite.
+ * Other request types self-register with their full RPC lifecycle state
  * (resolve/reject callbacks, timer, abort detach):
  *
  * - Host proxies (host_bash, host_file, host_cu, host_browser,
@@ -23,7 +25,14 @@ import type { QuestionEntry } from "../api/events/question-request.js";
 import type { UserDecision } from "../permissions/types.js";
 import { getLogger } from "../util/logger.js";
 import { assistantEventHub, broadcastMessage } from "./assistant-event-hub.js";
-import { publishPendingIndex } from "./pending-index.js";
+import {
+  clearOwnedPending,
+  forgetPending,
+  insertPending,
+  pluginRequests,
+  settlePlugin,
+} from "./pending-store.js";
+import type { InteractionRequest } from "./plugin-interaction.js";
 
 const log = getLogger("pending-interactions");
 
@@ -88,6 +97,7 @@ export interface PendingInteraction {
    */
   conversationId?: string;
   kind:
+    | "plugin"
     | "confirmation"
     | "secret"
     | "question"
@@ -98,6 +108,7 @@ export interface PendingInteraction {
     | "host_transfer"
     | "host_ui_snapshot"
     | "acp_confirmation";
+  pluginDetails?: { request: InteractionRequest; expiresAt: number };
   confirmationDetails?: ConfirmationDetails;
   /** For a pending `question`: the full batched entries, so a history-load render can rehydrate the question card. */
   questionDetails?: QuestionDetails;
@@ -143,6 +154,13 @@ export function register(
   requestId: string,
   interaction: PendingInteraction,
 ): void {
+  if (interaction.kind === "plugin") {
+    if (!interaction.pluginDetails || !interaction.conversationId) {
+      throw new Error("Invalid plugin interaction");
+    }
+    insertPending(requestId, interaction);
+    return;
+  }
   const targetConnectionId =
     interaction.targetConnectionId ??
     (interaction.targetClientId
@@ -153,7 +171,11 @@ export function register(
     ...interaction,
     ...(targetConnectionId != null ? { targetConnectionId } : {}),
   });
-  publishPendingIndex(getAll());
+  try {
+    insertPending(requestId, interaction);
+  } catch (err) {
+    log.warn({ err }, "Unable to list pending interaction");
+  }
 }
 
 /**
@@ -173,16 +195,40 @@ export function resolvePendingInteraction(
 ): PendingInteraction | undefined {
   const interaction = pending.get(requestId);
   if (!interaction) {
-    return undefined;
+    const request = pluginRequests(undefined, requestId)[0];
+    if (
+      !request ||
+      !resolvePluginInteraction(requestId, request.conversationId, null, state)
+    ) {
+      return undefined;
+    }
+    return request;
   }
   pending.delete(requestId);
-  publishPendingIndex(getAll());
+  try {
+    forgetPending(requestId);
+  } catch (err) {
+    log.warn({ err }, "Unable to remove pending interaction from listing");
+  }
   if (interaction.timer != null) {
     clearTimeout(interaction.timer);
   }
   interaction.detachAbort?.();
   emitResolved(requestId, interaction, state);
   return interaction;
+}
+
+export function resolvePluginInteraction(
+  requestId: string,
+  conversationId: string,
+  text: string | null,
+  state: InteractionResolutionState = text === null ? "rejected" : "approved",
+) {
+  if (!settlePlugin(requestId, conversationId, text)) {
+    return false;
+  }
+  emitResolved(requestId, { kind: "plugin", conversationId }, state);
+  return true;
 }
 
 function emitResolved(
@@ -219,7 +265,7 @@ function emitResolved(
  * Used by trust-rule endpoint which doesn't resolve the confirmation itself.
  */
 export function get(requestId: string): PendingInteraction | undefined {
-  return pending.get(requestId);
+  return pending.get(requestId) ?? pluginRequests(undefined, requestId)[0];
 }
 
 /**
@@ -235,7 +281,7 @@ export function getByConversation(
       results.push({ requestId, ...interaction });
     }
   }
-  return results;
+  return [...results, ...pluginRequests(conversationId)];
 }
 
 /**
@@ -263,6 +309,9 @@ export function removeByConversation(
   conversationId: string,
   state: InteractionResolutionState = "superseded",
 ): void {
+  for (const { requestId } of pluginRequests(conversationId)) {
+    resolvePluginInteraction(requestId, conversationId, null, state);
+  }
   // Snapshot keys to avoid mutation-during-iteration.
   for (const [requestId, interaction] of [...pending]) {
     if (
@@ -348,7 +397,7 @@ export function getByKind(
       results.push({ requestId, ...interaction });
     }
   }
-  return results;
+  return kind === "plugin" ? pluginRequests() : results;
 }
 
 /**
@@ -359,11 +408,11 @@ export function getAll(): Array<{ requestId: string } & PendingInteraction> {
   for (const [requestId, interaction] of pending) {
     results.push({ requestId, ...interaction });
   }
-  return results;
+  return [...results, ...pluginRequests()];
 }
 
 /** Clear all pending interactions. Useful for testing. */
 export function clear(): void {
   pending.clear();
-  publishPendingIndex([]);
+  clearOwnedPending();
 }

@@ -52,7 +52,6 @@ import type {
   ToolDefinition,
   ToolExecutionResult,
 } from "../types.js";
-import { openPluginInteraction } from "./plugin-interaction.js";
 import { buildBashEnv } from "./safe-env.js";
 
 /** Build a credential ref resolution trace for diagnostic logging. */
@@ -547,7 +546,6 @@ export const shellTool = {
     // -----------------------------------------------------------------------
     // Foreground mode: await the process and return its output.
     // -----------------------------------------------------------------------
-    const closeInteraction = openPluginInteraction(context, env, timeoutMs);
     return await new Promise<ToolExecutionResult>((resolve) => {
       let timedOut = false;
       const startedAt = Date.now();
@@ -641,7 +639,7 @@ export const shellTool = {
           isError: true,
         });
       });
-    }).finally(closeInteraction);
+    });
   },
 } satisfies ToolDefinition;
 

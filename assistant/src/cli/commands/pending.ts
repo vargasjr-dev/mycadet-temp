@@ -24,9 +24,9 @@ export function registerPendingCommand(program: Command): void {
             json?: boolean;
           }) => {
             try {
-              const { listPendingIndex } =
-                await import("../../runtime/pending-index.js");
-              let interactions = listPendingIndex();
+              const { listPending } =
+                await import("../../runtime/pending-store.js");
+              let interactions = listPending();
 
               if (opts.kind) {
                 interactions = interactions.filter((i) => i.kind === opts.kind);

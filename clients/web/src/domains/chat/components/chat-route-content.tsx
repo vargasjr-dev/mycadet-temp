@@ -81,6 +81,7 @@ import { ACP_RUN_DESCRIPTOR } from "@/domains/chat/process-registry/descriptors/
 import { WORKFLOW_DESCRIPTOR } from "@/domains/chat/process-registry/descriptors/workflow";
 import { BACKGROUND_TASK_DESCRIPTOR } from "@/domains/chat/process-registry/descriptors/background-task";
 import { ChatBody } from "@/domains/chat/components/chat-body";
+import { PluginInteractionSlot } from "@/domains/chat/components/plugin-interaction-slot";
 import { ProgressStack } from "@/domains/chat/components/progress-stack";
 import { ChatComposer } from "@/domains/chat/components/chat-composer/chat-composer";
 import { ChatRuleEditorModal } from "@/domains/chat/components/chat-rule-editor-modal";
@@ -1257,7 +1258,18 @@ export function ChatMainPanel({
       variant={variant}
       bottomInset={appStripBottomInset}
       scrollAreaProps={chatBodyScrollAreaPropsBase}
-      composerSlot={composerNode}
+      composerSlot={
+        <>
+          {assistantId && activeConversationId && (
+            <PluginInteractionSlot
+              assistantId={assistantId}
+              conversationId={activeConversationId}
+              busy={isAssistantBusy}
+            />
+          )}
+          {composerNode}
+        </>
+      }
       documentSlot={
         isMobile && documentRoute.surfaceId ? (
           <DocumentChatContent

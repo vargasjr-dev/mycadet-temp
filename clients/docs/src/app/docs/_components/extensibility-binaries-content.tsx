@@ -7,7 +7,6 @@ import { TableOfContents } from "@/app/docs/_components/table-of-contents";
 const TOC_ITEMS = [
   { id: "add-a-command", label: "Add a command", level: 2 },
   { id: "test-the-command", label: "Test the command", level: 2 },
-  { id: "interactive-edits", label: "Review an edit", level: 2 },
   { id: "command-lookup", label: "Command lookup", level: 2 },
 ];
 
@@ -69,43 +68,6 @@ fieldnotes "Pack lunch"`}</code>
           <pre className="mb-4 overflow-x-auto rounded-lg bg-zinc-900 p-4 text-sm text-zinc-100">
             <code>{`assistant tools run bash --input '{"command":"command -v fieldnotes"}'`}</code>
           </pre>
-        </section>
-        <section id="interactive-edits">
-          <SectionHeading id="interactive-edits" level={2}>
-            Review an edit
-          </SectionHeading>
-          <p className="mb-4 text-zinc-600 dark:text-zinc-400">
-            A Bun executable can ask the Guardian to edit a draft before saving
-            it. Run it in the foreground from an interactive web conversation.
-            Cadet renders the title, one text area and two actions as plain
-            text.
-          </p>
-          <pre className="mb-4 overflow-x-auto rounded-lg bg-zinc-900 p-4 text-sm text-zinc-100">
-            <code>{`#!/usr/bin/env bun
-import { requestInteraction } from "@mycadet/plugin-api";
-
-const result = await requestInteraction({
-  title: "Save this note?",
-  fields: [{ type: "textarea", name: "note", value: "Pack lunch" }],
-  accept: { label: "Save note" },
-  dismiss: { label: "Discard" },
-});
-
-if (result.accepted) {
-  console.log(result.values.note);
-}`}</code>
-          </pre>
-          <p className="mb-4 text-zinc-600 dark:text-zinc-400">
-            Only explicit acceptance returns the edited text. Dismissal or a
-            chat reply returns <code>accepted: false</code>. Each Bash call can
-            request one decision. The shell timeout still applies, so defer any
-            writes until after acceptance. Standalone CLI and background calls
-            lack an interactive session and the helper throws.
-          </p>
-          <p className="mb-4 text-zinc-600 dark:text-zinc-400">
-            The request and response use temporary files. Keep secrets out of
-            the form and use Cadet’s permission system for privileged actions.
-          </p>
         </section>
         <section id="command-lookup">
           <SectionHeading id="command-lookup" level={2}>
