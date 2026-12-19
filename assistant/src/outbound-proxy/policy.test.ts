@@ -461,3 +461,33 @@ describe("evaluateRequestWithApproval", () => {
     }
   });
 });
+
+describe("evaluateRequestWithApproval target selection", () => {
+  test("ignores query templates when scanning known credentials", () => {
+    const result = evaluateRequestWithApproval(
+      "api.example.com",
+      null,
+      "/",
+      ["cred-1"],
+      new Map(),
+      [queryTemplate("*.example.com", "key")],
+    );
+    expect(result.kind).toBe("ask_unauthenticated");
+  });
+  test("uses provided scheme parameter", () => {
+    const sessionTemplates = new Map<string, CredentialInjectionTemplate[]>();
+    const result = evaluateRequestWithApproval(
+      "unknown.example.com",
+      80,
+      "/",
+      [],
+      sessionTemplates,
+      [],
+      "http",
+    );
+    expect(result.kind).toBe("ask_unauthenticated");
+    if (result.kind === "ask_unauthenticated") {
+      expect(result.target.scheme).toBe("http");
+    }
+  });
+});

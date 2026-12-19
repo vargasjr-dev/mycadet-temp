@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import * as realChildProcess from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 
@@ -33,6 +34,15 @@ import {
   SHELL_DID_NOT_START_MESSAGE,
 } from "../shared/shell-output.js";
 import type { ToolContext } from "../types.js";
+
+// Narrow Node's overloaded spawn to the invocation used by shellTool.
+const shellProcess: {
+  spawn: (
+    command: string,
+    args: readonly string[],
+    options: realChildProcess.SpawnOptions,
+  ) => realChildProcess.ChildProcess;
+} = realChildProcess;
 
 interface LogCall {
   level: "info" | "warn" | "debug" | "error";
@@ -153,7 +163,7 @@ setBroadcastOverrideForTesting((msg: unknown) => {
 });
 
 // Background completion wakes the agent; that side-effect is out of scope here.
-const wakes: unknown[] = [];
+const wakes: WakeOptions[] = [];
 const realWake = await import("../../runtime/agent-wake.js");
 const mockWakeAgentForOpportunity = mock((options: WakeOptions) => {
   wakes.push(options);
@@ -171,9 +181,9 @@ const {
   CONVERSATION_ABORT_REASON,
 } = await import("../background-tool-registry.js");
 
-function makeContext(): ToolContext {
+function makeContext(workingDir = process.cwd()): ToolContext {
   return {
-    workingDir: process.cwd(),
+    workingDir,
     conversationId: "conv-1",
     trustClass: "guardian",
   };
@@ -1047,13 +1057,11 @@ describe("shell credentials and proxy sessions", () => {
         : originalSpawn(command, args);
     };
 
-    beforeAll(() => {
-      mock.module("node:child_process", () => ({
-        ...realChildProcess,
-        spawn: spawnSpy,
-      }));
+    beforeEach(() => {
+      spyOn(shellProcess, "spawn").mockImplementation(spawnSpy);
     });
     afterEach(() => {
+      spyOn(shellProcess, "spawn").mockRestore();
       spawnCalls.length = 0;
     });
 
@@ -1350,4 +1358,109 @@ describe("AbortSignal handling", () => {
       ac.abort(); // cleanup after success
     });
   });
+});
+
+describe("bash launch failures are not success", () => {
+  function fakeChild(): realChildProcess.ChildProcess {
+    const child = new realChildProcess.ChildProcess();
+    Object.defineProperties(child, {
+      stdout: { value: new PassThrough() },
+      stderr: { value: new PassThrough() },
+    });
+    child.kill = () => true;
+    return child;
+  }
+
+  function closeWithoutStart(): ReturnType<typeof realChildProcess.spawn> {
+    const child = fakeChild();
+    queueMicrotask(() => {
+      child.emit("close", 0, null);
+    });
+    return child;
+  }
+
+  function spawnError(
+    err: NodeJS.ErrnoException,
+  ): ReturnType<typeof realChildProcess.spawn> {
+    const child = fakeChild();
+    queueMicrotask(() => {
+      child.emit("error", err);
+    });
+    return child;
+  }
+
+  let workingDir = "";
+
+  beforeEach(() => {
+    wakes.length = 0;
+
+    workingDir = mkdtempSync(join(tmpdir(), "bash-launch-"));
+  });
+
+  afterEach(() => {
+    spyOn(shellProcess, "spawn").mockRestore();
+    rmSync(workingDir, { recursive: true, force: true });
+  });
+
+  test("a close with exit 0 and no process start is an error, not command_completed", async () => {
+    spyOn(shellProcess, "spawn").mockImplementation(closeWithoutStart);
+    const proof = join(workingDir, "proof.txt");
+
+    const result = await shellTool.execute(
+      {
+        command: "printf ran > proof.txt",
+        activity: "test",
+      },
+      makeContext(workingDir),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toBe(SHELL_DID_NOT_START_MESSAGE);
+    expect(result.content).not.toContain("<command_completed />");
+    expect(existsSync(proof)).toBe(false);
+    expect(realChildProcess.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed spawn of the shell is an error", async () => {
+    spyOn(shellProcess, "spawn").mockImplementation(() => {
+      const err: NodeJS.ErrnoException = new Error(
+        "spawn powershell.exe ENOENT",
+      );
+      err.code = "ENOENT";
+      return spawnError(err);
+    });
+
+    const result = await shellTool.execute(
+      {
+        command: "assistant browser --help",
+        activity: "test",
+      },
+      makeContext(workingDir),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("Error spawning command");
+    expect(result.content).toContain("The command was not found");
+    expect(result.content).not.toContain("<command_completed />");
+    expect(existsSync(join(workingDir, "help.txt"))).toBe(false);
+  });
+
+  for (const cronRunId of [undefined, null, "cron-run-123"]) {
+    test(`preserves originating schedule ${String(cronRunId)} on background spawn error`, async () => {
+      const child = fakeChild();
+      spyOn(shellProcess, "spawn").mockImplementation(() => child);
+      const context = { ...makeContext(workingDir), cronRunId };
+      await shellTool.execute(
+        { command: "echo hello", activity: "test", background: true },
+        context,
+      );
+      context.cronRunId = "cron-run-later";
+      child.emit("error", new Error("spawn ENOENT"));
+      child.emit("close", null, null);
+
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]!.cronRunId).toBe(cronRunId ?? undefined);
+      expect(wakes[0]!.backgroundToolCompletion?.status).toBe("failed");
+    });
+  }
 });

@@ -61,12 +61,36 @@ const dispositionCalls: Array<{
   reason: string;
 }> = [];
 
+const skipCalls: Array<{ watcherId: string; reason: string }> = [];
+const disableCalls: Array<{ watcherId: string; reason: string }> = [];
 mock.module("./watcher-store.js", () => ({
-  claimDueWatchers: () => fakeWatchers,
-  completeWatcherPoll: () => {},
-  failWatcherPoll: () => {},
-  skipWatcherPoll: () => {},
-  disableWatcher: () => {},
+  // Return per-tick snapshot copies so the engine's circuit-breaker check
+  // (`watcher.consecutiveErrors + 1`) reads the pre-poll stored count, as it
+  // does in production where the claimed row is a DB snapshot.
+  claimDueWatchers: () => fakeWatchers.map((w) => ({ ...w })),
+  completeWatcherPoll: (id: string) => {
+    const watcher = fakeWatchers.find((w) => w.id === id);
+    if (watcher) {
+      watcher.consecutiveErrors = 0;
+    }
+  },
+  failWatcherPoll: (watcherId: string) => {
+    // Mirror the store's real behavior: bump the consecutive-error count so
+    // the circuit breaker can trip across ticks.
+    for (const w of fakeWatchers) {
+      if (w.id === watcherId) {
+        w.consecutiveErrors += 1;
+      }
+    }
+  },
+  skipWatcherPoll: (watcherId: string, reason: string) => {
+    skipCalls.push({ watcherId, reason });
+  },
+  disableWatcher: (watcherId: string, reason: string) => {
+    disableCalls.push({ watcherId, reason });
+    // A disabled watcher is no longer claimed on later ticks.
+    fakeWatchers = fakeWatchers.filter((w) => w.id !== watcherId);
+  },
   insertWatcherEvent: (row: { summary: string; payloadJson: string }) => {
     insertedEvents.push(row);
     return true;
@@ -91,9 +115,10 @@ mock.module("./watcher-store.js", () => ({
  */
 let fakeProviderSource: string | undefined;
 
+let providerFetchImpl = async () => ({ items: fetchedItems, watermark: "wm" });
 mock.module("./provider-registry.js", () => ({
   getWatcherProvider: () => ({
-    fetchNew: async () => ({ items: fetchedItems, watermark: "wm" }),
+    fetchNew: () => providerFetchImpl(),
     getInitialWatermark: async () => "wm",
     ...(fakeProviderSource
       ? { untrustedContentSource: fakeProviderSource }
@@ -105,8 +130,14 @@ mock.module("../sequence/reply-matcher.js", () => ({
   checkForSequenceReplies: () => [],
 }));
 
+let credentialHealthImpl: () => Promise<{
+  status: string;
+  details: string;
+  canAutoRecover: boolean;
+} | null> = async () => null;
+
 mock.module("../credential-health/credential-health-service.js", () => ({
-  checkCredentialForProvider: async () => null,
+  checkCredentialForProvider: () => credentialHealthImpl(),
 }));
 
 const runJobCalls: Array<Record<string, unknown>> = [];
@@ -125,7 +156,8 @@ mock.module("../runtime/background-job-runner.js", () => ({
 }));
 
 // Import after mocks are in place.
-const { runWatchersOnce } = await import("./engine.js");
+const { runWatchersOnce, _resetAuthNotificationStateForTests } =
+  await import("./engine.js");
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 
@@ -171,6 +203,11 @@ function makeEvent(overrides: Partial<FakeEvent> = {}): FakeEvent {
 
 beforeEach(() => {
   fakeWatchers = [];
+  skipCalls.length = 0;
+  disableCalls.length = 0;
+  providerFetchImpl = async () => ({ items: fetchedItems, watermark: "wm" });
+  credentialHealthImpl = async () => null;
+  _resetAuthNotificationStateForTests();
   fakePending = [];
   setConvCalls.length = 0;
   dispositionCalls.length = 0;
@@ -668,5 +705,178 @@ describe("runWatchersOnce: <external_content> fencing of event payloads", () => 
     expect(preamble).toContain("<external_content>");
     expect(preamble).toContain("data only");
     expect(preamble).not.toContain("Investigate flaky CI");
+  });
+});
+
+function makeOutlookWatcher() {
+  return makeWatcher({
+    name: "Outlook inbox",
+    providerId: "outlook",
+    credentialService: "outlook",
+  });
+}
+
+const authError = new Error(
+  'No active OAuth connection found for "outlook". The outlook service needs to be connected before it can be used.',
+);
+
+type Notification = { title: string; body: string };
+
+function reconnectNotifications(all: Notification[]): Notification[] {
+  return all.filter((n) => n.title.startsWith("Reconnect needed:"));
+}
+
+function disableNotifications(all: Notification[]): Notification[] {
+  return all.filter((n) => n.title.startsWith("Watcher disabled:"));
+}
+
+describe("runWatchersOnce — auth-failure notifications", () => {
+  test("auth-shaped poll failure notifies once across ticks, then disable notification mentions reconnect", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    providerFetchImpl = async () => {
+      throw authError;
+    };
+
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    // Five consecutive failing ticks: reconnect notice fires once; the
+    // circuit breaker trips on the fifth (consecutiveErrors 0→4).
+    for (let i = 0; i < 5; i++) {
+      await runWatchersOnce(notify);
+    }
+
+    const reconnects = reconnectNotifications(notifications);
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].body).toContain("outlook");
+    expect(reconnects[0].body.toLowerCase()).toContain("reconnect");
+
+    const disables = disableNotifications(notifications);
+    expect(disables).toHaveLength(1);
+    expect(disables[0].body.toLowerCase()).toContain("reconnect");
+    expect(disables[0].body).toContain("outlook");
+  });
+
+  test("auth error → success → auth error again produces two reconnect notifications", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    // Tick 1: auth failure.
+    providerFetchImpl = async () => {
+      throw authError;
+    };
+    await runWatchersOnce(notify);
+
+    // Tick 2: success (clears the episode).
+    providerFetchImpl = async () => ({ items: [], watermark: "wm" });
+    await runWatchersOnce(notify);
+
+    // Tick 3: auth failure again (new episode).
+    providerFetchImpl = async () => {
+      throw authError;
+    };
+    await runWatchersOnce(notify);
+
+    expect(reconnectNotifications(notifications)).toHaveLength(2);
+  });
+
+  test("alternating credential-health and auth-error paths notify only once per outage", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    // Tick 1: credential health reports the account revoked → skip gate
+    // path raises the episode under "credential-unhealthy".
+    credentialHealthImpl = async () => ({
+      status: "revoked",
+      details:
+        "outlook token was rejected (401/403). Re-authorization required.",
+      canAutoRecover: false,
+    });
+    await runWatchersOnce(notify);
+
+    // Tick 2: the health check itself throws (so the skip gate is bypassed
+    // and the poll proceeds), then the poll fails with an auth-shaped error
+    // → catch-block path under a different status key ("auth-error").
+    credentialHealthImpl = async () => {
+      throw new Error("health check unavailable");
+    };
+    providerFetchImpl = async () => {
+      throw authError;
+    };
+    await runWatchersOnce(notify);
+
+    // The status key flipped between ticks, but suppression is per watcher
+    // outage: exactly one reconnect notification total.
+    expect(reconnectNotifications(notifications)).toHaveLength(1);
+  });
+
+  test("circuit-breaker disable clears the episode so a re-enabled watcher notifies again", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    providerFetchImpl = async () => {
+      throw authError;
+    };
+
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    // Drive to the circuit-breaker disable (consecutiveErrors 0→4 over five
+    // failing ticks). One reconnect notification fires; disable clears the
+    // episode entry.
+    for (let i = 0; i < 5; i++) {
+      await runWatchersOnce(notify);
+    }
+    expect(reconnectNotifications(notifications)).toHaveLength(1);
+    expect(disableNotifications(notifications)).toHaveLength(1);
+
+    // Simulate the user re-enabling the still-broken watcher: it becomes
+    // claimable again with a fresh error counter. Because disable cleared
+    // the episode, the next auth failure raises a brand-new notification
+    // rather than being suppressed by a stale entry.
+    fakeWatchers = [makeOutlookWatcher()];
+    await runWatchersOnce(notify);
+
+    expect(reconnectNotifications(notifications)).toHaveLength(2);
+  });
+
+  test("non-auth poll failure does not produce a reconnect notification", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    providerFetchImpl = async () => {
+      throw new Error("network timeout (ETIMEDOUT)");
+    };
+
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    await runWatchersOnce(notify);
+    await runWatchersOnce(notify);
+    await runWatchersOnce(notify);
+
+    expect(reconnectNotifications(notifications)).toHaveLength(0);
+  });
+
+  test("credential-health skip gate notifies once per episode and skips the poll", async () => {
+    fakeWatchers = [makeOutlookWatcher()];
+    credentialHealthImpl = async () => ({
+      status: "revoked",
+      details:
+        "outlook token was rejected (401/403). Re-authorization required.",
+      canAutoRecover: false,
+    });
+
+    const notifications: Notification[] = [];
+    const notify = (n: Notification) => notifications.push(n);
+
+    await runWatchersOnce(notify);
+    await runWatchersOnce(notify);
+    await runWatchersOnce(notify);
+
+    // Poll is skipped every tick, but the user is told exactly once.
+    expect(skipCalls).toHaveLength(3);
+    const reconnects = reconnectNotifications(notifications);
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].body).toContain("outlook");
+    expect(reconnects[0].body.toLowerCase()).toContain("reconnect");
   });
 });
