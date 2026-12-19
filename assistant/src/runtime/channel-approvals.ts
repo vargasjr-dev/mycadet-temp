@@ -66,14 +66,13 @@ export function getApprovalInfoByConversation(
   conversationId: string,
 ): PendingApprovalInfo[] {
   const interactions = getByConversation(conversationId);
-  return interactions
-    .filter((i) => i.kind === "confirmation" && i.confirmationDetails)
-    .map((i) => ({
-      requestId: i.requestId,
-      toolName: i.confirmationDetails!.toolName,
-      input: i.confirmationDetails!.input,
-      riskLevel: i.confirmationDetails!.riskLevel,
-    }));
+  return interactions.flatMap((i) => {
+    if (i.kind !== "confirmation" || !i.confirmationDetails) {
+      return [];
+    }
+    const { toolName, input, riskLevel } = i.confirmationDetails;
+    return [{ requestId: i.requestId, toolName, input, riskLevel }];
+  });
 }
 
 /**

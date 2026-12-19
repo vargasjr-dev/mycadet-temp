@@ -26,20 +26,13 @@ import { assertHasResponse, extractErrorMessage } from "@/utils/api-errors";
 import { isTransientNetworkError } from "@mycadet/design-library/utils/is-transient-network-error";
 
 /**
- * Subset of the pending-interactions response returned for a single
- * conversation. The full response also carries the cross-conversation
- * `interactions` list, which only the bulk reader below consumes.
- *
  * `pendingQuestion` is three-valued and every value is load-bearing: an object
  * is the outstanding prompt, `null` is the registry positively reporting none,
  * and `undefined` means the assistant predates the field and cannot answer the
  * question at all. Only the first two authorize the caller to raise or retire
  * a card; see `applyReportedQuestion` in `use-conversation-history`.
  */
-export type ConversationPendingInteractions = Pick<
-  PendinginteractionsGetResponse,
-  "pendingConfirmation" | "pendingSecret" | "pendingQuestion" | "pendingPlugin"
->;
+export type ConversationPendingInteractions = PendinginteractionsGetResponse;
 
 export async function getPendingInteractions(
   assistantId: string,

@@ -29,37 +29,6 @@ export interface UnknownEvent {
   conversationId?: string;
 }
 
-/**
- * Mirrors the daemon's `PendingInteraction["kind"]` union
- * (`assistant/src/runtime/pending-interactions.ts`). Split into user-facing
- * kinds (prompts that block the conversation waiting for a person) and
- * host-proxy kinds (intermediate tool steps that resolve mid-turn).
- *
- * Keep in sync with the daemon enum — adding a kind on one side without the
- * other causes the attention-tracking allowlist to silently miss or
- * incorrectly clear processing indicators.
- */
-export type UserFacingInteractionKind =
-  | "plugin"
-  | "confirmation"
-  | "secret"
-  | "question"
-  | "acp_confirmation";
-/**
- * Allowlist of interaction kinds that signal the daemon has handed control
- * back to a person (vs intermediate host-proxy tool steps). Attention
- * tracking uses this to decide whether to clear processing/attention state
- * on `interaction_resolved`.
- */
-export const USER_FACING_INTERACTION_KINDS: ReadonlySet<string> =
-  new Set<UserFacingInteractionKind>([
-    "plugin",
-    "confirmation",
-    "secret",
-    "question",
-    "acp_confirmation",
-  ]);
-
 // ---------------------------------------------------------------------------
 // AssistantEvent union
 // ---------------------------------------------------------------------------

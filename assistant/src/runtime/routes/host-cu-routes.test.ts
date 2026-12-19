@@ -96,7 +96,7 @@ const handleHostCuResult = ROUTES.find(
 
 function registerPending(
   requestId: string,
-  overrides: Partial<PendingInteraction> = {},
+  overrides: Partial<Omit<PendingInteraction, "kind">> = {},
 ): void {
   const targetActorPrincipalId =
     overrides.targetActorPrincipalId ??
