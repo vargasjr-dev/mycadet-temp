@@ -2,7 +2,7 @@
  * Domain-scoped bus consumer for conversation cache invalidation.
  *
  * Routes `conversationsList` umbrella tags, per-conversation
- * `conversation:<id>:metadata` tags, and the `conversation_title_updated`
+ * metadata and pending-interaction tags, and the `conversation_title_updated`
  * event into TanStack Query cache operations. Debounces list-level
  * signals so rapid-fire sync_changed bursts collapse into a single
  * first-page window refresh (`refreshConversationListWindows`) rather
@@ -22,6 +22,8 @@
  * - CONVENTIONS.md — domain-first decomposition
  */
 
+import { USER_PROMPT_INTERACTION_KINDS } from "@mycadet/assistant-api";
+import { invalidatePendingInteractions } from "@/domains/chat/hooks/use-pending-interactions";
 import { captureError } from "@/lib/error-reporting/capture-error";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -122,6 +124,15 @@ export function useConversationSync(assistantId: string | null): void {
         );
         return;
 
+      case "interaction_resolved":
+        if (USER_PROMPT_INTERACTION_KINDS.has(event.kind)) {
+          void invalidatePendingInteractions(
+            queryClient,
+            assistantId,
+            event.conversationId,
+          );
+        }
+        return;
       case "conversation_title_updated":
         patchConversation(queryClient, assistantId, event.conversationId, {
           title: event.title,
@@ -130,13 +141,14 @@ export function useConversationSync(assistantId: string | null): void {
     }
   });
 
-  useBusSubscription("sse.opened", ({ cause }) => {
-    if (!assistantId) {
+  useBusSubscription("sse.opened", ({ cause, assistantId: openedId }) => {
+    if (!assistantId || assistantId !== openedId) {
       return;
     }
     if (cause === "fresh") {
       return;
     }
+    void invalidatePendingInteractions(queryClient, assistantId);
     scheduleConversationListRefetch(queryClient, assistantId, debounceTimerRef);
   });
 }
@@ -275,7 +287,13 @@ function handleConversationSyncTags(
       // conversation list on every message persist is disproportionate
       // work for fields the UI tolerates going slightly stale.
       const parsed = parseConversationSyncTag(tag);
-      if (parsed?.resource === "metadata") {
+      if (parsed?.resource === "pending-interactions") {
+        void invalidatePendingInteractions(
+          queryClient,
+          assistantId,
+          parsed.conversationId,
+        );
+      } else if (parsed?.resource === "metadata") {
         scheduleUnreadCountRefetch(
           queryClient,
           assistantId,

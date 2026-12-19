@@ -10,6 +10,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import * as interactions from "@/domains/chat/api/interactions";
+import { useConversationSync } from "@/hooks/use-conversation-sync";
+import { pendingInteractionsQuery } from "@/domains/chat/hooks/use-pending-interactions";
 import { publish } from "@/lib/event-bus";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
@@ -57,6 +59,10 @@ test("dismissal omits the draft", () => {
 });
 
 test("hydrates, follows only this conversation's plugin events and repairs missed events on reconnect", async () => {
+  function Chat() {
+    useConversationSync("asst");
+    return <PluginInteractionSlot conversationId="here" />;
+  }
   const client = new QueryClient();
   useResolvedAssistantStore.getState().setAssistantId("asst");
   const read = spyOn(interactions, "getPendingInteractions")
@@ -77,17 +83,18 @@ test("hydrates, follows only this conversation's plugin events and repairs misse
       emittedAt: new Date().toISOString(),
       message: {
         type: "sync_changed",
-        tags: [`conversation:${id}:plugin-interactions`],
+        tags: [`conversation:${id}:pending-interactions`],
       },
     });
   }
   try {
     render(
       <QueryClientProvider client={client}>
-        <PluginInteractionSlot conversationId="here" />
+        <Chat />
       </QueryClientProvider>,
     );
     await waitFor(() => expect(read).toHaveBeenCalledWith("asst", "here"));
+    await client.fetchQuery(pendingInteractionsQuery("asst", "here"));
     changed("elsewhere");
     expect(read).toHaveBeenCalledTimes(1);
     changed("here");
@@ -97,6 +104,18 @@ test("hydrates, follows only this conversation's plugin events and repairs misse
       expect(screen.queryAllByDisplayValue("Edited").length).toBe(0),
     );
     expect(read).toHaveBeenCalledTimes(3);
+    publish("sse.event", {
+      id: "resolved",
+      emittedAt: new Date().toISOString(),
+      message: {
+        type: "interaction_resolved",
+        kind: "plugin",
+        conversationId: "here",
+        requestId: "new",
+        state: "approved",
+      },
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(4));
   } finally {
     cleanup();
     client.clear();

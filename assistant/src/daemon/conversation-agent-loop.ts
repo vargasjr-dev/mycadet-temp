@@ -281,9 +281,10 @@ function turnEndedAwaitingUser(ctx: Conversation): boolean {
   if (hasBlockingPendingSurface(ctx)) {
     return true;
   }
-  return getPendingInteractionsByConversation(ctx.conversationId).some(
-    (interaction) => USER_PROMPT_INTERACTION_KINDS.has(interaction.kind),
-  );
+  // A durable draft can outlive many turns. Only live prompts park this turn.
+  return getPendingInteractionsByConversation(ctx.conversationId, {
+    liveOnly: true,
+  }).some((interaction) => USER_PROMPT_INTERACTION_KINDS.has(interaction.kind));
 }
 
 // ── abort watchdog ───────────────────────────────────────────────────

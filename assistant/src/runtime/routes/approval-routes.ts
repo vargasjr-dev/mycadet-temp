@@ -255,10 +255,18 @@ function handleListPendingInteractions({ queryParams }: RouteHandlerArgs) {
   const questions = interactions.filter((i) => i.kind === "question");
   const question = questions[questions.length - 1];
 
+  const draft = plugin?.pluginDetails.request;
   return {
-    pendingPlugin: plugin
-      ? { requestId: plugin.requestId, ...plugin.pluginDetails.request }
-      : null,
+    pendingPlugin:
+      draft && plugin
+        ? {
+            requestId: plugin.requestId,
+            title: draft.title,
+            fields: draft.fields,
+            accept: { label: draft.accept.label },
+            dismiss: { label: draft.dismiss.label },
+          }
+        : null,
     pendingConfirmation: confirmation
       ? {
           requestId: confirmation.requestId,
@@ -336,18 +344,18 @@ export const ROUTES: RouteDefinition[] = [
     tags: ["approvals"],
     requestBody: pluginResponse,
     responseBody: z.object({ ok: z.boolean() }),
-    handler: ({ body }) => {
+    handler: async ({ body }) => {
       const parsed = pluginResponse.safeParse(body);
       if (!parsed.success) {
         throw new BadRequestError("Invalid plugin response");
       }
       const { requestId, conversationId, decision } = parsed.data;
       if (
-        !resolvePluginInteraction(
+        !(await resolvePluginInteraction(
           requestId,
           conversationId,
           decision.accepted ? decision.text : null,
-        )
+        ))
       ) {
         throw new NotFoundError(
           "No pending plugin request for this conversation",

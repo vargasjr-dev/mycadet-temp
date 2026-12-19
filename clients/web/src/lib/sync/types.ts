@@ -23,6 +23,7 @@ export type KnownSyncInvalidationTag =
 
 export type ConversationSyncInvalidationTag =
   | `conversation:${string}:metadata`
+  | `conversation:${string}:pending-interactions`
   | `conversation:${string}:messages`;
 
 export type SyncInvalidationTag =
@@ -49,14 +50,18 @@ export interface SyncChangedEvent {
   originClientId?: string;
 }
 
-export type ConversationSyncResource = "metadata" | "messages";
+export type ConversationSyncResource =
+  | "metadata"
+  | "messages"
+  | "pending-interactions";
 
 export interface ParsedConversationSyncTag {
   conversationId: string;
   resource: ConversationSyncResource;
 }
 
-const CONVERSATION_SYNC_TAG_RE = /^conversation:([^:]+):(metadata|messages)$/;
+const CONVERSATION_SYNC_TAG_RE =
+  /^conversation:([^:]+):(metadata|messages|pending-interactions)$/;
 
 export function parseConversationSyncTag(
   tag: string,

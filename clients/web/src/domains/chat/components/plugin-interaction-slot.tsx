@@ -1,70 +1,27 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 
-import { pluginInteractionsSyncTag } from "@mycadet/assistant-api";
-import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
-import { useBusSubscription } from "@/hooks/use-bus-subscription";
-import { Button, Card } from "@mycadet/design-library";
 import {
-  getPendingInteractions,
-  type ConversationPendingInteractions,
-} from "@/domains/chat/api/interactions";
-import { plugininteractionresponsePost } from "@/generated/daemon/sdk.gen";
+  usePluginInteraction,
+  type PluginDecision,
+} from "@/domains/chat/hooks/use-plugin-interaction";
+import { Button, Card } from "@mycadet/design-library";
+import type { ConversationPendingInteractions } from "@/domains/chat/api/interactions";
 import { useTranslation } from "@/i18n";
 
 type Prompt = NonNullable<ConversationPendingInteractions["pendingPlugin"]>;
-type Decision = { accepted: true; text: string } | { accepted: false };
 
 export function PluginInteractionSlot({
   conversationId,
 }: {
   conversationId: string;
 }) {
-  const assistantId = useActiveAssistantId();
-  const { data, refetch } = useQuery({
-    queryKey: ["pending-plugin", assistantId, conversationId],
-    queryFn: async () =>
-      (await getPendingInteractions(assistantId, conversationId))
-        .pendingPlugin ?? null,
-    // Allow a change event to supersede an in-flight initial fetch.
-    initialData: null,
-    refetchOnMount: "always",
-    gcTime: 0,
-    retry: false,
-  });
-  useBusSubscription("sse.event", ({ message }) => {
-    if (
-      message.type === "sync_changed" &&
-      message.tags.includes(pluginInteractionsSyncTag(conversationId))
-    ) {
-      void refetch();
-    }
-  });
-  useBusSubscription("sse.opened", (event) => {
-    if (event.assistantId === assistantId) {
-      void refetch();
-    }
-  });
-  if (!data) {
-    return null;
-  }
-  return (
+  const interaction = usePluginInteraction(conversationId);
+  return interaction ? (
     <PluginInteractionCard
-      key={data.requestId}
-      prompt={data}
-      submit={async (decision) => {
-        const { response } = await plugininteractionresponsePost({
-          path: { assistant_id: assistantId },
-          body: { requestId: data.requestId, conversationId, decision },
-          throwOnError: false,
-        });
-        if (!response?.ok && response?.status !== 404) {
-          throw new Error("Plugin response failed");
-        }
-        await refetch();
-      }}
+      key={interaction.prompt.requestId}
+      {...interaction}
     />
-  );
+  ) : null;
 }
 
 // Plugin strings are rendered only as React text and textarea values.
@@ -73,13 +30,13 @@ export function PluginInteractionCard({
   submit,
 }: {
   prompt: Prompt;
-  submit: (decision: Decision) => Promise<void>;
+  submit: (decision: PluginDecision) => Promise<void>;
 }) {
   const { t } = useTranslation("chat");
   const [value, setValue] = useState(prompt.fields[0].value);
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
-  async function decide(decision: Decision) {
+  async function decide(decision: PluginDecision) {
     if (submitting) {
       return;
     }
