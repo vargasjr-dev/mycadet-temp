@@ -380,10 +380,8 @@ export interface BuildSystemPromptOptions {
    */
   personaOverride?: SystemPromptPersonaOverride;
   /**
-   * Conversation this prompt is being built for. Optional because several
-   * callers build a prompt outside a conversation (e.g. home greeting,
-   * suggested prompts). When present and the activation-rail bootstrap template
-   * is selected, the conversation is marked as an activation session.
+   * When present and the activation-rail bootstrap template is selected,
+   * the conversation is marked as an activation session.
    */
   conversationId?: string;
   /**

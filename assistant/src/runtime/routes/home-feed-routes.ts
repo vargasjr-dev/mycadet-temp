@@ -1,23 +1,8 @@
 /**
  * Home activity feed routes.
  *
- * Exposes the three endpoints the macOS Home page uses to render and
- * interact with the activity feed:
- *
- *   - `GET  /v1/home/feed`                         — read + filter
- *   - `PATCH /v1/home/feed/:id`                    — mark seen / acted_on
- *   - `POST  /v1/home/feed/:id/actions/:actionId`  — trigger an action
- *
- * The routes are always available — the `home-feed` feature flag gates
- * the client rendering path only, so the daemon surface can ship ahead
- * of the rollout and client versions can adopt independently of
- * feature-flag timing.
- *
- * All persistence goes through `readHomeFeed` / `patchFeedItemStatus`
- * in `home/feed-writer.ts`; this module does not touch the on-disk
- * file directly. The writer already applies the TTL filter on read
- * and owns all SSE publication, so the route handlers stay pure
- * shape + validation + banner computation.
+ * The notification bell and CLI share the same feed. The writer handles
+ * persistence, expiry and publication of feed updates.
  */
 
 import { z } from "zod";
@@ -34,9 +19,6 @@ import {
   patchFeedItemStatus,
   readHomeFeed,
 } from "../../home/feed-writer.js";
-import { revalidateHomeContentInBackground } from "../../home/home-content-refresh.js";
-import { getCachedHomeGreeting } from "../../home/home-greeting-cache.js";
-import { getSuggestedPrompts } from "../../home/suggested-prompts.js";
 import {
   addMessage,
   createConversation,
@@ -95,122 +77,14 @@ const bulkStatusResponseSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
-// Pure helpers (exported for direct testing)
-// ---------------------------------------------------------------------------
-
-export function computeGreeting(now: Date): string {
-  const hour = now.getHours();
-  if (hour >= 5 && hour < 12) {
-    return "Good morning";
-  }
-  if (hour >= 12 && hour < 17) {
-    return "Good afternoon";
-  }
-  if (hour >= 17 && hour < 22) {
-    return "Good evening";
-  }
-  return "Welcome back";
-}
-
-export function formatRelativeTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 60) {
-    return "just now";
-  }
-  if (seconds < 3600) {
-    const mins = Math.floor(seconds / 60);
-    return `${mins} minute${mins === 1 ? "" : "s"} ago`;
-  }
-  if (seconds < 86400) {
-    const hours = Math.floor(seconds / 3600);
-    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  }
-  if (seconds < 172800) {
-    return "yesterday";
-  }
-  const days = Math.floor(seconds / 86400);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
-}
-
-function timeAwayBucket(seconds: number): string {
-  if (seconds < 1800) {
-    return "<1800";
-  }
-  if (seconds < 14400) {
-    return "1800-14400";
-  }
-  if (seconds < 43200) {
-    return "14400-43200";
-  }
-  if (seconds < 86400) {
-    return "43200-86400";
-  }
-  return ">=86400";
-}
-
-// ---------------------------------------------------------------------------
 // Handlers
 // ---------------------------------------------------------------------------
 
-export async function handleGetHomeFeed({
-  queryParams = {},
-}: RouteHandlerArgs): Promise<Record<string, unknown>> {
-  const raw = queryParams.timeAwaySeconds;
-  if (raw === undefined) {
-    throw new BadRequestError(
-      "Missing required query parameter: timeAwaySeconds",
-    );
-  }
-  const parsed = Number(raw);
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    throw new BadRequestError("timeAwaySeconds must be a non-negative integer");
-  }
-  const timeAwaySeconds = parsed;
-
+export function handleGetHomeFeed() {
   const feed = readHomeFeed();
-  // v2 schema dropped per-item `minTimeAway` gating; surface every item
-  // and let the client decide what to render based on its own
-  // session state. `timeAwaySeconds` survives only to feed the
-  // context-banner relative-time label. Each item is enriched with its
-  // source-conversation classification (`sourceType`/`sourceKey`/
-  // `sourceLabel`) so clients can filter the feed by what produced it.
-  const filtered = enrichFeedItemsWithSource(feed.items);
-
-  const now = new Date();
-
-  // Stale-while-revalidate: serve whatever is cached right now and kick
-  // off a bounded background regeneration of any stale LLM content. The
-  // refresh publishes `home_feed_updated` when fresh content lands, so
-  // connected clients refetch and the personalized content swaps in.
-  // This is the accepted exception to GET-handler idempotency documented
-  // in `src/runtime/AGENTS.md` — the handler itself stays read-only and
-  // returns immediately with cached/fallback copy.
-  revalidateHomeContentInBackground();
-
-  const personalizedGreeting = getCachedHomeGreeting();
-  const suggestedPrompts = await getSuggestedPrompts();
-
-  const contextBanner = {
-    greeting: personalizedGreeting ?? computeGreeting(now),
-    timeAwayLabel: formatRelativeTime(timeAwaySeconds),
-    newCount: filtered.filter((i) => i.status === "new").length,
-  };
-
-  log.debug(
-    {
-      timeAwayBucket: timeAwayBucket(timeAwaySeconds),
-      totalItems: feed.items.length,
-      filteredItems: filtered.length,
-      newCount: contextBanner.newCount,
-      suggestedPromptsCount: suggestedPrompts.length,
-    },
-    "GET /v1/home/feed",
-  );
-
   return {
-    items: filtered,
+    items: enrichFeedItemsWithSource(feed.items),
     updatedAt: feed.updatedAt,
-    contextBanner,
-    suggestedPrompts,
   };
 }
 
@@ -429,16 +303,15 @@ export const ROUTES: RouteDefinition[] = [
     },
     handler: handleGetHomeFeed,
     summary: "Get home activity feed",
-    description:
-      "Return the current Home activity feed with TTL + time-away filtering applied. Also returns a context banner (greeting, relative time-away label, new-item count).",
+    description: "Return notification feed items with their source details.",
     tags: ["home"],
     queryParams: [
       {
         name: "timeAwaySeconds",
         type: "integer",
-        required: true,
+        required: false,
         description:
-          "Seconds since the user was last active in the client. Used to compute the context-banner relative-time label.",
+          "Ignored. Older daemons require clients to send this value.",
       },
     ],
     responseBody: HomeFeedResponseSchema,

@@ -37,7 +37,6 @@ import {
 import { getConfig } from "../config/loader.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import { desktopAutomationLease } from "../desktop/desktop-automation-lease.js";
-import { writeRelationshipState } from "../home/relationship-state-writer.js";
 import type { UserPromptSubmitInputContext } from "../hooks/types.js";
 import { AgentLoopExitReason } from "../hooks/types.js";
 import type { SupportedLocale } from "../i18n/index.js";
@@ -2250,12 +2249,6 @@ export async function runAgentLoopImpl(
         } else {
           await runTurnCommit();
         }
-
-        // Recompute relationship-state.json at turn boundary (fire-and-forget).
-        // The writer swallows its own errors, but we still guard with catch()
-        // here so a regression in the writer can never bubble out of the
-        // agent loop and reject an otherwise-complete turn.
-        void writeRelationshipState().catch(() => {});
       }
 
       // Consolidation deferred to compaction: keeping assistant + tool_result

@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
  *
  * These tests drive the handler functions directly (bypassing the
  * router) so they exercise the handler logic — validation, filtering,
- * 404 vs 500 distinction, and context-banner computation — without
- * needing a live HTTP server.
+ * and 404 vs 500 distinction — without needing a live HTTP server.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,20 +74,10 @@ mock.module("../../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-// Stub the home-content revalidation coordinator: the GET handler fires
-// it fire-and-forget, and the real module would reach into the LLM
-// provider layer and checkpoint store.
-const revalidateSpy = mock<() => void>(() => {});
-mock.module("../../home/home-content-refresh.js", () => ({
-  revalidateHomeContentInBackground: revalidateSpy,
-}));
-
 // Dynamic imports so module mocks are wired before evaluation.
 const {
-  computeGreeting,
-  formatRelativeTime,
   handleBulkSetFeedItemStatus: _handleBulkSetFeedItemStatus,
-  handleGetHomeFeed: _handleGetHomeFeed,
+  handleGetHomeFeed,
   handleListHomeFeed,
   handlePatchFeedItem: _handlePatchFeedItem,
   handlePostFeedAction: _handlePostFeedAction,
@@ -106,23 +95,6 @@ const { appendFeedItem, getHomeFeedPath } =
  */
 function fakeResponse(body: Record<string, unknown>, status = 200) {
   return { status, json: async () => body };
-}
-
-async function handleGetHomeFeed(req: Request) {
-  const url = new URL(req.url);
-  const queryParams: Record<string, string> = {};
-  for (const [key, value] of url.searchParams.entries()) {
-    queryParams[key] = value;
-  }
-  try {
-    const result = await _handleGetHomeFeed({ queryParams });
-    return fakeResponse(result);
-  } catch (err) {
-    if (err instanceof RouteError) {
-      return fakeResponse({ error: err.message }, err.statusCode);
-    }
-    throw err;
-  }
 }
 
 async function handlePatchFeedItem(req: Request, itemId: string) {
@@ -227,78 +199,6 @@ afterEach(() => {
   }
 });
 
-// ─── Pure helpers ──────────────────────────────────────────────────────────
-
-describe("computeGreeting", () => {
-  test("morning (5-11)", () => {
-    expect(computeGreeting(new Date(2026, 3, 14, 5, 0, 0))).toBe(
-      "Good morning",
-    );
-    expect(computeGreeting(new Date(2026, 3, 14, 11, 59, 59))).toBe(
-      "Good morning",
-    );
-  });
-
-  test("afternoon (12-16)", () => {
-    expect(computeGreeting(new Date(2026, 3, 14, 12, 0, 0))).toBe(
-      "Good afternoon",
-    );
-    expect(computeGreeting(new Date(2026, 3, 14, 16, 59, 59))).toBe(
-      "Good afternoon",
-    );
-  });
-
-  test("evening (17-21)", () => {
-    expect(computeGreeting(new Date(2026, 3, 14, 17, 0, 0))).toBe(
-      "Good evening",
-    );
-    expect(computeGreeting(new Date(2026, 3, 14, 21, 59, 59))).toBe(
-      "Good evening",
-    );
-  });
-
-  test("late-night / early-morning fallback (Welcome back)", () => {
-    expect(computeGreeting(new Date(2026, 3, 14, 22, 0, 0))).toBe(
-      "Welcome back",
-    );
-    expect(computeGreeting(new Date(2026, 3, 14, 2, 0, 0))).toBe(
-      "Welcome back",
-    );
-    expect(computeGreeting(new Date(2026, 3, 14, 4, 59, 59))).toBe(
-      "Welcome back",
-    );
-  });
-});
-
-describe("formatRelativeTime", () => {
-  test("under a minute", () => {
-    expect(formatRelativeTime(0)).toBe("just now");
-    expect(formatRelativeTime(30)).toBe("just now");
-    expect(formatRelativeTime(59)).toBe("just now");
-  });
-
-  test("minutes", () => {
-    expect(formatRelativeTime(60)).toBe("1 minute ago");
-    expect(formatRelativeTime(120)).toBe("2 minutes ago");
-    expect(formatRelativeTime(3599)).toBe("59 minutes ago");
-  });
-
-  test("hours", () => {
-    expect(formatRelativeTime(3600)).toBe("1 hour ago");
-    expect(formatRelativeTime(7200)).toBe("2 hours ago");
-  });
-
-  test("yesterday", () => {
-    expect(formatRelativeTime(86400)).toBe("yesterday");
-    expect(formatRelativeTime(100000)).toBe("yesterday");
-  });
-
-  test("multiple days", () => {
-    expect(formatRelativeTime(172800)).toBe("2 days ago");
-    expect(formatRelativeTime(345600)).toBe("4 days ago");
-  });
-});
-
 // ─── Route registration ────────────────────────────────────────────────────
 
 describe("homeFeedRouteDefinitions", () => {
@@ -315,94 +215,11 @@ describe("homeFeedRouteDefinitions", () => {
 // ─── handleGetHomeFeed ─────────────────────────────────────────────────────
 
 describe("handleGetHomeFeed", () => {
-  test("400 when timeAwaySeconds is missing", async () => {
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed"),
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("400 when timeAwaySeconds is negative", async () => {
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=-5"),
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("400 when timeAwaySeconds is non-integer", async () => {
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=3.14"),
-    );
-    expect(res.status).toBe(400);
-  });
-
-  test("triggers fire-and-forget home content revalidation", async () => {
-    revalidateSpy.mockClear();
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=0"),
-    );
-    expect(res.status).toBe(200);
-    expect(revalidateSpy).toHaveBeenCalledTimes(1);
-  });
-
-  test("empty feed returns empty items and zero newCount", async () => {
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=0"),
-    );
-    expect(res.status).toBe(200);
-    const body = HomeFeedResponseSchema.parse(await res.json());
-    expect(body.items).toEqual([]);
-    expect(typeof body.updatedAt).toBe("string");
-    expect(body.contextBanner.newCount).toBe(0);
-    expect(body.contextBanner.timeAwayLabel).toBe("just now");
-    expect(typeof body.contextBanner.greeting).toBe("string");
-  });
-
-  test("returns every item regardless of timeAwaySeconds (v2 dropped minTimeAway gating)", async () => {
-    // The v2 schema no longer carries `minTimeAway`, and the route
-    // handler no longer gates on it — every item flows through. The
-    // `timeAwaySeconds` query parameter survives only because the
-    // context banner's relative-time label is derived from it.
+  test("returns the feed without page content", () => {
     writeFeedFile([makeItem({ id: "a" }), makeItem({ id: "b" })]);
-
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=60"),
-    );
-    expect(res.status).toBe(200);
-    const body = HomeFeedResponseSchema.parse(await res.json());
+    const body = HomeFeedResponseSchema.strict().parse(handleGetHomeFeed());
     const ids = body.items.map((i) => i.id).sort();
     expect(ids).toEqual(["a", "b"]);
-    expect(body.contextBanner.newCount).toBe(2);
-  });
-
-  test("contextBanner.timeAwayLabel reflects the supplied timeAwaySeconds", async () => {
-    writeFeedFile([makeItem({ id: "any" })]);
-
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=7200"),
-    );
-    expect(res.status).toBe(200);
-    const body = HomeFeedResponseSchema.parse(await res.json());
-    expect(body.items).toHaveLength(1);
-    expect(body.items[0]!.id).toBe("any");
-    expect(body.contextBanner.newCount).toBe(1);
-    expect(body.contextBanner.timeAwayLabel).toBe("2 hours ago");
-  });
-
-  test("newCount counts only status=new after filtering", async () => {
-    writeFeedFile([
-      makeItem({ id: "a", status: "new" }),
-      makeItem({ id: "b", status: "seen" }),
-      makeItem({ id: "c", status: "acted_on" }),
-      makeItem({ id: "d", status: "new" }),
-    ]);
-
-    const res = await handleGetHomeFeed(
-      new Request("http://localhost/v1/home/feed?timeAwaySeconds=0"),
-    );
-    expect(res.status).toBe(200);
-    const body = HomeFeedResponseSchema.parse(await res.json());
-    expect(body.contextBanner.newCount).toBe(2);
   });
 });
 

@@ -92,10 +92,6 @@ import type {
 } from "../../daemon/message-types/conversations.js";
 import { startAfterTurnFinalization } from "../../daemon/turn-finalization.js";
 import { HeartbeatService } from "../../heartbeat/heartbeat-service.js";
-import {
-  writeOnboardingSidecar,
-  writeRelationshipState,
-} from "../../home/relationship-state-writer.js";
 import { localeFromAcceptLanguage } from "../../i18n/index.js";
 import { ipcCall } from "../../ipc/gateway-client.js";
 import { buildSlackMessageDeepLinks } from "../../messaging/providers/slack/deep-link.js";
@@ -1455,27 +1451,7 @@ export async function handleListMessages({
 }
 
 /**
- * Persist the pre-chat onboarding payload to disk.
- *
- * Runs only on the very first message of a fresh conversation. Four
- * artifacts are produced:
- *
- *   1. `data/onboarding-context.json` — sidecar read by the
- *      relationship-state writer so onboarding-sourced facts survive
- *      the pure-recomputation write cycle (every turn boundary rebuilds
- *      facts from markdown; the sidecar is the durable source for the
- *      tool/task/tone chips).
- *   2. `IDENTITY.md` — assistant persona seed file, only written when
- *      missing so we never clobber existing content. Feeds the system
- *      prompt and the relationship-state writer's `parseIdentity`
- *      helper after a daemon restart when the in-memory onboarding
- *      context is gone.
- *   3. Onboarding section in the guardian persona file — written via
- *      `writeOnboardingSection`, which handles the user's preferred
- *      name (with fallback to root `USER.md`).
- *   4. `data/relationship-state.json` — kicked off fire-and-forget so
- *      the Home page can populate immediately on first visit instead
- *      of waiting for the first agent-turn boundary.
+ * Seed the assistant identity and guardian persona on the first message.
  *
  * Never throws: every write is guarded and logged as a warning on
  * failure. The route handler path must never reject because of a
@@ -1494,8 +1470,6 @@ export function persistOnboardingArtifacts(onboarding: {
   contentSourceUrl?: string;
   researchFindings?: string[];
 }): void {
-  writeOnboardingSidecar(onboarding);
-
   const assistantName = onboarding.assistantName?.trim();
   if (assistantName) {
     const identityPath = getWorkspacePromptPath("IDENTITY.md");
@@ -1530,13 +1504,6 @@ export function persistOnboardingArtifacts(onboarding: {
   } catch (err) {
     log.warn({ err }, "Failed to write onboarding section to persona file");
   }
-
-  void writeRelationshipState().catch((err) => {
-    log.warn(
-      { err },
-      "Failed to kick off relationship-state write after onboarding",
-    );
-  });
 }
 
 type ClientMetadataBag = Partial<Record<ClientMetadataField, string>>;

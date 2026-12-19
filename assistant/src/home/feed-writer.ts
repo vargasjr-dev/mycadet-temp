@@ -2,7 +2,7 @@
  * Home activity feed writer.
  *
  * Owns `<workspace>/data/home-feed.json`, the daemon-side source of
- * truth for the macOS Home page activity feed.
+ * truth for the notification feed.
  *
  * **v2 merge semantics** — the schema collapse to a single
  * `notification` type also collapses the writer's merge rules to a
@@ -23,8 +23,7 @@
  *     never race the writer. Callers that want auto-expiry must set
  *     `expiresAt` explicitly; the writer does NOT fill in a default.
  *
- * Concurrent writers are coalesced with the exact same "latest wins"
- * pattern as `relationship-state-writer.ts`: at most one compute+write
+ * Concurrent writers are coalesced so at most one write
  * runs at a time, and overlapping calls during an in-flight write all
  * resolve off a single tail write that reflects the final state.
  *
@@ -307,8 +306,7 @@ let writeInFlight: Promise<void> | null = null;
 let writeDirty = false;
 
 /**
- * Enqueue a write cycle. Mirrors the `relationship-state-writer.ts`
- * coalescing pattern exactly: the first caller kicks off a run; any
+ * The first caller starts a write. Subsequent
  * callers that arrive during an in-flight run mark dirty and resolve
  * off the same tail promise, so N overlapping callers produce at most
  * two runs (the initial + one coalesced tail).

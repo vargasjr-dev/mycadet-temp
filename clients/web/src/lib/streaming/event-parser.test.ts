@@ -3527,18 +3527,20 @@ describe("envelope format parsing", () => {
   });
 
   test("envelope-level conversationId is NOT stamped onto strict-schema events", () => {
-    // relationship_state_updated is a global event whose strict wire schema
+    // home_feed_updated is a global event whose strict wire schema
     // doesn't declare conversationId. Stamping the envelope-derived value
     // onto it is the drift `@mycadet/assistant-api` exists to prevent.
     const event = parseEvent({
       conversationId: "should-be-ignored",
       message: {
-        type: "relationship_state_updated",
+        type: "home_feed_updated",
+        newItemCount: 1,
         updatedAt: "2026-05-26T00:00:00Z",
       },
     });
     expect(event).toEqual({
-      type: "relationship_state_updated",
+      type: "home_feed_updated",
+      newItemCount: 1,
       updatedAt: "2026-05-26T00:00:00Z",
     });
     expect("conversationId" in event).toBe(false);

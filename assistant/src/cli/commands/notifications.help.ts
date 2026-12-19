@@ -246,9 +246,8 @@ Examples:
       ],
       helpText: `
 Reads Cadet's Home feed at $CADET_WORKSPACE_DIR/data/home-feed.json.
-Items are ordered by priority then recency, matching what the user sees
-in the macOS Home page. This is only the assistant's Cadet notification
-feed; it does not read email inboxes, Gmail, Outlook, or other external
+Items are ordered by priority then recency. This command does not read
+email inboxes, Gmail, Outlook, or other external
 message providers. Use OAuth/provider-specific commands for external mail.
 
 Examples:
