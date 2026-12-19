@@ -711,8 +711,8 @@ mock.module("../agent/loop.js", () => ({
     }): Promise<AgentLoopRunResult> {
       const { messages, onEvent } = options;
       if (queueFakeMode === "slash") {
-        const history = await new Promise<Message[]>((resolve) => {
-          pendingRuns.push({ resolve, messages, onEvent });
+        const history = await new Promise<Message[]>((resolve, reject) => {
+          pendingRuns.push({ resolve, reject, messages, onEvent });
         });
         return {
           history,
@@ -1011,6 +1011,7 @@ describe("Conversation slash command — passthrough for unknown tokens", () => 
 // ---------------------------------------------------------------------------
 
 interface PendingRun {
+  reject: (err: Error) => void;
   resolve: (history: Message[]) => void;
   messages: Message[];
   onEvent: (event: AgentEvent) => void | Promise<void>;
@@ -1421,11 +1422,7 @@ let capturedUsageEvents: CapturedUsageEvent[] = [];
 // still "processing".
 // ---------------------------------------------------------------------------
 
-interface PendingRunConversationQueue {
-  resolve: (history: Message[]) => void;
-  reject: (err: Error) => void;
-  messages: Message[];
-  onEvent: (event: AgentEvent) => void | Promise<void>;
+interface PendingRunConversationQueue extends PendingRun {
   onCheckpoint?: (
     checkpoint: CheckpointInfo,
   ) => CheckpointDecision | Promise<CheckpointDecision>;
@@ -3022,9 +3019,7 @@ describe("Conversation message queue", () => {
 
     // Reject the AgentLoop.run() with a provider error to trigger the
     // runAgentLoop catch block
-    (pendingRuns[0] as PendingRunConversationQueue).reject(
-      new Error("Provider returned 500"),
-    );
+    pendingRuns[0].reject(new Error("Provider returned 500"));
     await p1;
 
     // Should emit conversation_error (typed, structured)
@@ -4484,9 +4479,7 @@ describe("Regression: cancel semantics and error channel split", () => {
     await waitForPendingRun(1);
 
     // Simulate a provider failure
-    (pendingRuns[0] as PendingRunConversationQueue).reject(
-      new Error("Connection refused"),
-    );
+    pendingRuns[0].reject(new Error("Connection refused"));
     await p1;
 
     // Should get conversation_error (structured)

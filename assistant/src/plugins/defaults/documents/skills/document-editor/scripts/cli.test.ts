@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import {
   appendMarkdown,
+  asRecord,
   countWords,
   findMatches,
+  listField,
   pickReusableEmptyDraft,
   regexValidationError,
   replaceTextContent,
@@ -342,4 +344,15 @@ describe("resolveDefaultSurface — the update flow's default target", () => {
   test("errors helpfully when the conversation has no document", () => {
     expect(() => resolveDefaultSurface([])).toThrow(/no document is open/);
   });
+});
+
+test("daemon responses keep only object records", () => {
+  const doc = { id: "doc-1" };
+  expect(asRecord(doc)).toBe(doc);
+  expect(asRecord([doc])).toBeNull();
+  expect(asRecord(null)).toBeNull();
+  expect(listField({ items: [null, "text", 1, [doc], doc] }, "items")).toEqual([
+    doc,
+  ]);
+  expect(listField({}, "items")).toEqual([]);
 });

@@ -13,11 +13,6 @@ import { basename, join, relative } from "node:path";
 import { Glob } from "bun";
 
 export interface IsolatedTestOptions {
-  /**
-   * Drops a collected file from the run (assistant uses this for
-   * known-broken and experimental-only files).
-   */
-  filter?: (file: string) => boolean;
   /** Extra arguments passed through to every `bun test` invocation. */
   bunTestArgs?: string[];
   /** Runs once before collection (assistant: bundled catalog sync). */
@@ -58,7 +53,6 @@ const PER_TEST_TIMEOUT_MS =
 const KILL_GRACE_MS = 10_000;
 
 export async function runIsolatedTests({
-  filter,
   bunTestArgs = [],
   setup,
   fixture,
@@ -97,9 +91,7 @@ export async function runIsolatedTests({
     ...PATTERNS.flatMap((pattern) => [
       ...new Glob(pattern).scanSync({ cwd, dot: true }),
     ]),
-  ]
-    .sort()
-    .filter((file) => filter?.(file) ?? true);
+  ].sort();
   if (allFiles.length === 0) {
     console.error("No test files found");
     process.exit(1);
