@@ -1,7 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { z } from "zod";
-
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 // ---------------------------------------------------------------------------
@@ -502,43 +500,100 @@ describe("notifications send — minimal-surface ergonomics", () => {
 // ---------------------------------------------------------------------------
 
 describe("notifications list", () => {
-  const emptyPayload = {
-    items: [],
-    total: 0,
-    returned: 0,
-    hasMore: false,
-    updatedAt: "2026-05-28T00:00:00.000Z",
-  };
+  beforeEach(async () => {
+    const { getDb, getSqlite } =
+      await import("../../persistence/db-connection.js");
+    const { migrateNotificationInbox } =
+      await import("../../persistence/migrations/392-notification-inbox.js");
+    migrateNotificationInbox(getDb());
+    getSqlite().exec("DELETE FROM notification_inbox");
+  });
 
-  function feedItem(
-    overrides: Record<string, unknown>,
-  ): Record<string, unknown> {
-    return {
-      id: "feed-1",
+  test("lists the local inbox without contacting the daemon", async () => {
+    const { appendFeedItem } =
+      await import("../../notifications/inbox-store.js");
+    const item = {
+      id: "new",
       type: "notification",
       priority: 50,
+      title: "Hello",
       summary: "Background sync done",
       timestamp: "2026-05-28T10:00:00.000Z",
       status: "new",
       createdAt: "2026-05-28T10:00:00.000Z",
-      ...overrides,
-    };
-  }
-
-  test("list calls list_notification_inbox and returns empty payload", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    const { parsed, exitCode } = await runCommand(["list"]);
-
-    expect(exitCode).toBe(0);
-    expect(parsed.ok).toBe(true);
-    expect(parsed.items).toEqual([]);
-    expect(parsed.total).toBe(0);
-
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0].method).toBe("list_notification_inbox");
+      urgency: "medium",
+      category: "email",
+      fromAssistant: true,
+      noteworthy: true,
+      conversationId: "conv-abc",
+    } as const;
+    await appendFeedItem(item);
+    await appendFeedItem({
+      ...item,
+      id: "dismissed",
+      status: "dismissed",
+      priority: 25,
+    });
+    await appendFeedItem({
+      ...item,
+      id: "seen",
+      status: "seen",
+      urgency: "high",
+      priority: 10,
+    });
+    const ordinary = await runCommand(["list"]);
+    expect(ordinary.exitCode).toBe(0);
+    expect(ordinary.parsed.total).toBe(2);
+    expect((await runCommand(["list", "--all"])).parsed.total).toBe(3);
+    const filtered = await runCommand([
+      "list",
+      "--status",
+      "new",
+      "--status",
+      "dismissed",
+      "--urgency",
+      "high",
+      "--urgency",
+      "medium",
+      "--category",
+      "scheduling",
+      "--category",
+      "email",
+      "--conversation-id",
+      "conv-abc",
+      "--from-assistant",
+      "--noteworthy",
+      "--after",
+      "2026-05-28T00:00:00Z",
+      "--before",
+      "2026-05-29T00:00:00Z",
+      "--limit",
+      "1",
+      "--offset",
+      "1",
+    ]);
+    expect(filtered.parsed).toMatchObject({
+      ok: true,
+      total: 2,
+      returned: 1,
+      items: [{ id: "dismissed", title: "Hello" }],
+    });
+    expect(
+      (await runCommand(["list", "--category", "system"])).parsed.total,
+    ).toBe(0);
+    expect(ipcCalls).toHaveLength(0);
   });
 
+  test("rejects invalid dates locally", async () => {
+    const { parsed, exitCode } = await runCommand([
+      "list",
+      "--before",
+      "invalid",
+    ]);
+    expect(exitCode).toBe(2);
+    expect(parsed.ok).toBe(false);
+    expect(ipcCalls).toHaveLength(0);
+  });
   test("list help disambiguates Cadet notifications from email inboxes", async () => {
     const { stdout, exitCode } = await runRawCommand([
       "notifications",
@@ -554,55 +609,7 @@ describe("notifications list", () => {
     expect(normalizedHelp).toContain("Outlook");
   });
 
-  test("list returns items from IPC", async () => {
-    ipcResponse = {
-      ok: true,
-      result: {
-        ...emptyPayload,
-        items: [feedItem({ title: "Hello", urgency: "medium" })],
-        total: 1,
-        returned: 1,
-      },
-    };
-
-    const { parsed, exitCode } = await runCommand(["list"]);
-
-    expect(exitCode).toBe(0);
-    expect(parsed.ok).toBe(true);
-    const items = z.array(jsonObjectSchema).parse(parsed.items);
-    expect(items).toHaveLength(1);
-    expect(items[0].title).toBe("Hello");
-  });
-
-  test("list defaults to excluding dismissed (no includeDismissed flag in body)", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand(["list"]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.includeDismissed).toBeUndefined();
-    expect(body.statuses).toBeUndefined();
-  });
-
-  test("--all sets includeDismissed=true", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand(["list", "--all"]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.includeDismissed).toBe(true);
-  });
-
-  test("--status is repeatable and passed as statuses array", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand(["list", "--status", "new", "--status", "acted_on"]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.statuses).toEqual(["new", "acted_on"]);
-  });
-
-  test("--status rejects invalid value before IPC call", async () => {
+  test("--status rejects invalid value locally", async () => {
     const { parsed, exitCode } = await runCommand([
       "list",
       "--status",
@@ -613,31 +620,6 @@ describe("notifications list", () => {
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("status");
     expect(ipcCalls).toHaveLength(0);
-  });
-
-  test("--before and --after are forwarded as ISO strings", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand([
-      "list",
-      "--after",
-      "2026-05-28T00:00:00Z",
-      "--before",
-      "2026-05-29T00:00:00Z",
-    ]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.after).toBe("2026-05-28T00:00:00Z");
-    expect(body.before).toBe("2026-05-29T00:00:00Z");
-  });
-
-  test("--urgency is repeatable and passed as urgencies array", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand(["list", "--urgency", "high", "--urgency", "critical"]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.urgencies).toEqual(["high", "critical"]);
   });
 
   test("--urgency rejects invalid value", async () => {
@@ -651,48 +633,6 @@ describe("notifications list", () => {
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("urgency");
     expect(ipcCalls).toHaveLength(0);
-  });
-
-  test("--category is repeatable and passed as categories array", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand([
-      "list",
-      "--category",
-      "email",
-      "--category",
-      "scheduling",
-    ]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.categories).toEqual(["email", "scheduling"]);
-  });
-
-  test("--conversation-id, --from-assistant, --noteworthy forwarded", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand([
-      "list",
-      "--conversation-id",
-      "conv-abc",
-      "--from-assistant",
-      "--noteworthy",
-    ]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.conversationId).toBe("conv-abc");
-    expect(body.fromAssistant).toBe(true);
-    expect(body.noteworthy).toBe(true);
-  });
-
-  test("--limit and --offset are forwarded as integers", async () => {
-    ipcResponse = { ok: true, result: emptyPayload };
-
-    await runCommand(["list", "--limit", "5", "--offset", "10"]);
-
-    const body = jsonObjectSchema.parse(ipcCalls[0].params?.body);
-    expect(body.limit).toBe(5);
-    expect(body.offset).toBe(10);
   });
 
   test("--limit rejects non-positive integers", async () => {
@@ -729,47 +669,5 @@ describe("notifications list", () => {
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("Conversation ID");
     expect(ipcCalls).toHaveLength(0);
-  });
-
-  test("list surfaces IPC error response", async () => {
-    ipcResponse = {
-      ok: false,
-      error: "Could not connect to assistant daemon. Is it running?",
-    };
-
-    const { parsed, exitCode } = await runCommand(["list"]);
-
-    // Transport failure (no statusCode) maps to exit 10 per exitCodeFromIpcResult.
-    expect(exitCode).toBe(10);
-    expect(parsed.ok).toBe(false);
-    expect(parsed.error).toContain("Could not connect");
-  });
-
-  test("list maps daemon 4xx to exit 2", async () => {
-    ipcResponse = {
-      ok: false,
-      error: "Invalid filter",
-      statusCode: 400,
-    };
-
-    const { parsed, exitCode } = await runCommand(["list"]);
-
-    expect(exitCode).toBe(2);
-    expect(parsed.ok).toBe(false);
-    expect(parsed.error).toBe("Invalid filter");
-  });
-
-  test("list maps daemon 5xx to exit 3", async () => {
-    ipcResponse = {
-      ok: false,
-      error: "Internal daemon error",
-      statusCode: 500,
-    };
-
-    const { parsed, exitCode } = await runCommand(["list"]);
-
-    expect(exitCode).toBe(3);
-    expect(parsed.ok).toBe(false);
-    expect(parsed.error).toBe("Internal daemon error");
   });
 });

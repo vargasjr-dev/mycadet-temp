@@ -71,7 +71,7 @@ Examples:
         {
           flags: "--urgent",
           description:
-            "Mark this notification as urgent (fires push + visual flag in Cadet Home)",
+            "Mark this notification as urgent (fires push + visual flag in the Cadet inbox)",
           defaultValue: false,
         },
         {

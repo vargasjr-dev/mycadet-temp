@@ -71,7 +71,6 @@ import { memoryV2Bm25BDefaultReembedMigration } from "./075-memory-v2-bm25-b-def
 import { dropServicesInferenceModeMigration } from "./076-drop-services-inference-mode.js";
 import { seedMemoryRouterCallsiteMigration } from "./077-seed-memory-router-callsite.js";
 import { releaseNotesTavilyWebSearchMigration } from "./078-release-notes-tavily-web-search.js";
-import { homeFeedNotificationOnlyMigration } from "./079-home-feed-notification-only.js";
 import { restrictVercelApiTokenMetadataMigration } from "./080-restrict-vercel-api-token-metadata.js";
 import { backfillBashAllowedToolsForInjectionCredentialsMigration } from "./081-backfill-bash-allowed-tools-for-injection-credentials.js";
 import { backfillCloudProfileLabelsMigration } from "./082-backfill-managed-profile-labels.js";
@@ -128,7 +127,6 @@ import { imageGenerationModeToProviderMigration } from "./134-image-generation-m
 import { copySubstrateTunablesMigration } from "./135-copy-substrate-tunables.js";
 import { repairStaleFireworksKimiModelIdMigration } from "./136-repair-stale-fireworks-kimi-model-id.js";
 import { repairRetiredFireworksMinimaxModelIdMigration } from "./137-repair-retired-fireworks-minimax-model-id.js";
-import { backfillHomeFeedTitlesMigration } from "./138-backfill-home-feed-titles.js";
 import { clearRenamedCostProfileLabelMigration } from "./139-clear-renamed-cost-profile-label.js";
 import { repairSeedPinnedMemoryV3LiveMigration } from "./140-repair-seed-pinned-memory-v3-live.js";
 import { sttEnglishDefaultToMultilingualMigration } from "./141-stt-english-default-to-multilingual.js";
@@ -154,6 +152,17 @@ import { repairRetiredFireworksModelIdsMigration } from "./160-repair-retired-fi
 import { repairRetiredFireworksGlm5p2ModelIdMigration } from "./161-repair-retired-fireworks-glm-5p2-model-id.js";
 import { migrateToWorkspaceVolumeMigration } from "./migrate-to-workspace-volume.js";
 import type { WorkspaceMigration } from "./types.js";
+
+// Keep the checkpoint IDs in their original positions without reading or
+// rewriting retired Home files, including on rollback.
+function retiredMigration(id: string): WorkspaceMigration {
+  return {
+    id,
+    description: "Retired workspace migration",
+    run: () => undefined,
+    down: () => undefined,
+  };
+}
 
 /**
  * Ordered list of all workspace data migrations.
@@ -234,7 +243,7 @@ export const WORKSPACE_MIGRATIONS: WorkspaceMigration[] = [
   dropServicesInferenceModeMigration,
   seedMemoryRouterCallsiteMigration,
   releaseNotesTavilyWebSearchMigration,
-  homeFeedNotificationOnlyMigration,
+  retiredMigration("home-feed-notification-only-v2"),
   restrictVercelApiTokenMetadataMigration,
   backfillBashAllowedToolsForInjectionCredentialsMigration,
   backfillCloudProfileLabelsMigration,
@@ -295,7 +304,7 @@ export const WORKSPACE_MIGRATIONS: WorkspaceMigration[] = [
   copySubstrateTunablesMigration,
   repairStaleFireworksKimiModelIdMigration,
   repairRetiredFireworksMinimaxModelIdMigration,
-  backfillHomeFeedTitlesMigration,
+  retiredMigration("138-backfill-home-feed-titles"),
   clearRenamedCostProfileLabelMigration,
   repairSeedPinnedMemoryV3LiveMigration,
   sttEnglishDefaultToMultilingualMigration,

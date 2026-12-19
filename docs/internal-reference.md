@@ -203,7 +203,7 @@ When `autoApproveUpTo` is `"none"`, a **starter bundle** can be accepted to seed
 
 When `file_write`, `file_edit`, `host_file_write`, or `host_file_edit` targets a path inside a skill directory (managed, bundled, workspace, or extra), the operation is escalated to **high risk**. This prevents the agent from modifying skill code — which could alter its own capabilities — without explicit user consent. Note that mutations via `bash` are not covered by this escalation.
 
-See [Security Architecture](https://www.mycadet.ai/docs/developer-guide/internals/security) for permission evaluation flow diagrams and [`assistant/docs/skills.md`](../assistant/docs/skills.md) for detailed skills security documentation.
+See [Security Architecture](https://www.mycadet.ai/docs/developer-guide/internals/security) for permission evaluation flow diagrams and [Skills](https://www.mycadet.ai/docs/extensibility/skills) for detailed skills security documentation.
 
 ## Features & Capabilities
 

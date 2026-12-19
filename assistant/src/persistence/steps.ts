@@ -503,6 +503,7 @@ import { migrateScheduleMaxRunCost } from "./migrations/389-schedule-max-run-cos
 import { migrateLlmUsageRunIdIndex } from "./migrations/390-llm-usage-run-id-index.js";
 import { migrateWorkflowRunMaxCost } from "./migrations/391-workflow-run-max-cost.js";
 import { migrateNotificationInbox } from "./migrations/392-notification-inbox.js";
+import { migrateWatchTimelineLifetime } from "./migrations/393-watch-timeline-lifetime.js";
 import type { MigrationStep } from "./migrations/run-migrations.js";
 
 export const migrationSteps: MigrationStep[] = [
@@ -1679,4 +1680,12 @@ export const migrationSteps: MigrationStep[] = [
   migrateLlmUsageRunIdIndex,
   migrateWorkflowRunMaxCost,
   migrateNotificationInbox,
+  {
+    name: "migrateWatchTimelineLifetime",
+    run: migrateWatchTimelineLifetime,
+    dependsOn: [
+      "migrateCreateWatchTimelineEntries",
+      "migrateWatchTimelineScreenshotBlob",
+    ],
+  },
 ];

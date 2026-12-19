@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
  * router) so they exercise the handler logic — validation, filtering,
  * and 404 vs 500 distinction — without needing a live HTTP server.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -84,10 +84,9 @@ const {
   handlePatchFeedItem: _handlePatchFeedItem,
   handlePostFeedAction: _handlePostFeedAction,
   ROUTES,
-} = await import("./notification-inbox-routes.js");
+} = await import("./notification-routes.js");
 const { RouteError } = await import("./errors.js");
-const { appendFeedItem, getLegacyInboxPath } =
-  await import("../../notifications/inbox-store.js");
+const { appendFeedItem } = await import("../../notifications/inbox-store.js");
 
 /**
  * Compatibility wrappers: translate old handler call signatures
@@ -157,22 +156,10 @@ function makeItem(overrides: Partial<FeedItem> & { id: string }): FeedItem {
   };
 }
 
-function writeFeedFile(items: FeedItem[]): void {
-  const path = getLegacyInboxPath();
-  mkdirSync(join(workspaceDir, "data"), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify(
-      {
-        version: 2,
-        updatedAt: "2026-04-14T12:00:00.000Z",
-        items,
-      },
-      null,
-      2,
-    ),
-    "utf-8",
-  );
+async function seedInbox(items: FeedItem[]): Promise<void> {
+  for (const item of items) {
+    await appendFeedItem(item);
+  }
 }
 
 let workspaceDir: string;
@@ -236,8 +223,8 @@ describe("notificationInboxRouteDefinitions", () => {
 // ─── handleGetNotificationInbox ─────────────────────────────────────────────────────
 
 describe("handleGetNotificationInbox", () => {
-  test("returns the feed without page content", () => {
-    writeFeedFile([makeItem({ id: "a" }), makeItem({ id: "b" })]);
+  test("returns the feed without page content", async () => {
+    await seedInbox([makeItem({ id: "a" }), makeItem({ id: "b" })]);
     const body = NotificationInboxResponseSchema.strict().parse(
       handleGetNotificationInbox(),
     );
@@ -320,7 +307,7 @@ describe("handlePatchFeedItem", () => {
 
 describe("handlePostFeedAction", () => {
   test("creates a conversation pre-seeded with the action prompt", async () => {
-    writeFeedFile([
+    await seedInbox([
       makeItem({
         id: "item-1",
         actions: [
@@ -377,7 +364,7 @@ describe("handlePostFeedAction", () => {
   });
 
   test("404 when the action id is unknown on a real item", async () => {
-    writeFeedFile([
+    await seedInbox([
       makeItem({
         id: "item-2",
         actions: [{ id: "reply", label: "Reply", prompt: "hi" }],
@@ -399,7 +386,7 @@ describe("handlePostFeedAction", () => {
   });
 
   test("500 when createConversation throws", async () => {
-    writeFeedFile([
+    await seedInbox([
       makeItem({
         id: "item-3",
         actions: [{ id: "reply", label: "Reply", prompt: "hi" }],
@@ -424,8 +411,8 @@ describe("handlePostFeedAction", () => {
 // ─── handleListNotificationInbox ────────────────────────────────────────────────────
 
 describe("handleListNotificationInbox", () => {
-  test("excludes dismissed items by default", () => {
-    writeFeedFile([
+  test("excludes dismissed items by default", async () => {
+    await seedInbox([
       makeItem({ id: "a", status: "new" }),
       makeItem({ id: "b", status: "seen" }),
       makeItem({ id: "c", status: "acted_on" }),
@@ -438,8 +425,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.hasMore).toBe(false);
   });
 
-  test("includeDismissed: true returns dismissed items too", () => {
-    writeFeedFile([
+  test("includeDismissed: true returns dismissed items too", async () => {
+    await seedInbox([
       makeItem({ id: "a", status: "new" }),
       makeItem({ id: "d", status: "dismissed" }),
     ]);
@@ -450,8 +437,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id).sort()).toEqual(["a", "d"]);
   });
 
-  test("statuses filter overrides the dismissed-default exclusion", () => {
-    writeFeedFile([
+  test("statuses filter overrides the dismissed-default exclusion", async () => {
+    await seedInbox([
       makeItem({ id: "a", status: "new" }),
       makeItem({ id: "b", status: "seen" }),
       makeItem({ id: "d", status: "dismissed" }),
@@ -463,8 +450,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["d"]);
   });
 
-  test("urgencies filter narrows by urgency and excludes items missing urgency", () => {
-    writeFeedFile([
+  test("urgencies filter narrows by urgency and excludes items missing urgency", async () => {
+    await seedInbox([
       makeItem({ id: "a", urgency: "high" }),
       makeItem({ id: "b", urgency: "low" }),
       makeItem({ id: "c" }),
@@ -476,8 +463,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["a"]);
   });
 
-  test("categories filter narrows by category", () => {
-    writeFeedFile([
+  test("categories filter narrows by category", async () => {
+    await seedInbox([
       makeItem({ id: "a", category: "email" }),
       makeItem({ id: "b", category: "background" }),
     ]);
@@ -488,8 +475,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["a"]);
   });
 
-  test("conversationId filter narrows by conversation", () => {
-    writeFeedFile([
+  test("conversationId filter narrows by conversation", async () => {
+    await seedInbox([
       makeItem({ id: "a", conversationId: "conv-1" }),
       makeItem({ id: "b", conversationId: "conv-2" }),
       makeItem({ id: "c" }),
@@ -501,8 +488,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["a"]);
   });
 
-  test("fromAssistant: true returns only assistant-emitted items", () => {
-    writeFeedFile([
+  test("fromAssistant: true returns only assistant-emitted items", async () => {
+    await seedInbox([
       makeItem({ id: "a", fromAssistant: true }),
       makeItem({ id: "b", fromAssistant: false }),
       makeItem({ id: "c" }),
@@ -514,8 +501,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["a"]);
   });
 
-  test("noteworthy: true returns only noteworthy items", () => {
-    writeFeedFile([
+  test("noteworthy: true returns only noteworthy items", async () => {
+    await seedInbox([
       makeItem({ id: "a", noteworthy: true }),
       makeItem({ id: "b" }),
     ]);
@@ -526,8 +513,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["a"]);
   });
 
-  test("before filter is strict (createdAt < before)", () => {
-    writeFeedFile([
+  test("before filter is strict (createdAt < before)", async () => {
+    await seedInbox([
       makeItem({ id: "old", createdAt: "2026-05-01T00:00:00.000Z" }),
       makeItem({ id: "edge", createdAt: "2026-05-15T00:00:00.000Z" }),
       makeItem({ id: "new", createdAt: "2026-05-20T00:00:00.000Z" }),
@@ -539,8 +526,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["old"]);
   });
 
-  test("after filter is strict (createdAt > after)", () => {
-    writeFeedFile([
+  test("after filter is strict (createdAt > after)", async () => {
+    await seedInbox([
       makeItem({ id: "old", createdAt: "2026-05-01T00:00:00.000Z" }),
       makeItem({ id: "edge", createdAt: "2026-05-15T00:00:00.000Z" }),
       makeItem({ id: "new", createdAt: "2026-05-20T00:00:00.000Z" }),
@@ -552,8 +539,8 @@ describe("handleListNotificationInbox", () => {
     expect(result.items.map((i) => i.id)).toEqual(["new"]);
   });
 
-  test("limit and offset paginate; hasMore reflects remaining items", () => {
-    writeFeedFile(
+  test("limit and offset paginate; hasMore reflects remaining items", async () => {
+    await seedInbox(
       Array.from({ length: 25 }, (_, i) =>
         makeItem({
           id: `i${String(i).padStart(2, "0")}`,
@@ -578,8 +565,8 @@ describe("handleListNotificationInbox", () => {
     expect(page3.hasMore).toBe(false);
   });
 
-  test("invalid before timestamp throws 400", () => {
-    writeFeedFile([]);
+  test("invalid before timestamp throws 400", async () => {
+    await seedInbox([]);
     let caught: unknown;
     try {
       handleListNotificationInbox({ body: { before: "not-a-date" } });
@@ -590,8 +577,8 @@ describe("handleListNotificationInbox", () => {
     expect(caught.statusCode).toBe(400);
   });
 
-  test("invalid filter shape throws 400", () => {
-    writeFeedFile([]);
+  test("invalid filter shape throws 400", async () => {
+    await seedInbox([]);
     let caught: unknown;
     try {
       handleListNotificationInbox({ body: { urgencies: ["extreme"] } });
@@ -602,9 +589,9 @@ describe("handleListNotificationInbox", () => {
     expect(caught.statusCode).toBe(400);
   });
 
-  test("expired items are excluded (matches readNotificationInbox TTL behavior)", () => {
+  test("expired items are excluded (matches readNotificationInbox TTL behavior)", async () => {
     const past = new Date(Date.now() - 60_000).toISOString();
-    writeFeedFile([
+    await seedInbox([
       makeItem({ id: "alive" }),
       makeItem({ id: "dead", expiresAt: past }),
     ]);

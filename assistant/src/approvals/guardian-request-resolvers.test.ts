@@ -759,7 +759,7 @@ describe("introduction card decisions", () => {
       expect(outcomesOfType("seed_unverified")).toHaveLength(1);
       expect(outcomesOfType("block")).toHaveLength(0);
       expect(outcomesOfType("activate_member")).toHaveLength(0);
-      // Silent park (docs/trusted-contact-access.md): leave-unverified never
+      // Silent park: leave-unverified never
       // sends the requester a notice — they only learn if they message again.
       expect(deliverReplyCalls).toHaveLength(0);
       // The card projection reflects the resolved OUTCOME, not the raw button:

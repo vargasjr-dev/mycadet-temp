@@ -51,12 +51,7 @@ mock.module("../runtime/sync/resource-sync-events.js", () => ({
   },
 }));
 
-// Both factories spread the actual module: the module under test reaches
-// inbox-store through `guardian-feed-projection` too, and the real
-// inbox-store needs `parseFeedFile` from legacy-inbox, so a partial factory
-// would fail at import time on any export it omitted. The schema rejection
-// seam sits on `api/responses/notification-inbox.js` — the module the code under test now
-// imports its schemas from.
+// Keep the real exports for the guardian projection while overriding schema validation.
 const actualInbox = await import("../api/responses/notification-inbox.js");
 mock.module("../api/responses/notification-inbox.js", () => ({
   ...actualInbox,

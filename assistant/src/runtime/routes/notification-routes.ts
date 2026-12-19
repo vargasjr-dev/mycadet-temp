@@ -5,10 +5,25 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { FeedItemSchema } from "../../api/responses/notification-inbox.js";
+import {
+  type FeedItem,
+  FeedItemSchema,
+  FeedItemStatusSchema,
+  NotificationInboxResponseSchema,
+} from "../../api/responses/notification-inbox.js";
 import { editNotification } from "../../notifications/edit-notification.js";
 import { emitNotificationSignal } from "../../notifications/emit-signal.js";
 import { listEvents } from "../../notifications/events-store.js";
+import { enrichFeedItemsWithSource } from "../../notifications/feed-source-enrichment.js";
+import {
+  bulkSetFeedItemStatus,
+  patchFeedItemStatus,
+  readNotificationInbox,
+} from "../../notifications/inbox-store.js";
+import {
+  listNotificationInbox,
+  listNotificationInboxRequestSchema,
+} from "../../notifications/list-inbox.js";
 import {
   AttentionHintsSchema,
   NotificationSourceChannelSchema,
@@ -19,10 +34,16 @@ import {
   NotificationReceiptClassSchema,
 } from "../../notifications/types.js";
 import { UrgencySchema } from "../../notifications/urgency.js";
+import {
+  addMessage,
+  createConversation,
+} from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { notificationDeliveries } from "../../persistence/schema/notifications.js";
+import { getLogger } from "../../util/logger.js";
+import { withSqliteRetry } from "../../util/sqlite-retry.js";
 import { ACTOR_PRINCIPALS, LOCAL_PRINCIPALS } from "../auth/route-policy.js";
-import { BadRequestError, NotFoundError } from "./errors.js";
+import { BadRequestError, InternalError, NotFoundError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 // ── Notification intent result (client delivery ack) ──────────────────
@@ -117,7 +138,7 @@ const EditNotificationParams = z
       .describe("New title. An empty value is ignored, never cleared."),
     body: z.string().optional(),
     urgency: UrgencySchema.optional(),
-    status: z.enum(["new", "seen", "acted_on", "dismissed"]).optional(),
+    status: FeedItemStatusSchema.optional(),
   })
   .refine(
     (v) =>
@@ -214,9 +235,271 @@ function handleListEvents({ body = {} }: RouteHandlerArgs) {
   });
 }
 
-// ── Routes ────────────────────────────────────────────────────────────
+// ── Inbox ──────────────────────────────────────────────
 
+const log = getLogger("notification-routes");
+
+// ---------------------------------------------------------------------------
+// Response / request schemas
+// ---------------------------------------------------------------------------
+
+const patchFeedItemRequestSchema = z.object({
+  status: FeedItemStatusSchema,
+});
+
+const listNotificationInboxResponseSchema = z.object({
+  items: z.array(FeedItemSchema),
+  total: z.number().int().nonnegative(),
+  returned: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+  updatedAt: z.string(),
+});
+
+const bulkStatusRequestSchema = z.object({
+  from: z.array(FeedItemStatusSchema).min(1),
+  to: FeedItemStatusSchema,
+  ids: z.array(z.string()).optional(),
+});
+
+const bulkStatusResponseSchema = z.object({
+  updatedCount: z.number().int().min(0),
+  updatedAt: z.string(),
+});
+
+// ---------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------
+
+export function handleGetNotificationInbox() {
+  const feed = readNotificationInbox();
+  return {
+    items: enrichFeedItemsWithSource(feed.items),
+    updatedAt: feed.updatedAt,
+  };
+}
+
+export async function handlePatchFeedItem({
+  pathParams = {},
+  body,
+}: RouteHandlerArgs): Promise<Record<string, unknown>> {
+  const itemId = pathParams.id;
+
+  const parsed = patchFeedItemRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new BadRequestError("Invalid request body");
+  }
+  const status = parsed.data.status;
+
+  const currentFeed = readNotificationInbox();
+  const existing = currentFeed.items.find((i) => i.id === itemId);
+  if (!existing) {
+    throw new NotFoundError(`Feed item not found: ${itemId}`);
+  }
+
+  const updated = await patchFeedItemStatus(itemId, status);
+  if (!updated) {
+    log.warn(
+      { itemId, status },
+      "patchFeedItemStatus returned null despite pre-check — treating as write failure",
+    );
+    throw new InternalError("Failed to persist feed item status");
+  }
+
+  return updated;
+}
+
+export function handleListNotificationInbox({ body = {} }: RouteHandlerArgs) {
+  const parsed = listNotificationInboxRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new BadRequestError(
+      `Invalid list request: ${parsed.error.issues
+        .map((i) => `${i.path.join(".")} ${i.message}`)
+        .join("; ")}`,
+    );
+  }
+  return listNotificationInbox(parsed.data);
+}
+
+export async function handleBulkSetFeedItemStatus({ body }: RouteHandlerArgs) {
+  const parsed = bulkStatusRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new BadRequestError(
+      `Invalid request body: ${parsed.error.issues
+        .map((i) => `${i.path.join(".")} ${i.message}`)
+        .join("; ")}`,
+    );
+  }
+
+  const { from, to, ids } = parsed.data;
+  const updatedCount = await bulkSetFeedItemStatus(from, to, ids);
+  if (updatedCount === -1) {
+    throw new InternalError("Failed to persist bulk feed item status update");
+  }
+
+  const { updatedAt } = readNotificationInbox();
+
+  log.info({ from, to, updatedCount }, "POST /v1/notifications/inbox/mark-all");
+
+  return { updatedCount, updatedAt };
+}
+
+export async function handlePostFeedAction({
+  pathParams = {},
+}: RouteHandlerArgs): Promise<Record<string, unknown>> {
+  const itemId = pathParams.id;
+  const actionId = pathParams.actionId;
+
+  const feed = readNotificationInbox();
+  const item: FeedItem | undefined = feed.items.find((i) => i.id === itemId);
+  if (!item) {
+    throw new NotFoundError(`Feed item not found: ${itemId}`);
+  }
+
+  const action = item.actions?.find((a) => a.id === actionId);
+  if (!action) {
+    throw new NotFoundError(`Action not found on item ${itemId}: ${actionId}`);
+  }
+
+  try {
+    const conversation = await withSqliteRetry(
+      () =>
+        createConversation({
+          title: action.label,
+          source: "notification-inbox",
+        }),
+      { op: "notificationInbox.createConversation" },
+    );
+    await addMessage(
+      conversation.id,
+      "user",
+      JSON.stringify([{ type: "text", text: action.prompt }]),
+    );
+    return { conversationId: conversation.id };
+  } catch (err) {
+    log.warn(
+      { err, itemId, actionId },
+      "Failed to create conversation from feed action",
+    );
+    throw new InternalError("Failed to create conversation for feed action");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Route definitions
+// ---------------------------------------------------------------------------
+
+const inboxRoutes: RouteDefinition[] = [
+  {
+    operationId: "get_notification_inbox",
+    endpoint: "notifications/inbox",
+    method: "GET",
+    policy: {
+      requiredScopes: ["settings.read"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleGetNotificationInbox,
+    summary: "Get notification inbox",
+    description: "Return notification feed items with their source details.",
+    tags: ["notifications"],
+    queryParams: [
+      {
+        name: "timeAwaySeconds",
+        type: "integer",
+        required: false,
+        description:
+          "Ignored. Older daemons require clients to send this value.",
+      },
+    ],
+    responseBody: NotificationInboxResponseSchema,
+  },
+  {
+    operationId: "patch_notification_inbox_item",
+    endpoint: "notifications/inbox/:id",
+    method: "PATCH",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handlePatchFeedItem,
+    summary: "Patch notification inbox item status",
+    description:
+      "Update the `status` field of a single feed item (e.g. mark it seen or acted_on). Returns the updated item on success, 404 if the item does not exist, 500 if the underlying write fails.",
+    tags: ["notifications"],
+    requestBody: patchFeedItemRequestSchema,
+    responseBody: FeedItemSchema,
+    additionalResponses: {
+      "404": { description: "Feed item not found" },
+      "500": { description: "Failed to persist feed item status" },
+    },
+  },
+  {
+    operationId: "list_notification_inbox",
+    endpoint: "notifications/inbox/query",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.read"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleListNotificationInbox,
+    summary: "List notification inbox items with filters",
+    description:
+      "Return notification inbox items filtered by status, urgency, category, conversation, and date range. Defaults to excluding dismissed items.",
+    tags: ["notifications"],
+    requestBody: listNotificationInboxRequestSchema,
+    responseBody: listNotificationInboxResponseSchema,
+  },
+  {
+    operationId: "mark_all_notification_inbox",
+    endpoint: "notifications/inbox/mark-all",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handleBulkSetFeedItemStatus,
+    summary: "Bulk update notification inbox item statuses",
+    description:
+      "Flip every notification inbox item currently at one of the `from` statuses to the single `to` status. Returns the count of items whose status actually changed (items already at `to`, or outside `from`, are left untouched). Used to implement 'Mark all as read' (from=['new'], to='seen') and 'Clear all' (from=['new','seen','acted_on'], to='dismissed').",
+    tags: ["notifications"],
+    requestBody: bulkStatusRequestSchema,
+    responseBody: bulkStatusResponseSchema,
+    additionalResponses: {
+      "500": { description: "Failed to persist bulk status update" },
+    },
+  },
+  {
+    operationId: "trigger_notification_inbox_action",
+    endpoint: "notifications/inbox/:id/actions/:actionId",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    handler: handlePostFeedAction,
+    summary: "Trigger notification inbox action",
+    description:
+      "Create a new conversation pre-seeded with the action's prompt as the first user message. Returns the new `conversationId`.",
+    tags: ["notifications"],
+    responseBody: z.object({
+      conversationId: z.string(),
+    }),
+    additionalResponses: {
+      "404": { description: "Feed item or action not found" },
+      "500": { description: "Failed to create conversation" },
+    },
+  },
+];
+
+// Older web builds and CLIs use the original URLs and IPC operation ids.
+// Share the same handlers and authorization policies.
 export const ROUTES: RouteDefinition[] = [
+  ...inboxRoutes,
+  ...inboxRoutes.map((route) => ({
+    ...route,
+    endpoint: route.endpoint.replace("notifications/inbox", "home/feed"),
+    operationId: route.operationId.replace("notification_inbox", "home_feed"),
+  })),
+
   {
     operationId: "emit_notification_signal",
     endpoint: "notifications/emit",

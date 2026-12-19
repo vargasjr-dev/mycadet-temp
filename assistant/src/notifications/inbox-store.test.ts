@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -31,12 +31,10 @@ setHubPublishOverrideForTesting(publishSpy);
 // place. Bun's `mock.module` needs to run before the real import is
 // evaluated for the mock to take effect.
 const {
-  LEGACY_INBOX_FILENAME,
-
   appendFeedItem,
   bulkSetFeedItemStatus,
   clearAllConversationIds,
-  getLegacyInboxPath,
+
   patchFeedItemContent,
   patchFeedItemStatus,
   readNotificationInbox,
@@ -99,126 +97,28 @@ afterEach(() => {
   }
 });
 
-test("imports legacy items once and preserves updated status across restarts", async () => {
-  const item = makeItem({ id: "legacy" });
-  writeFileSync(
-    getLegacyInboxPath(),
-    JSON.stringify({ version: 2, items: [item], updatedAt: item.createdAt }),
-  );
-  expect(readNotificationInbox().updatedAt).toBe(item.createdAt);
-  await patchFeedItemStatus(item.id, "seen");
-  resetDb();
-  expect(readNotificationInbox().items).toEqual([{ ...item, status: "seen" }]);
-});
 describe("inbox-store", () => {
-  describe("getLegacyInboxPath", () => {
-    test("returns <workspace>/data/home-feed.json", () => {
-      expect(getLegacyInboxPath()).toBe(
-        join(workspaceDir, "data", LEGACY_INBOX_FILENAME),
-      );
+  test("an empty inbox needs no initialization write", () => {
+    getSqlite().exec("PRAGMA query_only=ON");
+    expect(readNotificationInbox()).toEqual({
+      items: [],
+      updatedAt: new Date(0).toISOString(),
     });
   });
-
-  describe("readNotificationInbox", () => {
-    test("missing file returns an empty inbox", () => {
-      const feed = readNotificationInbox();
-
-      expect(feed.items).toEqual([]);
-      expect(feed.updatedAt).toBe(new Date(0).toISOString());
-    });
-
-    test("filters out items whose expiresAt is in the past", () => {
-      mkdirSync(join(workspaceDir, "data"), { recursive: true });
-      const past = new Date(Date.now() - 60_000).toISOString();
-      const future = new Date(Date.now() + 60_000).toISOString();
-      const file = {
-        version: 2,
-        updatedAt: "2026-04-14T12:00:00.000Z",
-        items: [
-          makeItem({
-            id: "expired",
-            expiresAt: past,
-          }),
-          makeItem({
-            id: "live",
-            expiresAt: future,
-          }),
-        ],
-      };
-      writeFileSync(
-        getLegacyInboxPath(),
-        JSON.stringify(file, null, 2),
-        "utf-8",
-      );
-
-      const feed = readNotificationInbox();
-      expect(feed.items).toHaveLength(1);
-      expect(feed.items[0]!.id).toBe("live");
-    });
-
-    test("corrupt JSON returns an empty feed", () => {
-      mkdirSync(join(workspaceDir, "data"), { recursive: true });
-      writeFileSync(getLegacyInboxPath(), "{not valid", "utf-8");
-      const feed = readNotificationInbox();
-      expect(feed.items).toEqual([]);
-    });
-
-    test("v1 file (legacy schema) fails Zod validation and falls back to empty", () => {
-      // Defensive: if the workspace migration has not yet run (e.g. on
-      // first daemon boot before migrations land, or a corrupted
-      // migration checkpoint), the writer's read path must degrade
-      // gracefully rather than throwing.
-      mkdirSync(join(workspaceDir, "data"), { recursive: true });
-      const v1File = {
-        version: 1,
-        updatedAt: "2026-04-14T12:00:00.000Z",
-        items: [
-          {
-            id: "legacy",
-            type: "nudge",
-            priority: 50,
-            title: "Legacy",
-            summary: "Legacy summary",
-            source: "gmail",
-            author: "platform",
-            timestamp: "2026-04-14T12:00:00.000Z",
-            status: "new",
-            createdAt: "2026-04-14T12:00:00.000Z",
-          },
-        ],
-      };
-      writeFileSync(
-        getLegacyInboxPath(),
-        JSON.stringify(v1File, null, 2),
-        "utf-8",
-      );
-
-      const feed = readNotificationInbox();
-      expect(feed.items).toEqual([]);
-    });
-
-    test("keeps the valid items when a single row is malformed", () => {
-      mkdirSync(join(workspaceDir, "data"), { recursive: true });
-      const file = {
-        version: 2,
-        updatedAt: "2026-04-14T12:00:00.000Z",
-        items: [
-          makeItem({ id: "good" }),
-          { ...makeItem({ id: "bad" }), priority: 999 },
-        ],
-      };
-      writeFileSync(
-        getLegacyInboxPath(),
-        JSON.stringify(file, null, 2),
-        "utf-8",
-      );
-
-      const feed = readNotificationInbox();
-      expect(feed.items).toHaveLength(1);
-      expect(feed.items[0]!.id).toBe("good");
-    });
+  test("preserves read state and last update across restarts", async () => {
+    await appendFeedItem(makeItem({ id: "retained" }));
+    await patchFeedItemStatus("retained", "seen");
+    const before = readNotificationInbox();
+    resetDb();
+    expect(readNotificationInbox()).toEqual(before);
+    expect(before.items[0]?.status).toBe("seen");
   });
-
+  test("filters expired items", async () => {
+    await appendFeedItem(
+      makeItem({ id: "expired", expiresAt: new Date(0).toISOString() }),
+    );
+    expect(readNotificationInbox().items).toEqual([]);
+  });
   describe("appendFeedItem", () => {
     test("appends a single notification to SQLite", async () => {
       await appendFeedItem(
