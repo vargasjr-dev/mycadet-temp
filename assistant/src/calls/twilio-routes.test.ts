@@ -244,12 +244,6 @@ mock.module("../daemon/handlers/config-ingress.js", () => ({
   },
 }));
 
-mock.module("../daemon/handlers/config-channels.js", () => ({
-  getReadinessService: () => ({
-    getReadiness: async () => [],
-  }),
-}));
-
 mock.module("../inbound/cloud-callback-registration.js", () => ({
   registerCallbackRoute: async () => {},
   resolveCallbackUrl: async (resolver: () => string | Promise<string>) =>

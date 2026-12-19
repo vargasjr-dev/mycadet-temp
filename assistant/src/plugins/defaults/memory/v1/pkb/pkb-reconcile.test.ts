@@ -38,13 +38,6 @@ mock.module(
   }),
 );
 
-// indexPkbFile is not invoked from the reconcile path (we enqueue jobs
-// instead), but the pkb-index module imports the embedding pipeline which
-// pulls in a config. Stub it so module import doesn't explode.
-mock.module("../../../../../persistence/job-utils.js", () => ({
-  embedAndUpsert: async () => {},
-}));
-
 import { reconcilePkbIndex } from "./pkb-reconcile.js";
 
 function pkbPoint(

@@ -86,13 +86,6 @@ mock.module("../../persistence/attachments-store.js", () => ({
   setAttachmentThumbnail: noop,
 }));
 
-// ── Mock video thumbnail ───────────────────────────────────────────────────
-
-mock.module("../video-thumbnail.js", () => ({
-  generateVideoThumbnail: async () => null,
-  generateVideoThumbnailFromPath: async () => null,
-}));
-
 // The allowed recordings directory used by the recording handler
 const ALLOWED_RECORDINGS_DIR = `${process.env.HOME}/Library/Application Support/mycadet/recordings`;
 

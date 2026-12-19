@@ -76,12 +76,6 @@ mock.module("../inbound/public-ingress-urls.js", () => ({
     "https://test.example.com/webhooks/twilio/status",
 }));
 
-mock.module("../daemon/handlers/config-ingress.js", () => ({
-  computeGatewayTarget: () => "http://127.0.0.1:7830",
-  handleIngressConfig: async () => {},
-  syncTwilioWebhooks: async () => ({ success: true }),
-}));
-
 // Credential readiness gate inside preflightVoiceIngress — ready by default.
 let mockCredentialReadiness: Record<string, unknown> = { status: "ready" };
 mock.module("./telephony-credential-preflight.js", () => ({

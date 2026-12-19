@@ -146,14 +146,6 @@ mock.module("../approvals/approval-primitive.js", () => ({
   },
 }));
 
-// Mock every export so downstream test files that dynamically import modules
-// with a static `from "../../persistence/tool-usage-store.js"` still see all symbols.
-mock.module("../persistence/tool-usage-store.js", () => ({
-  recordToolInvocation: () => {},
-  getRecentInvocations: () => [],
-  rotateToolInvocations: async () => 0,
-}));
-
 mock.module("./registry.js", () => {
   const lookup = (name: string) => {
     if (name === "unknown_tool") {

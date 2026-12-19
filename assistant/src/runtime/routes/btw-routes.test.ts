@@ -54,18 +54,6 @@ mock.module("../../prompts/system-prompt.js", () => ({
   buildSystemPrompt: mockBuildSystemPrompt,
 }));
 
-mock.module("../../prompts/persona-resolver.js", () => ({
-  resolvePersonaContext: () => ({
-    userPersona: null,
-    userSlug: null,
-    channelPersona: null,
-  }),
-  resolveGuardianPersona: () => null,
-  resolveChannelPersona: () => null,
-  resolveUserPersona: () => null,
-  resolveUserSlug: () => null,
-}));
-
 mock.module("./workspace-greetings.js", () => ({
   readWorkspaceGreetings: () => null,
 }));

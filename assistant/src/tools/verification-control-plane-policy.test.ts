@@ -21,14 +21,6 @@ mock.module("../permissions/checker.js", () => ({
   generateScopeOptions: () => [],
 }));
 
-// Mock every export so downstream test files that dynamically import modules
-// with a static `from "../../persistence/tool-usage-store.js"` still see all symbols.
-mock.module("../persistence/tool-usage-store.js", () => ({
-  recordToolInvocation: () => {},
-  getRecentInvocations: () => [],
-  rotateToolInvocations: async () => 0,
-}));
-
 // Capture tool-audit terminal calls so the policy-block test can assert on the
 // recorded denial the way it previously asserted on an emitted lifecycle event.
 const auditCalls: {

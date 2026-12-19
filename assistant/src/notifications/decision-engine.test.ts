@@ -49,10 +49,6 @@ mock.module("./conversation-candidates.js", () => ({
   serializeCandidatesForPrompt: () => undefined,
 }));
 
-mock.module("../prompts/persona-resolver.js", () => ({
-  resolveGuardianPersona: () => null,
-}));
-
 let mockIdentityContext: string | null = null;
 mock.module("../prompts/system-prompt.js", () => ({
   buildCoreIdentityContext: () => mockIdentityContext,

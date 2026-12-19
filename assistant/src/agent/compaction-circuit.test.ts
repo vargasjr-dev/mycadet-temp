@@ -752,9 +752,6 @@ mock.module("../config/skills.js", () => ({
   loadSkillBySelector: () => ({ skill: null }),
   ensureSkillIcon: async () => null,
 }));
-mock.module("../config/skill-state.js", () => ({
-  resolveSkillStates: () => [],
-}));
 let persistenceMocksActive = false;
 // Capture the real functions as VALUES before mock.module swaps the module
 // records: bun rewrites already-imported namespaces in place, so a delegate
@@ -1159,9 +1156,6 @@ mock.module("../config/skills.js", () => ({
   loadSkillCatalog: () => [],
   loadSkillBySelector: () => ({ skill: null }),
   ensureSkillIcon: async () => null,
-}));
-mock.module("../config/skill-state.js", () => ({
-  resolveSkillStates: () => [],
 }));
 mock.module("../persistence/conversation-queries.js", () => ({
   ...realConversationQueries,

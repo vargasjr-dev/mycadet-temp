@@ -253,11 +253,6 @@ mock.module("../skills/version-hash.js", () => ({
   },
 }));
 
-mock.module("../config/skill-state.js", () => ({
-  skillFlagKey: (skill: { featureFlag?: string }) =>
-    skill.featureFlag || undefined,
-}));
-
 mock.module("../skills/install-meta.js", () => ({
   readInstallMeta: (skillDir: string) => {
     const parts = skillDir.split("/");
