@@ -99,18 +99,6 @@ mock.module("../../../ipc/cli-client.js", () => ({
   },
 }));
 
-// The CLI lazily imports the batch cap straight from the plugin's substrate
-// module; mock it so the chunking tests control the cap the CLI chunks by.
-// Only the constant is consumed at runtime - the MemoryIngestResult import
-// is type-only and erased. The value comes from the substrate module itself
-// (the constant's true owner) so the chunking tests track the real cap
-// instead of a hardcoded copy.
-import { MAX_INGEST_PAGES_PER_CALL } from "../../../plugins/defaults/memory/substrate/ingest.js";
-
-mock.module("../../../plugins/defaults/memory/substrate/ingest.js", () => ({
-  MAX_INGEST_PAGES_PER_CALL,
-}));
-
 // ---------------------------------------------------------------------------
 // Import modules under test (after mocks)
 // ---------------------------------------------------------------------------

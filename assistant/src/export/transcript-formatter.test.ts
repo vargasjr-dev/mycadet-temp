@@ -101,10 +101,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../util/truncate.js", () => ({
-  truncate: (s: string) => s,
-}));
-
 mock.module("../daemon/date-context.js", () => ({
   formatLocalTimestamp: (_ts: number, _tz?: string) => "TIME",
 }));

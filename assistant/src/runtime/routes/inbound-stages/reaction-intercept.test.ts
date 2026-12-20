@@ -173,12 +173,6 @@ mock.module("./background-dispatch.js", () => ({
 mock.module("../../../daemon/process-message.js", () => ({
   processMessage: async () => ({ messageId: "turn-user-row" }),
 }));
-mock.module("../../../daemon/disk-pressure-guard.js", () => ({
-  getDiskPressureStatus: () => ({ level: "ok" }),
-}));
-mock.module("../../../daemon/disk-pressure-policy.js", () => ({
-  classifyDiskPressureTurnPolicy: () => ({ action: "allow" }),
-}));
 
 import { handleReactionIntercept } from "./reaction-intercept.js";
 

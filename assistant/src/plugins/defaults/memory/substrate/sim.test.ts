@@ -26,16 +26,6 @@ import {
 // Module-level mocks (registered before `await import("../sim.js")`).
 // ---------------------------------------------------------------------------
 
-// Same partial-mock pattern as for the embedding backend: re-export the
-// real symbols and override only `resolveQdrantUrl` so the v2 qdrant
-// client picks up our test URL.
-const realQdrantClient =
-  await import("../../../../persistence/embeddings/qdrant-client.js");
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  ...realQdrantClient,
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 const state: {
   embedCalls: Array<{ inputs: unknown[] }>;
   sparseCalls: string[];

@@ -740,11 +740,6 @@ describe("computeSummaryQualitySignals", () => {
   });
 });
 
-mock.module("../config/skills.js", () => ({
-  loadSkillCatalog: () => [],
-  loadSkillBySelector: () => ({ skill: null }),
-  ensureSkillIcon: async () => null,
-}));
 let persistenceMocksActive = false;
 // Capture the real functions as VALUES before mock.module swaps the module
 // records: bun rewrites already-imported namespaces in place, so a delegate

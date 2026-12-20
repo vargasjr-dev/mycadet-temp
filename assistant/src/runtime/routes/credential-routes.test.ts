@@ -31,10 +31,6 @@ function seedKey(service: string, field: string): string {
 // Mocks for the routes' collaborators
 // ---------------------------------------------------------------------------
 
-mock.module("../auth/route-policy.js", () => ({
-  ACTOR_PRINCIPALS: [],
-}));
-
 // The REAL secure-keys module pinned to a faultable memory backend; the
 // unreachable toggle simulates a dead vault. Real credentialKey format
 // ("credential/<service>/<field>") applies to every seed.

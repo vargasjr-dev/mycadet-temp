@@ -54,11 +54,6 @@ import type { ToolContext } from "./types.js";
 
 const testDir = process.env.CADET_WORKSPACE_DIR!;
 
-// Mock verification control-plane policy -- not targeting control-plane by default
-mock.module("./verification-control-plane-policy.js", () => ({
-  enforceVerificationControlPlanePolicy: () => ({ denied: false }),
-}));
-
 // Mock tool registry — return a fake tool for 'bash'
 const fakeTool = {
   name: "bash",

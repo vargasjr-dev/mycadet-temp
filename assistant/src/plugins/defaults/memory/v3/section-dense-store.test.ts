@@ -13,10 +13,6 @@ import { z } from "zod";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { Section } from "./types.js";
 
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 // Stub the shared embedding backend. Records inputs and returns one
 // deterministic vector per input so `upsertSections` can map vectors → points.
 // `statusProvider/Model` is what `getMemoryBackendStatus` reports (the cache-read

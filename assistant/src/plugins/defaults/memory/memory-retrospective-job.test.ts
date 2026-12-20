@@ -289,10 +289,6 @@ mock.module("../../../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../../../daemon/trust-context.js", () => ({
-  INTERNAL_GUARDIAN_TRUST_CONTEXT: { trustClass: "guardian" },
-}));
-
 // Guardian persona slug resolution for the fork wake's persona override.
 // The real resolver reads the contacts table; the stub records the trust
 // context it was handed (the job must pass `undefined` — the live-turn

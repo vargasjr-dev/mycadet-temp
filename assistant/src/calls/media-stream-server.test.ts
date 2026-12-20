@@ -56,14 +56,6 @@ mock.module("./call-store.js", () => ({
   answerPendingQuestion: jest.fn(),
 }));
 
-// Mock the call state machine
-mock.module("./call-state-machine.js", () => ({
-  isTerminalState: jest.fn(
-    (status: string) =>
-      status === "completed" || status === "failed" || status === "cancelled",
-  ),
-}));
-
 // Mock the call state (controller registry)
 const mockControllers = new Map<string, unknown>();
 const mockRegisterCallController = jest.fn(
@@ -137,11 +129,6 @@ const mockCallController = jest.fn().mockImplementation(() => ({
 }));
 mock.module("./call-controller.js", () => ({
   CallController: mockCallController,
-}));
-
-// Mock the assistant scope
-mock.module("../runtime/assistant-scope.js", () => ({
-  DAEMON_INTERNAL_ASSISTANT_ID: "self",
 }));
 
 // Mock the relay setup router so handleStart() doesn't query the database.
@@ -328,14 +315,6 @@ mock.module("../contacts/guardian-delivery-reader.js", () => ({
   guardianForChannel: jest.fn(),
   anyGuardian: jest.fn(),
   invalidateGuardianDeliveryCache: jest.fn(),
-}));
-
-// Guardian/assistant display labels (filesystem-backed).
-mock.module("../prompts/user-reference.js", () => ({
-  DEFAULT_USER_REFERENCE: "my human",
-  resolveGuardianName: jest.fn(
-    (primed?: string | null) => primed ?? "my human",
-  ),
 }));
 
 // Conversation persistence (used by callee verification code posting).

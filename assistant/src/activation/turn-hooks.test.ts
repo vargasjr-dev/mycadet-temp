@@ -9,16 +9,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-// Mocking the publisher (one exported function) rather than the event hub
-// keeps the mock harmless for any sibling file bun runs in the same process.
-mock.module("../runtime/sync/sync-publisher.js", () => ({
-  publishSyncInvalidation: async (tags: string[]) => ({
-    type: "sync_changed",
-    tags,
-  }),
-}));
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 const {
   markActivationTurnComplete,

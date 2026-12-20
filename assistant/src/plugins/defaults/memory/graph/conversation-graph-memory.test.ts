@@ -116,13 +116,6 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   generateSparseEmbedding: generateSparseEmbeddingMock,
 }));
 
-const realQdrantClient =
-  await import("../../../../persistence/embeddings/qdrant-client.js");
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  ...realQdrantClient,
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 // ---------------------------------------------------------------------------
 // Workspace + DB fixtures
 // ---------------------------------------------------------------------------

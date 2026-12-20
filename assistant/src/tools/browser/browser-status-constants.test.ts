@@ -58,19 +58,15 @@ mock.module("./cdp-client/factory.js", () => ({
   isDesktopAutoCooldownActive: () => false,
 }));
 
+const realRuntimeCheck = await import("./runtime-check.js");
 mock.module("./runtime-check.js", () => ({
+  ...realRuntimeCheck,
   checkBrowserRuntime: async () => ({
     playwrightAvailable: true,
     chromiumInstalled: true,
     chromiumPath: "/tmp/chromium",
     error: null,
   }),
-}));
-
-mock.module("./browser-manager.js", () => ({
-  browserManager: {
-    getPreferredBackendKind: () => null,
-  },
 }));
 
 /** Mutable proxy returned by HostBrowserProxy.instance. */
