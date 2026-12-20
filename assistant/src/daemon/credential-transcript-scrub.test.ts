@@ -136,7 +136,7 @@ mock.module("./daemon-readiness.js", () => ({
   ...realReadiness,
   getDbMigrationReadiness: () =>
     scrubMocksActive
-      ? { ready: true, state: "ready" }
+      ? { state: "ready" }
       : realReadiness.getDbMigrationReadiness(),
 }));
 

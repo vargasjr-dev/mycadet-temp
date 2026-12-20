@@ -99,7 +99,7 @@ export async function runMirrorReconcile(): Promise<void> {
     rerunRequested = true;
     return;
   }
-  if (!getDbMigrationReadiness().ready) {
+  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
   running = true;

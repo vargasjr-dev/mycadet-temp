@@ -19,7 +19,7 @@ import { LLMSchema } from "../../config/schemas/llm.js";
 import { renameCollidingBackupProfileNamesMigration } from "./147-rename-colliding-backup-profile-names.js";
 import { stripUnsupportedFallbackProfilesMigration } from "./148-strip-unsupported-fallback-profiles.js";
 import { WORKSPACE_MIGRATIONS } from "./registry.js";
-import { loadCheckpoints, runWorkspaceMigrations } from "./runner.js";
+import { applyWorkspaceMigrations, loadCheckpoints } from "./runner.js";
 
 let workspaceDir: string;
 
@@ -424,7 +424,7 @@ describe("147-rename-colliding-backup-profile-names migration", () => {
     const blocker = new Database(dbPath());
     blocker.run("BEGIN IMMEDIATE");
 
-    const firstBoot = await runWorkspaceMigrations(workspaceDir, [
+    const firstBoot = await applyWorkspaceMigrations(workspaceDir, [
       renameCollidingBackupProfileNamesMigration,
     ]);
 
@@ -442,7 +442,7 @@ describe("147-rename-colliding-backup-profile-names migration", () => {
     blocker.run("COMMIT");
     blocker.close();
 
-    const secondBoot = await runWorkspaceMigrations(workspaceDir, [
+    const secondBoot = await applyWorkspaceMigrations(workspaceDir, [
       renameCollidingBackupProfileNamesMigration,
     ]);
 

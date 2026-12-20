@@ -575,7 +575,7 @@ export class RuntimeHttpServer {
         // toward the event's dead-letter budget. Skip the cycle instead so
         // events queued before a failed migration survive until a restart
         // repairs the schema.
-        if (!getDbMigrationReadiness().ready) {
+        if (getDbMigrationReadiness().state !== "ready") {
           return;
         }
         this.sweepInProgress = true;

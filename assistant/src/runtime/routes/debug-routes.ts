@@ -123,7 +123,7 @@ const databaseDebugSchema = z.object({
  */
 function getDatabaseDebugInfo() {
   const readiness = getDbMigrationReadiness();
-  if (readiness.ready) {
+  if (readiness.state === "ready") {
     return {
       ready: true as const,
       state: "ready" as const,

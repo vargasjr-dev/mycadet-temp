@@ -37,7 +37,7 @@ let sweepInProgress = false;
 
 /** Drop every pin whose app is not currently installed. Never throws. */
 export function reconcileAppPins(): void {
-  if (!getDbMigrationReadiness().ready) {
+  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
   try {

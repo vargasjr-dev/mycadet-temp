@@ -52,9 +52,9 @@ mock.module("node:fs", () => ({
 
 // Import after mocking
 import {
+  applyWorkspaceMigrations,
   loadCheckpoints,
   rollbackWorkspaceMigrations,
-  runWorkspaceMigrations,
 } from "./runner.js";
 
 // ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ function makeMigration(id: string, retryFailedCheckpoint = false) {
 // Tests
 // ---------------------------------------------------------------------------
 
-describe("runWorkspaceMigrations", () => {
+describe("applyWorkspaceMigrations", () => {
   beforeEach(() => {
     mockCheckpointContents = null;
     readTextFileSyncFn.mockClear();
@@ -100,7 +100,7 @@ describe("runWorkspaceMigrations", () => {
       callOrder.push("002");
     });
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(m1.run).toHaveBeenCalledTimes(1);
     expect(m2.run).toHaveBeenCalledTimes(1);
@@ -117,7 +117,7 @@ describe("runWorkspaceMigrations", () => {
     const m1 = makeMigration("001");
     const m2 = makeMigration("002");
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(m1.run).not.toHaveBeenCalled();
     expect(m2.run).toHaveBeenCalledTimes(1);
@@ -134,7 +134,7 @@ describe("runWorkspaceMigrations", () => {
     const m1 = makeMigration("001");
     const m2 = makeMigration("002");
 
-    const summary = await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    const summary = await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     // One info log before all migrations, naming how many are registered.
     expect(logInfoFn).toHaveBeenCalledWith(
@@ -158,7 +158,7 @@ describe("runWorkspaceMigrations", () => {
       throw new Error("boom");
     });
 
-    const summary = await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    const summary = await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(summary).toEqual({ applied: 1, skipped: 0, failed: 1 });
   });
@@ -171,7 +171,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     const m1 = makeMigration("001");
-    const summary = await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    const summary = await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     // Non-retryable failed checkpoint: not re-run, surfaced as failed.
     expect(m1.run).not.toHaveBeenCalled();
@@ -186,7 +186,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     // Runner no longer throws — it marks failed migrations and continues
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     // m1 ran successfully, m2 was attempted
     expect(m1.run).toHaveBeenCalledTimes(1);
@@ -216,7 +216,7 @@ describe("runWorkspaceMigrations", () => {
     const m2 = makeMigration("002");
 
     // First run — no checkpoint file exists
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(m1.run).toHaveBeenCalledTimes(1);
     expect(m2.run).toHaveBeenCalledTimes(1);
@@ -232,7 +232,7 @@ describe("runWorkspaceMigrations", () => {
     // Simulate reading back the saved checkpoint
     mockCheckpointContents = savedCheckpoint;
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(m1.run).not.toHaveBeenCalled();
     expect(m2.run).not.toHaveBeenCalled();
@@ -243,7 +243,7 @@ describe("runWorkspaceMigrations", () => {
     const m1 = makeMigration("001");
     const m2 = makeMigration("002");
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     expect(m1.run).toHaveBeenCalledTimes(1);
     expect(m2.run).toHaveBeenCalledTimes(1);
@@ -255,7 +255,7 @@ describe("runWorkspaceMigrations", () => {
     const m1 = makeMigration("001");
     const m2 = makeMigration("002");
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]);
 
     // Malformed checkpoint is treated as fresh state — all migrations run
     expect(m1.run).toHaveBeenCalledTimes(1);
@@ -266,7 +266,7 @@ describe("runWorkspaceMigrations", () => {
     const m1 = makeMigration("001");
     const m2 = makeMigration("001"); // duplicate
     await expect(
-      runWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]),
+      applyWorkspaceMigrations(WORKSPACE_DIR, [m1, m2]),
     ).rejects.toThrow('Duplicate workspace migration id: "001"');
     expect(m1.run).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     const m1 = makeMigration("001");
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     // Migration should re-run because "started" status means it was interrupted
     expect(m1.run).toHaveBeenCalledTimes(1);
@@ -293,7 +293,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     const m1 = makeMigration("001");
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     expect(m1.run).not.toHaveBeenCalled();
   });
@@ -306,7 +306,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     const m1 = makeMigration("001");
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     expect(m1.run).not.toHaveBeenCalled();
   });
@@ -319,7 +319,7 @@ describe("runWorkspaceMigrations", () => {
     });
 
     const m1 = makeMigration("001", true);
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     expect(m1.run).toHaveBeenCalledTimes(1);
   });
@@ -335,7 +335,7 @@ describe("runWorkspaceMigrations", () => {
       down: mock<NonNullable<WorkspaceMigration["down"]>>(() => {}),
     };
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [asyncMigration]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [asyncMigration]);
 
     expect(asyncMigration.run).toHaveBeenCalledTimes(1);
   });
@@ -348,7 +348,7 @@ describe("runWorkspaceMigrations", () => {
       throw new Error("ENOSPC: no space left on device");
     });
 
-    await expect(runWorkspaceMigrations(WORKSPACE_DIR, [m1])).rejects.toThrow(
+    await expect(applyWorkspaceMigrations(WORKSPACE_DIR, [m1])).rejects.toThrow(
       "ENOSPC",
     );
 
@@ -366,7 +366,7 @@ describe("runWorkspaceMigrations", () => {
       },
     );
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     // The migration saw the new-workspace flag.
     expect(observed).toBe(true);
@@ -403,7 +403,7 @@ describe("runWorkspaceMigrations", () => {
     );
 
     const m1 = makeMigration("001");
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1, seedingMigration]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1, seedingMigration]);
 
     expect(m1.run).toHaveBeenCalledTimes(1);
     expect(seedingMigration.run).toHaveBeenCalledTimes(1);
@@ -427,7 +427,7 @@ describe("runWorkspaceMigrations", () => {
       },
     );
 
-    await runWorkspaceMigrations(WORKSPACE_DIR, [seedingMigration]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [seedingMigration]);
 
     expect(observed).toBe(false);
   });
@@ -447,7 +447,7 @@ describe("runWorkspaceMigrations", () => {
     // Also verify the full runner handles it gracefully (migrations run)
     logWarnFn.mockClear();
     const m1 = makeMigration("001");
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
     expect(m1.run).toHaveBeenCalledTimes(1);
 
     // The runner calls loadCheckpoints internally, which should warn again
@@ -513,8 +513,8 @@ describe("rollbackWorkspaceMigrations", () => {
       },
     });
 
-    // runWorkspaceMigrations should clear the rolling_back status and re-run forward
-    await runWorkspaceMigrations(WORKSPACE_DIR, [m1]);
+    // applyWorkspaceMigrations should clear the rolling_back status and re-run forward
+    await applyWorkspaceMigrations(WORKSPACE_DIR, [m1]);
 
     // The runner treats "rolling_back" like "started" — it clears the entry and re-runs
     expect(m1.run).toHaveBeenCalledTimes(1);

@@ -15,7 +15,6 @@ import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
-  finishMigrations,
   setDbMigrating,
   setDbMigrationFailed,
   setStartupComplete,
@@ -59,19 +58,14 @@ import { markCurrentProcessAsMain } from "./runtime/process-role.js";
 import { startScheduler } from "./schedule/scheduler.js";
 import { startSubagentManager } from "./subagent/manager.js";
 import { startBrowserManager } from "./tools/browser/browser-manager.js";
-import {
-  ensureDataDir,
-  getDotEnvPath,
-  getWorkspaceDir,
-} from "./util/layout.js";
+import { ensureDataDir, getDotEnvPath } from "./util/layout.js";
 import { getLogger } from "./util/logger.js";
 import { DAEMON_OOM_SCORE_ADJ, setOomScoreAdj } from "./util/oom-priority.js";
 import { APP_VERSION } from "./version.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
-import { WORKSPACE_MIGRATIONS } from "./workspace/migrations/registry.js";
-import { runWorkspaceMigrations } from "./workspace/migrations/runner.js";
+import { startWorkspaceMigrations } from "./workspace/migrations/start.js";
 
 const log = getLogger("main");
 
@@ -125,6 +119,7 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
+    startWorkspaceMigrations,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
@@ -213,13 +208,6 @@ async function initializeWorkspace(): Promise<void> {
   } catch (err) {
     log.warn({ err }, "OAuth provider seeding failed — continuing startup");
   }
-
-  const summary = await runWorkspaceMigrations(
-    getWorkspaceDir(),
-    WORKSPACE_MIGRATIONS,
-  );
-  log.info(summary, "Assistant startup: workspace migrations complete");
-  finishMigrations();
 }
 
 main().catch((err) => {

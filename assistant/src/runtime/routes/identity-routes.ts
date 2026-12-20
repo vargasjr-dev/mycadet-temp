@@ -133,13 +133,14 @@ async function getDetailedHealth() {
 
   const cesClient = getCesClient();
   const dbMigrations = getDbMigrationReadiness();
-  const migrationHealthFields = dbMigrations.ready
-    ? {}
-    : {
-        status: dbMigrations.state === "failed" ? "ERROR" : "MIGRATING",
-        reason: dbMigrations.reason,
-        dbMigrations,
-      };
+  const migrationHealthFields =
+    dbMigrations.state === "ready"
+      ? {}
+      : {
+          status: dbMigrations.state === "failed" ? "ERROR" : "MIGRATING",
+          reason: dbMigrations.reason,
+          dbMigrations: { ...dbMigrations, ready: false },
+        };
 
   return {
     status: "healthy",
@@ -171,9 +172,9 @@ export async function handleDetailedHealth(): Promise<Response> {
   return Response.json(await getDetailedHealth());
 }
 
-type UnreadyDbMigrationReadiness = Extract<
+type UnreadyDbMigrationReadiness = Exclude<
   ReturnType<typeof getDbMigrationReadiness>,
-  { ready: false }
+  { state: "ready" }
 >;
 
 function dbMigrationUnavailableBody(dbMigrations: UnreadyDbMigrationReadiness) {
@@ -181,13 +182,13 @@ function dbMigrationUnavailableBody(dbMigrations: UnreadyDbMigrationReadiness) {
     status: dbMigrations.state === "failed" ? "error" : "starting",
     ready: false,
     reason: dbMigrations.reason,
-    dbMigrations,
+    dbMigrations: { ...dbMigrations, ready: false },
   };
 }
 
 export function dbMigrationUnavailableResponse(): Response | null {
   const dbMigrations = getDbMigrationReadiness();
-  if (dbMigrations.ready) {
+  if (dbMigrations.state === "ready") {
     return null;
   }
 
@@ -204,14 +205,18 @@ export function handleReadyz(): Response {
     });
   }
 
-  if (!dbMigrations.ready) {
+  if (dbMigrations.state === "running") {
     // Probe contract: HTTP 200 keeps the k8s pod in service while migrations
     // run (the per-route gates shield the DB), but the body carries the real
     // state so programmatic callers — notably the CLI's readiness wait — can
     // distinguish "still migrating" from "ready". Only the status code is the
     // k8s contract; orchestrators never read the body.
     return Response.json(
-      { status: "migrating", ready: false, dbMigrations },
+      {
+        status: "migrating",
+        ready: false,
+        dbMigrations: { ...dbMigrations, ready: false },
+      },
       { status: 200 },
     );
   }

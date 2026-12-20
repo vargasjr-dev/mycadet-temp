@@ -26,14 +26,14 @@ describe("daemon-readiness", () => {
   });
 
   test("defaults to DB ready outside lifecycle", () => {
-    expect(getDbMigrationReadiness().ready).toBe(true);
+    expect(getDbMigrationReadiness().state).toBe("ready");
     expect(isStartupComplete()).toBe(false);
   });
 
   test("database access opens before the remaining startup tasks finish", () => {
     setDbMigrating();
     finishMigrations();
-    expect(getDbMigrationReadiness().ready).toBe(true);
+    expect(getDbMigrationReadiness().state).toBe("ready");
     expect(isStartupComplete()).toBe(false);
   });
 
@@ -45,7 +45,6 @@ describe("daemon-readiness", () => {
 
     expect(isStartupComplete()).toBe(true);
     expect(getDbMigrationReadiness()).toMatchObject({
-      ready: false,
       state: "failed",
       error: "schema mismatch",
     });
@@ -68,7 +67,7 @@ describe("daemon-readiness", () => {
     setDbMigrating();
     setStartupComplete();
     resetReadinessForTest();
-    expect(getDbMigrationReadiness().ready).toBe(true);
+    expect(getDbMigrationReadiness().state).toBe("ready");
     expect(isStartupComplete()).toBe(false);
   });
 
@@ -80,7 +79,6 @@ describe("daemon-readiness", () => {
     });
     const readiness = getDbMigrationReadiness();
     expect(readiness).toMatchObject({
-      ready: false,
       state: "failed",
       error: "boom",
       failedMigrations: [{ name: "flakyStep", error: "transient failure" }],
@@ -140,7 +138,7 @@ describe("DB migration readiness HTTP gate", () => {
     const body = jsonObjectSchema.parse(await response.json());
     expect(body.status).toBe("MIGRATING");
     expect(body.reason).toBe("db_migrations_running");
-    expect(body.dbMigrations).toHaveProperty("state", "running");
+    expect(body.dbMigrations).toMatchObject({ state: "running", ready: false });
   });
 
   test("continues serving healthz while migrations are running", async () => {
@@ -165,7 +163,7 @@ describe("DB migration readiness HTTP gate", () => {
     const body = jsonObjectSchema.parse(await response.json());
     expect(body.status).toBe("migrating");
     expect(body.ready).toBe(false);
-    expect(body.dbMigrations).toHaveProperty("state", "running");
+    expect(body.dbMigrations).toMatchObject({ state: "running", ready: false });
   });
 
   test("allows the migration-repair surface only in the failed state", async () => {
