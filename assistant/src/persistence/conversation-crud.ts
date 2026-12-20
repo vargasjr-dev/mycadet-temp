@@ -33,7 +33,10 @@ import {
 import type { InterfaceId } from "../channels/types.js";
 import { parseChannelId, parseInterfaceId } from "../channels/types.js";
 import { getConfig } from "../config/loader.js";
-import { isDisplayTurnStart } from "../conversations/message-consolidation.js";
+import {
+  isAssistantTurnBoundary,
+  isDisplayTurnStart,
+} from "../conversations/message-consolidation.js";
 import { findDisplayTurnEndIndex } from "../conversations/message-consolidation.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import { conversationMetadataSyncTag } from "../daemon/message-types/sync.js";
@@ -99,7 +102,6 @@ import {
   type ConversationOrigin,
   isChannelDeletedMetadata,
   isHiddenMessageMetadata,
-  isStandaloneAssistantMessage,
   messageMetadataIsAmbientSightKeep,
   PINNED_GROUP_ID,
   SIGHT_FRAME_ATTACHMENT_IDS_KEY,
@@ -5210,7 +5212,7 @@ export function getTurnTimeBounds(
  * as the given `messageId`. A "turn" is bounded by:
  *   - The start of the conversation,
  *   - A user message whose content is NOT a tool_result array, or
- *   - A standalone assistant row (see {@link isStandaloneAssistantMessage}),
+ *   - A standalone assistant row (see {@link isAssistantTurnBoundary}),
  *     which always forms its own single-row turn.
  *
  * Within a multi-step agent loop, the pattern is:
@@ -5233,7 +5235,7 @@ export function getAssistantMessageIdsInTurn(messageId: string): string[] {
   // A standalone row (system card or provider-error notice) is its own
   // single-row group: its linked calls (e.g. the summarize-up-to compaction
   // call) never mix into a neighbouring turn.
-  if (isStandaloneAssistantMessage(target.role, target.metadata)) {
+  if (isAssistantTurnBoundary(target)) {
     return [target.id];
   }
 
@@ -5263,7 +5265,7 @@ export function getAssistantMessageIdsInTurn(messageId: string): string[] {
 
   for (const row of backwardRows) {
     if (row.role === "assistant") {
-      if (isStandaloneAssistantMessage(row.role, row.metadata)) {
+      if (isAssistantTurnBoundary(row)) {
         // A standalone row closes the groups on either side of it: rows
         // before it belong to an earlier display group.
         boundaryCreatedAt = row.createdAt;
@@ -5305,7 +5307,7 @@ export function getAssistantMessageIdsInTurn(messageId: string): string[] {
 
   for (const row of forwardRows) {
     if (row.role === "assistant") {
-      if (isStandaloneAssistantMessage(row.role, row.metadata)) {
+      if (isAssistantTurnBoundary(row)) {
         // A standalone row that is the queried user message's only reply
         // (e.g. the /compact result card, or a provider-error notice) IS
         // the turn's response; otherwise it closes the group.
@@ -5352,7 +5354,7 @@ export function getAssistantMessageIdsInTurn(messageId: string): string[] {
     for (const row of gapRows) {
       if (
         row.role === "assistant" &&
-        !isStandaloneAssistantMessage(row.role, row.metadata) &&
+        !isAssistantTurnBoundary(row) &&
         !assistantIds.includes(row.id)
       ) {
         assistantIds.push(row.id);

@@ -1,6 +1,9 @@
 import type pino from "pino";
 
-import { isToolResultOnlyUserMessage } from "../conversations/message-consolidation.js";
+import {
+  isAssistantTurnBoundary,
+  isToolResultOnlyUserMessage,
+} from "../conversations/message-consolidation.js";
 import {
   getAttentionStateByConversationIds,
   hasUnseenLatestAssistantMessage,
@@ -16,7 +19,6 @@ import {
 import { isReplaceableTitle } from "../persistence/conversation-title-placeholders.js";
 import {
   isEchoSuppressedUserMessage,
-  isStandaloneAssistantMessage,
   resolveConversationKind,
 } from "../persistence/conversation-types.js";
 import { getSubagentRecordById } from "../persistence/subagent-store.js";
@@ -143,10 +145,7 @@ function* completionCandidates(
           continue;
         }
       }
-      if (
-        row.role === "assistant" &&
-        !isStandaloneAssistantMessage(row.role, row.metadata)
-      ) {
+      if (row.role === "assistant" && !isAssistantTurnBoundary(row)) {
         previousResult ??= row;
         sharedTurn = undefined;
       } else if (row.role === "user" && !isToolResultOnlyUserMessage(row)) {
@@ -272,7 +271,7 @@ export async function emitBackgroundResultNotification(params: {
       if (
         result.role !== "assistant" ||
         result.finalized !== 1 ||
-        isStandaloneAssistantMessage(result.role, result.metadata)
+        isAssistantTurnBoundary(result)
       ) {
         continue;
       }

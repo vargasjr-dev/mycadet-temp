@@ -1,4 +1,7 @@
-import { isToolResultOnlyUserMessage } from "../conversations/message-consolidation.js";
+import {
+  isAssistantTurnBoundary,
+  isToolResultOnlyUserMessage,
+} from "../conversations/message-consolidation.js";
 import { getAttentionStateByConversationIds } from "../persistence/conversation-attention-store.js";
 import {
   getMessageById,
@@ -6,7 +9,6 @@ import {
   getRecentConversationMessages,
   type MessageRow,
 } from "../persistence/conversation-crud.js";
-import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
 import { stringifyMessageContent } from "../persistence/message-content.js";
 import { hasNotifiedSourceContextSince } from "./events-store.js";
 import {
@@ -94,7 +96,7 @@ export function collectRunRows(
     return [];
   }
   const rows: MessageRow[] = [latestRow];
-  if (isStandaloneAssistantMessage(latestRow.role, latestRow.metadata)) {
+  if (isAssistantTurnBoundary(latestRow)) {
     return rows;
   }
   let beforeMessageId = latestRow.id;
@@ -107,7 +109,7 @@ export function collectRunRows(
     for (let index = history.length - 1; index >= 0; index--) {
       const row = history[index];
       if (
-        isStandaloneAssistantMessage(row.role, row.metadata) ||
+        isAssistantTurnBoundary(row) ||
         (row.role === "user" && !isToolResultOnlyUserMessage(row))
       ) {
         return rows.reverse();

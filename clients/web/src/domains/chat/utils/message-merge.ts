@@ -1,5 +1,5 @@
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { isStandaloneAssistantMessage } from "@/domains/chat/utils/is-standalone-assistant-message";
+import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 
 function mergeStringArrays(
   current: string[] | undefined,
@@ -95,9 +95,6 @@ function canFoldAdjacentAssistant(
   survivor: DisplayMessage,
   donor: DisplayMessage,
 ): boolean {
-  if (survivor.role !== "assistant" || donor.role !== "assistant") {
-    return false;
-  }
   // Optimistic ids are client UUIDs not yet echoed by the server; the
   // snapshot reconcile's optimistic echo-swap needs them to stay
   // standalone until the server snapshot lands.
@@ -114,20 +111,12 @@ function canFoldAdjacentAssistant(
   ) {
     return false;
   }
-  // The fold keeps only the survivor's fields, so folding a standalone row
-  // would either drop the donor's marker (a credits-exhausted row loses its
-  // upsell card, a deleted row its tombstone, a deliberate-silence row its
-  // quiet marker, a reaction row its reaction fact, leaving the stored
-  // `[reaction]` sentinel to render as speech) or stamp the survivor's marker
-  // onto a bubble holding the donor's real assistant text (the transcript
-  // substitution would then hide that text).
-  if (
-    isStandaloneAssistantMessage(survivor) ||
-    isStandaloneAssistantMessage(donor)
-  ) {
-    return false;
-  }
-  return true;
+  // Folding keeps only the survivor's row-level facts. Only combine
+  // messages that the transcript renders as ordinary assistant content.
+  return (
+    getMessageRenderKind(survivor) === "assistant" &&
+    getMessageRenderKind(donor) === "assistant"
+  );
 }
 
 function foldAdjacentAssistant(

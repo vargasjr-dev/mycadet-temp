@@ -32,22 +32,31 @@
  */
 
 import type { MessageRow } from "../persistence/conversation-crud.js";
-import { isStandaloneAssistantMessage } from "../persistence/conversation-types.js";
+import { isChannelDeletedMetadata } from "../persistence/conversation-types.js";
 import type { ContentBlock } from "../providers/types.js";
+import { safeParseRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("message-consolidation");
 
 /**
- * True when an assistant row is a standalone display turn (system card,
- * provider-error notice, deliberate-silence marker, reaction, or a row
- * deleted on its channel) that never merges with adjacent assistant rows in
- * either direction. Merging one into an adjacent run would let the anchor's
- * metadata win and drop the marker from the wire (or stamp it onto a bubble
- * containing real assistant text).
+ * Only ordinary assistant output can continue an agent turn. A merge keeps
+ * the first row's metadata, so folding a typed event or a deleted message
+ * in either direction would lose or misattribute its meaning. Content
+ * blocks (including tool calls) pass through without layout instructions.
  */
-function isStandaloneAssistantRow(msg: MessageRow): boolean {
-  return isStandaloneAssistantMessage(msg.role, msg.metadata);
+export function isAssistantTurnBoundary({
+  role,
+  metadata,
+}: Pick<MessageRow, "role" | "metadata">): boolean {
+  if (role !== "assistant" || !metadata) {
+    return false;
+  }
+  const { messageKind } = safeParseRecord(metadata);
+  return (
+    (typeof messageKind === "string" && messageKind.length > 0) ||
+    isChannelDeletedMetadata(metadata)
+  );
 }
 
 // ── Block predicates ────────────────────────────────────────────────
@@ -113,7 +122,7 @@ export function isDisplayTurnStart(
   if (row.role === "user") {
     return !isToolResultOnlyUserMessage(row);
   }
-  if (isStandaloneAssistantRow(row)) {
+  if (isAssistantTurnBoundary(row)) {
     return true;
   }
   if (!olderNeighbor) {
@@ -122,7 +131,7 @@ export function isDisplayTurnStart(
   // A non-standalone assistant row extends the run that reaches older —
   // it only opens a turn when the older neighbor is a standalone card
   // closing its own single-row turn.
-  return isStandaloneAssistantRow(olderNeighbor);
+  return isAssistantTurnBoundary(olderNeighbor);
 }
 
 // ── Display-turn boundary lookup ────────────────────────────────────
@@ -160,7 +169,7 @@ export function findDisplayTurnEndIndex(
   }
   // System cards and provider-error rows are single-row display turns that
   // never span neighbours.
-  if (isStandaloneAssistantRow(messages[startIdx]!)) {
+  if (isAssistantTurnBoundary(messages[startIdx]!)) {
     return startIdx;
   }
 
@@ -170,7 +179,7 @@ export function findDisplayTurnEndIndex(
     if (!next) {
       break;
     }
-    if (next.role === "assistant" && !isStandaloneAssistantRow(next)) {
+    if (next.role === "assistant" && !isAssistantTurnBoundary(next)) {
       endIdx += 1;
       continue;
     }
@@ -350,10 +359,10 @@ export function mergeConsecutiveAssistantMessages(messages: MessageRow[]): {
     // following assistant row never folds into them.
     const isConsecutiveAssistant =
       msg.role === "assistant" &&
-      !isStandaloneAssistantRow(msg) &&
+      !isAssistantTurnBoundary(msg) &&
       lastIdx >= 0 &&
       result[lastIdx].role === "assistant" &&
-      !isStandaloneAssistantRow(result[lastIdx]);
+      !isAssistantTurnBoundary(result[lastIdx]);
 
     if (!isConsecutiveAssistant) {
       result.push(msg);

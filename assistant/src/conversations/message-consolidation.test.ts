@@ -439,6 +439,48 @@ describe("mergeConsecutiveAssistantMessages", () => {
   });
 });
 
+test("a typed assistant event keeps its identity without a rendering flag", () => {
+  const before = makeMsg("assistant", "before");
+  const event = makeMsg("assistant", "event", {
+    metadata: JSON.stringify({ messageKind: "future_event" }),
+  });
+  const after = makeMsg("assistant", "after");
+  const rows = [before, event, after];
+  expect(consolidateMessageRows(rows).messages).toEqual(rows);
+  expect(isDisplayTurnStart(event, before)).toBe(true);
+  expect(isDisplayTurnStart(after, event)).toBe(true);
+  expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
+  expect(findDisplayTurnEndIndex(rows, 1)).toBe(1);
+});
+
+test("ordinary tool blocks stay ordered within the assistant turn", () => {
+  const call = {
+    type: "tool_use",
+    id: "call",
+    name: "example",
+    input: {},
+  } as const;
+  const result = {
+    type: "tool_result",
+    tool_use_id: "call",
+    content: "ok",
+  } as const;
+  const rows = [
+    makeMsg("assistant", "before"),
+    makeMsg("assistant", JSON.stringify([call])),
+    makeMsg("user", JSON.stringify([result])),
+    makeMsg("assistant", "after"),
+  ];
+  const { messages } = consolidateMessageRows(rows);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]?.content).toEqual([
+    { type: "text", text: "before" },
+    call,
+    result,
+    { type: "text", text: "after" },
+  ]);
+});
+
 describe("system-card boundaries", () => {
   const cardMeta = JSON.stringify({ messageKind: "system_card" });
 

@@ -18,5 +18,11 @@ export function getMessageRenderKind(message: DisplayMessage) {
   if (message.slackMessage?.eventKind === "reaction") {
     return "slackReaction";
   }
-  return message.role === "user" ? "user" : "other";
+  if (message.role === "user") {
+    return "user";
+  }
+  if (message.providerError) {
+    return "providerError";
+  }
+  return "assistant";
 }
