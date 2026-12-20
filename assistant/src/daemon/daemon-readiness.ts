@@ -22,9 +22,8 @@ export type DbMigrationFailureDetails = {
 };
 
 export type DbMigrationReadiness =
-  | { ready: true; state: "ready" }
+  | { state: "ready" }
   | {
-      ready: false;
       state: "running" | "failed";
       reason: "db_migrations_running" | "db_migrations_failed";
       error?: string;
@@ -34,7 +33,6 @@ export type DbMigrationReadiness =
     };
 
 let dbMigrationReadiness: DbMigrationReadiness = {
-  ready: true,
   state: "ready",
 };
 
@@ -85,13 +83,12 @@ export function isDbMigrationGateBypassed(operation: string): boolean {
 // Finishing that work must preserve the failure and its repair diagnostics.
 export function finishMigrations(): void {
   if (dbMigrationReadiness.state === "running") {
-    dbMigrationReadiness = { ready: true, state: "ready" };
+    dbMigrationReadiness = { state: "ready" };
   }
 }
 
 export function setDbMigrating(): void {
   dbMigrationReadiness = {
-    ready: false,
     state: "running",
     reason: "db_migrations_running",
   };
@@ -102,7 +99,6 @@ export function setDbMigrationFailed(
   details?: DbMigrationFailureDetails,
 ): void {
   dbMigrationReadiness = {
-    ready: false,
     state: "failed",
     reason: "db_migrations_failed",
     ...(error === undefined
@@ -142,6 +138,6 @@ export function isShuttingDown(): boolean {
 
 export function resetReadinessForTest(): void {
   shuttingDown = false;
-  dbMigrationReadiness = { ready: true, state: "ready" };
+  dbMigrationReadiness = { state: "ready" };
   startupComplete = false;
 }

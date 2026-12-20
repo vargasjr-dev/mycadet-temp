@@ -729,7 +729,7 @@ export function buildReadinessGateResponse(
     return null;
   }
   const readiness = getDbMigrationReadiness();
-  if (readiness.ready) {
+  if (readiness.state === "ready") {
     return null;
   }
   return {
@@ -737,7 +737,7 @@ export function buildReadinessGateResponse(
     error: `Database migrations ${readiness.state}; IPC method '${method}' is temporarily unavailable`,
     statusCode: 503,
     errorCode: "DB_MIGRATIONS_UNAVAILABLE",
-    errorDetails: readiness,
+    errorDetails: { ...readiness, ready: false },
   };
 }
 

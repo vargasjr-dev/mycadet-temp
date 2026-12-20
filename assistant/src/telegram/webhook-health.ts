@@ -552,7 +552,7 @@ export function startTelegramWebhookHealthSweep(): void {
     // Alerting writes a notification event, so the round is pointless (and
     // noisy) while the schema is unusable. Sweeps also start in the failed
     // degraded mode, where the DB is open but may be mid-migration-repair.
-    if (!getDbMigrationReadiness().ready) {
+    if (getDbMigrationReadiness().state !== "ready") {
       return;
     }
     sweepInProgress = true;

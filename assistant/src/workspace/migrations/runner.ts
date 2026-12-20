@@ -96,7 +96,7 @@ function saveCheckpoints(
   renameSync(tmpPath, path);
 }
 
-/** Counts from a single {@link runWorkspaceMigrations} sweep, for the caller to
+/** Counts from a single {@link applyWorkspaceMigrations} sweep, for the caller to
  *  fold into its own startup log. `failed` covers both migrations that threw
  *  this run and pre-existing non-retryable `failed` checkpoints — kept separate
  *  from `skipped` so the summary surfaces them instead of masking them as
@@ -107,7 +107,7 @@ export type WorkspaceMigrationSummary = {
   failed: number;
 };
 
-export async function runWorkspaceMigrations(
+export async function applyWorkspaceMigrations(
   workspaceDir: string,
   migrations: WorkspaceMigration[],
 ): Promise<WorkspaceMigrationSummary> {
@@ -235,7 +235,7 @@ export async function runWorkspaceMigrations(
  * **Checkpoint state**: Each rolled-back migration's entry is deleted from the
  * `.workspace-migrations.json` checkpoint file. If the process crashes
  * mid-rollback, the `"rolling_back"` marker is detected and cleared by
- * `runWorkspaceMigrations` on the next startup (it re-runs interrupted
+ * `applyWorkspaceMigrations` on the next startup (it re-runs interrupted
  * migrations).
  *
  * **Warning — data loss**: Every workspace migration must define a `down()`
@@ -278,7 +278,7 @@ export async function rollbackWorkspaceMigrations(
   for (const migration of migrationsToRollback) {
     // Only roll back migrations that have been fully applied.
     // Legacy checkpoints may not have a status field (just appliedAt) — treat
-    // missing/undefined status as completed, matching runWorkspaceMigrations behavior.
+    // missing/undefined status as completed, matching applyWorkspaceMigrations behavior.
     const entry = checkpoints.applied[migration.id];
     if (
       !entry ||

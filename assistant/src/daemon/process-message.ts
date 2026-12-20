@@ -436,7 +436,7 @@ async function prepareConversationForMessage(
  */
 function assertDbMigrationsReadyForTurn(): void {
   const migrationReadiness = getDbMigrationReadiness();
-  if (!migrationReadiness.ready) {
+  if (migrationReadiness.state !== "ready") {
     throw new Error(
       `Cannot process message: database migrations ${migrationReadiness.state}`,
     );

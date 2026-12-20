@@ -91,7 +91,7 @@ interface CollectedDeclarations {
 async function runReconcilePass(): Promise<void> {
   // The pass is pure DB reads/writes over cron_jobs; refuse to touch a
   // partially-migrated schema. A skipped pass is retried by the periodic sweep.
-  if (!getDbMigrationReadiness().ready) {
+  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
 
