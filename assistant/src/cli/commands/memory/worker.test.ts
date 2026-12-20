@@ -8,38 +8,25 @@
  *     (`--json` emits the raw route payload).
  *   - IPC failures surface a non-zero exit.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
+
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
-let ipcCalls: string[] = [];
 const responses = new Map<
   string,
   { ok: boolean; result?: unknown; error?: string }
 >();
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string) => {
-    ipcCalls.push(method);
-    return responses.get(method) ?? { ok: true, result: {} };
-  },
-  exitFromIpcResult: (r: { error?: string }) => {
-    process.stderr.write((r.error ?? "error") + "\n");
-    process.exitCode = 1;
-  },
-}));
 
 const { registerMemoryWorkerCommand } = await import("./worker.js");
 
@@ -66,7 +53,10 @@ function runCommand(args: string[]) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on(
+    /^memory_worker_(start|status|stop)$/,
+    ({ method }) => responses.get(method) ?? { ok: true, result: {} },
+  );
   responses.clear();
   process.exitCode = 0;
 });
@@ -111,7 +101,9 @@ describe("memory worker start", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls).toEqual(["memory_worker_start"]);
+    expect(ipc.calls().map(({ method }) => method)).toEqual([
+      "memory_worker_start",
+    ]);
     expect(stdout).toContain("Memory worker started (PID 4242)");
   });
 
@@ -139,8 +131,10 @@ describe("memory worker start", () => {
 
     const { exitCode } = await runCommand(["memory", "worker", "start"]);
 
-    expect(exitCode).toBe(1);
-    expect(ipcCalls).toEqual(["memory_worker_start"]);
+    expect(exitCode).toBe(10);
+    expect(ipc.calls().map(({ method }) => method)).toEqual([
+      "memory_worker_start",
+    ]);
   });
 });
 
@@ -158,7 +152,9 @@ describe("memory worker stop", () => {
     const { exitCode, stdout } = await runCommand(["memory", "worker", "stop"]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls).toEqual(["memory_worker_stop"]);
+    expect(ipc.calls().map(({ method }) => method)).toEqual([
+      "memory_worker_stop",
+    ]);
     expect(stdout).toContain("Memory worker stop signal sent (PID 555)");
   });
 });
@@ -190,7 +186,9 @@ describe("memory worker status", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls).toEqual(["memory_worker_status"]);
+    expect(ipc.calls().map(({ method }) => method)).toEqual([
+      "memory_worker_status",
+    ]);
     expect(JSON.parse(stdout)).toEqual(result);
   });
 });

@@ -1,14 +1,10 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-// ---------------------------------------------------------------------------
-// Test isolation: mock logger and IPC client
-// ---------------------------------------------------------------------------
+const ipc = useCliRequests();
 
-// Track cliIpcCall invocations and control responses
-const ipcCalls: Array<{ method: string; params?: Record<string, unknown> }> =
-  [];
 let ipcResponse: {
   ok: boolean;
   result?: unknown;
@@ -18,35 +14,6 @@ let ipcResponse: {
   ok: true,
   result: {},
 };
-
-const exitCodeFromIpcResult = (r: { statusCode?: number }): number => {
-  if (r.statusCode === undefined) {
-    return 10;
-  }
-  if (r.statusCode >= 500) {
-    return 3;
-  }
-  if (r.statusCode >= 400) {
-    return 2;
-  }
-  return 1;
-};
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return ipcResponse;
-  },
-  exitFromIpcResult: (r: {
-    ok: false;
-    error?: string;
-    statusCode?: number;
-  }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = exitCodeFromIpcResult(r);
-  },
-  exitCodeFromIpcResult,
-}));
 
 import { Command } from "commander";
 
@@ -125,9 +92,9 @@ async function runRawCommand(args: string[]): Promise<RawCommandResult> {
 }
 
 function lastSendBody(): Record<string, unknown> {
-  expect(ipcCalls).toHaveLength(1);
-  expect(ipcCalls[0].method).toBe("emit_notification_signal");
-  return jsonObjectSchema.parse(ipcCalls[0].params?.body);
+  expect(ipc.calls()).toHaveLength(1);
+  expect(ipc.calls()[0].method).toBe("emit_notification_signal");
+  return jsonObjectSchema.parse(ipc.calls()[0].params?.body);
 }
 
 // ---------------------------------------------------------------------------
@@ -135,7 +102,7 @@ function lastSendBody(): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls.length = 0;
+  ipc.on("emit_notification_signal", () => ipcResponse);
   ipcResponse = {
     ok: true,
     result: {
@@ -269,7 +236,7 @@ describe("notifications send", () => {
     expect(parsed.error).toContain("high");
 
     // Urgency validation is local — no IPC call should have been made
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("send rejects invalid source-channel", async () => {
@@ -289,7 +256,7 @@ describe("notifications send", () => {
       error:
         'Invalid source-channel "water_reminder". Must be one of: assistant_tool, cadet, phone, telegram, slack, scheduler, watcher',
     });
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("send help lists source-channel values", async () => {
@@ -358,7 +325,7 @@ describe("notifications send", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toBe("Conversation ID must be a non-empty string");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("send surfaces IPC error response as JSON envelope in --json mode", async () => {
@@ -581,7 +548,7 @@ describe("notifications list", () => {
     expect(
       (await runCommand(["list", "--category", "system"])).parsed.total,
     ).toBe(0);
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("rejects invalid dates locally", async () => {
@@ -592,7 +559,7 @@ describe("notifications list", () => {
     ]);
     expect(exitCode).toBe(2);
     expect(parsed.ok).toBe(false);
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
   test("list help disambiguates Cadet notifications from email inboxes", async () => {
     const { stdout, exitCode } = await runRawCommand([
@@ -619,7 +586,7 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("status");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("--urgency rejects invalid value", async () => {
@@ -632,7 +599,7 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("urgency");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("--limit rejects non-positive integers", async () => {
@@ -640,7 +607,7 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("limit");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("--limit rejects values above 200", async () => {
@@ -648,7 +615,7 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("200");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("--offset rejects negative values", async () => {
@@ -656,7 +623,7 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("offset");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 
   test("empty --conversation-id is rejected", async () => {
@@ -668,6 +635,6 @@ describe("notifications list", () => {
     expect(exitCode).toBe(1);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("Conversation ID");
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
   });
 });

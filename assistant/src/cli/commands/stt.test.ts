@@ -9,16 +9,16 @@
  *   - IPC error path sets process.exitCode = 1
  *   - Empty transcript produces "No speech detected" output
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
+
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: { method: string; params?: any } | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -33,25 +33,6 @@ let mockIpcResult: {
     durationSeconds: 1.5,
   },
 };
-
-// ---------------------------------------------------------------------------
-// Mocks — must be before module-under-test import
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: any) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (r: any) => {
-    process.exitCode = 1;
-    throw new Error(r.error ?? "ipc error");
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerSttCommand } = await import("./stt.js");
 
@@ -68,7 +49,7 @@ function runCommand(args: string[]) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on("stt_transcribe_file", () => mockIpcResult);
   mockIpcResult = {
     ok: true,
     result: {
@@ -94,9 +75,12 @@ describe("stt transcribe audio file", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("stt_transcribe_file");
-    expect(lastIpcCall!.params.body.filePath).toBe("/tmp/audio.wav");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("stt_transcribe_file");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.filePath",
+      "/tmp/audio.wav",
+    );
   });
 
   test("prints transcript to stdout on success", async () => {
@@ -126,9 +110,12 @@ describe("stt transcribe video file", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("stt_transcribe_file");
-    expect(lastIpcCall!.params.body.filePath).toBe("/tmp/video.mp4");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("stt_transcribe_file");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.filePath",
+      "/tmp/video.mp4",
+    );
   });
 });
 
@@ -169,7 +156,7 @@ describe("client-side extension validation", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("unsupported extension with --json outputs JSON error to stdout", async () => {
@@ -182,7 +169,7 @@ describe("client-side extension validation", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
     const parsed = JSON.parse(stdout.trim());
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("Unsupported file type");
@@ -194,7 +181,7 @@ describe("client-side extension validation", () => {
 // ---------------------------------------------------------------------------
 
 describe("IPC error path", () => {
-  test("IPC failure sets process.exitCode = 1", async () => {
+  test("IPC failure sets process.exitCode = 10", async () => {
     mockIpcResult = { ok: false, error: "provider not configured" };
 
     const { exitCode } = await runCommand([
@@ -204,7 +191,7 @@ describe("IPC error path", () => {
       "/tmp/audio.wav",
     ]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 
   test("IPC failure with --json outputs JSON error to stdout", async () => {

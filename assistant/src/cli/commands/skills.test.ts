@@ -12,17 +12,18 @@
  *   - search makes 2 IPC calls (listSkills then searchSkills)
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 import { z } from "zod";
 
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+
+const ipc = useCliRequests();
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** Ordered list of captured IPC calls for multi-call assertions. */
-let ipcCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
 
 /** Queue of results to return for successive cliIpcCall invocations. */
 let mockIpcResults: Array<{
@@ -31,29 +32,6 @@ let mockIpcResults: Array<{
   error?: string;
   statusCode?: number;
 }> = [];
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    const next = mockIpcResults.shift();
-    return next ?? { ok: true, result: { skills: [] } };
-  },
-  exitFromIpcResult: (r: {
-    ok: boolean;
-    error?: string;
-    statusCode?: number;
-  }) => {
-    process.exitCode = r.statusCode ?? 1;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerSkillsCommand } = await import("./skills.js");
 
@@ -112,7 +90,10 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on(
+    /^(deleteSkill|installSkill|listSkills|searchSkills|skillsLocalInspect)$/,
+    () => mockIpcResults.shift() ?? { ok: true, result: { skills: [] } },
+  );
   mockIpcResults = [];
   process.exitCode = 0;
 });
@@ -127,9 +108,9 @@ describe("skills list", () => {
 
     await runCommand(["skills", "list"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("listSkills");
-    expect(ipcCalls[0]!.params?.queryParams).toEqual({});
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("listSkills");
+    expect(ipc.calls()[0]!.params?.queryParams).toEqual({});
   });
 
   test("--json derives source from owner for plugin-resident skills", async () => {
@@ -243,9 +224,9 @@ describe("skills inspect", () => {
 
     await runCommand(["skills", "inspect", "weather"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("skillsLocalInspect");
-    expect(ipcCalls[0]!.params?.pathParams).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("skillsLocalInspect");
+    expect(ipc.calls()[0]!.params?.pathParams).toEqual({
       id: "weather",
     });
   });
@@ -284,9 +265,9 @@ describe("skills uninstall", () => {
 
     await runCommand(["skills", "uninstall", "weather"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("deleteSkill");
-    expect(ipcCalls[0]!.params?.pathParams).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("deleteSkill");
+    expect(ipc.calls()[0]!.params?.pathParams).toEqual({
       id: "weather",
     });
   });
@@ -330,9 +311,9 @@ describe("skills install", () => {
     // would falsely "not found" when a community skill shadows a catalog id.
     // catalogOnly:true restricts to bundled+catalog skills; community installs
     // use `skills add` instead.
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("installSkill");
-    expect(ipcCalls[0]!.params?.body).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("installSkill");
+    expect(ipc.calls()[0]!.params?.body).toEqual({
       slug: "weather",
       overwrite: false,
       catalogOnly: true,
@@ -346,8 +327,8 @@ describe("skills install", () => {
 
     const { exitCode } = await runCommand(["skills", "install", "nonexistent"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("installSkill");
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("installSkill");
     expect(exitCode).toBe(1);
     // The text-mode error path calls log.error twice (raw error + recovery
     // hint pointing at `skills search`). The mock logger swallows both — we
@@ -359,8 +340,8 @@ describe("skills install", () => {
 
     await runCommand(["skills", "install", "weather", "--overwrite"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.params?.body).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.params?.body).toEqual({
       slug: "weather",
       overwrite: true,
       catalogOnly: true,
@@ -377,7 +358,7 @@ describe("skills install", () => {
       "--json",
     ]);
 
-    expect(ipcCalls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
     expect(exitCode).toBe(1);
     const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(false);
@@ -397,12 +378,12 @@ describe("skills add", () => {
 
     await runCommand(["skills", "add", "vercel-labs/skills@find-skills"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("installSkill");
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe("installSkill");
     // origin: "skillssh" is required so the daemon routes via resolveSkillSource
     // for all skills.sh-flavoured sources — including the `@`-format which the
     // auto-detect `looksLikeSkillsShSlug()` would otherwise miss (2 segments).
-    expect(ipcCalls[0]!.params?.body).toEqual({
+    expect(ipc.calls()[0]!.params?.body).toEqual({
       slug: "vercel-labs/skills@find-skills",
       origin: "skillssh",
       overwrite: false,
@@ -416,8 +397,8 @@ describe("skills add", () => {
 
     await runCommand(["skills", "add", "vercel-labs/skills/find-skills"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.params?.body).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.params?.body).toEqual({
       slug: "vercel-labs/skills/find-skills",
       origin: "skillssh",
       overwrite: false,
@@ -436,8 +417,8 @@ describe("skills add", () => {
       "--overwrite",
     ]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.params?.body).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.params?.body).toEqual({
       slug: "vercel-labs/skills@find-skills",
       origin: "skillssh",
       overwrite: true,
@@ -488,14 +469,14 @@ describe("skills search", () => {
 
     await runCommand(["skills", "search", "react"]);
 
-    expect(ipcCalls).toHaveLength(2);
-    expect(ipcCalls[0]!.method).toBe("listSkills");
-    expect(ipcCalls[0]!.params?.queryParams).toEqual({
+    expect(ipc.calls()).toHaveLength(2);
+    expect(ipc.calls()[0]!.method).toBe("listSkills");
+    expect(ipc.calls()[0]!.params?.queryParams).toEqual({
       include: "catalog",
       q: "react",
     });
-    expect(ipcCalls[1]!.method).toBe("searchSkills");
-    expect(ipcCalls[1]!.params?.queryParams).toEqual({
+    expect(ipc.calls()[1]!.method).toBe("searchSkills");
+    expect(ipc.calls()[1]!.params?.queryParams).toEqual({
       q: "react",
       limit: "10",
     });

@@ -9,19 +9,17 @@
  *   - Exit codes on IPC failures
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-  params?: Record<string, unknown>;
-} | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -29,21 +27,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { id: "att-123" } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerAttachmentCommand } = await import("./attachment.js");
 
@@ -96,7 +79,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on(/^attachment_(lookup|register)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { id: "att-123" } };
   process.exitCode = 0;
 });
@@ -168,9 +151,9 @@ describe("attachment register", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("attachment_register");
-    expect(lastIpcCall!.params).toEqual({
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("attachment_register");
+    expect(ipc.lastCall()?.params).toEqual({
       body: {
         path: "/tmp/clip.mp4",
         mimeType: "video/mp4",
@@ -240,7 +223,7 @@ describe("attachment register", () => {
       "recording.mp4",
     ]);
 
-    expect(lastIpcCall!.params!.body).toHaveProperty(
+    expect(ipc.lastCall()?.params?.body).toHaveProperty(
       "filename",
       "recording.mp4",
     );
@@ -351,9 +334,9 @@ describe("attachment lookup", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("attachment_lookup");
-    expect(lastIpcCall!.params).toEqual({
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("attachment_lookup");
+    expect(ipc.lastCall()?.params).toEqual({
       body: {
         sourcePath: "/original/path/file.mp4",
         conversationId: "conv_123",

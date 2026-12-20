@@ -1,22 +1,17 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+
+const ipc = useCliRequests();
+
 // The command runs the authenticated-request route in-process, as `oauth
 // request` does. The route is stubbed so the tests see exactly what provider
 // key and request shape the command hands it; IPC is stubbed to prove the
 // command never takes that path. The exit-code helpers stay real, so the
 // tests assert the mapping that ships.
-const ipcCalls: string[] = [];
+
 let requestError: Error | undefined;
 const handleRequestCalls: Array<{ body: Record<string, unknown> }> = [];
-
-const actualCliClient = await import("../../../ipc/cli-client.js");
-mock.module("../../../ipc/cli-client.js", () => ({
-  ...actualCliClient,
-  cliIpcCall: async (method: string) => {
-    ipcCalls.push(method);
-    return { ok: false, error: `Unexpected IPC method ${method}` };
-  },
-}));
 
 mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
   handleRequest: async (args: { body: Record<string, unknown> }) => {
@@ -36,14 +31,12 @@ mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
 import { botProviderForChannel } from "@mycadet/service-contracts/channels";
 import type { Command } from "commander";
 
+import { exitCodeFromIpcResult } from "../../../ipc/cli-client.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { registerChannelsCommand } from "./index.js";
 import { REQUESTABLE_CHANNELS } from "./request.js";
 
-const { exitCodeFromIpcResult } = actualCliClient;
-
 beforeEach(() => {
-  ipcCalls.length = 0;
   handleRequestCalls.length = 0;
   requestError = undefined;
 });
@@ -103,7 +96,7 @@ describe("assistant channels request", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls).toEqual([]);
+    expect(ipc.calls()).toEqual([]);
     expect(handleRequestCalls).toEqual([
       { body: { provider: "slack_channel", url: "/auth.test" } },
     ]);
