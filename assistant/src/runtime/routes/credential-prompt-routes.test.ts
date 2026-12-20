@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import type { SlackChannelConfigResult } from "../../daemon/handlers/config-slack-channel.js";
 import type { SecretPromptResult } from "../../permissions/secret-prompt-types.js";
 
@@ -25,10 +26,8 @@ let transientInjections: Array<{
   value: string;
 }>;
 let syncedServices: string[];
-// Controls the ACP-Connect redirect guard: whether a conversation resolves,
-// whether it can render the inline Connect card, and whether a card has actually
-// been raised (a missing-token acp_spawn failure) in this conversation.
-let conversationExists = true;
+// The ACP redirect requires a resident conversation that supports dynamic UI
+// and has already raised the Connect card.
 let dynamicUiSupported = true;
 let cardRaised = true;
 
@@ -92,11 +91,7 @@ mock.module("../../tools/credentials/broker.js", () => ({
   },
 }));
 
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: mock((id?: string) =>
-    conversationExists ? { id: id ?? "conv-1" } : undefined,
-  ),
-}));
+const registry = useConversationRegistry();
 
 mock.module("../../daemon/channel-ui-capability.js", () => ({
   conversationSupportsDynamicUi: mock(() => dynamicUiSupported),
@@ -141,7 +136,6 @@ describe("credentials/prompt route", () => {
     setSpy.mockClear();
     transientInjections = [];
     syncedServices = [];
-    conversationExists = true;
     dynamicUiSupported = true;
     cardRaised = true;
   });
@@ -698,7 +692,7 @@ describe("credentials/prompt route", () => {
      */
     // GIVEN an interactive conversation that can render the Connect card AND a
     // missing-token acp_spawn failure has already raised one
-    conversationExists = true;
+    registry.register("conv-1");
     dynamicUiSupported = true;
     cardRaised = true;
 
@@ -736,7 +730,7 @@ describe("credentials/prompt route", () => {
      * prompt must be shown.
      */
     // GIVEN a dynamic-UI conversation where no card has been raised
-    conversationExists = true;
+    registry.register("conv-1");
     dynamicUiSupported = true;
     cardRaised = false;
 
@@ -764,7 +758,7 @@ describe("credentials/prompt route", () => {
      * fallback must remain available — the redirect guard must NOT fire.
      */
     // GIVEN a conversation that cannot render dynamic UI
-    conversationExists = true;
+    registry.register("conv-1");
     dynamicUiSupported = false;
 
     // WHEN the model prompts for the ACP Claude OAuth token
@@ -792,7 +786,6 @@ describe("credentials/prompt route", () => {
      * `requestSecretStandalone` fails fast into the collection-link fallback).
      */
     // GIVEN no conversation resolves (headless CLI, no conversationId)
-    conversationExists = false;
 
     // WHEN the ACP Claude OAuth token is prompted
     const result = credentialPromptResponseSchema.parse(

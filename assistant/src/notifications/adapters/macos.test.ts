@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import type { AssistantEvent } from "../../api/index.js";
 import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
 import { getWorkspacePromptPath } from "../../util/layout.js";
@@ -24,11 +25,9 @@ mock.module("../../persistence/conversation-crud.js", () => ({
 
 const messagesInvalidated: string[] = [];
 
-mock.module("../../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: (conversationId: string) => {
-    messagesInvalidated.push(conversationId);
-  },
-}));
+captureSyncEvents((tags) => {
+  messagesInvalidated.push(...tags.filter((tag) => tag.endsWith(":messages")));
+});
 
 function makePayload(
   overrides?: Partial<ChannelDeliveryPayload>,
@@ -263,7 +262,7 @@ describe("CadetAdapter update", () => {
       "Revised briefing text.",
     ]);
     // A client holding the conversation open refetches on this tag alone.
-    expect(messagesInvalidated).toEqual(["conv-1"]);
+    expect(messagesInvalidated).toEqual(["conversation:conv-1:messages"]);
   });
 
   test("rewrites without a conversation to invalidate", async () => {

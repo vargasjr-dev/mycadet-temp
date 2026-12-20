@@ -26,7 +26,7 @@ import {
 } from "bun:test";
 
 import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
@@ -76,10 +76,7 @@ mock.module("../ipc/gateway-client.js", () => ({
   ipcCall: async () => null,
 }));
 
-const _conversationMocks = new Map<string, unknown>();
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => _conversationMocks.get(id),
-}));
+const registry = useConversationRegistry();
 
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
@@ -869,11 +866,10 @@ function registerPendingToolApprovalInteraction(
   toolName: string = "shell",
 ): ReturnType<typeof mock> {
   const handleConfirmationResponse = mock(() => {});
-  const _mockSession = asConversation({
+  registry.register(conversationId, {
     handleConfirmationResponse,
     ensureActorScopedHistory: async () => {},
   });
-  _conversationMocks.set(conversationId, _mockSession);
 
   pendingInteractions.register(requestId, {
     conversationId,
@@ -2098,7 +2094,7 @@ describe("routing invariant: directResolve interactions resolve via guardian dec
       toolName: "acp_spawn",
       expiresAt: Date.now() + 60_000,
     });
-    // Deliberately no _conversationMocks entry: the prompter path would have
+    // Deliberately no resident conversation: the prompter path would have
     // failed with conversation_not_found, proving directResolve is what runs.
     const decisions = registerDirectResolveInteraction(req.id, "conv-acp");
 

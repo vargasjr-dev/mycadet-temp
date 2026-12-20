@@ -8,18 +8,14 @@ import assert from "node:assert/strict";
  *  3. Targeted + wrong header → 403 ForbiddenError, interaction NOT consumed
  *  4. Untargeted (no targetClientId, no header) → 200 accepted (regression)
  *
- * Resolution goes through conversation.hostCuProxy?.resolve(...). The
- * conversation registry is mocked to return a controlled conversation object.
- *
- * Note: host-cu-routes.ts has a deep import chain (conversation-registry →
- * conversation.ts → ces-client → service-contracts) that requires mocking
- * before the module loads. We use dynamic imports to ensure all mocks are
- * registered before the route module is evaluated.
+ * Each test registers a conversation with a HostCuProxy that records observations.
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import sharp from "sharp";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
 // ── Module mocks ─────────────────────────────────────────────────────────────
 // Must be registered before the host-cu-routes module is loaded.
 import type { PendingInteraction } from "../pending-interactions.js";
@@ -46,23 +42,7 @@ interface CuResolveCall {
 
 const cuResolveSpy: CuResolveCall[] = [];
 
-// Controlled conversation map: conversationId → conversation object
-const conversationStore = new Map<
-  string,
-  {
-    hostCuProxy?: {
-      processObservation: (
-        requestId: string,
-        payload: Record<string, unknown>,
-      ) => void;
-    };
-  }
->();
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (conversationId: string) =>
-    conversationStore.get(conversationId),
-}));
+const registry = useConversationRegistry();
 
 // Controlled actor-principal map: clientId → actorPrincipalId
 const actorPrincipalByClient = new Map<string, string>();
@@ -85,6 +65,8 @@ import { BadRequestError, ForbiddenError } from "./errors.js";
 const { ROUTES } = await import("./host-cu-routes.js");
 
 afterAll(() => {
+  setBroadcastOverrideForTesting();
+  setHubClientsForTesting();
   mock.restore();
 });
 
@@ -113,19 +95,18 @@ function registerPending(
 }
 
 function registerConversation(conversationId = "conv-cu-1"): void {
-  conversationStore.set(conversationId, {
-    hostCuProxy: {
-      processObservation(requestId: string, payload: Record<string, unknown>) {
-        // Simulate what the real processObservation does: consume the pending interaction
-        pendingStore.delete(requestId);
-        resolvedIds.push(requestId);
-        cuResolveSpy.push({
-          requestId: requestId,
-          payload,
-        });
-      },
-    },
-  });
+  const hostCuProxy = new HostCuProxy(5);
+  hostCuProxy.processObservation = (requestId, payload) => {
+    // Simulate what the real processObservation does: consume the pending interaction
+    pendingStore.delete(requestId);
+    resolvedIds.push(requestId);
+    cuResolveSpy.push({
+      requestId: requestId,
+      payload: { ...payload },
+    });
+    return undefined;
+  };
+  registry.register(conversationId, { hostCuProxy });
 }
 
 function cuBody(requestId: string): Record<string, unknown> {
@@ -141,7 +122,7 @@ function cuBody(requestId: string): Record<string, unknown> {
 describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
   beforeEach(() => {
     pendingStore.clear();
-    conversationStore.clear();
+
     actorPrincipalByClient.clear();
     resolvedIds.length = 0;
     cuResolveSpy.length = 0;
@@ -441,7 +422,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 describe("handleHostCuResult: request body validation", () => {
   beforeEach(() => {
     pendingStore.clear();
-    conversationStore.clear();
+
     actorPrincipalByClient.clear();
     resolvedIds.length = 0;
     cuResolveSpy.length = 0;

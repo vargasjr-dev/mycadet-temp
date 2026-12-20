@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
 import { FeedItem } from "../api/responses/notification-inbox.js";
 import type { NotificationSignal } from "./signal.js";
 import type {
@@ -45,11 +46,9 @@ let messageLookupShouldThrow = false;
 let feedItemSchemaShouldReject = false;
 const messagesInvalidated: string[] = [];
 
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: (conversationId: string) => {
-    messagesInvalidated.push(conversationId);
-  },
-}));
+captureSyncEvents((tags) => {
+  messagesInvalidated.push(...tags.filter((tag) => tag.endsWith(":messages")));
+});
 
 // Keep the real exports for the guardian projection while overriding schema validation.
 const actualInbox = await import("../api/responses/notification-inbox.js");
@@ -620,7 +619,9 @@ describe("writeNotificationInboxItemForSignal", () => {
       expect(item?.metadata?.notificationConversationMessageId).toBe("msg-1");
       // A client with the conversation open refetches only on the messages
       // tag; `addMessage` publishes the metadata tag alone.
-      expect(messagesInvalidated).toEqual(["conv-source-1"]);
+      expect(messagesInvalidated).toEqual([
+        "conversation:conv-source-1:messages",
+      ]);
     });
 
     test("writes exactly the summary the card renders", async () => {
@@ -947,7 +948,9 @@ describe("writeNotificationInboxItemForSignal", () => {
       expect(messageRewrites).toEqual([
         { messageId: "msg-9", content: "Four things now." },
       ]);
-      expect(messagesInvalidated).toEqual(["conv-source-1"]);
+      expect(messagesInvalidated).toEqual([
+        "conversation:conv-source-1:messages",
+      ]);
     });
 
     test("reports no rewrite when the card owns no message", () => {

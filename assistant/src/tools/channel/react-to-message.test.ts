@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { deleteConversation } from "../../daemon/conversation-registry.js";
 import type { ReactionTarget } from "../../messaging/providers/channel-transport.js";
 import type { ToolContext } from "../types.js";
 
@@ -23,16 +25,8 @@ import type { QueuedReactionRecord } from "../../daemon/reaction-record.js";
 
 let queued: Array<{ conversationId: string; record: QueuedReactionRecord }> =
   [];
-let conversationResident = true;
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversationOrSubagent: (id: string) =>
-    conversationResident
-      ? {
-          queueReactionRecord: (record: QueuedReactionRecord) =>
-            queued.push({ conversationId: id, record }),
-        }
-      : undefined,
-}));
+
+const registry = useConversationRegistry();
 
 let directPersists: Array<{
   conversationId: string;
@@ -68,7 +62,11 @@ describe("react_to_message", () => {
     channelSupported = true;
     queued = [];
     directPersists = [];
-    conversationResident = true;
+    registry.register("conv-1", {
+      queueReactionRecord: (record) => {
+        queued.push({ conversationId: "conv-1", record });
+      },
+    });
   });
 
   test("reacts to the triggering message by default", async () => {
@@ -177,7 +175,7 @@ describe("react_to_message", () => {
   });
 
   test("with no resident conversation the record persists directly", async () => {
-    conversationResident = false;
+    deleteConversation("conv-1");
     await reactToMessageTool.execute({ emoji: "thumbsup" }, channelContext());
     expect(queued).toHaveLength(0);
     expect(directPersists).toHaveLength(1);

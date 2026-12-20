@@ -2,6 +2,7 @@ import { beforeEach, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import type {
   QueuedDispatch,
   QueuedMessage,
@@ -16,9 +17,9 @@ let tasks: Array<
 let tools: unknown[] = [];
 let queued = false;
 let processing = false;
-let activeOrigins: QueuedMessage[] | undefined;
+
 let wakeStartedAt: number | undefined;
-let liveChild = false;
+
 let childProcessing = true;
 let queuedMessages: QueuedMessage[] = [];
 let taskCreatedAt = 100;
@@ -62,40 +63,35 @@ mock.module("../tools/background-tool-registry.js", () => ({
           options.startedAfter,
     ),
 }));
-mock.module("../daemon/conversation-registry.js", () => ({
-  allSubagentConversations: () =>
-    liveChild
-      ? [
-          {
-            conversationId: "conv-child",
-            parentConversationId: "conv-123",
-            isProcessing: () => childProcessing,
-            pendingQueuedDispatches: childDispatches,
-            hasQueuedMessages: () => false,
-          },
-        ]
-      : [],
-  findConversation: () => ({
-    isProcessing: () => processing,
-    currentTurnWorkOrigins: activeOrigins,
-    pendingQueuedDispatches: parentDispatches,
-    hasQueuedMessages: () => queued || queuedMessages.length > 0,
-    snapshotQueuedMessages: () => queuedMessages,
-  }),
-}));
+const registry = useConversationRegistry();
 const { hasPendingBackgroundWork } =
   await import("./has-pending-background-work.js");
 
+let parent: ReturnType<typeof registry.register>;
+function registerChild() {
+  registry.registerSubagent("conv-child", {
+    parentConversationId: "conv-123",
+    isProcessing: () => childProcessing,
+    pendingQueuedDispatches: childDispatches,
+    hasQueuedMessages: () => false,
+  });
+}
 beforeEach(() => {
+  parent = registry.register("conv-123", {
+    isProcessing: () => processing,
+    pendingQueuedDispatches: parentDispatches,
+    hasQueuedMessages: () => queued || queuedMessages.length > 0,
+    snapshotQueuedMessages: () => queuedMessages,
+  });
   tasks = [];
   tools = [];
   queued = false;
   queuedMessages = [];
   taskCreatedAt = 100;
   processing = false;
-  activeOrigins = undefined;
+
   wakeStartedAt = undefined;
-  liveChild = false;
+
   childProcessing = true;
   parentDispatches.clear();
   childDispatches.clear();
@@ -153,7 +149,7 @@ test("a later ordinary reply ignores pending work from an earlier turn", () => {
 });
 
 test("a terminal child's queued follow-up must settle before completion", () => {
-  liveChild = true;
+  registerChild();
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   expect(hasPendingBackgroundWork("conv-other")).toBe(false);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
@@ -179,7 +175,7 @@ test("a dequeued unscheduled continuation suppresses kickoff alerts before its p
 });
 
 test("a terminal child's dequeued continuation remains pending before its claim", () => {
-  liveChild = true;
+  registerChild();
   childProcessing = false;
   childDispatches.set(
     null,
@@ -228,7 +224,7 @@ for (const state of ["queued", "dispatch", "active"] as const) {
         queuedMessages = [message];
       } else if (state === "active") {
         processing = true;
-        activeOrigins = [message];
+        parent.currentTurnWorkOrigins = [message];
       } else {
         parentDispatches.set(
           null,
@@ -275,7 +271,7 @@ test("pending command wakes use their originating work time", () => {
 
 test("an older active turn does not hide newer queued work", () => {
   processing = true;
-  activeOrigins = [queuedMessage(100)];
+  parent.currentTurnWorkOrigins = [queuedMessage(100)];
   queuedMessages = [queuedMessage(200)];
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     true,

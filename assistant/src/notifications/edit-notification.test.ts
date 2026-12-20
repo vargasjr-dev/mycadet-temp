@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { FeedItem } from "../api/responses/notification-inbox.js";
 import { getDb, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
@@ -83,13 +84,7 @@ mock.module("../persistence/job-handlers/message-lexical.js", () => ({
 }));
 
 const staleMarkedConversations: string[] = [];
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (conversationId: string) => ({
-    markHistoryStale: () => {
-      staleMarkedConversations.push(conversationId);
-    },
-  }),
-}));
+const registry = useConversationRegistry();
 
 mock.module("./emit-signal.js", () => ({
   getBroadcaster: () => ({
@@ -186,6 +181,13 @@ beforeEach(() => {
   messageRewrites.length = 0;
   reindexedMessageIds.length = 0;
   staleMarkedConversations.length = 0;
+  for (const id of ["conv-chat-home", "conv-source-1"]) {
+    registry.register(id, {
+      markHistoryStale: () => {
+        staleMarkedConversations.push(id);
+      },
+    });
+  }
   messageOwners.clear();
   messageOwners.set("msg-9", "conv-source-1");
   messageLookupShouldThrow = false;

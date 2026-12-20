@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 // ── Module mocks (must come before imports) ──────────────────────────────────
@@ -54,11 +55,11 @@ const { store: secureKeyResults, setAllUnreachable } =
 // config views (e.g. the chat composer's model pill) refetch without a manual
 // refresh; counted here so tests can assert the notification fired.
 let configChangedPublishes = 0;
-mock.module("../sync/resource-sync-events.js", () => ({
-  publishConfigChanged: () => {
-    configChangedPublishes += 1;
-  },
-}));
+captureSyncEvents((tags) => {
+  if (tags.includes("assistant:self:config")) {
+    configChangedPublishes++;
+  }
+});
 
 // ── Real imports (after mocks) ────────────────────────────────────────────────
 
