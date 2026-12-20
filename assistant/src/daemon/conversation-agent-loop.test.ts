@@ -34,6 +34,7 @@ import type {
   Message,
   ProviderResponse,
 } from "../providers/types.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { Conversation } from "./conversation.js";
 import {
   clearConversations,
@@ -271,18 +272,6 @@ mock.module("../workspace/top-level-scanner.js", () => ({
   }),
 }));
 
-// Avoid real workspace-git initialization on /tmp: `git add -A` there hits
-// permission errors on CI runners' systemd-private dirs.
-mock.module("../workspace/git-service.js", () => ({
-  getWorkspaceGitService: () => ({
-    ensureInitialized: async () => {},
-  }),
-}));
-
-mock.module("../workspace/turn-commit.js", () => ({
-  commitTurnChanges: async () => {},
-}));
-
 // A GPT-5.6 model id from `PROMPT_CACHE_BREAKPOINT_MODEL_IDS`: explicit
 // prompt-cache mode only engages for those.
 const EXPLICIT_CACHE_MODEL = "gpt-5.6-sol";
@@ -414,7 +403,7 @@ beforeAll(async () => {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
   setConversation(conversation.conversationId, conversation);
@@ -741,7 +730,7 @@ describe("prompt cache stability across daemon restart", () => {
       provider,
       "system prompt",
       () => {},
-      "/tmp",
+      getWorkspaceDir(),
       { maxTokens: 4096 },
     );
     setConversation(live.conversationId, live);
@@ -755,7 +744,7 @@ describe("prompt cache stability across daemon restart", () => {
       provider,
       "system prompt",
       () => {},
-      "/tmp",
+      getWorkspaceDir(),
       { maxTokens: 4096 },
     );
     restarted.setTrustContext({
@@ -811,7 +800,7 @@ function makeConversation(): Conversation {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
 }

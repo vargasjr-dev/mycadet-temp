@@ -8,14 +8,11 @@
  * conversations carry a provenance `source` derived from the `sourceKey`
  * prefix (`import:<provider>`, or `import:unknown` when absent).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-mock.module("../../plugins/defaults/memory/indexer.js", () => ({
-  indexMessageNow: async () => {},
-}));
-
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { getMessages } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
@@ -25,6 +22,7 @@ import {
 } from "../../persistence/schema/conversations.js";
 import { ROUTES } from "./conversations-import-routes.js";
 
+setConfig("memory", { enabled: false });
 await initializeDb();
 
 function resetTables() {

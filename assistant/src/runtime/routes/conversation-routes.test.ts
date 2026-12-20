@@ -3150,9 +3150,6 @@ describe("handleSendMessage", () => {
         requestCode: "ABC123",
       }),
     }));
-    mock.module("../confirmation-request-guardian-bridge.js", () => ({
-      bridgeConfirmationRequestToGuardian: async () => undefined,
-    }));
     mock.module("../../persistence/conversation-crud.js", () => ({
       setConversationProcessingStartedAt: () => {},
       isConversationProcessing: () => false,

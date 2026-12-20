@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 
 const inviteErrorResponseSchema = z.looseObject({
   ok: z.boolean(),
@@ -11,13 +12,6 @@ const inviteErrorResponseSchema = z.looseObject({
 });
 
 useMemorySecureKeys();
-// Mock getTelegramBotUsername — the env var fallback was removed so we
-// control the return value directly via a mutable variable.
-let mockTelegramBotUsername: string | undefined;
-mock.module("../telegram/bot-username.js", () => ({
-  getTelegramBotId: () => undefined,
-  getTelegramBotUsername: () => mockTelegramBotUsername,
-}));
 
 // Mock startInviteCall from call-domain — test env lacks Twilio credentials.
 // Captures the last input so trigger-call tests can assert the gateway-supplied
@@ -364,7 +358,7 @@ describe("composeInvitePresentation", () => {
   });
 
   test("telegram invites gain share URL + guardianInstruction when bot username is configured", async () => {
-    mockTelegramBotUsername = "test_invite_bot";
+    setConfig("telegram", { botUsername: "test_invite_bot" });
 
     try {
       const rawToken = "raw-token-abc";
@@ -393,7 +387,7 @@ describe("composeInvitePresentation", () => {
       expect(invite.token).toBe(rawToken);
       expect(invite.inviteCode).toBe("654321");
     } finally {
-      mockTelegramBotUsername = undefined;
+      setConfig("telegram", {});
     }
   });
 

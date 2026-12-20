@@ -37,10 +37,6 @@ mock.module("../channels/gateway-guardian-requests.js", () => ({
   }),
 }));
 
-mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
-  bridgeConfirmationRequestToGuardian: async () => undefined,
-}));
-
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,

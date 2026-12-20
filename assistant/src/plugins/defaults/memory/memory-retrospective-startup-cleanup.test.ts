@@ -10,6 +10,7 @@ import {
 
 import { z } from "zod";
 
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { MessageRole } from "../../../persistence/conversation-crud.js";
 
 // ---------------------------------------------------------------------------
@@ -146,13 +147,6 @@ mock.module("../../../persistence/db-connection.js", () => ({
 
 let capturedActiveJobIds = new Set<string>();
 let injectedNowMinusOrphanAgeMs = 0;
-let mockKeepSupersededRuns = false;
-
-mock.module("./config.js", () => ({
-  getMemoryConfig: () => ({
-    retrospective: { keepSupersededRuns: mockKeepSupersededRuns },
-  }),
-}));
 
 // The contract fns the code under test calls are stubbed per-test with spyOn
 // (restored in afterEach) rather than mock.module — a module mock here would
@@ -172,7 +166,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
     deletedIds = [];
     capturedActiveJobIds = new Set();
     injectedNowMinusOrphanAgeMs = 0;
-    mockKeepSupersededRuns = false;
+    setConfig("memory", { retrospective: { keepSupersededRuns: false } });
     spyOn(pluginApi, "deleteConversation").mockImplementation(
       async (id: string) => {
         deletedIds.push(id);
@@ -354,7 +348,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   });
 
   test("keepSupersededRuns=true skips the sweep entirely — sweepable orphans are retained", async () => {
-    mockKeepSupersededRuns = true;
+    setConfig("memory", { retrospective: { keepSupersededRuns: true } });
     const now = Date.now();
     injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
     // Same shape as the first test's sweepable orphan — with the flag off

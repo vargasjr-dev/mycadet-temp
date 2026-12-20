@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { SecureKeyResult } from "../security/secure-keys.js";
 
 // ---------------------------------------------------------------------------
@@ -14,7 +15,6 @@ let connectionStore: Record<
 let deletedConnectionIds: string[] = [];
 let createdConnections: Array<{ provider: string; accountInfo?: string }> = [];
 let updatedConnections: Array<{ id: string; accountInfo?: string | null }> = [];
-let telegramBotUsername: string | undefined;
 const warnings: string[] = [];
 
 // ---------------------------------------------------------------------------
@@ -37,10 +37,6 @@ const {
   setUnreachableKey,
   clearUnreachableKey,
 } = useFaultableSecureKeyMap();
-
-mock.module("../telegram/bot-username.js", () => ({
-  getTelegramBotUsername: () => telegramBotUsername,
-}));
 
 mock.module("./oauth-store.js", () => ({
   getConnectionByProvider: (provider: string) =>
@@ -140,7 +136,7 @@ describe("syncManualTokenConnection", () => {
     deletedConnectionIds = [];
     createdConnections = [];
     updatedConnections = [];
-    telegramBotUsername = undefined;
+    setConfig("telegram", {});
     warnings.length = 0;
   });
 
@@ -360,7 +356,7 @@ describe("syncManualTokenConnection", () => {
   });
 
   test("creates telegram connection with configured bot username when account is omitted", async () => {
-    telegramBotUsername = "example_bot";
+    setConfig("telegram", { botUsername: "example_bot" });
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token",
       unreachable: false,
@@ -378,7 +374,7 @@ describe("syncManualTokenConnection", () => {
   });
 
   test("updates existing telegram connection with configured bot username when account is omitted", async () => {
-    telegramBotUsername = "@example_bot";
+    setConfig("telegram", { botUsername: "@example_bot" });
     seedConnection("telegram");
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token",
@@ -398,7 +394,7 @@ describe("syncManualTokenConnection", () => {
   });
 
   test("preserves existing telegram account label when deriving bot username lazily", async () => {
-    telegramBotUsername = "@example_bot";
+    setConfig("telegram", { botUsername: "@example_bot" });
     seedConnection("telegram", { accountInfo: "@existing_bot" });
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token",

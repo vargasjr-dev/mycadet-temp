@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { initializeDb } from "../persistence/db-init.js";
+import { getWorkspaceDir } from "../util/layout.js";
 
 await initializeDb();
 
@@ -144,7 +145,7 @@ function makeConversation(): Conversation {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
   conv.setTrustContext({ trustClass: "guardian", sourceChannel: "cadet" });
@@ -483,7 +484,7 @@ function makeCallSiteConversation(
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096, speedOverride },
   );
 }
@@ -662,17 +663,6 @@ mock.module("../providers/inference/connections.js", () => ({
   }),
 }));
 
-mock.module("../workspace/turn-commit.js", () => ({
-  commitTurnChanges: async () => {},
-}));
-
-mock.module("../workspace/git-service.js", () => ({
-  getWorkspaceGitService: () => ({
-    ensureInitialized: async () => {},
-    commitIfDirty: async () => ({ committed: false }),
-  }),
-}));
-
 mock.module("../agent/loop.js", () => ({
   AgentLoop: class {
     compactionCircuit = new CompactionCircuit("test-conv");
@@ -831,7 +821,7 @@ function makeConversationConversationProviderRetryRepair(): Conversation {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
 }
@@ -946,7 +936,7 @@ function makeConversationConversationSlashUnknown(): Conversation {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
 }
@@ -1030,15 +1020,9 @@ function makeConversationConversationSlashQueue(): Conversation {
     provider,
     "system prompt",
     () => {},
-    "/tmp",
+    getWorkspaceDir(),
     { maxTokens: 4096 },
   );
-  // Bypass real workspace git init: with "/tmp" as the workspace dir, a real
-  // ensureInitialized() walks all of /tmp and can exceed the 2s waitForPendingRun
-  // budget on CI where parallel tests churn /tmp subdirectories.
-  conversation.getWorkspaceGitService = () => ({
-    ensureInitialized: async () => {},
-  });
   return conversation;
 }
 
@@ -1452,7 +1436,7 @@ function makeConversationConversationQueue(
       provider,
       "system prompt",
       sendToClient ?? (() => {}),
-      "/tmp",
+      getWorkspaceDir(),
       { maxTokens: 4096 },
     );
   conversationWithWorkspaceDeps.getWorkspaceGitService = () => ({
@@ -4441,7 +4425,7 @@ describe("Regression: cancel semantics and error channel split", () => {
     // late under CI worker starvation).
     expect(conversation.turnCommitLog).toHaveLength(1);
     expect(conversation.turnCommitLog?.[0]).toEqual({
-      workspaceDir: "/tmp",
+      workspaceDir: getWorkspaceDir(),
       conversationId: "conv-1",
       turnNumber: 1,
     });
@@ -5245,7 +5229,7 @@ describe("Conversation.waitForIdle", () => {
       makeProvider(),
       "system prompt",
       (_msg: AssistantEvent) => {},
-      "/tmp",
+      getWorkspaceDir(),
       { maxTokens: 4096 },
     );
   }

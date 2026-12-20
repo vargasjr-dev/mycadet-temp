@@ -2,6 +2,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import {
+  _resetQdrantBreaker,
+  isQdrantBreakerOpen,
+  withQdrantBreaker,
+} from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+
 const filterClauseSchema = z.object({
   key: z.string(),
   match: z.object({ value: z.unknown() }),
@@ -16,12 +23,8 @@ const filterSchema = z
 // This test exercises the v1 PKB search path. `config.memory.v2.enabled`
 // (default `true`) makes pkb-search short-circuit to keep traffic off the
 // legacy collection — force it off so the v1 path stays under test.
-mock.module("../../config.js", () => ({
-  getMemoryConfig: () => ({ v2: { enabled: false } }),
-}));
+setConfig("memory", { v2: { enabled: false } });
 
-// Mutable breaker state + capture buffers for assertions.
-let breakerOpen = false;
 const hybridSearchCalls: Array<{
   denseVector: number[];
   sparseVector: { indices: number[]; values: number[] };
@@ -47,14 +50,6 @@ let hybridResults: ScoredPoint[] = [];
 let denseResults: ScoredPoint[] = [];
 let hybridThrows: Error | null = null;
 let denseThrows: Error | null = null;
-
-mock.module(
-  "../../../../../persistence/embeddings/qdrant-circuit-breaker.js",
-  () => ({
-    isQdrantBreakerOpen: () => breakerOpen,
-    withQdrantBreaker: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
-  }),
-);
 
 mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
   getQdrantClient: () => ({
@@ -90,7 +85,7 @@ const { searchPkbFiles } = await import("./pkb-search.js");
 
 describe("searchPkbFiles", () => {
   beforeEach(() => {
-    breakerOpen = false;
+    _resetQdrantBreaker();
     hybridSearchCalls.length = 0;
     searchCalls.length = 0;
     hybridResults = [];
@@ -447,7 +442,14 @@ describe("searchPkbFiles", () => {
   });
 
   test("returns [] when Qdrant circuit breaker is open", async () => {
-    breakerOpen = true;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await expect(
+        withQdrantBreaker(async () => {
+          throw new Error("Qdrant offline");
+        }),
+      ).rejects.toThrow("Qdrant offline");
+    }
+    expect(isQdrantBreakerOpen()).toBe(true);
     hybridResults = [
       {
         id: "a",

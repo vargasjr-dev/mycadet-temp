@@ -5,6 +5,7 @@ import { z } from "zod";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { getIsCloud } from "../config/env-registry.js";
 import { credentialKey } from "../security/credential-key.js";
@@ -18,7 +19,6 @@ const secureKeyValues = useMemorySecureKeyMap();
 // the sweep and the predicate drift apart unnoticed, which is exactly how
 // LUM-2882 stayed invisible: the predicate stopped matching what
 // `webhooks register` actually does for platform-connected local assistants.
-let ingressConfig: Record<string, unknown> = {};
 let cloudContextEnabled = false;
 
 type FetchOutcome =
@@ -35,33 +35,22 @@ const fetchedUrls: string[] = [];
 const emittedSignals: Array<Record<string, unknown>> = [];
 let emitFails = false;
 
+function seedTelegram(
+  overrides: {
+    apiBaseUrl?: string;
+    registeredWebhookUrl?: string | undefined;
+  } = {},
+) {
+  setConfig("telegram", {
+    botUsername: "test_bot",
+    botId: "123",
+    apiBaseUrl: "https://api.telegram.org",
+    registeredWebhookUrl: "https://example.test/webhooks/telegram",
+    ...overrides,
+  });
+}
+
 // ── Module mocks ──────────────────────────────────────────────────────
-
-mock.module("./bot-username.js", () => ({
-  getTelegramBotUsername: () => "test_bot",
-  getTelegramBotId: () => "123",
-}));
-
-let apiBaseUrl = "https://api.telegram.org";
-
-// What the gateway reconciler recorded on its last successful setWebhook.
-// Defaults to the URL the fixtures report from getWebhookInfo, so the common
-// case is a verified match; tests override it to exercise a stale registration
-// and a deployment that never recorded one.
-let registeredWebhookUrl: string | undefined =
-  "https://example.test/webhooks/telegram";
-
-// Spread the real modules below: these are broad barrels shared with peer test
-// files, and replacing one wholesale drops the exports those files import.
-const actualLoader = await import("../config/loader.js");
-mock.module("../config/loader.js", () => ({
-  ...actualLoader,
-  getConfig: () => ({
-    telegram: { apiBaseUrl, registeredWebhookUrl },
-    ingress: ingressConfig,
-  }),
-  loadRawConfig: () => ({ ingress: ingressConfig }),
-}));
 
 const actualRegistration =
   await import("../inbound/cloud-callback-registration.js");
@@ -146,13 +135,12 @@ beforeEach(() => {
   secureKeyValues.clear();
   secureKeyValues.set(BOT_TOKEN_KEY, "12345:test-token");
   secureKeyValues.set(WEBHOOK_SECRET_KEY, "s3cret");
-  ingressConfig = { publicBaseUrl: "https://example.test" };
+  setConfig("ingress", { publicBaseUrl: "https://example.test" });
   cloudContextEnabled = false;
   setWebhookInfo({ url: WEBHOOK_URL, pending_update_count: 0 });
   fetchCallCount = 0;
   fetchedUrls.length = 0;
-  apiBaseUrl = "https://api.telegram.org";
-  registeredWebhookUrl = "https://example.test/webhooks/telegram";
+  seedTelegram();
   emittedSignals.length = 0;
   emitFails = false;
   _resetTelegramWebhookHealthState();
@@ -185,7 +173,7 @@ describe("gating", () => {
   });
 
   test("does not run when no webhook routing is configured", async () => {
-    ingressConfig = {};
+    setConfig("ingress", {});
 
     const result = await runTelegramWebhookHealthCheck();
 
@@ -197,7 +185,7 @@ describe("gating", () => {
   test("does not run when public ingress is explicitly disabled", async () => {
     // An opt-out means no inbound webhook is expected at all, so the sweep has
     // nothing to verify even though platform credentials are present.
-    ingressConfig = { enabled: false };
+    setConfig("ingress", { enabled: false });
     cloudContextEnabled = true;
 
     const result = await runTelegramWebhookHealthCheck();
@@ -211,7 +199,7 @@ describe("gating", () => {
     // LUM-2882: `webhooks register telegram` registers a cloud callback
     // route in this exact configuration, so a broken registration is real and
     // the sweep has to verify it rather than skip.
-    ingressConfig = {};
+    setConfig("ingress", {});
     cloudContextEnabled = true;
     setWebhookInfo({
       url: WEBHOOK_URL,
@@ -232,7 +220,7 @@ describe("gating", () => {
 
   test("runs when cloud-managed callbacks stand in for public ingress", async () => {
     process.env.IS_CLOUD = "true";
-    ingressConfig = {};
+    setConfig("ingress", {});
     setWebhookInfo({
       url: WEBHOOK_URL,
       last_error_date: unixSecondsAgo(30),
@@ -323,7 +311,9 @@ describe("detection", () => {
     // Telegram only produces delivery errors when it has something to deliver,
     // so a stale tunnel address never errors and, before this comparison, read
     // as healthy. No error is set here on purpose.
-    registeredWebhookUrl = "https://current.test/webhooks/telegram";
+    seedTelegram({
+      registeredWebhookUrl: "https://current.test/webhooks/telegram",
+    });
     setWebhookInfo({
       url: "https://stale.test/webhooks/telegram",
       pending_update_count: 0,
@@ -339,7 +329,9 @@ describe("detection", () => {
   test("reports url_mismatch ahead of a recent delivery error", async () => {
     // Both conditions hold. The mismatch is the cause and the error is its
     // symptom, and they have different fixes, so the mismatch must win.
-    registeredWebhookUrl = "https://current.test/webhooks/telegram";
+    seedTelegram({
+      registeredWebhookUrl: "https://current.test/webhooks/telegram",
+    });
     setWebhookInfo({
       url: "https://stale.test/webhooks/telegram",
       pending_update_count: 3,
@@ -353,7 +345,7 @@ describe("detection", () => {
   test("reports unverified when nothing recorded which URL we registered", async () => {
     // Reconciliation has not completed, or predates URL recording. Registered
     // and quiet, but unproven: this must not report healthy.
-    registeredWebhookUrl = undefined;
+    seedTelegram({ registeredWebhookUrl: undefined });
     setWebhookInfo({
       url: "https://example.test/webhooks/telegram",
       pending_update_count: 0,
@@ -368,7 +360,7 @@ describe("detection", () => {
   test("an unverified webhook does not alert the guardian", async () => {
     // Unproven is not broken. Alerting here would page every install whose
     // last reconciliation predates recording.
-    registeredWebhookUrl = undefined;
+    seedTelegram({ registeredWebhookUrl: undefined });
     setWebhookInfo({
       url: "https://example.test/webhooks/telegram",
       pending_update_count: 0,
@@ -380,7 +372,7 @@ describe("detection", () => {
   });
 
   test("honors a configured telegram.apiBaseUrl", async () => {
-    apiBaseUrl = "https://telegram-proxy.internal/";
+    seedTelegram({ apiBaseUrl: "https://telegram-proxy.internal/" });
 
     await checkTelegramWebhookHealth();
 

@@ -27,6 +27,7 @@ import { z } from "zod";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   resetVerificationSessionsSim,
   updateSessionDelivery,
@@ -50,12 +51,6 @@ import {
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
-
-// Telegram bot username mock — production code now reads from config via getTelegramBotUsername()
-let mockBotUsername: string | undefined = "test_bot";
-mock.module("../telegram/bot-username.js", () => ({
-  getTelegramBotUsername: () => mockBotUsername,
-}));
 
 // Voice call mock
 const voiceCallInitCalls: Array<{
@@ -157,7 +152,7 @@ beforeEach(() => {
   resetTables();
   telegramDeliverCalls.length = 0;
   voiceCallInitCalls.length = 0;
-  mockBotUsername = "test_bot";
+  setConfig("telegram", { botUsername: "test_bot" });
 });
 
 // ===========================================================================
@@ -244,7 +239,7 @@ describe("startOutbound", () => {
   });
 
   test("Telegram: returns no_bot_username when bot not configured", async () => {
-    mockBotUsername = undefined;
+    setConfig("telegram", {});
     const result = await startOutbound({
       channel: "telegram",
       destination: "@someuser",

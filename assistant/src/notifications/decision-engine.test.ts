@@ -43,11 +43,6 @@ mock.module("./decisions-store.js", () => ({
   },
 }));
 
-mock.module("./conversation-candidates.js", () => ({
-  buildConversationCandidates: () => undefined,
-  serializeCandidatesForPrompt: () => undefined,
-}));
-
 let mockIdentityContext: string | null = null;
 mock.module("../prompts/system-prompt.js", () => ({
   buildCoreIdentityContext: () => mockIdentityContext,

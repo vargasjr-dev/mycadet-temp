@@ -147,20 +147,6 @@ function seedUiTimezones(ui: {
   setConfig("ui", ui);
 }
 
-const realMemoryConfigForAssemblyTest =
-  await import("../plugins/defaults/memory/config.js");
-const realGetMemoryConfigForAssemblyTest =
-  realMemoryConfigForAssemblyTest.getMemoryConfig;
-
-// Memory code resolves its config through the plugin's own accessor, not
-// getConfig(); mirror the v2-disabled override there.
-mock.module("../plugins/defaults/memory/config.js", () => ({
-  getMemoryConfig: () => {
-    const real = realGetMemoryConfigForAssemblyTest();
-    return { ...real, v2: { ...real.v2, enabled: false } };
-  },
-}));
-
 // `resolveTurnInboundActorContext` reads the INFO `notes` field via a local
 // contactId join (interaction count now comes from the gateway verdict). Stub
 // the join so the actor-context tests can stage it without standing up the

@@ -1,5 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+
 // Track calls to indexPkbFile so we can assert the handler forwards payload
 // fields correctly.
 const indexPkbFileCalls: Array<{
@@ -11,14 +13,6 @@ mock.module("../pkb/pkb-index.js", () => ({
   indexPkbFile: async (pkbRoot: string, absPath: string) => {
     indexPkbFileCalls.push({ pkbRoot, absPath });
   },
-}));
-
-// Controls the enqueue gate: PKB index jobs are v1-only, so the enqueue
-// helper consults memory.v2.enabled.
-let v2Enabled = false;
-
-mock.module("../../config.js", () => ({
-  getMemoryConfig: () => ({ v2: { enabled: v2Enabled } }),
 }));
 
 import { DEFAULT_CONFIG } from "../../../../../config/defaults.js";
@@ -118,13 +112,13 @@ describe("enqueuePkbIndexJob", () => {
 
   beforeEach(() => {
     indexPkbFileCalls.length = 0;
-    v2Enabled = false;
+    setConfig("memory", { v2: { enabled: false } });
     const db = getMemoryDb()!;
     db.delete(memoryJobs).run();
   });
 
   test("does not enqueue when memory v2 is enabled", () => {
-    v2Enabled = true;
+    setConfig("memory", { v2: { enabled: true } });
 
     const id = enqueuePkbIndexJob({
       pkbRoot: "/pkb/root",

@@ -79,10 +79,6 @@ mock.module("../daemon/process-message.js", () => ({
   resolveTurnInterface: (i: string) => i,
 }));
 
-mock.module("../daemon/handlers/conversations.js", () => ({
-  supersedePendingInteractionsOnEnqueue: () => {},
-}));
-
 mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-1" }),
 }));
