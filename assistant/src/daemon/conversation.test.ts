@@ -12,10 +12,6 @@ mock.module("../providers/registry.js", () => ({
   resolveProviderFromConnection: async () => mockProviderStub,
 }));
 
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
-
 let mockDbMessages: Array<{
   id: string;
   role: string;
@@ -663,14 +659,6 @@ mock.module("../providers/inference/connections.js", () => ({
     metadata_json: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  }),
-}));
-
-mock.module("../prompts/persona-resolver.js", () => ({
-  resolvePersonaContext: () => ({
-    userPersona: undefined,
-    channelPersona: undefined,
-    userSlug: undefined,
   }),
 }));
 

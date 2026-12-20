@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import {
   afterEach,
   beforeEach,
@@ -336,10 +337,6 @@ mock.module("../prompts/user-reference.js", () => ({
     (primed?: string | null) => primed ?? "my human",
   ),
 }));
-mock.module("../daemon/identity-helpers.js", () => ({
-  getAssistantName: jest.fn(() => "Aria"),
-  resolveUserName: jest.fn(() => null),
-}));
 
 // Conversation persistence (used by callee verification code posting).
 const mockAddMessage = jest.fn(
@@ -442,6 +439,7 @@ mock.module("./access-request-wait.js", () => ({
 import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/ingress";
 
 import { revokeScopedApprovalGrantsForContext } from "../approvals/scoped-approval-grants.js";
+import { getWorkspacePromptPath } from "../util/layout.js";
 import { getObjectProperty } from "../util/object.js";
 import { postPointerMessageSafe } from "./call-pointer-messages.js";
 import { routeSetup } from "./call-setup-router.js";
@@ -456,6 +454,8 @@ import {
   activeMediaStreamSessions,
   MediaStreamCallSession,
 } from "./media-stream-server.js";
+
+writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Aria\n");
 
 // ---------------------------------------------------------------------------
 // Mock WebSocket factory

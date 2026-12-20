@@ -41,9 +41,6 @@ let scanCallCount = 0;
 // Mocks
 // ---------------------------------------------------------------------------
 
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
 mock.module("../config/skills.js", () => ({
   loadSkillCatalog: () => [],
   loadSkillBySelector: () => ({ skill: null }),
@@ -85,30 +82,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   updateMessageMetadata: () => {},
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
   updateMessageContent: mock(() => {}),
-}));
-
-mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
-  ContextWindowManager: class {
-    estimateInputTokens() {
-      return 0;
-    }
-    get tokenCountInputs() {
-      return { systemPrompt: "", tools: undefined };
-    }
-    updateConfig() {}
-    shouldCompact() {
-      return { needed: false, estimatedTokens: 0 };
-    }
-    async maybeCompact() {
-      return { compacted: false };
-    }
-    resetOverflowRecovery() {}
-  },
-  createContextSummaryMessage: () => ({
-    role: "user",
-    content: [{ type: "text", text: "summary" }],
-  }),
-  getSummaryFromContextMessage: () => null,
 }));
 
 // Avoid real workspace-git initialization on /tmp — on CI runners,
