@@ -17,14 +17,10 @@ import {
 } from "../calls/twilio-routes.js";
 import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
-// Re-export for consumers
-import { trackDaemonActivity } from "../daemon/activity-trail.js";
 import {
-  getDbMigrationReadiness,
   isDbMigrationGateBypassed,
   isShuttingDown,
 } from "../daemon/daemon-readiness.js";
-import { processMessage } from "../daemon/process-message.js";
 import { makeAddrInUseError } from "../daemon/startup-error.js";
 import {
   DESKTOP_CLOSE,
@@ -38,26 +34,17 @@ import {
 } from "../live-voice/live-voice-connection.js";
 import { getLiveVoiceSessionManager } from "../live-voice/live-voice-manager.js";
 import { resolveStreamingTranscriber } from "../providers/speech-to-text/resolve.js";
-import {
-  startPluginScheduleReconcileSweep,
-  stopPluginScheduleReconcileSweep,
-} from "../schedule/plugin-schedule-reconciler.js";
 import { sttCatalogKeyForRole } from "../stt/roles.js";
 import {
   activeSttStreamSessions,
   SttStreamSession,
 } from "../stt/stt-stream-session.js";
-import {
-  startTelegramWebhookHealthSweep,
-  stopTelegramWebhookHealthSweep,
-} from "../telegram/webhook-health.js";
 import { getErrorCode } from "../util/error-details.js";
 import { getLogger } from "../util/logger.js";
 import {
   authenticateRequest,
   buildAuthContextFromForwardedIdentity,
 } from "./auth/middleware.js";
-import { sweepFailedEvents } from "./channel-retry-sweep.js";
 import { httpError } from "./http-errors.js";
 import { HttpRouter } from "./http-router.js";
 import type { RuntimeHttpServerOptions } from "./http-types.js";
@@ -81,18 +68,10 @@ import {
 } from "./routes/audio-routes.js";
 import { RouteError } from "./routes/errors.js";
 import {
-  startGuardianExpirySweep,
-  stopGuardianExpirySweep,
-} from "./routes/guardian-expiry-sweep.js";
-import {
   dbMigrationUnavailableResponse,
   handleHealth,
   handleReadyz,
 } from "./routes/identity-routes.js";
-import {
-  startInferenceProfileSessionReaper,
-  stopInferenceProfileSessionReaper,
-} from "./routes/inference-profile-session-reaper.js";
 
 const log = getLogger("runtime-http");
 
@@ -226,10 +205,6 @@ export class RuntimeHttpServer {
   private server: ReturnType<typeof Bun.serve> | null = null;
   private port: number;
   private hostname: string;
-
-  private retrySweepTimer: ReturnType<typeof setInterval> | null = null;
-  private sweepInProgress = false;
-  private sweepsStarted = false;
 
   /**
    * Live voice handlers, one per open `/v1/live-voice` socket, keyed by the
@@ -525,14 +500,6 @@ export class RuntimeHttpServer {
       },
     });
 
-    // Background sweeps are intentionally NOT started here. The HTTP server
-    // binds early in startup (so /healthz answers ASAP) — before DB migrations
-    // run. The sweeps touch the ORM (retry sweep → processMessage, guardian
-    // expiry, profile reaper), so starting them now would race async migrations
-    // and hit "no such table". The Assistant calls
-    // startRuntimeHttpServerBackgroundSweeps() only after migrations settle
-    // (success or failed degraded mode).
-
     log.info(
       "Running in gateway-only ingress mode. Direct webhook routes disabled.",
     );
@@ -551,73 +518,7 @@ export class RuntimeHttpServer {
     );
   }
 
-  /**
-   * Start background sweep timers: retry sweep for failed channel events,
-   * the guardian-request expiry sweep, and the inference-profile session reaper.
-   *
-   * These all touch the ORM, so the Assistant defers this until DB migrations
-   * have settled — successfully or in the failed degraded mode, where the DB
-   * is open and the expiry/reaper maintenance still applies. Idempotent —
-   * safe to call once per settle; repeat calls are no-ops.
-   */
-  startBackgroundSweeps(): void {
-    if (this.sweepsStarted) {
-      return;
-    }
-    this.sweepsStarted = true;
-    if (!this.retrySweepTimer) {
-      this.retrySweepTimer = setInterval(() => {
-        if (this.sweepInProgress) {
-          return;
-        }
-        // Replays route through processMessage, which refuses turns while
-        // migration readiness is unready — and each refused replay would count
-        // toward the event's dead-letter budget. Skip the cycle instead so
-        // events queued before a failed migration survive until a restart
-        // repairs the schema.
-        if (getDbMigrationReadiness().state !== "ready") {
-          return;
-        }
-        this.sweepInProgress = true;
-        void trackDaemonActivity({ kind: "channel_retry_sweep" }, () =>
-          sweepFailedEvents(processMessage),
-        )
-          .catch((err) => {
-            log.error({ err }, "Failed channel event retry sweep failed");
-          })
-          .finally(() => {
-            this.sweepInProgress = false;
-          });
-      }, 30_000);
-    }
-
-    startGuardianExpirySweep();
-    log.info("Guardian request expiry sweep started");
-
-    startInferenceProfileSessionReaper();
-    log.info("Inference profile session reaper started");
-
-    startTelegramWebhookHealthSweep();
-    log.info("Telegram webhook health sweep started");
-
-    // Backstop for plugin enable/disable, which flips the `.disabled`
-    // sentinel without poking the plugin source reconcile. The readiness
-    // guard lives inside reconcilePluginSchedules, which no-ops while
-    // migrations are unready.
-    startPluginScheduleReconcileSweep();
-    log.info("Plugin schedule reconcile sweep started");
-  }
-
   async stop(): Promise<void> {
-    stopGuardianExpirySweep();
-    stopInferenceProfileSessionReaper();
-    stopTelegramWebhookHealthSweep();
-    stopPluginScheduleReconcileSweep();
-    if (this.retrySweepTimer) {
-      clearInterval(this.retrySweepTimer);
-      this.retrySweepTimer = null;
-    }
-
     // Deterministic teardown of active STT streaming sessions before
     // stopping the HTTP server so provider sessions are cleaned up
     // and clients receive proper close frames.
@@ -1015,19 +916,6 @@ export async function startRuntimeHttpServer(): Promise<StopTask | void> {
       "Failed to start runtime HTTP server, continuing without it",
     );
   }
-}
-
-/**
- * Start the runtime HTTP server's ORM-touching background sweeps. Called by the
- * Assistant once DB migrations have settled — on success, or in the failed
- * degraded mode where the DB opened and maintenance (guardian approval/action
- * expiry, profile reaping) must still run; the retry sweep additionally skips
- * its cycles while readiness is unready. Never called before migrations settle,
- * so the sweeps can't race a schema mid-migration. No-op if the HTTP server
- * isn't running or sweeps already started.
- */
-export function startRuntimeHttpServerBackgroundSweeps(): void {
-  instance?.startBackgroundSweeps();
 }
 
 /** Stop the runtime HTTP server singleton if one is running; no-op otherwise. */

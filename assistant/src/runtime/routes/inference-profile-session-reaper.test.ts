@@ -15,11 +15,7 @@ import {
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
-import {
-  startInferenceProfileSessionReaper,
-  stopInferenceProfileSessionReaper,
-  tickInferenceProfileReaper,
-} from "./inference-profile-session-reaper.js";
+import { tickInferenceProfileReaper } from "./inference-profile-session-reaper.js";
 
 await initializeDb();
 
@@ -35,11 +31,9 @@ function clearTables(): void {
 describe("inference-profile-session-reaper", () => {
   beforeEach(() => {
     clearTables();
-    stopInferenceProfileSessionReaper();
   });
 
   afterAll(() => {
-    stopInferenceProfileSessionReaper();
     resetDbForTesting();
     mock.restore();
   });
@@ -189,25 +183,5 @@ describe("inference-profile-session-reaper", () => {
     const row = getConversation(conv.id);
     expect(row?.inferenceProfile).toBe("balanced");
     expect(row?.inferenceProfileExpiresAt).toBeNull();
-  });
-
-  test("stop function clears the interval", () => {
-    startInferenceProfileSessionReaper();
-    // Timer should now be running (non-null internally)
-    // We verify by stopping and confirming stop is idempotent without throwing.
-    stopInferenceProfileSessionReaper();
-    // Calling stop again must be safe
-    stopInferenceProfileSessionReaper();
-  });
-
-  test("idempotent start: calling startInferenceProfileSessionReaper twice uses a single timer", () => {
-    startInferenceProfileSessionReaper();
-    // A second call should be a no-op — the idempotency guard (`if (reaperTimer) return`)
-    // prevents a second interval from being created.
-    startInferenceProfileSessionReaper();
-
-    // Verify stop cleans up without errors (would throw on double-clear if two
-    // timers had been registered, though setInterval handles that gracefully).
-    stopInferenceProfileSessionReaper();
   });
 });

@@ -11,8 +11,8 @@
  *
  * Triggers mirror `schedule/plugin-schedule-reconciler.ts`, which solves the
  * same problem for plugin-declared schedules: daemon startup
- * (`daemon/lifecycle.ts`), plugin-set convergence (`plugins/mtime-cache.ts`),
- * and a periodic backstop sweep (`runtime/http-server.ts`) that covers the
+ * (`main.ts`), plugin-set convergence (`plugins/mtime-cache.ts`),
+ * and a periodic backstop sweep (`main.ts`) that covers the
  * `.disabled` sentinel, which the CLI flips out of process without poking the
  * source reconcile.
  *
@@ -21,7 +21,10 @@
  * migrations.
  */
 
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import { getDbMigrationReadiness } from "../daemon/daemon-readiness.js";
+import { startPeriodicSweep } from "../daemon/periodic-sweep.js";
 import { publishAppsChanged } from "../runtime/sync/resource-sync-events.js";
 import { getLogger } from "../util/logger.js";
 import { listAppPins, removeAppPin } from "./app-pin-store.js";
@@ -31,9 +34,6 @@ const log = getLogger("app-pin-reconciler");
 
 /** How often the backstop sweep converges, matching the schedule reconciler. */
 const SWEEP_INTERVAL_MS = 60_000;
-
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
-let sweepInProgress = false;
 
 /** Drop every pin whose app is not currently installed. Never throws. */
 export function reconcileAppPins(): void {
@@ -64,41 +64,10 @@ export function reconcileAppPins(): void {
   }
 }
 
-/**
- * Boot pass + periodic backstop sweep, as a startup task. The boot pass
- * converges immediately (the readiness check inside makes it a no-op before
- * migrations settle); the sweep covers the `.disabled` sentinel afterwards.
- * Returns the sweep's stop for the shutdown drain.
- */
-export function startAppPinReconcileSweep(): () => void {
-  reconcileAppPins();
-  startSweep();
-  return stopAppPinReconcileSweep;
-}
-
-/** Start the periodic backstop sweep. Idempotent. */
-function startSweep(): void {
-  if (sweepTimer) {
+export function startAppPinReconcileSweep(): StopTask | void {
+  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
-  sweepTimer = setInterval(() => {
-    if (sweepInProgress) {
-      return;
-    }
-    sweepInProgress = true;
-    try {
-      reconcileAppPins();
-    } finally {
-      sweepInProgress = false;
-    }
-  }, SWEEP_INTERVAL_MS);
-}
-
-/** Stop the periodic sweep. Used in tests and shutdown. */
-export function stopAppPinReconcileSweep(): void {
-  if (sweepTimer) {
-    clearInterval(sweepTimer);
-    sweepTimer = null;
-  }
-  sweepInProgress = false;
+  reconcileAppPins();
+  return startPeriodicSweep(SWEEP_INTERVAL_MS, reconcileAppPins);
 }

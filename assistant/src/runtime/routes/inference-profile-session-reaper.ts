@@ -7,12 +7,15 @@
  * `conversation_inference_profile_updated` event is published so connected
  * clients receive an immediate update without polling.
  *
- * The reaper runs every 30 seconds and is started alongside the other
- * background sweeps in `http-server.ts`.
+ * The reaper runs every 30 seconds.
  */
 
+import type { StopTask } from "@mycadet/shared/lifecycle";
+
 import { findConversation } from "../../daemon/conversation-registry.js";
+import { startPeriodicSweep } from "../../daemon/periodic-sweep.js";
 import { clearExpiredInferenceProfiles } from "../../persistence/conversation-crud.js";
+import { canRunDatabaseStartupTasks } from "../../persistence/db-startup.js";
 import { getLogger } from "../../util/logger.js";
 import { publishConversationInferenceProfileChanged } from "../sync/resource-sync-events.js";
 
@@ -20,12 +23,6 @@ const log = getLogger("inference-profile-session-reaper");
 
 /** Interval at which the reaper runs (30 seconds). */
 const REAPER_INTERVAL_MS = 30_000;
-
-/** Timer handle for the reaper so it can be stopped in tests and shutdown. */
-let reaperTimer: ReturnType<typeof setInterval> | null = null;
-
-/** Guard against overlapping reaper runs. */
-let reaperInProgress = false;
 
 /**
  * Tick the inference profile session reaper once.
@@ -58,37 +55,9 @@ export function tickInferenceProfileReaper(): void {
   }
 }
 
-/**
- * Start the periodic inference profile session reaper. Idempotent — calling
- * it multiple times reuses the same timer.
- */
-export function startInferenceProfileSessionReaper(): void {
-  if (reaperTimer) {
+export function startInferenceProfileSessionReaper(): StopTask | void {
+  if (!canRunDatabaseStartupTasks()) {
     return;
   }
-  reaperTimer = setInterval(() => {
-    if (reaperInProgress) {
-      return;
-    }
-    reaperInProgress = true;
-    try {
-      tickInferenceProfileReaper();
-    } catch (err) {
-      log.error({ err }, "Inference profile session reaper failed");
-    } finally {
-      reaperInProgress = false;
-    }
-  }, REAPER_INTERVAL_MS);
-}
-
-/**
- * Stop the periodic inference profile session reaper. Used in tests and
- * shutdown.
- */
-export function stopInferenceProfileSessionReaper(): void {
-  if (reaperTimer) {
-    clearInterval(reaperTimer);
-    reaperTimer = null;
-  }
-  reaperInProgress = false;
+  return startPeriodicSweep(REAPER_INTERVAL_MS, tickInferenceProfileReaper);
 }

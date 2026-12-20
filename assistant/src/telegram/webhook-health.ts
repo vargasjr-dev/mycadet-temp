@@ -48,11 +48,13 @@
  * Anything added here that reaches an LLM has to re-answer that rule.
  */
 
+import type { StopTask } from "@mycadet/shared/lifecycle";
 import { z } from "zod";
 
 import { getConfig } from "../config/loader.js";
 import { hasWebhookRoutingConfigured } from "../config/webhook-routing.js";
 import { getDbMigrationReadiness } from "../daemon/daemon-readiness.js";
+import { startPeriodicSweep } from "../daemon/periodic-sweep.js";
 import { emitNotificationSignal } from "../notifications/emit-signal.js";
 import { credentialKey } from "../security/credential-key.js";
 import { getSecureKeyAsync } from "../security/secure-keys.js";
@@ -534,43 +536,12 @@ export async function runTelegramWebhookHealthCheck(): Promise<TelegramWebhookHe
 
 // ── Sweep lifecycle ───────────────────────────────────────────────────
 
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
-let sweepInProgress = false;
-
-/**
- * Start the periodic Telegram webhook health sweep. Idempotent — calling it
- * multiple times reuses the same timer.
- */
-export function startTelegramWebhookHealthSweep(): void {
-  if (sweepTimer) {
+export function startTelegramWebhookHealthSweep(): StopTask | void {
+  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
-  sweepTimer = setInterval(() => {
-    if (sweepInProgress) {
-      return;
-    }
-    // Alerting writes a notification event, so the round is pointless (and
-    // noisy) while the schema is unusable. Sweeps also start in the failed
-    // degraded mode, where the DB is open but may be mid-migration-repair.
-    if (getDbMigrationReadiness().state !== "ready") {
-      return;
-    }
-    sweepInProgress = true;
-    void runTelegramWebhookHealthCheck()
-      .catch((err) => {
-        log.error({ err }, "Telegram webhook health sweep failed");
-      })
-      .finally(() => {
-        sweepInProgress = false;
-      });
-  }, HEALTH_CHECK_INTERVAL_MS);
-}
-
-/** Stop the periodic sweep. Used in tests and shutdown. */
-export function stopTelegramWebhookHealthSweep(): void {
-  if (sweepTimer) {
-    clearInterval(sweepTimer);
-    sweepTimer = null;
-  }
-  sweepInProgress = false;
+  return startPeriodicSweep(
+    HEALTH_CHECK_INTERVAL_MS,
+    runTelegramWebhookHealthCheck,
+  );
 }

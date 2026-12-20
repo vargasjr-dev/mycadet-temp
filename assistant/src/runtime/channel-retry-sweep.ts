@@ -4,18 +4,23 @@ import { SourceMetadataSchema } from "@mycadet/gateway-client";
  */
 import type { ChannelId } from "@mycadet/service-contracts/channels";
 import { isChannelId } from "@mycadet/service-contracts/channels";
+import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import type { AssistantEvent } from "../api/index.js";
 import { audienceForReader } from "../channels/message-audience.js";
 import { parseChannelId, parseInterfaceId } from "../channels/types.js";
+import { trackDaemonActivity } from "../daemon/activity-trail.js";
 import { isConversationBusyError } from "../daemon/conversation-messaging.js";
 import { findConversation } from "../daemon/conversation-registry.js";
+import { getDbMigrationReadiness } from "../daemon/daemon-readiness.js";
 import { getDiskPressureStatus } from "../daemon/disk-pressure-guard.js";
 import { classifyDiskPressureTurnPolicy } from "../daemon/disk-pressure-policy.js";
 import {
   type SlackInboundMessageMetadata,
   slackInboundMessageMetadataSchema,
 } from "../daemon/handlers/shared.js";
+import { startPeriodicSweep } from "../daemon/periodic-sweep.js";
+import { processMessage as processChannelMessage } from "../daemon/process-message.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import {
   type ProviderMessageMetadata,
@@ -51,7 +56,7 @@ import type { MessageProcessor } from "./http-types.js";
 import { prepareChannelInboundContent } from "./routes/inbound-stages/inbound-content-prep.js";
 import { resolveRoutingState } from "./trust-context-resolver.js";
 
-const log = getLogger("runtime-http");
+const log = getLogger("channel-retry-sweep");
 const DISK_PRESSURE_REMOTE_BLOCK_REPLY =
   "Storage is critically low, so remote messages are ignored until the guardian frees enough space. Please try again later.";
 
@@ -760,4 +765,18 @@ export async function sweepFailedEvents(
       recordDeliveryFailure(event.id, err);
     }
   }
+}
+
+function retryFailedEvents() {
+  return trackDaemonActivity({ kind: "channel_retry_sweep" }, () =>
+    sweepFailedEvents(processChannelMessage),
+  );
+}
+
+// A rejected turn would consume the event's retry budget during degraded boot.
+export function startChannelRetrySweep(): StopTask | void {
+  if (getDbMigrationReadiness().state !== "ready") {
+    return;
+  }
+  return startPeriodicSweep(30_000, retryFailedEvents);
 }
