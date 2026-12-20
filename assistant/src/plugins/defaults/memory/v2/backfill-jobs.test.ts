@@ -157,13 +157,6 @@ mock.module("@qdrant/js-client-rest", () => ({
   QdrantClient: StubQdrantClient,
 }));
 
-const realQdrantClient =
-  await import("../../../../persistence/embeddings/qdrant-client.js");
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  ...realQdrantClient,
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 // ---------------------------------------------------------------------------
 // Workspace + DB setup. Imports are deferred to after env is set so any
 // internal `getWorkspaceDir()` resolves to the tmpdir.

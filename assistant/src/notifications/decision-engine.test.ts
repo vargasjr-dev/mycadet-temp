@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { initializeDb } from "../persistence/db-init.js";
 import type { Provider } from "../providers/types.js";
 import type {
   ConversationCandidate,
@@ -26,6 +27,8 @@ import type {
  * engine must skip the LLM call entirely and use the copy as-is.
  */
 
+await initializeDb();
+
 // ── Mocks (must precede imports from mocked modules) ──────────────────
 
 mock.module("../channels/config.js", () => ({
@@ -38,10 +41,6 @@ mock.module("./decisions-store.js", () => ({
   createDecision: (row: Record<string, unknown>) => {
     persistedDecisions.push(row);
   },
-}));
-
-mock.module("./preference-summary.js", () => ({
-  getPreferenceSummary: () => undefined,
 }));
 
 mock.module("./conversation-candidates.js", () => ({

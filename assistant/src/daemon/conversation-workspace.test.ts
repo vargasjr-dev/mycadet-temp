@@ -41,12 +41,6 @@ let scanCallCount = 0;
 // Mocks
 // ---------------------------------------------------------------------------
 
-mock.module("../config/skills.js", () => ({
-  loadSkillCatalog: () => [],
-  loadSkillBySelector: () => ({ skill: null }),
-  ensureSkillIcon: async () => null,
-}));
-
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,

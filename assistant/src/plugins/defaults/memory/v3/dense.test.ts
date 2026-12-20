@@ -10,16 +10,6 @@ import {
 
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 
-// Keep the real exports (e.g. getQdrantClient) so this partial mock is harmless
-// when section-dense-store's transitive imports pull them in; only
-// resolveQdrantUrl is stubbed to a fixed URL.
-const realQdrantClient =
-  await import("../../../../persistence/embeddings/qdrant-client.js");
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  ...realQdrantClient,
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 // Stub the shared embedding backend. Records the queries it was asked to embed
 // and returns one deterministic vector so `denseLane` can issue the search.
 // Keep the real exports (e.g. generateSparseEmbedding) so this partial mock is

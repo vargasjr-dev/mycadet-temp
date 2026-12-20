@@ -143,12 +143,6 @@ mock.module("openai", () => ({
 // deliberately NOT mocked: it is part of what this test exercises.
 // ---------------------------------------------------------------------------
 
-mock.module("../config/skills.js", () => ({
-  loadSkillCatalog: () => [],
-  loadSkillBySelector: () => ({ skill: null }),
-  ensureSkillIcon: async () => null,
-}));
-
 // Rows written for restart and abort tests, so a fresh `Conversation` can
 // `loadFromDb` what the live one persisted. Other conversations persist
 // nothing.

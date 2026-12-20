@@ -11,10 +11,6 @@ import { inferenceProfileSessionResponseSchema } from "./inference-profile-sessi
 
 setHubPublishOverrideForTesting(async () => {});
 
-mock.module("../assistant-event.js", () => ({
-  buildAssistantEvent: (event: unknown) => event,
-}));
-
 // "balanced"/"cost-optimized" route through the Cadet Cloud connection, and
 // the open handler's availability guard judges that route for real. Stand in
 // for a signed-in platform session so these tests exercise the healthy path.

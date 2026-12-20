@@ -77,12 +77,6 @@ mock.module("./conversation-process.js", () => ({
   formatCompactResult: () => "",
 }));
 
-const realLocalActorIdentity =
-  await import("../runtime/local-actor-identity.js");
-mock.module("../runtime/local-actor-identity.js", () => ({
-  ...realLocalActorIdentity,
-}));
-
 mock.module("../runtime/trust-context-resolver.js", () => ({
   resolveTrustContext: () => ({
     trustClass: "guardian",

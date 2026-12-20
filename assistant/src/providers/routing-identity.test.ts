@@ -49,11 +49,6 @@ mock.module("./registry.js", () => ({
   },
 }));
 
-mock.module("./connection-model-compat.js", () => ({
-  isConnectionCompatibleWithModel: () => true,
-  describeSubscriptionModelIncompatibility: () => null,
-}));
-
 import { tryResolveProviderForConnectionName } from "./connection-resolution.js";
 import type { ProvidersConfig } from "./registry.js";
 import { ConnectionResolutionError } from "./routing-identity.js";

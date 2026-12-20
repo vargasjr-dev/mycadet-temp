@@ -13,10 +13,6 @@ const REEMBED_SENTINEL_PATH = join(
   ".memory-v2-reembed-required",
 );
 
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 // Mock the underlying @qdrant/js-client-rest package. The mock client
 // records every call and lets each test program the next response.
 type MockPoint = {

@@ -19,11 +19,6 @@ const broadcastMessageMock = mock(() => {});
 setHubPublishOverrideForTesting(publishMock);
 setBroadcastOverrideForTesting(broadcastMessageMock);
 
-// Stub buildAssistantEvent to be an identity pass-through for the event object
-mock.module("../assistant-event.js", () => ({
-  buildAssistantEvent: (event: unknown) => event,
-}));
-
 // The default profiles used below (`balanced`, `cost-optimized`) route through
 // the Cadet Cloud connection, and the handler's availability guard judges
 // that route for real. Stand in for a signed-in platform session so the pin
