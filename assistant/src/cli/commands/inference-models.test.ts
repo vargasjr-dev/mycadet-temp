@@ -6,9 +6,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,

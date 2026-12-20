@@ -6,10 +6,10 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { mockIpc } from "../__tests__/requests-mock.js";
+import { useCliRequests } from "../__tests__/requests-mock.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let ipcResult: { ok: boolean; error?: string } = { ok: true };
 
@@ -29,7 +29,7 @@ function event(): AssistantEventEnvelope {
 }
 
 beforeEach(() => {
-  ipc.on({}, () => ipcResult);
+  ipc.on(EVENTS_PUBLISH_IPC_METHOD, () => ipcResult);
   ipcResult = { ok: true };
 });
 
@@ -43,10 +43,10 @@ describe("forwardEventPublishToDaemon", () => {
     });
   });
 
-  test("passes undefined options through when none are given", async () => {
+  test("omits options when none are given", async () => {
     await forwardEventPublishToDaemon(event(), undefined);
     expect(ipc.calls()[0].params).toEqual({
-      body: { event: event(), options: undefined },
+      body: { event: event() },
     });
   });
 

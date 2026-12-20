@@ -17,9 +17,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Command } from "commander";
 import { z } from "zod";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -91,7 +91,7 @@ async function runCommand(
 
 beforeEach(() => {
   ipc.on(
-    {},
+    /^(deleteSkill|installSkill|listSkills|searchSkills|skillsLocalInspect)$/,
     () => mockIpcResults.shift() ?? { ok: true, result: { skills: [] } },
   );
   mockIpcResults = [];

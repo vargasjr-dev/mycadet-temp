@@ -11,10 +11,10 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state

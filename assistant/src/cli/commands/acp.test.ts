@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import type { CliCommandRunResult } from "./__tests__/cli-test-harness.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let mockIpcResult: {
   ok: boolean;
@@ -21,7 +21,10 @@ function runCommand(args: string[]): Promise<CliCommandRunResult> {
 }
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^acp_(bulk_delete_sessions|cancel|close|delete_session|list_agents|list_sessions|spawn|steer)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: { sessions: [] } };
   process.exitCode = 0;
 });

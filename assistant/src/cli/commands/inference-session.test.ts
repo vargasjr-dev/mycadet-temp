@@ -12,9 +12,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -37,7 +37,7 @@ let savedConvId: string | undefined;
 let savedSkillCtx: string | undefined;
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(/^inference_profile_(close|list|open)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: {} };
   process.exitCode = 0;
 

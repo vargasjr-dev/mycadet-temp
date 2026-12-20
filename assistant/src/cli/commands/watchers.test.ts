@@ -18,9 +18,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -83,7 +83,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(/^watcher_(create|delete|digest|list|update)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: [] };
   process.exitCode = 0;
 });

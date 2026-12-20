@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,
@@ -24,7 +24,10 @@ const { applyCommandHelp } = await import("../lib/cli-command-help.js");
 const { inferenceHelp } = await import("./inference.help.js");
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^(config_get|inference_profiles_create|inference_profiles_delete|inference_profiles_list|inference_profiles_set_active|inference_profiles_update|inference_profiles_validate)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: {} };
   process.exitCode = 0;
 });

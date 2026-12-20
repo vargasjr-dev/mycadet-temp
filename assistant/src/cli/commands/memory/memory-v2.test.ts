@@ -18,14 +18,14 @@ import { afterEach } from "bun:test";
 import { Command } from "commander";
 import { z } from "zod";
 
-import { mockIpc } from "../../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { invalidateConfigCache } from "../../../config/loader.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -69,7 +69,7 @@ function runCommand(args: string[]) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(/^memory_v2_(backfill|reembed_skills|validate)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { jobId: "job-123" } };
   process.exitCode = 0;
 });

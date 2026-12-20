@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { mockIpc } from "../../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // The command runs the authenticated-request route in-process, as `oauth
 // request` does. The route is stubbed so the tests see exactly what provider
@@ -37,7 +37,6 @@ import { registerChannelsCommand } from "./index.js";
 import { REQUESTABLE_CHANNELS } from "./request.js";
 
 beforeEach(() => {
-  ipc.on({}, ({ method }) => new Error(`Unexpected IPC method ${method}`));
   handleRequestCalls.length = 0;
   requestError = undefined;
 });

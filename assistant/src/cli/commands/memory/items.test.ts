@@ -14,12 +14,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -70,7 +70,10 @@ const ITEM = {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^(createMemoryItem|deleteMemoryItem|getMemoryItem|listMemoryItems|updateMemoryItem)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: { item: ITEM } };
   process.exitCode = 0;
 });

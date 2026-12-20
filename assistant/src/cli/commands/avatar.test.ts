@@ -15,9 +15,9 @@ import { Command } from "commander";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -81,7 +81,10 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^avatar_(character_ascii|character_components|generate|get|remove|render_from_traits|set)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: { ok: true } };
   process.exitCode = 0;
 });

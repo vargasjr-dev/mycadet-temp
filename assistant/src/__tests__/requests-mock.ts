@@ -6,7 +6,7 @@
  * requests it expects and the responses it assumes, exercises the code under
  * test, then asserts on the recorded calls.
  *
- *   const ipc = await mockIpc("cli");
+ *   const ipc = useCliRequests();
  *   ipc.on("apps_refresh", { appId: "app-1", compiled: true });
  *   ipc.on({ method: "apps_refresh", params: { pathParams: { id: "x" } } }, { ... });
  *
@@ -18,30 +18,37 @@
  *   sequence is exhausted falls through to older registrations.
  * - A single response repeats on every matching call; an array response is a
  *   sequence consumed FIFO, one entry per call.
- * - An `Error` response (direct or returned from a function) is thrown at
- *   the caller.
+ * - CLI errors travel back as daemon error responses. HTTP errors throw.
  * - A function response receives the recorded request and returns the
  *   response dynamically.
- * - An unmatched request throws `NoMockMatchError` listing the request and
- *   the registered handlers (CLI channel + HTTP). The gateway transport is
+ * - An unmatched CLI request fails the test at teardown, even if the command
+ *   catches the error. HTTP throws NoMockMatchError. The gateway transport is
  *   the exception: it answers every method — registrations are consulted
  *   first, then per-test transport defaults, then a kernel
  *   `get_feature_flags` sentinel — because incidental `get_feature_flags`
  *   calls are ubiquitous in this suite.
  *
- * Channels reset automatically after every test (`afterEach` registered in
- * test-preload.ts), so registrations are per-test: anything registered at
- * module scope dies at the first reset. Register inside the test or a
- * `beforeEach`.
+ * Channels reset automatically after each test. Register responses inside
+ * a test or in `beforeEach`.
  *
- * `mockIpc("cli")` must be awaited BEFORE the module under test is imported
- * (same discipline as `mock.module`): it lazily swaps `ipc/cli-client.js` for
- * the channel-backed fake. Files that never call it keep the real client —
- * the real-socket tests rely on that.
+ * Call useCliRequests() at suite scope. Each test gets a temporary daemon
+ * socket so the real CLI client handles framing, responses and exit codes.
  */
-
 import { EventEmitter } from "node:events";
-import { mock } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, mock } from "bun:test";
+
+import {
+  IpcFrameReader,
+  ipcListenOptions,
+  resolveIpcEndpoint,
+  writeMessage,
+  writeStreamChunk,
+  writeStreamEnd,
+} from "@mycadet/ipc-server-utils";
 
 import { getObjectProperty, isPlainObject } from "../util/object.js";
 
@@ -228,7 +235,7 @@ class MockChannel<I> {
         : "\nNo handlers registered.";
     return (
       `No mock registered for ${this.describeRequest(req)}.${registered}` +
-      `\nRegister a response before the call, e.g. mockIpc("cli").on(...) or mockHttp().on(...).`
+      `\nRegister a response before the call, e.g. ipc.on(...) or mockHttp().on(...).`
     );
   }
 }
@@ -272,10 +279,6 @@ function describeIpcRequest(req: IpcCallRecord): string {
   return `IPC ${req.method} ${JSON.stringify(req.params ?? {})}`;
 }
 
-const cliChannel = new MockChannel<IpcCallRecord>(
-  compileIpcMatcher,
-  describeIpcRequest,
-);
 const gatewayChannel = new MockChannel<IpcCallRecord>(
   compileIpcMatcher,
   describeIpcRequest,
@@ -330,20 +333,8 @@ export interface GatewayTransportControls {
   persistentCallCount(method: string): number;
 }
 
-export type IpcMockChannel = "cli" | "gateway";
-
-export async function mockIpc(
-  channel: "gateway",
-): Promise<IpcMockController & GatewayTransportControls>;
-export async function mockIpc(channel: "cli"): Promise<IpcMockController>;
-export async function mockIpc(
-  channel: IpcMockChannel,
-): Promise<IpcMockController & Partial<GatewayTransportControls>> {
-  if (channel === "cli") {
-    await ensureCliClientMock();
-  }
-  const target = channel === "cli" ? cliChannel : gatewayChannel;
-  const base: IpcMockController = {
+function ipcController(target: MockChannel<IpcCallRecord>): IpcMockController {
+  return {
     on: (matcher, response) => target.on(matcher, response),
     calls: (method) => filterIpcCalls(target, method),
     callCount: (method) => filterIpcCalls(target, method).length,
@@ -352,11 +343,13 @@ export async function mockIpc(
       return list[list.length - 1];
     },
   };
-  if (channel !== "gateway") {
-    return base;
-  }
+}
+
+export async function mockIpc(
+  _channel: "gateway",
+): Promise<IpcMockController & GatewayTransportControls> {
   return {
-    ...base,
+    ...ipcController(gatewayChannel),
     setDefaults: (results) => {
       gatewayDefaults = { ...results };
     },
@@ -584,36 +577,121 @@ export function installGatewayIpcMock(): void {
 }
 
 // ---------------------------------------------------------------------------
-// CLI client transport fake (lazy — only files that call mockIpc("cli"))
+// CLI daemon fixture
 // ---------------------------------------------------------------------------
 
-const CLI_CLIENT_MODULE = "../ipc/cli-client.js";
-let cliClientMockInstalled = false;
+export function useCliRequests(): IpcMockController {
+  const channel = new MockChannel<IpcCallRecord>(
+    compileIpcMatcher,
+    describeIpcRequest,
+  );
 
-async function ensureCliClientMock(): Promise<void> {
-  if (cliClientMockInstalled) {
+  let cleanup: (() => Promise<void>) | undefined;
+  let unmatched: NoMockMatchError | undefined;
+  beforeEach(async () => {
+    const sockets = new Set<Socket>();
+    const previousDir = process.env.ASSISTANT_IPC_SOCKET_DIR;
+    const originalExit = process.exit;
+    const originalExitCode = process.exitCode;
+    const dir = mkdtempSync(join(tmpdir(), "cadet-cli-"));
+    process.env.ASSISTANT_IPC_SOCKET_DIR = dir;
+    const { path } = resolveIpcEndpoint("assistant", {
+      workspaceDir: process.env.CADET_WORKSPACE_DIR!,
+    });
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("error", () => socket.destroy());
+      const reader = new IpcFrameReader(
+        ({ id, method, params }) => {
+          try {
+            if (!method) {
+              throw new Error("Missing IPC method");
+            }
+            const response = channel.dispatch({ method, params });
+            replyToCli(socket, id, response);
+          } catch (err) {
+            // A command may catch an IPC failure. Still fail the test on an unregistered request.
+            if (err instanceof NoMockMatchError) {
+              unmatched = err;
+            }
+            writeMessage(socket, {
+              id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        },
+        () => socket.destroy(),
+      );
+      socket.on("data", (chunk) => reader.push(Buffer.from(chunk)));
+    });
+    cleanup = async () => {
+      process.exit = originalExit;
+      process.exitCode = originalExitCode;
+      if (previousDir === undefined) {
+        delete process.env.ASSISTANT_IPC_SOCKET_DIR;
+      } else {
+        process.env.ASSISTANT_IPC_SOCKET_DIR = previousDir;
+      }
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+      channel.reset();
+    };
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(ipcListenOptions(path), resolve);
+    });
+    // Stop the command at the real exit boundary without terminating Bun.
+    process.exit = (code): never => {
+      process.exitCode = Number(code ?? process.exitCode ?? 0);
+      throw new Error(`process.exit(${process.exitCode})`);
+    };
+  });
+  afterEach(async () => {
+    await cleanup?.();
+    cleanup = undefined;
+    if (unmatched) {
+      const error = unmatched;
+      unmatched = undefined;
+      throw error;
+    }
+  });
+  return ipcController(channel);
+}
+
+function replyToCli(socket: Socket, id: string, value: unknown): void {
+  const payload = isPlainObject(value) ? value : {};
+  const headers = isPlainObject(payload.headers) ? payload.headers : {};
+  const bytes = value instanceof Uint8Array ? value : payload.bytes;
+  if (bytes instanceof Uint8Array) {
+    writeMessage(
+      socket,
+      {
+        id,
+        headers: { ...headers, "content-length": String(bytes.byteLength) },
+      },
+      bytes,
+    );
     return;
   }
-  cliClientMockInstalled = true;
-  // Spread the REAL module and replace only the transport functions — the
-  // same shape the hand-rolled per-file stubs used, minus the boilerplate.
-  // exitCodeFromIpcResult stays real (pure mapping, zero drift).
-  const real = await import(CLI_CLIENT_MODULE);
-  mock.module(CLI_CLIENT_MODULE, () => ({
-    ...real,
-    cliIpcCall: fakeCliIpcCall,
-    cliIpcCallBinary: fakeCliIpcCallBinary,
-    cliIpcCallStream: fakeCliIpcCallStream,
-    exitFromIpcResult: (
-      result: { ok: boolean; error?: string; statusCode?: number },
-      _command?: unknown,
-    ) => {
-      // Non-killing stand-in for the real process.exit (the hand-rolled-stub
-      // convention): same stderr line + exit code, no process death.
-      process.stderr.write(`${result.error ?? "Unknown error"}\n`);
-      process.exitCode = real.exitCodeFromIpcResult(result);
-    },
-  }));
+  if ("stream" in payload) {
+    writeMessage(socket, {
+      id,
+      headers: { ...headers, "transfer-encoding": "chunked" },
+    });
+    const chunks = Array.isArray(payload.stream)
+      ? payload.stream
+      : [payload.stream];
+    for (const chunk of chunks) {
+      writeStreamChunk(socket, encodeChunk(chunk));
+    }
+    writeStreamEnd(socket);
+    return;
+  }
+  writeMessage(socket, { ...normalizeCliResponse(value), id });
 }
 
 function normalizeCliResponse(value: unknown): Record<string, unknown> {
@@ -652,81 +730,6 @@ function encodeChunk(value: unknown): Uint8Array {
     return new TextEncoder().encode(value);
   }
   return new TextEncoder().encode(JSON.stringify(value));
-}
-
-function streamFrom(body: unknown): ReadableStream<Uint8Array> {
-  const chunks = Array.isArray(body)
-    ? body.map(encodeChunk)
-    : [encodeChunk(body)];
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      for (const chunk of chunks) {
-        controller.enqueue(chunk);
-      }
-      controller.close();
-    },
-  });
-}
-
-async function fakeCliIpcCall(
-  method: string,
-  params?: Record<string, unknown>,
-  options?: {
-    timeoutMs?: number;
-    signal?: AbortSignal;
-    cancelOnDisconnect?: boolean;
-  },
-): Promise<Record<string, unknown>> {
-  if (options?.signal?.aborted) {
-    throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
-  }
-  const value = cliChannel.dispatch({ method, params });
-  return normalizeCliResponse(value);
-}
-
-async function fakeCliIpcCallBinary(
-  method: string,
-  params?: Record<string, unknown>,
-  options?: { timeoutMs?: number; signal?: AbortSignal },
-): Promise<Record<string, unknown>> {
-  if (options?.signal?.aborted) {
-    throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
-  }
-  const value = cliChannel.dispatch({ method, params });
-  if (value instanceof Uint8Array) {
-    return { ok: true, headers: {}, bytes: value };
-  }
-  if (isPlainObject(value) && "bytes" in value) {
-    return {
-      ok: true,
-      headers: isPlainObject(value.headers) ? value.headers : {},
-      bytes: value.bytes,
-    };
-  }
-  return normalizeCliResponse(value);
-}
-
-async function fakeCliIpcCallStream(
-  method: string,
-  params?: Record<string, unknown>,
-  options?: { firstByteTimeoutMs?: number; signal?: AbortSignal },
-): Promise<Record<string, unknown>> {
-  if (options?.signal?.aborted) {
-    throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
-  }
-  const value = cliChannel.dispatch({ method, params });
-  if (value instanceof Uint8Array || typeof value === "string") {
-    return { ok: true, headers: {}, body: streamFrom(value), abort: () => {} };
-  }
-  if (isPlainObject(value) && "body" in value) {
-    return {
-      ok: true,
-      headers: isPlainObject(value.headers) ? value.headers : {},
-      body: streamFrom(value.body),
-      abort: () => {},
-    };
-  }
-  return normalizeCliResponse(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -947,12 +950,11 @@ export function mockHttp(): HttpMockController {
 // ---------------------------------------------------------------------------
 
 /**
- * Clear every requests-mock channel and restore the real fetch. Registered
+ * Clear the gateway and HTTP channels and restore the real fetch. Registered
  * once as a global `afterEach` in test-preload.ts — per-test isolation is
  * automatic; tests never call this themselves.
  */
 export function resetRequestMockChannels(): void {
-  cliChannel.reset();
   gatewayChannel.reset();
   gatewayDefaults = {};
   gatewayConnectError = false;

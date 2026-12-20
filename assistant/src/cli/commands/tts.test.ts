@@ -18,9 +18,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -129,7 +129,10 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, ({ method }) => ipcResponders[method] ?? mockIpcResult);
+  ipc.on(
+    /^(config_get|config_set|tts_synthesize_cli)$/,
+    ({ method }) => ipcResponders[method] ?? mockIpcResult,
+  );
   ipcResponders = {};
   mockIpcResult = {
     ok: true,

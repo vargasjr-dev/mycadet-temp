@@ -17,9 +17,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // Snapshot the real fs functions into local constants BEFORE the
 // `mock.module("node:fs", ...)` below replaces the module's live bindings.
@@ -151,7 +151,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(/^cache_(delete|get|set)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { key: "test-key" } };
   mockStdinContent = null;
   mockStdinIsTTY = false;

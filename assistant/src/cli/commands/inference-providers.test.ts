@@ -17,9 +17,9 @@ import {
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let openedUrls: string[] = [];
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
@@ -70,7 +70,10 @@ const CONNECTION_RESULT = {
 };
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^inference_provider_connections_(create|get|list|update)$/,
+    () => mockIpcResult,
+  );
   openedUrls = [];
   mockIpcResult = { ok: true, result: CONNECTION_RESULT };
   process.exitCode = 0;

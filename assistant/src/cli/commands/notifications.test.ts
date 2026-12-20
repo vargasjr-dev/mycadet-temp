@@ -1,9 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 let ipcResponse: {
   ok: boolean;
@@ -102,7 +102,7 @@ function lastSendBody(): Record<string, unknown> {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => ipcResponse);
+  ipc.on("emit_notification_signal", () => ipcResponse);
   ipcResponse = {
     ok: true,
     result: {

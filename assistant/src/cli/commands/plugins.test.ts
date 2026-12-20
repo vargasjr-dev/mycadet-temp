@@ -30,7 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import type { ConfirmPromptOptions } from "../lib/confirm-prompt.js";
 import type { PluginInspection } from "../lib/inspect-plugin.js";
 import type {
@@ -47,7 +47,7 @@ import type {
 import type { CliCommandRunResult } from "./__tests__/cli-test-harness.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -265,7 +265,7 @@ const savedIsPlatform = process.env.IS_CLOUD;
 
 beforeEach(() => {
   ipc.on(
-    {},
+    "plugins_upgrade",
     () => ipcResults.shift() ?? { ok: false, error: "daemon unreachable" },
   );
   confirmCalls = [];

@@ -14,9 +14,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -109,7 +109,10 @@ function makeTrustRule(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockResponses.shift() ?? { ok: true, result: null });
+  ipc.on(
+    "trust_rules_list",
+    () => mockResponses.shift() ?? { ok: true, result: null },
+  );
   mockResponses = [];
   process.exitCode = 0;
 });

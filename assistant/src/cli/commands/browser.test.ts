@@ -12,11 +12,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { BROWSER_OPERATION_META } from "../../browser/operation-meta.js";
 import { BROWSER_OPERATIONS } from "../../browser/types.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -86,7 +86,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(/^browser_(execute|tabs)$/, () => mockIpcResult);
   mockIpcResult = {
     ok: true,
     result: { content: "ok", isError: false },

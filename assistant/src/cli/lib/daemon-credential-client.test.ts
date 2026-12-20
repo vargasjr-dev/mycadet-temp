@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 beforeEach(() => {
-  ipc.on({}, () => _ipcResponse);
+  ipc.on(/^secrets_(add|delete)$/, () => _ipcResponse);
 });
 
 /**

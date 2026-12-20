@@ -6,11 +6,11 @@
  *   - `create` sends correct IPC method and params (channel, purpose default)
  *   - `create --destination` includes destination in params
  *   - `create --purpose trusted_contact` with contact-channel-id
- *   - `status` with no flags (channel: undefined)
+ *   - `status` with no flags omits the channel
  *   - `status --channel phone` sends channel param
  *   - `resend --channel telegram` sends correct method + params
  *   - `cancel --channel telegram` sends correct method + params
- *   - `revoke` with no flags (channel: undefined)
+ *   - `revoke` with no flags omits the channel
  *   - `revoke --channel phone` sends channel param
  *   - `create --channel fax` → invalid channel, exits with code 1, IPC not called
  *   - the accepted `--channel` set is the canonical CHANNEL_IDS vocabulary
@@ -21,9 +21,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { CHANNEL_IDS } from "@mycadet/service-contracts/channels";
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -87,7 +87,10 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockIpcResult);
+  ipc.on(
+    /^channel_verification_sessions_(cancel|create|resend|revoke|status)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: { success: true } };
   process.exitCode = 0;
 });
@@ -275,7 +278,7 @@ describe("channel-verification-sessions create", () => {
 // ---------------------------------------------------------------------------
 
 describe("channel-verification-sessions status", () => {
-  test("no flags sends channel: undefined", async () => {
+  test("no flags sends an empty body", async () => {
     const { exitCode } = await runCommand([
       "channel-verification-sessions",
       "status",
@@ -283,9 +286,7 @@ describe("channel-verification-sessions status", () => {
 
     expect(exitCode).toBe(0);
     expect(ipc.lastCall()?.method).toBe("channel_verification_sessions_status");
-    expect(ipc.lastCall()?.params).toMatchObject({
-      body: { channel: undefined },
-    });
+    expect(ipc.lastCall()?.params?.body).toEqual({});
   });
 
   test("--channel phone sends channel: 'phone'", async () => {
@@ -454,7 +455,7 @@ describe("channel-verification-sessions cancel", () => {
 // ---------------------------------------------------------------------------
 
 describe("channel-verification-sessions revoke", () => {
-  test("no flags calls channel_verification_sessions_revoke with channel: undefined", async () => {
+  test("no flags sends an empty body", async () => {
     const { exitCode } = await runCommand([
       "channel-verification-sessions",
       "revoke",
@@ -462,9 +463,7 @@ describe("channel-verification-sessions revoke", () => {
 
     expect(exitCode).toBe(0);
     expect(ipc.lastCall()?.method).toBe("channel_verification_sessions_revoke");
-    expect(ipc.lastCall()?.params).toMatchObject({
-      body: { channel: undefined },
-    });
+    expect(ipc.lastCall()?.params?.body).toEqual({});
   });
 
   test("--channel phone sends channel: 'phone'", async () => {

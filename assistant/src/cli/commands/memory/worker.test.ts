@@ -12,12 +12,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -53,7 +53,10 @@ function runCommand(args: string[]) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, ({ method }) => responses.get(method) ?? { ok: true, result: {} });
+  ipc.on(
+    /^memory_worker_(start|status|stop)$/,
+    ({ method }) => responses.get(method) ?? { ok: true, result: {} },
+  );
   responses.clear();
   process.exitCode = 0;
 });

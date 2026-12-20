@@ -18,9 +18,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 
-const ipc = await mockIpc("cli");
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -108,7 +108,10 @@ function makePinoEntry(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipc.on({}, () => mockResponses.shift() ?? { ok: true, result: null });
+  ipc.on(
+    /^gateway_(logs_tail|status)$/,
+    () => mockResponses.shift() ?? { ok: true, result: null },
+  );
   mockResponses = [];
   process.exitCode = 0;
 });
