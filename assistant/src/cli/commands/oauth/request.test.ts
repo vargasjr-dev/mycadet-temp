@@ -5,11 +5,14 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { mockIpc } from "../../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+
 const PNG_MAGIC = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00,
 ]);
 
-const ipcCalls: string[] = [];
 const handleRequestCalls: unknown[] = [];
 
 let handleRequestResult: {
@@ -28,18 +31,6 @@ let handleRequestResult: {
   account: "user@example.com",
 };
 
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string) => {
-    ipcCalls.push(method);
-    return { ok: false, error: `Unexpected IPC method ${method}` };
-  },
-  exitFromIpcResult: (r: { error?: string }) => {
-    throw new Error(r.error ?? "IPC error");
-  },
-  exitCodeFromIpcResult: (r: { statusCode?: number }) =>
-    r.statusCode === undefined ? 10 : r.statusCode >= 500 ? 3 : 1,
-}));
-
 mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
   handleRequest: async (args: unknown) => {
     handleRequestCalls.push(args);
@@ -56,7 +47,7 @@ import { readBodyData, registerRequestCommand } from "./request.js";
 let tempDir: string;
 
 beforeEach(() => {
-  ipcCalls.length = 0;
+  ipc.on({}, ({ method }) => new Error(`Unexpected IPC method ${method}`));
   handleRequestCalls.length = 0;
   process.exitCode = 0;
   tempDir = mkdtempSync(join(tmpdir(), "oauth-request-"));
@@ -159,7 +150,7 @@ describe("assistant oauth request", () => {
       "https://gmail.googleapis.com/gmail/v1/users/me/messages",
     ]);
 
-    expect(ipcCalls).toEqual([]);
+    expect(ipc.calls()).toEqual([]);
     expect(handleRequestCalls).toEqual([
       {
         body: {

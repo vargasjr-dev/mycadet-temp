@@ -8,34 +8,22 @@
  *   - list: queryParams routing, empty and non-empty output
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
-let lastIpcCall: { method: string; params?: any } | null = null;
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,
   result: {},
 };
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared BEFORE dynamic import of module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { attachSessionSubcommand } = await import("./inference-session.js");
 const { applyCommandHelp } = await import("../lib/cli-command-help.js");
@@ -49,7 +37,7 @@ let savedConvId: string | undefined;
 let savedSkillCtx: string | undefined;
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on({}, () => mockIpcResult);
   mockIpcResult = { ok: true, result: {} };
   process.exitCode = 0;
 
@@ -135,9 +123,9 @@ describe("session open", () => {
 
     await runCommand(["session", "open", "balanced", "--ttl", "30m"]);
 
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("inference_profile_open");
-    expect(lastIpcCall!.params).toEqual({
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("inference_profile_open");
+    expect(ipc.lastCall()?.params).toEqual({
       body: {
         conversationId: "conv-test-123",
         profile: "balanced",
@@ -161,9 +149,9 @@ describe("session open", () => {
 
     await runCommand(["session", "open", "balanced"]);
 
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("inference_profile_open");
-    expect(lastIpcCall!.params?.body?.ttlSeconds).toBe(1800);
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("inference_profile_open");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.ttlSeconds", 1800);
   });
 
   test("--ttl never → IPC body has ttlSeconds: null", async () => {
@@ -181,8 +169,8 @@ describe("session open", () => {
 
     await runCommand(["session", "open", "balanced", "--ttl", "never"]);
 
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.params?.body?.ttlSeconds).toBeNull();
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.params).toHaveProperty("body.ttlSeconds", null);
   });
 
   test("TTL clamping → human output includes 'note: ttl clamped'", async () => {
@@ -345,9 +333,9 @@ describe("session list", () => {
 
     await runCommand(["session", "list"]);
 
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("inference_profile_list");
-    expect(lastIpcCall!.params).toEqual({ queryParams: {} });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("inference_profile_list");
+    expect(ipc.lastCall()?.params).toEqual({ queryParams: {} });
   });
 
   test("--conversation-id conv-xyz → IPC called with { queryParams: { conversationId: 'conv-xyz' } }", async () => {
@@ -358,8 +346,8 @@ describe("session list", () => {
 
     await runCommand(["session", "list", "--conversation-id", "conv-xyz"]);
 
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.params).toEqual({
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.params).toEqual({
       queryParams: { conversationId: "conv-xyz" },
     });
   });

@@ -9,32 +9,13 @@
  *   - a plain user-terminal invocation (no markers) stores via credentials_set
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
+import { mockIpc } from "../../__tests__/requests-mock.js";
 
-const mockIpcCallFn = mock(
-  async (_method: string, _payload: { body: Record<string, unknown> }) => ({
-    ok: true,
-    result: { credentialId: "cred-123", service: "acme", field: "api_key" },
-  }),
-);
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: mockIpcCallFn,
-  exitFromIpcResult: mock((r: { error?: string }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 10;
-  }),
-}));
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -44,7 +25,11 @@ let savedConversationId: string | undefined;
 let savedSkillContextJson: string | undefined;
 
 beforeEach(() => {
-  mockIpcCallFn.mockClear();
+  ipc.on("credentials_set", {
+    credentialId: "cred-123",
+    service: "acme",
+    field: "api_key",
+  });
   savedConversationId = process.env.__CONVERSATION_ID;
   savedSkillContextJson = process.env.__SKILL_CONTEXT_JSON;
   delete process.env.__CONVERSATION_ID;
@@ -118,7 +103,7 @@ describe("assistant credentials set (agent-shell guard)", () => {
       "api_key",
     );
 
-    expect(mockIpcCallFn).not.toHaveBeenCalled();
+    expect(ipc.callCount()).toBe(0);
     expect(process.exitCode).toBe(1);
     expect(stderr).toContain("credentials prompt");
     expect(stderr).toContain("--generated");
@@ -139,7 +124,7 @@ describe("assistant credentials set (agent-shell guard)", () => {
       "api_key",
     );
 
-    expect(mockIpcCallFn).not.toHaveBeenCalled();
+    expect(ipc.callCount()).toBe(0);
     expect(process.exitCode).toBe(1);
     expect(stderr).toContain("credentials prompt");
   });
@@ -158,12 +143,12 @@ describe("assistant credentials set (agent-shell guard)", () => {
       "--generated",
     );
 
-    expect(mockIpcCallFn).toHaveBeenCalledTimes(1);
-    const [method, payload] = mockIpcCallFn.mock.calls[0];
+    expect(ipc.callCount()).toBe(1);
+    const { method, params: payload } = ipc.calls()[0];
     expect(method).toBe("credentials_set");
-    expect(payload.body.service).toBe("acme");
-    expect(payload.body.field).toBe("webhook_secret");
-    expect(payload.body.value).toBe("machine-generated-value");
+    expect(payload).toHaveProperty("body.service", "acme");
+    expect(payload).toHaveProperty("body.field", "webhook_secret");
+    expect(payload).toHaveProperty("body.value", "machine-generated-value");
     expect(process.exitCode).toBe(0);
   });
 
@@ -178,10 +163,10 @@ describe("assistant credentials set (agent-shell guard)", () => {
       "api_key",
     );
 
-    expect(mockIpcCallFn).toHaveBeenCalledTimes(1);
-    const [method, payload] = mockIpcCallFn.mock.calls[0];
+    expect(ipc.callCount()).toBe(1);
+    const { method, params: payload } = ipc.calls()[0];
     expect(method).toBe("credentials_set");
-    expect(payload.body.value).toBe("user-terminal-value");
+    expect(payload).toHaveProperty("body.value", "user-terminal-value");
     expect(process.exitCode).toBe(0);
   });
 });

@@ -10,17 +10,17 @@
  *   - IPC error results in exit code 1
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** All `cliIpcCall` invocations captured for assertions. */
-
-let ipcCalls: Array<{ method: string; params?: any }> = [];
 
 /**
  * Queue of responses for cliIpcCall. Each call pops from the front.
@@ -31,21 +31,6 @@ let mockResponses: Array<{
   result?: unknown;
   error?: string;
 }> = [];
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return mockResponses.shift() ?? { ok: true, result: null };
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerTrustCommand } = await import("./trust.js");
 
@@ -124,7 +109,7 @@ function makeTrustRule(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on({}, () => mockResponses.shift() ?? { ok: true, result: null });
   mockResponses = [];
   process.exitCode = 0;
 });
@@ -155,9 +140,9 @@ describe("trust list", () => {
     const { exitCode } = await runCommand(["trust", "list"]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0].method).toBe("trust_rules_list");
-    expect(ipcCalls[0].params.body).toEqual({});
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0].method).toBe("trust_rules_list");
+    expect(ipc.calls()[0].params?.body).toEqual({});
   });
 
   test("--tool adds tool param", async () => {
@@ -165,8 +150,8 @@ describe("trust list", () => {
 
     await runCommand(["trust", "list", "--tool", "bash"]);
 
-    expect(ipcCalls[0].method).toBe("trust_rules_list");
-    expect(ipcCalls[0].params.body).toEqual({ tool: "bash" });
+    expect(ipc.calls()[0].method).toBe("trust_rules_list");
+    expect(ipc.calls()[0].params?.body).toEqual({ tool: "bash" });
   });
 
   test("--all adds include_all: true", async () => {
@@ -174,8 +159,8 @@ describe("trust list", () => {
 
     await runCommand(["trust", "list", "--all"]);
 
-    expect(ipcCalls[0].method).toBe("trust_rules_list");
-    expect(ipcCalls[0].params.body).toEqual({ include_all: true });
+    expect(ipc.calls()[0].method).toBe("trust_rules_list");
+    expect(ipc.calls()[0].params?.body).toEqual({ include_all: true });
   });
 
   test("--all and --tool can be combined", async () => {
@@ -183,7 +168,7 @@ describe("trust list", () => {
 
     await runCommand(["trust", "list", "--all", "--tool", "bash"]);
 
-    expect(ipcCalls[0].params.body).toEqual({
+    expect(ipc.calls()[0].params?.body).toEqual({
       include_all: true,
       tool: "bash",
     });

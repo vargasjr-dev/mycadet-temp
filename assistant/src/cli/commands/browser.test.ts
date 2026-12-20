@@ -7,27 +7,24 @@
  *   - Correct IPC payload mapping (kebab-case CLI -> snake_case input)
  *   - --json and error exit-code behavior
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { mockIpc } from "../../__tests__/requests-mock.js";
 import { BROWSER_OPERATION_META } from "../../browser/operation-meta.js";
 import { BROWSER_OPERATIONS } from "../../browser/types.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-  params?: Record<string, unknown>;
-} | null = null;
-
 /** Access the body bag from the last IPC call params. */
 function lastBody(): Record<string, unknown> {
-  return jsonObjectSchema.parse(lastIpcCall!.params!.body);
+  return jsonObjectSchema.parse(ipc.lastCall()?.params?.body);
 }
 
 /** The result that cliIpcCall will return. */
@@ -36,21 +33,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { content: "ok", isError: false } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { formatBrowserStatusLines, registerBrowserCommand } =
   await import("./browser.js");
@@ -104,7 +86,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on({}, () => mockIpcResult);
   mockIpcResult = {
     ok: true,
     result: { content: "ok", isError: false },
@@ -220,8 +202,8 @@ describe("required-argument enforcement", () => {
 describe("IPC payload mapping", () => {
   test("navigate sends correct operation and input", async () => {
     await runCommand(["browser", "navigate", "--url", "https://example.com"]);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("browser_execute");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("browser_execute");
     expect(lastBody().operation).toBe("navigate");
     expect(lastBody().input).toEqual({
       browser_mode: "playwright",
@@ -639,7 +621,7 @@ describe("tabs routing", () => {
     mockIpcResult = { ok: true, result: { ok: true, tabs: [] } };
     const result = await runCommand(["browser", "--json", "tabs", ...args]);
     expect(result.exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("browser_tabs");
+    expect(ipc.lastCall()?.method).toBe("browser_tabs");
     expect(lastBody()).toMatchObject({
       browserMode: "playwright",
       command: args[0],
@@ -659,7 +641,7 @@ describe("tabs routing", () => {
         ...args,
       ]);
       expect(result.exitCode).toBe(0);
-      expect(lastIpcCall?.method).toBe("browser_tabs");
+      expect(ipc.lastCall()?.method).toBe("browser_tabs");
       expect(lastBody()).toMatchObject({
         targetClientId: "client-123",
         command: args[0],
@@ -678,6 +660,6 @@ test.each([
   async ({ flags }) => {
     const result = await runCommand(["browser", ...flags, "tabs", "list"]);
     expect(result.exitCode).not.toBe(0);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   },
 );

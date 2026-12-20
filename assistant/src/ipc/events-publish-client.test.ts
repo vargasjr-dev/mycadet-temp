@@ -4,23 +4,14 @@
  * transport failure is logged, never thrown.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { mockIpc } from "../__tests__/requests-mock.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
 
-interface IpcCall {
-  method: string;
-  params?: Record<string, unknown>;
-}
-const ipcCalls: IpcCall[] = [];
-let ipcResult: { ok: boolean; error?: string } = { ok: true };
+const ipc = await mockIpc("cli");
 
-mock.module("./cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return ipcResult;
-  },
-}));
+let ipcResult: { ok: boolean; error?: string } = { ok: true };
 
 const { EVENTS_PUBLISH_IPC_METHOD, forwardEventPublishToDaemon } =
   await import("./events-publish-client.js");
@@ -38,23 +29,23 @@ function event(): AssistantEventEnvelope {
 }
 
 beforeEach(() => {
-  ipcCalls.length = 0;
+  ipc.on({}, () => ipcResult);
   ipcResult = { ok: true };
 });
 
 describe("forwardEventPublishToDaemon", () => {
   test("calls the /events/publish route with the event (and options when present)", async () => {
     await forwardEventPublishToDaemon(event(), { excludeClientId: "tab-1" });
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0].method).toBe(EVENTS_PUBLISH_IPC_METHOD);
-    expect(ipcCalls[0].params).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0].method).toBe(EVENTS_PUBLISH_IPC_METHOD);
+    expect(ipc.calls()[0].params).toEqual({
       body: { event: event(), options: { excludeClientId: "tab-1" } },
     });
   });
 
   test("passes undefined options through when none are given", async () => {
     await forwardEventPublishToDaemon(event(), undefined);
-    expect(ipcCalls[0].params).toEqual({
+    expect(ipc.calls()[0].params).toEqual({
       body: { event: event(), options: undefined },
     });
   });

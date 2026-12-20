@@ -17,19 +17,15 @@ import {
 
 import { Command } from "commander";
 
-let ipcCalls: { method: string; params?: any }[] = [];
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+
 let openedUrls: string[] = [];
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,
   result: {},
 };
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return mockIpcResult;
-  },
-}));
 
 mock.module("../lib/open-browser.js", () => ({
   openInHostBrowser: (url: string) => {
@@ -73,12 +69,8 @@ const CONNECTION_RESULT = {
   updatedAt: Date.now(),
 };
 
-function lastIpcCall(): { method: string; params?: any } | null {
-  return ipcCalls[ipcCalls.length - 1] ?? null;
-}
-
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on({}, () => mockIpcResult);
   openedUrls = [];
   mockIpcResult = { ok: true, result: CONNECTION_RESULT };
   process.exitCode = 0;
@@ -137,8 +129,10 @@ describe("providers create — derived auth", () => {
       "--credential",
       "credential/anthropic/api_key",
     ]);
-    expect(lastIpcCall()?.method).toBe("inference_provider_connections_create");
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.method).toBe(
+      "inference_provider_connections_create",
+    );
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "anthropic-personal",
       provider: "anthropic",
       auth: { type: "api_key", credential: "credential/anthropic/api_key" },
@@ -153,7 +147,7 @@ describe("providers create — derived auth", () => {
       "--provider",
       "ollama",
     ]);
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "ollama-personal",
       provider: "ollama",
       auth: { type: "none" },
@@ -170,7 +164,7 @@ describe("providers create — derived auth", () => {
       "--base-url",
       "http://192.168.1.50:11434/v1",
     ]);
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "ollama-home",
       provider: "ollama",
       auth: { type: "none" },
@@ -187,7 +181,7 @@ describe("providers create — derived auth", () => {
       "anthropic",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall()).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("an explicit --auth override wins over derivation", async () => {
@@ -200,7 +194,7 @@ describe("providers create — derived auth", () => {
       "--auth",
       "platform",
     ]);
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "managed-anthropic",
       provider: "anthropic",
       auth: { type: "platform" },
@@ -225,8 +219,10 @@ describe("providers create — openai-compatible", () => {
       "--model",
       "model-b",
     ]);
-    expect(lastIpcCall()?.method).toBe("inference_provider_connections_create");
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.method).toBe(
+      "inference_provider_connections_create",
+    );
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "local-llm",
       provider: "openai-compatible",
       auth: { type: "none" },
@@ -247,7 +243,7 @@ describe("providers create — openai-compatible", () => {
       "--model",
       "model-a",
     ]);
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.params?.body).toEqual({
       name: "local-llm",
       provider: "openai-compatible",
       auth: { type: "none" },
@@ -270,7 +266,7 @@ describe("providers create — openai-compatible", () => {
       "--model",
       "model-a",
     ]);
-    expect(lastIpcCall()?.params?.body).toMatchObject({
+    expect(ipc.lastCall()?.params?.body).toMatchObject({
       auth: { type: "api_key", credential: "credential/hosted/key" },
     });
   });
@@ -288,7 +284,7 @@ describe("providers create — openai-compatible", () => {
       "model-a",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall()).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -310,11 +306,11 @@ describe("providers update", () => {
       "--credential",
       "credential/anthropic/new_key",
     ]);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(ipc.calls().map((c) => c.method)).toEqual([
       "inference_provider_connections_get",
       "inference_provider_connections_update",
     ]);
-    expect(lastIpcCall()?.params).toEqual({
+    expect(ipc.lastCall()?.params).toEqual({
       pathParams: { name: "anthropic-personal" },
       body: {
         auth: { type: "api_key", credential: "credential/anthropic/new_key" },
@@ -343,7 +339,7 @@ describe("providers update", () => {
       "credential/other",
     ]);
     expect(exitCode).toBe(1);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(ipc.calls().map((c) => c.method)).toEqual([
       "inference_provider_connections_get",
     ]);
   });
@@ -358,11 +354,11 @@ describe("providers update", () => {
       "--model",
       "model-c",
     ]);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(ipc.calls().map((c) => c.method)).toEqual([
       "inference_provider_connections_get",
       "inference_provider_connections_update",
     ]);
-    expect(lastIpcCall()?.params).toEqual({
+    expect(ipc.lastCall()?.params).toEqual({
       pathParams: { name: "local-llm" },
       body: {
         auth: { type: "none" },
@@ -382,10 +378,10 @@ describe("providers update", () => {
       "--base-url",
       "http://localhost:5678/v1",
     ]);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(ipc.calls().map((c) => c.method)).toEqual([
       "inference_provider_connections_update",
     ]);
-    expect(lastIpcCall()?.params?.body).toEqual({
+    expect(ipc.lastCall()?.params?.body).toEqual({
       auth: { type: "none" },
       base_url: "http://localhost:5678/v1",
     });
@@ -408,11 +404,11 @@ describe("providers update", () => {
       "--base-url",
       "http://192.168.1.50:11434/v1",
     ]);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(ipc.calls().map((c) => c.method)).toEqual([
       "inference_provider_connections_get",
       "inference_provider_connections_update",
     ]);
-    expect(lastIpcCall()?.params).toEqual({
+    expect(ipc.lastCall()?.params).toEqual({
       pathParams: { name: "ollama" },
       body: {
         auth: { type: "none" },
@@ -471,7 +467,7 @@ describe("providers list output", () => {
   test("bare `providers` runs list", async () => {
     mockIpcResult = { ok: true, result: { connections: [] } };
     const { exitCode } = await run(["providers"]);
-    expect(lastIpcCall()?.method).toBe("inference_provider_connections_list");
+    expect(ipc.lastCall()?.method).toBe("inference_provider_connections_list");
     expect(exitCode).toBe(0);
   });
 
@@ -519,6 +515,8 @@ describe("providers login-chatgpt", () => {
       key: "credential/chatgpt/access_token",
       value: "test-access-token",
     });
-    expect(lastIpcCall()?.method).toBe("inference_provider_connections_update");
+    expect(ipc.lastCall()?.method).toBe(
+      "inference_provider_connections_update",
+    );
   });
 });

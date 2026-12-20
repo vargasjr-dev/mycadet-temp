@@ -17,6 +17,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
 
 // Snapshot the real fs functions into local constants BEFORE the
 // `mock.module("node:fs", ...)` below replaces the module's live bindings.
@@ -32,15 +35,9 @@ const actualExistsSync = nodeFs.existsSync;
 // Mock state
 // ---------------------------------------------------------------------------
 
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-  params?: Record<string, unknown>;
-} | null = null;
-
 /** Access the body bag from the last IPC call params. */
 function lastBody(): Record<string, unknown> {
-  return jsonObjectSchema.parse(lastIpcCall!.params!.body);
+  return jsonObjectSchema.parse(ipc.lastCall()?.params?.body);
 }
 
 /** The result that cliIpcCall will return. */
@@ -55,17 +52,6 @@ let mockStdinContent: string | null = null;
 
 /** Whether to simulate stdin as a TTY (no piped input). */
 let mockStdinIsTTY: boolean = false;
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
 
 mock.module("../lib/cache-fs.js", () => ({
   cacheFs: {
@@ -94,10 +80,6 @@ mock.module("../../util/read-stdin.js", () => ({
     return mockStdinContent;
   },
 }));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerCacheCommand } = await import("./cache.js");
 
@@ -169,7 +151,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on({}, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { key: "test-key" } };
   mockStdinContent = null;
   mockStdinIsTTY = false;
@@ -203,8 +185,8 @@ describe("cache set", () => {
     const { exitCode } = await runCommand(["cache", "set"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("cache_set");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("cache_set");
     expect(lastBody().data).toEqual({ scores: [98, 85, 72] });
     expect(lastBody().ttl_ms).toBeUndefined();
     expect(lastBody().key).toBeUndefined();
@@ -245,7 +227,7 @@ describe("cache set", () => {
     const { exitCode } = await runCommand(["cache", "set"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("errors on invalid JSON", async () => {
@@ -254,7 +236,7 @@ describe("cache set", () => {
     const { exitCode } = await runCommand(["cache", "set"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("errors on TTY stdin (no pipe)", async () => {
@@ -263,7 +245,7 @@ describe("cache set", () => {
     const { exitCode } = await runCommand(["cache", "set"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--json outputs error on invalid JSON stdin", async () => {
@@ -309,8 +291,8 @@ describe("cache set --value", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("cache_set");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("cache_set");
     expect(lastBody().data).toEqual({ scores: [98, 85, 72] });
   });
 
@@ -338,14 +320,14 @@ describe("cache set --value", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("errors on empty --value", async () => {
     const { exitCode } = await runCommand(["cache", "set", "--value", "   "]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--json outputs error on invalid --value", async () => {
@@ -374,7 +356,7 @@ describe("cache set --value", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("works in TTY mode (no stdin required)", async () => {
@@ -403,8 +385,8 @@ describe("cache set --file", () => {
     const { exitCode } = await runCommand(["cache", "set", "--file", pkgPath]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("cache_set");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("cache_set");
     // package.json is valid JSON, so data should be an object
     expect(typeof lastBody().data).toBe("object");
   });
@@ -418,7 +400,7 @@ describe("cache set --file", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("works in TTY mode (no stdin required)", async () => {
@@ -482,7 +464,7 @@ describe("TTL parsing", () => {
     const { exitCode } = await runCommand(["cache", "set", "--ttl", "5days"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("rejects TTL without unit", async () => {
@@ -491,7 +473,7 @@ describe("TTL parsing", () => {
     const { exitCode } = await runCommand(["cache", "set", "--ttl", "100"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--json outputs error on invalid TTL", async () => {
@@ -515,21 +497,21 @@ describe("TTL parsing", () => {
     mockStdinContent = "1";
     const { exitCode } = await runCommand(["cache", "set", "--ttl", "100ms"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("rejects sub-second TTL (500ms)", async () => {
     mockStdinContent = "1";
     const { exitCode } = await runCommand(["cache", "set", "--ttl", "500ms"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("rejects sub-second TTL (999ms)", async () => {
     mockStdinContent = "1";
     const { exitCode } = await runCommand(["cache", "set", "--ttl", "999ms"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("accepts exactly 1000ms", async () => {
@@ -572,7 +554,7 @@ describe("TTL parsing", () => {
     mockStdinContent = "1";
     const { exitCode } = await runCommand(["cache", "set", "--ttl", ""]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--json outputs error on empty string TTL", async () => {
@@ -594,7 +576,7 @@ describe("TTL parsing", () => {
     mockStdinContent = "1";
     const { exitCode } = await runCommand(["cache", "set", "--ttl", " "]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -612,8 +594,8 @@ describe(">1 MB warning", () => {
     const { exitCode, stderr } = await runCommand(["cache", "set"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("cache_set");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("cache_set");
     // Warning is written directly to stderr (not through the logger)
     expect(stderr).toContain("exceeds 1 MB");
   });
@@ -639,7 +621,7 @@ describe("cache get", () => {
     const { exitCode } = await runCommand(["cache", "get", "my-key"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("cache_get");
+    expect(ipc.lastCall()?.method).toBe("cache_get");
     expect(lastBody()).toEqual({ key: "my-key" });
   });
 
@@ -708,7 +690,7 @@ describe("cache delete", () => {
     const { exitCode } = await runCommand(["cache", "delete", "my-key"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("cache_delete");
+    expect(ipc.lastCall()?.method).toBe("cache_delete");
     expect(lastBody()).toEqual({ key: "my-key" });
   });
 

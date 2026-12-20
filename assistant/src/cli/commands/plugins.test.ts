@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { mockIpc } from "../../__tests__/requests-mock.js";
 import type { ConfirmPromptOptions } from "../lib/confirm-prompt.js";
 import type { PluginInspection } from "../lib/inspect-plugin.js";
 import type {
@@ -45,6 +46,8 @@ import type {
 } from "../lib/upgrade-plugin.js";
 import type { CliCommandRunResult } from "./__tests__/cli-test-harness.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -99,10 +102,6 @@ let inspectResult: PluginInspection | null = null;
 let installTarget: string | null = null;
 const installTargetDirs: string[] = [];
 
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
 mock.module("../lib/confirm-prompt.js", () => ({
   confirmPrompt: async (opts: ConfirmPromptOptions) => {
     confirmCalls.push({
@@ -118,7 +117,6 @@ const realGithub = await import("../lib/install-from-github.js");
 const realPlatform = await import("../lib/install-from-cloud.js");
 const realInspect = await import("../lib/inspect-plugin.js");
 const realUpgrade = await import("../lib/upgrade-plugin.js");
-const realCliClient = await import("../../ipc/cli-client.js");
 
 /**
  * Stage the fixture tree and run the real staged-install consent gate, so a
@@ -208,12 +206,6 @@ mock.module("../lib/upgrade-plugin.js", () => ({
   },
 }));
 
-mock.module("../../ipc/cli-client.js", () => ({
-  ...realCliClient,
-  cliIpcCall: async () =>
-    ipcResults.shift() ?? { ok: false, error: "daemon unreachable" },
-}));
-
 function upgradedResult(name: string): PluginUpgradeResult {
   return {
     name,
@@ -231,10 +223,6 @@ function upgradedResult(name: string): PluginUpgradeResult {
     provenanceWasUnknown: false,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerPluginsCommand } = await import("./plugins.js");
 
@@ -276,6 +264,10 @@ function runCommand(args: string[]): Promise<CliCommandRunResult> {
 const savedIsPlatform = process.env.IS_CLOUD;
 
 beforeEach(() => {
+  ipc.on(
+    {},
+    () => ipcResults.shift() ?? { ok: false, error: "daemon unreachable" },
+  );
   confirmCalls = [];
   confirmResults = [];
   stageFixture = null;

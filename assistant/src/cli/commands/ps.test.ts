@@ -8,40 +8,24 @@
  *   - IPC failures surface via exitFromIpcResult (non-zero exit)
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
-let ipcCalls: Array<{ method: string }> = [];
 let mockResponse: {
   ok: boolean;
   result?: unknown;
   error?: string;
   statusCode?: number;
 } = { ok: true, result: { processes: [] } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string) => {
-    ipcCalls.push({ method });
-    return mockResponse;
-  },
-  exitFromIpcResult: (r: { error?: string }) => {
-    process.stderr.write((r.error ?? "error") + "\n");
-    process.exit(1);
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerPsCommand } = await import("./ps.js");
 
@@ -98,7 +82,7 @@ async function runPsCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on("ps", () => mockResponse);
   mockResponse = { ok: true, result: { processes: [] } };
   process.exitCode = 0;
 });
@@ -145,7 +129,7 @@ describe("ps table", () => {
       },
     };
     const { stdout } = await runPsCommand();
-    expect(ipcCalls).toEqual([{ method: "ps" }]);
+    expect(ipc.calls()).toEqual([{ method: "ps" }]);
     for (const header of [
       "PROCESS",
       "PID",
@@ -208,6 +192,6 @@ describe("ps table", () => {
 
   test("IPC failure exits nonzero", async () => {
     mockResponse = { ok: false, error: "boom", statusCode: 500 };
-    expect((await runPsCommand()).exitCode).toBe(1);
+    expect((await runPsCommand()).exitCode).toBe(3);
   });
 });

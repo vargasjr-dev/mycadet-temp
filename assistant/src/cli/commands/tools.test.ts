@@ -8,9 +8,16 @@
  * covered daemon-side in `runtime/routes/settings-routes.test.ts`.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+beforeEach(() => {
+  ipc.on("tools_get", () => ipcResponse);
+});
 
 interface IpcResult {
   ok: boolean;
@@ -18,13 +25,6 @@ interface IpcResult {
 }
 
 let ipcResponse: IpcResult = { ok: true, result: undefined };
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async () => ipcResponse,
-  exitFromIpcResult: () => {
-    throw new Error("unexpected IPC failure");
-  },
-}));
 
 const { registerToolsCommand } = await import("./tools.js");
 

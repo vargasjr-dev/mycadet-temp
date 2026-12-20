@@ -14,16 +14,17 @@
  *   - IPC failure sets process.exitCode = 1
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** All `cliIpcCall` invocations captured for assertions. */
-let ipcCalls: Array<{ method: string; params?: any }> = [];
 
 /**
  * Queue of responses for cliIpcCall. Each call pops from the front.
@@ -35,27 +36,6 @@ let mockResponses: Array<{
   error?: string;
   statusCode?: number;
 }> = [];
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return mockResponses.shift() ?? { ok: true, result: null };
-  },
-  exitFromIpcResult: (r: { error?: string }) => {
-    process.exitCode = 1;
-    if (r.error) {
-      process.stderr.write(r.error);
-    }
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerGatewayCommand } = await import("./gateway.js");
 
@@ -128,7 +108,7 @@ function makePinoEntry(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  ipcCalls = [];
+  ipc.on({}, () => mockResponses.shift() ?? { ok: true, result: null });
   mockResponses = [];
   process.exitCode = 0;
 });
@@ -143,9 +123,9 @@ describe("gateway logs tail — IPC params", () => {
 
     await runCommand(["gateway", "logs", "tail"]);
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0].method).toBe("gateway_logs_tail");
-    expect(ipcCalls[0].params?.body).toEqual({ n: 10 });
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0].method).toBe("gateway_logs_tail");
+    expect(ipc.calls()[0].params?.body).toEqual({ n: 10 });
   });
 
   test("-n 25: IPC called with { n: 25 }", async () => {
@@ -153,7 +133,7 @@ describe("gateway logs tail — IPC params", () => {
 
     await runCommand(["gateway", "logs", "tail", "-n", "25"]);
 
-    expect(ipcCalls[0].params?.body).toEqual({ n: 25 });
+    expect(ipc.calls()[0].params?.body).toEqual({ n: 25 });
   });
 
   test("--level error: IPC called with { n: 10, level: 'error' }", async () => {
@@ -161,7 +141,7 @@ describe("gateway logs tail — IPC params", () => {
 
     await runCommand(["gateway", "logs", "tail", "--level", "error"]);
 
-    expect(ipcCalls[0].params?.body).toEqual({ n: 10, level: "error" });
+    expect(ipc.calls()[0].params?.body).toEqual({ n: 10, level: "error" });
   });
 
   test("--module mcp: IPC called with { n: 10, module: 'mcp' }", async () => {
@@ -169,7 +149,7 @@ describe("gateway logs tail — IPC params", () => {
 
     await runCommand(["gateway", "logs", "tail", "--module", "mcp"]);
 
-    expect(ipcCalls[0].params?.body).toEqual({ n: 10, module: "mcp" });
+    expect(ipc.calls()[0].params?.body).toEqual({ n: 10, module: "mcp" });
   });
 });
 
@@ -191,7 +171,7 @@ describe("gateway status", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(ipcCalls[0].method).toBe("gateway_status");
+    expect(ipc.calls()[0].method).toBe("gateway_status");
     expect(JSON.parse(stdout.trim())).toEqual({
       tunnel: "https://abc123.mycadet.ai",
     });

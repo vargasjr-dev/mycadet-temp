@@ -1,25 +1,22 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+beforeEach(() => {
+  ipc.on(
+    {},
+    () => mockResponses.shift() ?? { ok: true, result: { success: true } },
+  );
+});
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
-let mockCalls: Array<[string, Record<string, unknown> | undefined]> = [];
 let mockResponses: unknown[] = [];
-
-const actualCliClient = await import("../../../ipc/cli-client.js");
-mock.module("../../../ipc/cli-client.js", () => ({
-  ...actualCliClient,
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    mockCalls.push([method, params]);
-    return mockResponses.shift() ?? { ok: true, result: { success: true } };
-  },
-  exitFromIpcResult: (_r: unknown, _cmd: unknown) => {
-    throw new Error("exitFromIpcResult called");
-  },
-}));
 
 const { registerChannelsCommand } = await import("./index.js");
 
@@ -67,7 +64,6 @@ function emptySnapshot(
 
 describe("assistant channels", () => {
   beforeEach(() => {
-    mockCalls = [];
     mockResponses = [];
     process.exitCode = 0;
   });
@@ -76,9 +72,9 @@ describe("assistant channels", () => {
     test("calls channels_readiness_get with includeRemote=false by default", async () => {
       mockResponses = [{ ok: true, result: { success: true, snapshots: [] } }];
       await runCli("channels", "list", "--json");
-      expect(mockCalls).toHaveLength(1);
-      expect(mockCalls[0][0]).toBe("channels_readiness_get");
-      expect(mockCalls[0][1]).toEqual({
+      expect(ipc.calls()).toHaveLength(1);
+      expect(ipc.calls()[0].method).toBe("channels_readiness_get");
+      expect(ipc.calls()[0].params).toEqual({
         queryParams: { includeRemote: "false" },
       });
     });
@@ -86,8 +82,8 @@ describe("assistant channels", () => {
     test("--remote flips includeRemote to true (still GET, still cached)", async () => {
       mockResponses = [{ ok: true, result: { success: true, snapshots: [] } }];
       await runCli("channels", "list", "--remote", "--json");
-      expect(mockCalls[0][0]).toBe("channels_readiness_get");
-      expect(mockCalls[0][1]).toEqual({
+      expect(ipc.calls()[0].method).toBe("channels_readiness_get");
+      expect(ipc.calls()[0].params).toEqual({
         queryParams: { includeRemote: "true" },
       });
     });
@@ -216,8 +212,8 @@ describe("assistant channels", () => {
         },
       ];
       await runCli("channels", "get", "slack", "--json");
-      expect(mockCalls[0][0]).toBe("channels_readiness_refresh_post");
-      expect(mockCalls[0][1]).toEqual({
+      expect(ipc.calls()[0].method).toBe("channels_readiness_refresh_post");
+      expect(ipc.calls()[0].params).toEqual({
         body: { channel: "slack", includeRemote: true },
       });
     });
@@ -225,7 +221,7 @@ describe("assistant channels", () => {
     test("requires a channel argument", async () => {
       // commander throws via exitOverride when arg is missing
       await expect(runCli("channels", "get")).rejects.toThrow();
-      expect(mockCalls).toHaveLength(0);
+      expect(ipc.calls()).toHaveLength(0);
     });
 
     test("exits non-zero when channel has no registered probe", async () => {

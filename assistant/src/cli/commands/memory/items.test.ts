@@ -10,24 +10,20 @@
  *   - `delete` refuses to run non-interactively without --force.
  *   - IPC error paths return a non-zero exit code without throwing.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { mockIpc } from "../../../__tests__/requests-mock.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
+const ipc = await mockIpc("cli");
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-
-  params?: any;
-} | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -36,32 +32,6 @@ let mockIpcResult: {
   error?: string;
   statusCode?: number;
 } = { ok: true, result: {} };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: unknown) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (r: { error?: string; statusCode?: number }) => {
-    process.exitCode =
-      r.statusCode === undefined
-        ? 10
-        : r.statusCode >= 500
-          ? 3
-          : r.statusCode >= 400
-            ? 2
-            : 1;
-    throw new Error(r.error ?? "Unknown error");
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerMemoryItemsCommand } = await import("./items.js");
 
@@ -100,7 +70,7 @@ const ITEM = {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on({}, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { item: ITEM } };
   process.exitCode = 0;
 });
@@ -143,8 +113,8 @@ describe("memory items list", () => {
       "20",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("listMemoryItems");
-    expect(lastIpcCall?.params).toEqual({
+    expect(ipc.lastCall()?.method).toBe("listMemoryItems");
+    expect(ipc.lastCall()?.params).toEqual({
       queryParams: { kind: "semantic", limit: "20" },
     });
   });
@@ -181,14 +151,14 @@ describe("memory items get", () => {
   test("calls getMemoryItem with pathParams.id", async () => {
     const { exitCode } = await runCommand(["memory", "items", "get", ITEM.id]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("getMemoryItem");
-    expect(lastIpcCall?.params).toEqual({ pathParams: { id: ITEM.id } });
+    expect(ipc.lastCall()?.method).toBe("getMemoryItem");
+    expect(ipc.lastCall()?.params).toEqual({ pathParams: { id: ITEM.id } });
   });
 
   test("blank ID fails without an IPC call", async () => {
     const { exitCode } = await runCommand(["memory", "items", "get", "  "]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("not-found error exits with 4xx code", async () => {
@@ -222,8 +192,8 @@ describe("memory items create", () => {
       "0.9",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("createMemoryItem");
-    expect(lastIpcCall?.params).toEqual({
+    expect(ipc.lastCall()?.method).toBe("createMemoryItem");
+    expect(ipc.lastCall()?.params).toEqual({
       body: {
         kind: "semantic",
         statement: "Prefers oat-milk lattes",
@@ -247,7 +217,7 @@ describe("memory items create", () => {
       "3",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("missing required --statement fails parse", async () => {
@@ -259,7 +229,7 @@ describe("memory items create", () => {
       "semantic",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -280,8 +250,8 @@ describe("memory items update", () => {
       "0.5",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("updateMemoryItem");
-    expect(lastIpcCall?.params).toEqual({
+    expect(ipc.lastCall()?.method).toBe("updateMemoryItem");
+    expect(ipc.lastCall()?.params).toEqual({
       pathParams: { id: ITEM.id },
       body: { statement: "Prefers tea", importance: 0.5 },
     });
@@ -295,7 +265,7 @@ describe("memory items update", () => {
       ITEM.id,
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
     expect(stderr).toContain("At least one update flag");
   });
 
@@ -309,7 +279,7 @@ describe("memory items update", () => {
       "active",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.params).toEqual({
+    expect(ipc.lastCall()?.params).toEqual({
       pathParams: { id: ITEM.id },
       body: { status: "active" },
     });
@@ -348,8 +318,8 @@ describe("memory items delete", () => {
       "--force",
     ]);
     expect(exitCode).toBe(0);
-    expect(lastIpcCall?.method).toBe("deleteMemoryItem");
-    expect(lastIpcCall?.params).toEqual({ pathParams: { id: ITEM.id } });
+    expect(ipc.lastCall()?.method).toBe("deleteMemoryItem");
+    expect(ipc.lastCall()?.params).toEqual({ pathParams: { id: ITEM.id } });
     expect(stdout).toContain(`Deleted memory item: ${ITEM.id}`);
   });
 
@@ -363,7 +333,7 @@ describe("memory items delete", () => {
       ITEM.id,
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--force --json emits a deletion envelope", async () => {

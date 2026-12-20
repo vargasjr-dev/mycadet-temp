@@ -1,7 +1,13 @@
-import { describe, test } from "bun:test";
-import { beforeEach, expect, mock } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+beforeEach(() => {
+  ipc.on({}, () => mockIpcResult);
+});
 
 describe("src/cli/commands/config.test.ts", () => {
   test("folded in batch 39", () => {});
@@ -21,29 +27,12 @@ let mockCloudClientCreate: () => Promise<Record<
   unknown
 > | null> = async () => null;
 
-const mockIpcCalls: Array<{
-  method: string;
-  params?: Record<string, unknown>;
-}> = [];
-
 let mockIpcResult: {
   ok: boolean;
   result?: unknown;
   error?: string;
   statusCode?: number;
 } = { ok: true, result: { ok: true } };
-
-// ---------------------------------------------------------------------------
-// Mocks - platform/client (controls requirePlatformConnection)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Mocks - ipc/cli-client (the CLI's only write path)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Import the module under test (after mocks are registered)
-// ---------------------------------------------------------------------------
 
 const { registerConfigCommand } = await import("./config.js");
 
@@ -103,7 +92,6 @@ describe("config set - cloud connection guard for service mode paths", () => {
   beforeEach(() => {
     // Default: not connected to platform
     mockCloudClientCreate = async () => null;
-    mockIpcCalls.length = 0;
     mockIpcResult = { ok: true, result: { ok: true } };
   });
 
@@ -124,9 +112,7 @@ describe("config set - cloud connection guard for service mode paths", () => {
     const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("services.image-generation.provider cadet");
-    expect(mockIpcCalls.filter((c) => c.method === "config_set")).toHaveLength(
-      0,
-    );
+    expect(ipc.calls("config_set")).toHaveLength(0);
   });
 
   test("config set calls.enabled true - succeeds without cloud connection and parses to boolean", async () => {
@@ -140,7 +126,7 @@ describe("config set - cloud connection guard for service mode paths", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    const setCalls = mockIpcCalls.filter((c) => c.method === "config_set");
+    const setCalls = ipc.calls("config_set");
     expect(setCalls).toHaveLength(1);
     expect(setCalls[0]!.params).toEqual({
       body: { path: "calls.enabled", value: true },
@@ -161,7 +147,7 @@ describe("config set - cloud connection guard for service mode paths", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    const setCalls = mockIpcCalls.filter((c) => c.method === "config_set");
+    const setCalls = ipc.calls("config_set");
     expect(setCalls).toHaveLength(1);
     expect(setCalls[0]!.params).toEqual({
       body: {
@@ -188,9 +174,7 @@ describe("config set - cloud connection guard for service mode paths", () => {
     const parsed = JSON.parse(stdout);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toContain("services.web-search.provider cadet");
-    expect(mockIpcCalls.filter((c) => c.method === "config_set")).toHaveLength(
-      0,
-    );
+    expect(ipc.calls("config_set")).toHaveLength(0);
   });
 
   test("config set services.web-search.provider cadet - fails when not connected, no IPC write emitted", async () => {
@@ -210,33 +194,12 @@ describe("config set - cloud connection guard for service mode paths", () => {
     expect(parsed.error).toContain("cadet cloud connect");
     // The guard runs *before* the IPC call - no config_set should have been
     // emitted.
-    expect(mockIpcCalls.filter((c) => c.method === "config_set")).toHaveLength(
-      0,
-    );
+    expect(ipc.calls("config_set")).toHaveLength(0);
   });
 });
 
 mock.module("../../cloud/client.js", () => ({
   CadetCloudClient: {
     create: () => mockCloudClientCreate(),
-  },
-}));
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    mockIpcCalls.push({ method, params });
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (r: { error?: string; statusCode?: number }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    if (r.statusCode === undefined) {
-      process.exitCode = 10;
-    } else if (r.statusCode >= 500) {
-      process.exitCode = 3;
-    } else if (r.statusCode >= 400) {
-      process.exitCode = 2;
-    } else {
-      process.exitCode = 1;
-    }
-    throw new Error(`exitFromIpcResult(${r.statusCode ?? "no-status"})`);
   },
 }));

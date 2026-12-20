@@ -18,15 +18,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: { method: string; params?: any } | null = null;
-
-/** Every `cliIpcCall` invocation in order (the `voice` command makes two). */
-let ipcCalls: Array<{ method: string; params?: any }> = [];
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
@@ -43,22 +41,6 @@ let ipcResponders: Record<
 /** Controls whether stdin mock returns text or throws. */
 let stdinReturnsText = false;
 
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before module-under-test import
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: any) => {
-    lastIpcCall = { method, params };
-    ipcCalls.push({ method, params });
-    return ipcResponders[method] ?? mockIpcResult;
-  },
-  exitFromIpcResult: (r: any) => {
-    process.exitCode = 1;
-    throw new Error(r.error ?? "ipc error");
-  },
-}));
-
 // Stdin is read via fd 0 through the shared helper, never by reopening
 // "/dev/stdin" (which fails ENXIO for pipe read-ends).
 mock.module("../../util/read-stdin.js", () => ({
@@ -70,10 +52,6 @@ mock.module("../../util/read-stdin.js", () => ({
     throw new Error("stdin unavailable");
   },
 }));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerTtsCommand } = await import("./tts.js");
 
@@ -151,8 +129,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
-  ipcCalls = [];
+  ipc.on({}, ({ method }) => ipcResponders[method] ?? mockIpcResult);
   ipcResponders = {};
   mockIpcResult = {
     ok: true,
@@ -176,10 +153,13 @@ describe("tts synthesize — IPC dispatch", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("tts_synthesize_cli");
-    expect(lastIpcCall!.params.body.text).toBe("hello world");
-    expect(lastIpcCall!.params.body.useCase).toBe("message-playback");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("tts_synthesize_cli");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.text", "hello world");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.useCase",
+      "message-playback",
+    );
   });
 
   test("--voice my-voice-id is forwarded as voiceId", async () => {
@@ -193,7 +173,10 @@ describe("tts synthesize — IPC dispatch", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.params.body.voiceId).toBe("my-voice-id");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.voiceId",
+      "my-voice-id",
+    );
   });
 
   test("--use-case phone-call is forwarded correctly", async () => {
@@ -207,13 +190,13 @@ describe("tts synthesize — IPC dispatch", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.params.body.useCase).toBe("phone-call");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.useCase", "phone-call");
   });
 
   test("no --voice flag omits voiceId from params", async () => {
     await runCommand(["tts", "synthesize", "--text", "hi"]);
 
-    expect(lastIpcCall!.params.body.voiceId).toBeUndefined();
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("voiceId");
   });
 });
 
@@ -291,7 +274,7 @@ describe("tts synthesize — no text", () => {
     const { exitCode } = await runCommand(["tts", "synthesize"]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -345,12 +328,13 @@ describe("tts voice — active-provider routing", () => {
     const { exitCode } = await runCommand(["tts", "voice", "aura-2-zeus-en"]);
 
     expect(exitCode).toBe(0);
-    const setCall = ipcCalls.find((c) => c.method === "config_set");
+    const setCall = ipc.lastCall("config_set");
     expect(setCall).toBeDefined();
-    expect(setCall!.params.body.path).toBe(
+    expect(setCall?.params).toHaveProperty(
+      "body.path",
       "services.tts.providers.cadet.model",
     );
-    expect(setCall!.params.body.value).toBe("aura-2-zeus-en");
+    expect(setCall?.params).toHaveProperty("body.value", "aura-2-zeus-en");
   });
 
   test("an ElevenLabs voice id on a cloud assistant still writes cadet.model", async () => {
@@ -363,8 +347,9 @@ describe("tts voice — active-provider routing", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    const setCall = ipcCalls.find((c) => c.method === "config_set");
-    expect(setCall!.params.body.path).toBe(
+    const setCall = ipc.lastCall("config_set");
+    expect(setCall?.params).toHaveProperty(
+      "body.path",
       "services.tts.providers.cadet.model",
     );
   });
@@ -375,8 +360,9 @@ describe("tts voice — active-provider routing", () => {
     const { exitCode } = await runCommand(["tts", "voice", "abc123"]);
 
     expect(exitCode).toBe(0);
-    const setCall = ipcCalls.find((c) => c.method === "config_set");
-    expect(setCall!.params.body.path).toBe(
+    const setCall = ipc.lastCall("config_set");
+    expect(setCall?.params).toHaveProperty(
+      "body.path",
       "services.tts.providers.elevenlabs.voiceId",
     );
   });
@@ -388,8 +374,9 @@ describe("tts voice — active-provider routing", () => {
     const { exitCode } = await runCommand(["tts", "voice", "abc123"]);
 
     expect(exitCode).toBe(0);
-    const setCall = ipcCalls.find((c) => c.method === "config_set");
-    expect(setCall!.params.body.path).toBe(
+    const setCall = ipc.lastCall("config_set");
+    expect(setCall?.params).toHaveProperty(
+      "body.path",
       "services.tts.providers.elevenlabs.voiceId",
     );
   });
@@ -400,7 +387,7 @@ describe("tts voice — active-provider routing", () => {
     const { exitCode } = await runCommand(["tts", "voice"]);
 
     expect(exitCode).toBe(1);
-    expect(ipcCalls.find((c) => c.method === "config_set")).toBeUndefined();
+    expect(ipc.lastCall("config_set")).toBeUndefined();
   });
 
   test("--json emits the provider and path it wrote", async () => {

@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+beforeEach(() => {
+  ipc.on({}, () => _ipcResponse);
+});
 
 /**
- * Mock the IPC client and logger. The IPC mock returns configurable
- * responses so we can test success, failure, and unreachable paths.
- *
  * Do NOT mock secure-keys.js — daemon-credential-client falls back to it
  * for writes/deletes when the daemon is unreachable.
  */
@@ -13,15 +17,6 @@ let _ipcResponse: { ok: boolean; result?: unknown; error?: string } = {
   error: "Could not connect to assistant daemon. Is it running?",
 };
 
-let _lastIpcCall: { method: string; params: unknown } | null = null;
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params: unknown) => {
-    _lastIpcCall = { method, params };
-    return _ipcResponse;
-  },
-}));
-
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getSecureKeyAsync } from "../../security/secure-keys.js";
@@ -29,10 +24,6 @@ import {
   deleteSecureKeyViaDaemon,
   setSecureKeyViaDaemon,
 } from "./daemon-credential-client.js";
-
-function capturedIpcCall() {
-  return _lastIpcCall;
-}
 
 describe("daemon credential client", () => {
   beforeEach(() => {
@@ -194,7 +185,6 @@ describe("daemon credential client", () => {
   describe("IPC wire format", () => {
     test("set uses secrets_add with body-wrapped params", async () => {
       _ipcResponse = { ok: true, result: { success: true } };
-      _lastIpcCall = null;
 
       await setSecureKeyViaDaemon(
         "credential",
@@ -202,8 +192,8 @@ describe("daemon credential client", () => {
         "secret-pem-value",
       );
 
-      const captured = capturedIpcCall();
-      expect(captured).not.toBeNull();
+      const captured = ipc.lastCall();
+      expect(captured).toBeDefined();
       expect(captured?.method).toBe("secrets_add");
       expect(captured?.params).toEqual({
         body: {
@@ -216,12 +206,11 @@ describe("daemon credential client", () => {
 
     test("delete uses secrets_delete with body-wrapped params", async () => {
       _ipcResponse = { ok: true, result: { success: true } };
-      _lastIpcCall = null;
 
       await deleteSecureKeyViaDaemon("credential", "github-app:pem");
 
-      const captured = capturedIpcCall();
-      expect(captured).not.toBeNull();
+      const captured = ipc.lastCall();
+      expect(captured).toBeDefined();
       expect(captured?.method).toBe("secrets_delete");
       expect(captured?.params).toEqual({
         body: { type: "credential", name: "github-app:pem" },
@@ -231,13 +220,12 @@ describe("daemon credential client", () => {
     test("delete carries the caller's force choice past the in-use guard", async () => {
       // GIVEN a daemon that accepts the delete
       _ipcResponse = { ok: true, result: { success: true } };
-      _lastIpcCall = null;
 
       // WHEN the caller forces the delete
       await deleteSecureKeyViaDaemon("api_key", "agentrouter", true);
 
       // THEN `force` rides along in the request body
-      const captured = capturedIpcCall();
+      const captured = ipc.lastCall();
       expect(captured?.params).toEqual({
         body: { type: "api_key", name: "agentrouter", force: true },
       });

@@ -6,32 +6,25 @@
  * `active` reads via config_get and writes via config_patch.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-let lastIpcCall: { method: string; params?: any } | null = null;
-let ipcCalls: { method: string; params?: any }[] = [];
+import { mockIpc } from "../../__tests__/requests-mock.js";
+
+const ipc = await mockIpc("cli");
+
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,
   result: {},
 };
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    ipcCalls.push({ method, params });
-    return mockIpcResult;
-  },
-}));
 
 const { attachProfilesSubcommand } = await import("./inference-profiles.js");
 const { applyCommandHelp } = await import("../lib/cli-command-help.js");
 const { inferenceHelp } = await import("./inference.help.js");
 
 beforeEach(() => {
-  lastIpcCall = null;
-  ipcCalls = [];
+  ipc.on({}, () => mockIpcResult);
   mockIpcResult = { ok: true, result: {} };
   process.exitCode = 0;
 });
@@ -76,13 +69,13 @@ describe("profiles list", () => {
   test("calls inference_profiles_list", async () => {
     mockIpcResult = { ok: true, result: { profiles: [] } };
     await run(["profiles", "list"]);
-    expect(lastIpcCall?.method).toBe("inference_profiles_list");
+    expect(ipc.lastCall()?.method).toBe("inference_profiles_list");
   });
 
   test("bare `profiles` runs list", async () => {
     mockIpcResult = { ok: true, result: { profiles: [] } };
     const { exitCode } = await run(["profiles"]);
-    expect(lastIpcCall?.method).toBe("inference_profiles_list");
+    expect(ipc.lastCall()?.method).toBe("inference_profiles_list");
     expect(exitCode).toBe(0);
   });
 });
@@ -91,7 +84,7 @@ describe("profiles create", () => {
   test("requires --provider", async () => {
     const { exitCode } = await run(["profiles", "create", "p", "--model", "m"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("requires --model", async () => {
@@ -103,7 +96,7 @@ describe("profiles create", () => {
       "anthropic",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("maps flags onto the create body with thinking→boolean and numeric parse", async () => {
@@ -132,12 +125,12 @@ describe("profiles create", () => {
       "--allow-unlisted",
       "--allow-unavailable",
     ]);
-    const createCall = ipcCalls.find(
-      (c) => c.method === "inference_profiles_create",
-    );
+    const createCall = ipc
+      .calls()
+      .find((c) => c.method === "inference_profiles_create");
     expect(createCall).toBeDefined();
     // The save is followed by the advisory probe call.
-    expect(ipcCalls.at(-1)?.method).toBe("inference_profiles_validate");
+    expect(ipc.calls().at(-1)?.method).toBe("inference_profiles_validate");
     expect(createCall?.params?.body).toEqual({
       name: "p",
       provider: "anthropic",
@@ -217,7 +210,7 @@ describe("profiles create", () => {
       "lots",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("rejects an invalid --thinking value", async () => {
@@ -233,7 +226,7 @@ describe("profiles create", () => {
       "maybe",
     ]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -244,21 +237,21 @@ describe("profiles update", () => {
       result: { ok: true, name: "p", entry: {}, warnings: [] },
     };
     await run(["profiles", "update", "p", "--effort", "low"]);
-    const updateCall = ipcCalls.find(
-      (c) => c.method === "inference_profiles_update",
-    );
+    const updateCall = ipc
+      .calls()
+      .find((c) => c.method === "inference_profiles_update");
     expect(updateCall?.params).toEqual({
       pathParams: { name: "p" },
       body: { effort: "low" },
     });
     // The save is followed by the advisory probe call.
-    expect(ipcCalls.at(-1)?.method).toBe("inference_profiles_validate");
+    expect(ipc.calls().at(-1)?.method).toBe("inference_profiles_validate");
   });
 
   test("refuses an empty update", async () => {
     const { exitCode } = await run(["profiles", "update", "p"]);
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 });
 
@@ -266,8 +259,8 @@ describe("profiles delete", () => {
   test("sends the name as a path param", async () => {
     mockIpcResult = { ok: true, result: { ok: true, name: "p" } };
     await run(["profiles", "delete", "p"]);
-    expect(lastIpcCall?.method).toBe("inference_profiles_delete");
-    expect(lastIpcCall?.params).toEqual({ pathParams: { name: "p" } });
+    expect(ipc.lastCall()?.method).toBe("inference_profiles_delete");
+    expect(ipc.lastCall()?.params).toEqual({ pathParams: { name: "p" } });
   });
 });
 
@@ -278,7 +271,7 @@ describe("profiles active", () => {
       result: { llm: { activeProfile: "balanced" } },
     };
     const { stdout } = await run(["profiles", "active"]);
-    expect(lastIpcCall?.method).toBe("config_get");
+    expect(ipc.lastCall()?.method).toBe("config_get");
     expect(stdout).toContain("balanced");
   });
 
@@ -288,8 +281,8 @@ describe("profiles active", () => {
       result: { ok: true, activeProfile: "my-fast" },
     };
     const { stdout } = await run(["profiles", "active", "my-fast"]);
-    expect(lastIpcCall?.method).toBe("inference_profiles_set_active");
-    expect(lastIpcCall?.params).toEqual({ body: { name: "my-fast" } });
+    expect(ipc.lastCall()?.method).toBe("inference_profiles_set_active");
+    expect(ipc.lastCall()?.params).toEqual({ body: { name: "my-fast" } });
     expect(stdout).toContain("active profile set to my-fast");
   });
 
@@ -299,7 +292,7 @@ describe("profiles active", () => {
       error: 'Profile "balancd" does not exist. Valid profiles: balanced, ...',
     };
     const { exitCode } = await run(["profiles", "active", "balancd"]);
-    expect(lastIpcCall?.method).toBe("inference_profiles_set_active");
+    expect(ipc.lastCall()?.method).toBe("inference_profiles_set_active");
     expect(exitCode).toBe(1);
   });
 });
