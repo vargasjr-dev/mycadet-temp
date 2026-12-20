@@ -143,11 +143,6 @@ mock.module("openai", () => ({
 // deliberately NOT mocked: it is part of what this test exercises.
 // ---------------------------------------------------------------------------
 
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => ({ name: "mock-provider" }),
-  initializeProviders: async () => {},
-}));
-
 mock.module("../prompts/system-prompt.js", () => ({
   buildSystemPrompt: () => "system prompt",
 }));

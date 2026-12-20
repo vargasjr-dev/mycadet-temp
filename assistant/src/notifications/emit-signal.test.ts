@@ -43,16 +43,6 @@ mock.module("../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: async () => gatewayGuardians,
 }));
 
-mock.module("./adapters/macos.js", () => ({
-  CadetAdapter: class {
-    constructor(_broadcastFn: unknown) {}
-  },
-}));
-
-mock.module("./adapters/telegram.js", () => ({
-  TelegramAdapter: class {},
-}));
-
 mock.module("./broadcaster.js", () => ({
   NotificationBroadcaster: class {
     constructor(_adapters: unknown[]) {}

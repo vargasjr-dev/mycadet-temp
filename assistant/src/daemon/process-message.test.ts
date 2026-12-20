@@ -138,11 +138,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: () => {},
-  updateMetaFile: () => {},
-}));
-
 mock.module("./conversation-store.js", () => ({
   getOrCreateConversation: async () => {
     if (!activeConversation) {

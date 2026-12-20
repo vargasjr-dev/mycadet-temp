@@ -256,12 +256,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   },
 }));
 
-// The wake's tail persistence syncs each row to the disk view. Stub it so
-// unit tests don't touch the filesystem.
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: () => {},
-}));
-
 // The daemon event boundary. `emitWakeAgentEvent` translates each agent
 // event to a wire frame and broadcasts it; `broadcastWakeSurface` broadcasts
 // the ui_surface card. Route both back to the originating conversation's

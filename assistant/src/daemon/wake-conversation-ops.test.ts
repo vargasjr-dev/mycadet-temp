@@ -1,13 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: () => {},
-}));
-
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import {
   createConversation,
