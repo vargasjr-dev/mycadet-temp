@@ -383,7 +383,7 @@ describe("getSubagentDetail route resolution", () => {
   });
 
   test("settles a durable row still marked active into interrupted", () => {
-    // `setDbReady(true)` precedes `rehydrateFromDb()` during daemon startup, so
+    // `finishMigrations()` precedes `rehydrateFromDb()` during daemon startup, so
     // a record can still carry its pre-crash status while the manager knows
     // nothing about it. Nothing runs without an in-memory entry, so `running`
     // on an orphaned row is stale: report what the rehydration will write.

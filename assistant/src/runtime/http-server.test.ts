@@ -31,10 +31,6 @@ import { getAppDirPath } from "../apps/app-store.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
 import type { Conversation } from "../daemon/conversation.js";
 import {
-  getDbMigrationReadiness,
-  setDbReady,
-} from "../daemon/daemon-readiness.js";
-import {
   beginShutdown,
   resetReadinessForTest,
 } from "../daemon/daemon-readiness.js";
@@ -2612,10 +2608,8 @@ const PROXY_GRANT_IDENTITY = {
 describe("GET /pages/:appId enforces its route policy", () => {
   let server: InstanceType<typeof RuntimeHttpServer>;
   let port = 0;
-  let wasReady: boolean;
 
   beforeAll(async () => {
-    wasReady = getDbMigrationReadiness().ready;
     // Real store row + real dist/index.html in the per-process workspace.
     seedApp({ id: APP_ID, name: "Test App" });
     const appDir = getAppDirPath(APP_ID);
@@ -2624,7 +2618,6 @@ describe("GET /pages/:appId enforces its route policy", () => {
       join(appDir, "dist", "index.html"),
       '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
     );
-    setDbReady(true);
     server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
     await server.start();
     port = server.actualPort;
@@ -2632,7 +2625,6 @@ describe("GET /pages/:appId enforces its route policy", () => {
 
   afterAll(async () => {
     await server?.stop();
-    setDbReady(wasReady);
   });
 
   function fetchPage(

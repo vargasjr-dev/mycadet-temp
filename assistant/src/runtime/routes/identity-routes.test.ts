@@ -19,10 +19,11 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import {
+  finishMigrations,
   resetReadinessForTest,
   setDbMigrating,
   setDbMigrationFailed,
-  setDbReady,
+  setStartupComplete,
 } from "../../daemon/daemon-readiness.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { getWorkspaceDir } from "../../util/layout.js";
@@ -141,7 +142,6 @@ beforeEach(() => {
   rmSync(join(getWorkspaceDir(), "IDENTITY.md"), { force: true });
   rmSync(join(getWorkspaceDir(), "SOUL.md"), { force: true });
   resetReadinessForTest();
-  setDbReady(true);
 });
 
 afterEach(async () => {
@@ -448,17 +448,6 @@ describe("identity routes — /readyz readiness gate", () => {
     await cesRecordBackend.close();
   });
 
-  test("returns 200 before startup and DB readiness", async () => {
-    resetReadinessForTest();
-    setDbReady(false);
-    const res = handleReadyz();
-    expect(res.status).toBe(200);
-    const body = jsonObjectSchema.parse(await res.json());
-    expect(body.status).toBe("migrating");
-    expect(body.ready).toBe(false);
-    expect(jsonObjectSchema.parse(body.dbMigrations).state).toBe("not_started");
-  });
-
   test("returns 200 with the migrating body while DB migrations are running", async () => {
     setDbMigrating();
     const res = handleReadyz();
@@ -472,9 +461,12 @@ describe("identity routes — /readyz readiness gate", () => {
   });
 
   test("returns 503 when DB migrations fail", async () => {
+    setDbMigrating();
     setDbMigrationFailed(new Error("migration failed"), {
       failedMigrations: [{ name: "flakyStep", error: "transient failure" }],
     });
+    finishMigrations();
+    setStartupComplete();
     const res = handleReadyz();
     expect(res.status).toBe(503);
     const body = jsonObjectSchema.parse(await res.json());
@@ -488,7 +480,6 @@ describe("identity routes — /readyz readiness gate", () => {
 
   test("stays not-ready with a ces-connecting body while CES is down", async () => {
     resetReadinessForTest();
-    setDbReady(true);
     await cesRecordBackend.close();
 
     const res = handleReadyz();
@@ -505,7 +496,6 @@ describe("identity routes — /readyz readiness gate", () => {
 
   test("returns 200 with the ok body once CES is connected and migrations are done", async () => {
     resetReadinessForTest();
-    setDbReady(true);
     if (!cesServer.listening) {
       await cesServer.start();
     }

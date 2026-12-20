@@ -430,7 +430,7 @@ describe("reconcileSubagents route", () => {
   });
 
   test("settles an orphaned durable row still marked active", () => {
-    // The startup window: `setDbReady(true)` precedes `rehydrateFromDb()`, so
+    // The startup window: `finishMigrations()` precedes `rehydrateFromDb()`, so
     // a reconcile can read a pre-crash `running` row while the manager is
     // still empty. Nothing can be running without an in-memory entry.
     upsertSubagentRecord(record({ status: "running" }));
