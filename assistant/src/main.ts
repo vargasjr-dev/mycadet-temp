@@ -37,12 +37,9 @@ import { startCliIpcServer } from "./ipc/assistant-server.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
-import { seedOAuthProviders } from "./oauth/seed-providers.js";
+import { startOAuthProviders } from "./oauth/start.js";
 import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
-import {
-  initializeDb,
-  type InitializeDbResult,
-} from "./persistence/db-init.js";
+import { initializeDb } from "./persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
@@ -108,8 +105,6 @@ async function main(): Promise<void> {
   // after it.
   recordDaemonBootTime(startupStartedAt);
 
-  setDbMigrating();
-
   // The PID stays published until all other tasks have drained.
   const tasks: Task[] = [
     startPidFile,
@@ -119,6 +114,7 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
+    startOAuthProviders,
     startWorkspaceMigrations,
     startTwilioProvider,
     startCommitEnrichmentService,
@@ -164,13 +160,12 @@ async function main(): Promise<void> {
 }
 
 async function initializeWorkspace(): Promise<void> {
+  setDbMigrating();
   log.info("Assistant startup: initializing DB");
   ensurePromptFiles();
 
-  // Workspace migrations need an open database even on a degraded boot.
-  let initResult: InitializeDbResult | undefined;
   try {
-    initResult = await initializeDb();
+    const initResult = await initializeDb();
     // Clear the previous boot's lease before yielding to HTTP.
     clearLifecycleQuiesce();
     // Never reuse a sequence number already served to a client. The anchor
@@ -197,16 +192,6 @@ async function initializeWorkspace(): Promise<void> {
       { err },
       "DB initialization failed — continuing startup in degraded mode",
     );
-  }
-
-  if (!initResult) {
-    return;
-  }
-
-  try {
-    seedOAuthProviders();
-  } catch (err) {
-    log.warn({ err }, "OAuth provider seeding failed — continuing startup");
   }
 }
 

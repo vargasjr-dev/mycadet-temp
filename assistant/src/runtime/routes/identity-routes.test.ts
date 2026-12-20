@@ -141,7 +141,7 @@ beforeEach(() => {
   rmSync(getHatchedSidecarPath(), { force: true });
   rmSync(join(getWorkspaceDir(), "IDENTITY.md"), { force: true });
   rmSync(join(getWorkspaceDir(), "SOUL.md"), { force: true });
-  resetReadinessForTest();
+  finishMigrations();
 });
 
 afterEach(async () => {
@@ -479,7 +479,6 @@ describe("identity routes — /readyz readiness gate", () => {
   });
 
   test("stays not-ready with a ces-connecting body while CES is down", async () => {
-    resetReadinessForTest();
     await cesRecordBackend.close();
 
     const res = handleReadyz();
@@ -495,7 +494,6 @@ describe("identity routes — /readyz readiness gate", () => {
   });
 
   test("returns 200 with the ok body once CES is connected and migrations are done", async () => {
-    resetReadinessForTest();
     if (!cesServer.listening) {
       await cesServer.start();
     }

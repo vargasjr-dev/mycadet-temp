@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -41,6 +42,10 @@ import {
   mockFetch,
   resetMockFetch,
 } from "../__tests__/mock-fetch.js";
+import {
+  resetReadinessForTest,
+  setDbMigrating,
+} from "../daemon/daemon-readiness.js";
 import { getDb } from "../persistence/db-connection.js";
 import { getSqliteFrom } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -70,6 +75,7 @@ import {
   upsertApp,
 } from "./oauth-store.js";
 import { seedOAuthProviders } from "./seed-providers.js";
+import { startOAuthProviders } from "./start.js";
 
 await initializeDb();
 
@@ -113,6 +119,44 @@ afterAll(() => {
 
 describe("provider operations", () => {
   describe("seedProviders", () => {
+    afterEach(resetReadinessForTest);
+
+    test("an unchanged boot writes no provider rows and only changed or missing rows are synced", () => {
+      startOAuthProviders();
+      expect(getProvider("github")).toBeUndefined();
+      setDbMigrating();
+      const changes = getSqliteFrom(getDb()).query<{ count: number }, []>(
+        "SELECT total_changes() AS count",
+      );
+      startOAuthProviders();
+      const original = getProvider("google");
+      expect(original).toBeDefined();
+      const before = changes.get();
+      startOAuthProviders();
+      expect(changes.get()).toEqual(before);
+
+      getDb()
+        .update(oauthProviders)
+        .set({ displayLabel: "Stale", baseUrl: "https://custom.example" })
+        .where(eq(oauthProviders.provider, "google"))
+        .run();
+      getDb()
+        .delete(oauthProviders)
+        .where(eq(oauthProviders.provider, "github"))
+        .run();
+      const dirty = changes.get()!.count;
+      startOAuthProviders();
+      expect(changes.get()?.count).toBe(dirty + 2);
+      expect(getProvider("github")).toBeDefined();
+      expect(getProvider("google")).toMatchObject({
+        displayLabel: original?.displayLabel,
+        baseUrl: "https://custom.example",
+        createdAt: original?.createdAt,
+      });
+      startOAuthProviders();
+      expect(changes.get()?.count).toBe(dirty + 2);
+    });
+
     test("creates rows for new providers", () => {
       seedProviders([
         {

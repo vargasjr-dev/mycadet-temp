@@ -43,7 +43,7 @@ import {
 } from "@mycadet/ipc-server-utils";
 
 import {
-  getDbMigrationReadiness,
+  getDbMigrationReport,
   isDbMigrationGateBypassed,
   isShuttingDown,
 } from "../daemon/daemon-readiness.js";
@@ -728,7 +728,7 @@ export function buildReadinessGateResponse(
   if (method === "$cancel" || isDbMigrationGateBypassed(method)) {
     return null;
   }
-  const readiness = getDbMigrationReadiness();
+  const readiness = getDbMigrationReport();
   if (readiness.state === "ready") {
     return null;
   }
@@ -737,7 +737,7 @@ export function buildReadinessGateResponse(
     error: `Database migrations ${readiness.state}; IPC method '${method}' is temporarily unavailable`,
     statusCode: 503,
     errorCode: "DB_MIGRATIONS_UNAVAILABLE",
-    errorDetails: { ...readiness, ready: false },
+    errorDetails: readiness,
   };
 }
 

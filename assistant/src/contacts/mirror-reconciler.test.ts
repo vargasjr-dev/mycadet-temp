@@ -17,6 +17,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { ContactsIdentitySnapshotIpcResponse } from "@mycadet/gateway-client/gateway-ipc-contracts";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+
 let snapshot: ContactsIdentitySnapshotIpcResponse = { ok: true, contacts: [] };
 const ipcCallPersistentMock = mock(async (method: string) => {
   if (method !== "contacts_identity_snapshot") {
@@ -94,6 +96,8 @@ function gatewayContact(opts: {
     })),
   };
 }
+
+useCompletedMigrations();
 
 beforeEach(() => {
   resetContactTables();

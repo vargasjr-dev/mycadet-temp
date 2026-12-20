@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import {
@@ -136,6 +137,8 @@ function resetTables() {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+useCompletedMigrations();
 
 describe("runtime call routes — HTTP layer", () => {
   let server: RuntimeHttpServer;

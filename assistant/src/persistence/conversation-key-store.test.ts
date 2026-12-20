@@ -8,6 +8,7 @@
  */
 import { describe, expect, mock, test } from "bun:test";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
 
 let cancelledId: string | undefined;
@@ -50,6 +51,8 @@ import { initializeDb } from "./db-init.js";
 import { conversationKeys, conversations } from "./schema/conversations.js";
 
 await initializeDb();
+
+useCompletedMigrations();
 
 describe("POST /v1/conversations/:id/cancel", () => {
   const cancelRoute = ROUTES.find(

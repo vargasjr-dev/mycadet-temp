@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type {
   TurnChannelContext,
@@ -19,6 +20,8 @@ import {
   processMessageInBackground,
 } from "./process-message.js";
 import type { TrustContext } from "./trust-context-types.js";
+
+useCompletedMigrations();
 
 describe("deriveIngressIdempotencyKey", () => {
   test("an explicit clientMessageId wins", () => {

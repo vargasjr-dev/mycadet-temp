@@ -3,6 +3,7 @@ import { afterAll, beforeAll } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { ROUTES } from "../runtime/routes/index.js";
@@ -62,6 +63,8 @@ function insertAssistantMessage(
     })
     .run();
 }
+
+useCompletedMigrations();
 
 describe("conversation-attention-store", () => {
   beforeEach(() => {

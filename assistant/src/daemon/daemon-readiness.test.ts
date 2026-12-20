@@ -25,9 +25,14 @@ describe("daemon-readiness", () => {
     resetReadinessForTest();
   });
 
-  test("defaults to DB ready outside lifecycle", () => {
-    expect(getDbMigrationReadiness().state).toBe("ready");
+  test("defaults to not started", () => {
+    expect(getDbMigrationReadiness().state).toBe("not_started");
     expect(isStartupComplete()).toBe(false);
+  });
+
+  test("a worker can record migrations completed by its parent", () => {
+    finishMigrations();
+    expect(getDbMigrationReadiness()).toEqual({ state: "ready" });
   });
 
   test("database access opens before the remaining startup tasks finish", () => {
@@ -67,7 +72,7 @@ describe("daemon-readiness", () => {
     setDbMigrating();
     setStartupComplete();
     resetReadinessForTest();
-    expect(getDbMigrationReadiness().state).toBe("ready");
+    expect(getDbMigrationReadiness().state).toBe("not_started");
     expect(isStartupComplete()).toBe(false);
   });
 
@@ -112,6 +117,25 @@ describe("DB migration readiness HTTP gate", () => {
     await server?.stop();
     server = null;
     resetReadinessForTest();
+  });
+
+  test("before migrations the daemon reports not_started and refuses database work", async () => {
+    await startServer();
+    const probe = await fetch(`http://127.0.0.1:${port}/readyz`);
+    expect(probe.status).toBe(200);
+    expect(await probe.json()).toMatchObject({
+      ready: false,
+      dbMigrations: {
+        ready: false,
+        state: "not_started",
+        reason: "db_migrations_not_started",
+      },
+    });
+    const response = await fetch(url("/conversations"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      reason: "db_migrations_not_started",
+    });
   });
 
   test("returns 503 for DB-backed API routes while migrations are running", async () => {

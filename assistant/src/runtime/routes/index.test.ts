@@ -12,6 +12,7 @@ import { afterAll, beforeEach } from "bun:test";
 import { z } from "zod";
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { routeDefinitionsToIpcMethods } from "../../ipc/routes/route-adapter.js";
 import {
   addMessage,
@@ -33,6 +34,8 @@ const EXPECTED_OPERATION_IDS = [
   "inference_callsites_list",
   "inference_callsites_get",
 ] as const;
+
+useCompletedMigrations();
 
 describe("inference route registration", () => {
   test("every inference operationId is registered in the aggregated ROUTES array", () => {

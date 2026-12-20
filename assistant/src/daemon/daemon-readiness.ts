@@ -23,18 +23,10 @@ export type DbMigrationFailureDetails = {
 
 export type DbMigrationReadiness =
   | { state: "ready" }
-  | {
-      state: "running" | "failed";
-      reason: "db_migrations_running" | "db_migrations_failed";
-      error?: string;
-      failedMigrations?: FailedMigrationDetail[];
-      deferredMigrations?: DeferredMigrationDetail[];
-      validationError?: string;
-    };
+  | { state: "not_started" | "running" }
+  | ({ state: "failed"; error?: string } & DbMigrationFailureDetails);
 
-let dbMigrationReadiness: DbMigrationReadiness = {
-  state: "ready",
-};
+let dbMigrationReadiness: DbMigrationReadiness = { state: "not_started" };
 
 /**
  * Operations that must stay answerable while DB migrations are not ready:
@@ -81,17 +73,15 @@ export function isDbMigrationGateBypassed(operation: string): boolean {
 
 // Workspace migrations also run after a database migration failure.
 // Finishing that work must preserve the failure and its repair diagnostics.
+// The schedule worker learns about completion at spawn without running migrations itself.
 export function finishMigrations(): void {
-  if (dbMigrationReadiness.state === "running") {
+  if (dbMigrationReadiness.state !== "failed") {
     dbMigrationReadiness = { state: "ready" };
   }
 }
 
 export function setDbMigrating(): void {
-  dbMigrationReadiness = {
-    state: "running",
-    reason: "db_migrations_running",
-  };
+  dbMigrationReadiness = { state: "running" };
 }
 
 export function setDbMigrationFailed(
@@ -100,7 +90,6 @@ export function setDbMigrationFailed(
 ): void {
   dbMigrationReadiness = {
     state: "failed",
-    reason: "db_migrations_failed",
     ...(error === undefined
       ? {}
       : { error: error instanceof Error ? error.message : String(error) }),
@@ -114,6 +103,19 @@ export function setDbMigrationFailed(
 
 export function getDbMigrationReadiness(): DbMigrationReadiness {
   return dbMigrationReadiness;
+}
+
+// HTTP and IPC clients still consume ready and reason on unavailable responses.
+export function getDbMigrationReport() {
+  const migrations = getDbMigrationReadiness();
+  if (migrations.state === "ready") {
+    return { ...migrations, ready: true };
+  }
+  return {
+    ...migrations,
+    ready: false,
+    reason: `db_migrations_${migrations.state}`,
+  };
 }
 
 // One-way latch: once startup completes it stays complete for the process
@@ -138,6 +140,6 @@ export function isShuttingDown(): boolean {
 
 export function resetReadinessForTest(): void {
   shuttingDown = false;
-  dbMigrationReadiness = { state: "ready" };
+  dbMigrationReadiness = { state: "not_started" };
   startupComplete = false;
 }

@@ -69,7 +69,11 @@ import {
   updateSchedule,
   upsertDeclaredSchedule,
 } from "./schedule-store.js";
-import { runDueSchedulesOnce, runScheduleOnce } from "./scheduler.js";
+import {
+  runDueSchedulesOnce,
+  runScheduleOnce,
+  startScheduler,
+} from "./scheduler.js";
 
 let locked = false;
 mock.module("../daemon/disk-pressure-background-gate.js", () => ({
@@ -427,6 +431,10 @@ beforeEach(() => {
   db.run("DELETE FROM tasks");
   db.run("DELETE FROM messages");
   db.run("DELETE FROM conversations");
+});
+
+test("does not start the scheduler or worker before migrations complete", () => {
+  expect(startScheduler()).toBeUndefined();
 });
 
 describe("scheduler disk pressure gate", () => {
