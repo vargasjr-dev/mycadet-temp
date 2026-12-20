@@ -74,7 +74,6 @@ import {
   updateProvider,
   upsertApp,
 } from "./oauth-store.js";
-import { seedOAuthProviders } from "./seed-providers.js";
 import { startOAuthProviders } from "./start.js";
 
 await initializeDb();
@@ -588,8 +587,9 @@ describe("provider operations", () => {
       expect(row!.revokeUrl).toBe("https://revoke-v2.example.com");
     });
 
-    test("seedOAuthProviders seeds Google, Twitter, and Linear with revoke config and leaves other providers null", () => {
-      seedOAuthProviders();
+    test("startOAuthProviders seeds Google, Twitter, and Linear with revoke config and leaves other providers null", () => {
+      setDbMigrating();
+      startOAuthProviders();
 
       const google = getProvider("google");
       expect(google).toBeDefined();
@@ -628,13 +628,14 @@ describe("provider operations", () => {
       expect(outlook!.revokeUrl).toBeNull();
     });
 
-    test("seedOAuthProviders seeds google with a host-only base URL", () => {
-      seedOAuthProviders();
+    test("startOAuthProviders seeds google with a host-only base URL", () => {
+      setDbMigrating();
+      startOAuthProviders();
       const google = getProvider("google");
       expect(google!.baseUrl).toBe("https://www.googleapis.com");
     });
 
-    test("seedOAuthProviders advances a stale gmail-scoped google base URL to the host-only default", () => {
+    test("startOAuthProviders advances a stale gmail-scoped google base URL to the host-only default", () => {
       // Simulate a pre-existing install seeded with the old mailbox-scoped base
       // URL, then preserved by seedProviders' COALESCE on subsequent startups.
       seedProviders([
@@ -650,12 +651,13 @@ describe("provider operations", () => {
         "https://gmail.googleapis.com/gmail/v1/users/me",
       );
 
-      seedOAuthProviders();
+      setDbMigrating();
+      startOAuthProviders();
 
       expect(getProvider("google")!.baseUrl).toBe("https://www.googleapis.com");
     });
 
-    test("seedOAuthProviders leaves a user-customized google base URL untouched", () => {
+    test("startOAuthProviders leaves a user-customized google base URL untouched", () => {
       seedProviders([
         {
           provider: "google",
@@ -666,7 +668,8 @@ describe("provider operations", () => {
         },
       ]);
 
-      seedOAuthProviders();
+      setDbMigrating();
+      startOAuthProviders();
 
       expect(getProvider("google")!.baseUrl).toBe(
         "https://proxy.internal.example/google",

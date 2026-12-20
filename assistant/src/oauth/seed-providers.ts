@@ -1,15 +1,6 @@
 import type { IntegrationCategory } from "@mycadet/service-contracts/integration-categories";
 
 import type { AvailableScopes } from "./connect-types.js";
-import { migrateProviderBaseUrl, seedProviders } from "./oauth-store.js";
-
-/**
- * Base URL the google provider was seeded with before it multiplexed products
- * behind the host-only `https://www.googleapis.com` base. Rows carrying exactly
- * this value are advanced to the current default on startup; user-customized
- * base URLs are left alone.
- */
-const STALE_GOOGLE_BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 /**
  * The hosts a Slack credential may be sent to, shared by the person-identity
@@ -38,21 +29,7 @@ const SLACK_PROVIDER_INJECTION_TEMPLATES: NonNullable<
 /**
  * Protocol-level seed data for each well-known OAuth provider.
  *
- * These values are upserted into the `oauth_providers` SQLite table on
- * every startup. Only Cadet implementation fields (authorizeUrl, tokenExchangeUrl,
- * refreshUrl, tokenEndpointAuthMethod, userinfoUrl, authorizeParams,
- * pingUrl, pingMethod, pingHeaders, pingBody, revokeUrl, revokeBodyTemplate,
- * loopbackPort, injectionTemplates, appType, setupNotes,
- * identityUrl, identityMethod, identityHeaders, identityBody,
- * identityResponsePaths, identityFormat, identityOkField,
- * scopeSeparator)
- * and display metadata (displayLabel,
- * description, dashboardUrl, clientIdPlaceholder, requiresClientSecret,
- * logoUrl)
- * are overwritten on subsequent startups.
- * defaultScopes and availableScopes are also overwritten on subsequent
- * startups so that upstream scope additions (e.g. new Gmail API scopes)
- * propagate to existing installations.
+ * Startup syncs missing or changed rows. The store preserves custom base URLs.
  */
 export const PROVIDER_SEED_DATA: Record<
   string,
@@ -1615,25 +1592,3 @@ export const PROVIDER_SEED_DATA: Record<
 };
 
 export const SEEDED_PROVIDER_KEYS = new Set(Object.keys(PROVIDER_SEED_DATA));
-
-/**
- * Seed the oauth_providers table with well-known provider configurations.
- * Uses INSERT … ON CONFLICT DO UPDATE so seed-data corrections propagate
- * to existing installations. Safe to call on every startup.
- */
-export function seedOAuthProviders(): void {
-  seedProviders(Object.values(PROVIDER_SEED_DATA));
-
-  // seedProviders preserves an existing baseUrl via COALESCE, so a corrected
-  // seed default never reaches rows created with the old value. Advance the
-  // google row off its stale mailbox-scoped default without clobbering a
-  // user-customized base URL.
-  const nextGoogleBaseUrl = PROVIDER_SEED_DATA.google.baseUrl;
-  if (nextGoogleBaseUrl) {
-    migrateProviderBaseUrl({
-      provider: "google",
-      staleBaseUrl: STALE_GOOGLE_BASE_URL,
-      nextBaseUrl: nextGoogleBaseUrl,
-    });
-  }
-}
