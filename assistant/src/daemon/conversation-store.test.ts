@@ -131,14 +131,6 @@ mock.module("../prompts/system-prompt.js", () => ({
   },
 }));
 
-mock.module("../prompts/persona-resolver.js", () => ({
-  resolvePersonaContext: () => ({
-    userPersona: undefined,
-    channelPersona: undefined,
-    userSlug: undefined,
-  }),
-}));
-
 mock.module("../workspace/turn-commit.js", () => ({
   commitTurnChanges: async () => {},
 }));
@@ -209,31 +201,6 @@ mock.module("../agent/loop.js", () => ({
       ];
     }
   },
-}));
-
-mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
-  ContextWindowManager: class {
-    estimateInputTokens() {
-      return 0;
-    }
-    get tokenCountInputs() {
-      return { systemPrompt: "", tools: undefined };
-    }
-    constructor() {}
-    updateConfig() {}
-    shouldCompact() {
-      return { needed: false, estimatedTokens: 0 };
-    }
-    async maybeCompact() {
-      return { compacted: false };
-    }
-    resetOverflowRecovery() {}
-  },
-  createContextSummaryMessage: () => ({
-    role: "user",
-    content: [{ type: "text", text: "summary" }],
-  }),
-  getSummaryFromContextMessage: () => null,
 }));
 
 function resetAcquireState(): void {

@@ -73,9 +73,6 @@ mock.module("../persistence/subagent-store.js", () => ({
 mock.module("../tools/background-tool-registry.js", () => ({
   hasBackgroundToolWork: () => toolsPending,
 }));
-mock.module("../runtime/agent-wake-queue.js", () => ({
-  hasPendingAgentWake: () => false,
-}));
 mock.module("./events-store.js", () => ({
   hasNotifiedSourceContextSince: (id: string) => notifiedContexts.has(id),
 }));

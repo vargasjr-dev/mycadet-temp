@@ -143,9 +143,6 @@ mock.module("openai", () => ({
 // deliberately NOT mocked: it is part of what this test exercises.
 // ---------------------------------------------------------------------------
 
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
 mock.module("../config/skills.js", () => ({
   loadSkillCatalog: () => [],
   loadSkillBySelector: () => ({ skill: null }),
@@ -268,30 +265,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   ),
   updateMessageContent: mock(writeStoredContent),
   finalizeMessageContent: writeStoredContent,
-}));
-
-mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
-  ContextWindowManager: class {
-    estimateInputTokens() {
-      return 0;
-    }
-    get tokenCountInputs() {
-      return { systemPrompt: "", tools: undefined };
-    }
-    updateConfig() {}
-    shouldCompact() {
-      return { needed: false, estimatedTokens: 0 };
-    }
-    async maybeCompact() {
-      return { compacted: false };
-    }
-    resetOverflowRecovery() {}
-  },
-  createContextSummaryMessage: () => ({
-    role: "user",
-    content: [{ type: "text", text: "summary" }],
-  }),
-  getSummaryFromContextMessage: () => null,
 }));
 
 mock.module("../workspace/top-level-scanner.js", () => ({

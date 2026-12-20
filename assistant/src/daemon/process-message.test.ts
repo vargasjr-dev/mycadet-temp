@@ -164,15 +164,6 @@ mock.module("./conversation-slash.js", () => ({
   resolveSlash: async (content: string) => resolveSlashForTest(content),
 }));
 
-mock.module("./host-cu-proxy.js", () => ({
-  HostCuProxy: class {},
-}));
-
-mock.module("./host-proxy-preactivation.js", () => ({
-  preactivateHostProxySkills: () => {},
-  shouldAttachHostProxyForCapability: () => false,
-}));
-
 function makeTestConversation() {
   const messages: Message[] = [];
   let turnChannelContext: TurnChannelContext | null = null;

@@ -3410,9 +3410,6 @@ describe("guardian card rows are not replayed as conversation history", () => {
   });
 });
 
-mock.module("../../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
 mock.module("../../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,

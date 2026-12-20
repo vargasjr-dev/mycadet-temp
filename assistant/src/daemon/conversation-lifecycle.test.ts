@@ -19,10 +19,6 @@ import { reinjectAttachmentPathAnnotations } from "./conversation-lifecycle.js";
 
 await initializeDb();
 
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-}));
-
 // Mutable store so each test can configure its own messages
 let mockDbMessages: Array<{
   id: string;

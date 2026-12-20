@@ -87,10 +87,6 @@ mock.module("../persistence/conversation-key-store.js", () => ({
   getOrCreateConversation: () => ({ conversationId: "conv-1" }),
 }));
 
-mock.module("../security/secret-ingress.js", () => ({
-  checkIngressForSecrets: () => ({ blocked: false }),
-}));
-
 // The preload's workspace is where getSignalsDir() resolves <workspace>/signals.
 const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
 const signalsDir = join(signalsRoot, "signals");
