@@ -8,7 +8,7 @@ import { totalmem } from "node:os";
 import { z } from "zod";
 
 import { getIsCloud } from "../../config/env-registry.js";
-import { getDbMigrationReadiness } from "../../daemon/daemon-readiness.js";
+import { getDbMigrationReport } from "../../daemon/daemon-readiness.js";
 import { parseIdentityFields } from "../../daemon/handlers/identity.js";
 import { getProfilerRuntimeStatus } from "../../daemon/profiler-run-store.js";
 import { getMaxRollbackVersion } from "../../persistence/migrations/run-migrations.js";
@@ -132,14 +132,14 @@ async function getDetailedHealth() {
   }
 
   const cesClient = getCesClient();
-  const dbMigrations = getDbMigrationReadiness();
+  const dbMigrations = getDbMigrationReport();
   const migrationHealthFields =
     dbMigrations.state === "ready"
       ? {}
       : {
           status: dbMigrations.state === "failed" ? "ERROR" : "MIGRATING",
           reason: dbMigrations.reason,
-          dbMigrations: { ...dbMigrations, ready: false },
+          dbMigrations,
         };
 
   return {
@@ -173,7 +173,7 @@ export async function handleDetailedHealth(): Promise<Response> {
 }
 
 type UnreadyDbMigrationReadiness = Exclude<
-  ReturnType<typeof getDbMigrationReadiness>,
+  ReturnType<typeof getDbMigrationReport>,
   { state: "ready" }
 >;
 
@@ -182,12 +182,12 @@ function dbMigrationUnavailableBody(dbMigrations: UnreadyDbMigrationReadiness) {
     status: dbMigrations.state === "failed" ? "error" : "starting",
     ready: false,
     reason: dbMigrations.reason,
-    dbMigrations: { ...dbMigrations, ready: false },
+    dbMigrations,
   };
 }
 
 export function dbMigrationUnavailableResponse(): Response | null {
-  const dbMigrations = getDbMigrationReadiness();
+  const dbMigrations = getDbMigrationReport();
   if (dbMigrations.state === "ready") {
     return null;
   }
@@ -198,14 +198,14 @@ export function dbMigrationUnavailableResponse(): Response | null {
 }
 
 export function handleReadyz(): Response {
-  const dbMigrations = getDbMigrationReadiness();
+  const dbMigrations = getDbMigrationReport();
   if (dbMigrations.state === "failed") {
     return Response.json(dbMigrationUnavailableBody(dbMigrations), {
       status: 503,
     });
   }
 
-  if (dbMigrations.state === "running") {
+  if (dbMigrations.state !== "ready") {
     // Probe contract: HTTP 200 keeps the k8s pod in service while migrations
     // run (the per-route gates shield the DB), but the body carries the real
     // state so programmatic callers — notably the CLI's readiness wait — can
@@ -215,7 +215,7 @@ export function handleReadyz(): Response {
       {
         status: "migrating",
         ready: false,
-        dbMigrations: { ...dbMigrations, ready: false },
+        dbMigrations,
       },
       { status: 200 },
     );

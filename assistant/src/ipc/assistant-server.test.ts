@@ -236,6 +236,7 @@ describe("AssistantIpcServer DB migration readiness gate", () => {
     expect(response?.errorDetails).toMatchObject({
       ready: false,
       state: "running",
+      reason: "db_migrations_running",
     });
   });
 
@@ -248,6 +249,7 @@ describe("AssistantIpcServer DB migration readiness gate", () => {
     expect(response?.errorDetails).toMatchObject({
       ready: false,
       state: "failed",
+      reason: "db_migrations_failed",
     });
   });
 

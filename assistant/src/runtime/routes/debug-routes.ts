@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { resolveCallSiteConfig } from "../../config/llm-resolver.js";
 import { getConfig } from "../../config/loader.js";
-import { getDbMigrationReadiness } from "../../daemon/daemon-readiness.js";
+import { getDbMigrationReport } from "../../daemon/daemon-readiness.js";
 import { countConversations } from "../../persistence/conversation-queries.js";
 import { getMemoryJobCounts } from "../../persistence/jobs-store.js";
 import { rawMemoryAll } from "../../persistence/raw-query.js";
@@ -122,25 +122,19 @@ const databaseDebugSchema = z.object({
  * migrations are running or have failed.
  */
 function getDatabaseDebugInfo() {
-  const readiness = getDbMigrationReadiness();
-  if (readiness.state === "ready") {
+  const readiness = getDbMigrationReport();
+  if (readiness.state !== "failed") {
     return {
-      ready: true as const,
-      state: "ready" as const,
+      ...readiness,
       failed: [],
       deferred: [],
     };
   }
+  const { failedMigrations, deferredMigrations, ...report } = readiness;
   return {
-    ready: false as const,
-    state: readiness.state,
-    reason: readiness.reason,
-    ...(readiness.error ? { error: readiness.error } : {}),
-    failed: readiness.failedMigrations ?? [],
-    deferred: readiness.deferredMigrations ?? [],
-    ...(readiness.validationError
-      ? { validationError: readiness.validationError }
-      : {}),
+    ...report,
+    failed: failedMigrations ?? [],
+    deferred: deferredMigrations ?? [],
   };
 }
 

@@ -6,6 +6,7 @@ import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
 import {
+  beginStartup,
   finishMigrations,
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
@@ -28,6 +29,14 @@ describe("daemon-readiness", () => {
   test("defaults to DB ready outside lifecycle", () => {
     expect(getDbMigrationReadiness().state).toBe("ready");
     expect(isStartupComplete()).toBe(false);
+  });
+
+  test("starting the daemon closes the gate before migrations begin", () => {
+    beginStartup();
+    finishMigrations();
+    expect(getDbMigrationReadiness()).toEqual({ state: "not_started" });
+    setDbMigrating();
+    expect(getDbMigrationReadiness()).toEqual({ state: "running" });
   });
 
   test("database access opens before the remaining startup tasks finish", () => {
@@ -112,6 +121,26 @@ describe("DB migration readiness HTTP gate", () => {
     await server?.stop();
     server = null;
     resetReadinessForTest();
+  });
+
+  test("before migrations the daemon reports not_started and refuses database work", async () => {
+    beginStartup();
+    await startServer();
+    const probe = await fetch(`http://127.0.0.1:${port}/readyz`);
+    expect(probe.status).toBe(200);
+    expect(await probe.json()).toMatchObject({
+      ready: false,
+      dbMigrations: {
+        ready: false,
+        state: "not_started",
+        reason: "db_migrations_not_started",
+      },
+    });
+    const response = await fetch(url("/conversations"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      reason: "db_migrations_not_started",
+    });
   });
 
   test("returns 503 for DB-backed API routes while migrations are running", async () => {

@@ -15,6 +15,7 @@ import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
+  beginStartup,
   setDbMigrating,
   setDbMigrationFailed,
   setStartupComplete,
@@ -78,6 +79,7 @@ async function main(): Promise<void> {
   // the event hub real clients subscribe to, so plugin-facing publishes made
   // here fan out locally rather than routing to the Assistant over IPC.
   markCurrentProcessAsMain();
+  beginStartup();
   // Before the first spawn: every child inherits this value and resets its
   // own, so the kernel OOM killer takes a tool or worker before the Assistant.
   const oomProtected = setOomScoreAdj(DAEMON_OOM_SCORE_ADJ);
@@ -107,8 +109,6 @@ async function main(): Promise<void> {
   // a live turn. Recorded before any turn can start so every live flag is at or
   // after it.
   recordDaemonBootTime(startupStartedAt);
-
-  setDbMigrating();
 
   // The PID stays published until all other tasks have drained.
   const tasks: Task[] = [
@@ -164,6 +164,7 @@ async function main(): Promise<void> {
 }
 
 async function initializeWorkspace(): Promise<void> {
+  setDbMigrating();
   log.info("Assistant startup: initializing DB");
   ensurePromptFiles();
 
