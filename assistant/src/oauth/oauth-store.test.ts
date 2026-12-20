@@ -113,6 +113,39 @@ afterAll(() => {
 
 describe("provider operations", () => {
   describe("seedProviders", () => {
+    test("an unchanged boot writes no provider rows and only changed or missing rows are synced", () => {
+      const changes = getSqliteFrom(getDb()).query<{ count: number }, []>(
+        "SELECT total_changes() AS count",
+      );
+      seedOAuthProviders();
+      const original = getProvider("google");
+      expect(original).toBeDefined();
+      const before = changes.get();
+      seedOAuthProviders();
+      expect(changes.get()).toEqual(before);
+
+      getDb()
+        .update(oauthProviders)
+        .set({ displayLabel: "Stale", baseUrl: "https://custom.example" })
+        .where(eq(oauthProviders.provider, "google"))
+        .run();
+      getDb()
+        .delete(oauthProviders)
+        .where(eq(oauthProviders.provider, "github"))
+        .run();
+      const dirty = changes.get()!.count;
+      seedOAuthProviders();
+      expect(changes.get()?.count).toBe(dirty + 2);
+      expect(getProvider("github")).toBeDefined();
+      expect(getProvider("google")).toMatchObject({
+        displayLabel: original?.displayLabel,
+        baseUrl: "https://custom.example",
+        createdAt: original?.createdAt,
+      });
+      seedOAuthProviders();
+      expect(changes.get()?.count).toBe(dirty + 2);
+    });
+
     test("creates rows for new providers", () => {
       seedProviders([
         {

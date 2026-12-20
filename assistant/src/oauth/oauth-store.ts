@@ -9,6 +9,8 @@
  * while underlying SQL columns retain their original snake_case names
  * (provider_key, auth_url, token_url, display_name, extra_params).
  */
+import { isDeepStrictEqual } from "node:util";
+
 import {
   deleteOAuthTokens,
   oauthAppClientSecretPath,
@@ -50,21 +52,7 @@ export type OAuthConnectionRow = typeof oauthConnections.$inferSelect;
 // Provider operations
 // ---------------------------------------------------------------------------
 
-/**
- * Seed well-known provider profiles into the database. Uses INSERT … ON
- * CONFLICT DO UPDATE so that implementation fields (authorizeUrl, tokenExchangeUrl,
- * refreshUrl, tokenEndpointAuthMethod, userinfoUrl, authorizeParams,
- * pingUrl, pingMethod, pingHeaders, pingBody, revokeUrl, revokeBodyTemplate,
- * loopbackPort, injectionTemplates, appType, setupNotes,
- * identityUrl, identityMethod, identityHeaders, identityBody,
- * identityResponsePaths, identityFormat, identityOkField, responseOkField,
- * scopeSeparator, defaultScopes, availableScopes)
- * and display metadata (displayLabel, description, dashboardUrl,
- * clientIdPlaceholder, logoUrl, requiresClientSecret) propagate to existing
- * installations on every startup. baseUrl is backfilled from seed data when null
- * (e.g. legacy rows created before the column existed) but preserved
- * if the user has set a custom value.
- */
+/** Sync changed catalog fields while preserving user-defined base URLs. */
 export function seedProviders(
   profiles: Array<{
     provider: string;
@@ -112,148 +100,95 @@ export function seedProviders(
 ): void {
   const db = getDb();
   const now = Date.now();
+  const stored = new Map(listProviders().map((row) => [row.provider, row]));
   for (const p of profiles) {
-    const authorizeUrl = p.authorizeUrl;
-    const tokenExchangeUrl = p.tokenExchangeUrl;
-    const refreshUrl = p.refreshUrl ?? null;
-    // Coerce undefined and empty string to the default. The schema declares
-    // this column as NOT NULL with default "client_secret_post"; passing null
-    // here would be a type error, and an empty string is never a valid OAuth
-    // token endpoint auth method.
-    const tokenEndpointAuthMethod =
-      p.tokenEndpointAuthMethod || "client_secret_post";
-    const tokenExchangeBodyFormat = p.tokenExchangeBodyFormat || "form";
-    const userinfoUrl = p.userinfoUrl ?? null;
-    const pingUrl = p.pingUrl ?? null;
-    const pingMethod = p.pingMethod ?? null;
-    const pingHeaders = p.pingHeaders ? JSON.stringify(p.pingHeaders) : null;
-    const pingBody =
-      p.pingBody !== undefined ? JSON.stringify(p.pingBody) : null;
-    const revokeUrl = p.revokeUrl ?? null;
-    const revokeBodyTemplate = p.revokeBodyTemplate
-      ? JSON.stringify(p.revokeBodyTemplate)
-      : null;
-    const baseUrl = p.baseUrl ?? null;
-    const defaultScopes = JSON.stringify(p.defaultScopes);
-    const availableScopes = p.availableScopes
-      ? JSON.stringify(p.availableScopes)
-      : null;
-    // Coerce empty string to the default space separator. An empty separator
-    // would join scopes into a single concatenated token (e.g. "readwrite"),
-    // which is never a valid OAuth authorize URL value.
-    const scopeSeparator = p.scopeSeparator || " ";
-    const authorizeParams = p.authorizeParams
-      ? JSON.stringify(p.authorizeParams)
-      : null;
-    const displayLabel = p.displayLabel ?? null;
-    const description = p.description ?? null;
-    const dashboardUrl = p.dashboardUrl ?? null;
-    const clientIdPlaceholder = p.clientIdPlaceholder ?? null;
-    const logoUrl = p.logoUrl ?? null;
-    const requiresClientSecret = p.requiresClientSecret !== false ? 1 : 0;
-    const loopbackPort = p.loopbackPort ?? null;
-    const injectionTemplates = p.injectionTemplates
-      ? JSON.stringify(p.injectionTemplates)
-      : null;
-    const appType = p.appType ?? null;
-    const setupNotes = p.setupNotes ? JSON.stringify(p.setupNotes) : null;
-    const identityUrl = p.identityUrl ?? null;
-    const identityMethod = p.identityMethod ?? null;
-    const identityHeaders = p.identityHeaders
-      ? JSON.stringify(p.identityHeaders)
-      : null;
-    const identityBody =
-      p.identityBody !== undefined ? JSON.stringify(p.identityBody) : null;
-    const identityResponsePaths = p.identityResponsePaths
-      ? JSON.stringify(p.identityResponsePaths)
-      : null;
-    const identityFormat = p.identityFormat ?? null;
-    const identityOkField = p.identityOkField ?? null;
-    const responseOkField = p.responseOkField ?? null;
+    const fields = {
+      authorizeUrl: p.authorizeUrl,
+      tokenExchangeUrl: p.tokenExchangeUrl,
+      refreshUrl: p.refreshUrl ?? null,
+      // Coerce undefined and empty string to the default. The schema declares
+      // this column as NOT NULL with default "client_secret_post"; passing null
+      // here would be a type error, and an empty string is never a valid OAuth
+      // token endpoint auth method.
+      tokenEndpointAuthMethod:
+        p.tokenEndpointAuthMethod || "client_secret_post",
+      tokenExchangeBodyFormat: p.tokenExchangeBodyFormat || "form",
+      userinfoUrl: p.userinfoUrl ?? null,
+      pingUrl: p.pingUrl ?? null,
+      pingMethod: p.pingMethod ?? null,
+      pingHeaders: p.pingHeaders ? JSON.stringify(p.pingHeaders) : null,
+      pingBody: p.pingBody !== undefined ? JSON.stringify(p.pingBody) : null,
+      revokeUrl: p.revokeUrl ?? null,
+      revokeBodyTemplate: p.revokeBodyTemplate
+        ? JSON.stringify(p.revokeBodyTemplate)
+        : null,
+      baseUrl: p.baseUrl ?? null,
+      defaultScopes: JSON.stringify(p.defaultScopes),
+      availableScopes: p.availableScopes
+        ? JSON.stringify(p.availableScopes)
+        : null,
+      // Coerce empty string to the default space separator. An empty separator
+      // would join scopes into a single concatenated token (e.g. "readwrite"),
+      // which is never a valid OAuth authorize URL value.
+      scopeSeparator: p.scopeSeparator || " ",
+      authorizeParams: p.authorizeParams
+        ? JSON.stringify(p.authorizeParams)
+        : null,
+      displayLabel: p.displayLabel ?? null,
+      description: p.description ?? null,
+      dashboardUrl: p.dashboardUrl ?? null,
+      clientIdPlaceholder: p.clientIdPlaceholder ?? null,
+      logoUrl: p.logoUrl ?? null,
+      requiresClientSecret: p.requiresClientSecret !== false ? 1 : 0,
+      loopbackPort: p.loopbackPort ?? null,
+      injectionTemplates: p.injectionTemplates
+        ? JSON.stringify(p.injectionTemplates)
+        : null,
+      appType: p.appType ?? null,
+      setupNotes: p.setupNotes ? JSON.stringify(p.setupNotes) : null,
+      identityUrl: p.identityUrl ?? null,
+      identityMethod: p.identityMethod ?? null,
+      identityHeaders: p.identityHeaders
+        ? JSON.stringify(p.identityHeaders)
+        : null,
+      identityBody:
+        p.identityBody !== undefined ? JSON.stringify(p.identityBody) : null,
+      identityResponsePaths: p.identityResponsePaths
+        ? JSON.stringify(p.identityResponsePaths)
+        : null,
+      identityFormat: p.identityFormat ?? null,
+      identityOkField: p.identityOkField ?? null,
+      responseOkField: p.responseOkField ?? null,
+    };
+    const current = stored.get(p.provider);
+    const next: OAuthProviderRow = {
+      provider: p.provider,
+      ...fields,
+      baseUrl: current?.baseUrl ?? fields.baseUrl,
+      createdAt: current?.createdAt ?? now,
+      updatedAt: current?.updatedAt ?? now,
+    };
+    if (isDeepStrictEqual(current, next)) {
+      continue;
+    }
 
     db.insert(oauthProviders)
       .values({
         provider: p.provider,
-        authorizeUrl,
-        tokenExchangeUrl,
-        refreshUrl,
-        tokenEndpointAuthMethod,
-        tokenExchangeBodyFormat,
-        userinfoUrl,
-        baseUrl,
-        defaultScopes,
-        availableScopes,
-        scopeSeparator,
-        authorizeParams,
-        pingUrl,
-        pingMethod,
-        pingHeaders,
-        pingBody,
-        revokeUrl,
-        revokeBodyTemplate,
-        displayLabel,
-        description,
-        dashboardUrl,
-        clientIdPlaceholder,
-        logoUrl,
-        requiresClientSecret,
-        loopbackPort,
-        injectionTemplates,
-        appType,
-        setupNotes,
-        identityUrl,
-        identityMethod,
-        identityHeaders,
-        identityBody,
-        identityResponsePaths,
-        identityFormat,
-        identityOkField,
-        responseOkField,
+        ...fields,
         createdAt: now,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: oauthProviders.provider,
         set: {
-          authorizeUrl,
-          tokenExchangeUrl,
-          refreshUrl,
-          tokenEndpointAuthMethod,
-          tokenExchangeBodyFormat,
-          userinfoUrl,
-          baseUrl: sql`COALESCE(${oauthProviders.baseUrl}, ${baseUrl})`,
-          defaultScopes,
-          availableScopes,
-          scopeSeparator,
-          authorizeParams,
-          pingUrl,
-          pingMethod,
-          pingHeaders,
-          pingBody,
-          revokeUrl,
-          revokeBodyTemplate,
-          displayLabel,
-          description,
-          dashboardUrl,
-          clientIdPlaceholder,
-          logoUrl,
-          requiresClientSecret,
-          loopbackPort,
-          injectionTemplates,
-          appType,
-          setupNotes,
-          identityUrl,
-          identityMethod,
-          identityHeaders,
-          identityBody,
-          identityResponsePaths,
-          identityFormat,
-          identityOkField,
-          responseOkField,
+          ...fields,
+          baseUrl: sql`COALESCE(${oauthProviders.baseUrl}, ${fields.baseUrl})`,
           updatedAt: now,
         },
       })
       .run();
+    stored.set(p.provider, { ...next, updatedAt: now });
   }
 }
 
