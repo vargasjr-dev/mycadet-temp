@@ -22,6 +22,8 @@ import {
 import type { VerificationSessionWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
+
 type IpcCall = { method: string; params?: Record<string, unknown> };
 
 let ipcCalls: IpcCall[] = [];
@@ -624,16 +626,6 @@ import {
   validateAndConsumeVerification,
 } from "./gateway-verification-sessions.js";
 
-// Telegram bot username mock — production code now reads from config via getTelegramBotUsername()
-let mockBotUsername: string | undefined = "test_bot";
-const actualBotUsername = await import("../telegram/bot-username.js");
-const realGetTelegramBotUsername = actualBotUsername.getTelegramBotUsername;
-mock.module("../telegram/bot-username.js", () => ({
-  ...actualBotUsername,
-  getTelegramBotUsername: () =>
-    channelGuardianSuiteActive ? mockBotUsername : realGetTelegramBotUsername(),
-}));
-
 // Call domain mock — outbound voice verification calls are fire-and-forget.
 const voiceCallInitCalls: Array<{
   phoneNumber: string;
@@ -737,7 +729,7 @@ function resetTables(): void {
   resetGatewayAclStore();
   telegramDeliverCalls.length = 0;
   voiceCallInitCalls.length = 0;
-  mockBotUsername = "test_bot";
+  setConfig("telegram", { botUsername: "test_bot" });
 }
 
 /**
@@ -2757,7 +2749,7 @@ describe("channel guardian", () => {
     });
 
     test("start_outbound for telegram without bot username fails", async () => {
-      mockBotUsername = undefined;
+      setConfig("telegram", {});
 
       const resp = await startOutbound({
         channel: "telegram",

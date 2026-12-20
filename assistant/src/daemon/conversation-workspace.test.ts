@@ -18,6 +18,7 @@ import { getConversationDirName } from "../persistence/conversation-directories.
 import { initializeDb } from "../persistence/db-init.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
+import { getWorkspaceDir } from "../util/layout.js";
 import { Conversation } from "./conversation.js";
 import {
   clearConversations,
@@ -78,20 +79,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   updateMessageContent: mock(() => {}),
 }));
 
-// Avoid real workspace-git initialization on /tmp — on CI runners,
-// `git add -A` under /tmp hits permission errors on systemd-private dirs,
-// which blocks the agent loop for long enough to trip the 5s test timeout
-// on the first test case before the circuit breaker opens.
-mock.module("../workspace/git-service.js", () => ({
-  getWorkspaceGitService: () => ({
-    ensureInitialized: async () => {},
-  }),
-}));
-
-mock.module("../workspace/turn-commit.js", () => ({
-  commitTurnChanges: async () => {},
-}));
-
 mock.module("../agent/loop.js", () => ({
   AgentLoop: class {
     compactionCircuit = new CompactionCircuit("test-conv");
@@ -136,7 +123,7 @@ mock.module("../agent/loop.js", () => ({
   },
 }));
 
-function makeConversation(workingDir = "/tmp"): Conversation {
+function makeConversation(workingDir = getWorkspaceDir()): Conversation {
   const provider = {
     name: "mock",
     async sendMessage(): Promise<ProviderResponse> {
@@ -512,7 +499,7 @@ describe("Conversation workspace injection", () => {
     expect(runCalls).toHaveLength(1);
     const runtimeUser = runCalls[0][runCalls[0].length - 1];
     const text = messageText(runtimeUser);
-    expect(text).toContain("Root: /tmp");
+    expect(text).toContain(`Root: ${getWorkspaceDir()}`);
     expect(text).toContain("Directories: src, tests, docs");
     expect(text).toContain("Files: README.md, package.json");
   });
@@ -595,7 +582,7 @@ describe("Conversation workspace injection — subagents", () => {
       provider,
       "system prompt",
       () => {},
-      "/tmp",
+      getWorkspaceDir(),
       { maxTokens: 4096 },
     );
     setSubagentConversation(subagentId, conversation);
@@ -609,7 +596,7 @@ describe("Conversation workspace injection — subagents", () => {
       // turns retain workspace grounding.
       const context = resolveWorkspaceTopLevelContext(subagentId);
       expect(context).not.toBeNull();
-      expect(context).toContain("Root: /tmp");
+      expect(context).toContain(`Root: ${getWorkspaceDir()}`);
     } finally {
       removeSubagentConversation(subagentId, conversation);
     }

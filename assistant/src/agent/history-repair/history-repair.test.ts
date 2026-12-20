@@ -1,13 +1,18 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import {
   THRESHOLD_CHARS,
   TRUNCATION_MARKER,
 } from "../../context/post-turn-tool-result-truncation.js";
 import { Conversation } from "../../daemon/conversation.js";
+import {
+  deleteConversation,
+  setConversation,
+} from "../../daemon/conversation-registry.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
 import {
@@ -1598,6 +1603,16 @@ function historyWithSummaryHead(): Message[] {
 }
 
 describe("compactedPersistedMessages excludes the synthetic summary head", () => {
+  beforeEach(() => {
+    setConversation(
+      "conv-test",
+      asConversation({ systemPrompt: "you are a test assistant" }),
+    );
+  });
+  afterEach(() => {
+    deleteConversation("conv-test");
+  });
+
   test("fixed boundary over a rehydrated summary head", async () => {
     // GIVEN 10 persisted rows with contextCompactedMessageCount 3 and a
     // summary head, and the user picking row 7 ("summarize up to here") —
@@ -1857,17 +1872,6 @@ describe("compactedPersistedMessages excludes the synthetic summary head", () =>
     expect(result.compactedPersistedMessages).toBe(1);
   });
 });
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversationOrSubagent: () => ({
-    systemPrompt: "you are a test assistant",
-  }),
-}));
-mock.module("../../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  getMessages: () => [],
-}));
 
 describe("pre-run history repair", () => {
   test("missing tool_result after tool_use gets synthesized", () => {

@@ -18,24 +18,14 @@ import { getPkbRoot } from "./v1/pkb/types.js";
  *     supplants the generic recall/remember nudge).
  *   - `now-md` fires unchanged (workspace state, independent of PKB).
  *
- * Seeds `memory.v2.enabled` into the workspace config (and mirrors it in the
- * mocked plugin config accessor) so each test can flip the effective gate
- * state. Mocks the PKB hybrid search so the reminder-with-hints branch can
- * resolve deterministically when called.
+ * The PKB search returns no hints.
  */
 
-let memoryState: {
+function setMemoryState(state: {
   enabled?: boolean;
   v2: { enabled: boolean };
   v3?: { live?: boolean };
-} = { v2: { enabled: false } };
-
-/**
- * Set the memory gate state: seeds the workspace config for real (covering
- * any loader-based readers) and drives the mocked plugin accessor below.
- */
-function setMemoryState(state: typeof memoryState): void {
-  memoryState = state;
+}): void {
   setConfig("memory", {
     ...state,
     retrieval: { scratchpadInjection: { enabled: true } },
@@ -45,14 +35,6 @@ function setMemoryState(state: typeof memoryState): void {
 function setV2Active(enabled: boolean): void {
   setMemoryState({ v2: { enabled } });
 }
-
-// The PKB silencing gate reads the plugin's own config accessor.
-mock.module("./config.js", () => ({
-  getMemoryConfig: () => ({
-    ...memoryState,
-    retrieval: { scratchpadInjection: { enabled: true } },
-  }),
-}));
 
 mock.module("./v1/pkb/pkb-search.js", () => ({
   searchPkbFiles: async () => [],

@@ -4,7 +4,13 @@
  * relies on the binary `exhausted` signal — these tests pin down when
  * the manager flips it.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
+import {
+  deleteConversation,
+  setConversation,
+} from "../../../daemon/conversation-registry.js";
 
 // ── Module-level mock state ───────────────────────────────────────────
 // Per-test mocks key off these — keeps closures simple and avoids the
@@ -168,6 +174,16 @@ function buildManager(maxAttempts: number = 3): ContextWindowManager {
     conversationId: "conv-test",
   });
 }
+
+beforeEach(() => {
+  setConversation(
+    "conv-test",
+    asConversation({ systemPrompt: "you are a test assistant" }),
+  );
+});
+afterEach(() => {
+  deleteConversation("conv-test");
+});
 
 describe("ContextWindowManager.maybeCompact retry budget", () => {
   beforeEach(() => {
@@ -786,11 +802,6 @@ describe("ContextWindowManager.reduceOverflowOneRung", () => {
   });
 });
 
-mock.module("../../../daemon/conversation-registry.js", () => ({
-  findConversationOrSubagent: () => ({
-    systemPrompt: "you are a test assistant",
-  }),
-}));
 mock.module("./context-overflow-reducer.js", () => ({
   createInitialReducerState: (): ReducerState => ({
     appliedTiers: [],

@@ -131,17 +131,6 @@ mock.module("../prompts/system-prompt.js", () => ({
   },
 }));
 
-mock.module("../workspace/turn-commit.js", () => ({
-  commitTurnChanges: async () => {},
-}));
-
-mock.module("../workspace/git-service.js", () => ({
-  getWorkspaceGitService: () => ({
-    ensureInitialized: async () => {},
-    commitIfDirty: async () => ({ committed: false }),
-  }),
-}));
-
 /** Write the row the way an insert does, under a fresh `created_at`. */
 function writeConversationRow(): void {
   conversationRowPresent = true;

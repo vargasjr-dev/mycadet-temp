@@ -14,6 +14,7 @@ import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
   invalidateConfigCache,
   loadRawConfig,
@@ -83,11 +84,6 @@ mock.module("../../oauth/manual-token-connection.js", () => ({
   },
 }));
 
-mock.module("../../telegram/bot-username.js", () => ({
-  getTelegramBotId: () => "123456",
-  getTelegramBotUsername: () => "testbot",
-}));
-
 const cesSession = startTestCesRecordServer();
 
 afterAll(async () => {
@@ -125,6 +121,7 @@ function setIngressPublicBaseUrl(url: string): void {
 
 describe("Telegram config handler", () => {
   beforeEach(() => {
+    setConfig("telegram", { botId: "123456", botUsername: "testbot" });
     cesSession.records.clear();
     _resetCredentialMetadataCacheForTests();
     reseedMemorySecureKeys(secureKeyStore);

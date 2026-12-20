@@ -4,13 +4,13 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
 
 // This test exercises the v1 graph search path. `config.memory.v2.enabled`
 // (default `true`) makes graph-search short-circuit to keep traffic off
 // the legacy collection — force it off so the v1 path stays under test.
 setConfig("memory", { v2: { enabled: false } });
 
-let breakerOpen = false;
 const hybridSearchCalls: Array<{
   denseVector: number[];
   sparseVector: { indices: number[]; values: number[] };
@@ -23,17 +23,6 @@ const searchCalls: Array<{
   limit: number;
   filter?: unknown;
 }> = [];
-
-mock.module(
-  "../../../../../persistence/embeddings/qdrant-circuit-breaker.js",
-  () => ({
-    isQdrantBreakerOpen: () => breakerOpen,
-    withQdrantBreaker: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
-    shouldAllowQdrantProbe: () => true,
-    _resetQdrantBreaker: () => {},
-    QdrantCircuitOpenError: class extends Error {},
-  }),
-);
 
 mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
   getQdrantClient: () => ({
@@ -65,7 +54,7 @@ const { searchGraphNodes } = await import("./graph-search.js");
 
 describe("searchGraphNodes — _meta filter parity", () => {
   beforeEach(() => {
-    breakerOpen = false;
+    _resetQdrantBreaker();
     hybridSearchCalls.length = 0;
     searchCalls.length = 0;
   });
@@ -104,7 +93,7 @@ describe("searchGraphNodes — _meta filter parity", () => {
 
 describe("searchGraphNodes — prefetch floor", () => {
   beforeEach(() => {
-    breakerOpen = false;
+    _resetQdrantBreaker();
     hybridSearchCalls.length = 0;
     searchCalls.length = 0;
   });
