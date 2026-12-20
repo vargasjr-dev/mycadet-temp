@@ -6,7 +6,6 @@ import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
 import {
-  beginStartup,
   finishMigrations,
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
@@ -26,17 +25,14 @@ describe("daemon-readiness", () => {
     resetReadinessForTest();
   });
 
-  test("defaults to DB ready outside lifecycle", () => {
-    expect(getDbMigrationReadiness().state).toBe("ready");
+  test("defaults to not started", () => {
+    expect(getDbMigrationReadiness().state).toBe("not_started");
     expect(isStartupComplete()).toBe(false);
   });
 
-  test("starting the daemon closes the gate before migrations begin", () => {
-    beginStartup();
+  test("a worker can record migrations completed by its parent", () => {
     finishMigrations();
-    expect(getDbMigrationReadiness()).toEqual({ state: "not_started" });
-    setDbMigrating();
-    expect(getDbMigrationReadiness()).toEqual({ state: "running" });
+    expect(getDbMigrationReadiness()).toEqual({ state: "ready" });
   });
 
   test("database access opens before the remaining startup tasks finish", () => {
@@ -76,7 +72,7 @@ describe("daemon-readiness", () => {
     setDbMigrating();
     setStartupComplete();
     resetReadinessForTest();
-    expect(getDbMigrationReadiness().state).toBe("ready");
+    expect(getDbMigrationReadiness().state).toBe("not_started");
     expect(isStartupComplete()).toBe(false);
   });
 
@@ -124,7 +120,6 @@ describe("DB migration readiness HTTP gate", () => {
   });
 
   test("before migrations the daemon reports not_started and refuses database work", async () => {
-    beginStartup();
     await startServer();
     const probe = await fetch(`http://127.0.0.1:${port}/readyz`);
     expect(probe.status).toBe(200);

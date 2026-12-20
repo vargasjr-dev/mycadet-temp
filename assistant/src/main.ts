@@ -15,7 +15,6 @@ import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
-  beginStartup,
   setDbMigrating,
   setDbMigrationFailed,
   setStartupComplete,
@@ -38,12 +37,9 @@ import { startCliIpcServer } from "./ipc/assistant-server.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
-import { seedOAuthProviders } from "./oauth/seed-providers.js";
+import { startOAuthProviders } from "./oauth/start.js";
 import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
-import {
-  initializeDb,
-  type InitializeDbResult,
-} from "./persistence/db-init.js";
+import { initializeDb } from "./persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
@@ -79,7 +75,6 @@ async function main(): Promise<void> {
   // the event hub real clients subscribe to, so plugin-facing publishes made
   // here fan out locally rather than routing to the Assistant over IPC.
   markCurrentProcessAsMain();
-  beginStartup();
   // Before the first spawn: every child inherits this value and resets its
   // own, so the kernel OOM killer takes a tool or worker before the Assistant.
   const oomProtected = setOomScoreAdj(DAEMON_OOM_SCORE_ADJ);
@@ -119,6 +114,7 @@ async function main(): Promise<void> {
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
     initializeWorkspace,
+    startOAuthProviders,
     startWorkspaceMigrations,
     startTwilioProvider,
     startCommitEnrichmentService,
@@ -168,10 +164,8 @@ async function initializeWorkspace(): Promise<void> {
   log.info("Assistant startup: initializing DB");
   ensurePromptFiles();
 
-  // Workspace migrations need an open database even on a degraded boot.
-  let initResult: InitializeDbResult | undefined;
   try {
-    initResult = await initializeDb();
+    const initResult = await initializeDb();
     // Clear the previous boot's lease before yielding to HTTP.
     clearLifecycleQuiesce();
     // Never reuse a sequence number already served to a client. The anchor
@@ -198,16 +192,6 @@ async function initializeWorkspace(): Promise<void> {
       { err },
       "DB initialization failed — continuing startup in degraded mode",
     );
-  }
-
-  if (!initResult) {
-    return;
-  }
-
-  try {
-    seedOAuthProviders();
-  } catch (err) {
-    log.warn({ err }, "OAuth provider seeding failed — continuing startup");
   }
 }
 

@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { resolveLocalTrustVerdict } from "../__tests__/helpers/channel-test-adapter.js";
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import {
   bridgeState,
@@ -295,6 +296,8 @@ const AUTH_HEADERS: Record<string, string> = {
   ...actorIdentityHeaders,
   "x-cadet-subject": "actor:self:test-principal-id",
 };
+useCompletedMigrations();
+
 beforeAll(() => {
   // Mock the IPC transport rather than local-principal-trust.js so the sibling
   // resolver unit test (which mocks guardian-delivery-reader, not ipcCall) isn't

@@ -26,12 +26,7 @@ export type DbMigrationReadiness =
   | { state: "not_started" | "running" }
   | ({ state: "failed"; error?: string } & DbMigrationFailureDetails);
 
-// CLI commands and workers do not run the daemon's startup sequence.
-let dbMigrationReadiness: DbMigrationReadiness | undefined;
-
-export function beginStartup(): void {
-  dbMigrationReadiness = { state: "not_started" };
-}
+let dbMigrationReadiness: DbMigrationReadiness = { state: "not_started" };
 
 /**
  * Operations that must stay answerable while DB migrations are not ready:
@@ -70,7 +65,7 @@ export function isDbMigrationGateBypassed(operation: string): boolean {
   if (DB_MIGRATION_READINESS_EXEMPT_OPERATIONS.has(operation)) {
     return true;
   }
-  if (dbMigrationReadiness?.state !== "failed") {
+  if (dbMigrationReadiness.state !== "failed") {
     return false;
   }
   return DB_MIGRATION_FAILED_STATE_EXEMPT_OPERATIONS.has(operation);
@@ -78,8 +73,9 @@ export function isDbMigrationGateBypassed(operation: string): boolean {
 
 // Workspace migrations also run after a database migration failure.
 // Finishing that work must preserve the failure and its repair diagnostics.
+// The schedule worker learns about completion at spawn without running migrations itself.
 export function finishMigrations(): void {
-  if (dbMigrationReadiness?.state === "running") {
+  if (dbMigrationReadiness.state !== "failed") {
     dbMigrationReadiness = { state: "ready" };
   }
 }
@@ -106,7 +102,7 @@ export function setDbMigrationFailed(
 }
 
 export function getDbMigrationReadiness(): DbMigrationReadiness {
-  return dbMigrationReadiness ?? { state: "ready" };
+  return dbMigrationReadiness;
 }
 
 // HTTP and IPC clients still consume ready and reason on unavailable responses.
@@ -144,6 +140,6 @@ export function isShuttingDown(): boolean {
 
 export function resetReadinessForTest(): void {
   shuttingDown = false;
-  dbMigrationReadiness = undefined;
+  dbMigrationReadiness = { state: "not_started" };
   startupComplete = false;
 }

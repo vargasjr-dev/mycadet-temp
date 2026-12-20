@@ -3,6 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { writeMessage } from "@mycadet/ipc-server-utils";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { AssistantIpcServer } from "./assistant-server.js";
 import {
   cliIpcCall,
@@ -127,6 +128,8 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 // cliIpcCallStream tests
 // ---------------------------------------------------------------------------
+
+useCompletedMigrations();
 
 describe("cliIpcCallStream", () => {
   test("resolves ok with correct headers", async () => {

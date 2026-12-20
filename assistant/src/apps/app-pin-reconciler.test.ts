@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+
 const publishCalls: unknown[] = [];
 
 mock.module("../runtime/sync/resource-sync-events.js", () => ({
@@ -130,6 +132,8 @@ async function pin(
 async function findListed(appId: string): Promise<ListedApp | undefined> {
   return (await listApps()).find((app) => app.id === appId);
 }
+
+useCompletedMigrations();
 
 beforeEach(() => {
   publishCalls.length = 0;

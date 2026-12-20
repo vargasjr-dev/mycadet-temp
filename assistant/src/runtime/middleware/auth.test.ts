@@ -13,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
+
 // Mock Twilio provider
 class MockTwilioVoiceProvider {
   static getAuthToken() {
@@ -93,6 +95,8 @@ function makeFormBody(params: Record<string, string>): string {
 const errorResponseSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
+
+useCompletedMigrations();
 
 describe("gateway-only ingress enforcement", () => {
   let server: RuntimeHttpServer;

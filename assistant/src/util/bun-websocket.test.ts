@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type {
   StreamingTranscriber,
@@ -194,6 +195,8 @@ function closeClient(ws: WebSocket): void {
     ws.close(1000, "test shutdown");
   }
 }
+
+useCompletedMigrations();
 
 describe("RuntimeHttpServer live voice WebSocket shell", () => {
   let server: RuntimeHttpServer;

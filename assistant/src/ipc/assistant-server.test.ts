@@ -213,8 +213,6 @@ function gate(method: string): IpcResponse | null {
 
 describe("AssistantIpcServer DB migration readiness gate", () => {
   afterEach(() => {
-    // Readiness is process-global module state; restore the ready default so it
-    // does not leak into other tests.
     resetReadinessForTest();
   });
 
@@ -370,7 +368,7 @@ describe("AssistantIpcServer error envelope", () => {
 
 for (const cancelOnDisconnect of [true, false]) {
   test(`timed-out IPC request cancels its action only when opted in: ${cancelOnDisconnect}`, async () => {
-    resetReadinessForTest();
+    finishMigrations();
     const server = new AssistantIpcServer();
     const methods = server["methods"];
     const setup = Promise.withResolvers<void>();

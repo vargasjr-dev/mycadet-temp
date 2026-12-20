@@ -13,6 +13,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import {
   getWorkspacePluginsDir,
   getWorkspaceRoutesDir,
@@ -45,6 +46,8 @@ function writePluginRoute(plugin: string, relPath: string): void {
 function disablePlugin(plugin: string): void {
   writeFileSync(join(getWorkspacePluginsDir(), plugin, ".disabled"), "");
 }
+
+useCompletedMigrations();
 
 beforeEach(() => {
   mkdirSync(getWorkspaceRoutesDir(), { recursive: true });

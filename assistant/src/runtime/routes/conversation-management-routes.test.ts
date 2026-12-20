@@ -18,6 +18,7 @@ import {
   test,
 } from "bun:test";
 
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import * as syncEvents from "../sync/resource-sync-events.js";
 
@@ -181,6 +182,8 @@ function seedConversation(id: string, scheduleJobId?: string): void {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+useCompletedMigrations();
 
 describe("POST /v1/conversations (createConversation)", () => {
   beforeEach(() => {
