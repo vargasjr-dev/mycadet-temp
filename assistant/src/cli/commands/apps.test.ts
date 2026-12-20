@@ -9,13 +9,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { mockIpc } from "../../__tests__/requests-mock.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { createApp, getAppDirPath } from "../../apps/app-store.js";
 import { writeAppSourceFingerprint } from "../../apps/source-fingerprint.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
-
-const ipc = await mockIpc("cli");
 
 const { registerAppsCommand } = await import("./apps.js");
 
@@ -37,6 +35,11 @@ beforeEach(() => {
   previousWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   workspaceDir = freshWorkspace();
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
+});
+
+const ipc = useCliRequests();
+
+beforeEach(() => {
   ipc.on("apps_refresh", {
     ok: true,
     appId: "app-1",

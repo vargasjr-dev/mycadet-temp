@@ -14,19 +14,17 @@
  *   - IPC error results in exit code 1
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-  params?: any;
-} | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -34,21 +32,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: [] };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerWatchersCommand } = await import("./watchers.js");
 
@@ -100,7 +83,7 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on(/^watcher_(create|delete|digest|list|update)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: [] };
   process.exitCode = 0;
 });
@@ -154,11 +137,14 @@ describe("watchers create", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("watcher_create");
-    expect(lastIpcCall!.params.body.name).toBe("My Watcher");
-    expect(lastIpcCall!.params.body.provider).toBe("linear");
-    expect(lastIpcCall!.params.body.action_prompt).toBe("summarize");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("watcher_create");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.name", "My Watcher");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.provider", "linear");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.action_prompt",
+      "summarize",
+    );
   });
 
   test("maps --poll-interval to poll_interval_ms param", async () => {
@@ -180,7 +166,10 @@ describe("watchers create", () => {
       "30000",
     ]);
 
-    expect(lastIpcCall!.params.body.poll_interval_ms).toBe(30000);
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.poll_interval_ms",
+      30000,
+    );
   });
 
   test("passes --config as parsed JSON", async () => {
@@ -202,7 +191,9 @@ describe("watchers create", () => {
       '{"repo":"org/repo"}',
     ]);
 
-    expect(lastIpcCall!.params.body.config).toEqual({ repo: "org/repo" });
+    expect(ipc.lastCall()?.params).toHaveProperty("body.config", {
+      repo: "org/repo",
+    });
   });
 
   test("passes --credential-service", async () => {
@@ -224,7 +215,10 @@ describe("watchers create", () => {
       "my-service",
     ]);
 
-    expect(lastIpcCall!.params.body.credential_service).toBe("my-service");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.credential_service",
+      "my-service",
+    );
   });
 
   test("--json outputs structured JSON on success", async () => {
@@ -266,7 +260,7 @@ describe("watchers create", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("--json outputs error on invalid --config JSON", async () => {
@@ -346,9 +340,9 @@ describe("watchers list", () => {
     const { exitCode } = await runCommand(["watchers", "list"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("watcher_list");
-    expect(lastIpcCall!.params.body.watcher_id).toBeUndefined();
-    expect(lastIpcCall!.params.body.enabled_only).toBeUndefined();
+    expect(ipc.lastCall()?.method).toBe("watcher_list");
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("watcher_id");
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("enabled_only");
   });
 
   test("--id sends watcher_id param", async () => {
@@ -369,7 +363,7 @@ describe("watchers list", () => {
 
     await runCommand(["watchers", "list", "--id", "w-1"]);
 
-    expect(lastIpcCall!.params.body.watcher_id).toBe("w-1");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.watcher_id", "w-1");
   });
 
   test("--enabled-only sends enabled_only: true", async () => {
@@ -377,7 +371,7 @@ describe("watchers list", () => {
 
     await runCommand(["watchers", "list", "--enabled-only"]);
 
-    expect(lastIpcCall!.params.body.enabled_only).toBe(true);
+    expect(ipc.lastCall()?.params).toHaveProperty("body.enabled_only", true);
   });
 
   test("--json outputs structured JSON", async () => {
@@ -434,9 +428,9 @@ describe("watchers update", () => {
 
     await runCommand(["watchers", "update", "w-1", "--name", "Updated"]);
 
-    expect(lastIpcCall!.method).toBe("watcher_update");
-    expect(lastIpcCall!.params.body.watcher_id).toBe("w-1");
-    expect(lastIpcCall!.params.body.name).toBe("Updated");
+    expect(ipc.lastCall()?.method).toBe("watcher_update");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.watcher_id", "w-1");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.name", "Updated");
   });
 
   test("maps --disabled flag to enabled: false", async () => {
@@ -447,7 +441,7 @@ describe("watchers update", () => {
 
     await runCommand(["watchers", "update", "w-1", "--disabled"]);
 
-    expect(lastIpcCall!.params.body.enabled).toBe(false);
+    expect(ipc.lastCall()?.params).toHaveProperty("body.enabled", false);
   });
 
   test("maps --enabled flag to enabled: true", async () => {
@@ -458,7 +452,7 @@ describe("watchers update", () => {
 
     await runCommand(["watchers", "update", "w-1", "--enabled"]);
 
-    expect(lastIpcCall!.params.body.enabled).toBe(true);
+    expect(ipc.lastCall()?.params).toHaveProperty("body.enabled", true);
   });
 
   test("maps --action-prompt to action_prompt", async () => {
@@ -475,7 +469,10 @@ describe("watchers update", () => {
       "new prompt",
     ]);
 
-    expect(lastIpcCall!.params.body.action_prompt).toBe("new prompt");
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.action_prompt",
+      "new prompt",
+    );
   });
 
   test("maps --poll-interval to poll_interval_ms", async () => {
@@ -486,7 +483,10 @@ describe("watchers update", () => {
 
     await runCommand(["watchers", "update", "w-1", "--poll-interval", "60000"]);
 
-    expect(lastIpcCall!.params.body.poll_interval_ms).toBe(60000);
+    expect(ipc.lastCall()?.params).toHaveProperty(
+      "body.poll_interval_ms",
+      60000,
+    );
   });
 
   test("--json outputs structured JSON on success", async () => {
@@ -557,8 +557,8 @@ describe("watchers delete", () => {
     const { exitCode } = await runCommand(["watchers", "delete", "w-1"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("watcher_delete");
-    expect(lastIpcCall!.params.body).toEqual({ watcher_id: "w-1" });
+    expect(ipc.lastCall()?.method).toBe("watcher_delete");
+    expect(ipc.lastCall()?.params?.body).toEqual({ watcher_id: "w-1" });
   });
 
   test("--json outputs structured JSON on success", async () => {
@@ -619,11 +619,11 @@ describe("watchers digest", () => {
     const { exitCode } = await runCommand(["watchers", "digest"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("watcher_digest");
+    expect(ipc.lastCall()?.method).toBe("watcher_digest");
     // When no flags are passed, no hours/limit are sent — the server defaults apply
-    expect(lastIpcCall!.params.body.watcher_id).toBeUndefined();
-    expect(lastIpcCall!.params.body.hours).toBeUndefined();
-    expect(lastIpcCall!.params.body.limit).toBeUndefined();
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("watcher_id");
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("hours");
+    expect(ipc.lastCall()?.params?.body).not.toHaveProperty("limit");
   });
 
   test("passes --id as watcher_id", async () => {
@@ -634,7 +634,7 @@ describe("watchers digest", () => {
 
     await runCommand(["watchers", "digest", "--id", "w-1"]);
 
-    expect(lastIpcCall!.params.body.watcher_id).toBe("w-1");
+    expect(ipc.lastCall()?.params).toHaveProperty("body.watcher_id", "w-1");
   });
 
   test("passes --hours and --limit", async () => {
@@ -645,8 +645,8 @@ describe("watchers digest", () => {
 
     await runCommand(["watchers", "digest", "--hours", "48", "--limit", "100"]);
 
-    expect(lastIpcCall!.params.body.hours).toBe(48);
-    expect(lastIpcCall!.params.body.limit).toBe(100);
+    expect(ipc.lastCall()?.params).toHaveProperty("body.hours", 48);
+    expect(ipc.lastCall()?.params).toHaveProperty("body.limit", 100);
   });
 
   test("--json outputs structured JSON on success", async () => {

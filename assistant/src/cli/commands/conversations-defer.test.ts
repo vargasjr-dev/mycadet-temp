@@ -1,15 +1,13 @@
-import { describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { parseDuration } from "../utils/parse-duration.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 
-// ---------------------------------------------------------------------------
-// Mocks for CLI command tests — declared before importing registerCommand
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async () => ({ ok: true, result: { defers: [] } }),
-}));
+const ipc = useCliRequests();
+beforeEach(() => {
+  ipc.on(/^defer_/, { defers: [] });
+});
 
 describe("parseDuration", () => {
   test("bare number treated as seconds", () => {

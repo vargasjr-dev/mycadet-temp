@@ -3,6 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { writeMessage } from "@mycadet/ipc-server-utils";
 
+import { ipcError, useCliRequests } from "../__tests__/requests-mock.js";
 import { AssistantIpcServer } from "./assistant-server.js";
 import {
   cliIpcCall,
@@ -359,5 +360,61 @@ describe("daemon-down message", () => {
     }
     expect(r.error).toContain("connect to the assistant at ");
     expect(r.error).toContain("assistant status");
+  });
+});
+describe("CLI requests against a temporary daemon", () => {
+  const ipc = useCliRequests();
+
+  test("matches serialized requests and falls back after the response queue runs out", async () => {
+    ipc.on("read", { value: 3 });
+    ipc.on({ method: "read", params: { key: "a" } }, [
+      { value: 1 },
+      { value: 2 },
+    ]);
+    for (const value of [1, 2, 3]) {
+      expect(
+        await cliIpcCall("read", { key: "a", missing: undefined }),
+      ).toEqual({
+        ok: true,
+        result: { value },
+      });
+    }
+    expect(ipc.calls()).toHaveLength(3);
+    expect(ipc.calls()[0]).toStrictEqual({
+      method: "read",
+      params: { key: "a" },
+    });
+  });
+
+  test("returns structured daemon errors", async () => {
+    const error = ipcError("conflict", {
+      statusCode: 409,
+      errorCode: "CONFLICT",
+      errorDetails: { key: "a" },
+    });
+    ipc.on("write", error);
+    expect(await cliIpcCall("write")).toEqual({
+      ok: false,
+      error: "conflict",
+      statusCode: 409,
+      errorCode: "CONFLICT",
+      errorDetails: { key: "a" },
+    });
+  });
+
+  test("serves binary and chunked responses", async () => {
+    const bytes = new Uint8Array([0, 255, 1]);
+    ipc.on("download", bytes);
+    const binary = await cliIpcCallBinary("download");
+    expect(binary.ok).toBe(true);
+    if (binary.ok) {
+      expect(Array.from(binary.bytes)).toEqual(Array.from(bytes));
+    }
+    ipc.on("watch", { stream: ["one", "two"] });
+    const stream = await cliIpcCallStream("watch");
+    expect(stream.ok).toBe(true);
+    if (stream.ok) {
+      expect(await new Response(stream.body).text()).toBe("onetwo");
+    }
   });
 });

@@ -9,22 +9,19 @@
  *   - Default values (get --format defaults to "path", ascii --width defaults to "60")
  *   - Exit codes on IPC failures
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+
+const ipc = useCliRequests();
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-  params?: Record<string, unknown>;
-} | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -32,25 +29,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { ok: true } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (r: { ok: false; error?: string }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 1;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerAvatarCommand } = await import("./avatar.js");
 
@@ -103,7 +81,10 @@ async function runCommand(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on(
+    /^avatar_(character_ascii|character_components|generate|get|remove|render_from_traits|set)$/,
+    () => mockIpcResult,
+  );
   mockIpcResult = { ok: true, result: { ok: true } };
   process.exitCode = 0;
 });
@@ -158,12 +139,14 @@ describe("avatar generate", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_generate");
-    expect(lastIpcCall!.params).toEqual({ body: { description: "blue cat" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_generate");
+    expect(ipc.lastCall()?.params).toEqual({
+      body: { description: "blue cat" },
+    });
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "Service unavailable" };
 
     const { exitCode } = await runCommand([
@@ -173,7 +156,7 @@ describe("avatar generate", () => {
       "blue cat",
     ]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });
 
@@ -188,9 +171,9 @@ describe("avatar set", () => {
     const { exitCode } = await runCommand(["avatar", "set", "--image", "/tmp"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_set");
-    expect(lastIpcCall!.params).toEqual({ body: { imagePath: "/tmp" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_set");
+    expect(ipc.lastCall()?.params).toEqual({ body: { imagePath: "/tmp" } });
   });
 
   test("resolves relative path to absolute before calling avatar_set", async () => {
@@ -214,13 +197,15 @@ describe("avatar set", () => {
       if (existsSync(resolved)) {
         await runCommand(["avatar", "set", "--image", relPath]);
 
-        expect(lastIpcCall).toBeDefined();
-        expect(lastIpcCall!.method).toBe("avatar_set");
+        expect(ipc.lastCall()).toBeDefined();
+        expect(ipc.lastCall()?.method).toBe("avatar_set");
         // Path should be absolute
         expect(
           z
             .string()
-            .parse(jsonObjectSchema.parse(lastIpcCall!.params!.body).imagePath)
+            .parse(
+              jsonObjectSchema.parse(ipc.lastCall()?.params?.body).imagePath,
+            )
             .startsWith("/"),
         ).toBe(true);
       }
@@ -249,10 +234,10 @@ describe("avatar set", () => {
 
     expect(exitCode).toBe(1);
     // No IPC call should be made for missing file
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "Daemon error" };
 
     // Use /tmp which always exists
@@ -265,7 +250,7 @@ describe("avatar set", () => {
         "--image",
         tmpFile,
       ]);
-      expect(exitCode).toBe(1);
+      expect(exitCode).toBe(10);
     }
   });
 });
@@ -281,8 +266,8 @@ describe("avatar remove", () => {
     const { exitCode } = await runCommand(["avatar", "remove"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_remove");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_remove");
   });
 
   test("calls avatar_remove and reports removed when hadAvatar is true", async () => {
@@ -291,16 +276,16 @@ describe("avatar remove", () => {
     const { exitCode } = await runCommand(["avatar", "remove"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_remove");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_remove");
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "Daemon not running" };
 
     const { exitCode } = await runCommand(["avatar", "remove"]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });
 
@@ -321,9 +306,9 @@ describe("avatar get", () => {
     const { exitCode } = await runCommand(["avatar", "get"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_get");
-    expect(lastIpcCall!.params).toEqual({ body: { format: "path" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_get");
+    expect(ipc.lastCall()?.params).toEqual({ body: { format: "path" } });
   });
 
   test("calls avatar_get with format base64", async () => {
@@ -340,9 +325,9 @@ describe("avatar get", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_get");
-    expect(lastIpcCall!.params).toEqual({ body: { format: "base64" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_get");
+    expect(ipc.lastCall()?.params).toEqual({ body: { format: "base64" } });
   });
 
   test("exits 1 for invalid format (no IPC call)", async () => {
@@ -354,7 +339,7 @@ describe("avatar get", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
   test("prints nothing when avatar does not exist", async () => {
@@ -365,12 +350,12 @@ describe("avatar get", () => {
     expect(exitCode).toBe(0);
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "IPC timeout" };
 
     const { exitCode } = await runCommand(["avatar", "get"]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });
 
@@ -395,9 +380,9 @@ describe("avatar character update", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_render_from_traits");
-    expect(lastIpcCall!.params).toEqual({
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_render_from_traits");
+    expect(ipc.lastCall()?.params).toEqual({
       body: {
         bodyShape: "blob",
         eyeStyle: "curious",
@@ -406,7 +391,7 @@ describe("avatar character update", () => {
     });
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "Invalid traits" };
 
     const { exitCode } = await runCommand([
@@ -421,7 +406,7 @@ describe("avatar character update", () => {
       "green",
     ]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });
 
@@ -447,8 +432,8 @@ describe("avatar character components", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_character_components");
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_character_components");
   });
 
   test("outputs JSON with --json flag", async () => {
@@ -474,7 +459,7 @@ describe("avatar character components", () => {
     expect(Array.isArray(parsed.bodyShapes)).toBe(true);
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "Daemon error" };
 
     const { exitCode } = await runCommand([
@@ -483,7 +468,7 @@ describe("avatar character components", () => {
       "components",
     ]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });
 
@@ -498,9 +483,9 @@ describe("avatar character ascii", () => {
     const { exitCode } = await runCommand(["avatar", "character", "ascii"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_character_ascii");
-    expect(lastIpcCall!.params).toEqual({ body: { width: "60" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_character_ascii");
+    expect(ipc.lastCall()?.params).toEqual({ body: { width: "60" } });
   });
 
   test("calls avatar_character_ascii with custom width 40", async () => {
@@ -515,9 +500,9 @@ describe("avatar character ascii", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).toBeDefined();
-    expect(lastIpcCall!.method).toBe("avatar_character_ascii");
-    expect(lastIpcCall!.params).toEqual({ body: { width: "40" } });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("avatar_character_ascii");
+    expect(ipc.lastCall()?.params).toEqual({ body: { width: "40" } });
   });
 
   test("exits 1 for non-numeric width (no IPC call)", async () => {
@@ -530,14 +515,14 @@ describe("avatar character ascii", () => {
     ]);
 
     expect(exitCode).toBe(1);
-    expect(lastIpcCall).toBeNull();
+    expect(ipc.lastCall()).toBeUndefined();
   });
 
-  test("exits 1 on IPC error", async () => {
+  test("exits 10 on IPC error", async () => {
     mockIpcResult = { ok: false, error: "No character traits found" };
 
     const { exitCode } = await runCommand(["avatar", "character", "ascii"]);
 
-    expect(exitCode).toBe(1);
+    expect(exitCode).toBe(10);
   });
 });

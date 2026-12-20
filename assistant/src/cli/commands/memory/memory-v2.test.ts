@@ -18,22 +18,18 @@ import { afterEach } from "bun:test";
 import { Command } from "commander";
 import { z } from "zod";
 
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { invalidateConfigCache } from "../../../config/loader.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { runCliCommand } from "../__tests__/cli-test-harness.js";
 import { memoryHelp } from "./index.help.js";
 
+const ipc = useCliRequests();
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
-
-/** The last `cliIpcCall` invocation captured for assertions. */
-let lastIpcCall: {
-  method: string;
-
-  params?: any;
-} | null = null;
 
 /** The result that cliIpcCall will return. */
 let mockIpcResult: {
@@ -41,21 +37,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { jobId: "job-123" } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: any) => {
-    lastIpcCall = { method, params };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import modules under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerMemoryV2Command } = await import("./memory-v2.js");
 const { registerMemoryValidateCommand } = await import("./memory-validate.js");
@@ -88,7 +69,7 @@ function runCommand(args: string[]) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  lastIpcCall = null;
+  ipc.on(/^memory_v2_(backfill|reembed_skills|validate)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { jobId: "job-123" } };
   process.exitCode = 0;
 });
@@ -146,8 +127,8 @@ describe("memory v2 reembed", () => {
     const { exitCode } = await runCommand(["memory", "v2", "reembed"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("memory_v2_backfill");
-    expect(lastIpcCall!.params.body).toEqual({ op: "reembed" });
+    expect(ipc.lastCall()?.method).toBe("memory_v2_backfill");
+    expect(ipc.lastCall()?.params?.body).toEqual({ op: "reembed" });
   });
 
   test("logs the returned jobId", async () => {
@@ -178,8 +159,8 @@ describe("memory v2 reembed-skills", () => {
     const { exitCode } = await runCommand(["memory", "v2", "reembed-skills"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("memory_v2_reembed_skills");
-    expect(lastIpcCall!.params.body).toEqual({});
+    expect(ipc.lastCall()?.method).toBe("memory_v2_reembed_skills");
+    expect(ipc.lastCall()?.params?.body).toEqual({});
   });
 
   test("logs completion message on success", async () => {
@@ -210,8 +191,10 @@ describe("memory v2 activation", () => {
     const { exitCode } = await runCommand(["memory", "v2", "activation"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("memory_v2_backfill");
-    expect(lastIpcCall!.params.body).toEqual({ op: "activation-recompute" });
+    expect(ipc.lastCall()?.method).toBe("memory_v2_backfill");
+    expect(ipc.lastCall()?.params?.body).toEqual({
+      op: "activation-recompute",
+    });
   });
 
   test("logs the returned jobId", async () => {
@@ -251,8 +234,8 @@ describe("memory v2 validate", () => {
     const { exitCode } = await runCommand(["memory", "v2", "validate"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("memory_v2_validate");
-    expect(lastIpcCall!.params.body).toEqual({});
+    expect(ipc.lastCall()?.method).toBe("memory_v2_validate");
+    expect(ipc.lastCall()?.params?.body).toEqual({});
   });
 
   test("prints zero-violation report cleanly", async () => {
@@ -326,7 +309,7 @@ describe("memory validate (top-level, same report)", () => {
     const { exitCode, stdout } = await runCommand(["memory", "validate"]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall!.method).toBe("memory_v2_validate");
+    expect(ipc.lastCall()?.method).toBe("memory_v2_validate");
     expect(stdout).toContain("Pages: 49");
     expect(stdout).toContain("Dangling links: none");
   });
@@ -370,10 +353,6 @@ describe("memory validate (top-level, same report)", () => {
 // ---------------------------------------------------------------------------
 
 let seedCallCount = 0;
-
-// ---------------------------------------------------------------------------
-// Imports under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { ROUTES: memoryV2Routes, MEMORY_V2_DISABLED_CODE } =
   await import("../../../plugins/defaults/memory/src/memory-v2-routes.js");
@@ -441,7 +420,6 @@ const reembedSkillsRoute = memoryV2Routes.find(
 );
 
 beforeEach(() => {
-  lastIpcCall = null;
   mockIpcResult = { ok: true, result: { success: true } };
   seedCallCount = 0;
   process.exitCode = 0;
@@ -470,9 +448,9 @@ describe("memory v2 reembed-skills CLI", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(lastIpcCall).not.toBeNull();
-    expect(lastIpcCall!.method).toBe("memory_v2_reembed_skills");
-    expect(lastIpcCall!.params).toEqual({ body: {} });
+    expect(ipc.lastCall()).toBeDefined();
+    expect(ipc.lastCall()?.method).toBe("memory_v2_reembed_skills");
+    expect(ipc.lastCall()?.params).toEqual({ body: {} });
   });
 
   test("exits with code 1 on IPC failure", async () => {
