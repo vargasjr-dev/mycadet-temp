@@ -19,6 +19,7 @@ import {
 
 import { z } from "zod";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type {
   CredentialHealthReport,
@@ -256,20 +257,16 @@ mock.module("../persistence/conversation-crud.js", () => ({
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
 }));
 
-// Mock logger — capture warn calls for unreachable-credential assertions
+// Capture warn calls for unreachable-credential assertions
 const loggerWarnCalls: Array<Record<string, unknown>> = [];
-mock.module("../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    debug: () => {},
-    warn: (...args: unknown[]) => {
-      if (isObjectRecord(args[0])) {
-        loggerWarnCalls.push(args[0]);
-      }
-    },
-    error: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  if (isObjectRecord(args[0])) {
+    loggerWarnCalls.push(args[0]);
+  }
+});
 
 // ── Credential health mock ──────────────────────────────────────────
 //

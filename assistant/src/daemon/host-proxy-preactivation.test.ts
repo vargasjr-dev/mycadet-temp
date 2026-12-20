@@ -13,9 +13,21 @@ import assert from "node:assert/strict";
  *    conversationId, sourceInterface, per-capability decisions, and final
  *    preactivatedSkillIds (used by ATL-609-class silent-gate diagnosis)
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import {
+  setBroadcastOverrideForTesting,
+  setHubClientsForTesting,
+} from "../runtime/assistant-event-hub.js";
+import { HostProxyCapability } from "../types/host-capabilities.js";
 import { isObjectRecord } from "../util/object.js";
+import type { HostProxyPreactivationTarget } from "./host-proxy-preactivation.js";
+import {
+  evaluateHostProxyAttachment,
+  preactivateHostProxySkills,
+  shouldAttachHostProxyForCapability,
+} from "./host-proxy-preactivation.js";
 
 // ---------------------------------------------------------------------------
 // Mock the event hub — controls which clients are "connected".
@@ -37,12 +49,6 @@ setHubClientsForTesting({
     mockClientsByCapability.get(cap) ?? [],
 });
 
-// ---------------------------------------------------------------------------
-// Mock the logger so we can assert on the structured info call.
-// `info` calls are pushed into `loggedInfoCalls` for inspection.
-// `child()` is exposed for callers that wrap the logger that way.
-// ---------------------------------------------------------------------------
-
 interface LoggedCall {
   fields: Record<string, unknown>;
   message: string;
@@ -54,49 +60,12 @@ function captureInfo(fields: unknown, message: unknown) {
   }
 }
 
-mock.module("../util/logger.js", () => ({
-  getLogger: () => ({
-    info: captureInfo,
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-    child: () => ({
-      info: captureInfo,
-      warn: () => {},
-      error: () => {},
-      debug: () => {},
-      trace: () => {},
-      fatal: () => {},
-    }),
-  }),
-}));
-
-// ---------------------------------------------------------------------------
-// Imports under test
-//
-// Type-only imports are erased at runtime and safe to hoist. The value import
-// of `host-proxy-preactivation` must be dynamic (`await import`) so it
-// resolves AFTER the `mock.module(...)` calls above — otherwise ES module
-// hoisting loads the real logger before the mock registers, the production
-// `const log = getLogger(...)` binds to real pino, and assertions against
-// `loggedInfoCalls` see an empty array. Same pattern as
-// `permissions/secret-prompter.test.ts`.
-// ---------------------------------------------------------------------------
-
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
-import { HostProxyCapability } from "../types/host-capabilities.js";
-import type { HostProxyPreactivationTarget } from "./host-proxy-preactivation.js";
-
-const {
-  evaluateHostProxyAttachment,
-  preactivateHostProxySkills,
-  shouldAttachHostProxyForCapability,
-} = await import("./host-proxy-preactivation.js");
+captureLogs((level, args) => {
+  if (level !== "info") {
+    return;
+  }
+  captureInfo(args[0], args[1]);
+});
 
 // ---------------------------------------------------------------------------
 // Helpers

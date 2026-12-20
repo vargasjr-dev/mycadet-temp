@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { getConfig } from "../../config/loader.js";
 import { SttError } from "../../stt/types.js";
@@ -14,8 +15,6 @@ import type { XAIRealtimeTranscriber } from "./xai-realtime.js";
 // Mocks — must be declared before any subject imports
 // ---------------------------------------------------------------------------
 
-// -- Logger mock ----------------------------------------------------------
-
 /**
  * Captured log messages from the resolver. Tests can assert that
  * `resolveStreamingTranscriber` logs a warning when `diarize: "required"`
@@ -23,28 +22,12 @@ import type { XAIRealtimeTranscriber } from "./xai-realtime.js";
  */
 const loggerWarnings: Array<{ data: unknown; message: string }> = [];
 
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    warn: (data: unknown, message: string) => {
-      loggerWarnings.push({ data, message });
-    },
-    info: () => {},
-    debug: () => {},
-    error: () => {},
-    trace: () => {},
-    fatal: () => {},
-    child: () => ({
-      warn: (data: unknown, message: string) => {
-        loggerWarnings.push({ data, message });
-      },
-      info: () => {},
-      debug: () => {},
-      error: () => {},
-      trace: () => {},
-      fatal: () => {},
-    }),
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  loggerWarnings.push({ data: args[0], message: String(args[1]) });
+});
 
 // -- Credential mock ------------------------------------------------------
 
@@ -175,15 +158,6 @@ mock.module("./xai-realtime.js", () => ({
     }
   },
 }));
-
-// ---------------------------------------------------------------------------
-// Subject import (after mocks)
-//
-// Use a dynamic `await import(...)` so the module-top `const log = getLogger(...)`
-// in `resolve.ts` is captured by the mocked logger above. Static ESM imports
-// are hoisted above all module-top statements, which would cause `resolve.ts`
-// to evaluate — and call the real `getLogger` — before `mock.module(...)` runs.
-// ---------------------------------------------------------------------------
 
 const {
   effectiveSttLanguage,

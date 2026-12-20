@@ -295,6 +295,18 @@ export function initLogger(config: LogFileConfig = readLogConfig()): Logger {
   return rootLogger;
 }
 
+/** Temporarily route lazy loggers to a test sink without opening a log file. */
+export function setRootLoggerForTests(logger: Logger): () => void {
+  const previous = rootLogger;
+  const previousDate = activeLogDate;
+  rootLogger = logger;
+  activeLogDate = null;
+  return () => {
+    rootLogger = previous;
+    activeLogDate = previousDate;
+  };
+}
+
 function getRootLogger(): Logger {
   if (rootLogger) {
     ensureCurrentDate();

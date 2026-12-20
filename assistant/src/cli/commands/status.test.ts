@@ -7,66 +7,18 @@
  *   - Non-connection IPC failures (daemon-side error, framing) exit non-zero
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-// The exact prefix that cliIpcCall uses for ENOENT/ECONNREFUSED/connect-timeout.
-const DAEMON_UNREACHABLE_ERROR =
-  "Could not connect to the assistant at /tmp/test-assistant.sock.\n" +
-  "Run `assistant status` to check, or `assistant gateway start` to start it.";
-
-let ipcCalls: Array<{ method: string }> = [];
-let mockResponse: {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-  statusCode?: number;
-} = {
-  ok: false,
-  error: DAEMON_UNREACHABLE_ERROR,
-};
-
-let socketExists = false;
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string) => {
-    ipcCalls.push({ method });
-    return mockResponse;
-  },
-}));
-
-mock.module("../../ipc/socket-path.js", () => ({
-  getAssistantSocketPath: () => "/tmp/test-assistant.sock",
-}));
-
-mock.module("node:fs", () => ({
-  existsSync: (_path: string) => socketExists,
-}));
-
-// Fixed installed CLI version so drift-vs-match is deterministic.
-const INSTALLED_CLI_VERSION = "9.9.9";
-mock.module("../../version.js", () => ({
-  APP_VERSION: INSTALLED_CLI_VERSION,
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
-
-const { registerStatusCommand } = await import("./status.js");
-
-// ---------------------------------------------------------------------------
-// Test helper
-// ---------------------------------------------------------------------------
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { getAssistantSocketPath } from "../../ipc/socket-path.js";
+import { APP_VERSION as INSTALLED_CLI_VERSION } from "../../version.js";
+import { registerStatusCommand } from "./status.js";
+const otherVersion = INSTALLED_CLI_VERSION === "1.2.3" ? "1.2.4" : "1.2.3";
 
 async function runStatusCommand(): Promise<{
   stdout: string;
@@ -131,43 +83,36 @@ async function runStatusCommand(): Promise<{
   };
 }
 
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
-beforeEach(() => {
-  ipcCalls = [];
-  socketExists = false;
-  mockResponse = { ok: false, error: DAEMON_UNREACHABLE_ERROR };
-  process.exitCode = 0;
-});
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
 describe("status command — daemon unreachable (ENOENT/ECONNREFUSED)", () => {
+  let dir: string;
+  let previousDir: string | undefined;
+  beforeEach(() => {
+    previousDir = process.env.ASSISTANT_IPC_SOCKET_DIR;
+    dir = mkdtempSync(join(tmpdir(), "cadet-down-"));
+    process.env.ASSISTANT_IPC_SOCKET_DIR = dir;
+  });
+  afterEach(() => {
+    if (previousDir === undefined) {
+      delete process.env.ASSISTANT_IPC_SOCKET_DIR;
+    } else {
+      process.env.ASSISTANT_IPC_SOCKET_DIR = previousDir;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
   test("exits 0 when daemon is unreachable", async () => {
-    mockResponse = { ok: false, error: DAEMON_UNREACHABLE_ERROR };
-    socketExists = false;
-
     const { exitCode } = await runStatusCommand();
 
     expect(exitCode).toBe(0);
   });
 
   test('prints "Assistant: down" when socket file does not exist', async () => {
-    mockResponse = { ok: false, error: DAEMON_UNREACHABLE_ERROR };
-    socketExists = false;
-
     const { stdout } = await runStatusCommand();
 
     expect(stdout).toContain("Assistant: down");
   });
 
   test('prints "Assistant: running" when socket file exists but connection refused', async () => {
-    mockResponse = { ok: false, error: DAEMON_UNREACHABLE_ERROR };
-    socketExists = true;
+    writeFileSync(getAssistantSocketPath(), "");
 
     const { stdout } = await runStatusCommand();
 
@@ -175,9 +120,6 @@ describe("status command — daemon unreachable (ENOENT/ECONNREFUSED)", () => {
   });
 
   test("prints the installed CLI version but no runtime health when unreachable", async () => {
-    mockResponse = { ok: false, error: DAEMON_UNREACHABLE_ERROR };
-    socketExists = false;
-
     const { stdout, stderr } = await runStatusCommand();
 
     expect(stdout).toContain(`CLI Version: ${INSTALLED_CLI_VERSION}`);
@@ -185,99 +127,105 @@ describe("status command — daemon unreachable (ENOENT/ECONNREFUSED)", () => {
   });
 });
 
-describe("status command — non-connection IPC failures", () => {
-  test("exits non-zero when daemon returns an internal error", async () => {
-    mockResponse = {
-      ok: false,
-      error: "Internal server error",
-      statusCode: 500,
-    };
+describe("status with a daemon socket", () => {
+  const ipc = useCliRequests();
+  describe("status command — non-connection IPC failures", () => {
+    test("exits non-zero when daemon returns an internal error", async () => {
+      ipc.on("health", {
+        ok: false,
+        error: "Internal server error",
+        statusCode: 500,
+      });
 
-    const { exitCode } = await runStatusCommand();
+      const { exitCode } = await runStatusCommand();
 
-    expect(exitCode).toBe(1);
+      expect(exitCode).toBe(1);
+    });
+
+    test("exits non-zero when connection closes before response", async () => {
+      ipc.on("health", {
+        ok: false,
+        error: "Connection closed before response",
+      });
+
+      const { exitCode } = await runStatusCommand();
+
+      expect(exitCode).toBe(1);
+    });
+
+    test("prints the error message to stderr for non-connection failures", async () => {
+      ipc.on("health", {
+        ok: false,
+        error: "Internal server error",
+        statusCode: 500,
+      });
+
+      const { stderr } = await runStatusCommand();
+
+      expect(stderr).toContain("Internal server error");
+    });
+
+    test("exits non-zero and prints message for empty health response", async () => {
+      ipc.on("health", { ok: true, result: undefined });
+
+      const { exitCode, stderr } = await runStatusCommand();
+
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("empty response");
+    });
   });
 
-  test("exits non-zero when connection closes before response", async () => {
-    mockResponse = { ok: false, error: "Connection closed before response" };
+  describe("status command — daemon up", () => {
+    test("shows version and memory when IPC succeeds", async () => {
+      ipc.on("health", {
+        ok: true,
+        result: {
+          version: otherVersion,
+          memory: { currentMb: 100, maxMb: 500 },
+          disk: null,
+        },
+      });
 
-    const { exitCode } = await runStatusCommand();
+      const { stdout, stderr } = await runStatusCommand();
+      const combined = stdout + stderr;
 
-    expect(exitCode).toBe(1);
-  });
+      expect(combined).toContain("Assistant Version");
+      expect(combined).toContain(otherVersion);
+      expect(combined).toContain("100");
+      expect(combined).toContain("500");
+    });
 
-  test("prints the error message to stderr for non-connection failures", async () => {
-    mockResponse = {
-      ok: false,
-      error: "Internal server error",
-      statusCode: 500,
-    };
+    test("flags the runtime as stale when it differs from the installed CLI", async () => {
+      ipc.on("health", {
+        ok: true,
+        result: {
+          version: otherVersion,
+          memory: { currentMb: 100, maxMb: 500 },
+          disk: null,
+        },
+      });
 
-    const { stderr } = await runStatusCommand();
+      const { stdout } = await runStatusCommand();
 
-    expect(stderr).toContain("Internal server error");
-  });
+      expect(stdout).toContain(
+        `${otherVersion} (stale — restart to run ${INSTALLED_CLI_VERSION})`,
+      );
+    });
 
-  test("exits non-zero and prints message for empty health response", async () => {
-    mockResponse = { ok: true, result: undefined };
+    test("shows a bare version with no stale note when versions match", async () => {
+      ipc.on("health", {
+        ok: true,
+        result: {
+          version: INSTALLED_CLI_VERSION,
+          memory: { currentMb: 100, maxMb: 500 },
+          disk: null,
+        },
+      });
 
-    const { exitCode, stderr } = await runStatusCommand();
+      const { stdout } = await runStatusCommand();
 
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("empty response");
-  });
-});
-
-describe("status command — daemon up", () => {
-  test("shows version and memory when IPC succeeds", async () => {
-    mockResponse = {
-      ok: true,
-      result: {
-        version: "1.2.3",
-        memory: { currentMb: 100, maxMb: 500 },
-        disk: null,
-      },
-    };
-
-    const { stdout, stderr } = await runStatusCommand();
-    const combined = stdout + stderr;
-
-    expect(combined).toContain("Assistant Version");
-    expect(combined).toContain("1.2.3");
-    expect(combined).toContain("100");
-    expect(combined).toContain("500");
-  });
-
-  test("flags the runtime as stale when it differs from the installed CLI", async () => {
-    mockResponse = {
-      ok: true,
-      result: {
-        version: "1.2.3",
-        memory: { currentMb: 100, maxMb: 500 },
-        disk: null,
-      },
-    };
-
-    const { stdout } = await runStatusCommand();
-
-    expect(stdout).toContain(
-      `1.2.3 (stale — restart to run ${INSTALLED_CLI_VERSION})`,
-    );
-  });
-
-  test("shows a bare version with no stale note when versions match", async () => {
-    mockResponse = {
-      ok: true,
-      result: {
-        version: INSTALLED_CLI_VERSION,
-        memory: { currentMb: 100, maxMb: 500 },
-        disk: null,
-      },
-    };
-
-    const { stdout } = await runStatusCommand();
-
-    expect(stdout).toContain(`Assistant Version  ${INSTALLED_CLI_VERSION}`);
-    expect(stdout).not.toContain("stale");
+      expect(stdout).toContain(`Assistant Version  ${INSTALLED_CLI_VERSION}`);
+      expect(stdout).not.toContain("stale");
+    });
   });
 });

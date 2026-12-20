@@ -12,31 +12,26 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
 } from "../../../../config/schema.js";
+import { isObjectRecord } from "../../../../util/object.js";
+import { sweepConceptPageFrontmatter } from "./frontmatter-sweep.js";
 
 const warnCalls: Array<{ data: Record<string, unknown>; msg: string }> = [];
-const recordingLogger = {
-  warn: (data: Record<string, unknown>, msg: string) => {
-    warnCalls.push({ data, msg });
-  },
-  info: () => {},
-  debug: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => recordingLogger,
-};
 
-mock.module("../../../../util/logger.js", () => ({
-  getLogger: () => recordingLogger,
-}));
-
-const { sweepConceptPageFrontmatter } = await import("./frontmatter-sweep.js");
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  if (isObjectRecord(args[0])) {
+    warnCalls.push({ data: args[0], msg: String(args[1]) });
+  }
+});
 
 /** Minimal config shape the sweep touches; cast to AssistantConfig at the boundary. */
 function makeConfig(v2Enabled: boolean): AssistantConfig {

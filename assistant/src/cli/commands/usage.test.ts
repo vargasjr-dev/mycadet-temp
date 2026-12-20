@@ -1,31 +1,13 @@
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { log } from "../logger.js";
+import { registerUsageCommand } from "./usage.js";
 
-let ipcCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
-let mockIpcResult: {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-} = { ok: true, result: {} };
-let exitFromIpcResultCalls: unknown[] = [];
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    return mockIpcResult;
-  },
-  exitFromIpcResult: (result: unknown) => {
-    exitFromIpcResultCalls.push(result);
-    process.exitCode = 10;
-    throw new Error("exitFromIpcResult called");
-  },
-}));
-
-const { registerUsageCommand } = await import("./usage.js");
+const ipc = useCliRequests();
 
 async function runCommand(args: string[]): Promise<{ exitCode: number }> {
   process.exitCode = 0;
@@ -49,19 +31,13 @@ async function runCommand(args: string[]): Promise<{ exitCode: number }> {
 }
 
 function lastQueryParams(): Record<string, unknown> {
-  const call = ipcCalls.at(-1);
+  const call = ipc.lastCall();
   return jsonObjectSchema.parse(call?.params?.queryParams ?? {});
 }
 
 describe("usage --schedule option", () => {
-  beforeEach(() => {
-    ipcCalls = [];
-    exitFromIpcResultCalls = [];
-    mockIpcResult = { ok: true, result: {} };
-  });
-
   test("totals forwards --schedule as scheduleId", async () => {
-    mockIpcResult = { ok: true, result: { buckets: [] } };
+    ipc.on("usage_totals", { buckets: [] });
     await runCommand([
       "totals",
       "--range",
@@ -69,32 +45,33 @@ describe("usage --schedule option", () => {
       "--schedule",
       "sched-abc123",
     ]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_totals");
+    expect(ipc.lastCall()?.method).toBe("usage_totals");
     expect(lastQueryParams().scheduleId).toBe("sched-abc123");
   });
 
   test("totals omits scheduleId when --schedule absent", async () => {
+    ipc.on("usage_totals", {});
     await runCommand(["totals", "--range", "all"]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_totals");
+    expect(ipc.lastCall()?.method).toBe("usage_totals");
     expect(lastQueryParams()).not.toHaveProperty("scheduleId");
   });
 
   test("daily forwards --schedule as scheduleId", async () => {
-    mockIpcResult = { ok: true, result: { buckets: [] } };
+    ipc.on("usage_daily", { buckets: [] });
     await runCommand(["daily", "--range", "all", "--schedule", "sched-abc123"]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_daily");
+    expect(ipc.lastCall()?.method).toBe("usage_daily");
     expect(lastQueryParams().scheduleId).toBe("sched-abc123");
   });
 
   test("daily omits scheduleId when --schedule absent", async () => {
-    mockIpcResult = { ok: true, result: { buckets: [] } };
+    ipc.on("usage_daily", { buckets: [] });
     await runCommand(["daily", "--range", "all"]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_daily");
+    expect(ipc.lastCall()?.method).toBe("usage_daily");
     expect(lastQueryParams()).not.toHaveProperty("scheduleId");
   });
 
   test("breakdown forwards --schedule as scheduleId alongside groupBy", async () => {
-    mockIpcResult = { ok: true, result: { breakdown: [] } };
+    ipc.on("usage_breakdown", { breakdown: [] });
     await runCommand([
       "breakdown",
       "--range",
@@ -104,16 +81,16 @@ describe("usage --schedule option", () => {
       "--schedule",
       "sched-abc123",
     ]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_breakdown");
+    expect(ipc.lastCall()?.method).toBe("usage_breakdown");
     const qp = lastQueryParams();
     expect(qp.scheduleId).toBe("sched-abc123");
     expect(qp.groupBy).toBe("provider");
   });
 
   test("breakdown omits scheduleId when --schedule absent", async () => {
-    mockIpcResult = { ok: true, result: { breakdown: [] } };
+    ipc.on("usage_breakdown", { breakdown: [] });
     await runCommand(["breakdown", "--range", "all", "--group-by", "provider"]);
-    expect(ipcCalls.at(-1)?.method).toBe("usage_breakdown");
+    expect(ipc.lastCall()?.method).toBe("usage_breakdown");
     expect(lastQueryParams()).not.toHaveProperty("scheduleId");
   });
 });
@@ -125,11 +102,10 @@ test("rejects invalid breakdown dimensions", async () => {
     throw new Error("process.exit");
   });
   try {
-    ipcCalls = [];
     const result = await runCommand(["breakdown", "--group-by", "invalid"]);
     expect(exit).toHaveBeenCalledWith(1);
     expect(result.exitCode).toBe(1);
-    expect(ipcCalls).toHaveLength(0);
+    expect(ipc.calls()).toHaveLength(0);
     const output = error.mock.calls[0]?.[0];
     expect(output).toContain("Invalid --group-by value");
     expect(output).toContain("call_site");

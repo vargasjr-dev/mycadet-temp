@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type {
   StreamingTranscriber,
@@ -9,7 +10,7 @@ import type {
 import { SttError } from "../../stt/types.js";
 
 // ---------------------------------------------------------------------------
-// Logger mock: must be declared before the subject import
+// Capture adapter logs
 //
 // The adapter's only observable output for the chunk-cadence measurement is a
 // log line, so it is asserted through captured logs.
@@ -32,17 +33,11 @@ function capture(sink: CapturedLog[]) {
   };
 }
 
-mock.module("../../util/logger.js", () => {
-  const logger = {
-    info: capture(infoLogs),
-    debug: () => {},
-    warn: () => {},
-    error: () => {},
-    trace: () => {},
-    fatal: () => {},
-    child: () => logger,
-  };
-  return { getLogger: () => logger };
+captureLogs((level, args) => {
+  if (level !== "info") {
+    return;
+  }
+  capture(infoLogs)(args[0], typeof args[1] === "string" ? args[1] : undefined);
 });
 
 // ---------------------------------------------------------------------------

@@ -11,11 +11,6 @@ import assert from "node:assert/strict";
  * exercised for real here: the metadata store and the encrypted secure-key
  * store are pointed at a temp dir, so the tool and domain policy these tests
  * observe is the same policy production evaluates.
- *
- * The module logger is the one exception. `mock.module` does not hoist above
- * static imports, so the module under test is imported dynamically AFTER the
- * mock is installed: that makes `prepare-agent-env.js` the only module holding
- * the spy logger, so every warn the spy records came from `prepareAgentEnv`.
  */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
@@ -25,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
-import { createMockLoggerModule } from "../__tests__/helpers/mock-logger.js";
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { FailedDependencyError } from "../runtime/routes/errors.js";
 import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
@@ -53,18 +48,15 @@ mock.module("./claude-token-refresh.js", () => ({
 
 const mockLogWarn = mock((_fields: unknown, _msg: string) => {});
 
-mock.module("../util/logger.js", () =>
-  createMockLoggerModule({
-    getLogger: () => ({
-      warn: mockLogWarn,
-      info: () => {},
-      error: () => {},
-      debug: () => {},
-      trace: () => {},
-      fatal: () => {},
-    }),
-  }),
-);
+captureLogs((level, args, moduleName) => {
+  if (level !== "warn") {
+    return;
+  }
+  if (moduleName !== "acp:prepare-agent-env") {
+    return;
+  }
+  mockLogWarn(args[0], String(args[1]));
+});
 
 const { prepareAgentEnv } = await import("./prepare-agent-env.js");
 const {

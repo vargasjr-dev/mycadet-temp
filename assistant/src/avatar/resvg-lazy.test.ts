@@ -16,23 +16,18 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
 type LogCall = { bindings: unknown; msg: string };
 const warnCalls: LogCall[] = [];
 
-mock.module("../util/logger.js", () => ({
-  getLogger: () => ({
-    warn: (bindings: unknown, msg: string) => {
-      warnCalls.push({ bindings, msg });
-    },
-    info: () => {},
-    error: () => {},
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  warnCalls.push({ bindings: args[0], msg: String(args[1]) });
+});
 
 // Install a throwing @resvg/resvg-js mock at module scope. Bun only calls
 // this factory the first time the module is required within the test worker;

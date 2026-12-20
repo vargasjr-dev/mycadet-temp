@@ -21,6 +21,7 @@ import {
 } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 type IpcCall = {
@@ -48,31 +49,16 @@ const ipcCallPersistentMock = mock(
 );
 
 const debugLogs: string[] = [];
-const realLogger = await import("../../util/logger.js");
-const realGetLogger = realLogger.getLogger;
-mock.module("../../util/logger.js", () => ({
-  ...realLogger,
-  // Wrap the real logger rather than replacing it: consumers downstream of
-  // this file's load (the loop suites) call log.child(), which a bare
-  // capture proxy would return undefined for.
-  getLogger: (name: string) => {
-    const real = realGetLogger(name);
-    return new Proxy(real, {
-      get: (target, prop) => {
-        if (prop === "debug") {
-          return (...args: unknown[]) => {
-            const msg = args.find((a) => typeof a === "string");
-            if (typeof msg === "string") {
-              debugLogs.push(msg);
-            }
-          };
-        }
-        const value = Reflect.get(target, prop);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  },
-}));
+
+captureLogs((level, args) => {
+  if (level !== "debug") {
+    return;
+  }
+  const msg = args.find((a) => typeof a === "string");
+  if (msg !== undefined) {
+    debugLogs.push(msg);
+  }
+});
 
 const actualGatewayClient = await import("../../ipc/gateway-client.js");
 
