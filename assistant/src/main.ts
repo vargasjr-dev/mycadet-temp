@@ -15,9 +15,9 @@ import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
 import {
+  finishMigrations,
   setDbMigrating,
   setDbMigrationFailed,
-  setDbReady,
   setStartupComplete,
 } from "./daemon/daemon-readiness.js";
 import { startDiskPressureGuardForLifecycle } from "./daemon/disk-pressure-guard-lifecycle.js";
@@ -40,7 +40,10 @@ import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
 import { seedOAuthProviders } from "./oauth/seed-providers.js";
 import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
-import { initializeDb } from "./persistence/db-init.js";
+import {
+  initializeDb,
+  type InitializeDbResult,
+} from "./persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
@@ -169,45 +172,14 @@ async function initializeWorkspace(): Promise<void> {
   log.info("Assistant startup: initializing DB");
   ensurePromptFiles();
 
-  // DB must be initialized before workspace migrations because some
-  // workspace migrations (e.g. 009-backfill-conversation-disk-view)
-  // depend on DB migrations having run (e.g. the inline-attachment-to-disk
-  // backfill that populates attachment filePaths).
-  //
-  // The Assistant continues in a degraded state on either DB failure mode:
-  // (a) initializeDb() throws (e.g. the DB can't be opened), or (b) the DB
-  // opens but one or more migrations failed (initializeDb resolves with
-  // migrationsOk:false). In both cases DB-dependent features won't work, but the
-  // HTTP server and config-based subsystems still start so the process remains
-  // reachable for diagnostics. The trivial /healthz probe stays green while
-  // detailed health reports the migration state, and /readyz fails only when
-  // migrations fail.
-  //
-  // The local `dbReady` and the module-level readiness latch intentionally
-  // diverge on the migration-failure path: `dbReady` stays true to allow the
-  // downstream best-effort seeding / workspace migrations, while readiness
-  // records the failed migration state so /readyz returns 503.
-  let dbReady = false;
-  let migrationsSettledOk = false;
+  // Workspace migrations need an open database even on a degraded boot.
+  let initResult: InitializeDbResult | undefined;
   try {
-    const initResult = await initializeDb();
-    const { migrationsOk } = initResult;
-    migrationsSettledOk = migrationsOk;
-    dbReady = true;
-    // A quiesce lease can survive a stop that happened mid-drain; clear it so
-    // a fresh boot never starts with background work paused. Placed
-    // synchronously after DB init — before any await yields to the
-    // already-listening HTTP server — so it cannot delete a lease a client
-    // arms against THIS boot.
+    initResult = await initializeDb();
+    // Clear the previous boot's lease before yielding to HTTP.
     clearLifecycleQuiesce();
-    // Floor the stream seq counter above every persisted conversation
-    // anchor before turns can stamp events. Anchors are getCurrentSeq()
-    // snapshots already served to clients, and a crashed process can have
-    // outrun its last successful seq-reservation write — resuming below an
-    // anchor re-issues seqs, and anchored clients then discard every live
-    // event as an already-applied replay. Own try/catch: on a
-    // failed-migration DB the column may be unreadable, and that must not
-    // flip startup into the migration-failed path.
+    // Never reuse a sequence number already served to a client. The anchor
+    // column may be unavailable after a failed migration.
     try {
       floorSeqAbove(getMaxPersistedConversationSeq());
     } catch (err) {
@@ -216,38 +188,15 @@ async function initializeWorkspace(): Promise<void> {
         "stream seq floor from persisted anchors failed — continuing startup",
       );
     }
-    const migrationFailureDetails = {
-      failedMigrations: initResult.failedMigrations,
-      deferredMigrations: initResult.deferredMigrations,
-      validationError: initResult.validationError,
-    };
-    if (migrationsOk) {
+    if (initResult.migrationsOk) {
       log.info("Assistant startup: DB initialized");
     } else {
-      setDbMigrationFailed(undefined, migrationFailureDetails);
+      setDbMigrationFailed(undefined, initResult);
+      log.error(initResult, "Assistant startup: DB migrations failed");
     }
-    if (!migrationsOk) {
-      log.error(
-        {
-          failedMigrations: initResult.failedMigrations,
-          deferredMigrations: initResult.deferredMigrations,
-          validationError: initResult.validationError,
-        },
-        "Assistant startup: DB migrations failed; /readyz will remain unready",
-      );
-    }
-    // Migrations have settled (successfully or in the failed degraded mode),
-    // so start the HTTP server's ORM-touching background sweeps. The server
-    // binds earlier, before migrations run, so these are deferred to here to
-    // avoid racing async migrations into a missing table. They run in degraded
-    // mode too: the DB is open, and guardian approval/action expiry is
-    // security-relevant maintenance on tables that predate whatever migration
-    // failed. The retry sweep skips its cycles while readiness is unready (see
-    // startBackgroundSweeps) so refused replays can't burn dead-letter budget.
+    // Guardian expiry still runs on an open database in degraded mode.
     startRuntimeHttpServerBackgroundSweeps();
   } catch (err) {
-    // Sweeps intentionally NOT started on this path: initializeDb() threw, so
-    // the DB never opened and every sweep cycle would just error against it.
     setDbMigrationFailed(err);
     log.error(
       { err },
@@ -255,38 +204,22 @@ async function initializeWorkspace(): Promise<void> {
     );
   }
 
-  // Seed well-known OAuth provider configurations (insert-if-not-exists).
-  // Runs in its own try/catch so a seeding error doesn't force degraded mode
-  // when the DB itself initialized successfully.
-  if (dbReady) {
-    try {
-      seedOAuthProviders();
-    } catch (err) {
-      log.warn({ err }, "OAuth provider seeding failed — continuing startup");
-    }
+  if (!initResult) {
+    return;
   }
 
-  if (dbReady) {
-    const migrationSummary = await runWorkspaceMigrations(
-      getWorkspaceDir(),
-      WORKSPACE_MIGRATIONS,
-    );
-    log.info(
-      migrationSummary,
-      "Assistant startup: workspace migrations complete",
-    );
+  try {
+    seedOAuthProviders();
+  } catch (err) {
+    log.warn({ err }, "OAuth provider seeding failed — continuing startup");
+  }
 
-    // Migrations (DB + workspace) have settled — open the readiness gate the
-    // transports' migration gates and the gateway's boot wait read. Without
-    // this flip the latch keeps the boot's "running" state for the process
-    // lifetime, so every migration-gated surface (the gateway's 300s wait,
-    // guardian leases) 503s forever on a fresh boot even though the Assistant
-    // is perfectly healthy (PR QA 47535668536: the gateway polled a healthy
-    // assistant reporting "running" until its deadline).
-    if (migrationsSettledOk) {
-      setDbReady(true);
-    }
-  } // end if (dbReady)
+  const summary = await runWorkspaceMigrations(
+    getWorkspaceDir(),
+    WORKSPACE_MIGRATIONS,
+  );
+  log.info(summary, "Assistant startup: workspace migrations complete");
+  finishMigrations();
 }
 
 main().catch((err) => {

@@ -13,7 +13,6 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { setDbReady } from "../../daemon/daemon-readiness.js";
 import {
   getWorkspacePluginsDir,
   getWorkspaceRoutesDir,
@@ -197,7 +196,6 @@ describe("public URL", () => {
   let server: RuntimeHttpServer;
 
   beforeEach(async () => {
-    setDbReady(true);
     server = new RuntimeHttpServer({ port: 0 });
     await server.start();
   });

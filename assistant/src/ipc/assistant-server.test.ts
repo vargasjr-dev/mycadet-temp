@@ -14,10 +14,10 @@ import { z } from "zod";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import {
   beginShutdown,
+  finishMigrations,
   resetReadinessForTest,
   setDbMigrating,
   setDbMigrationFailed,
-  setDbReady,
 } from "../daemon/daemon-readiness.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import * as identity from "../runtime/local-actor-identity.js";
@@ -252,7 +252,8 @@ describe("AssistantIpcServer DB migration readiness gate", () => {
   });
 
   test("allows all methods once migrations are ready", () => {
-    setDbReady(true);
+    setDbMigrating();
+    finishMigrations();
     expect(gate("db_proxy")).toBeNull();
     expect(gate("get_conversations")).toBeNull();
   });
@@ -367,7 +368,7 @@ describe("AssistantIpcServer error envelope", () => {
 
 for (const cancelOnDisconnect of [true, false]) {
   test(`timed-out IPC request cancels its action only when opted in: ${cancelOnDisconnect}`, async () => {
-    setDbReady(true);
+    resetReadinessForTest();
     const server = new AssistantIpcServer();
     const methods = server["methods"];
     const setup = Promise.withResolvers<void>();

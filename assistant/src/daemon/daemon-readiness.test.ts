@@ -6,13 +6,13 @@ import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
 import {
+  finishMigrations,
   getDbMigrationReadiness,
   isDbMigrationGateBypassed,
   isStartupComplete,
   resetReadinessForTest,
   setDbMigrating,
   setDbMigrationFailed,
-  setDbReady,
   setStartupComplete,
 } from "./daemon-readiness.js";
 
@@ -30,11 +30,26 @@ describe("daemon-readiness", () => {
     expect(isStartupComplete()).toBe(false);
   });
 
-  test("setDbReady flips state both ways", () => {
-    setDbReady(true);
+  test("database access opens before the remaining startup tasks finish", () => {
+    setDbMigrating();
+    finishMigrations();
     expect(getDbMigrationReadiness().ready).toBe(true);
-    setDbReady(false);
-    expect(getDbMigrationReadiness().ready).toBe(false);
+    expect(isStartupComplete()).toBe(false);
+  });
+
+  test("a degraded startup preserves migration failure details and repair access", () => {
+    setDbMigrating();
+    setDbMigrationFailed(new Error("schema mismatch"));
+    finishMigrations();
+    setStartupComplete();
+
+    expect(isStartupComplete()).toBe(true);
+    expect(getDbMigrationReadiness()).toMatchObject({
+      ready: false,
+      state: "failed",
+      error: "schema mismatch",
+    });
+    expect(isDbMigrationGateBypassed("admin/rollback-migrations")).toBe(true);
   });
 
   test("setStartupComplete latches startup state", () => {
@@ -50,7 +65,7 @@ describe("daemon-readiness", () => {
   });
 
   test("resetReadinessForTest restores default readiness", () => {
-    setDbReady(false);
+    setDbMigrating();
     setStartupComplete();
     resetReadinessForTest();
     expect(getDbMigrationReadiness().ready).toBe(true);
@@ -92,13 +107,13 @@ describe("DB migration readiness HTTP gate", () => {
   let port = 0;
 
   beforeEach(() => {
-    setDbReady(true);
+    resetReadinessForTest();
   });
 
   afterEach(async () => {
     await server?.stop();
     server = null;
-    setDbReady(true);
+    resetReadinessForTest();
   });
 
   test("returns 503 for DB-backed API routes while migrations are running", async () => {
