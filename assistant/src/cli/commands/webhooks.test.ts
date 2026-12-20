@@ -1,29 +1,11 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import { Command } from "commander";
 
-let mockCalls: Array<[string, Record<string, unknown>]> = [];
-let mockResponse: unknown = {
-  ok: true,
-  result: {
-    callbackUrl: "https://example.com/webhooks/telegram",
-    type: "telegram",
-    path: "webhooks/telegram",
-    mode: "platform",
-  },
-};
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { registerWebhooksCommand } from "./webhooks.js";
 
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params: Record<string, unknown>) => {
-    mockCalls.push([method, params]);
-    return mockResponse;
-  },
-  exitFromIpcResult: (_r: unknown, _cmd: unknown) => {
-    throw new Error("exitFromIpcResult called");
-  },
-}));
-
-const { registerWebhooksCommand } = await import("./webhooks.js");
+const ipc = useCliRequests();
 
 function buildProgram(): Command {
   const program = new Command();
@@ -34,8 +16,7 @@ function buildProgram(): Command {
 
 describe("webhooks register", () => {
   beforeEach(() => {
-    mockCalls = [];
-    mockResponse = {
+    ipc.on("webhooks_register", {
       ok: true,
       result: {
         callbackUrl: "https://example.com/webhooks/telegram",
@@ -43,7 +24,7 @@ describe("webhooks register", () => {
         path: "webhooks/telegram",
         mode: "platform",
       },
-    };
+    });
   });
 
   it("calls webhooks_register with type", async () => {
@@ -55,9 +36,9 @@ describe("webhooks register", () => {
       "register",
       "telegram",
     ]);
-    expect(mockCalls.length).toBe(1);
-    expect(mockCalls[0][0]).toBe("webhooks_register");
-    expect(mockCalls[0][1].body).toHaveProperty("type", "telegram");
+    expect(ipc.callCount()).toBe(1);
+    expect(ipc.calls()[0].method).toBe("webhooks_register");
+    expect(ipc.calls()[0].params?.body).toHaveProperty("type", "telegram");
   });
 
   it("passes path override", async () => {
@@ -71,7 +52,7 @@ describe("webhooks register", () => {
       "--path",
       "webhooks/twilio/voice",
     ]);
-    expect(mockCalls[0][1].body).toHaveProperty(
+    expect(ipc.calls()[0].params?.body).toHaveProperty(
       "path",
       "webhooks/twilio/voice",
     );
@@ -88,11 +69,15 @@ describe("webhooks register", () => {
       "--source",
       "@bot",
     ]);
-    expect(mockCalls[0][1].body).toHaveProperty("source", "@bot");
+    expect(ipc.calls()[0].params?.body).toHaveProperty("source", "@bot");
   });
 
-  it("calls exitFromIpcResult on error", async () => {
-    mockResponse = { ok: false, error: "not configured", statusCode: 422 };
+  it("exits with the mapped code on error", async () => {
+    ipc.on("webhooks_register", {
+      ok: false,
+      error: "not configured",
+      statusCode: 422,
+    });
     const program = buildProgram();
     await expect(
       program.parseAsync([
@@ -102,28 +87,31 @@ describe("webhooks register", () => {
         "register",
         "telegram",
       ]),
-    ).rejects.toThrow("exitFromIpcResult called");
+    ).rejects.toThrow("process.exit(2)");
   });
 });
 
 describe("webhooks list", () => {
   beforeEach(() => {
-    mockCalls = [];
-    mockResponse = { ok: true, result: { routes: [] } };
+    ipc.on("webhooks_list", { ok: true, result: { routes: [] } });
   });
 
   it("calls webhooks_list with no params", async () => {
     const program = buildProgram();
     await program.parseAsync(["node", "assistant", "webhooks", "list"]);
-    expect(mockCalls.length).toBe(1);
-    expect(mockCalls[0][0]).toBe("webhooks_list");
+    expect(ipc.callCount()).toBe(1);
+    expect(ipc.calls()[0].method).toBe("webhooks_list");
   });
 
-  it("calls exitFromIpcResult on error", async () => {
-    mockResponse = { ok: false, error: "daemon down", statusCode: undefined };
+  it("exits with the mapped code on error", async () => {
+    ipc.on("webhooks_list", {
+      ok: false,
+      error: "daemon down",
+      statusCode: undefined,
+    });
     const program = buildProgram();
     await expect(
       program.parseAsync(["node", "assistant", "webhooks", "list"]),
-    ).rejects.toThrow("exitFromIpcResult called");
+    ).rejects.toThrow("process.exit(10)");
   });
 });

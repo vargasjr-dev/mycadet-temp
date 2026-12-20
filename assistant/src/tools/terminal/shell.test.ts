@@ -26,12 +26,14 @@ import {
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { WakeOptions } from "../../runtime/agent-wake.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { isObjectRecord } from "../../util/object.js";
 import type { BackgroundTool } from "../background-tool-registry.js";
 import {
   _resetCredentialMetadataCacheForTests,
@@ -71,14 +73,20 @@ function recordLog(level: LogCall["level"]) {
   };
 }
 
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: recordLog("info"),
-    warn: recordLog("warn"),
-    debug: recordLog("debug"),
-    error: recordLog("error"),
-  }),
-}));
+captureLogs((level, args) => {
+  if (
+    (level === "info" ||
+      level === "warn" ||
+      level === "debug" ||
+      level === "error") &&
+    (typeof args[0] === "string" || isObjectRecord(args[0]))
+  ) {
+    recordLog(level)(
+      args[0],
+      typeof args[1] === "string" ? args[1] : undefined,
+    );
+  }
+});
 
 // --- Proxy session mocks ---
 let mockActiveSession: { id: string; conversationId: string } | undefined;

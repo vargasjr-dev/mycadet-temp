@@ -21,28 +21,37 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
+import { captureLogs } from "../../../../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
+import {
+  BUFFER_ENTRIES_PLACEHOLDER,
+  CONSOLIDATION_PROMPT,
+  CONSOLIDATION_PROMPT_V3,
+  CORE_PAGES_CONSOLIDATION_SECTION,
+  CORE_PAGES_PLACEHOLDER,
+  CUTOFF_PLACEHOLDER,
+  DANGLING_LINKS_PLACEHOLDER,
+  OVERLONG_SECTIONS_PLACEHOLDER,
+  PARSE_FAILURES_PLACEHOLDER,
+  renderBufferEntriesSection,
+  renderConsolidationPrompt,
+  renderDanglingLinksSection,
+  renderOverlongSectionsSection,
+  renderParseFailuresSection,
+  resolveConsolidationPrompt,
+} from "./consolidation.js";
 
 const warnCalls: Array<{ data: unknown; msg: string }> = [];
-const recordingLogger = {
-  warn: (data: unknown, msg: string) => {
-    warnCalls.push({ data, msg });
-  },
-  info: () => {},
-  debug: () => {},
-  error: () => {},
-  trace: () => {},
-  fatal: () => {},
-  child: () => recordingLogger,
-};
 
-mock.module("../../../../../util/logger.js", () => ({
-  getLogger: () => recordingLogger,
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  warnCalls.push({ data: args[0], msg: String(args[1]) });
+});
 
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
@@ -61,24 +70,6 @@ afterAll(() => {
   }
   rmSync(tmpWorkspace, { recursive: true, force: true });
 });
-
-const {
-  BUFFER_ENTRIES_PLACEHOLDER,
-  CONSOLIDATION_PROMPT,
-  CONSOLIDATION_PROMPT_V3,
-  CORE_PAGES_CONSOLIDATION_SECTION,
-  CORE_PAGES_PLACEHOLDER,
-  CUTOFF_PLACEHOLDER,
-  DANGLING_LINKS_PLACEHOLDER,
-  OVERLONG_SECTIONS_PLACEHOLDER,
-  PARSE_FAILURES_PLACEHOLDER,
-  renderBufferEntriesSection,
-  renderConsolidationPrompt,
-  renderDanglingLinksSection,
-  renderOverlongSectionsSection,
-  renderParseFailuresSection,
-  resolveConsolidationPrompt,
-} = await import("./consolidation.js");
 
 const CUTOFF = "2026-05-01T12:00:00.000Z";
 

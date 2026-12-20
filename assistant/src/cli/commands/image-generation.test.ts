@@ -1,34 +1,15 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { registerImageGenerationCommand } from "./image-generation.js";
 
-// State for mock
-let mockCalls: Array<[string, Record<string, unknown>]> = [];
-let mockResponse: unknown = {
-  ok: true,
-  result: { images: [], resolvedModel: "gemini-3.1-flash-image-preview" },
-};
-
-// Mock BEFORE importing the command module
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params: Record<string, unknown>) => {
-    mockCalls.push([method, params]);
-    return mockResponse;
-  },
-  exitFromIpcResult: (_r: unknown, _cmd: unknown) => {
-    throw new Error(`exitFromIpcResult called`);
-  },
-}));
-
-// Also mock the logger to suppress output
+const ipc = useCliRequests();
 
 // We can set outputDir via --output-dir to avoid needing to mock os.tmpdir
 const TEST_OUTPUT_DIR = "/tmp/test-image-gen";
-
-const { registerImageGenerationCommand } =
-  await import("./image-generation.js");
 
 function buildProgram(): Command {
   const program = new Command();
@@ -39,11 +20,10 @@ function buildProgram(): Command {
 
 describe("image-generation generate", () => {
   beforeEach(() => {
-    mockCalls = [];
-    mockResponse = {
+    ipc.on("image_generation_generate", {
       ok: true,
       result: { images: [], resolvedModel: "gemini-3.1-flash-image-preview" },
-    };
+    });
     process.exitCode = 0;
   });
 
@@ -59,9 +39,9 @@ describe("image-generation generate", () => {
       "--output-dir",
       TEST_OUTPUT_DIR,
     ]);
-    expect(mockCalls.length).toBe(1);
-    expect(mockCalls[0][0]).toBe("image_generation_generate");
-    const body = jsonObjectSchema.parse(mockCalls[0][1].body);
+    expect(ipc.callCount()).toBe(1);
+    expect(ipc.calls()[0].method).toBe("image_generation_generate");
+    const body = jsonObjectSchema.parse(ipc.calls()[0].params?.body);
     expect(body.prompt).toBe("A cat");
     expect(body.mode).toBe("generate");
     expect(body.variants).toBe(1);
@@ -81,7 +61,7 @@ describe("image-generation generate", () => {
       "--output-dir",
       TEST_OUTPUT_DIR,
     ]);
-    expect(mockCalls.length).toBe(0);
+    expect(ipc.callCount()).toBe(0);
     expect(process.exitCode).toBe(1);
   });
 
@@ -99,7 +79,7 @@ describe("image-generation generate", () => {
       "--output-dir",
       TEST_OUTPUT_DIR,
     ]);
-    expect(mockCalls[0][1].body).toHaveProperty("model", "gpt-image-2");
+    expect(ipc.calls()[0].params?.body).toHaveProperty("model", "gpt-image-2");
   });
 
   it("passes variants", async () => {
@@ -116,11 +96,15 @@ describe("image-generation generate", () => {
       "--output-dir",
       TEST_OUTPUT_DIR,
     ]);
-    expect(mockCalls[0][1].body).toHaveProperty("variants", 3);
+    expect(ipc.calls()[0].params?.body).toHaveProperty("variants", 3);
   });
 
-  it("calls exitFromIpcResult on daemon error", async () => {
-    mockResponse = { ok: false, error: "no creds", statusCode: 422 };
+  it("exits with the mapped code on daemon error", async () => {
+    ipc.on("image_generation_generate", {
+      ok: false,
+      error: "no creds",
+      statusCode: 422,
+    });
     const program = buildProgram();
     await expect(
       program.parseAsync([
@@ -133,6 +117,6 @@ describe("image-generation generate", () => {
         "--output-dir",
         TEST_OUTPUT_DIR,
       ]),
-    ).rejects.toThrow("exitFromIpcResult called");
+    ).rejects.toThrow("process.exit(2)");
   });
 });

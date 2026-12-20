@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
@@ -79,18 +80,14 @@ mock.module("./sparse-bm25.js", () => ({
   },
 }));
 
-mock.module("../../../../util/logger.js", () => ({
-  getLogger: () => ({
-    warn: (obj: unknown, msg: unknown) => {
-      state.warnCalls.push({ obj, msg });
-    },
-    info: (obj: unknown, msg: unknown) => {
-      state.infoCalls.push({ obj, msg });
-    },
-    error: () => {},
-    debug: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level === "info") {
+    state.infoCalls.push({ obj: args[0], msg: args[1] });
+  }
+  if (level === "warn") {
+    state.warnCalls.push({ obj: args[0], msg: args[1] });
+  }
+});
 
 const proxyState = { prereqs: true };
 const seedSkill = mock(async (opts?: { throwOnError?: boolean }) => {

@@ -9,22 +9,19 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { createMockProvider } from "../__tests__/helpers/mock-provider.js";
 
-const actualLogger = await import("../util/logger.js");
-const mockLogWarn = mock((_obj: unknown, _msg: string) => {});
-const mockLogInfo = mock((_obj: unknown, _msg: string) => {});
 const mockLogError = mock((_obj: unknown, _msg: string) => {});
-mock.module("../util/logger.js", () => ({
-  ...actualLogger,
-  getLogger: () => ({
-    warn: mockLogWarn,
-    info: mockLogInfo,
-    error: mockLogError,
-    debug: () => {},
-    trace: () => {},
-  }),
-}));
+captureLogs((level, args, moduleName) => {
+  if (level !== "error") {
+    return;
+  }
+  if (moduleName !== "tool-side-effects") {
+    return;
+  }
+  mockLogError(args[0], String(args[1]));
+});
 
 const mockIsDoordashCommand = mock(() => false);
 const mockUpdateDoordashProgress = mock(() => {});
@@ -34,12 +31,6 @@ mock.module("./doordash-steps.js", () => ({
   isDoordashCommand: mockIsDoordashCommand,
   updateDoordashProgress: mockUpdateDoordashProgress,
 }));
-
-// ---------------------------------------------------------------------------
-// Import after mocks: dynamic import ensures mock.module() calls above
-// are registered before tool-side-effects.ts evaluates its top-level
-// `const log = getLogger(...)`.
-// ---------------------------------------------------------------------------
 
 import type { SideEffectContext } from "./tool-side-effects.js";
 

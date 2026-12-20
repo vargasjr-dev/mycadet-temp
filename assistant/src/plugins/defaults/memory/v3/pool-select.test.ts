@@ -40,6 +40,7 @@ import type {
 } from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import {
   estimatePromptTokensWithTools,
@@ -92,16 +93,12 @@ mock.module("../../../../providers/registry.js", () => ({
     providerName === "managed" ? "cloud-proxy" : "user-key",
 }));
 
-mock.module("../../../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    warn: (...args: unknown[]) => warnCalls.push({ args }),
-    child: () => ({
-      info: () => {},
-      warn: (...args: unknown[]) => warnCalls.push({ args }),
-    }),
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  warnCalls.push({ args });
+});
 
 const {
   selectPool,

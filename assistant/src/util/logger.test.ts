@@ -10,8 +10,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 
+import { pino } from "pino";
+
 import { LogFileConfigSchema } from "../config/schemas/logging.js";
-import { getLogger, initLogger, LOG_FILE_PATTERN } from "./logger.js";
+import {
+  getLogger,
+  initLogger,
+  LOG_FILE_PATTERN,
+  setRootLoggerForTests,
+} from "./logger.js";
 
 const LOG_FILE_WAIT_MS = 2_000;
 
@@ -43,6 +50,36 @@ afterAll(() => {
 });
 
 describe("getLogger() proxy rebind", () => {
+  test("restores the previous sink for an existing logger after capture", () => {
+    const log = getLogger("capture-test");
+    const outer: string[] = [];
+    const inner: string[] = [];
+    const sink = (lines: string[]) =>
+      pino(
+        { base: null },
+        {
+          write(line: string) {
+            lines.push(line);
+          },
+        },
+      );
+    const restore = setRootLoggerForTests(sink(outer));
+    try {
+      const stopCapture = setRootLoggerForTests(sink(inner));
+      try {
+        log.child({ id: 1 }).info("during capture");
+      } finally {
+        stopCapture();
+      }
+      log.info("after capture");
+      expect(inner).toHaveLength(1);
+      expect(inner[0]).toContain("during capture");
+      expect(outer).toHaveLength(1);
+      expect(outer[0]).toContain("after capture");
+    } finally {
+      restore();
+    }
+  });
   test("a proxy created BEFORE initLogger() still routes to the post-init root", async () => {
     const log = getLogger("early-binding");
 
@@ -73,7 +110,8 @@ function exerciseLogger(workspace: string): void {
     [
       "-e",
       `
-      import { LogFileConfigSchema } from "../config/schemas/logging.js";
+      import { pino } from "pino";
+import { LogFileConfigSchema } from "../config/schemas/logging.js";
 import { getLogger, applyModuleLogLevels } from ${JSON.stringify(join(import.meta.dir, "logger.ts"))};
       const log = getLogger("db-init");
       log.info("hidden-at-boot");

@@ -62,6 +62,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import {
   type DiffPluginDeps,
   type DiffPluginOptions,
@@ -123,16 +124,14 @@ import {
 const logErrorSpy = mock((..._args: unknown[]) => {});
 const logWarnSpy = mock((..._args: unknown[]) => {});
 
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    warn: logWarnSpy,
-    error: logErrorSpy,
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level === "warn") {
+    logWarnSpy(...args);
+  }
+  if (level === "error") {
+    logErrorSpy(...args);
+  }
+});
 
 // Mutable list returned by the mocked library function. Tests reassign
 // `installedFixture` before invoking the handler.
@@ -359,10 +358,6 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "./errors.js";
-// `plugins-routes.js` is dynamically imported AFTER the logger mock above so
-// its module-level `const log = getLogger(...)` binds to the mocked logger. A
-// static import evaluates before any `mock.module` runs and would capture the
-// real logger at module init (same reason as `request-logger.test.ts`).
 const {
   loadCategoryMapBounded,
   normalizeMarketplaceCategory,

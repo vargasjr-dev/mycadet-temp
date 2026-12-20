@@ -5,9 +5,15 @@
  * of the runtime test suite; the cases here pin down the opt-in
  * `RouteLoggingConfig.silenceSuccessAfter` path.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
+
+import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
+import {
+  _resetRequestLoggingCountersForTests,
+  withRequestLogging,
+} from "./request-logger.js";
 
 interface CapturedLog {
   level: "info" | "warn" | "error";
@@ -16,29 +22,11 @@ interface CapturedLog {
 
 const captured: CapturedLog[] = [];
 
-// Replace the module-level logger so the tests see exactly which lines
-// would have been emitted, without going through pino at all. The mock
-// must be installed BEFORE `request-logger.ts` is loaded — otherwise the
-// real `getLogger()` is captured at module init. Dynamic-import the
-// module after the mock to enforce that ordering.
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: (data: unknown) =>
-      captured.push({ level: "info", status: extractStatus(data) }),
-    warn: (data: unknown) =>
-      captured.push({ level: "warn", status: extractStatus(data) }),
-    error: (data: unknown) =>
-      captured.push({ level: "error", status: extractStatus(data) }),
-    debug: () => {},
-    trace: () => {},
-    fatal: () => {},
-  }),
-}));
-
-const {
-  _resetRequestLoggingCountersForTests,
-  withRequestLogging,
-}: typeof import("./request-logger.js") = await import("./request-logger.js");
+captureLogs((level, args) => {
+  if (level === "info" || level === "warn" || level === "error") {
+    captured.push({ level, status: extractStatus(args[0]) });
+  }
+});
 
 type RequestLogMetadata = import("./request-logger.js").RequestLogMetadata;
 

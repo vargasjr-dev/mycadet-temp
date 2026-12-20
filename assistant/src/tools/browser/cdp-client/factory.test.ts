@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureLogs } from "../../../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { HostBrowserProxy } from "../../../daemon/host-browser-proxy.js";
 import type { ToolContext } from "../../types.js";
@@ -156,18 +157,14 @@ mock.module("./cdp-inspect-client.js", () => ({
   ...realCdpInspectClient,
   createCdpInspectClient: createCdpInspectClientMock,
 }));
-mock.module("../../../util/logger.js", () => ({
-  getLogger: () => ({
-    debug: (...args: unknown[]) => {
-      logDebugCalls.push({ args });
-    },
-    warn: (...args: unknown[]) => {
-      logWarnCalls.push({ args });
-    },
-    info: () => {},
-    error: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level === "warn") {
+    logWarnCalls.push({ args });
+  }
+  if (level === "debug") {
+    logDebugCalls.push({ args });
+  }
+});
 
 /** Mutable singleton proxy. Tests set this to control extension availability. */
 let mockSingletonProxy: HostBrowserProxy | null = null;

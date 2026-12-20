@@ -14,6 +14,8 @@ import type {
   GuardianRequestWire,
 } from "@mycadet/gateway-client";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+
 type IpcCall = { method: string; params?: Record<string, unknown> };
 
 let ipcCalls: IpcCall[] = [];
@@ -35,31 +37,17 @@ mock.module("../ipc/gateway-client.js", () => ({
   ipcCallPersistent: ipcCallPersistentMock,
 }));
 
-// Delegating logger mock: only the client's own logger has its `warn`
-// captured; every other module keeps its real logger.
 let warnCalls: unknown[][] = [];
-const actualLoggerModule = await import("../util/logger.js");
-// Captured before mock.module: the namespace binding is live post-mock.
-const realGetLogger = actualLoggerModule.getLogger;
-mock.module("../util/logger.js", () => ({
-  ...actualLoggerModule,
-  getLogger: (name: string) => {
-    const logger = realGetLogger(name);
-    if (name !== "gateway-guardian-requests") {
-      return logger;
-    }
-    return new Proxy(logger, {
-      get(target, prop, receiver) {
-        if (prop === "warn") {
-          return (...args: unknown[]) => {
-            warnCalls.push(args);
-          };
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-  },
-}));
+
+captureLogs((level, args, moduleName) => {
+  if (level !== "warn") {
+    return;
+  }
+  if (moduleName !== "gateway-guardian-requests") {
+    return;
+  }
+  warnCalls.push(args);
+});
 
 const client = await import("./gateway-guardian-requests.js");
 

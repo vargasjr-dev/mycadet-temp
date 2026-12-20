@@ -3,16 +3,22 @@
  * response body (bounded) plus the offending request content-part coordinates,
  * so the failing message can be identified from the daemon log alone.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import type { AssistantEvent } from "../api/index.js";
 import { ProviderError } from "../util/errors.js";
-import * as loggerModule from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
 import type {
   EventHandlerDeps,
   EventHandlerState,
+} from "./conversation-agent-loop-handlers.js";
+import {
+  createEventHandlerState,
+  dispatchAgentEvent,
 } from "./conversation-agent-loop-handlers.js";
 import {
   buildProviderRejectionLogFields,
@@ -20,26 +26,11 @@ import {
 } from "./provider-rejection-log-fields.js";
 
 const logRecords: Record<string, unknown>[] = [];
-
-mock.module("../util/logger.js", () => ({
-  ...loggerModule,
-  getLogger: () => ({
-    error: (record: Record<string, unknown>) => {
-      logRecords.push(record);
-    },
-    warn: () => {},
-    info: () => {},
-    debug: () => {},
-    trace: () => {},
-  }),
-}));
-
-// The handlers module binds its logger at import time, so it is loaded
-// dynamically once the logger stub is installed above.
-const { asConversation } =
-  await import("../__tests__/helpers/mock-conversation.js");
-const { createEventHandlerState, dispatchAgentEvent } =
-  await import("./conversation-agent-loop-handlers.js");
+captureLogs((level, args) => {
+  if (level === "error" && isObjectRecord(args[0])) {
+    logRecords.push(args[0]);
+  }
+});
 
 function createDeps(): EventHandlerDeps {
   return {

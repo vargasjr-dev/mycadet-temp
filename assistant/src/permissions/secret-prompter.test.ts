@@ -1,36 +1,20 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { SecretRequestEventSchema } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { getObjectProperty } from "../util/object.js";
+import { SecretPrompter } from "./secret-prompter.js";
 
 // Capture all logger calls so we can verify secret values never appear
 const logCalls: Array<{ level: string; args: unknown[] }> = [];
-function capture(level: string) {
-  return (...args: unknown[]) => {
-    logCalls.push({ level, args });
-  };
-}
 
-mock.module("../util/logger.js", () => ({
-  getLogger: () => ({
-    info: capture("info"),
-    warn: capture("warn"),
-    error: capture("error"),
-    debug: capture("debug"),
-    trace: capture("trace"),
-    fatal: capture("fatal"),
-    child: () => ({
-      info: capture("info"),
-      warn: capture("warn"),
-      error: capture("error"),
-      debug: capture("debug"),
-    }),
-  }),
-}));
+captureLogs((level, args) => {
+  logCalls.push({ level, args });
+});
 
 // Capture broadcastMessage calls
 const broadcastedMessages: AssistantEvent[] = [];
@@ -45,9 +29,6 @@ afterAll(() => setBroadcastOverrideForTesting());
 // Use a tiny timeout so the setTimeout branch fires quickly in tests
 setConfig("timeouts", { secretPromptTimeoutSec: 0.01 });
 setConfig("secretDetection", { allowOneTimeSend: false });
-
-// Import after mock so SecretPrompter picks up the captured logger
-const { SecretPrompter } = await import("./secret-prompter.js");
 
 /** Recursively check if a secret value appears anywhere in logged args. */
 function logContainsValue(secret: string): boolean {

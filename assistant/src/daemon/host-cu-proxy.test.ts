@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -52,22 +53,15 @@ setHubClientsForTesting({
 // Captured `log.info` payloads, so the step-timings line can be asserted on.
 const infoLogs: { payload: Record<string, unknown>; message: string }[] = [];
 
-const realLogger = await import("../util/logger.js");
-mock.module("../util/logger.js", () => ({
-  ...realLogger,
-  getLogger: () => ({
-    info: (payload: unknown, message: unknown) => {
-      infoLogs.push({
-        payload: isObjectRecord(payload) ? payload : {},
-        message: String(message),
-      });
-    },
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-    trace: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "info") {
+    return;
+  }
+  infoLogs.push({
+    payload: isObjectRecord(args[0]) ? args[0] : {},
+    message: String(args[1]),
+  });
+});
 
 // Use the REAL pending-interactions module — the proxy self-registers here.
 const pendingInteractions = await import("../runtime/pending-interactions.js");

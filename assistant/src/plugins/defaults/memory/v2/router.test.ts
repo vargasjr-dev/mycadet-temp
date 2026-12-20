@@ -31,6 +31,7 @@ import type {
   SendMessageOptions,
 } from "@mycadet/plugin-api";
 
+import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { ToolDefinition } from "../llm-helpers.js";
@@ -46,33 +47,12 @@ const skillState: { entries: { id: string; content: string }[] } = {
   entries: [],
 };
 const warnLogs: Array<{ args: unknown[] }> = [];
-
-// Recursive proxy so `log.<any>()` / `log.child({...}).<any>()` are safe
-// no-ops, but `log.warn(...)` records its args for assertion. Mirrors the
-// shape of the shared `makeMockLogger` helper so tests in the same run
-// can't observe a foreign mock from a sibling file.
-function makeRecordingLogger(): unknown {
-  return new Proxy<Record<string, unknown>>(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "child") {
-          return makeRecordingLogger;
-        }
-        if (prop === "warn") {
-          return (...args: unknown[]) => {
-            warnLogs.push({ args });
-          };
-        }
-        return () => {};
-      },
-    },
-  );
-}
-
-mock.module("../../../../util/logger.js", () => ({
-  getLogger: makeRecordingLogger,
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  warnLogs.push({ args });
+});
 
 mock.module("../substrate/skill-store.js", () => ({
   listSkillEntries: () => skillState.entries,

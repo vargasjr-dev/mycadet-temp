@@ -1,31 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+import { applyCommandHelp } from "../../lib/cli-command-help.js";
+import { registerCloudConnectCommand } from "./connect.js";
+import { cloudHelp } from "./index.help.js";
 
-let mockCalls: Array<[string, Record<string, unknown>]> = [];
-let mockResponse: unknown = { ok: true, result: { showPlatformLogin: true } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params: Record<string, unknown>) => {
-    mockCalls.push([method, params]);
-    return mockResponse;
-  },
-  exitFromIpcResult: (_r: unknown, _cmd: unknown) => {
-    throw new Error("exitFromIpcResult called");
-  },
-}));
-
-const { registerCloudConnectCommand } = await import("./connect.js");
-const { applyCommandHelp } = await import("../../lib/cli-command-help.js");
-const { cloudHelp } = await import("./index.help.js");
+const ipc = useCliRequests();
 
 function buildProgram(): Command {
   const program = new Command();
@@ -41,8 +23,7 @@ function buildProgram(): Command {
 
 describe("assistant cloud connect", () => {
   beforeEach(() => {
-    mockCalls = [];
-    mockResponse = { ok: true, result: { showPlatformLogin: true } };
+    ipc.on("cloud_connect", { ok: true, result: { showPlatformLogin: true } });
     process.exitCode = 0;
   });
 
@@ -61,8 +42,8 @@ describe("assistant cloud connect", () => {
       process.stdout.write = origWrite;
     }
 
-    expect(mockCalls.length).toBe(1);
-    expect(mockCalls[0][0]).toBe("cloud_connect");
+    expect(ipc.callCount()).toBe(1);
+    expect(ipc.calls()[0].method).toBe("cloud_connect");
 
     const parsed = JSON.parse(stdoutChunks.join(""));
     expect(parsed.ok).toBe(true);
@@ -73,10 +54,10 @@ describe("assistant cloud connect", () => {
   // outcome has to reach the caller in the response, since the daemon's login
   // signal has no shipped consumer.
   test("a rejected stored credential is reported as such", async () => {
-    mockResponse = {
+    ipc.on("cloud_connect", {
       ok: true,
       result: { showPlatformLogin: true, credentialRejected: true },
-    };
+    });
 
     const program = buildProgram();
     const stdoutChunks: string[] = [];
@@ -99,13 +80,13 @@ describe("assistant cloud connect", () => {
   });
 
   test("already connected returns success with existing base URL", async () => {
-    mockResponse = {
+    ipc.on("cloud_connect", {
       ok: true,
       result: {
         alreadyConnected: true,
         baseUrl: "https://cloud.mycadet.ai",
       },
-    };
+    });
 
     const program = buildProgram();
     const stdoutChunks: string[] = [];
@@ -127,15 +108,15 @@ describe("assistant cloud connect", () => {
     expect(parsed.baseUrl).toBe("https://cloud.mycadet.ai");
   });
 
-  test("calls exitFromIpcResult on error", async () => {
-    mockResponse = {
+  test("exits with the mapped code on error", async () => {
+    ipc.on("cloud_connect", {
       ok: false,
       error: "Could not connect to the assistant",
       statusCode: undefined,
-    };
+    });
     const program = buildProgram();
     await expect(
       program.parseAsync(["node", "assistant", "connect", "--json"]),
-    ).rejects.toThrow("exitFromIpcResult called");
+    ).rejects.toThrow("process.exit(10)");
   });
 });

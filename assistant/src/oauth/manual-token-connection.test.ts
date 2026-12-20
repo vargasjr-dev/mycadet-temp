@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { SecureKeyResult } from "../security/secure-keys.js";
@@ -21,14 +22,12 @@ const warnings: string[] = [];
 // Module mocks — must be registered before importing the module under test
 // ---------------------------------------------------------------------------
 
-mock.module("../util/logger.js", () => ({
-  getLogger: () => ({
-    warn: (msg: string) => warnings.push(msg),
-    info: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-}));
+captureLogs((level, args) => {
+  if (level !== "warn") {
+    return;
+  }
+  warnings.push(String(args[0]));
+});
 
 // The REAL secure-keys module pinned to a faultable memory backend; per-key
 // unreachable faults simulate dead reads exactly as the old result matrix did.
