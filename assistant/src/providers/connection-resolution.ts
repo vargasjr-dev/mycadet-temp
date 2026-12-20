@@ -9,9 +9,7 @@
  * identically across the codebase.
  *
  * Resolution policy:
- *   1. The profile MUST name a `provider_connection`. The boot-time
- *      backfill ensures every profile has one; a missing connection name
- *      is a configuration bug.
+ *   1. Resolve an explicit connection, routing identity or compatible connection.
  *   2. Hard config errors (DB lookup throws, row not found, provider
  *      mismatch with the resolving profile) throw so misconfigurations
  *      surface immediately rather than silently rerouting.
@@ -138,6 +136,13 @@ export function expectedVendorProvider(
   return resolveEntryProviderKind(provider, model) ?? undefined;
 }
 
+// Management may expose a user-owned row named cadet. Dispatch always uses platform auth.
+export function routingConnection(name: string) {
+  return name === CADET_CLOUD_CONNECTION_NAME
+    ? canonicalCadetConnection()
+    : getConnection(getDb(), name);
+}
+
 /**
  * The dispatchable provider kind behind a connection row, or null when the
  * row is missing or its kind cannot be derived. Identity-kind rows derive
@@ -150,7 +155,7 @@ export function connectionProviderKind(
   model: string | undefined,
 ): string | null {
   try {
-    const row = getConnection(getDb(), connectionName);
+    const row = routingConnection(connectionName);
     if (!row) {
       return null;
     }
@@ -231,7 +236,6 @@ export async function tryResolveProviderForConnectionName(
   // identity's canonical connection row and derived upstream before any
   // lookup. The stored connectionName is overridden — an identity has
   // exactly one authoritative row.
-  const declaredProvider = expectedProvider;
   const identity = resolveRoutingIdentity(expectedProvider, model);
   if (identity) {
     connectionName = identity.connectionName;
@@ -239,7 +243,7 @@ export async function tryResolveProviderForConnectionName(
   }
   let connection;
   try {
-    connection = getConnection(getDb(), connectionName);
+    connection = routingConnection(connectionName);
   } catch (err) {
     throw new ConnectionResolutionError(
       connectionName,
@@ -252,26 +256,8 @@ export async function tryResolveProviderForConnectionName(
     throw new ConnectionResolutionError(
       connectionName,
       "not_found",
-      `provider_connection "${connectionName}" not found in DB — check your config or run the boot-time backfill`,
+      `provider_connection "${connectionName}" not found. Check your provider configuration.`,
     );
-  }
-  // Any route through the canonical connection name is platform-billed, so it
-  // resolves on platform auth and ignores a user-owned row claiming that name
-  // (boot seeding refuses to overwrite such a row, so these installs have no
-  // canonical row at all). Keyed on the name rather than the declared
-  // provider: a call-site tweak pinning a concrete upstream over a cloud
-  // profile keeps the cloud connection while replacing the provider
-  // (`llm-resolver.ts`), and that route is platform-billed just the same.
-  if (
-    connectionName === CADET_CLOUD_CONNECTION_NAME &&
-    !isCadetCloudConnection(connection)
-  ) {
-    const provider = await resolveThroughPlatform(
-      config,
-      expectedProvider ?? declaredProvider,
-      model,
-    );
-    return attachProviderRoute(provider, canonicalCadetConnection());
   }
   // The provider-agnostic Cadet Cloud connection carries only the `cadet`
   // sentinel, so the usual `connection.provider === expectedProvider` equality
@@ -437,54 +423,11 @@ export function isCloudConnectionRoute(
   }
   let connection;
   try {
-    connection = getConnection(getDb(), connectionName);
+    connection = routingConnection(connectionName);
   } catch {
     return undefined;
   }
   return connection ? isCadetCloudConnection(connection) : undefined;
-}
-
-/**
- * Resolve a cloud route through platform auth without reading a connection
- * row. Used when the canonical `cadet` row is claimed by a user-owned
- * connection, so the row boot seeding would have written does not exist.
- */
-async function resolveThroughPlatform(
-  config: ProvidersConfig,
-  upstream: string | undefined,
-  model: string | undefined,
-): Promise<Provider | null> {
-  if (!upstream || !CLOUD_ROUTABLE_PROVIDERS.has(upstream)) {
-    return null;
-  }
-  log.info(
-    { upstream, model },
-    "Cadet Cloud route resolved through platform auth: a user-owned connection claims the canonical connection name",
-  );
-  try {
-    return await resolveProviderFromConnection(
-      canonicalCadetConnection(),
-      config,
-      { model, providerOverride: upstream },
-    );
-  } catch (err) {
-    if (err instanceof ConnectionResolutionError) {
-      throw err;
-    }
-    if (
-      err instanceof Error &&
-      /unresolved routing identity/.test(err.message)
-    ) {
-      throw new ConnectionResolutionError(
-        CADET_CLOUD_CONNECTION_NAME,
-        "adapter_unavailable",
-        err.message,
-        { cause: err, model },
-      );
-    }
-    log.warn({ err }, "Platform fallback auth resolution failed transiently");
-    return null;
-  }
 }
 
 /**
@@ -495,9 +438,7 @@ async function resolveThroughPlatform(
  * Resolves the mainAgent call-site config and reads its
  * `{provider, provider_connection}`.
  *
- *   - Throws `ConnectionResolutionError` if the default profile has no
- *     `provider_connection` (boot-time backfill should have set one;
- *     a missing connection name is a configuration bug).
+ *   - Throws if the default has no resolvable connection.
  *   - Throws on hard connection errors (lookup_failed, not_found,
  *     provider_mismatch).
  *   - Returns null on soft credential issues so satellites can early-
@@ -648,7 +589,7 @@ export async function preflightResolvedConfig(
 
   let connection;
   try {
-    connection = getConnection(getDb(), connectionName);
+    connection = routingConnection(connectionName);
   } catch {
     // DB unavailable — indeterminate, not a config error.
     return;
@@ -661,15 +602,6 @@ export async function preflightResolvedConfig(
       errorOptions,
     );
   }
-  // Dispatch routes anything through the canonical name on platform auth, so
-  // preflight judges the cloud rather than a claiming row's credentials.
-  if (
-    connectionName === CADET_CLOUD_CONNECTION_NAME &&
-    !isCadetCloudConnection(connection)
-  ) {
-    connection = canonicalCadetConnection();
-  }
-
   if (isCadetCloudConnection(connection)) {
     if (!CLOUD_ROUTABLE_PROVIDERS.has(provider)) {
       throw new ConnectionResolutionError(

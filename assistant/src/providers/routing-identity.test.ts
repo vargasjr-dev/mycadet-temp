@@ -142,12 +142,6 @@ describe("cadet connection mismatch handling", () => {
   });
 });
 
-/**
- * Boot seeding leaves a user-owned row claiming the `cadet` name in place, so
- * an install can have no canonical row at all. A cloud profile only resolves
- * on a cloud install, so its route is platform auth, never the credentials
- * that row happens to carry, and never an error over the name collision.
- */
 describe("user-owned connection claiming the cadet name", () => {
   beforeEach(reset);
 
@@ -228,8 +222,7 @@ describe("user-owned connection claiming the cadet name", () => {
     expect(resolveCalls[0].opts.providerOverride).toBe("openai");
   });
 
-  test("the canonical row still routes", async () => {
-    fakeConnections.set("cadet", cadetConn);
+  test("routes through platform auth without a stored row", async () => {
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,

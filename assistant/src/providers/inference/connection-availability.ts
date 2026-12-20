@@ -22,7 +22,6 @@ import { getDb } from "../../persistence/db-connection.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { getSecureKeyResultAsync } from "../../security/secure-keys.js";
 import {
-  CADET_CLOUD_CONNECTION_NAME,
   CADET_CLOUD_PROVIDER,
   CLOUD_ROUTABLE_PROVIDERS,
   isCadetCloudConnection,
@@ -35,13 +34,14 @@ import {
 import {
   connectionProviderKind,
   resolveEntryConnectionName,
+  routingConnection,
 } from "../connection-resolution.js";
 import {
   ConnectionResolutionError,
   resolveRoutingIdentity,
 } from "../routing-identity.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "./auth.js";
-import { getConnection, listConnections } from "./connections.js";
+import { listConnections } from "./connections.js";
 
 /**
  * Every availability verdict, in one place. Route schemas build their zod
@@ -126,13 +126,9 @@ export async function computeConnectionAvailability(
   provider: string,
   resolvedConnectionName: string,
 ): Promise<ConnectionAvailability> {
-  // Every path loads the row — even the canonical `cadet` name. Boot seeding
-  // (`seedCanonicalConnections`) deliberately leaves a user-owned connection
-  // that claims that name in place, and dispatch reads whatever row is
-  // stored, so availability must judge the actual row, not the name.
   let connection;
   try {
-    connection = getConnection(getDb(), resolvedConnectionName);
+    connection = routingConnection(resolvedConnectionName);
   } catch {
     return {
       status: "unknown",
@@ -158,13 +154,6 @@ export async function computeConnectionAvailability(
       return cadetConnectionAvailability();
     }
     return cadetCloudMismatch(resolvedConnectionName, provider);
-  }
-  // Everything routed through the canonical name dispatches on platform auth,
-  // never on a claiming row's credentials, so the cloud's own status is the
-  // answer. Scoped to that name: a cloud default explicitly pinned to some
-  // other row is a real misconfiguration and still reads as a mismatch below.
-  if (resolvedConnectionName === CADET_CLOUD_CONNECTION_NAME) {
-    return cadetConnectionAvailability();
   }
   // The ChatGPT-subscription row stores the "chatgpt" identity while its
   // upstream is openai; the credential switch below is the right check for

@@ -508,13 +508,8 @@ const PricingOverrideSchema = z.object({
 export const LLMConfigBase = z.object({
   provider: LLMProvider.default("anthropic"),
   /**
-   * Name of a `provider_connections` row to use for this resolved config.
-   * Optional and additive: when set, the dispatcher resolves auth from the
-   * connection (mix-and-match managed/your-own per profile). When unset,
-   * the dispatcher falls back to the legacy `provider` lookup.
-   *
-   * Lives on the merged base type so it flows through `resolveCallSiteConfig`
-   * naturally — the underlying profile-level field is on `ProfileEntry`.
+   * Optional connection pin. Without one, dispatch resolves the provider
+   * identity or selects a compatible connection at request time.
    */
   provider_connection: z.string().min(1).optional(),
   model: ModelSchema.default("claude-opus-4-8"),
@@ -645,10 +640,8 @@ export const ProfileEntry = LLMConfigFragment.extend({
   label: z.string().min(1).nullable().optional(),
   description: z.string().optional(),
   /**
-   * Name of a `provider_connections` row to use for this profile.
-   * The dispatcher resolves auth from this connection; the legacy `provider`
-   * and `source` fields remain as read-only deprecated fallbacks for profiles
-   * not yet backfilled by the boot-time migration.
+   * Optional connection pin. Without one, dispatch resolves the provider
+   * identity or selects a compatible connection at request time.
    */
   provider_connection: z.string().min(1).optional(),
   /**

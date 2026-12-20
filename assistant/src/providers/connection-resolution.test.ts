@@ -124,12 +124,7 @@ describe("preflightResolvedConfig", () => {
     expect(err?.reason).toBe("provider_mismatch");
   });
 
-  test("a cadet identity preflights through the sentinel row with the derived upstream", async () => {
-    connectionsByName["cadet"] = {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-    };
+  test("a cadet identity preflights without a stored connection with the derived upstream", async () => {
     platformLoggedIn = true;
     await expect(
       preflightResolvedConfig(
@@ -140,11 +135,6 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("a cadet identity without a cloud login throws platform_unauthenticated", async () => {
-    connectionsByName["cadet"] = {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-    };
     platformLoggedIn = false;
     const err = await preflightError(
       resolved({ provider: "cadet", provider_connection: "" }),
@@ -295,13 +285,6 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("the cadet cloud connection serves managed-routable providers when logged in", async () => {
-    connectionsByName = {
-      cadet: {
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      },
-    };
     platformLoggedIn = true;
     expect(
       await preflightError(resolved({ provider_connection: "cadet" })),
@@ -315,13 +298,6 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("the cadet cloud connection rejects non-managed-routable providers", async () => {
-    connectionsByName = {
-      cadet: {
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      },
-    };
     platformLoggedIn = true;
     const err = await preflightError(
       resolved({ provider: "openrouter", provider_connection: "cadet" }),
@@ -364,13 +340,6 @@ describe("preflightResolvedConfig", () => {
 
 describe("preflightResolvedConfig cloud credential messaging", () => {
   const platformManaged = () => {
-    connectionsByName = {
-      cadet: {
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      },
-    };
     process.env.IS_CLOUD = "true";
   };
   const managedRoute = () => resolved({ provider_connection: "cadet" });
@@ -400,13 +369,6 @@ describe("preflightResolvedConfig cloud credential messaging", () => {
   });
 
   test("non-cloud install keeps the log-in-or-switch wording", async () => {
-    connectionsByName = {
-      cadet: {
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      },
-    };
     // IS_CLOUD left unset covers both local and self-hosted Docker installs.
     const err = await preflightError(managedRoute());
     expect(err?.reason).toBe("platform_unauthenticated");

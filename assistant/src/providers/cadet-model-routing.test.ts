@@ -1,13 +1,5 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 
-import { drizzle } from "drizzle-orm/bun-sqlite";
-
-import type { DrizzleDb } from "../persistence/db-connection.js";
-import { migrateCreateProviderConnections } from "../persistence/migrations/243-provider-connections.js";
-import { migrateProviderConnectionStatusLabel } from "../persistence/migrations/244-provider-connection-status-label.js";
-import { migrateProviderConnectionBaseUrlAndModels } from "../persistence/migrations/250-provider-connection-base-url-and-models.js";
-import { schema } from "../persistence/schema/index.js";
 import {
   CLOUD_ROUTABLE_PROVIDERS,
   formatCadetModel,
@@ -19,11 +11,6 @@ import { createAdapterFromConnection } from "./inference/adapter-factory.js";
 import type { Auth, ProviderConnection } from "./inference/auth.js";
 import type { ResolvedAuth } from "./inference/auth.js";
 import { effectiveConnectionAuth } from "./inference/auth.js";
-import {
-  createConnection,
-  getConnection,
-  listConnections,
-} from "./inference/connections.js";
 
 describe("cadet-model-routing", () => {
   test("round-trips a slashy native Fireworks id losslessly", () => {
@@ -103,16 +90,6 @@ describe("cadet-model-routing", () => {
     ]);
   });
 });
-
-function setupDb(): DrizzleDb {
-  const sqlite = new Database(":memory:");
-  sqlite.exec("PRAGMA journal_mode=WAL");
-  const db = drizzle(sqlite, { schema });
-  migrateCreateProviderConnections(db);
-  migrateProviderConnectionStatusLabel(db);
-  migrateProviderConnectionBaseUrlAndModels(db);
-  return db;
-}
 
 const cadetConnection: ProviderConnection = {
   name: "cadet",
@@ -213,47 +190,6 @@ describe("effectiveConnectionAuth", () => {
     expect(effectiveConnectionAuth({ provider: "ollama", auth: keyed })).toBe(
       keyed,
     );
-  });
-});
-
-describe("cadet connection persistence (DB round-trip)", () => {
-  // Guards the P1: a persisted `provider: "cadet"` row must survive the DB
-  // loaders and create route, which validate against VALID_CONNECTION_PROVIDERS.
-  // Without the sentinel on that allowlist these all reject the row and the
-  // routing above never runs on a real config.
-  test("createConnection accepts a cadet sentinel row", () => {
-    const db = setupDb();
-    const result = createConnection(db, {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-      label: "Cadet",
-    });
-    expect(result.ok).toBe(true);
-  });
-
-  test("getConnection loads a persisted cadet row (not dropped as invalid)", () => {
-    const db = setupDb();
-    createConnection(db, {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-    });
-    const loaded = getConnection(db, "cadet");
-    expect(loaded).not.toBeNull();
-    expect(loaded?.provider).toBe("cadet");
-    expect(isCadetCloudConnection(loaded!)).toBe(true);
-  });
-
-  test("listConnections includes a persisted cadet row", () => {
-    const db = setupDb();
-    createConnection(db, {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-    });
-    const names = listConnections(db).map((c) => c.name);
-    expect(names).toContain("cadet");
   });
 });
 

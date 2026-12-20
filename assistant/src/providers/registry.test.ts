@@ -118,7 +118,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
         mockGetConnection[name] ?? null,
       listConnections: () => [],
       createConnection: () => ({ ok: true, value: {} }),
-      seedCanonicalConnections: () => {},
     }));
 
     mock.module("../persistence/db-connection.js", () => ({

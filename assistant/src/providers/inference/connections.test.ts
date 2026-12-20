@@ -21,7 +21,6 @@ import {
   deleteConnection,
   getConnection,
   listConnections,
-  seedCanonicalConnections,
   updateConnection,
 } from "./connections.js";
 
@@ -54,43 +53,60 @@ describe("migrateCreateProviderConnections", () => {
       .parse(raw.query("SELECT name FROM provider_connections").all());
     expect(Array.isArray(rows)).toBe(true);
   });
+});
 
-  test("seedCanonicalConnections seeds the provider-agnostic cadet connection", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
+describe("built-in Cadet connection", () => {
+  test("reads and lists Cadet without inserting a row", () => {
+    const { db, raw } = setupDb();
     const cadet = getConnection(db, "cadet");
-    expect(cadet).not.toBeNull();
-    expect(cadet?.provider).toBe("cadet");
-    expect(cadet?.auth.type).toBe("platform");
-    // Derived from MANAGED_CONNECTION_NAMES → write-protected at the route layer.
-    expect(cadet?.isManaged).toBe(true);
-  });
-
-  test("seedCanonicalConnections is idempotent", () => {
-    const { db } = setupDb();
-    // Run twice — should not throw or create duplicate cadet rows.
-    seedCanonicalConnections(db);
-    seedCanonicalConnections(db);
-    const managed = listConnections(db, { provider: "cadet" });
-    expect(managed.filter((c) => c.name === "cadet").length).toBe(1);
-  });
-
-  test("seedCanonicalConnections does not clobber a user connection named cadet", () => {
-    const { db } = setupDb();
-    // `cadet` was not reserved before consolidation, so an install may already
-    // have a BYOK connection keyed `cadet`. Seeding must not rewrite it to the
-    // cloud-auth sentinel.
-    createConnection(db, {
-      name: "cadet",
-      provider: "anthropic",
-      auth: { type: "api_key", credential: "credential/anthropic/api_key" },
+    expect(cadet).toMatchObject({
+      provider: "cadet",
+      label: "Cadet",
+      auth: { type: "platform" },
+      isManaged: true,
     });
+    expect(listConnections(db, { provider: "cadet" })).toMatchObject([
+      { name: "cadet", isManaged: true },
+    ]);
+    expect(
+      createConnection(db, {
+        name: "cadet",
+        provider: "cadet",
+        auth: { type: "platform" },
+      }).ok,
+    ).toBe(false);
+    expect(
+      raw
+        .query("SELECT * FROM provider_connections WHERE name = 'cadet'")
+        .all(),
+    ).toEqual([]);
+  });
 
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "cadet");
-    expect(conn?.provider).toBe("anthropic");
-    expect(conn?.auth.type).toBe("api_key");
+  test("ignores a previously seeded row and leaves it untouched", () => {
+    const { db, raw } = setupDb();
+    raw.run(
+      "INSERT INTO provider_connections (name, provider, auth, label, created_at, updated_at) VALUES ('cadet', 'cadet', ?, 'Old label', 1, 2)",
+      [JSON.stringify({ type: "platform" })],
+    );
+    const old = raw
+      .query("SELECT * FROM provider_connections WHERE name = 'cadet'")
+      .get();
+    expect(getConnection(db, "cadet")?.label).toBe("Cadet");
+    expect(listConnections(db).filter((c) => c.name === "cadet")).toMatchObject(
+      [{ label: "Cadet", isManaged: true }],
+    );
+    expect(
+      updateConnection(db, "cadet", {
+        auth: { type: "platform" },
+        label: "Edited",
+      }).ok,
+    ).toBe(false);
+    expect(deleteConnection(db, "cadet", { force: true }).ok).toBe(false);
+    expect(
+      raw
+        .query("SELECT * FROM provider_connections WHERE name = 'cadet'")
+        .get(),
+    ).toEqual(old);
   });
 });
 
@@ -432,56 +448,6 @@ describe("connection CRUD label defaults", () => {
     if (result.ok) {
       expect(result.connection.label).toBeNull();
     }
-  });
-});
-
-describe("seedCanonicalConnections labels", () => {
-  test("first boot seeds the default label on the cadet connection", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
-
-    const conns = listConnections(db);
-    const byName = Object.fromEntries(conns.map((c) => [c.name, c]));
-
-    expect(byName["cadet"]?.label).toBe("Cadet");
-  });
-
-  test("second boot preserves user-customized label", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
-
-    // User customizes the label.
-    updateConnection(db, "cadet", {
-      auth: { type: "platform" },
-      label: "Work Cadet",
-    });
-
-    // Reboot.
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "cadet");
-    expect(conn?.label).toBe("Work Cadet");
-  });
-
-  test("backfill fills null label on subsequent boot", () => {
-    const { db } = setupDb();
-    seedCanonicalConnections(db);
-
-    // User clears the label (PATCH label: null).
-    updateConnection(db, "cadet", {
-      auth: { type: "platform" },
-      label: null,
-    });
-
-    // Subsequent boots refill it — there's no distinction between "user
-    // explicitly cleared" and "pre-seed row that never had one". Treating
-    // both as "fill with default" is intentional; users who want a blank
-    // label aren't a real cohort and we'd rather guarantee the default is
-    // present for everyone.
-    seedCanonicalConnections(db);
-
-    const conn = getConnection(db, "cadet");
-    expect(conn?.label).toBe("Cadet");
   });
 });
 

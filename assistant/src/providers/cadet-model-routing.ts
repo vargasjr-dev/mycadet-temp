@@ -1,9 +1,7 @@
 /**
  * Codec for Cadet Cloud model routing strings.
  *
- * A single `cadet` provider connection is provider-agnostic: unlike the
- * per-provider `*-managed` connections it does not carry the upstream provider
- * on its DB row. The upstream provider therefore has to travel *with* the
+ * The built-in Cadet Cloud connection chooses its upstream from the
  * model. Where a routing site has the provider as a sibling field it uses that
  * directly; where only a single model string is available (telemetry headers
  * like `X-Cadet-Resolved-Model`, persisted model overrides, display), the
@@ -34,25 +32,12 @@ export const CLOUD_ROUTABLE_PROVIDERS: ReadonlySet<string> = new Set(
 );
 
 /**
- * Sentinel provider id for the single, provider-agnostic Cadet Cloud
- * connection. Unlike the per-provider `*-managed` connections, this one does
- * not name an upstream provider on its DB row — the upstream is determined
- * per-request from the resolving profile. The same id is the catalog owner
- * of Cadet-hosted GPU models. Dispatch translates the identity to a
+ * The built-in provider also owns Cadet-hosted GPU models. Dispatch maps it to a
  * factory id (including `cadet` when that is the catalog owner) before
  * adapter lookup.
  */
 export const CADET_CLOUD_PROVIDER = "cadet";
 
-/**
- * Name of the single provider-agnostic Cadet Cloud connection row. The
- * connection carries platform auth and the `cadet` sentinel instead of a
- * real upstream; the upstream is chosen per-request from the resolving
- * profile's provider. Lives in this pure module (rather than
- * `inference/connections.ts`, which re-exports it) so leaf consumers like the
- * default-profile catalog can reference it without importing the
- * DB-connected module graph.
- */
 export const CADET_CLOUD_CONNECTION_NAME = "cadet";
 
 /**

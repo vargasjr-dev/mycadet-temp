@@ -4,7 +4,7 @@
  * GET    /v1/inference/provider-connections          — list all connections (optional ?provider= filter)
  * GET    /v1/inference/provider-connections/:name    — single connection by name
  * POST   /v1/inference/provider-connections          — create a new connection
- * PATCH  /v1/inference/provider-connections/:name    — update auth/label (cannot rename or change provider; auth is locked to platform for cloud connections)
+ * PATCH  /v1/inference/provider-connections/:name    — update auth/label (cannot rename or change provider; the built-in connection is read-only)
  * DELETE /v1/inference/provider-connections/:name    — delete (rejects if profiles or call sites reference it; rejects outright for cloud connections)
  */
 
@@ -16,10 +16,7 @@ import { resolveDefaultConnectionName } from "../../config/default-provider-reso
 import { getIsCloud } from "../../config/env-registry.js";
 import { getConfigReadOnly } from "../../config/loader.js";
 import { getDb } from "../../persistence/db-connection.js";
-import {
-  CADET_CLOUD_PROVIDER,
-  isCadetCloudConnection,
-} from "../../providers/cadet-model-routing.js";
+import { CADET_CLOUD_PROVIDER } from "../../providers/cadet-model-routing.js";
 import {
   type Auth,
   AuthSchema,
@@ -342,9 +339,6 @@ async function handleCreateConnection({ body = {} }: RouteHandlerArgs) {
     throw new BadRequestError("name must be a non-empty string");
   }
 
-  // Canonical names belong to boot seeding, which skips a name already taken
-  // by a user-owned row, leaving the install with no cloud connection and a
-  // BYOK row that managed routing then ignores. Refuse the name up front.
   if (MANAGED_CONNECTION_NAMES.has(name)) {
     throw new BadRequestError(
       `Connection name "${name}" is reserved for the Cadet Cloud connection. Pick another name.`,
@@ -462,6 +456,12 @@ async function handleUpdateConnection({
   const existing = getConnection(getDb(), name);
   if (!existing) {
     throw new NotFoundError(`Connection "${name}" not found.`);
+  }
+
+  if (existing.isManaged) {
+    throw new BadRequestError(
+      `The Cadet Cloud connection "${name}" is read-only.`,
+    );
   }
 
   // `auth` is optional: an explicit object wins; a bare `credential` rotates
@@ -596,21 +596,12 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
     throw new NotFoundError(`Connection "${name}" not found.`);
   }
 
-  // Cloud connections are write-protected: `seedCanonicalConnections` would
-  // re-upsert them on the next daemon boot anyway, so a successful delete here
-  // produces a confusing delete → reappear loop. Reject outright.
-  //
-  // Gated on the row, not the name: an install predating the reserved name can
-  // hold a user-owned row here, which boot seeding refuses to overwrite and
-  // managed routing ignores. That row must stay deletable, since deleting it
-  // is what lets boot seeding restore the real cloud connection.
-  const claimsManagedName =
-    MANAGED_CONNECTION_NAMES.has(name) && !isCadetCloudConnection(existing);
-  if (MANAGED_CONNECTION_NAMES.has(name) && !claimsManagedName) {
+  if (existing.isManaged) {
     throw new BadRequestError(
-      `Cannot delete cloud connection "${name}". This is a Cadet Cloud connection that is re-seeded on every startup.`,
+      `Cannot delete the built-in Cadet Cloud connection "${name}".`,
     );
   }
+  const claimsManagedName = MANAGED_CONNECTION_NAMES.has(name);
 
   const config = getConfigReadOnly();
 
@@ -626,10 +617,7 @@ async function handleDeleteConnection({ pathParams = {} }: RouteHandlerArgs) {
   // route hides them — they aren't user-manageable connections.
   const dp = config.llm.default;
   const defaultConnectionName = resolveDefaultConnectionName(dp);
-  // A `cadet` default resolves to the canonical name, so this guard would
-  // otherwise block deleting a row that merely claims that name. Deleting it
-  // does not orphan the default: boot seeding writes the real managed
-  // connection under the same name on the next restart.
+  // Deleting a user-owned namesake leaves the built-in route available.
   if (defaultConnectionName != null && !claimsManagedName) {
     if (name === defaultConnectionName) {
       throw new ConflictError(
@@ -802,7 +790,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Update a provider connection",
     description:
-      "Update an existing connection. Cannot rename or change the provider. Omitting auth keeps the stored auth; passing credential alone rotates the key via provider-derived api_key auth. An explicit auth object must agree with the connection's provider; platform auth belongs to cadet and only to cadet. For the Cadet Cloud connection (cadet) the auth is locked to platform; label remains editable.",
+      "Update an existing connection. Cannot rename or change the provider. Omitting auth keeps the stored auth; passing credential alone rotates the key via provider-derived api_key auth. An explicit auth object must agree with the connection's provider; platform auth belongs to cadet and only to cadet. The built-in Cadet Cloud connection is read-only.",
     tags: ["inference"],
     pathParams: [{ name: "name", description: "Connection name" }],
     requestBody: z.object({
@@ -832,7 +820,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "Delete a provider connection",
     description:
-      "Delete a provider connection. Fails with 400 for the Cadet Cloud connection (cadet) which is re-seeded on boot. Fails with 409 if any profile or call-site references the connection.",
+      "Delete a provider connection. Fails with 400 for the Cadet Cloud connection (cadet). Fails with 409 if any profile or call-site references the connection.",
     tags: ["inference"],
     pathParams: [{ name: "name", description: "Connection name" }],
     responseBody: z.object({ ok: z.literal(true) }),

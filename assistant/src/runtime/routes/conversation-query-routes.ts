@@ -108,7 +108,6 @@ import { ROUTING_IDENTITY_PROVIDERS } from "../../providers/inference/auth.js";
 import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
 import {
   createConnection,
-  getConnection,
   LEGACY_MANAGED_CONNECTION_NAMES,
   listConnections,
 } from "../../providers/inference/connections.js";
@@ -1056,10 +1055,7 @@ async function handleReplaceInferenceProfile({
   // profile sharing a cloud name is fully editable, so it takes the
   // derivation like any other custom profile.
   const fragment: Record<string, unknown> = parsed.data;
-  // Routing identities resolve their connection per-request from the
-  // provider value; deriving one here would stamp the canonical cadet row
-  // ("cadet" is its stored provider) or create a junk "<identity>-personal"
-  // connection for chatgpt.
+  // Routing identities select their own connection at dispatch.
   const provider = fragment.provider;
   if (
     !isCloud &&
@@ -1078,10 +1074,7 @@ async function handleReplaceInferenceProfile({
     );
     if (active) {
       fragment.provider_connection = active.name;
-    } else if (
-      CLOUD_ROUTABLE_PROVIDERS.has(provider) &&
-      getConnection(db, CADET_CLOUD_CONNECTION_NAME)
-    ) {
+    } else if (CLOUD_ROUTABLE_PROVIDERS.has(provider)) {
       // Managed-routable providers are served by the single Cadet Cloud
       // connection; prefer it over lazily creating a personal connection.
       fragment.provider_connection = CADET_CLOUD_CONNECTION_NAME;

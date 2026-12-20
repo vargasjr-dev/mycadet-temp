@@ -656,12 +656,6 @@ describe("connection dispatch", () => {
           "legacy-profile": {
             provider: "anthropic",
             model: "claude-opus-4-7",
-            // no provider_connection — boot-time backfill is expected to
-            // populate this in production. When unset, the per-callsite
-            // resolver returns null so callsites with deterministic
-            // fallbacks (invite instructions, telegram resolution, etc.)
-            // keep working. Hard config errors (lookup failed, mismatch)
-            // still throw via tryResolveProviderForConnectionName.
           },
         },
       });
@@ -746,10 +740,10 @@ describe("connection dispatch", () => {
 
   describe("routing identities", () => {
     test("a stored cadet profile dispatches end-to-end through the real config loader", async () => {
-      registerConnection(
-        { name: "cadet", provider: "cadet", auth: { type: "platform" } },
-        { name: "anthropic", tag: "managed-stub" },
-      );
+      fakeProviders.set("conn:cadet", {
+        name: "anthropic",
+        tag: "managed-anchor",
+      });
       setLlmConfig({
         profiles: {
           managed: { provider: "cadet", model: "claude-opus-4-8" },
@@ -869,12 +863,7 @@ describe("connection dispatch", () => {
       expect(resolveRoutingIdentity(undefined, "claude-opus-4-8")).toBeNull();
     });
 
-    test("cadet identity resolves through the canonical row with the derived upstream override", async () => {
-      fakeConnections.set("cadet", {
-        name: "cadet",
-        provider: "cadet",
-        auth: { type: "platform" },
-      });
+    test("cadet identity resolves without a row and carries the derived upstream override", async () => {
       fakeProviders.set("conn:cadet", { name: "anthropic", tag: "managed" });
 
       const provider = await tryResolveProviderForConnectionName(
@@ -1152,21 +1141,6 @@ describe("connection dispatch", () => {
 
       expect(result).not.toBeNull();
       expect(resolveProviderCalls[0]?.name).toBe("cadet");
-    });
-
-    test("healing hands off to the anchor, whose own failures stay loud", async () => {
-      // With the broken profile healed away, resolution rests on the cloud
-      // anchor; its canonical row missing is a boot-seeding violation and
-      // throws explainably rather than masquerading as the ghost profile.
-      setLlmConfig({
-        profiles: {
-          ghost: { provider: "no-such-entry", model: "claude-opus-4-8" },
-        },
-      });
-
-      await expect(
-        getConfiguredProvider("mainAgent", { overrideProfile: "ghost" }),
-      ).rejects.toMatchObject({ reason: "not_found", connectionName: "cadet" });
     });
   });
 });

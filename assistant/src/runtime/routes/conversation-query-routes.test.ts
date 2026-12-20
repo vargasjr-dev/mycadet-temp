@@ -953,12 +953,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
     // across tests in this file, so a leaked openai-personal would otherwise
     // win the derivation.
     getDb().delete(providerConnections).run();
-    // The single Cadet Cloud connection serves managed-routable providers.
-    createConnection(getDb(), {
-      name: "cadet",
-      provider: "cadet",
-      auth: { type: "platform" },
-    });
     // Seed an existing binding so the test starts from a non-empty state.
     requireFixtureObject(fixtureProfiles().custom).provider_connection =
       "stale-openai";
@@ -992,11 +986,6 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
     createConnection(getDb(), {
       name: "openai-managed",
       provider: "openai",
-      auth: { type: "platform" },
-    });
-    createConnection(getDb(), {
-      name: "cadet",
-      provider: "cadet",
       auth: { type: "platform" },
     });
 
