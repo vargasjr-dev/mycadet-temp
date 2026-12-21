@@ -388,6 +388,40 @@ export type ConversationSlackMessage = z.infer<
 // Content block (unified ordered content)
 // ---------------------------------------------------------------------------
 
+const HistoryReaction = z.object({
+  emoji: z.string(),
+  ...ReactionEmojiFieldsSchema.shape,
+  op: z.enum(["added", "removed"]),
+  targetMessageId: z.string(),
+  actorDisplayName: z.string().optional(),
+  selfAuthored: z.boolean().optional(),
+});
+const HistoryProviderError = z.object({
+  code: z.string().optional(),
+  category: z.string().optional(),
+});
+
+// Preserve the source identity even when several assistant rows share a turn.
+const source = z.object({ messageId: z.string(), timestamp: z.string() });
+export const ConversationEventBlockSchema = z.discriminatedUnion("type", [
+  source.extend({ type: z.literal("system_card"), text: z.string() }),
+  source.extend({ type: z.literal("no_response") }),
+  source.extend({
+    type: z.literal("provider_error"),
+    text: z.string(),
+    providerError: HistoryProviderError,
+  }),
+  source.extend({ type: z.literal("reaction"), reaction: HistoryReaction }),
+  source.extend({
+    type: z.literal("deleted"),
+    deletedAt: z.number(),
+    text: z.string(),
+  }),
+]);
+export type ConversationEventBlock = z.infer<
+  typeof ConversationEventBlockSchema
+>;
+
 /** A run of assistant prose. */
 export const ConversationTextBlockSchema = z.object({
   type: z.literal("text"),
@@ -466,6 +500,7 @@ export type ConversationAttachmentBlock = z.infer<
  * it from the positional arrays, so it stays correct once those are retired.
  */
 export const ConversationContentBlockSchema = z.discriminatedUnion("type", [
+  ...ConversationEventBlockSchema.options,
   ConversationTextBlockSchema,
   ConversationThinkingBlockSchema,
   ConversationToolUseBlockSchema,
@@ -602,12 +637,12 @@ export const ConversationMessageSchema = z.object({
    *  (the in-memory completed ring does not survive restarts). `id` equals the
    *  spawning tool call's `{backgrounded,id}` id. */
   backgroundToolCompletion: BackgroundToolCompletionSchema.optional(),
-  /** Set on daemon-authored status cards (the /compact, /clean, and
+  /** @deprecated Use the system_card block. Set on daemon-authored status cards (the /compact, /clean, and
    *  summarize-up-to results). Clients render these rows as standalone
    *  system notices — no avatar, no persona bubble — and never group them
    *  with adjacent assistant turns. */
   systemCard: z.boolean().optional(),
-  /** Set on a turn whose whole reply was the `<no_response/>` sentinel
+  /** @deprecated Use the no_response block. Set on a turn whose whole reply was the `<no_response/>` sentinel
    *  (`metadata.messageKind === "no_response"`): the assistant deliberately
    *  chose silence. Clients render a quiet standalone notice instead of the
    *  sentinel text, and treat the row as the turn's reply so nothing keeps
@@ -622,34 +657,20 @@ export const ConversationMessageSchema = z.object({
    *  into the following user message. Absent on shutter photos, spoken turns
    *  carrying parked frames, and every other row. */
   cameraFrame: z.literal(true).optional(),
-  /** Present on a reaction row, either direction: an inbound reaction the
+  /** @deprecated Use the reaction block. Present on a reaction row, either direction: an inbound reaction the
    *  daemon persisted, or the assistant's own (`selfAuthored`). Clients
    *  render a reaction line from this instead of the row's stored sentinel
    *  text. Slack rows additionally carry their own `slackMessage` envelope,
    *  which Slack-aware renderers may prefer. */
-  reaction: z
-    .object({
-      emoji: z.string(),
-      ...ReactionEmojiFieldsSchema.shape,
-      op: z.enum(["added", "removed"]),
-      targetMessageId: z.string(),
-      actorDisplayName: z.string().optional(),
-      selfAuthored: z.boolean().optional(),
-    })
-    .optional(),
-  /** Present when this assistant row is a daemon-persisted provider-failure
+  reaction: HistoryReaction.optional(),
+  /** @deprecated Use the provider_error block. Present when this assistant row is a daemon-persisted provider-failure
    *  notice (`metadata.messageKind === "provider_error"`); clients may render
    *  a themed card instead of a persona bubble. `code` is the stable
    *  classified error code (e.g. `"PROVIDER_BILLING"`), `category` the
    *  classified category (e.g. `"credits_exhausted"`). */
-  providerError: z
-    .object({
-      code: z.string().optional(),
-      category: z.string().optional(),
-    })
-    .optional(),
+  providerError: HistoryProviderError.optional(),
   slackMessage: ConversationSlackMessageSchema.optional(),
-  /** Unix ms at which the message was deleted on its channel after the daemon
+  /** @deprecated Use the deleted block. Unix ms at which the message was deleted on its channel after the daemon
    *  stored it (a Slack or Discord deletion the gateway forwarded). The stored
    *  content stays for audit and the Inspect view; clients render a tombstone
    *  in place of the content, mirroring what the channel now shows. */

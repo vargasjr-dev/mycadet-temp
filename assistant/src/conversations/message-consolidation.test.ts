@@ -23,7 +23,7 @@ import {
   mergeConsecutiveAssistantMessages,
   mergeToolResultsIntoAssistantMessages,
 } from "./message-consolidation.js";
-import { isDisplayTurnStart } from "./message-consolidation.js";
+import { isTurnStart } from "./message-consolidation.js";
 
 const rowMetadata = JSON.stringify({ sentAt: 1735689600000 });
 
@@ -378,45 +378,6 @@ describe("mergeConsecutiveAssistantMessages", () => {
     expect(mergedIdMap.get("anchor")).toEqual(["tail"]);
   });
 
-  test("a row deleted on its channel never merges, in either direction", () => {
-    // The deletion lives in the provider envelope, not in `messageKind`, and
-    // a merged run keeps the anchor's metadata: folding would drop the
-    // deletion or claim it over text the channel still shows.
-    const deleted = makeMsg(
-      "assistant",
-      JSON.stringify([{ type: "text", text: "gone from Slack" }]),
-      {
-        id: "deleted",
-        metadata: JSON.stringify({
-          slackMeta: JSON.stringify({
-            source: "slack",
-            channelId: "C1",
-            channelTs: "1725100000.000100",
-            eventKind: "message",
-            deletedAt: 1725100001000,
-          }),
-        }),
-      },
-    );
-    const { messages, mergedIdMap } = mergeConsecutiveAssistantMessages([
-      makeMsg("user", "hi"),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "A" }]), {
-        id: "before",
-      }),
-      deleted,
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "B" }]), {
-        id: "after",
-      }),
-    ]);
-    expect(messages.map((m) => m.id)).toEqual([
-      messages[0].id,
-      "before",
-      "deleted",
-      "after",
-    ]);
-    expect(mergedIdMap.size).toBe(0);
-  });
-
   test("leaves a single assistant row unchanged", () => {
     const messages = [
       makeMsg("user", "hi"),
@@ -439,18 +400,24 @@ describe("mergeConsecutiveAssistantMessages", () => {
   });
 });
 
-test("a typed assistant event keeps its identity without a rendering flag", () => {
+test.each([
+  "system_card",
+  "provider_error",
+  "reaction",
+  "no_response",
+  "future_event",
+])("%s does not split the turn", (messageKind) => {
   const before = makeMsg("assistant", "before");
   const event = makeMsg("assistant", "event", {
-    metadata: JSON.stringify({ messageKind: "future_event" }),
+    metadata: JSON.stringify({ messageKind }),
   });
-  const after = makeMsg("assistant", "after");
-  const rows = [before, event, after];
-  expect(consolidateMessageRows(rows).messages).toEqual(rows);
-  expect(isDisplayTurnStart(event, before)).toBe(true);
-  expect(isDisplayTurnStart(after, event)).toBe(true);
-  expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
-  expect(findDisplayTurnEndIndex(rows, 1)).toBe(1);
+  const rows = [before, event, makeMsg("assistant", "after")];
+  expect(isTurnStart(event)).toBe(false);
+  expect(findDisplayTurnEndIndex(rows, 0)).toBe(2);
+  expect(findDisplayTurnEndIndex(rows, 1)).toBe(2);
+  const merged = consolidateMessageRows(rows);
+  expect(merged.messages).toHaveLength(1);
+  expect(merged.mergedIdMap.get(before.id)).toContain(event.id);
 });
 
 test("ordinary tool blocks stay ordered within the assistant turn", () => {
@@ -479,108 +446,6 @@ test("ordinary tool blocks stay ordered within the assistant turn", () => {
     result,
     { type: "text", text: "after" },
   ]);
-});
-
-describe("system-card boundaries", () => {
-  const cardMeta = JSON.stringify({ messageKind: "system_card" });
-
-  test("a card never merges into the preceding assistant run", () => {
-    const { messages } = mergeConsecutiveAssistantMessages([
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-      makeMsg(
-        "assistant",
-        JSON.stringify([{ type: "text", text: "**Conversation summarized**" }]),
-        { metadata: cardMeta },
-      ),
-    ]);
-    expect(messages).toHaveLength(2);
-  });
-
-  test("an assistant row never merges into a preceding card", () => {
-    const { messages } = mergeConsecutiveAssistantMessages([
-      makeMsg(
-        "assistant",
-        JSON.stringify([{ type: "text", text: "**Context Cleaned**" }]),
-        { metadata: cardMeta },
-      ),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-    ]);
-    expect(messages).toHaveLength(2);
-  });
-
-  test("findDisplayTurnEndIndex treats a card as a single-row turn", () => {
-    const rows = [
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "card" }]), {
-        metadata: cardMeta,
-      }),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-    ];
-    expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
-  });
-
-  test("findDisplayTurnEndIndex stops an assistant run before a card", () => {
-    const rows = [
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "card" }]), {
-        metadata: cardMeta,
-      }),
-    ];
-    expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
-  });
-});
-
-describe("provider-error boundaries", () => {
-  const errorMeta = JSON.stringify({
-    messageKind: "provider_error",
-    providerErrorCode: "PROVIDER_BILLING",
-    providerErrorCategory: "credits_exhausted",
-  });
-
-  test("a provider-error row never merges into the preceding assistant run", () => {
-    const { messages } = mergeConsecutiveAssistantMessages([
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-      makeMsg(
-        "assistant",
-        JSON.stringify([{ type: "text", text: "You're out of credits." }]),
-        { metadata: errorMeta },
-      ),
-    ]);
-    expect(messages).toHaveLength(2);
-    expect(messages[1]!.metadata).toBe(errorMeta);
-  });
-
-  test("an assistant row never merges into a preceding provider-error row", () => {
-    const { messages } = mergeConsecutiveAssistantMessages([
-      makeMsg(
-        "assistant",
-        JSON.stringify([{ type: "text", text: "You're out of credits." }]),
-        { metadata: errorMeta },
-      ),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-    ]);
-    expect(messages).toHaveLength(2);
-    expect(messages[0]!.metadata).toBe(errorMeta);
-  });
-
-  test("findDisplayTurnEndIndex treats a provider-error row as a single-row turn", () => {
-    const rows = [
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "error" }]), {
-        metadata: errorMeta,
-      }),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-    ];
-    expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
-  });
-
-  test("findDisplayTurnEndIndex stops an assistant run before a provider-error row", () => {
-    const rows = [
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "reply" }])),
-      makeMsg("assistant", JSON.stringify([{ type: "text", text: "error" }]), {
-        metadata: errorMeta,
-      }),
-    ];
-    expect(findDisplayTurnEndIndex(rows, 0)).toBe(0);
-  });
 });
 
 /**
@@ -731,43 +596,18 @@ describe("turn-based getMessagesPaginated", () => {
   });
 });
 
-describe("isDisplayTurnStart", () => {
-  const row = (
-    role: "user" | "assistant",
-    content: MessageRow["content"],
-    metadata: string | null = null,
-  ): MessageRow => ({
-    id: `${role}-${Math.random().toString(36).slice(2)}`,
-    conversationId: "c",
-    role,
-    content,
-    createdAt: 0,
-    metadata,
-    clientMessageId: null,
-    finalized: 1,
-  });
-
-  test("a tool-result-only user row never opens a turn", () => {
-    const toolResult = row("user", [
-      { type: "tool_result", tool_use_id: "t1", content: "ok" },
-    ]);
-    expect(isDisplayTurnStart(toolResult, undefined)).toBe(false);
-  });
-
-  test("a run row after a completed standalone card opens the next turn", () => {
-    const card = row(
-      "assistant",
-      [{ type: "text", text: "x" }],
-      JSON.stringify({ messageKind: "system_card" }),
-    );
-    const runRow = row("assistant", [{ type: "text", text: "y" }]);
-    // The standalone card closes its own single-row turn; the run row after
-    // it opens the next turn.
-    expect(isDisplayTurnStart(runRow, card)).toBe(true);
-    // A run row continuing another run row does not.
-    expect(isDisplayTurnStart(runRow, runRow)).toBe(false);
-    // A run row following a real user message belongs to that user's turn.
-    const user = row("user", [{ type: "text", text: "hi" }]);
-    expect(isDisplayTurnStart(runRow, user)).toBe(false);
-  });
+test("wake input starts a turn and tool output continues it", () => {
+  expect(
+    isTurnStart(makeMsg("user", "<background_event>Wake</background_event>")),
+  ).toBe(true);
+  expect(
+    isTurnStart(
+      makeMsg(
+        "user",
+        JSON.stringify([
+          { type: "tool_result", tool_use_id: "id", content: "ok" },
+        ]),
+      ),
+    ),
+  ).toBe(false);
 });

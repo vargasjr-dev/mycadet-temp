@@ -32,32 +32,10 @@
  */
 
 import type { MessageRow } from "../persistence/conversation-crud.js";
-import { isChannelDeletedMetadata } from "../persistence/conversation-types.js";
 import type { ContentBlock } from "../providers/types.js";
-import { safeParseRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 
 const log = getLogger("message-consolidation");
-
-/**
- * Only ordinary assistant output can continue an agent turn. A merge keeps
- * the first row's metadata, so folding a typed event or a deleted message
- * in either direction would lose or misattribute its meaning. Content
- * blocks (including tool calls) pass through without layout instructions.
- */
-export function isAssistantTurnBoundary({
-  role,
-  metadata,
-}: Pick<MessageRow, "role" | "metadata">): boolean {
-  if (role !== "assistant" || !metadata) {
-    return false;
-  }
-  const { messageKind } = safeParseRecord(metadata);
-  return (
-    (typeof messageKind === "string" && messageKind.length > 0) ||
-    isChannelDeletedMetadata(metadata)
-  );
-}
 
 // ── Block predicates ────────────────────────────────────────────────
 
@@ -85,7 +63,9 @@ function isSystemNoticeText(block: ContentBlock): boolean {
  * this predicate in SQL for the attachment listing; the two must change
  * together.
  */
-export function isToolResultOnlyUserMessage(msg: MessageRow): boolean {
+export function isToolResultOnlyUserMessage(
+  msg: Pick<MessageRow, "role" | "content">,
+): boolean {
   if (msg.role !== "user") {
     return false;
   }
@@ -103,93 +83,31 @@ export function isToolResultOnlyUserMessage(msg: MessageRow): boolean {
   return sawToolResult;
 }
 
-/**
- * True when `row` opens a new display turn in the chronological visible
- * sequence — the unit the paginated history API counts in. A turn opens at
- * a real user message, at a standalone assistant card, or at an assistant
- * row whose older neighbor no longer continues its run (the conversation's
- * first row, or the first row after a completed turn).
- *
- * `olderNeighbor` is the visible row immediately before `row`
- * (chronologically), or undefined when `row` is the oldest row of the
- * scanned window. Tool-result-only user rows and run-continuation assistant
- * rows belong to the turn that started older, so they return false.
- */
-export function isDisplayTurnStart(
-  row: MessageRow,
-  olderNeighbor: MessageRow | undefined,
+/** A user input opens a turn. Tool outputs continue the current turn. */
+export function isTurnStart(
+  row: Pick<MessageRow, "role" | "content">,
 ): boolean {
-  if (row.role === "user") {
-    return !isToolResultOnlyUserMessage(row);
-  }
-  if (isAssistantTurnBoundary(row)) {
-    return true;
-  }
-  if (!olderNeighbor) {
-    return true;
-  }
-  // A non-standalone assistant row extends the run that reaches older —
-  // it only opens a turn when the older neighbor is a standalone card
-  // closing its own single-row turn.
-  return isAssistantTurnBoundary(olderNeighbor);
+  return row.role === "user" && !isToolResultOnlyUserMessage(row);
 }
 
-// ── Display-turn boundary lookup ────────────────────────────────────
-
-/**
- * Returns the inclusive DB-row index where the display turn that
- * contains `messages[startIdx]` ends.
- *
- * For non-assistant rows, returns `startIdx` unchanged — only assistant
- * turns can span multiple rows.
- *
- * For assistant rows, advances past any consecutive rows that the
- * read-path collapse would fold into the same display turn:
- *   - another assistant row carrying the anchor's text visibility → part
- *     of the consecutive-assistant run, OR
- *   - a tool-result-only user row → suppressed at display time, sits
- *     between two halves of the same assistant turn.
- *
- * Stops at the first real user message (or any non-collapsible row),
- * end-of-array, or invalid index.
- *
- * Mirror of the cluster boundary that `mergeConsecutiveAssistantMessages`
- * (post pass-1) would produce — without paying the cost of parsing
- * every content block.
- */
+/** Forking at a user prompt preserves that exact prompt. For an assistant
+ * reply, include the rest of the reply through the next input boundary. */
 export function findDisplayTurnEndIndex(
   messages: MessageRow[],
   startIdx: number,
 ): number {
-  if (startIdx < 0 || startIdx >= messages.length) {
-    return startIdx;
-  }
   if (messages[startIdx]?.role !== "assistant") {
     return startIdx;
   }
-  // System cards and provider-error rows are single-row display turns that
-  // never span neighbours.
-  if (isAssistantTurnBoundary(messages[startIdx]!)) {
-    return startIdx;
-  }
-
-  let endIdx = startIdx;
-  while (endIdx + 1 < messages.length) {
-    const next = messages[endIdx + 1];
-    if (!next) {
+  let end = startIdx;
+  while (end + 1 < messages.length) {
+    const next = messages[end + 1]!;
+    if (isTurnStart(next)) {
       break;
     }
-    if (next.role === "assistant" && !isAssistantTurnBoundary(next)) {
-      endIdx += 1;
-      continue;
-    }
-    if (next.role === "user" && isToolResultOnlyUserMessage(next)) {
-      endIdx += 1;
-      continue;
-    }
-    break;
+    end++;
   }
-  return endIdx;
+  return end;
 }
 
 // ── Pass 1: tool-result merging ─────────────────────────────────────
@@ -295,9 +213,11 @@ export function mergeToolResultsIntoAssistantMessages(
  * Returns a new MessageRow if promotion occurred, otherwise the original.
  */
 function promoteMetadata(survivor: MessageRow, donor: MessageRow): MessageRow {
-  if (donor.metadata && survivor.metadata) {
+  if (donor.metadata?.includes("subagentNotification")) {
     try {
-      const survivorMeta = JSON.parse(survivor.metadata);
+      const survivorMeta = survivor.metadata
+        ? JSON.parse(survivor.metadata)
+        : {};
       const donorMeta = JSON.parse(donor.metadata);
       if (
         !survivorMeta.subagentNotification &&
@@ -312,8 +232,6 @@ function promoteMetadata(survivor: MessageRow, donor: MessageRow): MessageRow {
         "Failed to parse metadata during assistant message merge",
       );
     }
-  } else if (donor.metadata && !survivor.metadata) {
-    return { ...survivor, metadata: donor.metadata };
   }
   return survivor;
 }
@@ -354,15 +272,8 @@ export function mergeConsecutiveAssistantMessages(messages: MessageRow[]): {
 
   for (const msg of messages) {
     const lastIdx = result.length - 1;
-    // System cards and provider-error rows stay standalone in both
-    // directions: neither folds into the preceding assistant run, and the
-    // following assistant row never folds into them.
     const isConsecutiveAssistant =
-      msg.role === "assistant" &&
-      !isAssistantTurnBoundary(msg) &&
-      lastIdx >= 0 &&
-      result[lastIdx].role === "assistant" &&
-      !isAssistantTurnBoundary(result[lastIdx]);
+      msg.role === "assistant" && result[lastIdx]?.role === "assistant";
 
     if (!isConsecutiveAssistant) {
       result.push(msg);

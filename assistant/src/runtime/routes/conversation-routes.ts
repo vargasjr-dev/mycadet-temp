@@ -23,6 +23,7 @@ import type { AssistantEvent } from "../../api/index.js";
 import {
   BackgroundToolCompletionSchema,
   type ConversationContentBlock,
+  type ConversationEventBlock,
   type ConversationMessage,
   ConversationMessageSchema,
 } from "../../api/responses/conversation-message.js";
@@ -148,6 +149,7 @@ import {
   isHeicFilename,
   normalizeImageBase64,
 } from "../../util/image-conversion.js";
+import { safeParseRecord } from "../../util/json.js";
 import { parseJsonRecord } from "../../util/json.js";
 import { getWorkspaceDir, getWorkspacePromptPath } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
@@ -1012,19 +1014,88 @@ export async function handleListMessages({
     rawMessages = getMessages(resolvedConversationId).filter(visibleFilter);
   }
 
-  // During streaming, tool_use (assistant) and tool_result (user) events are
-  // assembled client-side into a single assistant ChatMessage. On reload, they
-  // are separate DB rows. Merge tool_result blocks from user messages into the
-  // preceding assistant message so renderHistoryContent can pair them via its
-  // pendingToolUses map — otherwise they render as "Unknown" tool calls.
-  // During streaming, all assistant turns within one agent loop accumulate
-  // on a single client-side ChatMessage (via currentAssistantMessageId).
-  // In the DB, each API turn is a separate assistant row because
-  // consolidation is deferred to compaction for prefix-cache stability.
-  // Merge here at query time so renderHistoryContent produces the same
-  // contentOrder shape as streaming (consecutive tool refs grouped together).
+  // Project each event before consolidation so it keeps its source ID
+  // and position even when surrounded by ordinary assistant output.
+  function historyEvent(msg: MessageRow): ConversationEventBlock | undefined {
+    if (!msg.metadata || !/messageKind|reaction|deletedAt/.test(msg.metadata)) {
+      return;
+    }
+    const meta = safeParseRecord(msg.metadata);
+    const source = {
+      messageId: msg.id,
+      timestamp: new Date(
+        typeof meta.sentAt === "number" ? meta.sentAt : msg.createdAt,
+      ).toISOString(),
+    };
+    const text = () =>
+      renderHistoryContent(
+        msg.content,
+        undefined,
+        msg.id,
+        msg.role === "assistant" ? locale : undefined,
+      ).textSegments.join("\n");
+    const provider = readProviderMetadata(msg.metadata);
+    if (provider?.deletedAt !== undefined) {
+      return {
+        ...source,
+        type: "deleted",
+        deletedAt: provider.deletedAt,
+        text: text(),
+      };
+    }
+    if (provider?.eventKind === "reaction" && provider.reaction) {
+      const r = provider.reaction;
+      return {
+        ...source,
+        type: "reaction",
+        reaction: {
+          emoji: r.emoji,
+          ...pickReactionEmojiFields(r),
+          op: r.op,
+          targetMessageId: r.targetMessageId,
+          ...(r.actorDisplayName
+            ? { actorDisplayName: r.actorDisplayName }
+            : {}),
+          ...(msg.role === "assistant" ? { selfAuthored: true } : {}),
+        },
+      };
+    }
+    if (isSystemCardMetadata(meta)) {
+      return { ...source, type: "system_card", text: text() };
+    }
+    if (isNoResponseMetadata(meta)) {
+      return { ...source, type: "no_response" };
+    }
+    if (isProviderErrorMetadata(meta)) {
+      return {
+        ...source,
+        type: "provider_error",
+        text: text(),
+        providerError: {
+          ...(typeof meta.providerErrorCode === "string"
+            ? { code: meta.providerErrorCode }
+            : {}),
+          ...(typeof meta.providerErrorCategory === "string"
+            ? { category: meta.providerErrorCategory }
+            : {}),
+        },
+      };
+    }
+  }
+  // Resolve per-row events before merging. Use object identity so ordinary
+  // provider text can never impersonate a daemon-authored event.
+  const events = new Map<unknown, ConversationEventBlock>();
+  const rows = rawMessages.map((row) => {
+    const event = historyEvent(row);
+    if (!event) {
+      return row;
+    }
+    const marker = { type: "text" as const, text: "" };
+    events.set(marker, event);
+    return { ...row, content: [marker] };
+  });
   const { messages: consolidatedMessages, mergedIdMap } =
-    consolidateMessageRows(rawMessages);
+    consolidateMessageRows(rows);
   const assistantSlackDisplayName = getAssistantName()?.trim() || undefined;
 
   // Parse each row's stored content and per-message metadata. Rendering is
@@ -1041,69 +1112,14 @@ export async function handleListMessages({
     let notifications: ReturnType<typeof extractNotificationDiscriminators> =
       {};
     let backgroundToolCompletion: ConversationMessage["backgroundToolCompletion"];
-    let systemCard: boolean | undefined;
-    let noResponse: boolean | undefined;
     const cameraFrame = messageMetadataIsAmbientSightKeep(msg.metadata)
       ? true
       : undefined;
-    let reaction: ConversationMessage["reaction"];
-    let providerError: ConversationMessage["providerError"];
-    let deletedAt: number | undefined;
     if (msg.metadata) {
       try {
         const meta = parseJsonRecord(msg.metadata);
         if (typeof meta.sentAt === "number") {
           sentAt = meta.sentAt;
-        }
-        // Daemon-authored status cards (compact/clean/summarize results)
-        // render as standalone system notices, not persona speech.
-        if (isSystemCardMetadata(meta)) {
-          systemCard = true;
-        }
-        if (isNoResponseMetadata(meta)) {
-          noResponse = true;
-        }
-        // Channel facts live in the row's provider envelope. A reaction row,
-        // either direction, projects its structured fact so clients never
-        // render the stored "[reaction]" sentinel; a row deleted on its
-        // channel projects the deletion so clients render a tombstone over
-        // the content the row keeps for audit. The substring guard keeps the
-        // envelope parse off rows that can carry neither fact: both
-        // envelopes spell these keys literally.
-        if (
-          msg.metadata.includes("reaction") ||
-          msg.metadata.includes("deletedAt")
-        ) {
-          const providerMeta = readProviderMetadata(msg.metadata);
-          if (providerMeta?.eventKind === "reaction" && providerMeta.reaction) {
-            const r = providerMeta.reaction;
-            reaction = {
-              emoji: r.emoji,
-              ...pickReactionEmojiFields(r),
-              op: r.op,
-              targetMessageId: r.targetMessageId,
-              ...(r.actorDisplayName
-                ? { actorDisplayName: r.actorDisplayName }
-                : {}),
-              ...(msg.role === "assistant" ? { selfAuthored: true } : {}),
-            };
-          }
-          if (providerMeta?.deletedAt !== undefined) {
-            deletedAt = providerMeta.deletedAt;
-          }
-        }
-        // Daemon-persisted provider-failure notices carry the classified
-        // error code/category so clients can render a themed card instead
-        // of a persona bubble.
-        if (isProviderErrorMetadata(meta)) {
-          providerError = {
-            ...(typeof meta.providerErrorCode === "string"
-              ? { code: meta.providerErrorCode }
-              : {}),
-            ...(typeof meta.providerErrorCategory === "string"
-              ? { category: meta.providerErrorCategory }
-              : {}),
-          };
         }
         notifications = extractNotificationDiscriminators(meta);
         // `persistWakeTriggerMessage` stamps the structured completion onto the
@@ -1143,13 +1159,8 @@ export async function handleListMessages({
       acpNotification: notifications.acpNotification,
       backgroundEventNotification: notifications.backgroundEventNotification,
       backgroundToolCompletion,
-      systemCard,
-      noResponse,
       cameraFrame,
-      reaction,
-      providerError,
       slackMessage,
-      deletedAt,
       clientMessageId: msg.clientMessageId ?? undefined,
     };
   });
@@ -1256,6 +1267,7 @@ export async function handleListMessages({
         attachmentBlocks,
         m.id ?? undefined,
         m.role === "assistant" ? locale : undefined,
+        events,
       );
 
       const toolCalls = enrichToolCallsWithQuestion(
@@ -1335,6 +1347,13 @@ export async function handleListMessages({
         }
       }
 
+      // Legacy row fields describe a whole message only. Never apply a
+      // single event's rendering to neighbouring content.
+      const only = contentBlocks.length === 1 ? contentBlocks[0] : undefined;
+      if (only && "messageId" in only && "text" in only && only.text) {
+        textSegments = [only.text];
+        contentOrder = ["text:0"];
+      }
       const alignedContentOrder = aligned.rewriteContentOrder(contentOrder);
 
       // Use sentAt (actual event time) for the display timestamp when
@@ -1371,13 +1390,15 @@ export async function handleListMessages({
         ...(m.backgroundToolCompletion
           ? { backgroundToolCompletion: m.backgroundToolCompletion }
           : {}),
-        ...(m.systemCard ? { systemCard: true } : {}),
-        ...(m.noResponse ? { noResponse: true } : {}),
+        ...(only?.type === "system_card" ? { systemCard: true } : {}),
+        ...(only?.type === "no_response" ? { noResponse: true } : {}),
         ...(m.cameraFrame ? { cameraFrame: true as const } : {}),
-        ...(m.reaction ? { reaction: m.reaction } : {}),
-        ...(m.providerError ? { providerError: m.providerError } : {}),
+        ...(only?.type === "reaction" ? { reaction: only.reaction } : {}),
+        ...(only?.type === "provider_error"
+          ? { providerError: only.providerError }
+          : {}),
         ...(m.slackMessage ? { slackMessage: m.slackMessage } : {}),
-        ...(m.deletedAt !== undefined ? { deletedAt: m.deletedAt } : {}),
+        ...(only?.type === "deleted" ? { deletedAt: only.deletedAt } : {}),
       };
     }),
   );

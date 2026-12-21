@@ -1,7 +1,4 @@
-import {
-  isAssistantTurnBoundary,
-  isToolResultOnlyUserMessage,
-} from "../conversations/message-consolidation.js";
+import { isTurnStart } from "../conversations/message-consolidation.js";
 import { getAttentionStateByConversationIds } from "../persistence/conversation-attention-store.js";
 import {
   getMessageById,
@@ -9,7 +6,9 @@ import {
   getRecentConversationMessages,
   type MessageRow,
 } from "../persistence/conversation-crud.js";
+import { isChannelDeletedMetadata } from "../persistence/conversation-types.js";
 import { stringifyMessageContent } from "../persistence/message-content.js";
+import { safeParseRecord } from "../util/json.js";
 import { hasNotifiedSourceContextSince } from "./events-store.js";
 import {
   decodeLiteralLineBreaks,
@@ -86,6 +85,16 @@ export function deliveredThroughMessagingTool(
   return false;
 }
 
+/** A status event can occur within a run without being its answer. */
+export function isRunOutput(row: MessageRow): boolean {
+  return (
+    row.role === "assistant" &&
+    (!row.metadata ||
+      (!safeParseRecord(row.metadata).messageKind &&
+        !isChannelDeletedMetadata(row.metadata)))
+  );
+}
+
 /** Read the assistant rows of one turn, bounded by the run start. */
 export function collectRunRows(
   latestRow: MessageRow,
@@ -96,9 +105,7 @@ export function collectRunRows(
     return [];
   }
   const rows: MessageRow[] = [latestRow];
-  if (isAssistantTurnBoundary(latestRow)) {
-    return rows;
-  }
+
   let beforeMessageId = latestRow.id;
   while (true) {
     const history = getRecentConversationMessages(
@@ -108,10 +115,7 @@ export function collectRunRows(
     );
     for (let index = history.length - 1; index >= 0; index--) {
       const row = history[index];
-      if (
-        isAssistantTurnBoundary(row) ||
-        (row.role === "user" && !isToolResultOnlyUserMessage(row))
-      ) {
+      if (isTurnStart(row)) {
         return rows.reverse();
       }
       if (row.role === "assistant" && row.createdAt >= runStartedAt) {
@@ -132,6 +136,9 @@ export function resolveRunResult(
 ): { body: string; row: MessageRow } | undefined {
   for (let i = runRows.length - 1; i >= 0; i--) {
     const row = runRows[i];
+    if (!isRunOutput(row)) {
+      continue;
+    }
     const text = stringifyMessageContent(row.content);
     const flattened = stripMarkdownForPreview(text).replace(/\s+/g, " ").trim();
     if (flattened) {

@@ -455,6 +455,7 @@ export function renderHistoryContent(
   >,
   messageId?: string,
   locale?: SupportedLocale,
+  events?: ReadonlyMap<unknown, ConversationContentBlock>,
 ): RenderedHistoryContent {
   const content = rawContent;
   if (!Array.isArray(content)) {
@@ -550,6 +551,13 @@ export function renderHistoryContent(
 
   for (const block of content) {
     if (!isRecord(block) || typeof block.type !== "string") {
+      continue;
+    }
+
+    const event = events?.get(block);
+    if (event) {
+      finalizeSegment();
+      contentBlocks.push(event);
       continue;
     }
 

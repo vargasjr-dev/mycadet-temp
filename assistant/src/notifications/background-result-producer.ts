@@ -1,9 +1,6 @@
 import type pino from "pino";
 
-import {
-  isAssistantTurnBoundary,
-  isToolResultOnlyUserMessage,
-} from "../conversations/message-consolidation.js";
+import { isTurnStart } from "../conversations/message-consolidation.js";
 import {
   getAttentionStateByConversationIds,
   hasUnseenLatestAssistantMessage,
@@ -36,6 +33,7 @@ import {
   childDeliveredResult,
   collectRunRows,
   deliveredThroughMessagingTool,
+  isRunOutput,
   resolveRunResult,
   RESULT_EVENT_NAMES,
 } from "./result-output.js";
@@ -136,7 +134,7 @@ function* completionCandidates(
           foundTrigger = true;
           previousResult = resultInCurrentTurn ? result : undefined;
         } else {
-          if (row.role === "user" && !isToolResultOnlyUserMessage(row)) {
+          if (isTurnStart(row)) {
             return;
           }
           if (row.id === result?.id) {
@@ -145,10 +143,10 @@ function* completionCandidates(
           continue;
         }
       }
-      if (row.role === "assistant" && !isAssistantTurnBoundary(row)) {
+      if (isRunOutput(row)) {
         previousResult ??= row;
         sharedTurn = undefined;
-      } else if (row.role === "user" && !isToolResultOnlyUserMessage(row)) {
+      } else if (isTurnStart(row)) {
         if (!isInternalTurnTrigger(row)) {
           return;
         }
@@ -268,11 +266,7 @@ export async function emitBackgroundResultNotification(params: {
         trigger: successfulTrigger,
         turnTrigger,
       } = candidate;
-      if (
-        result.role !== "assistant" ||
-        result.finalized !== 1 ||
-        isAssistantTurnBoundary(result)
-      ) {
+      if (!isRunOutput(result) || result.finalized !== 1) {
         continue;
       }
       if (

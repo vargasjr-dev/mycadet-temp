@@ -2430,6 +2430,72 @@ describe("handleListMessages in-memory queue", () => {
 describe("handleListMessages system-card projection", () => {
   beforeEach(resetTables);
 
+  test("a single paginated turn preserves the order and identity of interleaved events", async () => {
+    const { id } = createConversation();
+    const add = (text: string, metadata?: Record<string, unknown>) =>
+      addMessage(id, "assistant", JSON.stringify([{ type: "text", text }]), {
+        metadata,
+        skipIndexing: true,
+      });
+    await addMessage(id, "user", "Do this", { skipIndexing: true });
+    const before = await add("Before");
+    const card = await add("Summary", {
+      messageKind: SYSTEM_CARD_MESSAGE_KIND,
+    });
+    await add("After");
+    const failure = await add("Failed", {
+      messageKind: PROVIDER_ERROR_MESSAGE_KIND,
+      providerErrorCode: "PROVIDER_BILLING",
+    });
+    const silence = await add("<no_response/>", {
+      messageKind: NO_RESPONSE_MESSAGE_KIND,
+    });
+    const deleted = await add("Deleted text", {
+      providerMeta: JSON.stringify({
+        source: "discord",
+        conversationExternalId: "chan",
+        messageId: "gone",
+        eventKind: "message",
+        deletedAt: 42,
+      }),
+    });
+    const reaction = await add("[reaction]", {
+      messageKind: "reaction",
+      providerMeta: JSON.stringify({
+        source: "discord",
+        conversationExternalId: "chan",
+        eventKind: "reaction",
+        reaction: { targetMessageId: "555", emoji: "🎉", op: "added" },
+      }),
+    });
+    const page = await handleListMessages({
+      queryParams: { conversationId: id, page: "latest", limit: "1" },
+    });
+    expect(page.messages).toHaveLength(2);
+    const reply = ConversationMessageSchema.parse(page.messages[1]);
+    expect(reply.id).toBe(before.id);
+    expect(reply.contentBlocks).toMatchObject([
+      { type: "text", text: "Before" },
+      { type: "system_card", messageId: card.id, text: "Summary" },
+      { type: "text", text: "After" },
+      {
+        type: "provider_error",
+        messageId: failure.id,
+        text: "Failed",
+        providerError: { code: "PROVIDER_BILLING" },
+      },
+      { type: "no_response", messageId: silence.id },
+      { type: "deleted", messageId: deleted.id, deletedAt: 42 },
+      {
+        type: "reaction",
+        messageId: reaction.id,
+        reaction: { emoji: "🎉", selfAuthored: true },
+      },
+    ]);
+    expect(reply.systemCard).toBeUndefined();
+    expect(reply.deletedAt).toBeUndefined();
+  });
+
   test("projects systemCard from the persisted card row metadata", async () => {
     const conv = createConversation();
     await addMessage(
