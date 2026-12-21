@@ -8,17 +8,13 @@
  * projection: that form merges tool results into their calls and drops
  * internal fields, so it cannot validate raw persisted content.
  *
- * Every variant uses `.passthrough()` rather than zod's default key-stripping:
- * persisted blocks carry internal riders (e.g. `_startedAt` /
- * `_previewStartedAt` timing stamps on thinking and tool_use blocks) that
- * must survive a parse→serialize round trip byte-for-byte.
- *
- * The export is typed `z.ZodType<ContentBlock>`, so the compiler enforces
- * that the schema's output stays assignable to the hand-written union —
- * drifting the schema away from `providers/types.ts` is a type error here.
+ * Provider variants preserve additional internal fields across round trips.
+ * The provider types are inferred directly from these schemas.
  */
 import { z } from "zod";
 
+import { AnsweredQuestionSchema } from "../api/events/question-answered.js";
+import { ToolActivityMetadataSchema } from "../api/events/tool-result.js";
 import {
   ConversationDeletedBlockSchema,
   ConversationNoResponseBlockSchema,
@@ -26,9 +22,8 @@ import {
   ConversationReactionBlockSchema,
   ConversationSystemCardBlockSchema,
 } from "../api/responses/conversation-message.js";
-import type { ContentBlock } from "./types.js";
 
-const base64MediaSourceSchema = z
+export const base64MediaSourceSchema = z
   .object({
     type: z.literal("base64"),
     media_type: z.string(),
@@ -37,7 +32,7 @@ const base64MediaSourceSchema = z
   })
   .passthrough();
 
-const workspaceRefMediaSourceSchema = z
+export const workspaceRefMediaSourceSchema = z
   .object({
     type: z.literal("workspace_ref"),
     media_type: z.string(),
@@ -49,34 +44,36 @@ const workspaceRefMediaSourceSchema = z
   })
   .passthrough();
 
-const mediaSourceSchema = z.discriminatedUnion("type", [
+export const mediaSourceSchema = z.discriminatedUnion("type", [
   base64MediaSourceSchema,
   workspaceRefMediaSourceSchema,
 ]);
 
-const textContentSchema = z
+export const textContentSchema = z
   .object({
     type: z.literal("text"),
     text: z.string(),
   })
   .passthrough();
 
-const thinkingContentSchema = z
+export const thinkingContentSchema = z
   .object({
     type: z.literal("thinking"),
     thinking: z.string(),
     signature: z.string(),
+    _startedAt: z.number().optional(),
+    _completedAt: z.number().optional(),
   })
   .passthrough();
 
-const redactedThinkingContentSchema = z
+export const redactedThinkingContentSchema = z
   .object({
     type: z.literal("redacted_thinking"),
     data: z.string(),
   })
   .passthrough();
 
-const imageContentSchema = z
+export const imageContentSchema = z
   .object({
     type: z.literal("image"),
     source: mediaSourceSchema,
@@ -84,7 +81,7 @@ const imageContentSchema = z
   })
   .passthrough();
 
-const fileContentSchema = z
+export const fileContentSchema = z
   .object({
     type: z.literal("file"),
     source: mediaSourceSchema,
@@ -93,12 +90,41 @@ const fileContentSchema = z
   })
   .passthrough();
 
-const toolUseContentSchema = z
+export const toolUseContentSchema = z
   .object({
     type: z.literal("tool_use"),
     id: z.string(),
     name: z.string(),
     input: z.record(z.string(), z.unknown()),
+    _startedAt: z.number().optional(),
+    _completedAt: z.number().optional(),
+    _previewStartedAt: z.number().optional(),
+    _answeredQuestion: AnsweredQuestionSchema.optional(),
+    _confirmationDecision: z.string().optional(),
+    _confirmationLabel: z.string().optional(),
+    _riskLevel: z.string().optional(),
+    _riskReason: z.string().optional(),
+    _autoApproved: z.boolean().optional(),
+    _matchedTrustRuleId: z.string().optional(),
+    _approvalMode: z.string().optional(),
+    _approvalReason: z.string().optional(),
+    _riskThreshold: z.string().optional(),
+    _riskScopeOptions: z
+      .array(z.object({ pattern: z.string(), label: z.string() }))
+      .optional(),
+    _riskAllowlistOptions: z
+      .array(
+        z.object({
+          label: z.string(),
+          description: z.string(),
+          pattern: z.string(),
+        }),
+      )
+      .optional(),
+    _riskDirectoryScopeOptions: z
+      .array(z.object({ scope: z.string(), label: z.string() }))
+      .optional(),
+    _activityMetadata: ToolActivityMetadataSchema.optional(),
     providerMetadata: z
       .object({
         gemini: z
@@ -111,26 +137,27 @@ const toolUseContentSchema = z
   })
   .passthrough();
 
-export const toolResultContentSchema = z
-  .object({
-    type: z.literal("tool_result"),
-    tool_use_id: z.string(),
-    content: z.string(),
-    is_error: z.boolean().optional(),
-    contentBlocks: z.lazy(() => z.array(contentBlockSchema)).optional(),
-  })
-  .passthrough();
+export const toolResultContentSchema = z.looseObject({
+  type: z.literal("tool_result"),
+  tool_use_id: z.string(),
+  content: z.string(),
+  is_error: z.boolean().optional(),
+  get contentBlocks(): z.ZodOptional<z.ZodArray<typeof contentBlockSchema>> {
+    return z.array(contentBlockSchema).optional();
+  },
+});
 
-const serverToolUseContentSchema = z
+export const serverToolUseContentSchema = z
   .object({
     type: z.literal("server_tool_use"),
+    _activityMetadata: ToolActivityMetadataSchema.optional(),
     id: z.string(),
     name: z.string(),
     input: z.record(z.string(), z.unknown()),
   })
   .passthrough();
 
-const webSearchToolResultContentSchema = z
+export const webSearchToolResultContentSchema = z
   .object({
     type: z.literal("web_search_tool_result"),
     tool_use_id: z.string(),
@@ -150,7 +177,7 @@ const webSearchToolResultContentSchema = z
  * `ui_show` tool wrote (`CurrentTurnSurface.display` is `string`), so an
  * LLM-chosen value must not fail the row.
  */
-const uiSurfaceContentSchema = z
+export const uiSurfaceContentSchema = z
   .object({
     type: z.literal("ui_surface"),
     surfaceId: z.string(),
@@ -163,29 +190,26 @@ const uiSurfaceContentSchema = z
   })
   .passthrough();
 
-export const contentBlockSchema: z.ZodType<ContentBlock> = z.discriminatedUnion(
-  "type",
-  [
-    textContentSchema,
-    thinkingContentSchema,
-    redactedThinkingContentSchema,
-    imageContentSchema,
-    fileContentSchema,
-    toolUseContentSchema,
-    toolResultContentSchema,
-    serverToolUseContentSchema,
-    webSearchToolResultContentSchema,
-    uiSurfaceContentSchema,
-    ConversationSystemCardBlockSchema,
-    ConversationProviderErrorBlockSchema,
-    ConversationReactionBlockSchema,
-    ConversationDeletedBlockSchema.extend({
-      originalContent: z.lazy(() => z.array(contentBlockSchema)),
-    }),
-    ConversationNoResponseBlockSchema.extend({
-      originalContent: z.lazy(() => z.array(contentBlockSchema)),
-    }),
-  ],
-);
+const variants = [
+  textContentSchema,
+  thinkingContentSchema,
+  redactedThinkingContentSchema,
+  imageContentSchema,
+  fileContentSchema,
+  toolUseContentSchema,
+  toolResultContentSchema,
+  serverToolUseContentSchema,
+  webSearchToolResultContentSchema,
+  uiSurfaceContentSchema,
+  ConversationSystemCardBlockSchema,
+  ConversationProviderErrorBlockSchema,
+  ConversationReactionBlockSchema,
+  ConversationDeletedBlockSchema,
+  ConversationNoResponseBlockSchema,
+] as const;
+export const contentBlockSchema: z.ZodDiscriminatedUnion<
+  typeof variants,
+  "type"
+> = z.discriminatedUnion("type", variants);
 
 export const contentBlockArraySchema = z.array(contentBlockSchema);

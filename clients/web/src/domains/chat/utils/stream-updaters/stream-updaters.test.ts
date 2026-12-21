@@ -308,6 +308,32 @@ describe("appendTextDelta", () => {
 // ---------------------------------------------------------------------------
 
 describe("finalizeMessageComplete", () => {
+  it("replaces the live silence sentinel with an ordered block", () => {
+    const result = finalizeMessageComplete(
+      [
+        {
+          id: "temp",
+          role: "assistant",
+          isOptimistic: true,
+          textSegments: ["<no_response/>"],
+          contentBlocks: [
+            { type: "thinking", thinking: "check" },
+            { type: "text", text: "<no_response/>" },
+          ],
+        },
+      ],
+      { type: "message_complete", conversationId: "c", messageId: "final" },
+      1000,
+    );
+    expect(result[0]?.contentBlocks).toEqual([
+      { type: "thinking", thinking: "check" },
+      {
+        type: "no_response",
+        messageId: "final",
+        timestamp: new Date(1000).toISOString(),
+      },
+    ]);
+  });
   it("opens a new finalized assistant bubble with attachments when tail is a user message", () => {
     const result = finalizeMessageComplete([userMsg], {
       type: "message_complete",

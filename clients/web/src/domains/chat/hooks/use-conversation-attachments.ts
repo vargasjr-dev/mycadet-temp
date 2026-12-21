@@ -1,3 +1,4 @@
+import { isChannelDeleted } from "../utils/is-channel-deleted";
 /**
  * Every attachment a conversation carries, from the daemon's own listing where
  * the assistant serves it and from the loaded transcript rows otherwise.
@@ -303,7 +304,7 @@ export function useConversationAttachments(target: {
       const message = messages[index]!;
       // A channel-deleted row keeps its content but renders as a tombstone,
       // so its files are not on show either.
-      if (message.deletedAt) {
+      if (isChannelDeleted(message)) {
         continue;
       }
       const attachments = message.attachments ?? [];

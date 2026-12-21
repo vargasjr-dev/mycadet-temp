@@ -328,6 +328,10 @@ export function finalizeMessageComplete(
 
   const finalized = finalizeRunningToolCalls(last, at);
   const adoptServerId = last.isOptimistic === true && !!event.messageId;
+  const silent = isNoResponseOnlyText(
+    (last.textSegments ?? []).join("\n").trim(),
+  );
+  const blocks = finalized?.contentBlocks ?? last.contentBlocks ?? [];
   return [
     ...prev.slice(0, -1),
     {
@@ -336,13 +340,19 @@ export function finalizeMessageComplete(
       ...(attachments ? { attachments } : {}),
       ...(finalized ?? {}),
       ...membership,
-      // Deliberate silence, derived at fold time from the shared sentinel
-      // contract: the daemon stamps the durable row after the turn, but the
-      // live bubble would otherwise render the raw sentinel until a refetch.
-      // Deriving here from the same predicate keeps the live view truthful
-      // even if that refetch never lands.
-      ...(isNoResponseOnlyText((last.textSegments ?? []).join("\n").trim())
-        ? { isNoResponse: true }
+      // Replace streamed sentinel text while preserving the turn's tool activity.
+      ...(silent
+        ? {
+            textSegments: [],
+            contentBlocks: [
+              ...blocks.filter((block) => block.type !== "text"),
+              {
+                type: "no_response" as const,
+                messageId: event.messageId ?? last.id,
+                timestamp: new Date(at).toISOString(),
+              },
+            ],
+          }
         : {}),
     },
   ];
@@ -420,7 +430,9 @@ export function applyUserMessageEcho(
     {
       id: serverId ?? crypto.randomUUID(),
       ...(serverId === undefined ? { isOptimistic: true } : {}),
-      ...(event.clientMessageId ? { clientMessageId: event.clientMessageId } : {}),
+      ...(event.clientMessageId
+        ? { clientMessageId: event.clientMessageId }
+        : {}),
       role: "user",
       textSegments: [event.text],
       contentOrder: [{ type: "text", id: "0" }],

@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { textBody } from "@/domains/chat/utils/message-test-helpers";
 
 import { Transcript } from "./transcript";
 import { message } from "./transcript-story-fixtures";
@@ -25,8 +24,15 @@ function deletedRow(
   const msg: DisplayMessage = {
     id,
     role,
-    ...textBody(text),
-    deletedAt: 1725100001000,
+    contentBlocks: [
+      {
+        type: "deleted",
+        messageId: id,
+        timestamp: new Date(1725100001000).toISOString(),
+        text,
+        deletedAt: 1725100001000,
+      },
+    ],
   };
   return { kind: "message", key: id, message: msg };
 }

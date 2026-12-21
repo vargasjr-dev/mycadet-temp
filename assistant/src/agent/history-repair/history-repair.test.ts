@@ -2544,7 +2544,7 @@ describe("loadFromDb history repair", () => {
       .filter((b) => b.type === "text")
       .map((b) => (b.type === "text" ? b.text : ""))
       .join("\n");
-    expect(allText).toContain("[This message was deleted]");
+    expect(allText).toContain("<deleted/>");
     expect(allText).not.toContain("hunter2");
   });
 
@@ -2591,7 +2591,7 @@ describe("loadFromDb history repair", () => {
     // stay (it did say them), and the rendered fact is lost visibility.
     expect(texts.join("\n")).toContain("The meeting is at 3pm.");
     expect(texts.join("\n")).toContain(
-      "[This message was deleted from the channel and is no longer visible to participants]",
+      "<deleted>The meeting is at 3pm.</deleted>",
     );
   });
 
@@ -2832,7 +2832,7 @@ describe("loadFromDb history repair", () => {
       .map((b) => (b.type === "text" ? b.text : ""))
       .join("\n");
     expect(allText).not.toContain("[reaction]");
-    expect(allText).toContain("You reacted with 🎉 to this message:");
+    expect(allText).toContain("<reaction>You reacted with 🎉 to this message:");
     // The quoted target is sender text and stays fenced even in the
     // assistant's own row.
     expect(allText).toContain("great work");

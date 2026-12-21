@@ -44,7 +44,6 @@ export function storedMessageContent(row: {
       type: "deleted",
       deletedAt: provider.deletedAt,
       text: text(),
-      originalContent: blocks,
     });
   }
   if (provider?.eventKind === "reaction" && provider.reaction) {
@@ -65,8 +64,15 @@ export function storedMessageContent(row: {
   if (isSystemCardMetadata(meta)) {
     return encode({ ...source, type: "system_card", text: text() });
   }
-  if (isNoResponseMetadata(meta) && blocks[0]?.type !== "no_response") {
-    return encode({ ...source, type: "no_response", originalContent: blocks });
+  if (isNoResponseMetadata(meta)) {
+    if (blocks.some((block) => block.type === "no_response")) {
+      return content;
+    }
+    const silence: ContentBlock = { ...source, type: "no_response" };
+    return JSON.stringify([
+      ...blocks.filter((block) => block.type !== "text"),
+      silence,
+    ]);
   }
   if (isProviderErrorMetadata(meta)) {
     return encode({

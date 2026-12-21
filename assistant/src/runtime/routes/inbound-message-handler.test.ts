@@ -293,9 +293,7 @@ describe("Discord delete propagation (unattributed)", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [
-          { type: "text", text: "A message someone later deleted" },
-        ],
+        text: "A message someone later deleted",
       },
     ]);
     const neutral = readProviderMetadata(row!.metadata);
@@ -370,9 +368,7 @@ describe("Discord delete propagation (unattributed)", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [
-          { type: "text", text: "The reply a moderator later removed" },
-        ],
+        text: "The reply a moderator later removed",
       },
     ]);
     const neutral = readProviderMetadata(row!.metadata);
@@ -648,7 +644,7 @@ describe("Slack delete propagation", () => {
     _setDeleteLookupConfigForTests(2, 20);
   });
 
-  test("marks slackMeta.deletedAt and preserves the original blocks", async () => {
+  test("marks slackMeta.deletedAt and preserves the text for Inspect", async () => {
     const seeded = seedSlackMessage({
       externalChatId: "C0123CHANNEL",
       originalTs: "1234.5678",
@@ -682,7 +678,7 @@ describe("Slack delete propagation", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [{ type: "text", text: "Original audited text" }],
+        text: "Original audited text",
       },
     ]);
 
@@ -778,12 +774,7 @@ describe("Slack delete propagation", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [
-          {
-            type: "text",
-            text: "The reply that was later deleted from the thread",
-          },
-        ],
+        text: "The reply that was later deleted from the thread",
       },
     ]);
     const parsed = jsonObjectSchema.parse(JSON.parse(row!.metadata!));
@@ -862,12 +853,7 @@ describe("Slack delete propagation", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [
-          {
-            type: "text",
-            text: "The reply that was later deleted from the thread",
-          },
-        ],
+        text: "The reply that was later deleted from the thread",
       },
     ]);
     const neutral = readProviderMetadata(row!.metadata);
@@ -967,7 +953,7 @@ describe("Slack delete propagation", () => {
     expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
       {
         type: "deleted",
-        originalContent: [{ type: "text", text: "Legacy pre-upgrade text" }],
+        text: "Legacy pre-upgrade text",
       },
     ]);
     const parsed = jsonObjectSchema.parse(JSON.parse(row!.metadata!));

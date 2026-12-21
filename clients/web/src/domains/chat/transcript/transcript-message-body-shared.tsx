@@ -438,7 +438,8 @@ export function SlackReactionLine({ message }: { message: DisplayMessage }) {
 
   // The neutral reaction fact carries the typed emoji fields.
   const emojiDisplay = displayReactionEmoji(
-    message.reaction ?? { emoji: reaction.emoji },
+    message.contentBlocks?.find((block) => block.type === "reaction")
+      ?.reaction ?? { emoji: reaction.emoji },
   );
   const actor =
     reaction.actorDisplayName ??

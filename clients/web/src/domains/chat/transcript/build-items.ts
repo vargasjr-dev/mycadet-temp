@@ -123,15 +123,7 @@ export function buildTranscriptItems(
       continue;
     }
 
-    if (
-      message.role === "user" &&
-      message.deletedAt == null &&
-      !message.isSystemCard &&
-      !message.isNoResponse &&
-      (!message.reaction || message.slackMessage) &&
-      message.slackMessage?.eventKind !== "reaction" &&
-      !message.contentBlocks?.some((block) => "messageId" in block)
-    ) {
+    if (message.role === "user") {
       if (isCameraFrameRow(message)) {
         pendingFrames.push(message);
       } else {

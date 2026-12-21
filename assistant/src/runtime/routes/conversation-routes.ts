@@ -1016,7 +1016,7 @@ export async function handleListMessages({
   // alignment, letting renderHistoryContent inline `attachment` blocks during
   // its single content walk.
   const parsed = consolidatedMessages.map((msg) => {
-    const content: unknown = msg.content;
+    const content = msg.content;
 
     // Extract sentAt from metadata for display timestamps. When a message
     // was queued or its persistence was delayed (long assistant generation),
@@ -1100,7 +1100,16 @@ export async function handleListMessages({
       // aren't lost before DB compaction relinks them.
       let msgAttachments: RuntimeAttachmentMetadata[] = [];
       if (m.id) {
-        const idsToQuery = [m.id, ...mergedMessageIds];
+        // A tombstone can sit between live blocks in one consolidated reply.
+        // Hydrate only the files belonging to surviving source messages.
+        const deletedIds = new Set(
+          m.content.flatMap((block) =>
+            block.type === "deleted" ? [block.messageId] : [],
+          ),
+        );
+        const idsToQuery = [m.id, ...mergedMessageIds].filter(
+          (id) => !deletedIds.has(id),
+        );
         const linkedRows = getAttachmentMetadataForMessages(idsToQuery);
         const computerUseScreenshotIds = new Set(
           linkedRows.flatMap((row) =>

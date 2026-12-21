@@ -192,9 +192,7 @@ describe("JevProvider.sendMessage", () => {
       ),
     });
     expect(deltas.join("")).toBe(
-      response.content[0] && "text" in response.content[0]
-        ? response.content[0].text
-        : "",
+      response.content[0]?.type === "text" ? response.content[0].text : "",
     );
   });
 

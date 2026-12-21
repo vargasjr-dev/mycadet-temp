@@ -46,7 +46,15 @@ describe("MessageHoverActions", () => {
       role: "user",
       timestamp: Date.UTC(2026, 0, 2, 12, 34),
       ...textBody("text the channel no longer shows"),
-      deletedAt: 1725100001000,
+      contentBlocks: [
+        {
+          type: "deleted",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          deletedAt: 1725100001000,
+          text: "gone",
+        },
+      ],
     };
     const html = renderToStaticMarkup(
       <MessageHoverActions message={message} onInspect={() => {}} />,

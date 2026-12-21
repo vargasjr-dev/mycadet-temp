@@ -1,7 +1,7 @@
-import type { AnsweredQuestion } from "../api/events/question-answered.js";
-import type { ToolActivityMetadata } from "../api/events/tool-result.js";
-import type { ConversationContentBlock } from "../api/responses/conversation-message.js";
+import type { z } from "zod";
+
 import type { ToolDefinition } from "../tools/tool-types.js";
+import type * as blocks from "./content-block-schema.js";
 
 /**
  * The tool name that activates provider-native web search. Callers append a * tool under this name only to instances reporting * {@link Provider.supportsNativeWebSearch}; anywhere a request can change * routes after that decision (see `RetryProvider`'s backup-profile * escalation), the tool has to be dropped again when the new route cannot * serve it, or the model answers with a tool call nothing can execute.
@@ -15,58 +15,28 @@ import {
   type ProviderRouteAttribution,
 } from "../util/errors.js";
 
-export interface TextContent {
-  type: "text";
-  text: string;
-}
-
-/**
- * Media payload for an image or file content block. One unified type covers * both blocks and both storage forms: * * - `base64` — the bytes travel inline with the block. This is the runtime *   shape the provider transforms consume and the shape produced for a live *   (in-flight) turn. * - `workspace_ref` — the bytes live somewhere in the workspace, not inline. *   This is the shape PERSISTED into `messages.content`, keeping large blobs *   out of the DB row and the lexical index. It is resolved back to inline *   bytes at the provider send boundary (`providers/media-resolve.ts`); any *   consumer that needs the raw bytes from stored content resolves it with *   `resolveMediaSourceData(source)`. * * `filename` is optional on both arms (present for file blocks and for * generated-media references). For references, `sizeBytes` (and, for images, * `width`/`height`) are captured at persist time so size-only consumers — the * per-turn token estimator especially — can cost the block without reading the * file back off disk.
- */
-export interface Base64MediaSource {
-  type: "base64";
-  media_type: string;
-  data: string;
-  filename?: string;
-}
-
-/**
- * A reference to bytes stored in the workspace rather than inlined. The bytes * live in the workspace attachment store, addressed by `attachmentId`, and are * read back at the provider send boundary. User uploads are attachment rows * already; tool-result media is materialized into attachment rows before it is * referenced, so a single `attachmentId` resolves every case and needs no * fallback locator. * * `sizeBytes` (and, for images, `width`/`height`) are the persist-time hints * that let size-only consumers cost the block without a disk read.
- */
-export interface WorkspaceRefMediaSource {
-  type: "workspace_ref";
-  media_type: string;
-  /** Attachment row id; resolves to bytes via the attachment store. */
-  attachmentId: string;
-  /** Byte length of the referenced file. */
-  sizeBytes: number;
-  filename?: string;
-  /** Decoded pixel width, when the reference is an image. */
-  width?: number;
-  /** Decoded pixel height, when the reference is an image. */
-  height?: number;
-}
-
-export type MediaSource = Base64MediaSource | WorkspaceRefMediaSource;
-
-export interface ImageContent {
-  type: "image";
-  source: MediaSource;
-  /**
-   * Internal id linking a base64 image block to a row in the attachments table, * the same correlation {@link FileContent._attachmentId} carries. A live turn * sends its uploads inline while persisting them as references, so this is * the only handle on the in-memory copy of an image whose stored form is a * `workspace_ref`; camera-frame retention matches on it. Redundant once the * block is a reference (use `source.attachmentId`). * * Never reaches a provider: every client builds its image payload out of * `source` alone (see the `case "image"` arms of the Anthropic, Gemini, and * both OpenAI clients), so top-level fields are dropped by construction.
-   */
-  _attachmentId?: string;
-}
-
-export interface FileContent {
-  type: "file";
-  source: MediaSource;
-  extracted_text?: string;
-  /**
-   * Internal id linking a base64 file block to a row in the attachments table * so consumers (DB joins, inline-chip positioning) can correlate the block * back to its attachment. Redundant once the block is a reference (use * `source.attachmentId`); retained only while file media is still persisted * inline as base64, and removed when file uploads move to references. * Stripped by `daemon/handlers/shared.ts` before sending to the model.
-   */
-  _attachmentId?: string;
-}
+export type TextContent = z.infer<typeof blocks.textContentSchema>;
+export type Base64MediaSource = z.infer<typeof blocks.base64MediaSourceSchema>;
+export type WorkspaceRefMediaSource = z.infer<
+  typeof blocks.workspaceRefMediaSourceSchema
+>;
+export type MediaSource = z.infer<typeof blocks.mediaSourceSchema>;
+export type ImageContent = z.infer<typeof blocks.imageContentSchema>;
+export type FileContent = z.infer<typeof blocks.fileContentSchema>;
+export type ToolUseContent = z.infer<typeof blocks.toolUseContentSchema>;
+export type ThinkingContent = z.infer<typeof blocks.thinkingContentSchema>;
+export type RedactedThinkingContent = z.infer<
+  typeof blocks.redactedThinkingContentSchema
+>;
+export type ToolResultContent = z.infer<typeof blocks.toolResultContentSchema>;
+export type ServerToolUseContent = z.infer<
+  typeof blocks.serverToolUseContentSchema
+>;
+export type WebSearchToolResultContent = z.infer<
+  typeof blocks.webSearchToolResultContentSchema
+>;
+export type UiSurfaceContent = z.infer<typeof blocks.uiSurfaceContentSchema>;
+export type ContentBlock = z.infer<typeof blocks.contentBlockSchema>;
 
 /**
  * The `_attachmentId` property as a spreadable fragment, or nothing when there * is no usable id. * * Every producer of a media block faces the same choice: it either knows the * attachment row the block came from, or it does not, and the field has to be * absent rather than present-and-empty in the second case. This helper is the * one place that decision lives, so every producer answers it the same way. * Callers pass whatever id they hold: the source block's own * ({@link ImageContent._attachmentId}) when carrying it across a rebuild, or an * upload's row id when stamping a fresh block. * * Empty counts as absent, matching the read side, which requires a non-empty * string before it will treat the field as an id (see * `daemon/handlers/shared.ts`).
@@ -87,116 +57,6 @@ export function mediaBlockAttachmentId(
     ? block.source.attachmentId
     : block._attachmentId;
 }
-
-export interface ToolUseContent {
-  type: "tool_use";
-  id: string;
-  name: string;
-  input: Record<string, unknown>;
-  providerMetadata?: {
-    gemini?: {
-      thoughtSignature?: string;
-    };
-  };
-  /** Internal riders stamped on the persisted block; stripped on the wire. */
-  _startedAt?: number;
-  _completedAt?: number;
-  _previewStartedAt?: number;
-  _answeredQuestion?: AnsweredQuestion;
-  _confirmationDecision?: string;
-  _confirmationLabel?: string;
-  _riskLevel?: string;
-  _riskReason?: string;
-  _autoApproved?: boolean;
-  _matchedTrustRuleId?: string;
-  _approvalMode?: string;
-  _approvalReason?: string;
-  _riskThreshold?: string;
-  _riskScopeOptions?: Array<{ pattern: string; label: string }>;
-  _riskAllowlistOptions?: Array<{
-    label: string;
-    description: string;
-    pattern: string;
-  }>;
-  _riskDirectoryScopeOptions?: Array<{ scope: string; label: string }>;
-  /** Activity metadata for external provider tools, stamped at result time. */
-  _activityMetadata?: ToolActivityMetadata;
-}
-
-export interface ThinkingContent {
-  type: "thinking";
-  thinking: string;
-  signature: string;
-  /** Internal timing riders, attached when the block completes. Stripped on the wire. */
-  _startedAt?: number;
-  _completedAt?: number;
-}
-
-export interface RedactedThinkingContent {
-  type: "redacted_thinking";
-  data: string;
-}
-
-export interface ToolResultContent {
-  type: "tool_result";
-  tool_use_id: string;
-  content: string;
-  is_error?: boolean;
-  /** Rich content blocks (e.g. images) to include alongside text in the tool result. */
-  contentBlocks?: ContentBlock[];
-}
-
-export interface ServerToolUseContent {
-  type: "server_tool_use";
-  id: string;
-  name: string;
-  input: Record<string, unknown>;
-  /** Internal rider naming the tool activity this block produced. Stripped on the wire. */
-  _activityMetadata?: ToolActivityMetadata;
-}
-
-export interface WebSearchToolResultContent {
-  type: "web_search_tool_result";
-  tool_use_id: string;
-  content: unknown; // Opaque — encrypted_content in search results is provider-specific
-}
-
-/**
- * A client-rendered UI card persisted into conversation history: call * summaries, guardian approval cards, skill cards, wake notices, document * previews. * * This is a rendering instruction, not model context — providers drop it when * serializing history. Producers therefore pair the surface with a sibling * `text` block flagged `_surfaceFallback` (see * `notifications/approval-card-builder.ts`); that text is what feeds the model, * search indexing, CLI display, and channel replies. * * `data` is deliberately opaque: its concrete shape is selected by * `surfaceType` and owned by `daemon/message-types/surfaces.ts`.
- */
-export interface UiSurfaceContent {
-  type: "ui_surface";
-  surfaceId: string;
-  /** Absent when the persisted block carries no string type. */
-  surfaceType?: string;
-  title?: string;
-  data?: Record<string, unknown>;
-  actions?: unknown[];
-  /**
-   * Free-form, matching `CurrentTurnSurface.display` — NOT the `inline` / * `panel` enum of the `ui_surface_show` wire event. Persisted surfaces carry * whatever the `ui_show` tool wrote, so this must not narrow.
-   */
-  display?: string;
-  completed?: boolean;
-}
-
-export type ContentBlock =
-  | TextContent
-  | ThinkingContent
-  | RedactedThinkingContent
-  | ImageContent
-  | FileContent
-  | ToolUseContent
-  | ToolResultContent
-  | ServerToolUseContent
-  | WebSearchToolResultContent
-  | UiSurfaceContent
-  | Extract<
-      ConversationContentBlock,
-      { type: "system_card" | "reaction" | "provider_error" }
-    >
-  | (Extract<ConversationContentBlock, { type: "deleted" | "no_response" }> & {
-      originalContent: ContentBlock[];
-    });
 
 export interface Message {
   /** The messages table's `role` column domain: the displayable chat turns
