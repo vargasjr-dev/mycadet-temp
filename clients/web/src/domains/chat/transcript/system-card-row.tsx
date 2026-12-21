@@ -3,9 +3,11 @@ import type { DisplayMessage } from "@/domains/chat/types/types";
 
 export function SystemCardRow({
   message,
+  text: supplied,
   assistantId,
 }: {
-  message: DisplayMessage;
+  message?: DisplayMessage;
+  text?: string;
   /**
    * Assistant that owns this transcript. Threaded to the markdown so a
    * workspace file the card names (a summary written to disk, a cleaned-up
@@ -13,11 +15,14 @@ export function SystemCardRow({
    */
   assistantId?: string | null;
 }) {
-  const blockText = (message.contentBlocks ?? [])
-    .flatMap((b) => (b.type === "text" ? [b.text] : []))
+  const blockText = (message?.contentBlocks ?? [])
+    .flatMap((b) =>
+      b.type === "text" || b.type === "system_card" ? [b.text] : [],
+    )
     .join("\n")
     .trim();
-  const text = blockText || (message.textSegments ?? []).join("\n").trim();
+  const text =
+    supplied || blockText || (message?.textSegments ?? []).join("\n").trim();
   if (!text) {
     return null;
   }

@@ -10,7 +10,6 @@ import {
   sanitizeClientMetadataValue,
 } from "@mycadet/service-contracts/client-metadata";
 import { stripNoResponseMarkers } from "@mycadet/service-contracts/no-response";
-import { pickReactionEmojiFields } from "@mycadet/service-contracts/reactions";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 
@@ -23,7 +22,6 @@ import type { AssistantEvent } from "../../api/index.js";
 import {
   BackgroundToolCompletionSchema,
   type ConversationContentBlock,
-  type ConversationEventBlock,
   type ConversationMessage,
   ConversationMessageSchema,
 } from "../../api/responses/conversation-message.js";
@@ -100,7 +98,6 @@ import {
   readSlackMetadataFromMessageMetadata,
   type SlackMessageMetadata,
 } from "../../messaging/providers/slack/message-metadata.js";
-import { readProviderMetadata } from "../../messaging/read-provider-metadata.js";
 import {
   classifyKind,
   getAttachmentById,
@@ -129,14 +126,11 @@ import {
   recordStandardConversationCreated,
 } from "../../persistence/conversation-key-store.js";
 import { searchConversations } from "../../persistence/conversation-queries.js";
-import { isProviderErrorMetadata } from "../../persistence/conversation-types.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
 import { isHiddenMessageMetadata } from "../../persistence/conversation-types.js";
 import { isEchoSuppressedUserMessage } from "../../persistence/conversation-types.js";
-import { isSystemCardMetadata } from "../../persistence/conversation-types.js";
 import {
   computerUseScreenshotAttachmentIdsFromMetadata,
-  isNoResponseMetadata,
   messageMetadataIsAmbientSightKeep,
 } from "../../persistence/conversation-types.js";
 import { linkRequestLogsToMessage } from "../../persistence/llm-request-log-store.js";
@@ -149,7 +143,6 @@ import {
   isHeicFilename,
   normalizeImageBase64,
 } from "../../util/image-conversion.js";
-import { safeParseRecord } from "../../util/json.js";
 import { parseJsonRecord } from "../../util/json.js";
 import { getWorkspaceDir, getWorkspacePromptPath } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
@@ -1014,88 +1007,8 @@ export async function handleListMessages({
     rawMessages = getMessages(resolvedConversationId).filter(visibleFilter);
   }
 
-  // Project each event before consolidation so it keeps its source ID
-  // and position even when surrounded by ordinary assistant output.
-  function historyEvent(msg: MessageRow): ConversationEventBlock | undefined {
-    if (!msg.metadata || !/messageKind|reaction|deletedAt/.test(msg.metadata)) {
-      return;
-    }
-    const meta = safeParseRecord(msg.metadata);
-    const source = {
-      messageId: msg.id,
-      timestamp: new Date(
-        typeof meta.sentAt === "number" ? meta.sentAt : msg.createdAt,
-      ).toISOString(),
-    };
-    const text = () =>
-      renderHistoryContent(
-        msg.content,
-        undefined,
-        msg.id,
-        msg.role === "assistant" ? locale : undefined,
-      ).textSegments.join("\n");
-    const provider = readProviderMetadata(msg.metadata);
-    if (provider?.deletedAt !== undefined) {
-      return {
-        ...source,
-        type: "deleted",
-        deletedAt: provider.deletedAt,
-        text: text(),
-      };
-    }
-    if (provider?.eventKind === "reaction" && provider.reaction) {
-      const r = provider.reaction;
-      return {
-        ...source,
-        type: "reaction",
-        reaction: {
-          emoji: r.emoji,
-          ...pickReactionEmojiFields(r),
-          op: r.op,
-          targetMessageId: r.targetMessageId,
-          ...(r.actorDisplayName
-            ? { actorDisplayName: r.actorDisplayName }
-            : {}),
-          ...(msg.role === "assistant" ? { selfAuthored: true } : {}),
-        },
-      };
-    }
-    if (isSystemCardMetadata(meta)) {
-      return { ...source, type: "system_card", text: text() };
-    }
-    if (isNoResponseMetadata(meta)) {
-      return { ...source, type: "no_response" };
-    }
-    if (isProviderErrorMetadata(meta)) {
-      return {
-        ...source,
-        type: "provider_error",
-        text: text(),
-        providerError: {
-          ...(typeof meta.providerErrorCode === "string"
-            ? { code: meta.providerErrorCode }
-            : {}),
-          ...(typeof meta.providerErrorCategory === "string"
-            ? { category: meta.providerErrorCategory }
-            : {}),
-        },
-      };
-    }
-  }
-  // Resolve per-row events before merging. Use object identity so ordinary
-  // provider text can never impersonate a daemon-authored event.
-  const events = new Map<unknown, ConversationEventBlock>();
-  const rows = rawMessages.map((row) => {
-    const event = historyEvent(row);
-    if (!event) {
-      return row;
-    }
-    const marker = { type: "text" as const, text: "" };
-    events.set(marker, event);
-    return { ...row, content: [marker] };
-  });
   const { messages: consolidatedMessages, mergedIdMap } =
-    consolidateMessageRows(rows);
+    consolidateMessageRows(rawMessages);
   const assistantSlackDisplayName = getAssistantName()?.trim() || undefined;
 
   // Parse each row's stored content and per-message metadata. Rendering is
@@ -1267,7 +1180,6 @@ export async function handleListMessages({
         attachmentBlocks,
         m.id ?? undefined,
         m.role === "assistant" ? locale : undefined,
-        events,
       );
 
       const toolCalls = enrichToolCallsWithQuestion(

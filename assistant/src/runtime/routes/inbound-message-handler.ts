@@ -707,8 +707,8 @@ export async function handleChannelInbound({
 
     // updateMessageMetadata performs a shallow merge over the parent
     // metadata, replacing only `slackMeta` and leaving sibling keys
-    // (channel, interface, provenance, etc.) untouched. Content column
-    // is intentionally not updated.
+    // (channel, interface, provenance, etc.) untouched. The same write stores the
+    // deletion block with the original content for Inspect.
     updateMessageMetadata(original.messageId, { slackMeta: updatedSlackMeta });
     findConversation(original.conversationId)?.markHistoryStale();
     publishConversationMessagesChanged(original.conversationId);

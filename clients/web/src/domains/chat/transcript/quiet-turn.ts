@@ -251,7 +251,7 @@ export function quietTurnHiddenGroups({
   groups.forEach((group, index) => {
     if (
       index < firstTool ||
-      group.type === "surface" ||
+      (group.type !== "activity" && group.type !== "text") ||
       isPinned(group, index)
     ) {
       return;

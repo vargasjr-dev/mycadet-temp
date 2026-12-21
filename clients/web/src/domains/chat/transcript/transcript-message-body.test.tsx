@@ -441,6 +441,59 @@ function renderMessage(
 }
 
 describe("TranscriptMessageBody", () => {
+  test("renders mixed blocks in one message, without exposing deleted text", () => {
+    const timestamp = "2026-01-01T00:00:00Z";
+    const html = renderMessage({
+      id: "answer",
+      role: "assistant",
+      contentBlocks: [
+        { type: "text", text: "First sentence" },
+        {
+          type: "system_card",
+          messageId: "card",
+          timestamp,
+          text: "Summary ready",
+        },
+        {
+          type: "provider_error",
+          messageId: "failure",
+          timestamp,
+          text: "Failed to respond",
+          providerError: {},
+        },
+        { type: "no_response", messageId: "quiet", timestamp },
+        {
+          type: "deleted",
+          messageId: "removed",
+          timestamp,
+          deletedAt: 1,
+          text: "Secret deleted text",
+        },
+        {
+          type: "reaction",
+          messageId: "react",
+          timestamp,
+          reaction: { emoji: "🎉", op: "added", targetMessageId: "target" },
+        },
+        { type: "text", text: "Final sentence" },
+      ],
+    });
+    expect(html).not.toContain("Secret deleted text");
+    const markers = [
+      "First sentence",
+      "Summary ready",
+      "Failed to respond",
+      "no-response-row",
+      "deleted-message-row",
+      "reaction-line-row",
+      "Final sentence",
+    ];
+    let previous = -1;
+    for (const marker of markers) {
+      expect(html.indexOf(marker)).toBeGreaterThan(previous);
+      previous = html.indexOf(marker);
+    }
+  });
   test("renders assistant text straight from a text block with hard line breaks", () => {
     const { container } = render(
       <TranscriptMessageBody

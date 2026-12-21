@@ -16,6 +16,7 @@ import type {
   ConversationMessageSurface,
   ConversationMessageToolCall,
 } from "../../api/responses/conversation-message.js";
+import { ConversationContentBlockSchema } from "../../api/responses/conversation-message.js";
 import { ConfirmationDecisionSchema } from "../../api/responses/conversation-message.js";
 import { getConfig } from "../../config/loader.js";
 import type { LLMCallSite, Speed } from "../../config/schemas/llm.js";
@@ -455,7 +456,6 @@ export function renderHistoryContent(
   >,
   messageId?: string,
   locale?: SupportedLocale,
-  events?: ReadonlyMap<unknown, ConversationContentBlock>,
 ): RenderedHistoryContent {
   const content = rawContent;
   if (!Array.isArray(content)) {
@@ -554,10 +554,36 @@ export function renderHistoryContent(
       continue;
     }
 
-    const event = events?.get(block);
-    if (event) {
+    if (
+      block.type === "system_card" ||
+      block.type === "provider_error" ||
+      block.type === "deleted" ||
+      block.type === "reaction" ||
+      block.type === "no_response"
+    ) {
       finalizeSegment();
-      contentBlocks.push(event);
+      // Strip storage-only fields (notably a deleted post's original blocks).
+      const parsed = ConversationContentBlockSchema.safeParse(block);
+      if (!parsed.success) {
+        continue;
+      }
+      const visible = parsed.data;
+      if ("text" in visible) {
+        visible.text = unwrapExternalContentForDisplay(
+          neutralizeRedactedSentinels(
+            locale
+              ? resolveStoredMessageText(visible.text, locale)
+              : visible.text,
+          ),
+        );
+      }
+      // Channel delivery also reads the plain-text view of each persisted row.
+      if (visible.type === "system_card" || visible.type === "provider_error") {
+        textParts.push(visible.text);
+        contentOrder.push(`text:${textSegments.length}`);
+        textSegments.push(visible.text);
+      }
+      contentBlocks.push(visible);
       continue;
     }
 

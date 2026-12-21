@@ -1,10 +1,10 @@
+import { canMergeAssistantContent } from "./message-merge";
 import { DEFAULT_TOOL_EXECUTION_TIMEOUT_SEC } from "@mycadet/assistant-api";
 
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import { isToolCallRunning } from "@/domains/chat/utils/tool-call-status";
 import { mapMessageToolCalls } from "@/domains/chat/utils/map-message-tool-calls";
 import { isChannelDeleted } from "@/domains/chat/utils/is-channel-deleted";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
 export function sanitizeDisplayMessages(
@@ -99,14 +99,7 @@ function removeDuplicateTrailingAssistant(
   const last = messages[messages.length - 1]!;
   const prev = messages[messages.length - 2]!;
 
-  // A standalone row (a tombstone, a reaction record, a silence marker) is a
-  // boundary the daemon and the cross-page fold both keep; dropping either
-  // side here would hide it or the reply beside it. Two reaction records in
-  // a row share the same stored sentinel text, so they read as twins.
-  if (
-    getMessageRenderKind(last) !== "assistant" ||
-    getMessageRenderKind(prev) !== "assistant"
-  ) {
+  if (!canMergeAssistantContent(prev) || !canMergeAssistantContent(last)) {
     return messages;
   }
   // A matching legacy text/tool summary can hide distinct blocks. Only

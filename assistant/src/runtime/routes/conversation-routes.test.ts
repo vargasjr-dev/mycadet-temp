@@ -2468,6 +2468,18 @@ describe("handleListMessages system-card projection", () => {
         reaction: { targetMessageId: "555", emoji: "🎉", op: "added" },
       }),
     });
+    expect(getMessages(id).map((row) => row.content[0]?.type)).toEqual([
+      "text",
+      "text",
+      "system_card",
+      "text",
+      "provider_error",
+      "no_response",
+      "deleted",
+      "reaction",
+    ]);
+    // Clear the marker to verify the read path needs only the stored block.
+    updateMessageMetadata(card.id, { messageKind: undefined });
     const page = await handleListMessages({
       queryParams: { conversationId: id, page: "latest", limit: "1" },
     });
@@ -2492,11 +2504,14 @@ describe("handleListMessages system-card projection", () => {
         reaction: { emoji: "🎉", selfAuthored: true },
       },
     ]);
+    expect(JSON.stringify(reply.contentBlocks)).not.toContain(
+      "originalContent",
+    );
     expect(reply.systemCard).toBeUndefined();
     expect(reply.deletedAt).toBeUndefined();
   });
 
-  test("projects systemCard from the persisted card row metadata", async () => {
+  test("projects systemCard from the stored block", async () => {
     const conv = createConversation();
     await addMessage(
       conv.id,
@@ -2533,15 +2548,20 @@ describe("handleListMessages system-card projection", () => {
       "user",
       JSON.stringify([{ type: "text", text: "thanks!" }]),
     );
-    // Mirror the agent loop's turn-boundary stamp: the row keeps the raw
-    // sentinel as content and carries the marker in metadata.
+    // The loop recognizes silence only after the last row was written.
     const silent = await addMessage(
       conv.id,
       "assistant",
       JSON.stringify([{ type: "text", text: "<no_response/>" }]),
-      { metadata: { messageKind: NO_RESPONSE_MESSAGE_KIND } },
     );
 
+    updateMessageMetadata(silent.id, { messageKind: NO_RESPONSE_MESSAGE_KIND });
+    expect(getMessageById(silent.id)?.content).toMatchObject([
+      {
+        type: "no_response",
+        originalContent: [{ type: "text", text: "<no_response/>" }],
+      },
+    ]);
     const response = await handleListMessages({
       queryParams: { conversationId: conv.id },
     });
