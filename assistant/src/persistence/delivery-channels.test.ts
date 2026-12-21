@@ -16,19 +16,6 @@ import { getObjectProperty } from "../util/object.js";
 
 const registry = useConversationRegistry();
 
-// Mock render to return the raw content as text
-mock.module("../daemon/handlers/shared.js", () => ({
-  renderHistoryContent: (content: unknown) => ({
-    text: typeof content === "string" ? content : JSON.stringify(content),
-    toolCalls: [],
-    toolCallsBeforeText: false,
-    textSegments: [],
-    contentOrder: [],
-    surfaces: [],
-    thinkingSegments: [],
-  }),
-}));
-
 // The handler imports processMessage directly — provide a controllable mock so
 // background dispatch doesn't attempt a real agent loop (no LLM provider in tests).
 // Tests that need a custom processMessage can override via setTestProcessMessage().

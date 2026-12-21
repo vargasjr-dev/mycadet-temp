@@ -1,32 +1,13 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ResourcePressureStatusResponseSchema } from "../../api/responses/resource-pressure-status.js";
-import { setHubPublishOverrideForTesting } from "../assistant-event-hub.js";
-
-setHubPublishOverrideForTesting(async () => {});
-
-mock.module("../../util/container-cpu-sampler.js", () => ({
-  getCachedContainerCpuPercent: () => 0,
-  getCachedContainerCpuPercentOrNull: () => null,
-  getAverageContainerCpuPercentOrNull: (_windowMs: number) => null,
-}));
-
-mock.module("../../util/cgroup-cpu.js", () => ({
-  getContainerCpuCores: () => 0,
-}));
-
-mock.module("../../util/cgroup-memory.js", () => ({
-  getContainerMemoryLimitBytes: () => null,
-  getContainerMemoryUsageBytes: () => null,
-  getContainerMemoryStat: () => null,
-}));
-
-const {
+import {
   __resetResourcePressureGuardForTests,
   evaluateResourcePressureNow,
   getResourcePressureStatus,
-} = await import("../../daemon/resource-pressure-guard.js");
-const { ROUTES } = await import("./resource-pressure-routes.js");
+} from "../../daemon/resource-pressure-guard.js";
+import { setHubPublishOverrideForTesting } from "../assistant-event-hub.js";
+import { ROUTES } from "./resource-pressure-routes.js";
 
 const statusRoute = ROUTES.find(
   (route) =>
@@ -53,10 +34,12 @@ function restoreIsPlatform(): void {
 }
 
 beforeEach(() => {
+  setHubPublishOverrideForTesting(async () => {});
   __resetResourcePressureGuardForTests();
 });
 
 afterEach(() => {
+  setHubPublishOverrideForTesting();
   __resetResourcePressureGuardForTests();
   restoreIsPlatform();
 });

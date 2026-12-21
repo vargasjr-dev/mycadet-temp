@@ -650,19 +650,6 @@ describe("processMessage callSite threading", () => {
   });
 });
 
-mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) => ({
-    id: 1,
-    name,
-    provider: "anthropic",
-    auth_strategy: "user_managed_credential",
-    credential_alias: null,
-    metadata_json: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }),
-}));
-
 mock.module("../agent/loop.js", () => ({
   AgentLoop: class {
     compactionCircuit = new CompactionCircuit("test-conv");
@@ -886,12 +873,6 @@ describe("terminal provider ordering error", () => {
   });
 });
 
-mock.module("../context/token-estimator.js", () => ({
-  estimatePromptTokens: () => 1000,
-  estimatePromptTokensRaw: () => 1000,
-  estimatePromptTokensWithTools: () => 1000,
-  estimateToolsTokens: () => 0,
-}));
 // ---------------------------------------------------------------------------
 // Mocks — must precede the Conversation import so Bun applies them at load time.
 // ---------------------------------------------------------------------------

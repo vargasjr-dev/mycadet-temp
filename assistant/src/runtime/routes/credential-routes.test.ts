@@ -109,14 +109,7 @@ mock.module("../../daemon/credential-transcript-scrub.js", () => ({
   }),
 }));
 
-// Stub the prompted-credential persist path's Slack + broker collaborators so
-// importing it exercises the ACP guard without loading their real dep chains.
-mock.module("../../daemon/handlers/config-slack-channel.js", () => ({
-  setSlackChannelConfig: mock(async () => ({
-    success: true,
-    connected: false,
-  })),
-}));
+// Keep transient credentials in the test process.
 mock.module("../../tools/credentials/broker.js", () => ({
   credentialBroker: { injectTransient: mock(() => {}) },
 }));
