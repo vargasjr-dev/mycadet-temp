@@ -4,40 +4,50 @@
  * republish the invalidation where clients actually observe it.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
-const publishCalls: Array<string | undefined> = [];
-
-mock.module("../../runtime/sync/resource-sync-events.js", () => ({
-  publishDocumentsChanged: (originClientId?: string) => {
-    publishCalls.push(originClientId);
-  },
-}));
-
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { DB_MIGRATION_READINESS_EXEMPT_OPERATIONS } from "../../daemon/daemon-readiness.js";
+import { DOCUMENTS_CHANGED_COALESCE_MS } from "../../runtime/sync/resource-sync-events.js";
 import { NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD } from "../../runtime/sync/worker-daemon-notify.js";
 import {
   DOCUMENTS_SYNC_IPC_METHODS,
   handleNotifyDocumentsChanged,
 } from "./documents-sync-ipc-routes.js";
 
+const publishedOrigins: Array<string | undefined> = [];
+
+captureSyncEvents((tags, originClientId) => {
+  if (tags.includes("documents:list")) {
+    publishedOrigins.push(originClientId);
+  }
+});
+
 describe("documents-sync IPC route", () => {
   beforeEach(() => {
-    publishCalls.length = 0;
+    jest.useFakeTimers();
+    publishedOrigins.length = 0;
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   test("republishes the documents-changed invalidation on the daemon", () => {
     const result = handleNotifyDocumentsChanged({ body: {} });
+    expect(publishedOrigins).toEqual([]);
+    jest.advanceTimersByTime(DOCUMENTS_CHANGED_COALESCE_MS);
 
     expect(result).toEqual({ ok: true });
-    expect(publishCalls).toEqual([undefined]);
+    expect(publishedOrigins).toEqual([undefined]);
   });
 
-  test("carries no origin client id, so no client suppresses it", () => {
+  test("coalesces worker updates without an origin client id", () => {
     // The hand-off comes from a background turn with no originating client.
     handleNotifyDocumentsChanged({ body: {} });
+    handleNotifyDocumentsChanged({ body: {} });
+    jest.advanceTimersByTime(DOCUMENTS_CHANGED_COALESCE_MS);
 
-    expect(publishCalls[0]).toBeUndefined();
+    expect(publishedOrigins).toEqual([undefined]);
   });
 
   test("is reachable on the IPC surface under the shared method name", () => {

@@ -10,13 +10,11 @@ import {
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { getObjectProperty } from "../util/object.js";
 
-const _conversationMocks = new Map<string, unknown>();
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => _conversationMocks.get(id),
-}));
+const registry = useConversationRegistry();
 
 // Mock render to return the raw content as text
 mock.module("../daemon/handlers/shared.js", () => ({
@@ -74,7 +72,6 @@ import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import * as gatewayClient from "../runtime/gateway-client.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
@@ -138,7 +135,7 @@ function resetTables(): void {
 
 /**
  * Register a pending confirmation in the pending-interactions tracker.
- * Returns the mock session so tests can assert on handleConfirmationResponse.
+ * Returns the confirmation handler so tests can check how the request resolved.
  */
 function registerPendingInteraction(
   requestId: string,
@@ -158,11 +155,10 @@ function registerPendingInteraction(
   },
 ): ReturnType<typeof mock> {
   const handleConfirmationResponse = mock(() => {});
-  const _mockSession = asConversation({
+  registry.register(conversationId, {
     handleConfirmationResponse,
     ensureActorScopedHistory: async () => {},
   });
-  _conversationMocks.set(conversationId, _mockSession);
 
   pendingInteractions.register(requestId, {
     conversationId,

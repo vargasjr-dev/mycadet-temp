@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { getConfig } from "../config/loader.js";
 import { AssistantConfigSchema } from "../config/schema.js";
@@ -136,17 +137,14 @@ mock.module("./conversation-store.js", () => ({
   },
 }));
 
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishIdentityChanged: () => {
+captureSyncEvents((tags) => {
+  if (tags.includes("assistant:self:identity")) {
     identityCallCount++;
-  },
-  publishConfigChanged: () => {},
-  publishSoundsConfigUpdated: () => {},
-  publishAvatarChanged: () => {},
-  publishWorkspaceThemeChanged: () => {
+  }
+  if (tags.includes("assistant:self:theme")) {
     themeCallCount++;
-  },
-}));
+  }
+});
 
 mock.module("../cloud/sync-identity.js", () => ({
   syncIdentityNameToPlatform: () => {},

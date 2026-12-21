@@ -25,11 +25,11 @@ import {
   describe,
   expect,
   jest,
-  mock,
   spyOn,
   test,
 } from "bun:test";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
 import { ActivationProgressSchema } from "../api/responses/activation.js";
 
 /**
@@ -41,19 +41,13 @@ const realReadFileSync = nodeFs.readFileSync;
 import type { ActivationProgress } from "../api/responses/activation.js";
 import { _resetStreamStateForTesting } from "../runtime/assistant-stream-state.js";
 
-// Capture invalidations without standing up SSE infrastructure. Mocking the
-// publisher (one exported function) rather than the event hub keeps the mock
-// harmless for any sibling file bun runs in the same process.
 const publishedTags: string[][] = [];
 const publishedOrigins: (string | undefined)[] = [];
 
-mock.module("../runtime/sync/sync-publisher.js", () => ({
-  publishSyncInvalidation: async (tags: string[], originClientId?: string) => {
-    publishedTags.push(tags);
-    publishedOrigins.push(originClientId);
-    return { type: "sync_changed", tags };
-  },
-}));
+captureSyncEvents((tags, originClientId) => {
+  publishedTags.push(tags);
+  publishedOrigins.push(originClientId);
+});
 
 const {
   ACTIVATION_PROGRESS_FILENAME,

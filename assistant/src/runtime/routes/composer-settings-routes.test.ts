@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { ComposerPreferencesSchema } from "../../config/composer-preferences.js";
 
 const preferences = new Map<
   string,
   ReturnType<typeof ComposerPreferencesSchema.parse>
 >();
-const publish = mock(async (_tags: string[], _origin?: string) => {});
-mock.module("../sync/sync-publisher.js", () => ({
-  publishSyncInvalidation: publish,
-}));
+const invalidations: Array<{ tags: string[]; originClientId?: string }> = [];
+captureSyncEvents((tags, originClientId) => {
+  invalidations.push({ tags, originClientId });
+});
 mock.module("../../config/composer-preferences.js", () => ({
   readComposerPreferences: (id: string) =>
     preferences.get(id) ?? ComposerPreferencesSchema.parse({}),
@@ -27,7 +28,7 @@ const get = ROUTES.find((route) => route.method === "GET")!;
 const patch = ROUTES.find((route) => route.method === "PATCH")!;
 beforeEach(() => {
   preferences.clear();
-  publish.mockClear();
+  invalidations.length = 0;
 });
 afterEach(() => {
   mock.restore();
@@ -41,10 +42,12 @@ test("uses the caller identity and emits value-free invalidation after saving", 
     body: { lastAutonomy: "low" },
   });
   expect(preferences.get("user-1")?.lastAutonomy).toBe("low");
-  expect(publish).toHaveBeenCalledWith(
-    ["assistant:self:composerPreferences"],
-    "client-1",
-  );
+  expect(invalidations).toEqual([
+    {
+      tags: ["assistant:self:composerPreferences"],
+      originClientId: "client-1",
+    },
+  ]);
   const result = await get.handler({
     headers: { "x-cadet-actor-principal-id": "user-2" },
   });
@@ -52,7 +55,7 @@ test("uses the caller identity and emits value-free invalidation after saving", 
 });
 test("refuses preferences with no resolved identity", async () => {
   await expect(get.handler({})).rejects.toThrow("signed-in user");
-  expect(publish).not.toHaveBeenCalled();
+  expect(invalidations).toEqual([]);
 });
 test("the body cannot select another user's preferences", async () => {
   await expect(
@@ -62,5 +65,5 @@ test("the body cannot select another user's preferences", async () => {
     }),
   ).rejects.toThrow();
   expect(preferences.size).toBe(0);
-  expect(publish).not.toHaveBeenCalled();
+  expect(invalidations).toEqual([]);
 });

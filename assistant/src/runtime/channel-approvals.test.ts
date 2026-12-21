@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-// Map conversationId → mock session so findConversation returns the right mock.
-const conversationMocks = new Map<string, Conversation>();
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => conversationMocks.get(id),
-}));
-
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import type { Conversation } from "../daemon/conversation.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { findConversation } from "../daemon/conversation-registry.js";
 import type {
   ApprovalDecisionResult,
   ChannelApprovalPrompt,
@@ -20,6 +14,8 @@ import {
   handleChannelDecision,
 } from "./channel-approvals.js";
 import * as pendingInteractions from "./pending-interactions.js";
+
+const registry = useConversationRegistry();
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -42,11 +38,10 @@ function registerPendingConfirmation(
     executionTarget?: "sandbox" | "host";
   },
 ): void {
-  const mockSession = asConversation({
+  registry.register(conversationId, {
     handleConfirmationResponse: mock(() => {}),
     ensureActorScopedHistory: async () => {},
   });
-  conversationMocks.set(conversationId, mockSession);
 
   pendingInteractions.register(requestId, {
     conversationId,
@@ -203,7 +198,6 @@ describe("buildApprovalUIMetadata", () => {
 describe("handleChannelDecision", () => {
   beforeEach(() => {
     pendingInteractions.clear();
-    conversationMocks.clear();
   });
 
   test("returns applied: false when no pending interactions exist", () => {
@@ -219,7 +213,7 @@ describe("handleChannelDecision", () => {
 
   test('approves once via session.handleConfirmationResponse with "allow"', () => {
     registerPendingConfirmation("req-1", "conv-1", "shell");
-    const mockConv = conversationMocks.get("conv-1")!;
+    const mockConv = findConversation("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "approve_once",
       source: "plain_text",
@@ -237,7 +231,7 @@ describe("handleChannelDecision", () => {
 
   test('rejects via session.handleConfirmationResponse with "deny"', () => {
     registerPendingConfirmation("req-1", "conv-1", "shell");
-    const mockConv = conversationMocks.get("conv-1")!;
+    const mockConv = findConversation("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "reject",
       source: "button",
@@ -255,9 +249,9 @@ describe("handleChannelDecision", () => {
 
   test("uses decision.requestId to target the matching pending interaction", () => {
     registerPendingConfirmation("req-older", "conv-1", "shell");
-    const olderMock = conversationMocks.get("conv-1")!;
+    const olderMock = findConversation("conv-1")!;
     registerPendingConfirmation("req-newer", "conv-1", "browser");
-    const newerMock = conversationMocks.get("conv-1")!;
+    const newerMock = findConversation("conv-1")!;
     const decision: ApprovalDecisionResult = {
       action: "approve_once",
       source: "button",

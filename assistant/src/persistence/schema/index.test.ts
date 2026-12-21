@@ -47,8 +47,9 @@ import {
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { clearConversations } from "../../daemon/conversation-registry.js";
 import { unwrapMemoryBlock } from "../../plugins/defaults/memory/memory-marker.js";
 import { isCapabilitySlug } from "../../plugins/defaults/memory/v3/capabilities.js";
 import type { OrchestrateResult } from "../../plugins/defaults/memory/v3/orchestrate.js";
@@ -164,19 +165,10 @@ mock.module("../../plugins/defaults/memory/config.js", () => ({
       : realMemoryConfig.getMemoryConfig(),
 }));
 
-// The prune valve resolves the live conversation through the daemon registry
-// (dynamically imported). Stub it so the deferred valve never drags the heavy
-// daemon module graph into this test process; `undefined` = "conversation not
-// live" (the valve skips the live strip).
-// Conversations whose turn is running: the injector pins their memo against
+// During a turn, the injector pins their memo against
 // LRU eviction by the live conversation's processing flag.
-let processingConversations = new Set<string>();
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversationOrSubagent: (conversationId: string) =>
-    processingConversations.has(conversationId)
-      ? asConversation({ isProcessing: () => true })
-      : undefined,
-}));
+
+const registry = useConversationRegistry();
 
 /** The lead render the entry stub produces for a page (no disk pages here). */
 function leadRender(slug: Slug): string {
@@ -397,7 +389,7 @@ beforeEach(async () => {
   observeTurnSpy.mockClear();
   logCalls.length = 0;
   testDb = makeDb();
-  processingConversations = new Set();
+
   resetMemoryV3InjectorStateForTests();
   resetConversationNoticesForTests();
 });
@@ -1190,7 +1182,7 @@ describe("memoryV3PointerInjector: ephemeral resident-section pointer", () => {
     liveEnabled = true;
     resetMemoryV3InjectorStateForTests(2);
     turnResults.set(0, result(["page-a", "page-c"], [["page-c", gamma]]));
-    processingConversations.add("conv-live");
+    registry.register("conv-live", { isProcessing: () => true });
     const first = await produceSections("conv-live", 0);
     expect(first!.text).toContain("§ Gamma");
 
@@ -1222,7 +1214,7 @@ describe("memoryV3PointerInjector: ephemeral resident-section pointer", () => {
     turnResults.set(0, result(["page-a"]));
     const burst = ["conv-b1", "conv-b2", "conv-b3", "conv-b4"];
     for (const id of burst) {
-      processingConversations.add(id);
+      registry.register(id, { isProcessing: () => true });
     }
     for (const id of burst) {
       await produceSections(id, 0);
@@ -1232,7 +1224,7 @@ describe("memoryV3PointerInjector: ephemeral resident-section pointer", () => {
 
     // The burst finishes; one more conversation's turn evicts idle entries
     // until the insert fits.
-    processingConversations.clear();
+    clearConversations();
     await produceSections("conv-after", 0);
     expect(memoryV3TurnMemoSizeForTests()).toBe(2);
   });
@@ -1244,7 +1236,7 @@ describe("memoryV3PointerInjector: ephemeral resident-section pointer", () => {
     turnResults.set(1, result(["page-c"], [["page-c", gamma]]));
     const burst = ["conv-b1", "conv-b2", "conv-b3", "conv-b4"];
     for (const id of burst) {
-      processingConversations.add(id);
+      registry.register(id, { isProcessing: () => true });
     }
     for (const id of burst) {
       await produceSections(id, 0);
@@ -1254,8 +1246,8 @@ describe("memoryV3PointerInjector: ephemeral resident-section pointer", () => {
     // The burst finishes and only an already-tracked conversation stays
     // active: its next turn refreshes its own entry, evicting idle entries
     // until the map fits, and keeps that entry for its own re-entries.
-    processingConversations.clear();
-    processingConversations.add("conv-b1");
+    clearConversations();
+    registry.register("conv-b1", { isProcessing: () => true });
     const first = await produceSections("conv-b1", 1);
     expect(first!.text).toContain("§ Gamma");
     expect(memoryV3TurnMemoSizeForTests()).toBe(2);

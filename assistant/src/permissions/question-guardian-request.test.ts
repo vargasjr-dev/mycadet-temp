@@ -7,8 +7,8 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 
@@ -24,19 +24,13 @@ const withdrawCardsMock = mock((_params: Record<string, unknown>) =>
   Promise.resolve({ complete: true }),
 );
 
-let trustContext: TrustContext | undefined;
+const registry = useConversationRegistry();
+function registerRequester(trustContext: TrustContext) {
+  registry.register("conv-1", { trustContext, assistantId: "self" });
+}
 let pendingInteraction: { kind: string } | undefined;
 let rowAfterExpire: Record<string, unknown> | null = null;
 
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (_id: string) =>
-    trustContext
-      ? asConversation({
-          trustContext,
-          assistantId: "self",
-        })
-      : undefined,
-}));
 // Spread the actual module so transitive importers of names this
 // factory does not stub keep resolving (a partial factory breaks at
 // import time when the graph gains a new named import).
@@ -106,7 +100,7 @@ beforeEach(() => {
   expireGuardianRequestMock.mockClear();
   bridgeMock.mockClear();
   withdrawCardsMock.mockClear();
-  trustContext = guardianTrustContext();
+  registerRequester(guardianTrustContext());
   pendingInteraction = { kind: "question" };
   rowAfterExpire = null;
 });
@@ -144,21 +138,21 @@ describe("createGuardianRequestForQuestion gating", () => {
   });
 
   test("skips non-guardian turns", async () => {
-    trustContext = guardianTrustContext({ trustClass: "trusted_contact" });
+    registerRequester(guardianTrustContext({ trustClass: "trusted_contact" }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
     expect(createGuardianRequestMock).not.toHaveBeenCalled();
   });
 
   test("skips channels without question-card delivery (whatsapp, cadet)", async () => {
-    trustContext = guardianTrustContext({ sourceChannel: "whatsapp" });
+    registerRequester(guardianTrustContext({ sourceChannel: "whatsapp" }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
-    trustContext = guardianTrustContext({ sourceChannel: "cadet" });
+    registerRequester(guardianTrustContext({ sourceChannel: "cadet" }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
     expect(createGuardianRequestMock).not.toHaveBeenCalled();
   });
 
   test("skips guardian turns with no bound principal", async () => {
-    trustContext = guardianTrustContext({ guardianPrincipalId: undefined });
+    registerRequester(guardianTrustContext({ guardianPrincipalId: undefined }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
     expect(createGuardianRequestMock).not.toHaveBeenCalled();
   });

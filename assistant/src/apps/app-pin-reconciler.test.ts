@@ -7,20 +7,20 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 
 const publishCalls: unknown[] = [];
 
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishAppsChanged: (originClientId?: string) => {
+captureSyncEvents((tags, originClientId) => {
+  if (tags.includes("apps:list")) {
     publishCalls.push({ originClientId });
-  },
-  getOriginClientId: () => undefined,
-}));
+  }
+});
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";

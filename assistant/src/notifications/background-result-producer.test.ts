@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
   ConversationRow,
@@ -28,13 +29,7 @@ let deferredLookup: "recipient" | "presence" = "recipient";
 const signals: EmitSignalParams[] = [];
 let resultRows: MessageRow[] = [];
 
-mock.module("../daemon/conversation-registry.js", () => ({
-  allSubagentConversations: () => [],
-  findConversation: () => ({
-    isProcessing: () => false,
-    hasQueuedMessages: () => queued,
-  }),
-}));
+const registry = useConversationRegistry();
 
 const crud = await import("../persistence/conversation-crud.js");
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -237,6 +232,10 @@ const emit = (
   });
 
 beforeEach(() => {
+  registry.register(conversationId, {
+    isProcessing: () => false,
+    hasQueuedMessages: () => queued,
+  });
   rows.clear();
   siblingTasks.clear();
   signals.length = 0;
