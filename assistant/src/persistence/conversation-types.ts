@@ -137,19 +137,10 @@ export function isBackgroundEventMetadata(
 /**
  * `messageKind` value marking a daemon-authored system card: a notice that
  * bypasses the agent loop (the /compact, /clean, and summarize-up-to result
- * cards, and plugin notices about what a turn did to the user's input). Cards
- * render as standalone system notices, never as the assistant persona
- * speaking, and never merge into adjacent assistant display turns.
- *
- * Lives in this leaf so a caller that only stamps or classifies the marker
- * does not pull in `conversation-crud`'s DB graph.
+ * cards, and plugin notices about what a turn did to the user's input). Persistence writes a system_card block.
  */
 export const SYSTEM_CARD_MESSAGE_KIND = "system_card";
 
-/**
- * Shared predicate for the system-card marker on assistant-message metadata,
- * so display merging, transcript rendering, and turn grouping cannot drift.
- */
 export function isSystemCardMetadata(
   metadata: Record<string, unknown> | null | undefined,
 ): boolean {
@@ -166,11 +157,6 @@ export function isSystemCardMetadata(
  */
 export const NO_RESPONSE_MESSAGE_KIND = "no_response";
 
-/**
- * Shared predicate for the deliberate-silence marker, mirroring
- * {@link isSystemCardMetadata} so display merging, transcript rendering, and
- * turn grouping cannot drift.
- */
 export function isNoResponseMetadata(
   metadata: Record<string, unknown> | null | undefined,
 ): boolean {
@@ -178,13 +164,8 @@ export function isNoResponseMetadata(
 }
 
 /**
- * Marker for an assistant-authored reaction row: the assistant reacted with
- * an emoji, and the row records it durably. The reaction fact itself lives
- * in the row's `providerMeta.reaction` envelope, same as inbound reaction
- * rows; this kind carries the display and grouping semantics, keeping the
- * row a standalone turn (never merged into adjacent assistant speech, where
- * consolidation would fold its sentinel text into a bubble and drop the
- * envelope from the wire).
+ * The delivery worker skips assistant-authored reactions. Persistence
+ * records the provider envelope's reaction as an ordered block.
  */
 export const REACTION_MESSAGE_KIND = "reaction";
 

@@ -1020,15 +1020,5 @@ test("render events in order within a single assistant turn", () => {
   });
   const items = buildTranscriptItems({ ...emptyInput(), messages: [message] });
   expectDistinctNonEmptyKeys(items);
-  expect(
-    items.flatMap((item) => (item.kind === "message" ? [item.message] : [])),
-  ).toMatchObject([
-    { id: "one", textSegments: ["Before"] },
-    { id: "card", isSystemCard: true, textSegments: ["Summary"] },
-    { id: "two", textSegments: ["After"] },
-    { id: "error", providerError: { code: "PROVIDER_BILLING" } },
-    { id: "silence", isNoResponse: true },
-    { id: "deleted", deletedAt: 2 },
-    { id: "react", reaction: { emoji: "🎉" } },
-  ]);
+  expect(items).toEqual([{ kind: "message", key: message.id, message }]);
 });

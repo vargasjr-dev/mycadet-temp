@@ -33,6 +33,7 @@ export type ContentBlockActivityItem =
 
 export type ContentBlockGroup =
   | ConversationTextBlock
+  | Extract<ConversationContentBlock, { messageId: string }>
   | ConversationSurfaceBlock
   | { type: "activity"; items: ContentBlockActivityItem[] };
 
@@ -184,6 +185,9 @@ export function groupContentBlocks(
       if (block.text.trim().length === 0) {
         continue;
       }
+      current = null;
+      groups.push(block);
+    } else if ("messageId" in block) {
       current = null;
       groups.push(block);
     } else if (block.type === "surface") {

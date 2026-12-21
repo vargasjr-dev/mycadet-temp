@@ -17,6 +17,14 @@ export function extractTextFromStoredMessageContent(
     const lines: string[] = [];
     for (const block of blocks) {
       switch (block.type) {
+        case "deleted":
+          lines.push("[deleted]");
+          break;
+        case "no_response":
+        case "reaction":
+          break;
+        case "system_card":
+        case "provider_error":
         case "text":
           lines.push(block.text);
           break;
@@ -117,7 +125,12 @@ export function stringifyMessageContent(
   }
   const parts: string[] = [];
   for (const block of parsed) {
-    if (getObjectProperty(block, "type") === "text") {
+    const type = getObjectProperty(block, "type");
+    if (
+      type === "text" ||
+      type === "system_card" ||
+      type === "provider_error"
+    ) {
       const text = getObjectProperty(block, "text");
       if (typeof text === "string") {
         parts.push(text);

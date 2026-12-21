@@ -355,9 +355,8 @@ const SlackMessageLinkSchema = z.object({
   webUrl: z.string().optional(),
 });
 
-const SlackReactionSchema = z.object({
+const SlackReactionSchema = ReactionEmojiFieldsSchema.extend({
   emoji: z.string(),
-  ...ReactionEmojiFieldsSchema.shape,
   op: z.enum(["added", "removed"]),
   actorDisplayName: z.string().optional(),
   targetChannelTs: z.string(),
@@ -388,9 +387,8 @@ export type ConversationSlackMessage = z.infer<
 // Content block (unified ordered content)
 // ---------------------------------------------------------------------------
 
-const HistoryReaction = z.object({
+const HistoryReaction = ReactionEmojiFieldsSchema.extend({
   emoji: z.string(),
-  ...ReactionEmojiFieldsSchema.shape,
   op: z.enum(["added", "removed"]),
   targetMessageId: z.string(),
   actorDisplayName: z.string().optional(),
@@ -403,24 +401,27 @@ const HistoryProviderError = z.object({
 
 // Preserve the source identity even when several assistant rows share a turn.
 const source = z.object({ messageId: z.string(), timestamp: z.string() });
-export const ConversationEventBlockSchema = z.discriminatedUnion("type", [
-  source.extend({ type: z.literal("system_card"), text: z.string() }),
-  source.extend({ type: z.literal("no_response") }),
-  source.extend({
-    type: z.literal("provider_error"),
-    text: z.string(),
-    providerError: HistoryProviderError,
-  }),
-  source.extend({ type: z.literal("reaction"), reaction: HistoryReaction }),
-  source.extend({
-    type: z.literal("deleted"),
-    deletedAt: z.number(),
-    text: z.string(),
-  }),
-]);
-export type ConversationEventBlock = z.infer<
-  typeof ConversationEventBlockSchema
->;
+export const ConversationSystemCardBlockSchema = source.extend({
+  type: z.literal("system_card"),
+  text: z.string(),
+});
+export const ConversationNoResponseBlockSchema = source.extend({
+  type: z.literal("no_response"),
+});
+export const ConversationProviderErrorBlockSchema = source.extend({
+  type: z.literal("provider_error"),
+  text: z.string(),
+  providerError: HistoryProviderError,
+});
+export const ConversationReactionBlockSchema = source.extend({
+  type: z.literal("reaction"),
+  reaction: HistoryReaction,
+});
+export const ConversationDeletedBlockSchema = source.extend({
+  type: z.literal("deleted"),
+  deletedAt: z.number(),
+  text: z.string(),
+});
 
 /** A run of assistant prose. */
 export const ConversationTextBlockSchema = z.object({
@@ -500,7 +501,11 @@ export type ConversationAttachmentBlock = z.infer<
  * it from the positional arrays, so it stays correct once those are retired.
  */
 export const ConversationContentBlockSchema = z.discriminatedUnion("type", [
-  ...ConversationEventBlockSchema.options,
+  ConversationSystemCardBlockSchema,
+  ConversationNoResponseBlockSchema,
+  ConversationProviderErrorBlockSchema,
+  ConversationReactionBlockSchema,
+  ConversationDeletedBlockSchema,
   ConversationTextBlockSchema,
   ConversationThinkingBlockSchema,
   ConversationToolUseBlockSchema,

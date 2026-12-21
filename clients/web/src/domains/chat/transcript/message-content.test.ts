@@ -595,7 +595,7 @@ describe("finalResponseStartIndex", () => {
       if (group.type === "text") {
         return group.text.trim().length > 0;
       }
-      if (group.type === "surface") {
+      if (group.type !== "activity") {
         return true;
       }
       return activityHasDedicatedCard(group.items, () => true);

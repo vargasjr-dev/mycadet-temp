@@ -147,6 +147,7 @@ import {
 import { llmRequestLogs, telemetryEvents } from "./schema/infrastructure.js";
 import { memoryEmbeddings, memorySegments } from "./schema/memory-core.js";
 import { timeSyncSection } from "./slow-sync-log.js";
+import { storedMessageContent } from "./stored-message-content.js";
 import { deleteSubagentRecordsByParent } from "./subagent-store.js";
 
 const log = getLogger("conversation-store");
@@ -939,7 +940,13 @@ async function insertMessageCore(
             id: messageId,
             conversationId,
             role,
-            content,
+            content: storedMessageContent({
+              id: messageId,
+              role,
+              content,
+              createdAt: now,
+              metadata: metadataStr,
+            }),
             createdAt: now,
             ...(finalized !== undefined ? { finalized } : {}),
             ...(metadataStr ? { metadata: metadataStr } : {}),
@@ -1033,7 +1040,7 @@ async function insertMessageCore(
             id: messageId,
             conversationId,
             role,
-            content,
+            content: values.content,
             createdAt: now,
             ...(metadataStr ? { metadata: metadataStr } : {}),
             ...(clientMessageId ? { clientMessageId } : {}),
@@ -4565,12 +4572,17 @@ export function updateMessageMetadata(
 ): void {
   const db = getDb();
   const row = db
-    .select({ metadata: messages.metadata })
+    .select()
     .from(messages)
     .where(eq(messages.id, messageId))
     .get();
+  if (!row) {
+    return;
+  }
+  const metadata = mergeMessageMetadata(row.metadata, updates);
+  const content = storedMessageContent({ ...row, metadata });
   db.update(messages)
-    .set({ metadata: mergeMessageMetadata(row?.metadata, updates) })
+    .set({ metadata, ...(content !== row.content ? { content } : {}) })
     .where(eq(messages.id, messageId))
     .run();
 }
@@ -4991,16 +5003,6 @@ export function getDisplayMetaForConversations(
 
 // ── Turn boundary resolution ─────────────────────────────────────────
 
-function startsStoredTurn(row: { role: string; content: string }): boolean {
-  return (
-    row.role === "user" &&
-    isTurnStart({
-      role: "user",
-      content: resolveMessageContentBlocks(row.content),
-    })
-  );
-}
-
 /**
  * A `WHERE` fragment keeping every row the transcript displays, mirroring
  * `isToolResultOnlyUserMessage` (`conversations/message-consolidation.ts`) in
@@ -5075,11 +5077,7 @@ export function getTurnTimeBounds(
     ORDER BY rowid DESC LIMIT 1
   )`;
   const backwardRows = db
-    .select({
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-    })
+    .select()
     .from(messages)
     .where(
       and(
@@ -5093,7 +5091,7 @@ export function getTurnTimeBounds(
 
   let startTime = messageCreatedAt;
   for (const row of backwardRows) {
-    if (startsStoredTurn(row)) {
+    if (row.role === "user" && isTurnStart(parseMessage(row))) {
       startTime = row.createdAt;
       break;
     }
@@ -5107,11 +5105,7 @@ export function getTurnTimeBounds(
     ORDER BY rowid DESC LIMIT 1
   )`;
   const forwardRows = db
-    .select({
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-    })
+    .select()
     .from(messages)
     .where(
       and(
@@ -5126,7 +5120,7 @@ export function getTurnTimeBounds(
   let endTime = messageCreatedAt;
   let nextTurnStart: number | null = null;
   for (const row of forwardRows) {
-    if (startsStoredTurn(row)) {
+    if (row.role === "user" && isTurnStart(parseMessage(row))) {
       nextTurnStart = row.createdAt;
       break;
     }

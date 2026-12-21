@@ -17,9 +17,15 @@
  * that the schema's output stays assignable to the hand-written union —
  * drifting the schema away from `providers/types.ts` is a type error here.
  */
-
 import { z } from "zod";
 
+import {
+  ConversationDeletedBlockSchema,
+  ConversationNoResponseBlockSchema,
+  ConversationProviderErrorBlockSchema,
+  ConversationReactionBlockSchema,
+  ConversationSystemCardBlockSchema,
+} from "../api/responses/conversation-message.js";
 import type { ContentBlock } from "./types.js";
 
 const base64MediaSourceSchema = z
@@ -170,6 +176,15 @@ export const contentBlockSchema: z.ZodType<ContentBlock> = z.discriminatedUnion(
     serverToolUseContentSchema,
     webSearchToolResultContentSchema,
     uiSurfaceContentSchema,
+    ConversationSystemCardBlockSchema,
+    ConversationProviderErrorBlockSchema,
+    ConversationReactionBlockSchema,
+    ConversationDeletedBlockSchema.extend({
+      originalContent: z.lazy(() => z.array(contentBlockSchema)),
+    }),
+    ConversationNoResponseBlockSchema.extend({
+      originalContent: z.lazy(() => z.array(contentBlockSchema)),
+    }),
   ],
 );
 

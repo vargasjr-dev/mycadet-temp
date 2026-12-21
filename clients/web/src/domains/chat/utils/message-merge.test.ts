@@ -29,6 +29,28 @@ function makeUser(
 }
 
 describe("mergeAdjacentAssistantMessages · happy path", () => {
+  test("a card at the page boundary keeps its place without taking over the reply", () => {
+    const card = makeAssistant({
+      id: "card",
+      isSystemCard: true,
+      contentBlocks: [
+        {
+          type: "system_card",
+          messageId: "card",
+          timestamp: "2026-01-01T00:00:00Z",
+          text: "Summary",
+        },
+      ],
+    });
+    const reply = makeAssistant({ id: "reply", ...textBody("Done") });
+    const merged = mergeAdjacentAssistantMessages([card, reply]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.isSystemCard).toBeUndefined();
+    expect(merged[0]?.contentBlocks?.map((block) => block.type)).toEqual([
+      "system_card",
+      "text",
+    ]);
+  });
   test("folds two adjacent assistants into the older anchor", () => {
     const older = makeAssistant({
       id: "anchor-old",
@@ -97,9 +119,9 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
   });
 });
 
-describe("mergeAdjacentAssistantMessages · standalone rows", () => {
+describe("mergeAdjacentAssistantMessages · legacy row flags", () => {
   test("provider-error rows never fold, in either direction", () => {
-    // Mirrors the daemon's `isStandaloneAssistantRow`: a fold keeps only the
+    // For a legacy message without typed blocks, a fold keeps only the
     // survivor's metadata, so it would drop the donor's providerError marker
     // or absorb real assistant text into the marked row.
     const messages = [
@@ -193,7 +215,7 @@ describe("mergeAdjacentAssistantMessages · reaction rows", () => {
 
   test("a reaction row carrying only its Slack view never folds", () => {
     // The render dispatch classifies a row by either fact
-    // (`getMessageRenderKind`), so the fold reads both.
+    // so the fold reads both.
     const messages = [
       makeAssistant({ id: "a-1", ...textBody("speech "), timestamp: 1000 }),
       makeAssistant({

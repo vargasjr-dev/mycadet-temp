@@ -1,5 +1,6 @@
 import type { AnsweredQuestion } from "../api/events/question-answered.js";
 import type { ToolActivityMetadata } from "../api/events/tool-result.js";
+import type { ConversationContentBlock } from "../api/responses/conversation-message.js";
 import type { ToolDefinition } from "../tools/tool-types.js";
 
 /**
@@ -188,7 +189,14 @@ export type ContentBlock =
   | ToolResultContent
   | ServerToolUseContent
   | WebSearchToolResultContent
-  | UiSurfaceContent;
+  | UiSurfaceContent
+  | Extract<
+      ConversationContentBlock,
+      { type: "system_card" | "reaction" | "provider_error" }
+    >
+  | (Extract<ConversationContentBlock, { type: "deleted" | "no_response" }> & {
+      originalContent: ContentBlock[];
+    });
 
 export interface Message {
   /** The messages table's `role` column domain: the displayable chat turns

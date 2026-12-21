@@ -1078,7 +1078,11 @@ function extractPlainTextFromBlocks(blocks: ContentBlock[]): string {
     if (!block || typeof block !== "object") {
       continue;
     }
-    if (block.type === "text") {
+    if (
+      block.type === "text" ||
+      block.type === "system_card" ||
+      block.type === "provider_error"
+    ) {
       parts.push(block.text);
       continue;
     }
@@ -1109,7 +1113,14 @@ function placeholderForBlockType(type: ContentBlock["type"]): string | null {
     // supplies the line, so this label is reached only by legacy rows that
     // carry a bare card — better than rendering an empty transcript line.
     case "ui_surface":
+    case "system_card":
       return "[card]";
+    case "deleted":
+      return "[deleted]";
+    case "reaction":
+      return "[reaction]";
+    case "no_response":
+    case "provider_error":
     case "thinking":
     case "redacted_thinking":
     case "text":

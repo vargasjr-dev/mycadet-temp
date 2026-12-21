@@ -76,7 +76,7 @@ export function listConversationSurfaceSnapshots(
       continue;
     }
     for (const block of row.content) {
-      if (!isPlainObject(block) || block.type !== "ui_surface") {
+      if (block.type !== "ui_surface" || !isPlainObject(block)) {
         continue;
       }
       const surfaceId = block.surfaceId;

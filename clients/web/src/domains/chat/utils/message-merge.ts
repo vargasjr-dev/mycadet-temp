@@ -1,5 +1,4 @@
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 
 function mergeStringArrays(
   current: string[] | undefined,
@@ -91,6 +90,27 @@ function pickContentOrderOffset(
   return 0;
 }
 
+// Older daemons and live updates may carry facts only on the row.
+// Folding those would lose them. Ordered blocks survive concatenation.
+export function canMergeAssistantContent(message: DisplayMessage): boolean {
+  if (
+    message.role !== "assistant" ||
+    message.slackMessage?.eventKind === "reaction"
+  ) {
+    return false;
+  }
+  if (message.contentBlocks?.some((block) => "messageId" in block)) {
+    return true;
+  }
+  return (
+    message.deletedAt == null &&
+    !message.isSystemCard &&
+    !message.isNoResponse &&
+    !message.reaction &&
+    !message.providerError
+  );
+}
+
 function canFoldAdjacentAssistant(
   survivor: DisplayMessage,
   donor: DisplayMessage,
@@ -111,12 +131,7 @@ function canFoldAdjacentAssistant(
   ) {
     return false;
   }
-  // Folding keeps only the survivor's row-level facts. Only combine
-  // messages that the transcript renders as ordinary assistant content.
-  return (
-    getMessageRenderKind(survivor) === "assistant" &&
-    getMessageRenderKind(donor) === "assistant"
-  );
+  return canMergeAssistantContent(survivor) && canMergeAssistantContent(donor);
 }
 
 function foldAdjacentAssistant(
@@ -169,6 +184,13 @@ function foldAdjacentAssistant(
   const merged: DisplayMessage = {
     ...survivor,
   };
+  if (contentBlocks?.some((block) => "messageId" in block)) {
+    delete merged.isSystemCard;
+    delete merged.isNoResponse;
+    delete merged.reaction;
+    delete merged.deletedAt;
+    delete merged.providerError;
+  }
   if (textSegments) {
     merged.textSegments = textSegments;
   }

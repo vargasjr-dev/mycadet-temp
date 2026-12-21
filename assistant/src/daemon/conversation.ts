@@ -1437,20 +1437,13 @@ export class Conversation {
     const parsedMessages: Message[] = slicedDbMessages.map((m, index, arr) => {
       const isPreStripped = index < preStrippedCount;
       const role = m.role;
-      let content: ContentBlock[] = m.content;
+      let content = m.content.flatMap(providerBlocks);
 
       content = reinjectAttachmentPathAnnotations(content, role, m.metadata);
       content = reinjectInterruptTurnNote(content, role, m.metadata);
 
-      // Channel facts stamped in metadata render at load time rather than
-      // at persist time, so every stored row reads correctly whenever it
-      // was written: a reaction row's "[reaction]" sentinel renders as who
-      // reacted with what to which message, and a deleted row's original
-      // text gives way to a deletion marker (the delete intercepts stamp
-      // metadata and deliberately leave the content column untouched). The
-      // substring guard keeps the per-row metadata parse off rows that can
-      // carry neither fact: both envelopes spell these keys literally, in
-      // providerMeta and in nested slackMeta alike.
+      // Resolve reaction targets and apply channel deletion rules at model
+      // load time. Both channel envelopes carry these keys literally.
       if (
         m.metadata &&
         (m.metadata.includes("reaction") || m.metadata.includes("deletedAt"))
@@ -3401,5 +3394,21 @@ export class Conversation {
 
   isWorkspaceTopLevelDirty(): boolean {
     return this.workspaceTopLevelDirty;
+  }
+}
+
+// Restore provider-native content before applying channel visibility and attribution.
+function providerBlocks(block: ContentBlock): ContentBlock[] {
+  switch (block.type) {
+    case "system_card":
+    case "provider_error":
+      return [{ type: "text", text: block.text }];
+    case "no_response":
+    case "deleted":
+      return block.originalContent.flatMap(providerBlocks);
+    case "reaction":
+      return [{ type: "text", text: "[reaction]" }];
+    default:
+      return [block];
   }
 }
