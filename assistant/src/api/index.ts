@@ -757,6 +757,8 @@ export {
   ConversationAttachmentBlockSchema,
   type ConversationContentBlock,
   ConversationContentBlockSchema,
+  type ConversationEventBlock,
+  ConversationEventBlockSchema,
   type ConversationMessage,
   type ConversationMessageAttachment,
   ConversationMessageAttachmentSchema,

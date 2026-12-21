@@ -1,3 +1,4 @@
+import { expandMessageEvents } from "./expand-message-events";
 import { getDesktopHelpEntry } from "@/domains/chat/desktop/desktop-help";
 import type { PendingQuestionState } from "@/types/interaction-ui-types";
 import type {
@@ -107,7 +108,7 @@ export function buildTranscriptItems(
     }
   }
 
-  for (const message of messages) {
+  for (const message of messages.flatMap(expandMessageEvents)) {
     if (
       message.isSubagentNotification ||
       message.isAcpNotification ||

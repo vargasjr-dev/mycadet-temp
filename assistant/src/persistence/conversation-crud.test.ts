@@ -2481,7 +2481,30 @@ describe("getAssistantMessageIdsInTurn", () => {
     expect(firstTurnResult).toEqual([a1.id]);
   });
 
-  test("provider-error row after an assistant row: not grouped into the turn", async () => {
+  test("lookup spans long runs and treats a mixed user input as a new turn", async () => {
+    const { id } = createConversation();
+    await addMessage(id, "user", "Start", { skipIndexing: true });
+    const ids: string[] = [];
+    for (let i = 0; i < 55; i++) {
+      ids.push(
+        (await addMessage(id, "assistant", "part", { skipIndexing: true })).id,
+      );
+    }
+    await addMessage(
+      id,
+      "user",
+      JSON.stringify([
+        { type: "tool_result", tool_use_id: "id", content: "ok" },
+        { type: "text", text: "New input" },
+      ]),
+      { skipIndexing: true },
+    );
+    await addMessage(id, "assistant", "Other", { skipIndexing: true });
+    expect(getAssistantMessageIdsInTurn(ids[0]!)).toEqual(ids);
+    expect(getAssistantMessageIdsInTurn(ids.at(-1)!)).toEqual(ids);
+  });
+
+  test("provider-error row after an assistant row: grouped into the turn", async () => {
     const conv = createConversation("provider-error-after");
     await addMessage(conv.id, "user", "Do the thing", {
       skipIndexing: true,
@@ -2494,11 +2517,11 @@ describe("getAssistantMessageIdsInTurn", () => {
       metadata: { messageKind: PROVIDER_ERROR_MESSAGE_KIND },
     });
 
-    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([a1.id]);
-    expect(getAssistantMessageIdsInTurn(pe.id)).toEqual([pe.id]);
+    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([a1.id, pe.id]);
+    expect(getAssistantMessageIdsInTurn(pe.id)).toEqual([a1.id, pe.id]);
   });
 
-  test("assistant row after a provider-error row: earlier standalone row excluded", async () => {
+  test("assistant row after a provider-error row: earlier error included", async () => {
     const conv = createConversation("provider-error-before");
     await addMessage(conv.id, "user", "Do the thing", {
       skipIndexing: true,
@@ -2511,11 +2534,11 @@ describe("getAssistantMessageIdsInTurn", () => {
       skipIndexing: true,
     });
 
-    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([a1.id]);
-    expect(getAssistantMessageIdsInTurn(pe.id)).toEqual([pe.id]);
+    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([pe.id, a1.id]);
+    expect(getAssistantMessageIdsInTurn(pe.id)).toEqual([pe.id, a1.id]);
   });
 
-  test("system card adjacent to an assistant row: not grouped into the turn", async () => {
+  test("system card adjacent to an assistant row: grouped into the turn", async () => {
     const conv = createConversation("system-card-adjacent");
     await addMessage(conv.id, "user", "Summarize please", {
       skipIndexing: true,
@@ -2528,8 +2551,8 @@ describe("getAssistantMessageIdsInTurn", () => {
       metadata: { messageKind: SYSTEM_CARD_MESSAGE_KIND },
     });
 
-    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([a1.id]);
-    expect(getAssistantMessageIdsInTurn(card.id)).toEqual([card.id]);
+    expect(getAssistantMessageIdsInTurn(a1.id)).toEqual([a1.id, card.id]);
+    expect(getAssistantMessageIdsInTurn(card.id)).toEqual([a1.id, card.id]);
   });
 });
 

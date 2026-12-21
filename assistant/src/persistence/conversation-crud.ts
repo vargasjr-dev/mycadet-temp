@@ -33,7 +33,7 @@ import {
 import type { InterfaceId } from "../channels/types.js";
 import { parseChannelId, parseInterfaceId } from "../channels/types.js";
 import { getConfig } from "../config/loader.js";
-import { isDisplayTurnStart } from "../conversations/message-consolidation.js";
+import { isTurnStart } from "../conversations/message-consolidation.js";
 import { findDisplayTurnEndIndex } from "../conversations/message-consolidation.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import { conversationMetadataSyncTag } from "../daemon/message-types/sync.js";
@@ -99,7 +99,6 @@ import {
   type ConversationOrigin,
   isChannelDeletedMetadata,
   isHiddenMessageMetadata,
-  isStandaloneAssistantMessage,
   messageMetadataIsAmbientSightKeep,
   PINNED_GROUP_ID,
   SIGHT_FRAME_ATTACHMENT_IDS_KEY,
@@ -3180,25 +3179,11 @@ export function getMessagesPaginated(
   let cursorMessageId: string | undefined;
   const visible: MessageRow[] = [];
   const chunkSize = Math.max(limit + 1, PAGINATION_CHUNK_MIN);
-  // Turn mode: `limit` counts display turns, not rows — the API's unit is
-  // what the transcript renders (see `isDisplayTurnStart`, the
-  // consolidation module's own boundary rule). `turnStarts` holds the
-  // `visible` indices (newest-first) evaluated as turn boundaries — a row's
-  // status is only decidable once the row OLDER than it arrives, so each
-  // arrival evaluates its predecessor and the walk's final row is evaluated
-  // at the end.
+  // Positions are newest-first. An assistant-only prefix is an implicit
+  // first turn only when we actually reached the start of history.
   const turnStarts: number[] = [];
   let turnLimitStop = false;
   let rowBudgetStop = false;
-  const evaluateTurnStartAt = (
-    index: number,
-    olderNeighbor: MessageRow | undefined,
-  ): void => {
-    const row = visible[index];
-    if (row && isDisplayTurnStart(row, olderNeighbor)) {
-      turnStarts.push(index);
-    }
-  };
   // Bound the work a single request can do when `filter` rejects nearly every
   // row — otherwise a pathological filter against a huge conversation would
   // tie up a connection for thousands of roundtrips.
@@ -3247,10 +3232,8 @@ export function getMessagesPaginated(
 
     for (const row of chunk) {
       if (!filter || filter(row)) {
-        if (visible.length > 0) {
-          // The row being pushed is the older neighbor of the current
-          // oldest collected row — that's what decides its turn status.
-          evaluateTurnStartAt(visible.length - 1, row);
+        if (isTurnStart(row)) {
+          turnStarts.push(visible.length);
         }
         visible.push(row);
         if (turnStarts.length >= limit + 1) {
@@ -3275,14 +3258,15 @@ export function getMessagesPaginated(
   }
 
   let hasMore: boolean;
-  // The walk's oldest collected row only meets "no older neighbor" on
-  // exhaustion — a turn/budget stop leaves its status undecidable, and
-  // the trim below never needs it. The two stops can co-occur with a short
-  // final chunk (the DB ran out inside the same chunk the stop fired in),
-  // and end-evaluating then would bless a mid-run row as a turn start —
-  // opening the page mid-turn — so the stops win.
-  if (exhausted && !turnLimitStop && !rowBudgetStop) {
-    evaluateTurnStartAt(visible.length - 1, undefined);
+  const oldest = visible.length - 1;
+  if (
+    exhausted &&
+    !turnLimitStop &&
+    !rowBudgetStop &&
+    oldest >= 0 &&
+    turnStarts.at(-1) !== oldest
+  ) {
+    turnStarts.push(oldest);
   }
   if (turnStarts.length >= limit + 1) {
     // turnStarts[limit-1] is the oldest KEPT turn's start: keep it and
@@ -5007,29 +4991,14 @@ export function getDisplayMetaForConversations(
 
 // ── Turn boundary resolution ─────────────────────────────────────────
 
-/**
- * Returns `true` if a message is a tool-result user message — i.e. its
- * role is "user" and its content is a JSON array where every block has
- * `type === "tool_result"`. These synthetic user messages are injected
- * between assistant messages within a single agent turn and should NOT
- * be treated as turn boundaries.
- */
-function isToolResultMessage(role: string, content: string): boolean {
-  if (role !== "user") {
-    return false;
-  }
-  try {
-    const parsed = JSON.parse(content);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return false;
-    }
-    const toolResultProbe = z.object({ type: z.literal("tool_result") });
-    return parsed.every(
-      (block: unknown) => toolResultProbe.safeParse(block).success,
-    );
-  } catch {
-    return false;
-  }
+function startsStoredTurn(row: { role: string; content: string }): boolean {
+  return (
+    row.role === "user" &&
+    isTurnStart({
+      role: "user",
+      content: resolveMessageContentBlocks(row.content),
+    })
+  );
 }
 
 /**
@@ -5124,7 +5093,7 @@ export function getTurnTimeBounds(
 
   let startTime = messageCreatedAt;
   for (const row of backwardRows) {
-    if (row.role === "user" && !isToolResultMessage(row.role, row.content)) {
+    if (startsStoredTurn(row)) {
       startTime = row.createdAt;
       break;
     }
@@ -5157,7 +5126,7 @@ export function getTurnTimeBounds(
   let endTime = messageCreatedAt;
   let nextTurnStart: number | null = null;
   for (const row of forwardRows) {
-    if (row.role === "user" && !isToolResultMessage(row.role, row.content)) {
+    if (startsStoredTurn(row)) {
       nextTurnStart = row.createdAt;
       break;
     }
@@ -5205,179 +5174,46 @@ export function getTurnTimeBounds(
   return { startTime, endTime };
 }
 
-/**
- * Resolve all assistant message IDs that belong to the same agent turn
- * as the given `messageId`. A "turn" is bounded by:
- *   - The start of the conversation,
- *   - A user message whose content is NOT a tool_result array, or
- *   - A standalone assistant row (see {@link isStandaloneAssistantMessage}),
- *     which always forms its own single-row turn.
- *
- * Within a multi-step agent loop, the pattern is:
- *   user msg → assistant A1 → user (tool_result) → assistant A2 → ...
- * All assistant messages from A1 through the queried message (and beyond,
- * up to the next real user message) are part of the same turn.
- *
- * Returns `[messageId]` as a fallback if the message is not found,
- * preserving backward compatibility for callers.
- */
+/** Assistant rows between the enclosing user input and the next input.
+ * Use the SQL equivalent of isTurnStart so long runs have no row cutoff. */
 export function getAssistantMessageIdsInTurn(messageId: string): string[] {
-  const db = getDb();
-
-  // Look up the target message to get its conversationId and createdAt.
   const target = getMessageById(messageId);
   if (!target) {
     return [messageId];
   }
-
-  // A standalone row (system card or provider-error notice) is its own
-  // single-row group: its linked calls (e.g. the summarize-up-to compaction
-  // call) never mix into a neighbouring turn.
-  if (isStandaloneAssistantMessage(target.role, target.metadata)) {
-    return [target.id];
-  }
-
-  // Walk backward from the target message to find the turn boundary.
-  // Limit to 50 rows — sufficient for even aggressive tool-use loops.
-  const backwardRows = db
-    .select({
-      id: messages.id,
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-      metadata: messages.metadata,
-    })
+  const db = getDb();
+  const sameConversation = eq(messages.conversationId, target.conversationId);
+  const inputs = and(
+    sameConversation,
+    eq(messages.role, "user"),
+    excludesToolResultRows(),
+  );
+  const start = db
+    .select({ at: messages.createdAt })
     .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, target.conversationId),
-        lte(messages.createdAt, target.createdAt),
-      ),
-    )
+    .where(and(inputs, lte(messages.createdAt, target.createdAt)))
     .orderBy(desc(messages.createdAt))
-    .limit(50)
-    .all();
-
-  const assistantIds: string[] = [];
-  let boundaryCreatedAt: number | null = null;
-
-  for (const row of backwardRows) {
-    if (row.role === "assistant") {
-      if (isStandaloneAssistantMessage(row.role, row.metadata)) {
-        // A standalone row closes the groups on either side of it: rows
-        // before it belong to an earlier display group.
-        boundaryCreatedAt = row.createdAt;
-        break;
-      }
-      assistantIds.push(row.id);
-    } else if (row.role === "user") {
-      if (isToolResultMessage(row.role, row.content)) {
-        // Tool-result user message — still within the same turn, continue.
-        continue;
-      }
-      // Real user message — this is the turn boundary.
-      boundaryCreatedAt = row.createdAt;
-      break;
-    }
-  }
-
-  // Walk forward from the target to collect any later assistant messages
-  // still within the same turn (e.g. when querying an intermediate
-  // message like A1 in a multi-step turn A1 → tool_result → A2).
-  const forwardRows = db
-    .select({
-      id: messages.id,
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-      metadata: messages.metadata,
-    })
+    .limit(1)
+    .get();
+  const next = db
+    .select({ at: messages.createdAt })
+    .from(messages)
+    .where(and(inputs, gt(messages.createdAt, target.createdAt)))
+    .orderBy(asc(messages.createdAt))
+    .limit(1)
+    .get();
+  return db
+    .select({ id: messages.id })
     .from(messages)
     .where(
       and(
-        eq(messages.conversationId, target.conversationId),
-        gt(messages.createdAt, target.createdAt),
+        sameConversation,
+        eq(messages.role, "assistant"),
+        start && gte(messages.createdAt, start.at),
+        next && lt(messages.createdAt, next.at),
       ),
     )
     .orderBy(asc(messages.createdAt))
-    .limit(50)
-    .all();
-
-  for (const row of forwardRows) {
-    if (row.role === "assistant") {
-      if (isStandaloneAssistantMessage(row.role, row.metadata)) {
-        // A standalone row that is the queried user message's only reply
-        // (e.g. the /compact result card, or a provider-error notice) IS
-        // the turn's response; otherwise it closes the group.
-        if (assistantIds.length === 0) {
-          assistantIds.push(row.id);
-        }
-        break;
-      }
-      if (!assistantIds.includes(row.id)) {
-        assistantIds.push(row.id);
-      }
-    } else if (row.role === "user") {
-      if (isToolResultMessage(row.role, row.content)) {
-        // Tool-result user message — still within the same turn.
-        continue;
-      }
-      // Real user message — end of the turn.
-      break;
-    }
-  }
-
-  // Also query forward from the backward-walk boundary to pick up any
-  // assistant messages between the boundary and the target that may have
-  // been missed (e.g. due to the 50-row limit in the backward walk).
-  if (boundaryCreatedAt != null) {
-    const gapRows = db
-      .select({
-        id: messages.id,
-        role: messages.role,
-        createdAt: messages.createdAt,
-        metadata: messages.metadata,
-      })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.conversationId, target.conversationId),
-          gt(messages.createdAt, boundaryCreatedAt),
-          lte(messages.createdAt, target.createdAt),
-        ),
-      )
-      .orderBy(asc(messages.createdAt))
-      .all();
-
-    for (const row of gapRows) {
-      if (
-        row.role === "assistant" &&
-        !isStandaloneAssistantMessage(row.role, row.metadata) &&
-        !assistantIds.includes(row.id)
-      ) {
-        assistantIds.push(row.id);
-      }
-    }
-  }
-
-  // Sort by createdAt to ensure stable ordering.
-  // Re-fetch createdAt for all collected IDs so the sort is accurate.
-  if (assistantIds.length <= 1) {
-    return assistantIds;
-  }
-
-  const idSet = new Set(assistantIds);
-  const sorted = db
-    .select({ id: messages.id, createdAt: messages.createdAt })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.conversationId, target.conversationId),
-        inArray(messages.id, [...idSet]),
-      ),
-    )
-    .orderBy(asc(messages.createdAt))
-    .all();
-
-  return sorted.map((r) => r.id);
+    .all()
+    .map((row) => row.id);
 }

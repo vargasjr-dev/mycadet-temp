@@ -11,7 +11,6 @@ import type { ChannelId } from "@mycadet/service-contracts/channels";
 import { parseChannelId } from "../channels/types.js";
 import { readProviderMetadata } from "../messaging/read-provider-metadata.js";
 import { parseJsonRecord } from "../util/json.js";
-import { recordParam } from "../util/wire-params.js";
 
 /**
  * Where a conversation came from, stated by whoever creates it.
@@ -212,31 +211,6 @@ export function isChannelDeletedMetadata(metadata: string): boolean {
     metadata.includes("deletedAt") &&
     readProviderMetadata(metadata)?.deletedAt !== undefined
   );
-}
-
-/** True when an assistant row is a standalone display turn (system card, provider error, deliberate silence, reaction, channel-deleted) — never merged with adjacent assistant rows. */
-export function isStandaloneAssistantMessage(
-  role: string,
-  metadata: string | null,
-): boolean {
-  if (role !== "assistant" || !metadata) {
-    return false;
-  }
-  try {
-    const parsed = recordParam(JSON.parse(metadata));
-    if (!parsed) {
-      return false;
-    }
-    return (
-      isSystemCardMetadata(parsed) ||
-      isProviderErrorMetadata(parsed) ||
-      isNoResponseMetadata(parsed) ||
-      isReactionMessageMetadata(parsed) ||
-      isChannelDeletedMetadata(metadata)
-    );
-  } catch {
-    return false;
-  }
 }
 
 /**

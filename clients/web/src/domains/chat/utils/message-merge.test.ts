@@ -248,7 +248,7 @@ describe("mergeAdjacentAssistantMessages · no-response rows", () => {
 
 describe("mergeAdjacentAssistantMessages · channel-deleted rows", () => {
   test("a row deleted on its channel never folds, in either direction", () => {
-    // Mirrors the daemon's `isStandaloneAssistantMessage`: the fold keeps
+    // The fold keeps
     // only the survivor's fields, so it would drop the donor's deletion or
     // spread the survivor's tombstone over text the channel still shows.
     const messages = [

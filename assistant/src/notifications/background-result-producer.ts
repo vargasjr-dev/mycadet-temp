@@ -1,6 +1,6 @@
 import type pino from "pino";
 
-import { isToolResultOnlyUserMessage } from "../conversations/message-consolidation.js";
+import { isTurnStart } from "../conversations/message-consolidation.js";
 import {
   getAttentionStateByConversationIds,
   hasUnseenLatestAssistantMessage,
@@ -16,7 +16,6 @@ import {
 import { isReplaceableTitle } from "../persistence/conversation-title-placeholders.js";
 import {
   isEchoSuppressedUserMessage,
-  isStandaloneAssistantMessage,
   resolveConversationKind,
 } from "../persistence/conversation-types.js";
 import { getSubagentRecordById } from "../persistence/subagent-store.js";
@@ -34,6 +33,7 @@ import {
   childDeliveredResult,
   collectRunRows,
   deliveredThroughMessagingTool,
+  isRunOutput,
   resolveRunResult,
   RESULT_EVENT_NAMES,
 } from "./result-output.js";
@@ -134,7 +134,7 @@ function* completionCandidates(
           foundTrigger = true;
           previousResult = resultInCurrentTurn ? result : undefined;
         } else {
-          if (row.role === "user" && !isToolResultOnlyUserMessage(row)) {
+          if (isTurnStart(row)) {
             return;
           }
           if (row.id === result?.id) {
@@ -143,13 +143,10 @@ function* completionCandidates(
           continue;
         }
       }
-      if (
-        row.role === "assistant" &&
-        !isStandaloneAssistantMessage(row.role, row.metadata)
-      ) {
+      if (isRunOutput(row)) {
         previousResult ??= row;
         sharedTurn = undefined;
-      } else if (row.role === "user" && !isToolResultOnlyUserMessage(row)) {
+      } else if (isTurnStart(row)) {
         if (!isInternalTurnTrigger(row)) {
           return;
         }
@@ -269,11 +266,7 @@ export async function emitBackgroundResultNotification(params: {
         trigger: successfulTrigger,
         turnTrigger,
       } = candidate;
-      if (
-        result.role !== "assistant" ||
-        result.finalized !== 1 ||
-        isStandaloneAssistantMessage(result.role, result.metadata)
-      ) {
+      if (!isRunOutput(result) || result.finalized !== 1) {
         continue;
       }
       if (

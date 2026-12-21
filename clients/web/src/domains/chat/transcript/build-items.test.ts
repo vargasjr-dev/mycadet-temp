@@ -984,3 +984,51 @@ describe("desktop help transcript placement", () => {
     expect(items.map((item) => item.kind)).toEqual(["message"]);
   });
 });
+
+test("render events in order within a single assistant turn", () => {
+  const timestamp = "2026-01-01T00:00:00Z";
+  const message = makeMessage({
+    role: "assistant",
+    id: "one",
+    mergedMessageIds: ["card", "two", "error", "silence", "deleted", "react"],
+    contentBlocks: [
+      { type: "text", text: "Before" },
+      { type: "system_card", messageId: "card", timestamp, text: "Summary" },
+      { type: "text", text: "After" },
+      {
+        type: "provider_error",
+        messageId: "error",
+        timestamp,
+        text: "Failed",
+        providerError: { code: "PROVIDER_BILLING" },
+      },
+      { type: "no_response", messageId: "silence", timestamp },
+      {
+        type: "deleted",
+        messageId: "deleted",
+        timestamp,
+        text: "Removed",
+        deletedAt: 2,
+      },
+      {
+        type: "reaction",
+        messageId: "react",
+        timestamp,
+        reaction: { emoji: "🎉", op: "added", targetMessageId: "one" },
+      },
+    ],
+  });
+  const items = buildTranscriptItems({ ...emptyInput(), messages: [message] });
+  expectDistinctNonEmptyKeys(items);
+  expect(
+    items.flatMap((item) => (item.kind === "message" ? [item.message] : [])),
+  ).toMatchObject([
+    { id: "one", textSegments: ["Before"] },
+    { id: "card", isSystemCard: true, textSegments: ["Summary"] },
+    { id: "two", textSegments: ["After"] },
+    { id: "error", providerError: { code: "PROVIDER_BILLING" } },
+    { id: "silence", isNoResponse: true },
+    { id: "deleted", deletedAt: 2 },
+    { id: "react", reaction: { emoji: "🎉" } },
+  ]);
+});

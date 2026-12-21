@@ -195,6 +195,24 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
     expect(result.map((m) => m.id)).toEqual(["msg-1"]);
   });
 
+  test("keeps distinct tool calls even when their text and results match", () => {
+    const reply = (id: string) =>
+      makeMessage({
+        id,
+        ...textBody("Saved"),
+        contentBlocks: [
+          { type: "text", text: "Saved" },
+          {
+            type: "tool_use",
+            toolCall: { id, name: "save", input: {}, result: "ok" },
+          },
+        ],
+      });
+    expect(
+      sanitizeDisplayMessages([reply("first"), reply("second")]),
+    ).toHaveLength(2);
+  });
+
   test("never drops a channel-deleted row against an identical neighbour, in either order", () => {
     const twin = (id: string, deletedAt?: number) =>
       makeMessage({

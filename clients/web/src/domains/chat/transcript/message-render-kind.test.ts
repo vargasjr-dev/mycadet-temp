@@ -19,7 +19,8 @@ const slackMessage: DisplayMessage["slackMessage"] = {
 describe("getMessageRenderKind", () => {
   test.each([
     [user, "user"],
-    [{ ...user, role: "assistant" }, "other"],
+    [{ ...user, role: "assistant" }, "assistant"],
+    [{ ...user, role: "assistant", providerError: {} }, "providerError"],
     [{ ...user, reaction }, "reaction"],
     [{ ...user, slackMessage }, "slackReaction"],
     [{ ...user, reaction, slackMessage }, "slackReaction"],
