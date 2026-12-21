@@ -145,8 +145,6 @@ mock.module("../../oauth/oauth-store.js", () => ({
   listConnections: (provider: string) => mockAllConnections[provider] ?? [],
   // Imported by seed-providers.js at module load; the seed data is read here,
   // never written.
-  migrateProviderBaseUrl: () => {},
-  seedProviders: () => {},
 }));
 
 mock.module("../../oauth/connection-resolver.js", () => {
