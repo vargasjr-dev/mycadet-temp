@@ -62,7 +62,6 @@ let reconcileInFlight: Promise<void> | null = null;
  * Single-flight: concurrent triggers serialize through the in-flight latch,
  * so two passes never interleave their list/diff/write sequences. Never
  * throws: a failed pass is logged and the next trigger retries from disk.
- * No-ops while DB migrations are unready.
  */
 export async function reconcilePluginSchedules(): Promise<void> {
   while (reconcileInFlight !== null) {
@@ -92,12 +91,6 @@ interface CollectedDeclarations {
 }
 
 async function runReconcilePass(): Promise<void> {
-  // The pass is pure DB reads/writes over cron_jobs; refuse to touch a
-  // partially-migrated schema. A skipped pass is retried by the periodic sweep.
-  if (getDbMigrationReadiness().state !== "ready") {
-    return;
-  }
-
   const { desired, errors, manifestFailures }: CollectedDeclarations =
     await collectDesiredDeclarations();
 

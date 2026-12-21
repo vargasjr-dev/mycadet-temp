@@ -273,7 +273,6 @@ export async function reconcilePluginSourcesNow(): Promise<void> {
     // just settled, so install/uninstall/upgrade arm and disarm rows in the
     // same poke. Imported lazily to keep the notification pipeline out of
     // this module's static graph (sidecar workers import it for hook reads).
-    // Self-contained: never throws and checks DB readiness itself.
     try {
       const { reconcilePluginSchedules } =
         await import("../schedule/plugin-schedule-reconciler.js");

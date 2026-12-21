@@ -71,7 +71,9 @@ export function scheduleMirrorReconcile(): void {
   }
   timer = setTimeout(() => {
     timer = null;
-    void runMirrorReconcile();
+    if (getDbMigrationReadiness().state === "ready") {
+      void runMirrorReconcile();
+    }
   }, DEBOUNCE_MS);
   // A pending debounce must never hold the process open (daemon shutdown,
   // test teardown); a lost pass is re-requested by the next contact write.
@@ -97,9 +99,6 @@ function channelKey(type: string, address: string): string {
 export async function runMirrorReconcile(): Promise<void> {
   if (running) {
     rerunRequested = true;
-    return;
-  }
-  if (getDbMigrationReadiness().state !== "ready") {
     return;
   }
   running = true;

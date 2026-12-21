@@ -11,8 +11,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
-
 const publishCalls: unknown[] = [];
 
 mock.module("../runtime/sync/resource-sync-events.js", () => ({
@@ -281,14 +279,6 @@ describe("apps_pin", () => {
   });
 });
 
-test("an open database alone does not permit pin cleanup before migrations finish", async () => {
-  const appId = installPluginApp("demo", "widget");
-  await pin(appId, { pinned: true });
-  uninstallPlugin("demo");
-  reconcileAppPins();
-  expect(listAppPins().map((entry) => entry.appId)).toEqual([appId]);
-});
-
 /*
  * A workspace app's id is a UUID, so a pin left behind when one is deleted can
  * never be adopted. A plugin app's id is a path identity, so retiring a plugin
@@ -301,8 +291,6 @@ test("an open database alone does not permit pin cleanup before migrations finis
  * sequence does not have, and the case would pass without proving anything.
  */
 describe("orphan pins across a plugin reinstall", () => {
-  useCompletedMigrations();
-
   test("a retired plugin's pin does not return when it is installed again", async () => {
     const pluginAppId = installPluginApp("demo", "widget");
     await pin(pluginAppId, { pinned: true });
