@@ -20,18 +20,16 @@ export function requireConversation(conversationId: string) {
 export async function persistResponse(
   conversationId: string,
   requestId: string,
-  { plugin, request, responseMessageId }: StoredInteraction,
+  { owner, request, responseMessageId: messageId }: StoredInteraction,
   accepted: boolean,
 ) {
-  const messageId = responseMessageId ?? requestId;
   const resource = accepted && request.resource;
   const content = JSON.stringify({
-    plugin,
+    owner,
     accepted,
     ...(resource
       ? {
           resource: {
-            plugin,
             type: resource.type,
             id: resource.id ?? requestId,
           },
@@ -49,7 +47,7 @@ export async function persistResponse(
           existing.role !== "user" ||
           result?.type !== "tool_result" ||
           result.content !== content ||
-          (responseMessageId && result.tool_use_id !== requestId)
+          result.tool_use_id !== requestId
         ) {
           throw new ConflictError("Response message ID is already in use");
         }
@@ -69,9 +67,9 @@ export async function persistResponse(
         conversationId,
         {
           type: "tool_use",
-          id: responseMessageId ? requestId : crypto.randomUUID(),
+          id: requestId,
           name: "harness_request_interaction",
-          input: { plugin },
+          input: { owner },
         },
         messageId,
         content,

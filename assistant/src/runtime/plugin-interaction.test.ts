@@ -50,6 +50,7 @@ import { persistSystemCard } from "./routes/canned-message-complete.js";
 import { handleListMessages } from "./routes/conversation-routes.js";
 
 const conversationId = "plugin-test";
+const owner = { kind: "plugin", id: "demo" };
 const input: InteractionRequest = {
   resource: { type: "note" },
   title: "Save this?",
@@ -164,13 +165,13 @@ test("a plugin exits before a later Guardian response and only the stored action
   const proposal = {
     id: requestId,
     name: "harness_request_interaction",
-    input: { plugin: "demo" },
+    input: { owner },
   };
   expect(rows[1]!.content).toEqual([{ type: "tool_use", ...proposal }]);
   const result = JSON.stringify({
-    plugin: "demo",
+    owner,
     accepted: true,
-    resource: { plugin: "demo", type: "note", id: requestId },
+    resource: { type: "note", id: requestId },
   });
   expect(rows[2]).toMatchObject({
     role: "user",
@@ -228,7 +229,7 @@ test("registration invalidates the conversation and dismissal never delivers the
     {
       type: "tool_result",
       tool_use_id: requestId,
-      content: JSON.stringify({ plugin: "demo", accepted: false }),
+      content: JSON.stringify({ owner, accepted: false }),
     },
   ]);
   expect(messages).not.toContainEqual(
@@ -311,22 +312,21 @@ test("disabling a plugin after registration prevents execution and permits retry
   );
 });
 
-test("old action names never become executable commands", async () => {
-  const legacy = storedInteractionSchema.parse({
-    plugin: "demo",
-    request: {
-      ...input,
-      resource: undefined,
-      accept: { label: "Save", action: "demo" },
-      dismiss: { label: "Discard", action: "demo" },
-    },
-  });
-  await expect(
-    dispatchInteractionResponse("old", conversationId, legacy, "save"),
-  ).rejects.toThrow("predates CLI callbacks");
-  await expect(
-    dispatchInteractionResponse("old", conversationId, legacy, null),
-  ).resolves.toBeUndefined();
+test("only the host can assign the owner and response message ID", async () => {
+  for (const forged of [
+    { ...input, owner: { kind: "plugin", id: "other" } },
+    { ...input, responseMessageId: crypto.randomUUID() },
+  ]) {
+    await expect(
+      runInPluginContext("demo", () =>
+        requestInteraction(forged, { conversationId }),
+      ),
+    ).rejects.toThrow();
+  }
+  expect(
+    storedInteractionSchema.safeParse({ owner, request: input }).success,
+  ).toBe(false);
+  expect(listPending()).toEqual([]);
 });
 
 test("retry after a failed history write finishes the receipt without repeating the CLI", async () => {
@@ -366,9 +366,9 @@ test("retry after a failed history write finishes the receipt without repeating 
       type: "tool_result",
       tool_use_id: requestId,
       content: JSON.stringify({
-        plugin: "demo",
+        owner,
         accepted: true,
-        resource: { plugin: "demo", type: "note", id: "custom" },
+        resource: { type: "note", id: "custom" },
       }),
     },
   ]);
@@ -513,9 +513,9 @@ test("a delayed decision stays in the latest turn alongside a card and a real to
       type: "tool_result",
       tool_use_id: requestId,
       content: JSON.stringify({
-        plugin: "demo",
+        owner,
         accepted: true,
-        resource: { plugin: "demo", type: "note", id: requestId },
+        resource: { type: "note", id: requestId },
       }),
     },
   ]);
@@ -532,9 +532,6 @@ test("retry after commit republishes history without another callback or exchang
     requestInteraction(input, { conversationId: id }),
   );
   const { pluginDetails } = pluginRequests(id, requestId)[0]!;
-  if (!pluginDetails.responseMessageId) {
-    throw new Error("Missing reserved response ID");
-  }
   expect(claimPlugin(requestId, id)).toBeTruthy();
   await dispatchInteractionResponse(requestId, id, pluginDetails, "approved");
   recordPluginDelivery(requestId, true);
