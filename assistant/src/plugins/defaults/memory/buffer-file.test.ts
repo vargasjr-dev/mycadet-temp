@@ -89,6 +89,8 @@ describe("appendBufferAndArchive", () => {
 });
 
 describe("consumeBufferEntries", () => {
+  const posixTest = test.skipIf(process.platform === "win32");
+
   test("removes exactly the consumed entries and keeps the rest verbatim and in order", async () => {
     writeFileSync(bufferPath, file(A, B, C, D));
     const pass = splitBufferContent(file(A, B));
@@ -134,7 +136,7 @@ describe("consumeBufferEntries", () => {
     expect(texts()).toEqual([C]);
   });
 
-  test("a missing buffer file consumes nothing and creates nothing", async () => {
+  test("a missing buffer file consumes nothing and stays absent", async () => {
     const result = await consumeBufferEntries(
       bufferPath,
       splitBufferContent(file(A)),
@@ -161,70 +163,80 @@ describe("consumeBufferEntries", () => {
     });
 
     expect(readFileSync(bufferPath, "utf-8")).toBe("");
-    expect(readdirSync(memoryDir)).toEqual(["buffer.md"]);
+    expect(readdirSync(memoryDir).sort()).toEqual(
+      process.platform === "win32"
+        ? [".buffer-write-lock.sqlite", "buffer.md"]
+        : ["buffer.md"],
+    );
   });
 
-  test("an append that landed on the replaced inode is drained back into the buffer", async () => {
-    // An appender that opened the file before the rename writes to the old
-    // inode. The consumer holds that inode open and copies the late bytes
-    // over. The test plays the appender: open before, write after the
-    // synchronous phase, before the grace-window drain.
-    writeFileSync(bufferPath, file(A, B));
-    const lateFd = openSync(bufferPath, "a");
-    const consuming = consumeBufferEntries(
-      bufferPath,
-      splitBufferContent(file(A)),
-      {
-        lateAppendGraceMs: 50,
-      },
-    );
-    // The synchronous phase (read, rewrite, rename) ran before the first
-    // await inside consume, so this write lands on the orphaned inode.
-    appendFileSync(lateFd, file(C));
-    closeSync(lateFd);
+  posixTest(
+    "an append that landed on the replaced inode is drained back into the buffer",
+    async () => {
+      // An appender that opened the file before the rename writes to the old
+      // inode. The consumer holds that inode open and copies the late bytes
+      // over. The test plays the appender: open before, write after the
+      // synchronous phase, before the grace-window drain.
+      writeFileSync(bufferPath, file(A, B));
+      const lateFd = openSync(bufferPath, "a");
+      const consuming = consumeBufferEntries(
+        bufferPath,
+        splitBufferContent(file(A)),
+        {
+          lateAppendGraceMs: 50,
+        },
+      );
+      // The synchronous phase (read, rewrite, rename) ran before the first
+      // await inside consume, so this write lands on the orphaned inode.
+      appendFileSync(lateFd, file(C));
+      closeSync(lateFd);
 
-    const result = await consuming;
-
-    expect(result.removed).toBe(1);
-    expect(result.lateAppendBytesRecovered).toBe(file(C).length);
-    expect(result.unrecoveredLateAppendBytes).toBe(0);
-    expect(texts()).toEqual([B, C]);
-  });
-
-  test("a late append the drain cannot copy back is reported, not thrown, and the pass stays consumed", async () => {
-    // The rename has committed when the drain runs, so a failing copy must
-    // not surface as "nothing happened". The test makes the rewritten
-    // buffer read-only before the late bytes land, so every copy attempt
-    // fails.
-    writeFileSync(bufferPath, file(A, B));
-    const lateFd = openSync(bufferPath, "a");
-    const consuming = consumeBufferEntries(
-      bufferPath,
-      splitBufferContent(file(A)),
-      {
-        lateAppendGraceMs: 50,
-      },
-    );
-    chmodSync(bufferPath, 0o444);
-    appendFileSync(lateFd, file(C));
-    closeSync(lateFd);
-
-    try {
       const result = await consuming;
+
       expect(result.removed).toBe(1);
-      expect(result.lateAppendBytesRecovered).toBe(0);
-      expect(result.unrecoveredLateAppendBytes).toBe(file(C).length);
-      expect(result.lateAppendDrainFailed).toBe(false);
-      expect(texts()).toEqual([B]);
-    } finally {
-      chmodSync(bufferPath, 0o644);
-    }
-  });
+      expect(result.lateAppendBytesRecovered).toBe(file(C).length);
+      expect(result.unrecoveredLateAppendBytes).toBe(0);
+      expect(texts()).toEqual([B, C]);
+    },
+  );
+
+  posixTest(
+    "a late append the drain cannot copy back is reported, not thrown, and the pass stays consumed",
+    async () => {
+      // The rename has committed when the drain runs, so a failing copy must
+      // not surface as "nothing happened". The test makes the rewritten
+      // buffer read-only before the late bytes land, so every copy attempt
+      // fails.
+      writeFileSync(bufferPath, file(A, B));
+      const lateFd = openSync(bufferPath, "a");
+      const consuming = consumeBufferEntries(
+        bufferPath,
+        splitBufferContent(file(A)),
+        {
+          lateAppendGraceMs: 50,
+        },
+      );
+      chmodSync(bufferPath, 0o444);
+      appendFileSync(lateFd, file(C));
+      closeSync(lateFd);
+
+      try {
+        const result = await consuming;
+        expect(result.removed).toBe(1);
+        expect(result.lateAppendBytesRecovered).toBe(0);
+        expect(result.unrecoveredLateAppendBytes).toBe(file(C).length);
+        expect(result.lateAppendDrainFailed).toBe(false);
+        expect(texts()).toEqual([B]);
+      } finally {
+        chmodSync(bufferPath, 0o644);
+      }
+    },
+  );
 });
 
 /**
  * The cross-process invariant. A child appends `count` tagged entries as
- * fast as it can through `appendFileSync`; this process consumes the leading
+ * fast as it can through the production Windows writer or POSIX append; this process consumes the leading
  * entries (up to `passSize` at a time) in a loop through `consume`. Returns
  * the tags that were neither consumed by a pass nor left in the buffer: the
  * entries the consume destroyed.
@@ -263,7 +275,7 @@ async function lostUnder(
     consumed.push(...pass.map(bufferEntryText));
     passes += 1;
   }
-  await child.exited;
+  expect(await child.exited).toBe(0);
   return { ...accountFor(count, tag, consumed), passes };
 }
 
