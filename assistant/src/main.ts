@@ -47,13 +47,15 @@ import { ensurePromptFiles } from "./prompts/system-prompt.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
 import { floorSeqAbove } from "./runtime/assistant-stream-state.js";
-import {
-  startRuntimeHttpServer,
-  startRuntimeHttpServerBackgroundSweeps,
-} from "./runtime/http-server.js";
+import { startChannelRetrySweep } from "./runtime/channel-retry-sweep.js";
+import { startRuntimeHttpServer } from "./runtime/http-server.js";
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
+import { startGuardianExpirySweep } from "./runtime/routes/guardian-expiry-sweep.js";
+import { startInferenceProfileSessionReaper } from "./runtime/routes/inference-profile-session-reaper.js";
+import { startPluginScheduleReconcileSweep } from "./schedule/plugin-schedule-reconciler.js";
 import { startScheduler } from "./schedule/scheduler.js";
 import { startSubagentManager } from "./subagent/manager.js";
+import { startTelegramWebhookHealthSweep } from "./telegram/webhook-health.js";
 import { startBrowserManager } from "./tools/browser/browser-manager.js";
 import { ensureDataDir, getDotEnvPath } from "./util/layout.js";
 import { getLogger } from "./util/logger.js";
@@ -136,6 +138,11 @@ async function main(): Promise<void> {
     startWorkflowManager,
     startAcpSessionManager,
     startSubagentManager,
+    // Expiry and cleanup can still run on an open database in degraded mode.
+    startGuardianExpirySweep,
+    startInferenceProfileSessionReaper,
+    startTelegramWebhookHealthSweep,
+    startPluginScheduleReconcileSweep,
     startAppPinReconcileSweep,
     startScheduler,
     startLexicalBackfillOnUpgrade,
@@ -143,6 +150,7 @@ async function main(): Promise<void> {
     startHeartbeatService,
     startResumeConversations,
     startWatcherEngine,
+    startChannelRetrySweep,
     // A cold embedding runtime download can take minutes.
     startEmbeddingRuntimeManager,
   ];
@@ -184,8 +192,6 @@ async function initializeWorkspace(): Promise<void> {
       setDbMigrationFailed(undefined, initResult);
       log.error(initResult, "Assistant startup: DB migrations failed");
     }
-    // Guardian expiry still runs on an open database in degraded mode.
-    startRuntimeHttpServerBackgroundSweeps();
   } catch (err) {
     setDbMigrationFailed(err);
     log.error(

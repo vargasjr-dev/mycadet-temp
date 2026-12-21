@@ -26,6 +26,7 @@
  */
 
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
+import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import { withdrawGuardianRequestCards } from "../../approvals/guardian-card-withdrawal.js";
 import { notifyExpiredGuardianRequest } from "../../approvals/guardian-expiry-notifier.js";
@@ -34,7 +35,9 @@ import {
   expireGuardianRequest,
   listExpiredPendingGuardianRequests,
 } from "../../channels/gateway-guardian-requests.js";
+import { startPeriodicSweep } from "../../daemon/periodic-sweep.js";
 import { reconcileGuardianFeedProjections } from "../../notifications/guardian-feed-projection.js";
+import { canRunDatabaseStartupTasks } from "../../persistence/db-startup.js";
 import { getLogger } from "../../util/logger.js";
 
 const log = getLogger("guardian-expiry-sweep");
@@ -47,12 +50,6 @@ const SWEEP_INTERVAL_MS = 60_000;
  * however large a backlog grows; the remainder drains on later rounds.
  */
 const SWEEP_BATCH_LIMIT = 50;
-
-/** Timer handle for the sweep so it can be stopped in tests and shutdown. */
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
-
-/** Guard against overlapping sweeps. */
-let sweepInProgress = false;
 
 /**
  * Run one expiry sweep round: read a bounded batch of expired or orphaned
@@ -157,36 +154,9 @@ export async function runGuardianExpirySweep(): Promise<number> {
   return expiredCount;
 }
 
-/**
- * Start the periodic guardian expiry sweep. Idempotent — calling it
- * multiple times reuses the same timer.
- */
-export function startGuardianExpirySweep(): void {
-  if (sweepTimer) {
+export function startGuardianExpirySweep(): StopTask | void {
+  if (!canRunDatabaseStartupTasks()) {
     return;
   }
-  sweepTimer = setInterval(() => {
-    if (sweepInProgress) {
-      return;
-    }
-    sweepInProgress = true;
-    void runGuardianExpirySweep()
-      .catch((err) => {
-        log.error({ err }, "Guardian expiry sweep failed");
-      })
-      .finally(() => {
-        sweepInProgress = false;
-      });
-  }, SWEEP_INTERVAL_MS);
-}
-
-/**
- * Stop the periodic guardian expiry sweep. Used in tests and shutdown.
- */
-export function stopGuardianExpirySweep(): void {
-  if (sweepTimer) {
-    clearInterval(sweepTimer);
-    sweepTimer = null;
-  }
-  sweepInProgress = false;
+  return startPeriodicSweep(SWEEP_INTERVAL_MS, runGuardianExpirySweep);
 }

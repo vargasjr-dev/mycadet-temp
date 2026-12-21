@@ -100,7 +100,8 @@ function watchForMcpReload(): void {
 }
 
 async function main(): Promise<void> {
-  // The daemon only spawns this process after migrations succeed.
+  // The daemon spawns us after migrations succeed. Readiness is process-local,
+  // so plugin reconciliation and scheduled turns need that result here too.
   finishMigrations();
   // Only the daemon stamps SSE seqs and writes the shared reservation file.
   disableStreamSeqStamping();

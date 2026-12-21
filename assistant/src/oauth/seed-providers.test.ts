@@ -6,11 +6,15 @@ import { z } from "zod";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { ServicesSchema } from "../config/schemas/services.js";
+import {
+  resetReadinessForTest,
+  setDbMigrating,
+} from "../daemon/daemon-readiness.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { getProvider } from "./oauth-store.js";
 import { expectedScopesForStoredToken } from "./scope-utils.js";
 import { PROVIDER_SEED_DATA } from "./seed-providers.js";
-import { seedOAuthProviders } from "./seed-providers.js";
+import { startOAuthProviders } from "./start.js";
 
 describe("PROVIDER_SEED_DATA managed mode wiring", () => {
   test("monday only exposes scopes supported by its OAuth API", () => {
@@ -243,7 +247,9 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
 useMemorySecureKeyMap();
 
 await initializeDb();
-seedOAuthProviders();
+setDbMigrating();
+startOAuthProviders();
+resetReadinessForTest();
 
 describe("oauth provider profiles (DB-seeded)", () => {
   test("google provider row includes Drive, Sheets, and Slides in default scopes", () => {
