@@ -1,10 +1,9 @@
-import { canMergeAssistantContent } from "./message-merge";
 import { DEFAULT_TOOL_EXECUTION_TIMEOUT_SEC } from "@mycadet/assistant-api";
 
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import { isToolCallRunning } from "@/domains/chat/utils/tool-call-status";
 import { mapMessageToolCalls } from "@/domains/chat/utils/map-message-tool-calls";
-import { isChannelDeleted } from "@/domains/chat/utils/is-channel-deleted";
+
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
 export function sanitizeDisplayMessages(
@@ -61,12 +60,9 @@ function isInvalidMessage(message: DisplayMessage): boolean {
   if (message.queueStatus === "queued") {
     return false;
   }
-  // A row deleted on its channel renders as a tombstone whatever its content
-  // holds, so it is never a blank bubble.
-  if (isChannelDeleted(message)) {
+  if (message.contentBlocks?.some((block) => "messageId" in block)) {
     return false;
   }
-
   // Any meaningful signal short-circuits as valid. Without one of these the
   // row is a blank bubble (e.g. an orphan tool_result at a pagination boundary
   // that the daemon's renderer already stripped).
@@ -99,7 +95,7 @@ function removeDuplicateTrailingAssistant(
   const last = messages[messages.length - 1]!;
   const prev = messages[messages.length - 2]!;
 
-  if (!canMergeAssistantContent(prev) || !canMergeAssistantContent(last)) {
+  if (prev.role !== "assistant" || last.role !== "assistant") {
     return messages;
   }
   // A matching legacy text/tool summary can hide distinct blocks. Only

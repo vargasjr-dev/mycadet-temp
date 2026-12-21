@@ -122,49 +122,25 @@ describe("camera frame grouping", () => {
     expect(projectedIds(items)).toEqual(["f1", "f2"]);
   });
 
-  test.each([
-    { name: "assistant", props: { role: "assistant" } },
-    { name: "deleted user", props: { deletedAt: 1 } },
-    {
-      name: "reaction",
-      props: {
-        reaction: { emoji: "🎉", op: "added", targetMessageId: "target-1" },
-      },
-    },
-    { name: "system card", props: { isSystemCard: true } },
-    { name: "silent row", props: { isNoResponse: true } },
-    {
-      name: "Slack reaction",
-      props: {
-        slackMessage: {
-          channelId: "channel-1",
-          channelTs: "1",
-          eventKind: "reaction",
-        },
-      },
-    },
-  ] satisfies { name: string; props: Partial<DisplayMessage> }[])(
-    "flushes before $name even when it carries a camera marker",
-    ({ props }) => {
-      const before = frame("before");
-      const special = frame("special", props);
-      const after = frame("after");
-      const items = buildTranscriptItems({
-        ...emptyInput(),
-        messages: [before, special, after],
-      });
-      expect(items).toHaveLength(3);
-      expect(items[0]).toMatchObject({ key: "before", cameraFrames: [before] });
-      expect(items[1]).toEqual({
-        kind: "message",
-        key: "special",
-        message: special,
-      });
-      expect(items[2]).toMatchObject({ key: "after", cameraFrames: [after] });
-      expect(projectedIds(items)).toEqual(["before", "special", "after"]);
-      expectDistinctNonEmptyKeys(items);
-    },
-  );
+  test("flushes before an assistant message even if it carries a camera marker", () => {
+    const before = frame("before");
+    const special = frame("special", { role: "assistant" });
+    const after = frame("after");
+    const items = buildTranscriptItems({
+      ...emptyInput(),
+      messages: [before, special, after],
+    });
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({ key: "before", cameraFrames: [before] });
+    expect(items[1]).toEqual({
+      kind: "message",
+      key: "special",
+      message: special,
+    });
+    expect(items[2]).toMatchObject({ key: "after", cameraFrames: [after] });
+    expect(projectedIds(items)).toEqual(["before", "special", "after"]);
+    expectDistinctNonEmptyKeys(items);
+  });
 
   test.each([
     { isSubagentNotification: true },
@@ -226,9 +202,16 @@ describe("camera frame grouping", () => {
       },
     },
     {
-      name: "Slack message with neutral reaction",
+      name: "reaction block",
       props: {
-        reaction: { emoji: "🎉", op: "added", targetMessageId: "target-1" },
+        contentBlocks: [
+          {
+            type: "reaction",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            reaction: { emoji: "🎉", op: "added", targetMessageId: "target" },
+          },
+        ],
         slackMessage: {
           channelId: "channel-1",
           channelTs: "1",

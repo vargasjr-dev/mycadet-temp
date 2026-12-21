@@ -165,6 +165,7 @@ export function TranscriptMessageBody({
   const inspectAvailable = useInspectAvailable();
   const isSlackMessage = Boolean(message.slackMessage);
   const isSlackReaction =
+    !cameraFrames?.length &&
     message.slackMessage?.eventKind === "reaction" &&
     (message.contentBlocks?.length ?? 0) <= 1;
   const isUser = message.role === "user";
@@ -1107,7 +1108,7 @@ export function TranscriptMessageBody({
       // A live-streamed sentinel (or a prefix that could still become one)
       // is held back from display, mirroring the Slack stream's own
       // partial-sentinel suppression: once the turn settles, the fold marks
-      // the message isNoResponse and the quiet marker takes over.
+      // the sentinel into a no_response block.
       if (
         isStreaming &&
         !isUser &&

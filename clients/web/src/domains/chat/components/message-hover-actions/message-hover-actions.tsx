@@ -15,7 +15,7 @@ import { Button } from "@mycadet/design-library/components/button";
 import { ExternalAnchor } from "@/components/external-anchor";
 import { useMessageReadAloudStore } from "@/domains/chat/message-read-aloud-store";
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { messageCopyText } from "@/domains/chat/utils/message-plain-text";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import { useTranslation } from "@/i18n";
 import { useActiveAssistantId } from "@/assistant/use-active-assistant-id";
@@ -128,7 +128,7 @@ export function MessageHoverActions({
   // Flat plain-text body derived from the message's text blocks (empty for a
   // row deleted on its channel); this is the copy payload and mirrors the
   // daemon's `joinWithSpacing`.
-  const content = useMemo(() => messageCopyText(message), [message]);
+  const content = useMemo(() => messagePlainText(message), [message]);
   const timestamp = useMemo(
     () => latestMessageActivityTimestamp(message),
     [message],

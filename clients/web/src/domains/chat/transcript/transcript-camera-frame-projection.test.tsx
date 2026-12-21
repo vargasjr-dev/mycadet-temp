@@ -71,18 +71,69 @@ describe("camera frame projection through TranscriptRow", () => {
   });
 
   test.each([
-    { name: "deleted user", props: { deletedAt: 0 } },
+    {
+      name: "deleted user",
+      props: {
+        contentBlocks: [
+          {
+            type: "deleted",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            deletedAt: 1725100001000,
+            text: "gone",
+          },
+        ],
+      },
+    },
     {
       name: "reaction",
       props: {
-        reaction: { emoji: "🎉", op: "added", targetMessageId: "target-123" },
+        contentBlocks: [
+          {
+            type: "reaction",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            reaction: { emoji: "🎉", op: "added", targetMessageId: "target" },
+          },
+        ],
       },
     },
-    { name: "system card", props: { isSystemCard: true } },
-    { name: "silent user", props: { isNoResponse: true } },
+    {
+      name: "system card",
+      props: {
+        contentBlocks: [
+          {
+            type: "system_card",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            text: "Summary",
+          },
+        ],
+      },
+    },
+    {
+      name: "silent user",
+      props: {
+        contentBlocks: [
+          {
+            type: "no_response",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        ],
+      },
+    },
     {
       name: "Slack reaction",
       props: {
+        contentBlocks: [
+          {
+            type: "reaction",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            reaction: { emoji: "🎉", op: "added", targetMessageId: "target" },
+          },
+        ],
         slackMessage: {
           channelId: "channel-123",
           channelTs: "1",

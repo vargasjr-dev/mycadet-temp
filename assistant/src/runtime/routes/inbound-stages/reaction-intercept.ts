@@ -36,6 +36,7 @@ import { createApprovalCopyGenerator } from "../../../daemon/approval-generators
 import { findConversation } from "../../../daemon/conversation-registry.js";
 import { getDiskPressureStatus } from "../../../daemon/disk-pressure-guard.js";
 import { classifyDiskPressureTurnPolicy } from "../../../daemon/disk-pressure-policy.js";
+import { taggedReaction } from "../../../daemon/history-text.js";
 import { actorAuthorProvenance } from "../../../daemon/message-provenance.js";
 import { processMessage } from "../../../daemon/process-message.js";
 import { renderReactionHistoryText } from "../../../daemon/reaction-history-render.js";
@@ -438,7 +439,7 @@ function buildReactionWakeTurn(params: {
       processMessage,
       conversationId: params.result.conversationId,
       eventId: params.result.eventId,
-      content,
+      content: taggedReaction(content),
       sourceChannel: params.sourceChannel,
       sourceInterface: params.sourceInterface,
       externalChatId: params.conversationExternalId,

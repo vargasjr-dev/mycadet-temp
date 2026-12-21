@@ -1,3 +1,4 @@
+import type { ConversationContentBlock } from "@mycadet/assistant-api";
 import { describe, expect, test } from "bun:test";
 
 import { mergeAdjacentAssistantMessages } from "@/domains/chat/utils/message-merge";
@@ -32,7 +33,6 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
   test("a card at the page boundary keeps its place without taking over the reply", () => {
     const card = makeAssistant({
       id: "card",
-      isSystemCard: true,
       contentBlocks: [
         {
           type: "system_card",
@@ -45,7 +45,7 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
     const reply = makeAssistant({ id: "reply", ...textBody("Done") });
     const merged = mergeAdjacentAssistantMessages([card, reply]);
     expect(merged).toHaveLength(1);
-    expect(merged[0]?.isSystemCard).toBeUndefined();
+
     expect(merged[0]?.contentBlocks?.map((block) => block.type)).toEqual([
       "system_card",
       "text",
@@ -119,183 +119,47 @@ describe("mergeAdjacentAssistantMessages · happy path", () => {
   });
 });
 
-describe("mergeAdjacentAssistantMessages · legacy row flags", () => {
-  test("provider-error rows never fold, in either direction", () => {
-    // For a legacy message without typed blocks, a fold keeps only the
-    // survivor's metadata, so it would drop the donor's providerError marker
-    // or absorb real assistant text into the marked row.
-    const messages = [
-      makeAssistant({
-        id: "a-1",
-        ...textBody("real answer "),
-        timestamp: 1000,
-      }),
-      makeAssistant({
-        id: "err-1",
-        ...textBody("Your credits ran out."),
-        timestamp: 1010,
-        providerError: {
-          code: "PROVIDER_BILLING",
-          category: "credits_exhausted",
-        },
-      }),
-      makeAssistant({
-        id: "a-2",
-        ...textBody("later answer"),
-        timestamp: 1020,
-      }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "err-1", "a-2"]);
-    expect(result[1]!.providerError).toEqual({
-      code: "PROVIDER_BILLING",
-      category: "credits_exhausted",
-    });
-  });
-
-  test("system-card rows never fold, in either direction", () => {
-    const messages = [
-      makeAssistant({ id: "a-1", ...textBody("speech "), timestamp: 1000 }),
-      makeAssistant({
-        id: "card-1",
-        ...textBody("Context compacted."),
-        timestamp: 1010,
-        isSystemCard: true,
-      }),
-      makeAssistant({ id: "a-2", ...textBody("more speech"), timestamp: 1020 }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "card-1", "a-2"]);
-    expect(result[1]!.isSystemCard).toBe(true);
-  });
-});
-
-/** The turn row a `react_to_message` call leaves behind: activity, no text. */
-function makeReactToolTurn(id: string, timestamp: number): DisplayMessage {
-  return makeAssistant({
-    id,
-    timestamp,
-    toolCalls: [{ id: "tu-1", name: "react_to_message", input: {} }],
-    contentOrder: [{ type: "tool", id: "0" }],
-  });
-}
-
-/** The assistant's own reaction record as `/messages` serves it. */
-function makeReactionRow(id: string, timestamp: number): DisplayMessage {
-  return makeAssistant({
-    id,
-    ...textBody("[reaction]"),
-    timestamp,
-    reaction: {
-      emoji: "eyes",
-      emojiKind: "unicode",
-      emojiName: "👀",
-      op: "added",
-      targetMessageId: "1700000000.111111",
-      selfAuthored: true,
+test("folds adjacent assistant output in order across page boundaries", () => {
+  const blocks = [
+    {
+      type: "system_card",
+      messageId: "source",
+      timestamp: "2026-01-01T00:00:00Z",
+      text: "Summary",
     },
-  });
-}
-
-describe("mergeAdjacentAssistantMessages · reaction rows", () => {
-  test("a reaction row never folds, in either direction", () => {
-    // The fold keeps only the survivor's fields: folded into the preceding
-    // turn, the row's reaction fact is dropped and its stored sentinel text
-    // renders as assistant speech under that turn's activity.
-    const messages = [
-      makeReactToolTurn("a-1", 1000),
-      makeReactionRow("react-1", 1010),
-      makeAssistant({ id: "a-2", ...textBody("later"), timestamp: 1020 }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "react-1", "a-2"]);
-    expect(result[1]!.reaction?.emoji).toBe("eyes");
-    expect(messagePlainText(result[0]!)).not.toContain("[reaction]");
-  });
-
-  test("a reaction row carrying only its Slack view never folds", () => {
-    // The render dispatch classifies a row by either fact
-    // so the fold reads both.
-    const messages = [
-      makeAssistant({ id: "a-1", ...textBody("speech "), timestamp: 1000 }),
-      makeAssistant({
-        id: "react-1",
-        ...textBody("[reaction]"),
-        timestamp: 1010,
-        slackMessage: {
-          channelId: "C0123",
-          channelTs: "1700000000.111111",
-          eventKind: "reaction",
-          reaction: {
-            emoji: "eyes",
-            targetChannelTs: "1700000000.111111",
-            op: "added",
-          },
-        },
-      }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "react-1"]);
-    expect(messagePlainText(result[0]!)).toBe("speech ");
-  });
-});
-
-describe("mergeAdjacentAssistantMessages · no-response rows", () => {
-  test("a deliberate-silence row never folds, in either direction", () => {
-    // Folded into the preceding tool-call turn, the row's marker is dropped
-    // and the turn shows its activity with no sign the assistant chose
-    // silence.
-    const messages = [
-      makeReactToolTurn("a-1", 1000),
-      makeAssistant({ id: "quiet-1", timestamp: 1010, isNoResponse: true }),
-      makeAssistant({ id: "a-2", ...textBody("later"), timestamp: 1020 }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "quiet-1", "a-2"]);
-    expect(result[1]!.isNoResponse).toBe(true);
-  });
-
-  test("a reaction-only turn keeps its three rows apart", () => {
-    // The rows a reaction-only channel turn persists, as the daemon serves
-    // them: the tool call, the silence marker, then the reaction record.
-    const messages = [
-      makeReactToolTurn("a-1", 1000),
-      makeAssistant({ id: "quiet-1", timestamp: 1010, isNoResponse: true }),
-      makeReactionRow("react-1", 1020),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result).toBe(messages);
-  });
-});
-
-describe("mergeAdjacentAssistantMessages · channel-deleted rows", () => {
-  test("a row deleted on its channel never folds, in either direction", () => {
-    // The fold keeps
-    // only the survivor's fields, so it would drop the donor's deletion or
-    // spread the survivor's tombstone over text the channel still shows.
-    const messages = [
-      makeAssistant({
-        id: "a-1",
-        ...textBody("still visible "),
-        timestamp: 1000,
-      }),
-      makeAssistant({
-        id: "gone-1",
-        ...textBody("removed from the channel"),
-        timestamp: 1010,
-        deletedAt: 1725100001000,
-      }),
-      makeAssistant({
-        id: "a-2",
-        ...textBody("also visible"),
-        timestamp: 1020,
-      }),
-    ];
-    const result = mergeAdjacentAssistantMessages(messages);
-    expect(result.map((m) => m.id)).toEqual(["a-1", "gone-1", "a-2"]);
-    expect(result[1]!.deletedAt).toBe(1725100001000);
-    expect(messagePlainText(result[0]!)).toBe("still visible ");
-  });
+    {
+      type: "no_response",
+      messageId: "source",
+      timestamp: "2026-01-01T00:00:00Z",
+    },
+    {
+      type: "reaction",
+      messageId: "source",
+      timestamp: "2026-01-01T00:00:00Z",
+      reaction: { emoji: "🎉", op: "added", targetMessageId: "target" },
+    },
+    {
+      type: "deleted",
+      messageId: "source",
+      timestamp: "2026-01-01T00:00:00Z",
+      deletedAt: 1725100001000,
+      text: "gone",
+    },
+    {
+      type: "provider_error",
+      messageId: "source",
+      timestamp: "2026-01-01T00:00:00Z",
+      providerError: { code: "failure" },
+      text: "Failed",
+    },
+  ] satisfies ConversationContentBlock[];
+  const result = mergeAdjacentAssistantMessages(
+    blocks.map((block, i) =>
+      makeAssistant({ id: String(i), contentBlocks: [block] }),
+    ),
+  );
+  expect(result).toHaveLength(1);
+  expect(result[0]?.contentBlocks).toEqual(blocks);
 });
 
 describe("mergeAdjacentAssistantMessages · referential stability", () => {

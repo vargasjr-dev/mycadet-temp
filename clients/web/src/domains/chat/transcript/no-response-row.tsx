@@ -1,13 +1,6 @@
 import { useTranslation } from "@/i18n";
 
-/**
- * Quiet standalone marker for a turn whose whole reply was deliberate
- * silence (flagged `isNoResponse`: the assistant output the no-response
- * sentinel as its entire reply). Renders fixed copy rather than the row's
- * content, which is the raw sentinel kept for the model's own history.
- * The row's presence is what resolves the pending-response state, so
- * silence reads as a decision instead of a reply that never arrives.
- */
+/** A deliberate-silence block resolves the turn without displaying sentinel text. */
 export function NoResponseRow() {
   const { t } = useTranslation("chat");
   return (

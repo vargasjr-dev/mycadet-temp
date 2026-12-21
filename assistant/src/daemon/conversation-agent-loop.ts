@@ -6,7 +6,6 @@
  * completion event emission.  The Conversation class delegates its
  * runAgentLoop method here, passing itself as the loop context.
  */
-
 import { isNoResponseOnlyText } from "@mycadet/service-contracts/no-response";
 import { v4 as uuid } from "uuid";
 
@@ -145,6 +144,7 @@ import { recordUsage } from "./conversation-usage.js";
 import { resolveTurnTimezoneContext } from "./date-context.js";
 import { getDiskPressureStatus } from "./disk-pressure-guard.js";
 import { classifyDiskPressureTurnPolicy } from "./disk-pressure-policy.js";
+import { taggedHistoryText } from "./history-text.js";
 import {
   registerInflightTurn,
   unregisterInflightTurn,
@@ -1850,7 +1850,11 @@ export async function runAgentLoopImpl(
         // already corresponds to a finalized row.
         state.lastAssistantMessageId = errorRow.id;
         state.assistantRowAwaitingFinalization = false;
-        newMessages.push(errorAssistantMessage);
+        newMessages.push(
+          createAssistantMessage(
+            taggedHistoryText("provider_error", persistedErrorText),
+          ),
+        );
         // Pipe the just-assigned message id into any orphaned LLM request log
         // row(s) for this turn. The success path links rows via
         // `handleMessageComplete` -> `backfillMessageIdOnLogs`, but provider-

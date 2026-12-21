@@ -447,8 +447,14 @@ describe("resolveResponseArtifacts", () => {
       message: {
         id: "a2",
         role: "assistant",
-        isSystemCard: true,
-        contentBlocks: [{ type: "text", text: "Context compacted." }],
+        contentBlocks: [
+          {
+            type: "system_card",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            text: "Summary",
+          },
+        ],
       },
     };
     const items = [
@@ -473,12 +479,15 @@ describe("resolveResponseArtifacts", () => {
         message: {
           id: key,
           role: "assistant",
-          isSystemCard: true,
           toolCalls,
-          contentBlocks: toolCalls.map(
-            (toolCall) =>
-              ({ type: "tool_use", toolCall }) as ConversationContentBlock,
-          ),
+          contentBlocks: [
+            {
+              type: "system_card",
+              messageId: "source",
+              timestamp: "2026-01-01T00:00:00Z",
+              text: "Summary",
+            },
+          ],
         },
       }) as TranscriptItem;
     const items = [

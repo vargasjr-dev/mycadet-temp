@@ -1,5 +1,6 @@
 import { createAssistantMessage } from "../../agent/message-types.js";
 import type { AssistantEvent } from "../../api/index.js";
+import { taggedHistoryText } from "../../daemon/history-text.js";
 import {
   addMessage,
   recordConversationPersistedSeq,
@@ -91,7 +92,10 @@ export async function persistSystemCard(opts: {
   }
   recordConversationPersistedSeq(conversationId, getCurrentSeq());
   publishConversationMessagesChanged(conversationId);
-  return { id: persistedAssistant.id, message: assistantMsg };
+  return {
+    id: persistedAssistant.id,
+    message: createAssistantMessage(taggedHistoryText("system_card", text)),
+  };
 }
 
 /**

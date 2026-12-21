@@ -16,8 +16,10 @@ import type {
   ConversationMessageSurface,
   ConversationMessageToolCall,
 } from "../../api/responses/conversation-message.js";
-import { ConversationContentBlockSchema } from "../../api/responses/conversation-message.js";
-import { ConfirmationDecisionSchema } from "../../api/responses/conversation-message.js";
+import {
+  ConfirmationDecisionSchema,
+  ConversationMessageSurfaceSchema,
+} from "../../api/responses/conversation-message.js";
 import { getConfig } from "../../config/loader.js";
 import type { LLMCallSite, Speed } from "../../config/schemas/llm.js";
 import {
@@ -30,6 +32,7 @@ import type { SecretPromptResult } from "../../permissions/secret-prompt-types.j
 import type { ConversationCreateType } from "../../persistence/conversation-types.js";
 import { resolveMediaSourceData } from "../../providers/media-resolve.js";
 import { isPlaceholderSentinelText } from "../../providers/placeholder-sentinels.js";
+import type { ContentBlock } from "../../providers/types.js";
 import type { MediaSource } from "../../providers/types.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import type { AuthContext } from "../../runtime/auth/types.js";
@@ -457,8 +460,8 @@ export function renderHistoryContent(
   messageId?: string,
   locale?: SupportedLocale,
 ): RenderedHistoryContent {
-  const content = rawContent;
-  if (!Array.isArray(content)) {
+  if (!Array.isArray(rawContent)) {
+    const content = rawContent;
     let text: string;
     if (content == null) {
       text = "";
@@ -484,6 +487,7 @@ export function renderHistoryContent(
     };
   }
 
+  const content: ContentBlock[] = rawContent;
   const textParts: string[] = [];
   const attachmentParts: string[] = [];
   const attachments: HistoryAttachmentRef[] = [];
@@ -562,21 +566,11 @@ export function renderHistoryContent(
       block.type === "no_response"
     ) {
       finalizeSegment();
-      // Strip storage-only fields (notably a deleted post's original blocks).
-      const parsed = ConversationContentBlockSchema.safeParse(block);
-      if (!parsed.success) {
-        continue;
-      }
-      const visible = parsed.data;
-      if ("text" in visible) {
-        visible.text = unwrapExternalContentForDisplay(
-          neutralizeRedactedSentinels(
-            locale
-              ? resolveStoredMessageText(visible.text, locale)
-              : visible.text,
-          ),
-        );
-      }
+      // Apply the same display-only localization and redaction as ordinary text.
+      const visible =
+        "text" in block
+          ? { ...block, text: displayTextForHistory(block.text, locale) }
+          : block;
       // Channel delivery also reads the plain-text view of each persisted row.
       if (visible.type === "system_card" || visible.type === "provider_error") {
         textParts.push(visible.text);
@@ -596,7 +590,9 @@ export function renderHistoryContent(
           typeof block.surfaceType === "string" ? block.surfaceType : "",
         title: typeof block.title === "string" ? block.title : undefined,
         data: isRecord(block.data) ? block.data : {},
-        actions: Array.isArray(block.actions) ? block.actions : undefined,
+        actions: ConversationMessageSurfaceSchema.shape.actions.safeParse(
+          block.actions,
+        ).data,
         display: typeof block.display === "string" ? block.display : undefined,
         persistent: block.persistent === true ? true : undefined,
         completed: block.completed === true ? true : undefined,
@@ -642,18 +638,11 @@ export function renderHistoryContent(
       // redactor-authored. Everything else is neutralized here at the read
       // boundary, the same belt-and-suspenders posture as the
       // `<no_response/>` and placeholder-sentinel strips below.
-      const rawText =
-        typeof block._redactionVersion === "number" &&
-        block._redactionVersion >= SENTINEL_REDACTION_VERSION
-          ? locale
-            ? resolveStoredMessageText(block.text, locale)
-            : block.text
-          : neutralizeRedactedSentinels(
-              locale
-                ? resolveStoredMessageText(block.text, locale)
-                : block.text,
-            );
-      const displayText = unwrapExternalContentForDisplay(rawText);
+      const displayText = displayTextForHistory(
+        block.text,
+        locale,
+        block._redactionVersion,
+      );
       // Skip empty/whitespace-only text blocks. During streaming the client
       // discards empty text deltas (guard !text.isEmpty), so including them
       // here produces a contentOrder that differs from the live streaming
@@ -1196,4 +1185,17 @@ export function compareSemver(a: string, b: string): number {
     return 1;
   }
   return comparePreRelease(pa.pre!, pb.pre!);
+}
+
+function displayTextForHistory(
+  text: string,
+  locale?: SupportedLocale,
+  version?: unknown,
+): string {
+  const localized = locale ? resolveStoredMessageText(text, locale) : text;
+  return unwrapExternalContentForDisplay(
+    typeof version === "number" && version >= SENTINEL_REDACTION_VERSION
+      ? localized
+      : neutralizeRedactedSentinels(localized),
+  );
 }

@@ -171,13 +171,13 @@ export const TranscriptRow = memo(function TranscriptRow({
     case "message": {
       const { message } = item;
       const only =
-        message.contentBlocks?.length === 1
+        !item.cameraFrames?.length && message.contentBlocks?.length === 1
           ? message.contentBlocks[0]
           : undefined;
       // A row deleted on its channel renders as a tombstone whatever else it
       // is: the channel no longer shows it, so neither does the transcript.
       // The shell keeps the row addressable and its content behind Inspect.
-      if (only?.type === "deleted" || message.deletedAt != null) {
+      if (only?.type === "deleted") {
         return (
           <SubstitutedMessageShell
             message={item.message}
@@ -190,10 +190,8 @@ export const TranscriptRow = memo(function TranscriptRow({
       }
       // Daemon-authored status cards render as standalone system notices,
       // outside the persona bubble/avatar/hover-action machinery.
-      if (only?.type === "system_card" || message.isSystemCard) {
-        return (
-          <SystemCardRow message={item.message} assistantId={assistantId} />
-        );
+      if (only?.type === "system_card") {
+        return <SystemCardRow text={only.text} assistantId={assistantId} />;
       }
       // A deliberate-silence turn renders as a quiet marker with fixed copy
       // inside the standard message shell, so deep links, scrolling, and
@@ -201,25 +199,18 @@ export const TranscriptRow = memo(function TranscriptRow({
       // A reaction row renders as a quiet line from its projected fact,
       // never the stored sentinel text. Slack-shaped rows keep their richer
       // Slack transcript line inside the ordinary body path.
-      if (
-        (only?.type === "reaction" || message.reaction) &&
-        !message.slackMessage
-      ) {
+      if (only?.type === "reaction" && !message.slackMessage) {
         return (
           <SubstitutedMessageShell
             message={item.message}
             conversationId={conversationId}
             onInspectMessage={onInspectMessage}
           >
-            <ReactionLineRow
-              reaction={
-                only?.type === "reaction" ? only.reaction : message.reaction
-              }
-            />
+            <ReactionLineRow reaction={only.reaction} />
           </SubstitutedMessageShell>
         );
       }
-      if (only?.type === "no_response" || message.isNoResponse) {
+      if (only?.type === "no_response") {
         return (
           <SubstitutedMessageShell
             message={item.message}

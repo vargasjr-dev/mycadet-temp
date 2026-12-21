@@ -47,6 +47,10 @@ export interface EphemeralMetaResult {
   text: string;
 }
 
+export type MessageReaction = Extract<
+  ConversationContentBlock,
+  { type: "reaction" }
+>["reaction"];
 export interface DisplayMessage {
   id: string;
   /**
@@ -134,29 +138,10 @@ export interface DisplayMessage {
    *  the transcript like {@link isSubagentNotification}. */
   isAcpNotification?: boolean;
   isBackgroundEventNotification?: boolean;
-  isSystemCard?: boolean;
-  /** Deliberate-silence turn: the whole reply was the no-response sentinel.
-   *  Mirrors `ConversationMessage["noResponse"]`; renders as a quiet marker
-   *  and counts as the turn's reply. */
-  isNoResponse?: boolean;
   /** Standalone ambient camera frame, mirrored from the persisted row's
    *  `ConversationMessage["cameraFrame"]`. The transcript folds frame runs
    *  into the following user row; never inferred from text. */
   isCameraFrame?: boolean;
-  /** Reaction row, either direction; renders as a reaction line, never the
-   *  stored sentinel text. */
-  reaction?: ConversationMessage["reaction"];
-  /** Provider-failure notice metadata, carried from the wire
-   *  `ConversationMessage["providerError"]`. `code` is the stable classified
-   *  error code (e.g. `"PROVIDER_BILLING"`), `category` the classified
-   *  category (e.g. `"credits_exhausted"`). Credits-exhausted rows render as
-   *  the upsell card instead of a persona bubble; other categories keep the
-   *  plain rendering. */
-  providerError?: { code?: string; category?: string };
-  /** Unix ms at which the message was deleted on its channel after the
-   *  daemon stored it. Mirrors `ConversationMessage["deletedAt"]`; renders as
-   *  a tombstone in place of the stored content, which stays for Inspect. */
-  deletedAt?: number;
 }
 
 /**

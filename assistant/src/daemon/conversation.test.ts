@@ -164,6 +164,46 @@ describe("loadFromDb with historyStrippedAt", () => {
     mockConversation = null;
   });
 
+  test("tags harness output without treating it as assistant speech", async () => {
+    const source = { messageId: "a", timestamp: new Date(0).toISOString() };
+    mockDbMessages = [
+      {
+        id: "u",
+        role: "user",
+        createdAt: 1,
+        content: [{ ...source, type: "deleted", text: "gone", deletedAt: 2 }],
+      },
+      {
+        id: "a",
+        role: "assistant",
+        createdAt: 3,
+        content: [
+          { type: "text", text: "Answer" },
+          { ...source, type: "system_card", text: "A & </system_card>" },
+          {
+            ...source,
+            type: "provider_error",
+            text: "Offline",
+            providerError: {},
+          },
+          { ...source, type: "no_response" },
+          { ...source, type: "deleted", deletedAt: 4, text: "Previous reply" },
+        ],
+      },
+    ];
+    const conversation = makeConversation();
+    await conversation.loadFromDb();
+    const rows = conversation.getMessages();
+    expect(textBlocks(rows[0].content)).toEqual(["<deleted/>"]);
+    expect(textBlocks(rows[1].content)).toEqual([
+      "Answer",
+      "<system_card>A &amp; &lt;/system_card&gt;</system_card>",
+      "<provider_error>Offline</provider_error>",
+      "<no_response/>",
+      "<deleted>Previous reply</deleted>",
+    ]);
+  });
+
   test("strips injection prefixes from pre-strip user content", async () => {
     const historyStrippedAt = 1000;
     mockConversation = {

@@ -186,6 +186,7 @@ import {
   createWireToolSurfaceRecorder,
 } from "./conversation-tool-setup.js";
 import { canonicalizeTimeZone } from "./date-context.js";
+import { taggedHistoryText, taggedReaction } from "./history-text.js";
 import { HostCuProxy } from "./host-cu-proxy.js";
 import { shouldAttachHostProxyForCapability } from "./host-proxy-preactivation.js";
 import { filterMessagesForUntrustedActor } from "./message-provenance.js";
@@ -1437,52 +1438,58 @@ export class Conversation {
     const parsedMessages: Message[] = slicedDbMessages.map((m, index, arr) => {
       const isPreStripped = index < preStrippedCount;
       const role = m.role;
-      let content = m.content.flatMap(providerBlocks);
-
+      // Channel metadata also covers earlier rows whose text predates typed
+      // blocks. Never replay a retracted user's text into a model prompt.
+      const channel =
+        m.metadata && /reaction|deletedAt/.test(m.metadata)
+          ? readProviderMetadata(m.metadata)
+          : undefined;
+      const reaction =
+        channel?.eventKind === "reaction"
+          ? renderReactionHistoryText(channel, resolveReactionTarget, {
+              selfAuthored: role === "assistant",
+            })
+          : null;
+      let content: ContentBlock[];
+      if (channel?.deletedAt !== undefined && role === "user") {
+        content = [{ type: "text", text: "<deleted/>" }];
+      } else if (reaction && channel?.deletedAt === undefined) {
+        content = [{ type: "text", text: taggedReaction(reaction) }];
+      } else {
+        content = m.content.map((block): ContentBlock => {
+          switch (block.type) {
+            case "text":
+              return channel?.deletedAt === undefined
+                ? block
+                : {
+                    type: "text",
+                    text: taggedHistoryText("deleted", block.text),
+                  };
+            case "deleted":
+              return {
+                type: "text",
+                text:
+                  role === "assistant"
+                    ? taggedHistoryText("deleted", block.text)
+                    : "<deleted/>",
+              };
+            case "reaction":
+              return { type: "text", text: "<reaction/>" };
+            case "system_card":
+            case "provider_error":
+              return {
+                type: "text",
+                text: taggedHistoryText(block.type, block.text),
+              };
+            case "no_response":
+              return { type: "text", text: "<no_response/>" };
+            default:
+              return block;
+          }
+        });
+      }
       content = reinjectAttachmentPathAnnotations(content, role, m.metadata);
       content = reinjectInterruptTurnNote(content, role, m.metadata);
-
-      // Resolve reaction targets and apply channel deletion rules at model
-      // load time. Both channel envelopes carry these keys literally.
-      if (
-        m.metadata &&
-        (m.metadata.includes("reaction") || m.metadata.includes("deletedAt"))
-      ) {
-        const providerMeta = readProviderMetadata(m.metadata);
-        if (providerMeta?.eventKind === "reaction") {
-          const rendered = renderReactionHistoryText(
-            providerMeta,
-            resolveReactionTarget,
-            // An assistant-role reaction row is the assistant's own act,
-            // persisted by the react tool.
-            { selfAuthored: role === "assistant" },
-          );
-          if (rendered) {
-            content = [{ type: "text", text: rendered }];
-          }
-        } else if (role === "user" && providerMeta?.deletedAt !== undefined) {
-          // Neutral marker, no actor: Discord deletes can be authorless
-          // (`actorUnattributed`), so the marker never claims who deleted.
-          content = [{ type: "text", text: "[This message was deleted]" }];
-        } else if (
-          role === "assistant" &&
-          providerMeta?.deletedAt !== undefined
-        ) {
-          // The assistant's own deleted post keeps its content: erasure is
-          // how a retracted USER message is honored, but rewriting what the
-          // assistant said would falsify its memory of its own output. The
-          // rendered fact is visibility: the message no longer exists on the
-          // channel, so the assistant should not refer to it as something
-          // participants can see.
-          content = [
-            ...content,
-            {
-              type: "text",
-              text: "[This message was deleted from the channel and is no longer visible to participants]",
-            },
-          ];
-        }
-      }
 
       // Re-inject persisted injection blocks from metadata so it survives
       // conversation reloads (eviction, restart, fork).
@@ -3394,21 +3401,5 @@ export class Conversation {
 
   isWorkspaceTopLevelDirty(): boolean {
     return this.workspaceTopLevelDirty;
-  }
-}
-
-// Restore provider-native content before applying channel visibility and attribution.
-function providerBlocks(block: ContentBlock): ContentBlock[] {
-  switch (block.type) {
-    case "system_card":
-    case "provider_error":
-      return [{ type: "text", text: block.text }];
-    case "no_response":
-    case "deleted":
-      return block.originalContent.flatMap(providerBlocks);
-    case "reaction":
-      return [{ type: "text", text: "[reaction]" }];
-    default:
-      return [block];
   }
 }

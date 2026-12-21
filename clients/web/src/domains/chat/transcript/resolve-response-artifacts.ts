@@ -101,7 +101,8 @@ function touchedArtifacts(response: MessageItem[]): ResponseArtifact[] {
  * one anchors its cards on the last ordinary message instead.
  */
 function canAnchorCards(item: MessageItem): boolean {
-  return !item.message.isSystemCard;
+  const blocks = item.message.contentBlocks;
+  return !(blocks?.length === 1 && blocks[0]?.type === "system_card");
 }
 
 /**

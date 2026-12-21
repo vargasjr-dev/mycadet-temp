@@ -2459,6 +2459,13 @@ describe("handleListMessages system-card projection", () => {
         deletedAt: 42,
       }),
     });
+    insertLegacyAttachmentRow(
+      deleted.id,
+      "removed.txt",
+      "text/plain",
+      "YQ==",
+      "file",
+    );
     const reaction = await add("[reaction]", {
       messageKind: "reaction",
       providerMeta: JSON.stringify({
@@ -2559,7 +2566,7 @@ describe("handleListMessages system-card projection", () => {
     expect(getMessageById(silent.id)?.content).toMatchObject([
       {
         type: "no_response",
-        originalContent: [{ type: "text", text: "<no_response/>" }],
+        messageId: silent.id,
       },
     ]);
     const response = await handleListMessages({

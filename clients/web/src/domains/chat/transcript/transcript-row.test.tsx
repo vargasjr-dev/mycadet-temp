@@ -19,12 +19,19 @@ describe("TranscriptRow reaction dispatch", () => {
       id: "m-react",
       role: "assistant",
       ...textBody("[reaction]"),
-      reaction: {
-        emoji: "🎉",
-        op: "added",
-        targetMessageId: "555.1",
-        selfAuthored: true,
-      },
+      contentBlocks: [
+        {
+          type: "reaction",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          reaction: {
+            emoji: "🎉",
+            op: "added",
+            targetMessageId: "555.1",
+            selfAuthored: true,
+          },
+        },
+      ],
     };
     const { getByTestId, queryByText, container } = render(
       <TranscriptRow
@@ -42,12 +49,19 @@ describe("TranscriptRow reaction dispatch", () => {
     const message: DisplayMessage = {
       id: "m-react-custom",
       role: "assistant",
-      reaction: {
-        emoji: "<:vex:12345>",
-        op: "added",
-        targetMessageId: "555.2",
-        selfAuthored: true,
-      },
+      contentBlocks: [
+        {
+          type: "reaction",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          reaction: {
+            emoji: "<:vex:12345>",
+            op: "added",
+            targetMessageId: "555.2",
+            selfAuthored: true,
+          },
+        },
+      ],
     };
     const { getByTestId } = render(
       <TranscriptRow
@@ -94,14 +108,17 @@ describe("TranscriptRow reaction dispatch", () => {
 });
 
 describe("TranscriptRow deliberate-silence dispatch", () => {
-  test("an isNoResponse message renders the quiet marker in the message shell", () => {
-    // The wire shape: the route strips sentinel text from projected content,
-    // so a silent row arrives with the flag and no text. The marker must not
-    // depend on content, and the shell must keep the row addressable.
+  test("a silence block renders the quiet marker in the message shell", () => {
     const message: DisplayMessage = {
       id: "m-silent",
       role: "assistant",
-      isNoResponse: true,
+      contentBlocks: [
+        {
+          type: "no_response",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+        },
+      ],
     };
     const { getByTestId, container } = render(
       <TranscriptRow
@@ -116,12 +133,18 @@ describe("TranscriptRow deliberate-silence dispatch", () => {
     ).toBeTruthy();
   });
 
-  test("a flagged row that still carries sentinel text never renders it", () => {
+  test("a silence block that still carries sentinel text never renders it", () => {
     const message: DisplayMessage = {
       id: "m-silent-2",
       role: "assistant",
       ...textBody("<no_response/>"),
-      isNoResponse: true,
+      contentBlocks: [
+        {
+          type: "no_response",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+        },
+      ],
     };
     const { queryByText } = render(
       <TranscriptRow
@@ -141,7 +164,15 @@ describe("TranscriptRow channel-deletion dispatch", () => {
       id: "m-deleted",
       role: "user",
       ...textBody("the text Slack no longer shows"),
-      deletedAt: 1725100001000,
+      contentBlocks: [
+        {
+          type: "deleted",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          deletedAt: 1725100001000,
+          text: "gone",
+        },
+      ],
     };
     const { getByTestId, queryByText, container } = render(
       <TranscriptRow
@@ -162,17 +193,19 @@ describe("TranscriptRow channel-deletion dispatch", () => {
       id: "m-deleted-slack",
       role: "assistant",
       ...textBody("a reply later removed"),
-      deletedAt: 1725100001000,
+      contentBlocks: [
+        {
+          type: "deleted",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          deletedAt: 1725100001000,
+          text: "gone",
+        },
+      ],
       slackMessage: {
         channelId: "C1",
         channelTs: "1725100000.000100",
         eventKind: "message",
-      },
-      reaction: {
-        emoji: "🎉",
-        op: "added",
-        targetMessageId: "555.1",
-        selfAuthored: true,
       },
     };
     const { getByTestId, queryByTestId, queryByText } = render(

@@ -1,12 +1,9 @@
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
-/**
- * Whether the message was deleted on its channel after the daemon stored it.
- * The row keeps its content for Inspect; every renderer and merge step that
- * must treat the row as a tombstone reads this one predicate.
- */
-export function isChannelDeleted(
-  message: Pick<DisplayMessage, "deletedAt">,
-): boolean {
-  return message.deletedAt != null;
+/** A mixed reply can still carry visible text and attachments. */
+export function isChannelDeleted(message: DisplayMessage): boolean {
+  return (
+    message.contentBlocks?.length === 1 &&
+    message.contentBlocks[0]?.type === "deleted"
+  );
 }
