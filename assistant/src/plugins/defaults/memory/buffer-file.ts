@@ -18,6 +18,13 @@
 // longer than one synchronous stretch and never lets an append land where
 // it cannot see it:
 //
+// Windows cannot replace a file while its read handle is open. There both
+// writers take a short SQLite write lock beside the buffer, and the consumer
+// reads and closes the file before replacing it. The OS releases the lock if
+// either writer exits unexpectedly.
+//
+// On POSIX:
+//
 //   1. Open the file and keep the descriptor: it pins the inode the path
 //      names at that moment (call it O).
 //   2. Read O through that descriptor, remove the consumed entries from what
@@ -74,6 +81,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { Database } from "bun:sqlite";
 
 import { getErrorCode } from "../../../util/error-details.js";
 import {
@@ -120,7 +128,13 @@ export function appendBufferAndArchive(args: {
   mkdirSync(archiveDir, { recursive: true });
 
   const bufferPath = join(rootDir, "buffer.md");
-  appendFileSync(bufferPath, entry, "utf-8");
+  if (process.platform === "win32") {
+    withBufferWriteLock(bufferPath, () =>
+      appendFileSync(bufferPath, entry, "utf-8"),
+    );
+  } else {
+    appendFileSync(bufferPath, entry, "utf-8");
+  }
 
   const yyyy = now.getFullYear();
   const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -175,8 +189,8 @@ export interface ConsumeBufferEntriesResult {
  * one copy. An entry that is absent from the live file is counted, never
  * searched for elsewhere. A missing file consumes nothing.
  *
- * The critical section (read through a pinned descriptor, rewrite via temp
- * file + rename) is synchronous; the drain of late appends to the replaced
+ * The critical section (read and replace via temp file + rename) is
+ * synchronous. On POSIX the drain of late appends to the replaced
  * inode follows, with a second drain after `lateAppendGraceMs`. See the
  * module header for why this is lossless and what the residual is.
  *
@@ -189,53 +203,53 @@ export async function consumeBufferEntries(
   consumed: readonly BufferEntryLines[],
   options: { lateAppendGraceMs?: number } = {},
 ): Promise<ConsumeBufferEntriesResult> {
-  const graceMs = options.lateAppendGraceMs ?? LATE_APPEND_GRACE_MS;
   const pending = consumed.map(bufferEntryText);
+  const noLateAppends = {
+    lateAppendBytesRecovered: 0,
+    unrecoveredLateAppendBytes: 0,
+    lateAppendDrainFailed: false,
+  };
+  const missing = {
+    removed: 0,
+    alreadyAbsent: pending.length,
+    ...noLateAppends,
+  };
 
+  if (process.platform === "win32") {
+    // A missing buffer in a missing directory is a no-op as on POSIX.
+    if (!existsSync(dirname(bufferPath))) {
+      return missing;
+    }
+    return withBufferWriteLock(bufferPath, () => {
+      let before: Buffer;
+      try {
+        before = readFileSync(bufferPath);
+      } catch (err) {
+        if (getErrorCode(err) === "ENOENT") {
+          return missing;
+        }
+        throw err;
+      }
+      const removed = replaceBuffer(bufferPath, before, pending);
+      return { removed, alreadyAbsent: pending.length, ...noLateAppends };
+    });
+  }
+
+  const graceMs = options.lateAppendGraceMs ?? LATE_APPEND_GRACE_MS;
   let fd: number;
   try {
     fd = openSync(bufferPath, "r");
   } catch (err) {
     if (getErrorCode(err) === "ENOENT") {
-      return {
-        removed: 0,
-        alreadyAbsent: pending.length,
-        lateAppendBytesRecovered: 0,
-        unrecoveredLateAppendBytes: 0,
-        lateAppendDrainFailed: false,
-      };
+      return missing;
     }
     throw err;
   }
 
   try {
-    // Synchronous critical section: nothing in this process runs between
-    // the read and the rename.
     const before = readFileSync(fd);
     let drainedTo = before.length;
-    const live = splitBufferContent(before.toString("utf-8"));
-    const remaining: BufferEntryLines[] = [];
-    let removed = 0;
-    for (const entry of live) {
-      const index = pending.indexOf(bufferEntryText(entry));
-      if (index === -1) {
-        remaining.push(entry);
-        continue;
-      }
-      pending.splice(index, 1);
-      removed += 1;
-    }
-    const tmpPath = join(
-      dirname(bufferPath),
-      `.buffer.md.${process.pid}.${Date.now()}.tmp`,
-    );
-    writeFileSync(tmpPath, joinBufferEntries(remaining), "utf-8");
-    try {
-      renameSync(tmpPath, bufferPath);
-    } catch (err) {
-      unlinkSafely(tmpPath);
-      throw err;
-    }
+    const removed = replaceBuffer(bufferPath, before, pending);
 
     // Drain: appends that landed on the replaced inode after the read. The
     // rename has committed, so from here nothing throws: a copy that fails
@@ -343,6 +357,53 @@ export async function consumeBufferEntries(
       );
     }
   }
+}
+
+/**
+ * SQLite coordinates the two processes and releases the write reservation
+ * on close or process exit. This sidecar stores no application data.
+ */
+function withBufferWriteLock<T>(bufferPath: string, write: () => T): T {
+  const lock = new Database(
+    join(dirname(bufferPath), ".buffer-write-lock.sqlite"),
+  );
+  try {
+    lock.exec("PRAGMA busy_timeout = 2000");
+    lock.exec("BEGIN IMMEDIATE");
+    return write();
+  } finally {
+    lock.close();
+  }
+}
+
+function replaceBuffer(
+  bufferPath: string,
+  before: Buffer,
+  pending: string[],
+): number {
+  const remaining: BufferEntryLines[] = [];
+  let removed = 0;
+  for (const entry of splitBufferContent(before.toString("utf-8"))) {
+    const index = pending.indexOf(bufferEntryText(entry));
+    if (index === -1) {
+      remaining.push(entry);
+      continue;
+    }
+    pending.splice(index, 1);
+    removed += 1;
+  }
+  const tmpPath = join(
+    dirname(bufferPath),
+    `.buffer.md.${process.pid}.${Date.now()}.tmp`,
+  );
+  try {
+    writeFileSync(tmpPath, joinBufferEntries(remaining), "utf-8");
+    renameSync(tmpPath, bufferPath);
+  } catch (err) {
+    unlinkSafely(tmpPath);
+    throw err;
+  }
+  return removed;
 }
 
 function unlinkSafely(path: string): void {
