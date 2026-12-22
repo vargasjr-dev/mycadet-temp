@@ -19,7 +19,7 @@ class FakeWebSocket {
   static readonly CLOSED = 3;
 
   url: string;
-  binaryType = "blob";
+  binaryType: BinaryType = "blob";
   sent: SentMessage[] = [];
   closed = false;
   // Sockets start life CONNECTING, exactly like a real WebSocket.
@@ -78,8 +78,7 @@ class FakeWebSocket {
 }
 
 function makeClient(connectTimeoutMs = 10_000) {
-  const factory = (url: string) =>
-    new FakeWebSocket(url) as unknown as WebSocket;
+  const factory = (path: string) => new FakeWebSocket(path);
   const client = new LiveVoiceChannelClient({
     webSocketFactory: factory,
     connectTimeoutMs,

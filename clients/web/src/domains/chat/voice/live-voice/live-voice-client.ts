@@ -243,11 +243,11 @@ const DEFAULT_SESSION_CONTROLS: readonly LiveVoiceSessionControl[] = [
   "mute",
 ];
 
-/** Factory so tests can inject a mock WebSocket. Defaults to the global. */
-export type WebSocketFactory = (url: string) => WebSocket;
+/** Opens a Voice Mode transport for a path on the serving origin. */
+export type WebSocketFactory = (path: string) => VoiceSocket;
 
 export interface LiveVoiceChannelClientOptions {
-  /** Override the WebSocket constructor (tests). */
+  /** Override the voice transport factory (tests). */
   webSocketFactory?: WebSocketFactory;
   /** Override the connect timeout (tests). */
   connectTimeoutMs?: number;
