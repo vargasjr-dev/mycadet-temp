@@ -34,7 +34,9 @@ export function openDesktopVoiceSocket(path: string): VoiceSocket {
     },
   };
   const transport = bridge.connect(path, (event) => {
-    if (readyState === WebSocket.CLOSED) return;
+    if (readyState === WebSocket.CLOSED) {
+      return;
+    }
     switch (event.type) {
       case "open":
         readyState = WebSocket.OPEN;

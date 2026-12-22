@@ -185,7 +185,7 @@ function makeWorkspace(): string {
 }
 
 /** Seed the one assistant entry the served config resolves from the lockfile. */
-function seedAssistant(name = "Homelab"): void {
+function seedAssistant(name = "Homelab", cloud: "local" | "custom" = "local"): void {
   const path = resolveLockfilePath();
   realFs.mkdirSync(join(path, ".."), { recursive: true });
   realFs.writeFileSync(
@@ -195,9 +195,10 @@ function seedAssistant(name = "Homelab"): void {
         {
           assistantId: "assistant-1",
           name,
-          cloud: "local",
+          cloud,
           port: 7830,
           localUrl: "http://127.0.0.1:7830",
+          ...(cloud === "custom" ? { ipAddress: "127.0.0.1" } : {}),
         },
       ],
       activeAssistant: "assistant-1",
@@ -847,10 +848,19 @@ describe("the app server's routes", () => {
       server,
     );
     expect(upgraded).toHaveLength(2);
-    const voice = upgraded[1]!.data as { upstream: WebSocket };
-    expect(voice.upstream.url).toBe(
-      "ws://127.0.0.1:7830/v1/assistants/assistant-1/live-voice?conversationId=conv-1",
+    expect(upgraded[1]?.data).toMatchObject({
+      upstream: {
+        url: "ws://127.0.0.1:7830/v1/assistants/assistant-1/live-voice?conversationId=conv-1",
+      },
+    });
+
+    seedAssistant("Remote", "custom");
+    const remoteOtherAssistant = await handler(
+      upgradeRequest("/v1/assistants/other/live-voice"),
+      server,
     );
+    expect(remoteOtherAssistant.status).toBe(404);
+    expect(upgraded).toHaveLength(2);
   });
 });
 

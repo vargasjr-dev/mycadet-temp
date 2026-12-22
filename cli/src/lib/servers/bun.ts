@@ -14,15 +14,11 @@ import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/in
 
 import {
   forwardOperatorRequest,
-  getGuardianAccessToken,
   servedAssistantFromLockfile,
   servedConfigFromLockfile,
   readLockfile,
 } from "@mycadet/local-mode";
-import {
-  getGatewayUrl,
-  isLoopbackGatewayCloud,
-} from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/local-mode/contract";
 
 import {
   appOrigins,
@@ -420,11 +416,11 @@ type RelayData = {
  * tunnel-lost code the gateway's own bridge uses, so the client reads the
  * difference between "closed" and "lost".
  */
-async function upgradeToGateway(
+function upgradeToGateway(
   request: Request,
   server: AppServerHandle,
   authorizedHeaders: Headers,
-): Promise<Response> {
+): Response {
   const url = new URL(request.url);
   // The relay targets the fronted assistant's gateway — the same live
   // lockfile resolution the web bundle's config rides. No entry, no
@@ -433,11 +429,8 @@ async function upgradeToGateway(
   if (!entry) {
     return new Response(null, { status: 502 });
   }
-  const localVoice =
-    isLoopbackGatewayCloud(entry.cloud) &&
-    /^\/v1\/assistants\/[^/]+\/live-voice$/.test(url.pathname);
   if (
-    localVoice &&
+    /^\/v1\/assistants\/[^/]+\/live-voice$/.test(url.pathname) &&
     url.pathname !== `/v1/assistants/${encodeURIComponent(entry.assistantId)}/live-voice`
   ) {
     return new Response(null, { status: 404 });
@@ -456,12 +449,6 @@ async function upgradeToGateway(
     }
     headers[key] = value;
   });
-  if (localVoice && !authorizedHeaders.has("authorization")) {
-    const token = await getGuardianAccessToken(entry.assistantId);
-    if (token.ok) {
-      headers.Authorization = `Bearer ${token.accessToken}`;
-    }
-  }
   headers["X-Cadet-Client-Ip"] = edgeClientIp(
     request,
     server.requestIP(request)?.address ?? null,
