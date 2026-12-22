@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { LOCAL_VOICE_CONNECT } from "@mycadet/ipc-contract";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { electronMock } from "../test-setup";
+import { electronMock, recordedIpcOnListeners } from "../test-setup";
 
 let isPackaged = false;
 let appPath = process.cwd();
@@ -52,13 +54,18 @@ let servedConfig: { assistantId?: string; assistantName?: string } = {
   assistantName: "A<ria",
 };
 let runtimeWebDist: string | undefined;
+let voicePort: number | undefined;
 let cliInstallDir: string;
 
 mock.module("@mycadet/local-mode", () => ({
   readLockfile: () => ({ assistants: [] }),
   servedConfigFromLockfile: () => servedConfig,
   servedAssistantFromLockfile: () =>
-    runtimeWebDist ? { cloud: "local" } : undefined,
+    voicePort
+      ? { assistantId: "voice-test", cloud: "local", port: voicePort }
+      : runtimeWebDist
+        ? { cloud: "local" }
+        : undefined,
   localRuntimeWebDist: () => runtimeWebDist,
 }));
 mock.module("./cli-installer", () => ({
@@ -139,6 +146,69 @@ const setupPackaged = async (): Promise<void> => {
 };
 
 describe("registerAppProtocol", () => {
+  test("the relative desktop voice route relays audio through the selected gateway", async () => {
+    let upstreamPath = "";
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, server) {
+        upstreamPath = new URL(request.url).pathname;
+        return server.upgrade(request)
+          ? undefined
+          : new Response(null, { status: 400 });
+      },
+      websocket: {
+        message(socket, message) {
+          socket.send(message);
+        },
+      },
+    });
+    voicePort = gateway.port;
+    const { authorityCookieJar } = await import("./authority-cookie-jar");
+    await authorityCookieJar.set(`http://127.0.0.1:${voicePort}`, {
+      name: "cadet_web_access",
+      value: "voice-token",
+    });
+    const { installLocalVoice } = await import("./local-voice");
+    installLocalVoice();
+    const listener = recordedIpcOnListeners.get(LOCAL_VOICE_CONNECT)?.at(-1);
+    if (!listener) throw new Error("Missing voice IPC listener");
+    const events = new EventEmitter();
+    const port = Object.assign(events, {
+      start() {},
+      close() {
+        events.emit("close");
+      },
+      postMessage(message: unknown) {
+        events.emit("output", message);
+      },
+    });
+    try {
+      const response = new Promise<unknown>((resolve) => {
+        port.on("output", (event) => {
+          if (event.type === "open") {
+            port.emit("message", { data: new Uint8Array([1, 2]).buffer });
+          } else {
+            resolve(event);
+          }
+        });
+      });
+      listener(
+        { senderFrame: { origin: "app://mycadet.ai" }, ports: [port] },
+        "/v1/assistants/voice-test/live-voice",
+      );
+      expect(await response).toEqual({
+        type: "message",
+        data: new Uint8Array([1, 2]).buffer,
+      });
+      expect(upstreamPath).toBe("/v1/assistants/voice-test/live-voice");
+    } finally {
+      port.close();
+      gateway.stop(true);
+      voicePort = undefined;
+    }
+  });
+
   test("the operator pass carries the session jar", async () => {
     await setupDev();
     await register();

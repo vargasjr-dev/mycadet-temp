@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useBusSubscription } from "@/hooks/use-bus-subscription";
-import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
+import { getElectronHost } from "@/runtime/electron-host";
 import { useTranslation } from "@/i18n";
 import {
   refreshNotificationPermission,
@@ -78,7 +78,7 @@ export function BrowserNotificationSettingsCard({
           <Button
             variant="outlined"
             onClick={() => {
-              void getElectronNotificationHost()
+              void getElectronHost()
                 ?.permissions?.openSettings("notifications")
                 .catch(refresh);
             }}

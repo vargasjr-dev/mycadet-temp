@@ -240,3 +240,5 @@ export const VELLUM_MIGRATION_START = "cadet:vellumMigration:start";
 export const VELLUM_MIGRATION_DECLINE = "cadet:vellumMigration:decline";
 export const VELLUM_MIGRATION_STEP_EVENT = "cadet:vellumMigration:step";
 export const VELLUM_MIGRATION_STATE_EVENT = "cadet:vellumMigration:state";
+
+export const LOCAL_VOICE_CONNECT = "cadet:local-voice:connect";

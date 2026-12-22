@@ -1,4 +1,6 @@
-import { resolveLiveVoiceWsUrl } from "@/domains/chat/voice/live-voice/connection";
+import { resolveTunnelWsUrl } from "./connection";
+import { openDesktopVoiceSocket, type VoiceSocket } from "./desktop-voice-socket";
+import { InjectedConfigSchema } from "@/lib/injected-config";
 import {
   type LiveVoiceArchivedServerFrame,
   type LiveVoiceAssistantTextDeltaServerFrame,
@@ -264,7 +266,7 @@ export class LiveVoiceChannelClient {
   private readonly connectTimeoutMs: number;
 
   private state: SessionState = "idle";
-  private ws: WebSocket | null = null;
+  private ws: VoiceSocket | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
   private conversationId: string | undefined;
   private turnDetection: LiveVoiceTurnDetectionMode | undefined;
@@ -343,8 +345,7 @@ export class LiveVoiceChannelClient {
   }
 
   /**
-   * Resolve the transport URL (cloud tunnel token or self-hosted gateway +
-   * actor token), open the WebSocket, and send the `start` frame on open.
+   * Open the serving host’s voice socket and send the `start` frame on open.
    * Resolves once the socket is opening; session readiness is signalled via the
    * `ready` event (or `error` / `busy` if it never arrives).
    */
@@ -368,24 +369,26 @@ export class LiveVoiceChannelClient {
     this.entry = entry;
     this.sessionControls = sessionControls ?? DEFAULT_SESSION_CONTROLS;
 
-    let url: string;
+    let ws: VoiceSocket;
     try {
-      url = await resolveLiveVoiceWsUrl({ assistantId, conversationId });
-    } catch (err) {
-      this.fail(
-        "connection-failed",
-        messageOf(err, "Failed to start live-voice session"),
-      );
-      return;
-    }
-    // A late close()/end() during the await must abort the connect.
-    if (this.state !== "connecting") {
-      return;
-    }
-
-    let ws: WebSocket;
-    try {
-      ws = this.webSocketFactory(url);
+      const config = InjectedConfigSchema.safeParse(globalThis.window?.__CADET_CONFIG__);
+      const params = conversationId ? { conversationId } : undefined;
+      if (config.success && config.data.sameOriginLiveVoice) {
+        if (config.data.assistantId !== assistantId) {
+          throw new Error("The active assistant changed before Voice Mode connected.");
+        }
+        const path = `/v1/assistants/${encodeURIComponent(assistantId)}/live-voice` +
+          (params ? `?${new URLSearchParams(params)}` : "");
+        ws = window.location.protocol === "app:"
+          ? openDesktopVoiceSocket(path)
+          : this.webSocketFactory(path);
+      } else {
+        const url = await resolveTunnelWsUrl({ assistantId, routePath: "/v1/live-voice", params });
+        if (this.state !== "connecting") {
+          return;
+        }
+        ws = this.webSocketFactory(url);
+      }
     } catch (err) {
       this.fail(
         "connection-failed",

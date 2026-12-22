@@ -15,6 +15,7 @@ import { authorityCookieJar } from "./authority-cookie-jar";
 import { planAppProtocolAssetRequest } from "./app-protocol";
 import { ensureCliInstalled, getCliInstallDir } from "./cli-installer";
 import log from "./app-logger";
+import { supportsLocalVoice } from "./local-voice";
 
 /**
  * The `app://` protocol handler all three desktop clients share: one
@@ -86,11 +87,16 @@ export function registerAppProtocol(interfaceId: string): void {
   // The config's cargo is the assistant identity plus the shell's own
   // interface id — the base URL is the window's own origin and the device
   // id is the client's own, so the host stamps neither.
-  const configJson = () =>
-    JSON.stringify({
+  const configJson = () => {
+    const lockfile = readLockfile();
+    return JSON.stringify({
       interfaceId,
-      ...servedConfigFromLockfile(readLockfile()),
+      ...servedConfigFromLockfile(lockfile),
+      sameOriginLiveVoice: supportsLocalVoice(
+        servedAssistantFromLockfile(lockfile),
+      ),
     }).replace(/</g, "\\u003c");
+  };
 
   const respond = async (request: Request): Promise<Response> => {
     if (new URL(request.url).host !== APP_HOST) {

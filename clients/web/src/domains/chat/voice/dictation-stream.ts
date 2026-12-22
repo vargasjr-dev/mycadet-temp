@@ -16,7 +16,7 @@
  * stream can't start (no ingress, provider without streaming support, capture
  * failure), dictation proceeds on the batch path alone.
  *
- * Transport follows the shared `resolveGatewayWsUrl`: the scoped
+ * Transport follows the shared `resolveTunnelWsUrl`: the scoped
  * `/v1/assistants/<id>/stt/stream` path on the ingress slot's origin (local
  * hosts inject the gateway bearer on the proxied upgrade; a paired gateway's
  * public ingress authenticates with the slot's actor token), or the cloud's
@@ -38,7 +38,7 @@ import {
   type LiveVoiceAudioCaptureOptions,
   type LiveVoiceCaptureResult,
 } from "@/domains/chat/voice/live-voice/pcm-capture";
-import { resolveGatewayWsUrl } from "@/domains/chat/voice/live-voice/connection";
+import { resolveTunnelWsUrl } from "@/domains/chat/voice/live-voice/connection";
 import { LIVE_VOICE_AUDIO_FORMAT_PARAMS } from "@/domains/chat/voice/live-voice/protocol";
 
 export interface DictationStreamHandle {
@@ -78,14 +78,14 @@ const STOP_FLUSH_TIMEOUT_MS = 4000;
 /**
  * Where the session's socket is, for a given assistant.
  *
- * Delegates to the shared {@link resolveGatewayWsUrl} with the STT route and
+ * Delegates to the shared {@link resolveTunnelWsUrl} with the STT route and
  * the live-voice audio-format params, so dictation, live voice, watch, and
  * the desktop share one transport rule set.
  */
 export function resolveDictationStreamWsUrl(
   assistantId: string,
 ): Promise<string> {
-  return resolveGatewayWsUrl({
+  return resolveTunnelWsUrl({
     assistantId,
     routePath: STT_STREAM_ROUTE,
     params: LIVE_VOICE_AUDIO_FORMAT_PARAMS,

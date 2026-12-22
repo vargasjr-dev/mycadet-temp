@@ -1,7 +1,7 @@
 /**
  * Tests for the browser live-voice WebSocket client.
  *
- * `resolveLiveVoiceWsUrl` is mocked at module scope to compose the tunnel URL
+ * `resolveTunnelWsUrl` is mocked at module scope to compose the tunnel URL
  * the client would dial, so no real HTTP/SDK call happens. The WebSocket is a
  * hand-rolled fake injected via the client's `webSocketFactory` option, so no
  * global patching is needed.
@@ -17,27 +17,27 @@ let mintResult: Promise<{ token: string; expiresAt: string }> = Promise.resolve(
   { token: "tok-abc", expiresAt: "2026-06-01T00:05:00Z" },
 );
 
-// The client resolves its transport URL via `resolveLiveVoiceWsUrl`. Mock it to
+// The client resolves its transport URL via `resolveTunnelWsUrl`. Mock it to
 // the cloud (tunnel) path: await `mintResult` (so the mint-failure test still
 // exercises a rejected resolve) and compose the genuine tunnel URL the client
 // would dial. The connection.ts routing/builders are unit-tested separately in
 // connection.test.ts.
 mock.module("@/domains/chat/voice/live-voice/connection", () => ({
-  resolveLiveVoiceWsUrl: mock(
+  resolveTunnelWsUrl: mock(
     async ({
       assistantId,
-      conversationId,
+      params,
     }: {
       assistantId: string;
-      conversationId?: string;
+      params?: Record<string, string>;
     }) => {
       const { token } = await mintResult;
       const url = new URL(
         `wss://tunnel.mycadet.ai/${assistantId}/v1/live-voice`,
       );
       url.searchParams.set("token", token);
-      if (conversationId) {
-        url.searchParams.set("conversationId", conversationId);
+      for (const [key, value] of Object.entries(params ?? {})) {
+        url.searchParams.set(key, value);
       }
       return url.toString();
     },
@@ -184,6 +184,20 @@ describe("connect", () => {
     expect(url.pathname).toBe("/assistant-1/v1/live-voice");
     expect(url.searchParams.get("token")).toBe("tok-abc");
     expect(url.searchParams.get("conversationId")).toBe("conv-xyz");
+  });
+
+  test("a locally served web client opens the same-origin voice route", async () => {
+    const previous = window.__CADET_CONFIG__;
+    window.__CADET_CONFIG__ = { assistantId: "assistant-1", sameOriginLiveVoice: true };
+    try {
+      const ws = await connectAndGetSocket(makeClient(), {
+        assistantId: "assistant-1",
+        conversationId: "conv-xyz",
+      });
+      expect(ws.url).toBe("/v1/assistants/assistant-1/live-voice?conversationId=conv-xyz");
+    } finally {
+      window.__CADET_CONFIG__ = previous;
+    }
   });
 
   test("requests arraybuffer binary frames", async () => {

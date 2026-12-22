@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
-  buildGatewayWsUrl,
   buildTunnelWsUrl,
-  GatewayWsIngressError,
   getTunnelWsScheme,
   TunnelWsTokenError,
   mintTunnelWsToken,
-  resolveGatewayWsUrl,
-  resolveLiveVoiceWsUrl,
+  resolveTunnelWsUrl,
 } from "./connection";
 
 // ---------------------------------------------------------------------------
@@ -136,78 +133,9 @@ describe("getTunnelWsScheme", () => {
 });
 
 // ---------------------------------------------------------------------------
-// buildGatewayWsUrl
+// resolveTunnelWsUrl: the routing every gateway WS shares
 // ---------------------------------------------------------------------------
-describe("buildGatewayWsUrl", () => {
-  const args = {
-    assistantId: "asst-1",
-    routePath: "/v1/live-voice",
-  };
-
-  test("dials the scoped path on the ingress origin, dropping query and hash", () => {
-    const url = new URL(
-      buildGatewayWsUrl({
-        ...args,
-        ingressUrl: "https://app.example?a=1#frag",
-        params: { conversationId: "conv-xyz" },
-      }),
-    );
-    expect(url.protocol).toBe("wss:");
-    expect(url.host).toBe("app.example");
-    expect(url.pathname).toBe("/v1/assistants/asst-1/live-voice");
-    expect(url.hash).toBe("");
-    expect(url.searchParams.get("a")).toBeNull();
-    expect(url.searchParams.get("token")).toBeNull();
-    expect(url.searchParams.get("conversationId")).toBe("conv-xyz");
-  });
-
-  test("a plain-HTTP ingress dials over ws so a local origin is reachable", () => {
-    const url = new URL(
-      buildGatewayWsUrl({ ...args, ingressUrl: "http://localhost:8500" }),
-    );
-    expect(url.protocol).toBe("ws:");
-    expect(url.host).toBe("localhost:8500");
-    expect(url.pathname).toBe("/v1/assistants/asst-1/live-voice");
-  });
-
-  test("the paired plane's actor token rides in ?token= when provided", () => {
-    const url = new URL(
-      buildGatewayWsUrl({
-        ...args,
-        ingressUrl: "https://app.example",
-        token: "actor-tok",
-      }),
-    );
-    expect(url.searchParams.get("token")).toBe("actor-tok");
-  });
-
-  test("a path-prefixed ingress keeps its prefix; the route's /v1 folds into the scoped family", () => {
-    const url = new URL(
-      buildGatewayWsUrl({
-        ...args,
-        ingressUrl: "https://x.ngrok-free.app/gw?a=1#frag",
-        token: "actor-tok",
-      }),
-    );
-    expect(url.protocol).toBe("wss:");
-    expect(url.host).toBe("x.ngrok-free.app");
-    expect(url.pathname).toBe("/gw/v1/assistants/asst-1/live-voice");
-    expect(url.hash).toBe("");
-    expect(url.searchParams.get("a")).toBeNull();
-    expect(url.searchParams.get("token")).toBe("actor-tok");
-  });
-
-  test("a non-HTTP(S) ingress refuses instead of scheme-swapping to a foreign host", () => {
-    expect(() =>
-      buildGatewayWsUrl({ ...args, ingressUrl: "app://mycadet.ai" }),
-    ).toThrow(GatewayWsIngressError);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// resolveGatewayWsUrl: the routing every gateway WS shares
-// ---------------------------------------------------------------------------
-describe("resolveGatewayWsUrl", () => {
+describe("resolveTunnelWsUrl", () => {
   const args = {
     assistantId: "asst-1",
     routePath: "/v1/desktop/stream",
@@ -215,7 +143,7 @@ describe("resolveGatewayWsUrl", () => {
 
   test("managed: mints a tunnel token and dials tunnel with it, params included", async () => {
     const url = new URL(
-      await resolveGatewayWsUrl({ ...args, params: { sampleRate: "16000" } }),
+      await resolveTunnelWsUrl({ ...args, params: { sampleRate: "16000" } }),
     );
 
     expect(JSON.parse(captured!.init.body as string)).toEqual({
@@ -228,33 +156,5 @@ describe("resolveGatewayWsUrl", () => {
     expect(url.pathname).toBe("/asst-1/v1/desktop/stream");
     expect(url.searchParams.get("token")).toBe("tok-abc");
     expect(url.searchParams.get("sampleRate")).toBe("16000");
-  });
-});
-
-describe("resolveLiveVoiceWsUrl", () => {
-  test("cloud path: mints a tunnel token and builds the tunnel URL", async () => {
-    // GIVEN no self-hosted ingress (default)
-    const raw = await resolveLiveVoiceWsUrl({
-      assistantId: "assistant-1",
-      conversationId: "conv-xyz",
-    });
-
-    // THEN it mints and dials tunnel with the assistantId path prefix
-    expect(captured?.url).toBe("/v1/auth/live-voice-token/");
-    const url = new URL(raw);
-    expect(url.host).toBe("tunnel.mycadet.ai");
-    expect(url.pathname).toBe("/assistant-1/v1/live-voice");
-    expect(url.searchParams.get("token")).toBe("tok-abc");
-    expect(url.searchParams.get("conversationId")).toBe("conv-xyz");
-  });
-
-  /**
-   * A session with no conversation named starts one rather than joining a
-   * thread, so the parameter has to be absent, not present and empty.
-   */
-  test("cloud path: omits conversationId when none is given", async () => {
-    const raw = await resolveLiveVoiceWsUrl({ assistantId: "assistant-1" });
-
-    expect(new URL(raw).searchParams.has("conversationId")).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ export const InjectedConfigSchema = z.object({
   /** Serving assistant's display name, stamped by every host that fronts one assistant. */
   assistantName: z.string().optional(),
   interfaceId: z.string().optional(),
+  sameOriginLiveVoice: z.boolean().optional(),
 });
 
 type InjectedConfig = z.infer<typeof InjectedConfigSchema>;

@@ -2785,3 +2785,9 @@ export interface VellumMigrationRunState {
   exitCode?: number;
   error?: string;
 }
+
+export type LocalVoiceSocketEvent =
+  | { type: "open" }
+  | { type: "message"; data: string | ArrayBuffer }
+  | { type: "error" }
+  | { type: "close"; code: number; reason: string };

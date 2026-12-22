@@ -14,11 +14,15 @@ import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/in
 
 import {
   forwardOperatorRequest,
+  getGuardianAccessToken,
   servedAssistantFromLockfile,
   servedConfigFromLockfile,
   readLockfile,
 } from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+import {
+  getGatewayUrl,
+  isLoopbackGatewayCloud,
+} from "@mycadet/local-mode/contract";
 
 import {
   appOrigins,
@@ -180,10 +184,12 @@ function edgeClientIp(request: Request, peer: string | null): string {
  */
 /** The live-lockfile config as JSON, `<` escaped for inline script use. */
 function servedConfigJson(): string {
-  return JSON.stringify(servedConfigFromLockfile(readLockfile())).replace(
-    /</g,
-    "\\u003c",
-  );
+  const lockfile = readLockfile();
+  const entry = servedAssistantFromLockfile(lockfile);
+  return JSON.stringify({
+    ...servedConfigFromLockfile(lockfile),
+    sameOriginLiveVoice: entry ? isLoopbackGatewayCloud(entry.cloud) : false,
+  }).replace(/</g, "\\u003c");
 }
 
 function configScriptTag(): string {
@@ -416,11 +422,11 @@ type RelayData = {
  * tunnel-lost code the gateway's own bridge uses, so the client reads the
  * difference between "closed" and "lost".
  */
-function upgradeToGateway(
+async function upgradeToGateway(
   request: Request,
   server: AppServerHandle,
   authorizedHeaders: Headers,
-): Response {
+): Promise<Response> {
   const url = new URL(request.url);
   // The relay targets the fronted assistant's gateway — the same live
   // lockfile resolution the web bundle's config rides. No entry, no
@@ -428,6 +434,15 @@ function upgradeToGateway(
   const entry = servedAssistantFromLockfile(readLockfile());
   if (!entry) {
     return new Response(null, { status: 502 });
+  }
+  const localVoice =
+    isLoopbackGatewayCloud(entry.cloud) &&
+    /^\/v1\/assistants\/[^/]+\/live-voice$/.test(url.pathname);
+  if (
+    localVoice &&
+    url.pathname !== `/v1/assistants/${encodeURIComponent(entry.assistantId)}/live-voice`
+  ) {
+    return new Response(null, { status: 404 });
   }
   const target = new URL(`${url.pathname}${url.search}`, getGatewayUrl(entry));
   target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
@@ -443,6 +458,12 @@ function upgradeToGateway(
     }
     headers[key] = value;
   });
+  if (localVoice && !authorizedHeaders.has("authorization")) {
+    const token = await getGuardianAccessToken(entry.assistantId);
+    if (token.ok) {
+      headers.Authorization = `Bearer ${token.accessToken}`;
+    }
+  }
   headers["X-Cadet-Client-Ip"] = edgeClientIp(
     request,
     server.requestIP(request)?.address ?? null,

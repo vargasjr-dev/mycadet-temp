@@ -6,7 +6,6 @@ import { tunnelHostForCloudHost } from "@mycadet/service-contracts/ingress";
  */
 const DEFAULT_TUNNEL_HOST = "tunnel.mycadet.ai";
 
-const LIVE_VOICE_ROUTE = "/v1/live-voice";
 
 export class TunnelWsTokenError extends Error {
   readonly status: number;
@@ -15,13 +14,6 @@ export class TunnelWsTokenError extends Error {
     super(message);
     this.name = "TunnelWsTokenError";
     this.status = status;
-  }
-}
-
-export class GatewayWsIngressError extends Error {
-  constructor(ingressUrl: string) {
-    super(`Gateway WebSocket ingress "${ingressUrl}" can't carry an upgrade.`);
-    this.name = "GatewayWsIngressError";
   }
 }
 
@@ -125,48 +117,7 @@ export function buildTunnelWsUrl({
   return url.toString();
 }
 
-export interface BuildGatewayWsUrlArgs {
-  assistantId: string;
-  ingressUrl: string;
-  /** Gateway route to open, e.g. `/v1/live-voice` or `/v1/stt/stream`. */
-  routePath: string;
-  /**
-   * The connection slot's token when present: a browser socket can't set the
-   * Authorization header (the gateway's other credential shape), so the query
-   * param is its only credential transport. Local planes ride host-side auth
-   * and pass none.
-   */
-  token?: string;
-  /** Extra query params to append after `token` (e.g. `conversationId`). */
-  params?: Record<string, string>;
-}
-
-export function buildGatewayWsUrl({
-  assistantId,
-  ingressUrl,
-  routePath,
-  token,
-  params,
-}: BuildGatewayWsUrlArgs): string {
-  const ingress = new URL(ingressUrl);
-  if (ingress.protocol !== "http:" && ingress.protocol !== "https:") {
-    throw new GatewayWsIngressError(ingressUrl);
-  }
-  ingress.protocol = ingress.protocol === "http:" ? "ws:" : "wss:";
-  const prefix = ingress.pathname.replace(/\/+$/, "");
-  ingress.pathname = `${prefix}/v1/assistants/${encodeURIComponent(assistantId)}${routePath.replace(/^\/v1/, "")}`;
-  ingress.search = "";
-  ingress.hash = "";
-  if (token) {
-    ingress.searchParams.set("token", token);
-  }
-  for (const [key, value] of Object.entries(params ?? {})) {
-    ingress.searchParams.set(key, value);
-  }
-  return ingress.toString();
-}
-
-export interface ResolveGatewayWsUrlArgs {
+export interface ResolveTunnelWsUrlArgs {
   assistantId: string;
   /** Gateway route to open, e.g. `/v1/live-voice`. */
   routePath: string;
@@ -174,43 +125,12 @@ export interface ResolveGatewayWsUrlArgs {
   params?: Record<string, string>;
 }
 
-/**
- * Resolve a gateway WebSocket URL for `assistantId`, choosing the transport by
- * deployment kind (see the module doc comment). Live voice, the pod
- * desktop, and dictation all route through here.
- *
- * - **Self-hosted**: when {@link getSelfHostedIngressUrl} is primed, dial the
- *   scoped path on that origin. No tunnel token-exchange happens. The slot's
- *   actor token rides when provisioned (the paired plane); local assistants
- *   ride their serving host's injected bearer instead.
- * - **Cloud**: mint a short-lived tunnel WS token and build the tunnel URL.
- */
-export async function resolveGatewayWsUrl({
+/** Legacy transport for managed hosts that still require a tunnel token. */
+export async function resolveTunnelWsUrl({
   assistantId,
   routePath,
   params,
-}: ResolveGatewayWsUrlArgs): Promise<string> {
+}: ResolveTunnelWsUrlArgs): Promise<string> {
   const { token } = await mintTunnelWsToken(assistantId);
   return buildTunnelWsUrl({ assistantId, routePath, token, params });
-}
-
-export interface ResolveLiveVoiceWsUrlArgs {
-  assistantId: string;
-  /** Optional conversation to attach the live-voice session to. */
-  conversationId?: string;
-}
-
-/**
- * Resolve the live-voice WebSocket URL for the current assistant. Thin wrapper
- * over {@link resolveGatewayWsUrl} for the `/v1/live-voice` route.
- */
-export function resolveLiveVoiceWsUrl({
-  assistantId,
-  conversationId,
-}: ResolveLiveVoiceWsUrlArgs): Promise<string> {
-  return resolveGatewayWsUrl({
-    assistantId,
-    routePath: LIVE_VOICE_ROUTE,
-    params: conversationId ? { conversationId } : undefined,
-  });
 }

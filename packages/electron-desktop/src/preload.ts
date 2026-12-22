@@ -31,6 +31,7 @@ import {
   helperSurface,
 } from "./preload/features/helper";
 import { menuBridge } from "./preload/features/menu";
+import { localVoiceBridge } from "./preload/features/local-voice";
 import { hostProxyBridge } from "./preload/features/host-proxy";
 import { shareBridge } from "./preload/features/notifications-share";
 import {
@@ -91,6 +92,7 @@ export const desktopPreload: Partial<CadetBridge> = {
   },
   voiceActivity: voiceActivitySurface,
   hostProxy: hostProxyBridge,
+  localVoice: localVoiceBridge,
 };
 
 // Every desktop shim's preload is a one-line import of this module: it

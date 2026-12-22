@@ -8,7 +8,7 @@ import type { VoiceAudioInterruptionEvent } from "@/runtime/native-audio-session
 // Tests inject fake primitives, so we never construct the real client; mock the
 // connection module so importing the controller doesn't drag in the SDK client.
 mock.module("@/domains/chat/voice/live-voice/connection", () => ({
-  resolveLiveVoiceWsUrl: mock(
+  resolveTunnelWsUrl: mock(
     async () => "wss://tunnel.mycadet.ai/a/v1/live-voice",
   ),
 }));

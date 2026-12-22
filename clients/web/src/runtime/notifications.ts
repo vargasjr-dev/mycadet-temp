@@ -25,7 +25,7 @@ import {
   browserNotificationConversationKey,
   browserNotificationDelivery,
 } from "@/runtime/browser-notification-delivery";
-import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
+import { getElectronHost } from "@/runtime/electron-host";
 import { isElectron } from "@/runtime/is-electron";
 import { isNativePlatform } from "@/runtime/native-platform";
 import { getNotificationIdentitySnapshot } from "@/runtime/notification-avatar";
@@ -154,7 +154,7 @@ export function shouldSuppressFocusedNotificationDelivery(
  * Notification API).
  */
 export function isNotificationsSupported(): boolean {
-  const desktop = getElectronNotificationHost();
+  const desktop = getElectronHost();
   if (desktop || isElectron()) {
     return !!desktop?.notifications;
   }
@@ -226,7 +226,7 @@ async function requestBrowserPermission(): Promise<PermissionState> {
  * Resolve the current permission state without prompting the user.
  */
 export async function getNotificationPermission(): Promise<PermissionState> {
-  const desktop = getElectronNotificationHost();
+  const desktop = getElectronHost();
   if (desktop) {
     try {
       const state = await desktop.permissions?.getState();
@@ -282,7 +282,7 @@ async function requestPermissionOnce(): Promise<PermissionState> {
 
 /** Browser settings action. An unanswered prompt can be retried by a gesture. */
 export function requestBrowserNotificationPermission(): Promise<PermissionState> {
-  if (isNativePlatform() || isElectron() || getElectronNotificationHost()) {
+  if (isNativePlatform() || isElectron() || getElectronHost()) {
     return getNotificationPermission();
   }
   if (browserPermissionRequest) {
@@ -318,7 +318,7 @@ function desktopPermission(status?: SystemPermissionStatus): PermissionState {
 export async function requestDesktopNotificationPermission(): Promise<PermissionState> {
   try {
     const state =
-      await getElectronNotificationHost()?.permissions?.request(
+      await getElectronHost()?.permissions?.request(
         "notifications",
       );
     return desktopPermission(state?.status);
@@ -329,7 +329,7 @@ export async function requestDesktopNotificationPermission(): Promise<Permission
 
 /** Browser settings remain reachable when this browser lacks the API. */
 export function isBrowserNotificationHost(): boolean {
-  return !isElectron() && !getElectronNotificationHost() && !isNativePlatform();
+  return !isElectron() && !getElectronHost() && !isNativePlatform();
 }
 
 /**
@@ -383,7 +383,7 @@ async function registerTapListeners(): Promise<void> {
   // Converts the richer `NotificationActionEvent` into the common
   // `NotificationTapPayload` so the same `tapHandler` is invoked
   // regardless of platform. The listener is permanent (app lifetime).
-  const desktopNotifications = getElectronNotificationHost()?.notifications;
+  const desktopNotifications = getElectronHost()?.notifications;
   if (desktopNotifications) {
     try {
       await desktopNotifications.onAction((event) => {
@@ -730,7 +730,7 @@ function browserNotificationIcon(
 export async function postLocalNotification(
   args: PostLocalNotificationArgs,
 ): Promise<NotificationSoundDisposition> {
-  const desktop = getElectronNotificationHost();
+  const desktop = getElectronHost();
   const electronHost = !!desktop || isElectron();
   const senderResolution = resolveSenderAtIntent(args);
   const presentationPayload = senderPayload(senderResolution);
