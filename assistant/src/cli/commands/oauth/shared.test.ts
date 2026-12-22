@@ -20,20 +20,19 @@
  *   - per-subcommand argument parsing & help text
  */
 
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-let mockCloudClientCreate: () => Promise<Record<
-  string,
-  unknown
-> | null> = async () => null;
-
-mock.module("../../../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: () => mockCloudClientCreate(),
-  },
-}));
+import { useMemorySecureKeyMap } from "../../../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../../../__tests__/requests-mock.js";
+import { setCloudAssistantId } from "../../../config/env.js";
+import { credentialKey } from "../../../security/credential-key.js";
+const keys = useMemorySecureKeyMap();
+afterEach(() => {
+  keys.clear();
+  setCloudAssistantId(undefined);
+});
 
 const { requirePlatformConnection } = await import("./shared.js");
 
@@ -43,7 +42,6 @@ const { requirePlatformConnection } = await import("./shared.js");
 
 describe("requirePlatformConnection", () => {
   test("returns false and writes error when not connected", async () => {
-    mockCloudClientCreate = async () => null;
     const stdoutChunks: string[] = [];
     const originalWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = (chunk: unknown) => {
@@ -71,10 +69,8 @@ describe("requirePlatformConnection", () => {
   });
 
   test("returns true when client can be created (even without assistant ID)", async () => {
-    mockCloudClientCreate = async () => ({
-      cloudAssistantId: "",
-      fetch: async () => new Response(),
-    });
+    keys.set(credentialKey("cadet", "assistant_api_key"), "key");
+    mockHttp().on("POST", "/v1/internal/assistants/validate/", { status: 401 });
     process.exitCode = 0;
 
     const cmd = new Command();
@@ -86,10 +82,8 @@ describe("requirePlatformConnection", () => {
   });
 
   test("returns true when client can be created with assistant ID", async () => {
-    mockCloudClientCreate = async () => ({
-      cloudAssistantId: "asst-456",
-      fetch: async () => new Response(),
-    });
+    keys.set(credentialKey("cadet", "assistant_api_key"), "key");
+    setCloudAssistantId("asst-456");
     process.exitCode = 0;
 
     const cmd = new Command();

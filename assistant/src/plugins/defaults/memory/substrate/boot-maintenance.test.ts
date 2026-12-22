@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
-import {
-  type AssistantConfig,
-  AssistantConfigSchema,
-} from "../../../../config/schema.js";
 /**
  * Tests for the boot-maintenance helpers in `boot-maintenance.ts`:
  *
@@ -34,7 +30,12 @@ import {
  * to the first rebuild test even after `mock.module` ran). Module-scope
  * registration means the real collaborators never load at all.
  */
-
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+import {
+  type AssistantConfig,
+  AssistantConfigSchema,
+} from "../../../../config/schema.js";
+import { credentialKey } from "../../../../security/credential-key.js";
 interface TestState {
   seedCallCount: number;
   seedCallOpts: Array<{ throwOnError?: boolean } | undefined>;
@@ -89,7 +90,8 @@ captureLogs((level, args) => {
   }
 });
 
-const proxyState = { prereqs: true };
+const assistantKey = credentialKey("cadet", "assistant_api_key");
+const keys = useMemorySecureKeys({ [assistantKey]: "key" });
 const seedSkill = mock(async (opts?: { throwOnError?: boolean }) => {
   state.seedCallCount++;
   state.seedCallOpts.push(opts);
@@ -130,10 +132,6 @@ const pageStoreDelegates: {
 } = {
   hasConceptPages: async () => true,
 };
-
-mock.module("../../../../providers/cloud-proxy/context.js", () => ({
-  hasCloudProxyPrereqs: async () => proxyState.prereqs,
-}));
 
 // `config/memory-v3-gate.js` is deliberately NOT mocked. It is pure (its only
 // import is a type) and it is the predicate under test as much as
@@ -219,13 +217,11 @@ afterEach(() => {
   seedSkill.mockClear();
   seedCli.mockClear();
   enqueueJob.mockClear();
-  proxyState.prereqs = true;
+  keys[assistantKey] = "key";
 });
 
 describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   test("reseeds both skill and CLI entries when v2 is enabled and cloud-proxy prereqs are satisfied", async () => {
-    proxyState.prereqs = true;
-
     await maybeReseedCapabilitiesAfterCloudCredential(configWithV2(true));
 
     expect(seedSkill).toHaveBeenCalledTimes(1);
@@ -233,8 +229,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("enqueues a v3 maintain pass after reseeding when v3 is live", async () => {
-    proxyState.prereqs = true;
-
     await maybeReseedCapabilitiesAfterCloudCredential(configWithV3());
 
     expect(enqueueJob).toHaveBeenCalledTimes(1);
@@ -242,8 +236,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("reseeds but does not enqueue a v3 maintain pass when v3 is not live", async () => {
-    proxyState.prereqs = true;
-
     await maybeReseedCapabilitiesAfterCloudCredential(configWithV2(true));
 
     expect(seedSkill).toHaveBeenCalledTimes(1);
@@ -260,7 +252,7 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("no-op for non-cloud assistants (cloud-proxy prereqs not satisfied)", async () => {
-    proxyState.prereqs = false;
+    delete keys[assistantKey];
 
     await maybeReseedCapabilitiesAfterCloudCredential(configWithV2(true));
 
@@ -270,7 +262,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("swallows a seed failure and still reseeds the other catalog", async () => {
-    proxyState.prereqs = true;
     seedSkill.mockImplementationOnce(async () => {
       throw new Error('Embedding backend "gemini" is not configured');
     });
@@ -283,7 +274,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("enqueues the v3 maintain pass even when one catalog reseed rejects", async () => {
-    proxyState.prereqs = true;
     seedSkill.mockImplementationOnce(async () => {
       throw new Error('Embedding backend "gemini" is not configured');
     });
@@ -298,7 +288,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("enqueues the v3 maintain pass without blocking when a catalog reseed exceeds the timeout", async () => {
-    proxyState.prereqs = true;
     // Skill reseed never settles — mirrors the wedged getCatalog()/embed seen in
     // the field. The CLI reseed completes normally.
     seedSkill.mockImplementationOnce(() => new Promise<void>(() => {}));
@@ -315,7 +304,6 @@ describe("maybeReseedCapabilitiesAfterCloudCredential", () => {
   });
 
   test("re-enqueues the v3 maintain pass when a straggler catalog finishes after the timeout", async () => {
-    proxyState.prereqs = true;
     let resolveSkill!: () => void;
     seedSkill.mockImplementationOnce(
       () =>

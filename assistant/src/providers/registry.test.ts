@@ -106,13 +106,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
   // ---------------------------------------------------------------------------
   const mockGetConnection: Record<string, unknown> = {};
   beforeAll(() => {
-    mock.module("./cloud-proxy/context.js", () => ({
-      buildCloudBaseUrl: async () => null,
-      resolveCloudProxyContext: async () => {
-        throw new Error("cloud proxy not available in test");
-      },
-    }));
-
     mock.module("./inference/connections.js", () => ({
       getConnection: (_db: unknown, name: string) =>
         mockGetConnection[name] ?? null,

@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { LLMSchema } from "../../config/schemas/llm.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { ConfiguredProviderOptions } from "../../providers/provider-send-message.js";
 import type {
   ProviderResponse,
@@ -59,14 +59,6 @@ mock.module("../../providers/provider-send-message.js", () => ({
   }),
 }));
 
-// The route reads `llm` for the profile checks only; drive it from the test so
-// a case can present an unusable profile without touching the workspace config.
-let configuredLlm = LLMSchema.parse({});
-mock.module("../../config/loader.js", () => ({
-  getConfigReadOnly: () => ({ llm: configuredLlm }),
-  getConfig: () => ({ llm: configuredLlm }),
-}));
-
 const { ROUTES } = await import("./inference-send-routes.js");
 const { BadRequestError, UpstreamProviderError } = await import("./errors.js");
 const { recordProviderRequestDiagnostics } =
@@ -91,7 +83,7 @@ function baseResponse(overrides: Partial<ProviderResponse>): ProviderResponse {
 }
 
 beforeEach(() => {
-  configuredLlm = LLMSchema.parse({});
+  setConfig("llm", {});
   nextResponse = baseResponse({});
   sendMessageImpl = undefined;
   getConfiguredProviderOptions = undefined;
@@ -258,7 +250,7 @@ describe("inference_send profile usability", () => {
   };
 
   function rejection(entry: Record<string, unknown>): Promise<Error> {
-    configuredLlm = LLMSchema.parse({ profiles: { "hermes-405b": entry } });
+    setConfig("llm", { profiles: { "hermes-405b": entry } });
     return Promise.resolve(
       inferenceSendHandler()({
         body: { message: "hi", profile: "hermes-405b" },

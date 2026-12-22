@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -110,18 +110,9 @@ describe("migration 257: strip base_url from non-openai-compatible connections",
 // ---------------------------------------------------------------------------
 
 describe("resolveAuth defense-in-depth", () => {
-  // Mock the secure key store to return a predictable value.
   // The REAL secure-keys module pinned to a memory backend seeded under the
   // exact credential name the tests pass to resolveAuth.
   useMemorySecureKeys({ "cred-test": "sk-test-key" });
-
-  // Mock the cloud proxy context to avoid real platform calls.
-  mock.module("../../providers/cloud-proxy/context.js", () => ({
-    buildCloudBaseUrl: async () => null,
-    resolveCloudProxyContext: async () => ({
-      assistantApiKey: "platform-key",
-    }),
-  }));
 
   test("strips baseUrl for anthropic provider", async () => {
     const result = await resolveAuth(

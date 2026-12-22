@@ -2,7 +2,7 @@
  * Behavioral parity tests for the email CLI commands.
  *
  * Exercises the CLI command against the real email route handlers with a
- * mocked CadetCloudClient, dispatching in-process: the CLI command's
+ * real CadetCloudClient, dispatching in-process: the CLI command's
  * `cliIpcCall` boundary is mocked to route through the same ROUTES registry
  * and error-envelope builder the daemon socket path uses. Validates that each
  * email subcommand:
@@ -14,15 +14,19 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { installIpcDispatch } from "../../cli/__tests__/in-process-ipc.js";
 import { runAssistantCommandFull } from "../../cli/__tests__/run-assistant-command.js";
+import { setCloudAssistantId } from "../../config/env.js";
+import { credentialKey } from "../../security/credential-key.js";
 
 // ---------------------------------------------------------------------------
-// Mock state — set up a controllable CadetCloudClient at module boundary
+// Handle platform requests at the HTTP boundary
 // ---------------------------------------------------------------------------
 
 let mockFetchFn: (
@@ -33,29 +37,25 @@ let mockFetchFn: (
 
 const mockAssistantId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
-// Capture the real cloud module so the mock preserves its other exports
-// (other modules in the graph import them dynamically).
-const realCloudClient = await import("../../cloud/client.js");
-
-mock.module("../../cloud/client.js", () => ({
-  ...realCloudClient,
-  CadetCloudClient: {
-    create: async () => ({
-      cloudAssistantId: mockAssistantId,
-      fetch: (path: string, init?: RequestInit) => mockFetchFn(path, init),
-    }),
-  },
-}));
-
-// ---------------------------------------------------------------------------
+useMemorySecureKeys({ [credentialKey("cadet", "assistant_api_key")]: "key" });
+const originalFetch = globalThis.fetch;
 const { ROUTES } = await import("./email-routes.js");
 let ipc: ReturnType<typeof installIpcDispatch>;
 beforeEach(() => {
+  setCloudAssistantId(mockAssistantId);
+  globalThis.fetch = fetchMock(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return mockFetchFn(url.pathname + url.search, init);
+    },
+  );
   process.exitCode = 0;
   ipc = installIpcDispatch(ROUTES);
 });
 
 afterEach(() => {
+  setCloudAssistantId(undefined);
+  globalThis.fetch = originalFetch;
   process.exitCode = 0;
   ipc.restore();
   mockFetchFn = async () => new Response(JSON.stringify({}), { status: 200 });

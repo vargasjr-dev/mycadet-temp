@@ -53,14 +53,6 @@ mock.module("./oauth-callback-registry.js", () => ({
   },
 }));
 
-// Mock cloud-callback-registration to avoid cold-start latency from its
-// transitive dependencies (config/env.js) which can cause the 10ms timer in
-// the auto-detection test to fire before openUrl is called.
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  registerCallbackRoute: () => Promise.reject(new Error("not containerized")),
-  resolveCallbackUrl: (directUrl: () => string) => Promise.resolve(directUrl()),
-}));
-
 // Track token exchange request
 let lastTokenRequestBody: URLSearchParams | null = null;
 let lastTokenRequestHeaders = new Headers();

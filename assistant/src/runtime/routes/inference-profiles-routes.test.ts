@@ -31,17 +31,6 @@ mock.module("../../providers/registry.js", () => ({
   },
 }));
 
-// The availability guard judges the Cadet Cloud route and the credential
-// store for real; both are stood in for here so tests can pick a state.
-let managedProxyEnabled = true;
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: managedProxyEnabled,
-    cloudBaseUrl: "https://test-cloud.mycadet.ai",
-    assistantApiKey: managedProxyEnabled ? "key" : "",
-  }),
-}));
-
 import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { credentialKey } from "../../security/credential-key.js";
 
@@ -146,7 +135,6 @@ beforeEach(() => {
   getDb().delete(providerConnections).run();
   setConfig("llm", {});
   initializeProvidersCalls = 0;
-  managedProxyEnabled = true;
   secureKeyResults.clear();
   setAllUnreachable(false);
   secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "test-key");
@@ -421,7 +409,6 @@ describe("inference-profile writes are availability-aware", () => {
   });
 
   test("falls back to the credential sequence when the cloud route is unusable", async () => {
-    managedProxyEnabled = false;
     secureKeyResults.clear();
     const promise = call("inference_profiles_create", { body: geminiBody });
     await expect(promise).rejects.toThrow(
@@ -435,7 +422,6 @@ describe("inference-profile writes are availability-aware", () => {
   });
 
   test("missing credential on an existing connection suggests key collection only", async () => {
-    managedProxyEnabled = false;
     seedKeyedConnection("gemini");
     secureKeyResults.clear();
     const promise = call("inference_profiles_create", { body: geminiBody });

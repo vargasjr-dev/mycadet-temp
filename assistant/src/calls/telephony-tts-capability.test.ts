@@ -14,7 +14,7 @@
  *    synthesis short-circuits with no fallback and no end-of-turn token.
  *
  * Credentials use the in-memory backend. The provider catalog, audio store
- * and ingress URL stubs control which playback paths are available.
+ * and ingress config control which playback paths are available.
  */
 
 import {
@@ -53,9 +53,6 @@ const realProviderCatalogModule = {
 };
 
 const realAudioStoreModule = { ...(await import("./audio-store.js")) };
-const realPublicIngressUrlsModule = {
-  ...(await import("../inbound/public-ingress-urls.js")),
-};
 
 // -- Fake provider catalog ---------------------------------------------------
 
@@ -143,12 +140,13 @@ mock.module("../tts/provider-catalog.js", () => ({
 
 // Use the schema-valid provider key whose fake catalog entry cannot play PCM.
 const testConfig = getConfig();
+testConfig.ingress.publicBaseUrl = "https://example.test";
 
 // -- Mutable credential store --------------------------------------------------
 
 let storedKeys: Record<string, string>;
 
-// -- Audio store + ingress URL (used by the tts/synthesis-stream sink) ----------
+// -- Audio store (used by the tts/synthesis-stream sink) ----------
 
 const finalizeCalls: string[] = [];
 let audioEntryCounter = 0;
@@ -168,16 +166,6 @@ mock.module("./audio-store.js", () => ({
       finalize: () => finalizeCalls.push(audioId),
     };
   },
-}));
-
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  ...realPublicIngressUrlsModule,
-  getPublicBaseUrl: (
-    config: Parameters<typeof realPublicIngressUrlsModule.getPublicBaseUrl>[0],
-  ) =>
-    guardMocksActive
-      ? "https://example.test"
-      : realPublicIngressUrlsModule.getPublicBaseUrl(config),
 }));
 
 import { getConfig } from "../config/loader.js";

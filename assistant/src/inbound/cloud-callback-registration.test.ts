@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { RegisterWebhookRouteIpcParams } from "@mycadet/gateway-client";
+import type { RegisterWebhookRouteIpcResponse } from "@mycadet/gateway-client/gateway-ipc-contracts";
 import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { setCloudAssistantId } from "../config/env.js";
-import type { IpcRegisterWebhookRouteResult } from "../ipc/gateway-client.js";
 import { credentialKey } from "../security/credential-key.js";
 
 const REGISTERED_ROUTE = {
@@ -20,21 +20,7 @@ const REGISTERED_ROUTE = {
   lastRegisteredAt: 1,
 };
 
-let mockRegisterWebhookRouteResult: IpcRegisterWebhookRouteResult = {
-  ok: true,
-  disabled: false,
-  route: REGISTERED_ROUTE,
-};
-let ipcRegisterCalls: RegisterWebhookRouteIpcParams[] = [];
-
-const actualGatewayClient = await import("../ipc/gateway-client.js");
-mock.module("../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcRegisterWebhookRoute: async (input: RegisterWebhookRouteIpcParams) => {
-    ipcRegisterCalls.push(input);
-    return mockRegisterWebhookRouteResult;
-  },
-}));
+const gateway = useGatewayRequests();
 
 // The REAL secure-keys module pinned to a faultable memory backend: the
 // unreachable toggle simulates a dead vault, seeds are real credential keys.
@@ -386,12 +372,12 @@ describe("resolveCallbackUrl resolution order", () => {
   }
 
   let registerCalls: number;
+  let registration: RegisterWebhookRouteIpcResponse | undefined;
 
   beforeEach(() => {
     registerCalls = 0;
-    ipcRegisterCalls = [];
-    mockRegisterWebhookRouteResult = {
-      ok: true,
+    gateway.on("register_webhook_route", () => registration);
+    registration = {
       disabled: false,
       route: REGISTERED_ROUTE,
     };
@@ -427,7 +413,9 @@ describe("resolveCallbackUrl resolution order", () => {
       "https://tunnel.example.com/assistant-1/webhooks/twilio/voice",
     );
     expect(registerCalls).toBe(0);
-    expect(ipcRegisterCalls).toEqual([
+    expect(
+      gateway.calls("register_webhook_route").map((call) => call.params),
+    ).toEqual([
       {
         path: "/webhooks/twilio/voice",
         type: "twilio_voice",
@@ -438,7 +426,7 @@ describe("resolveCallbackUrl resolution order", () => {
 
   test("a refused claim falls back to the cloud", async () => {
     process.env.IS_CLOUD = "true";
-    mockRegisterWebhookRouteResult = { ok: true, disabled: true };
+    registration = { disabled: true };
     seedCloudCredentials();
 
     await expect(
@@ -449,12 +437,12 @@ describe("resolveCallbackUrl resolution order", () => {
       ),
     ).resolves.toBe(PLATFORM_URL);
     expect(registerCalls).toBe(1);
-    expect(ipcRegisterCalls).toHaveLength(1);
+    expect(gateway.callCount("register_webhook_route")).toBe(1);
   });
 
   test("an unreachable gateway falls back to the cloud", async () => {
     process.env.IS_CLOUD = "true";
-    mockRegisterWebhookRouteResult = { ok: false, reason: "no_response" };
+    registration = undefined;
     seedCloudCredentials();
 
     await expect(
@@ -465,7 +453,7 @@ describe("resolveCallbackUrl resolution order", () => {
       ),
     ).resolves.toBe(PLATFORM_URL);
     expect(registerCalls).toBe(1);
-    expect(ipcRegisterCalls).toHaveLength(1);
+    expect(gateway.callCount("register_webhook_route")).toBe(1);
   });
 
   test("a pod with no published URL still registers with the cloud", async () => {
@@ -476,7 +464,7 @@ describe("resolveCallbackUrl resolution order", () => {
       resolveCallbackUrl(noIngress, "webhooks/twilio/voice", "twilio_voice"),
     ).resolves.toBe(PLATFORM_URL);
     expect(registerCalls).toBe(1);
-    expect(ipcRegisterCalls).toEqual([]);
+    expect(gateway.callCount("register_webhook_route")).toBe(0);
   });
 
   test("a pod with ingress disabled falls back instead of throwing", async () => {
@@ -491,7 +479,7 @@ describe("resolveCallbackUrl resolution order", () => {
       ),
     ).resolves.toBe(PLATFORM_URL);
     expect(registerCalls).toBe(1);
-    expect(ipcRegisterCalls).toEqual([]);
+    expect(gateway.callCount("register_webhook_route")).toBe(0);
   });
 
   test("self-hosted opt-out still surfaces on a pod", async () => {
@@ -505,7 +493,7 @@ describe("resolveCallbackUrl resolution order", () => {
       ),
     ).rejects.toThrow("Public ingress is disabled");
     expect(registerCalls).toBe(0);
-    expect(ipcRegisterCalls).toEqual([]);
+    expect(gateway.callCount("register_webhook_route")).toBe(0);
   });
 
   test("a self-hosted ingress URL is not claimed on the gateway", async () => {
@@ -518,7 +506,7 @@ describe("resolveCallbackUrl resolution order", () => {
         "twilio_voice",
       ),
     ).resolves.toBe("https://tunnel.example.com/webhooks/twilio/voice");
-    expect(ipcRegisterCalls).toEqual([]);
+    expect(gateway.callCount("register_webhook_route")).toBe(0);
   });
 
   test("a configured ingress wins over platform connectivity", async () => {
@@ -532,7 +520,7 @@ describe("resolveCallbackUrl resolution order", () => {
       ),
     ).resolves.toBe("https://tunnel.example.com/webhooks/twilio/voice");
     expect(registerCalls).toBe(0);
-    expect(ipcRegisterCalls).toEqual([]);
+    expect(gateway.callCount("register_webhook_route")).toBe(0);
   });
 
   test("a cloud-connected assistant with no ingress registers with the cloud", async () => {

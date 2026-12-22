@@ -9,37 +9,28 @@
  * `runtime/routes/webhook-routes.test.ts`.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
-import { getIsCloud } from "./env-registry.js";
-
-let cloudContextEnabled = false;
-
-const actualRegistration =
-  await import("../inbound/cloud-callback-registration.js");
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  ...actualRegistration,
-  resolveCloudCallbackRegistrationContext: async () => ({
-    isCloud: getIsCloud(),
-    cloudBaseUrl: "https://cloud.mycadet.ai",
-    assistantId: cloudContextEnabled ? "assistant-123" : "",
-    hasAssistantApiKey: cloudContextEnabled,
-    authHeader: cloudContextEnabled ? "Api-Key secret" : null,
-    enabled: cloudContextEnabled,
-  }),
-}));
+import { setCloudAssistantId } from "./env.js";
+useMemorySecureKeys();
 
 const { hasIngressConfigured, hasWebhookRoutingConfigured } =
   await import("./webhook-routing.js");
 
-useTestEnv("IS_CLOUD");
+useTestEnv("IS_CLOUD", "ASSISTANT_API_KEY");
+afterEach(() => setCloudAssistantId(undefined));
+
+function connectToPlatform() {
+  setCloudAssistantId("assistant-123");
+  process.env.ASSISTANT_API_KEY = "secret";
+}
 
 describe("hasWebhookRoutingConfigured resolution order", () => {
   beforeEach(() => {
     setConfig("ingress", {});
-    cloudContextEnabled = false;
   });
 
   // ── Tier 1: cloud pods ────────────────────────────────────────────────
@@ -87,7 +78,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   // ── Tier 2: a configured ingress wins ────────────────────────────────────
 
   test("ingress beats the cloud-connected fallback", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
     setConfig("ingress", { publicBaseUrl: "https://tunnel.example.com" });
 
     // Any logged-in local assistant holds platform credentials for the LLM
@@ -100,7 +91,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   });
 
   test("the twilio option resolves ingress before the fallback too", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
     setConfig("ingress", { publicBaseUrl: "https://twilio.example.com" });
 
     expect(await hasWebhookRoutingConfigured(true, { twilio: true })).toEqual({
@@ -110,7 +101,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   });
 
   test("the twilio option falls back to managed callbacks with no ingress", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
 
     expect(await hasWebhookRoutingConfigured(true, { twilio: true })).toEqual({
       configured: true,
@@ -121,7 +112,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   // ── Tier 3: platform-connected fallback ──────────────────────────────────
 
   test("a cloud-connected assistant with no ingress uses managed callbacks", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
 
     // The LUM-2882 case: `webhooks register` hands back a cloud callback
     // URL here, so the status surfaces must not report missing ingress.
@@ -132,7 +123,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   });
 
   test("the fallback applies when the ingress URL is present but empty", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
     setConfig("ingress", { publicBaseUrl: "" });
 
     expect(await hasWebhookRoutingConfigured(true)).toEqual({
@@ -142,7 +133,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   });
 
   test("an explicit ingress.enabled false blocks the fallback", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
     setConfig("ingress", { enabled: false });
 
     // Opting out is a decision not to accept inbound webhooks at all, not an
@@ -154,7 +145,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   });
 
   test("ingress.enabled false blocks the fallback even with a URL configured", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
     setConfig("ingress", {
       enabled: false,
       publicBaseUrl: "https://tunnel.example.com",
@@ -178,7 +169,7 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
   // ── allowCloudCallbacks gating ─────────────────────────────────────────
 
   test("allowCloudCallbacks false hides the cloud-connected fallback", async () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
 
     // Channels that can only be served by a self-hosted ingress pass `false`
     // and must never be told a cloud route stands in for one.
@@ -210,11 +201,10 @@ describe("hasWebhookRoutingConfigured resolution order", () => {
 describe("hasIngressConfigured", () => {
   beforeEach(() => {
     setConfig("ingress", {});
-    cloudContextEnabled = false;
   });
 
   test("is unaffected by platform connectivity", () => {
-    cloudContextEnabled = true;
+    connectToPlatform();
 
     expect(hasIngressConfigured()).toBe(false);
   });

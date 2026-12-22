@@ -215,24 +215,6 @@ mock.module("../daemon/handlers/config-ingress.js", () => ({
   },
 }));
 
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  registerCallbackRoute: async () => {},
-  resolveCallbackUrl: async (resolver: () => string | Promise<string>) =>
-    await resolver(),
-}));
-
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  getTwilioMediaStreamUrl: (ingressConfig: unknown) => {
-    const base = resolveIngressBaseUrlFromConfig(ingressConfig);
-    const wsBase = base.replace(/^http(s?)/, "ws$1");
-    return `${wsBase}/webhooks/twilio/media-stream`;
-  },
-  getTwilioVoiceWebhookUrl: (ingressConfig: unknown) =>
-    `${resolveIngressBaseUrlFromConfig(ingressConfig)}/webhooks/twilio/voice`,
-  getTwilioStatusCallbackUrl: (ingressConfig: unknown) =>
-    `${resolveIngressBaseUrlFromConfig(ingressConfig)}/webhooks/twilio/status`,
-}));
-
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { loadRawConfig } from "../config/loader.js";

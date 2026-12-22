@@ -9,57 +9,16 @@
  * - Relay WebSocket upgrade allowed from private network peers/origins
  * - Startup warning when RUNTIME_HTTP_HOST is not loopback
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
-
-// Mock Twilio provider
-class MockTwilioVoiceProvider {
-  static getAuthToken() {
-    return "mock-auth-token";
-  }
-  static verifyWebhookSignature() {
-    return true;
-  }
-  async initiateCall() {
-    return { callSid: "CA_mock_sid" };
-  }
-  async endCall() {
-    return;
-  }
-}
-mock.module("../../calls/twilio-provider.js", () => ({
-  TwilioVoiceProvider: MockTwilioVoiceProvider,
-}));
-
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 
 // The REAL secure-keys module pinned to an empty memory backend: no provider
 // keys configured, no keychain access.
 useMemorySecureKeyMap();
-
-// NOTE: Do NOT mock '../inbound/public-ingress-urls.js' here.
-// Those are pure functions that derive URLs from the config object returned by
-// getConfig(). Mocking them at the module level leaks into other test files
-// (e.g. public-ingress-urls.test.ts) that need the real implementations,
-// causing cross-test contamination.
-
-// Mock the oauth callback registry
-mock.module("../../security/oauth-callback-registry.js", () => ({
-  consumeCallback: () => true,
-  consumeCallbackError: () => true,
-}));
-
-// Mock call-store so WebSocket close handlers don't hit the real DB
-mock.module("../../calls/call-store.js", () => ({
-  getCallSession: () => null,
-  getCallSessionByCallSid: () => null,
-  updateCallSession: () => {},
-  recordCallEvent: () => {},
-  expirePendingQuestions: () => {},
-}));
 
 import { RuntimeHttpServer } from "../http-server.js";
 import { isPrivateAddress } from "./auth.js";
