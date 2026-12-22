@@ -80,9 +80,7 @@ const realConversationCrud = {
 const realSkillStore = {
   ...(await import("../substrate/skill-store.js")),
 };
-const realCliCommandStore = {
-  ...(await import("../substrate/cli-command-store.js")),
-};
+
 const realCoreSet = { ...(await import("./core-set.js")) };
 const realHotSet = { ...(await import("./hot-set.js")) };
 const realLanesVersionStore = {
@@ -426,14 +424,6 @@ mock.module("../substrate/skill-store.js", () => ({
         ? { id: "example", content: CAPABILITY_CONTENT }
         : null
       : realSkillStore.getSkillCapability(idOrSlug),
-}));
-
-mock.module("../substrate/cli-command-store.js", () => ({
-  ...realCliCommandStore,
-  getCliCommandCapability: (idOrSlug: string) =>
-    shadowMockActive
-      ? null
-      : realCliCommandStore.getCliCommandCapability(idOrSlug),
 }));
 
 mock.module("./sections.js", () => ({

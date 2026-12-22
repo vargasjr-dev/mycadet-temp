@@ -3,8 +3,7 @@ import { DEFAULT_TOOL_EXECUTION_TIMEOUT_SEC } from "@mycadet/assistant-api";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import { isToolCallRunning } from "@/domains/chat/utils/tool-call-status";
 import { mapMessageToolCalls } from "@/domains/chat/utils/map-message-tool-calls";
-import { isChannelDeleted } from "@/domains/chat/utils/is-channel-deleted";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
+
 import type { DisplayMessage } from "@/domains/chat/types/types";
 
 export function sanitizeDisplayMessages(
@@ -61,12 +60,9 @@ function isInvalidMessage(message: DisplayMessage): boolean {
   if (message.queueStatus === "queued") {
     return false;
   }
-  // A row deleted on its channel renders as a tombstone whatever its content
-  // holds, so it is never a blank bubble.
-  if (isChannelDeleted(message)) {
+  if (message.contentBlocks?.some((block) => "messageId" in block)) {
     return false;
   }
-
   // Any meaningful signal short-circuits as valid. Without one of these the
   // row is a blank bubble (e.g. an orphan tool_result at a pagination boundary
   // that the daemon's renderer already stripped).
@@ -99,14 +95,7 @@ function removeDuplicateTrailingAssistant(
   const last = messages[messages.length - 1]!;
   const prev = messages[messages.length - 2]!;
 
-  // A standalone row (a tombstone, a reaction record, a silence marker) is a
-  // boundary the daemon and the cross-page fold both keep; dropping either
-  // side here would hide it or the reply beside it. Two reaction records in
-  // a row share the same stored sentinel text, so they read as twins.
-  if (
-    getMessageRenderKind(last) !== "assistant" ||
-    getMessageRenderKind(prev) !== "assistant"
-  ) {
+  if (prev.role !== "assistant" || last.role !== "assistant") {
     return messages;
   }
   // A matching legacy text/tool summary can hide distinct blocks. Only

@@ -1459,11 +1459,6 @@ mock.module("../persistence/conversation-bootstrap.js", () => ({
   bootstrapConversation: () => ({ id: "conv-id" }),
 }));
 
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: () => "system prompt",
-  buildSubagentSystemPrompt: () => "subagent system",
-}));
-
 // Provider registry + connection resolver — routing goes through
 // `provider_connection` exclusively. `getProvider` throws while this file's
 // tests run (the production code under test must not call it), and delegates

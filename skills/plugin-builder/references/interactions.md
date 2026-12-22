@@ -13,7 +13,7 @@ const { requestId } = await requestInteraction({
 });
 ```
 
-The caller can exit as soon as registration returns. An outstanding draft survives later turns and daemon restarts. The request ID acknowledges registration only. Inspect outstanding requests with `assistant pending list --kind plugin`. Listings omit draft contents.
+The caller can exit as soon as registration returns. An outstanding draft survives later turns and daemon restarts. Open drafts exist only in the pending store. Inspect outstanding requests with `assistant pending list --kind plugin`. Listings omit draft contents.
 
 The host runs the stored argument list directly in the plugin directory. The first item names an executable in the same plugin’s `bin/` directory. Remaining items are literal arguments. For example, `["fieldnotes", "save"]` invokes `bin/fieldnotes save`. Omit the dismissal command to discard without running anything.
 
@@ -31,6 +31,8 @@ if (process.argv[2] === "save") {
 }
 ```
 
-The input includes `requestId`, `conversationId` and `accepted`. Only acceptance includes edited `values`. Keep user input out of command arguments. Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Keep secrets out of the form.
+The input includes `requestId`, `conversationId`, `messageId` and `accepted`. At registration the host assigns a distinct `messageId` to the response and reuses it on retries. Store it with `conversationId` to find the decision in history later. Only acceptance includes edited `values`. Keep user input out of command arguments. Use distinct plain-text labels and one textarea with a nonempty initial value of up to 4,096 characters. Keep secrets out of the form.
 
 Exit zero after saving. A nonzero exit or 30-second timeout leaves the request open for retry. Key writes by request ID so retrying after a crash cannot duplicate a save.
+
+The host reserves the `harness_` prefix for synthetic calls. Registering a tool with that prefix logs a warning and skips that tool. On resolution the host writes the `harness_request_interaction` tool use and its result together. The call ID is `requestId`. The result row has the callback’s `messageId`, which appears in `mergedMessageIds` on the displayed turn. The result contains only `owner` and `accepted`. The plugin can store `conversationId` and `messageId` on the saved object to link it to the decision.

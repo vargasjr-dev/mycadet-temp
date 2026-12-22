@@ -18,7 +18,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 
+import { initializeDb } from "../persistence/db-init.js";
 import * as pendingInteractions from "./pending-interactions.js";
+
+await initializeDb();
 
 // Capture decisions instead of running the real primitive (CAS + resolvers).
 const applyGuardianDecisionMock = mock(

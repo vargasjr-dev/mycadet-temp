@@ -90,16 +90,6 @@ mock.module("@google/genai", () => ({
   },
 }));
 
-mock.module("../../providers/provider-secret-catalog.js", () => ({
-  API_KEY_PROVIDERS: [
-    "anthropic",
-    "openai",
-    "gemini",
-    "fireworks",
-    "openrouter",
-  ],
-}));
-
 mock.module("../../tools/credentials/metadata-store.js", () => ({
   assertMetadataWritable: () => {},
   upsertCredentialMetadata: (service: string, field: string) => {

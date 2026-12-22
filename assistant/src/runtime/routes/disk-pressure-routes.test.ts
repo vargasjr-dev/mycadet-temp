@@ -19,16 +19,6 @@ mock.module("../../util/disk-usage.js", () => ({
   getDiskUsageInfo: () => diskSample,
 }));
 
-mock.module("../assistant-event.js", () => ({
-  buildAssistantEvent: (message: unknown, conversationId?: string) => ({
-    id: "event-test",
-    type: "message",
-    timestamp: new Date().toISOString(),
-    conversationId,
-    message,
-  }),
-}));
-
 setBroadcastOverrideForTesting((message, conversationId) => {
   const event = {
     id: "test-event",

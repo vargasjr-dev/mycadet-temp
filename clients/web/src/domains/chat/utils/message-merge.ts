@@ -1,5 +1,4 @@
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 
 function mergeStringArrays(
   current: string[] | undefined,
@@ -111,12 +110,7 @@ function canFoldAdjacentAssistant(
   ) {
     return false;
   }
-  // Folding keeps only the survivor's row-level facts. Only combine
-  // messages that the transcript renders as ordinary assistant content.
-  return (
-    getMessageRenderKind(survivor) === "assistant" &&
-    getMessageRenderKind(donor) === "assistant"
-  );
+  return survivor.role === "assistant" && donor.role === "assistant";
 }
 
 function foldAdjacentAssistant(

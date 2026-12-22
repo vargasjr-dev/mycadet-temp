@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import type {
   Message,
   Provider,
@@ -113,12 +114,12 @@ mock.module("../providers/provider-send-message.js", () => ({
       .join(" "),
 }));
 
-const mockPublishConversationTitleChanged = mock(
-  (_conversationId: string, _title: string) => {},
-);
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationTitleChanged: mockPublishConversationTitleChanged,
-}));
+const titles: Array<{ conversationId: string; title: string }> = [];
+captureBroadcasts((event) => {
+  if (event.type === "conversation_title_updated") {
+    titles.push({ conversationId: event.conversationId, title: event.title });
+  }
+});
 
 import { MESSAGE_KEYS } from "../i18n/index.js";
 import {
@@ -146,7 +147,7 @@ describe("conversation-title-service", () => {
     mockUpdateConversationTitle.mockClear();
     mockGetConfiguredProvider.mockClear();
     mockGetConfiguredProvider.mockImplementation(async () => null);
-    mockPublishConversationTitleChanged.mockClear();
+    titles.length = 0;
   });
 
   test("forces the title tool and persists the extracted title", async () => {
@@ -178,10 +179,10 @@ describe("conversation-title-service", () => {
     );
     // Emit is service-native: persisting a title broadcasts the update so
     // every title origin (agent loop, bootstrap, voice) updates clients live.
-    expect(mockPublishConversationTitleChanged).toHaveBeenCalledWith(
-      "conv-1",
-      "Project kickoff",
-    );
+    expect(titles).toContainEqual({
+      conversationId: "conv-1",
+      title: "Project kickoff",
+    });
   });
 
   test("regeneration extracts text from JSON content blocks", async () => {
@@ -493,7 +494,7 @@ describe("conversation-title-service", () => {
 
       expect(provider.sendMessage).not.toHaveBeenCalled();
       expect(mockUpdateConversationTitle).not.toHaveBeenCalled();
-      expect(mockPublishConversationTitleChanged).not.toHaveBeenCalled();
+      expect(titles).toEqual([]);
       expect(result).toEqual({
         title: "Memory consolidation",
         updated: false,

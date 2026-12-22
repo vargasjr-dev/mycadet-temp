@@ -2,15 +2,37 @@ import { type ProfilePickerEntry } from "@/assistant/profile-pickers";
 import { t } from "@/i18n";
 import type { ProfileMap } from "@/assistant/use-sticky-profiles";
 import { z } from "zod";
+import { inferenceProfilesGetOptions } from "@/generated/daemon/@tanstack/react-query.gen";
+import type { InferenceProfileSummary } from "@/generated/daemon/types.gen";
 
 export const AutonomySchema = z.enum(["none", "low", "medium", "high"]);
 export type Autonomy = z.infer<typeof AutonomySchema>;
 export const AUTONOMY_LEVELS = AutonomySchema.options;
 
+export function composerProfileCatalogOptions(assistantId: string) {
+  return {
+    ...inferenceProfilesGetOptions({ path: { assistant_id: assistantId } }),
+    staleTime: 30_000,
+    retry: false,
+  };
+}
+
 export function modelProfiles(
   profiles: ProfileMap,
   profileOrder: readonly string[],
+  effective?: readonly InferenceProfileSummary[],
 ): ProfilePickerEntry[] {
+  if (effective) {
+    return effective.map(({ name, label, status, provider, model, mix }) => ({
+      ...profiles[name],
+      name,
+      label: label ?? undefined,
+      status,
+      provider,
+      model,
+      mix: mix ?? profiles[name]?.mix,
+    }));
+  }
   return [...new Set([...profileOrder, ...Object.keys(profiles)])].flatMap(
     (name) => (profiles[name] ? [{ name, ...profiles[name] }] : []),
   );

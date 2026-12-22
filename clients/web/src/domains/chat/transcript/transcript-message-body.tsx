@@ -1,3 +1,7 @@
+import { SystemCardRow } from "./system-card-row";
+import { ReactionLineRow } from "./reaction-line-row";
+import { NoResponseRow } from "./no-response-row";
+import { DeletedMessageRow } from "./deleted-message-row";
 import {
   isNoResponseOnlyText,
   isPotentialNoResponsePrefix,
@@ -18,7 +22,6 @@ import { BubbleAttachments } from "@/domains/chat/components/chat-attachments/bu
 import { MessageEmailReferences } from "@/domains/chat/components/chat-attachments/message-email-references";
 import { extractEmailReferences } from "@/domains/chat/email-reference";
 import { CameraFrameGrid } from "@/domains/chat/components/chat-attachments/camera-frame-grid";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 import { resolveAttachmentFilename } from "@mycadet/service-contracts/attachment-naming";
 
 import { downloadAttachment } from "@/domains/chat/components/chat-attachments/download-attachment";
@@ -161,7 +164,10 @@ export function TranscriptMessageBody({
   const { t } = useTranslation("chat");
   const inspectAvailable = useInspectAvailable();
   const isSlackMessage = Boolean(message.slackMessage);
-  const isSlackReaction = getMessageRenderKind(message) === "slackReaction";
+  const isSlackReaction =
+    !cameraFrames?.length &&
+    message.slackMessage?.eventKind === "reaction" &&
+    (message.contentBlocks?.length ?? 0) <= 1;
   const isUser = message.role === "user";
   const isStandaloneFrameGroup = isUser && cameraFrames?.[0]?.id === message.id;
   const hasCanonicalAttachments =
@@ -1040,7 +1046,7 @@ export function TranscriptMessageBody({
     if (group.type === "text") {
       return group.text.trim().length > 0;
     }
-    if (group.type === "surface") {
+    if (group.type !== "activity") {
       return true;
     }
     const { cardItems, toolCalls } = activityItemsToCardData(group.items);
@@ -1102,7 +1108,7 @@ export function TranscriptMessageBody({
       // A live-streamed sentinel (or a prefix that could still become one)
       // is held back from display, mirroring the Slack stream's own
       // partial-sentinel suppression: once the turn settles, the fold marks
-      // the message isNoResponse and the quiet marker takes over.
+      // the sentinel into a no_response block.
       if (
         isStreaming &&
         !isUser &&
@@ -1127,6 +1133,32 @@ export function TranscriptMessageBody({
     }
     if (group.type === "surface") {
       return renderSurfaceNode(group.surface, `b-surface-${gi}`);
+    }
+    switch (group.type) {
+      case "system_card":
+        return (
+          <SystemCardRow
+            key={group.messageId}
+            text={group.text}
+            assistantId={assistantId}
+          />
+        );
+      case "reaction":
+        return (
+          <ReactionLineRow key={group.messageId} reaction={group.reaction} />
+        );
+      case "deleted":
+        return <DeletedMessageRow key={group.messageId} />;
+      case "no_response":
+        return <NoResponseRow key={group.messageId} />;
+      case "provider_error":
+        return (
+          <ChatMarkdownMessage
+            key={group.messageId}
+            content={group.text}
+            assistantId={assistantId}
+          />
+        );
     }
     return renderActivityGroup(
       group.items,
@@ -1261,16 +1293,15 @@ export function TranscriptMessageBody({
     if (groupIndex >= finalResponseGroupIndex) {
       return [];
     }
-    if (group.type === "surface") {
+    if (group.type !== "activity" && group.type !== "text") {
       return [];
     }
     if (group.type === "text") {
-      const isSurfaceAdjacent =
-        groups[groupIndex - 1]?.type === "surface" ||
-        groups[groupIndex + 1]?.type === "surface";
-      return parseInlineSurfaces(group.text) || isSurfaceAdjacent
-        ? []
-        : [groupIndex];
+      const besideCard = [groups[groupIndex - 1], groups[groupIndex + 1]].some(
+        (neighbor) =>
+          neighbor && neighbor.type !== "activity" && neighbor.type !== "text",
+      );
+      return parseInlineSurfaces(group.text) || besideCard ? [] : [groupIndex];
     }
 
     const { toolCalls } = activityItemsToCardData(group.items);

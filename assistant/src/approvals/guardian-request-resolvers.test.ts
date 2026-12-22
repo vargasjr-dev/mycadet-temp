@@ -19,6 +19,7 @@ import { createGuardianBinding } from "../__tests__/helpers/create-guardian-bind
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
+import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import { resetVerificationSessionsSim } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -1028,24 +1029,8 @@ describe("isTrusted guard", () => {
 });
 
 describe("Trusted contact lifecycle", () => {
+  useVerificationSessionRequests();
   beforeAll(() => {
-    mock.module("../ipc/gateway-client.js", () => ({
-      ipcCallPersistent: async (
-        method: string,
-        params?: Record<string, unknown>,
-      ) => {
-        const {
-          handleVerificationSessionsIpc,
-          isVerificationSessionsIpcMethod,
-        } =
-          await import("../__tests__/helpers/verification-sessions-ipc-sim.js");
-        if (isVerificationSessionsIpcMethod(method)) {
-          return handleVerificationSessionsIpc(method, params);
-        }
-        return { ok: true };
-      },
-      ipcCall: async () => null,
-    }));
     mock.module("../runtime/approval-message-composer.js", () => ({
       composeApprovalMessage: () => "mock approval message",
       composeApprovalMessageGenerative: async () => "mock generative message",

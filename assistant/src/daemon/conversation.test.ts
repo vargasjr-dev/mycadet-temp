@@ -164,6 +164,46 @@ describe("loadFromDb with historyStrippedAt", () => {
     mockConversation = null;
   });
 
+  test("tags harness output without treating it as assistant speech", async () => {
+    const source = { messageId: "a", timestamp: new Date(0).toISOString() };
+    mockDbMessages = [
+      {
+        id: "u",
+        role: "user",
+        createdAt: 1,
+        content: [{ ...source, type: "deleted", text: "gone", deletedAt: 2 }],
+      },
+      {
+        id: "a",
+        role: "assistant",
+        createdAt: 3,
+        content: [
+          { type: "text", text: "Answer" },
+          { ...source, type: "system_card", text: "A & </system_card>" },
+          {
+            ...source,
+            type: "provider_error",
+            text: "Offline",
+            providerError: {},
+          },
+          { ...source, type: "no_response" },
+          { ...source, type: "deleted", deletedAt: 4, text: "Previous reply" },
+        ],
+      },
+    ];
+    const conversation = makeConversation();
+    await conversation.loadFromDb();
+    const rows = conversation.getMessages();
+    expect(textBlocks(rows[0].content)).toEqual(["<deleted/>"]);
+    expect(textBlocks(rows[1].content)).toEqual([
+      "Answer",
+      "<system_card>A &amp; &lt;/system_card&gt;</system_card>",
+      "<provider_error>Offline</provider_error>",
+      "<no_response/>",
+      "<deleted>Previous reply</deleted>",
+    ]);
+  });
+
   test("strips injection prefixes from pre-strip user content", async () => {
     const historyStrippedAt = 1000;
     mockConversation = {
@@ -650,19 +690,6 @@ describe("processMessage callSite threading", () => {
   });
 });
 
-mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) => ({
-    id: 1,
-    name,
-    provider: "anthropic",
-    auth_strategy: "user_managed_credential",
-    credential_alias: null,
-    metadata_json: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }),
-}));
-
 mock.module("../agent/loop.js", () => ({
   AgentLoop: class {
     compactionCircuit = new CompactionCircuit("test-conv");
@@ -886,12 +913,6 @@ describe("terminal provider ordering error", () => {
   });
 });
 
-mock.module("../context/token-estimator.js", () => ({
-  estimatePromptTokens: () => 1000,
-  estimatePromptTokensRaw: () => 1000,
-  estimatePromptTokensWithTools: () => 1000,
-  estimateToolsTokens: () => 0,
-}));
 // ---------------------------------------------------------------------------
 // Mocks — must precede the Conversation import so Bun applies them at load time.
 // ---------------------------------------------------------------------------

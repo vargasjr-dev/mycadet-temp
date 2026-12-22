@@ -1,37 +1,31 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { DisplayMessage } from "@/domains/chat/types/types";
-import { textBody } from "@/domains/chat/utils/message-test-helpers";
+import type {
+  DisplayMessage,
+  MessageReaction,
+} from "@/domains/chat/types/types";
 
 import { Transcript } from "./transcript";
 import { message } from "./transcript-story-fixtures";
 import { TranscriptStoryFrame } from "./transcript-story-frame";
 import type { TranscriptItem } from "./types";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-//
-// A reaction row arrives from the wire as a message whose stored body is the
-// "[reaction]" sentinel plus a `reaction` fact; the transcript renders the
-// fact and never the sentinel. Inbound reactions (a person reacting on the
-// channel) persist as `user` rows carrying `actorDisplayName`; the
-// assistant's own persist as `assistant` rows with `selfAuthored`. Slack
-// reaction rows additionally carry their `slackMessage` envelope with
-// `eventKind: "reaction"`, and Slack-aware rendering prefers that richer
-// line. `textBody` is the canonical single-text-block builder the ingest
-// boundary produces.
-// ---------------------------------------------------------------------------
-
 function reactionRow(
   id: string,
   role: "user" | "assistant",
-  reaction: NonNullable<DisplayMessage["reaction"]>,
+  reaction: MessageReaction,
 ): TranscriptItem {
   const msg: DisplayMessage = {
     id,
     role,
-    ...textBody("[reaction]"),
-    reaction,
+    contentBlocks: [
+      {
+        type: "reaction",
+        messageId: id,
+        timestamp: new Date(0).toISOString(),
+        reaction,
+      },
+    ],
   };
   return { kind: "message", key: id, message: msg };
 }
@@ -115,13 +109,19 @@ const SLACK_SHAPED: TranscriptItem[] = [
     message: {
       id: "sr1",
       role: "user",
-      ...textBody("[reaction]"),
-      reaction: {
-        emoji: "raised_hands",
-        op: "added",
-        targetMessageId: "1725100000.000200",
-        actorDisplayName: "Bob",
-      },
+      contentBlocks: [
+        {
+          type: "reaction",
+          messageId: "reaction",
+          timestamp: new Date(0).toISOString(),
+          reaction: {
+            emoji: "raised_hands",
+            op: "added",
+            targetMessageId: "1725100000.000200",
+            actorDisplayName: "Bob",
+          },
+        },
+      ],
       slackMessage: {
         channelId: "C042MSGCHAN",
         channelName: "release-crew",
@@ -142,13 +142,19 @@ const SLACK_SHAPED: TranscriptItem[] = [
     message: {
       id: "sr2",
       role: "user",
-      ...textBody("[reaction]"),
-      reaction: {
-        emoji: "raised_hands",
-        op: "removed",
-        targetMessageId: "1725100000.000200",
-        actorDisplayName: "Bob",
-      },
+      contentBlocks: [
+        {
+          type: "reaction",
+          messageId: "reaction",
+          timestamp: new Date(0).toISOString(),
+          reaction: {
+            emoji: "raised_hands",
+            op: "removed",
+            targetMessageId: "1725100000.000200",
+            actorDisplayName: "Bob",
+          },
+        },
+      ],
       slackMessage: {
         channelId: "C042MSGCHAN",
         channelName: "release-crew",

@@ -27,6 +27,7 @@ import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { seedApp } from "../__tests__/helpers/seed-app.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type { AssistantEvent, AssistantEventEnvelope } from "../api/index.js";
 import { getAppDirPath } from "../apps/app-store.js";
 import { __resetGuardianDeliveryCacheForTest } from "../contacts/guardian-delivery-reader.js";
@@ -298,31 +299,20 @@ const AUTH_HEADERS: Record<string, string> = {
 };
 useCompletedMigrations();
 
-beforeAll(() => {
-  // Mock the IPC transport rather than local-principal-trust.js so the sibling
-  // resolver unit test (which mocks guardian-delivery-reader, not ipcCall) isn't
-  // shadowed when both files run in one Bun process. resolve_guardian_delivery
-  // returns a single active cadet guardian whose principal matches the
-  // forwarded id; any other method throws so unexpected IPC surfaces.
-  mock.module("../ipc/gateway-client.js", () => ({
-    ipcCall: async (method: string) => {
-      if (method === "resolve_guardian_delivery") {
-        return {
-          guardians: [
-            {
-              channelType: "cadet",
-              contactId: "test-contact-id",
-              principalId: "test-principal-id",
-              address: "test-principal-id",
-              externalChatId: "test-principal-id",
-              status: "active",
-            },
-          ],
-        };
-      }
-      throw new Error(`Unexpected ipcCall in test: ${method}`);
-    },
-  }));
+const gateway = useGatewayRequests();
+beforeEach(() => {
+  gateway.on("resolve_guardian_delivery", {
+    guardians: [
+      {
+        channelType: "cadet",
+        contactId: "test-contact-id",
+        principalId: "test-principal-id",
+        address: "test-principal-id",
+        externalChatId: "test-principal-id",
+        status: "active",
+      },
+    ],
+  });
 });
 
 describe("standalone approval endpoints — HTTP layer", () => {

@@ -13,6 +13,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { TrustVerdict } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
+
 const GUARDIAN_USER_ID = "U_GUARDIAN_VERDICT";
 const MEMBER_USER_ID = "U_MEMBER_VERDICT";
 const SLACK_CHANNEL_ID = "C0VERDICT";
@@ -22,13 +24,7 @@ const SLACK_CHANNEL_ID = "C0VERDICT";
 // guardian-delivery reads, or member-verdict cache writes.
 // ---------------------------------------------------------------------------
 
-let ipcCalls: string[] = [];
-mock.module("../../../ipc/gateway-client.js", () => ({
-  ipcCall: async (route: string) => {
-    ipcCalls.push(route);
-    return {};
-  },
-}));
+const gateway = useGatewayRequests();
 
 let guardianDeliveryReads = 0;
 mock.module("../../../contacts/guardian-delivery-reader.js", () => ({
@@ -167,13 +163,6 @@ mock.module("./background-dispatch.js", () => ({
   },
 }));
 
-// The intercept imports `processMessage` only to hand it to the dispatch;
-// stub it so the test never drags the daemon turn machinery in at import
-// time.
-mock.module("../../../daemon/process-message.js", () => ({
-  processMessage: async () => ({ messageId: "turn-user-row" }),
-}));
-
 import { handleReactionIntercept } from "./reaction-intercept.js";
 
 // ---------------------------------------------------------------------------
@@ -261,7 +250,6 @@ function expectDropped(result: Record<string, unknown>): void {
 }
 
 function resetHarness(): void {
-  ipcCalls = [];
   guardianDeliveryReads = 0;
   setMemberVerdictCalls = 0;
   contactLookups = 0;
@@ -678,7 +666,7 @@ describe("reaction intercept consumes the stamped verdict directly", () => {
       }),
     );
 
-    expect(ipcCalls).toEqual([]);
+    expect(gateway.calls()).toEqual([]);
     expect(guardianDeliveryReads).toBe(0);
     expect(setMemberVerdictCalls).toBe(0);
     expect(contactLookups).toBe(0);

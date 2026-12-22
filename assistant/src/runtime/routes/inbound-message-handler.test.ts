@@ -67,6 +67,7 @@ import type { MessageRow } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { linkMessage, recordInbound } from "../../persistence/delivery-crud.js";
+import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
 import { messages } from "../../persistence/schema/conversations.js";
 import { contentBlockArraySchema } from "../../providers/content-block-schema.js";
 import { base64Source } from "../../providers/media-resolve.js";
@@ -289,7 +290,12 @@ describe("Discord delete propagation (unattributed)", () => {
       .from(messages)
       .where(eq(messages.id, messageId))
       .get();
-    expect(row!.content).toBe("A message someone later deleted");
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "A message someone later deleted",
+      },
+    ]);
     const neutral = readProviderMetadata(row!.metadata);
     expect(neutral).not.toBeNull();
     expect(neutral!.source).toBe("discord");
@@ -359,7 +365,12 @@ describe("Discord delete propagation (unattributed)", () => {
       .get();
     // Content survives: the stamp records loss of channel visibility, not an
     // erasure of what the assistant said.
-    expect(row!.content).toBe("The reply a moderator later removed");
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "The reply a moderator later removed",
+      },
+    ]);
     const neutral = readProviderMetadata(row!.metadata);
     expect(neutral!.deletedAt).toBeDefined();
     expect(neutral!.messageId).toBe(sentId);
@@ -633,7 +644,7 @@ describe("Slack delete propagation", () => {
     _setDeleteLookupConfigForTests(2, 20);
   });
 
-  test("marks slackMeta.deletedAt and leaves content untouched", async () => {
+  test("marks slackMeta.deletedAt and preserves the text for Inspect", async () => {
     const seeded = seedSlackMessage({
       externalChatId: "C0123CHANNEL",
       originalTs: "1234.5678",
@@ -664,7 +675,12 @@ describe("Slack delete propagation", () => {
 
     expect(row).toBeDefined();
     // Content column MUST be unchanged for audit.
-    expect(row!.content).toBe("Original audited text");
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "Original audited text",
+      },
+    ]);
 
     // Parent metadata still has its sibling keys intact.
     const parsed = jsonObjectSchema.parse(JSON.parse(row!.metadata!));
@@ -755,9 +771,12 @@ describe("Slack delete propagation", () => {
       .get();
     // Content survives: the stamp records loss of channel visibility, not an
     // erasure of what the assistant said.
-    expect(row!.content).toBe(
-      "The reply that was later deleted from the thread",
-    );
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "The reply that was later deleted from the thread",
+      },
+    ]);
     const parsed = jsonObjectSchema.parse(JSON.parse(row!.metadata!));
     const slackMeta = readSlackMetadata(
       capturedStringSchema.parse(parsed.slackMeta),
@@ -831,9 +850,12 @@ describe("Slack delete propagation", () => {
       .from(messages)
       .where(eq(messages.id, messageId))
       .get();
-    expect(row!.content).toBe(
-      "The reply that was later deleted from the thread",
-    );
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "The reply that was later deleted from the thread",
+      },
+    ]);
     const neutral = readProviderMetadata(row!.metadata);
     expect(neutral!.deletedMessageIds).toEqual([postTs]);
     expect(neutral!.deletedAt).toBeDefined();
@@ -928,7 +950,12 @@ describe("Slack delete propagation", () => {
       .where(eq(messages.id, seeded.messageId))
       .get();
 
-    expect(row!.content).toBe("Legacy pre-upgrade text");
+    expect(resolveMessageContentBlocks(row!.content)).toMatchObject([
+      {
+        type: "deleted",
+        text: "Legacy pre-upgrade text",
+      },
+    ]);
     const parsed = jsonObjectSchema.parse(JSON.parse(row!.metadata!));
     expect(parsed.slackMeta).toBeUndefined();
     const neutral = readProviderMetadata(row!.metadata);
@@ -5816,13 +5843,15 @@ describe("Slack reactions", () => {
       expect(agentDispatched).toBe(false);
 
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       expect(rows.length).toBe(1);
 
       const row = rows[0];
       expect(row.role).toBe("user");
-      expect(row.content).toBe("[reaction]");
+      expect(resolveMessageContentBlocks(row.content)).toMatchObject([
+        { type: "reaction", reaction: { op: "added", emoji: "thumbsup" } },
+      ]);
 
       const envelope = jsonObjectSchema.parse(JSON.parse(row.metadata!));
       // Provenance keeps the row visible to actor-scoped history loads:
@@ -5869,7 +5898,7 @@ describe("Slack reactions", () => {
       expect(resp.status).toBe(200);
 
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       expect(rows.length).toBe(1);
 
@@ -5913,7 +5942,7 @@ describe("Slack reactions", () => {
         TEST_BEARER_TOKEN,
       );
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       const meta = readSlackMetadata(
         capturedStringSchema.parse(
@@ -5939,7 +5968,7 @@ describe("Slack reactions", () => {
       expect(resp.status).toBe(200);
 
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       expect(rows.length).toBe(1);
 
@@ -6000,7 +6029,7 @@ describe("Slack reactions", () => {
       expect(j2.duplicate).toBe(true);
 
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       expect(rows.length).toBe(1);
     });
@@ -6092,7 +6121,7 @@ describe("Slack reactions", () => {
         .prepare<
           { conversationId: string },
           []
-        >("SELECT conversation_id AS conversationId FROM messages WHERE content = '[reaction]'")
+        >("SELECT conversation_id AS conversationId FROM messages WHERE json_valid(content) AND json_extract(content, '$[0].type') = 'reaction'")
         .get();
       expect(reactionRow).toBeNull();
     });
@@ -6181,7 +6210,7 @@ describe("Slack reactions", () => {
         .prepare<
           { conversationId: string },
           []
-        >("SELECT conversation_id AS conversationId FROM messages WHERE content = '[reaction]'")
+        >("SELECT conversation_id AS conversationId FROM messages WHERE json_valid(content) AND json_extract(content, '$[0].type') = 'reaction'")
         .get();
       expect(reactionRow?.conversationId).toBe(targetConversationId);
     });
@@ -6202,7 +6231,10 @@ describe("Slack reactions", () => {
         .select()
         .from(messages)
         .all()
-        .filter((row) => row.content === "[reaction]");
+        .filter(
+          (row) =>
+            resolveMessageContentBlocks(row.content)[0]?.type === "reaction",
+        );
       expect(messageRows.length).toBe(1);
 
       const { channelInboundEvents } = (
@@ -6331,7 +6363,7 @@ describe("Slack reactions", () => {
       expect(json.reason).not.toBe("verification_challenge_sent");
 
       const rows = readPersistedMessages().filter(
-        (r) => r.content === "[reaction]",
+        (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
       expect(rows.length).toBe(1);
       const envelope = jsonObjectSchema.parse(JSON.parse(rows[0].metadata!));

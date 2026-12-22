@@ -47,7 +47,11 @@ import { HOOKS } from "../plugin-api/constants.js";
 import { forkConversationMemory } from "../plugins/defaults/memory/fork-conversation-memory.js";
 import { indexMessageNow } from "../plugins/defaults/memory/indexer.js";
 import { runHook } from "../plugins/pipeline.js";
-import type { ContentBlock } from "../providers/types.js";
+import type {
+  ContentBlock,
+  ToolResultContent,
+  ToolUseContent,
+} from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { publishSyncInvalidation } from "../runtime/sync/sync-publisher.js";
 import { UserError } from "../util/errors.js";
@@ -147,6 +151,7 @@ import {
 import { llmRequestLogs, telemetryEvents } from "./schema/infrastructure.js";
 import { memoryEmbeddings, memorySegments } from "./schema/memory-core.js";
 import { timeSyncSection } from "./slow-sync-log.js";
+import { storedMessageContent } from "./stored-message-content.js";
 import { deleteSubagentRecordsByParent } from "./subagent-store.js";
 
 const log = getLogger("conversation-store");
@@ -754,6 +759,47 @@ function monotonicNow(): number {
   return lastTimestamp;
 }
 
+/** Append a completed harness tool exchange as one transaction. These
+ * machine-authored rows do not trigger indexing or assistant attention. */
+export function appendToolExchange(
+  conversationId: string,
+  call: ToolUseContent,
+  resultMessageId: string,
+  content: string,
+) {
+  const result: ToolResultContent = {
+    type: "tool_result",
+    tool_use_id: call.id,
+    content,
+  };
+  const callAt = monotonicNow();
+  const resultAt = monotonicNow();
+  getDb().transaction((tx) => {
+    tx.insert(messages)
+      .values([
+        {
+          id: call.id,
+          conversationId,
+          role: "assistant",
+          content: JSON.stringify([call]),
+          createdAt: callAt,
+        },
+        {
+          id: resultMessageId,
+          conversationId,
+          role: "user",
+          content: JSON.stringify([result]),
+          createdAt: resultAt,
+        },
+      ])
+      .run();
+    tx.update(conversations)
+      .set({ updatedAt: resultAt, lastMessageAt: resultAt })
+      .where(eq(conversations.id, conversationId))
+      .run();
+  });
+}
+
 // ── insertMessageCore ─────────────────────────────────────────────────
 
 /** Shape returned by {@link insertMessageCore} and its public wrappers. */
@@ -939,7 +985,13 @@ async function insertMessageCore(
             id: messageId,
             conversationId,
             role,
-            content,
+            content: storedMessageContent({
+              id: messageId,
+              role,
+              content,
+              createdAt: now,
+              metadata: metadataStr,
+            }),
             createdAt: now,
             ...(finalized !== undefined ? { finalized } : {}),
             ...(metadataStr ? { metadata: metadataStr } : {}),
@@ -1033,7 +1085,7 @@ async function insertMessageCore(
             id: messageId,
             conversationId,
             role,
-            content,
+            content: values.content,
             createdAt: now,
             ...(metadataStr ? { metadata: metadataStr } : {}),
             ...(clientMessageId ? { clientMessageId } : {}),
@@ -4565,12 +4617,17 @@ export function updateMessageMetadata(
 ): void {
   const db = getDb();
   const row = db
-    .select({ metadata: messages.metadata })
+    .select()
     .from(messages)
     .where(eq(messages.id, messageId))
     .get();
+  if (!row) {
+    return;
+  }
+  const metadata = mergeMessageMetadata(row.metadata, updates);
+  const content = storedMessageContent({ ...row, metadata });
   db.update(messages)
-    .set({ metadata: mergeMessageMetadata(row?.metadata, updates) })
+    .set({ metadata, ...(content !== row.content ? { content } : {}) })
     .where(eq(messages.id, messageId))
     .run();
 }
@@ -4991,16 +5048,6 @@ export function getDisplayMetaForConversations(
 
 // ── Turn boundary resolution ─────────────────────────────────────────
 
-function startsStoredTurn(row: { role: string; content: string }): boolean {
-  return (
-    row.role === "user" &&
-    isTurnStart({
-      role: "user",
-      content: resolveMessageContentBlocks(row.content),
-    })
-  );
-}
-
 /**
  * A `WHERE` fragment keeping every row the transcript displays, mirroring
  * `isToolResultOnlyUserMessage` (`conversations/message-consolidation.ts`) in
@@ -5075,11 +5122,7 @@ export function getTurnTimeBounds(
     ORDER BY rowid DESC LIMIT 1
   )`;
   const backwardRows = db
-    .select({
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-    })
+    .select()
     .from(messages)
     .where(
       and(
@@ -5093,7 +5136,7 @@ export function getTurnTimeBounds(
 
   let startTime = messageCreatedAt;
   for (const row of backwardRows) {
-    if (startsStoredTurn(row)) {
+    if (row.role === "user" && isTurnStart(parseMessage(row))) {
       startTime = row.createdAt;
       break;
     }
@@ -5107,11 +5150,7 @@ export function getTurnTimeBounds(
     ORDER BY rowid DESC LIMIT 1
   )`;
   const forwardRows = db
-    .select({
-      role: messages.role,
-      content: messages.content,
-      createdAt: messages.createdAt,
-    })
+    .select()
     .from(messages)
     .where(
       and(
@@ -5126,7 +5165,7 @@ export function getTurnTimeBounds(
   let endTime = messageCreatedAt;
   let nextTurnStart: number | null = null;
   for (const row of forwardRows) {
-    if (startsStoredTurn(row)) {
+    if (row.role === "user" && isTurnStart(parseMessage(row))) {
       nextTurnStart = row.createdAt;
       break;
     }

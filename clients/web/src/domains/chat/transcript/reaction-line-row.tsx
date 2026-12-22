@@ -1,10 +1,10 @@
 import { displayReactionEmoji } from "@/domains/chat/transcript/transcript-message-body-shared";
-import type { DisplayMessage } from "@/domains/chat/types/types";
+import type { MessageReaction } from "@/domains/chat/types/types";
 import { useTranslation } from "@/i18n";
 
-export function ReactionLineRow({ message }: { message: DisplayMessage }) {
+export function ReactionLineRow({ reaction }: { reaction: MessageReaction }) {
   const { t } = useTranslation("chat");
-  const reaction = message.reaction;
+
   if (!reaction) {
     return null;
   }

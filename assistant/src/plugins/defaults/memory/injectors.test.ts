@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { Message } from "../../../providers/types.js";
@@ -35,10 +35,6 @@ function setMemoryState(state: {
 function setV2Active(enabled: boolean): void {
   setMemoryState({ v2: { enabled } });
 }
-
-mock.module("./v1/pkb/pkb-search.js", () => ({
-  searchPkbFiles: async () => [],
-}));
 
 const { applyRuntimeInjections } =
   await import("../../../daemon/conversation-runtime-assembly.js");

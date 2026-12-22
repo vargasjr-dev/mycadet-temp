@@ -153,7 +153,15 @@ describe("sanitizeDisplayMessages · invalid row filter", () => {
       id: "deleted",
       role: "user",
       ...textBody(""),
-      deletedAt: 1725100001000,
+      contentBlocks: [
+        {
+          type: "deleted",
+          messageId: "source",
+          timestamp: "2026-01-01T00:00:00Z",
+          deletedAt: 1725100001000,
+          text: "gone",
+        },
+      ],
     });
     const result = sanitizeDisplayMessages([deleted]);
     expect(result.map((m) => m.id)).toEqual(["deleted"]);
@@ -220,7 +228,18 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
         role: "assistant",
         textSegments: ["Final answer"],
         timestamp: 1000,
-        ...(deletedAt !== undefined ? { deletedAt } : {}),
+        contentBlocks:
+          deletedAt !== undefined
+            ? [
+                {
+                  type: "deleted",
+                  messageId: "source",
+                  timestamp: "2026-01-01T00:00:00Z",
+                  deletedAt: 1725100001000,
+                  text: "gone",
+                },
+              ]
+            : [{ type: "text", text: "Final answer" }],
       });
     expect(
       sanitizeDisplayMessages([twin("live"), twin("gone", 1725100001000)]).map(
@@ -244,12 +263,19 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
         role: "assistant",
         ...textBody("[reaction]"),
         timestamp: 1000,
-        reaction: {
-          emoji,
-          op: "added",
-          targetMessageId: "1700000000.111111",
-          selfAuthored: true,
-        },
+        contentBlocks: [
+          {
+            type: "reaction",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            reaction: {
+              emoji,
+              op: "added",
+              targetMessageId: "1700000000.111111",
+              selfAuthored: true,
+            },
+          },
+        ],
       });
     expect(
       sanitizeDisplayMessages([
@@ -269,7 +295,13 @@ describe("sanitizeDisplayMessages · drop trailing assistant duplicate", () => {
         id,
         role: "assistant",
         ...textBody("<no_response/>"),
-        isNoResponse: true,
+        contentBlocks: [
+          {
+            type: "no_response",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        ],
         timestamp: 1000,
       });
     expect(

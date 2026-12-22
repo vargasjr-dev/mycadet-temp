@@ -48,18 +48,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   },
 }));
 
-mock.module("../../providers/provider-send-message.js", () => ({
-  // The handler under test calls getConfiguredProvider before any of the
-  // validation paths exercised here are reached. Return a stub so module
-  // loads cleanly even though no test actually drives a request.
-  getConfiguredProvider: async () => null,
-  extractAllText: () => "",
-  userMessage: (text: string) => ({
-    role: "user",
-    content: [{ type: "text", text }],
-  }),
-}));
-
 // Stdin is read via fd 0 through the shared helper, never by reopening
 // "/dev/stdin" (which fails ENXIO for pipe read-ends). A null content
 // simulates stdin with no readable data.

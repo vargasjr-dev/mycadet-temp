@@ -17,7 +17,6 @@ import { NoResponseRow } from "@/domains/chat/transcript/no-response-row";
 import { ReactionLineRow } from "@/domains/chat/transcript/reaction-line-row";
 import { SystemCardRow } from "@/domains/chat/transcript/system-card-row";
 import { TranscriptMessageBody } from "@/domains/chat/transcript/transcript-message-body";
-import { getMessageRenderKind } from "@/domains/chat/transcript/message-render-kind";
 import type { ConfirmationDecision } from "@/types/event-types";
 import type { ChatMessageToolCall } from "@/domains/chat/api/event-types";
 import type { DisplayMessage } from "@/domains/chat/types/types";
@@ -170,11 +169,15 @@ export const TranscriptRow = memo(function TranscriptRow({
   const { t } = useTranslation("chat");
   switch (item.kind) {
     case "message": {
-      const renderKind = getMessageRenderKind(item.message);
+      const { message } = item;
+      const only =
+        !item.cameraFrames?.length && message.contentBlocks?.length === 1
+          ? message.contentBlocks[0]
+          : undefined;
       // A row deleted on its channel renders as a tombstone whatever else it
       // is: the channel no longer shows it, so neither does the transcript.
       // The shell keeps the row addressable and its content behind Inspect.
-      if (renderKind === "deleted") {
+      if (only?.type === "deleted") {
         return (
           <SubstitutedMessageShell
             message={item.message}
@@ -187,10 +190,8 @@ export const TranscriptRow = memo(function TranscriptRow({
       }
       // Daemon-authored status cards render as standalone system notices,
       // outside the persona bubble/avatar/hover-action machinery.
-      if (renderKind === "systemCard") {
-        return (
-          <SystemCardRow message={item.message} assistantId={assistantId} />
-        );
+      if (only?.type === "system_card") {
+        return <SystemCardRow text={only.text} assistantId={assistantId} />;
       }
       // A deliberate-silence turn renders as a quiet marker with fixed copy
       // inside the standard message shell, so deep links, scrolling, and
@@ -198,18 +199,18 @@ export const TranscriptRow = memo(function TranscriptRow({
       // A reaction row renders as a quiet line from its projected fact,
       // never the stored sentinel text. Slack-shaped rows keep their richer
       // Slack transcript line inside the ordinary body path.
-      if (renderKind === "reaction") {
+      if (only?.type === "reaction" && !message.slackMessage) {
         return (
           <SubstitutedMessageShell
             message={item.message}
             conversationId={conversationId}
             onInspectMessage={onInspectMessage}
           >
-            <ReactionLineRow message={item.message} />
+            <ReactionLineRow reaction={only.reaction} />
           </SubstitutedMessageShell>
         );
       }
-      if (renderKind === "noResponse") {
+      if (only?.type === "no_response") {
         return (
           <SubstitutedMessageShell
             message={item.message}

@@ -13,8 +13,8 @@ import { z } from "zod";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import type {
   HostTransferCancelEvent,
@@ -167,7 +167,7 @@ describe("host_transfer pending interactions", () => {
   });
 });
 
-const _conversationMocks = new Map<string, unknown>();
+const registry = useConversationRegistry();
 
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory
@@ -389,11 +389,11 @@ describe("Telegram callback seen signals", () => {
 
     // Register a pending interaction so the approval interception handles it
     const handleConfirmationResponse = mock(() => {});
-    const _mockSession = asConversation({
+    registry.register(conversationId, {
       handleConfirmationResponse,
       ensureActorScopedHistory: async () => {},
     });
-    _conversationMocks.set(conversationId, _mockSession);
+
     pendingInteractions.register("req-cb-test", {
       conversationId,
       kind: "confirmation",
@@ -529,18 +529,6 @@ describe("non-Telegram channel filtering", () => {
     expect(allEvents.length).toBe(0);
   });
 });
-
-mock.module("../daemon/conversation-store.js", () => ({
-  findConversation: (id: string) => _conversationMocks.get(id),
-  findConversationBySurfaceId: () => undefined,
-  getActiveConversations: () => [],
-  createConversation: () => undefined,
-}));
-mock.module("../daemon/handlers/shared.js", () => ({
-  renderHistoryContent: (content: unknown) => ({
-    text: typeof content === "string" ? content : JSON.stringify(content),
-  }),
-}));
 
 describe("interaction resolution events", () => {
   // Capture every broadcast emitted by the tracker. The real hub is replaced

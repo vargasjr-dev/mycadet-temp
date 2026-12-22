@@ -9,26 +9,14 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+
 const createCalls: Array<Record<string, unknown>> = [];
 const expireCalls: string[] = [];
 const bridgeCalls: Array<Record<string, unknown>> = [];
 let confirmationPending = true;
 
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: () =>
-    asConversation({
-      assistantId: "self",
-      trustContext: {
-        trustClass: "trusted_contact",
-        sourceChannel: "telegram",
-        requesterExternalUserId: "tg-user-1",
-        requesterChatId: "tg-chat-1",
-        guardianExternalUserId: "tg-guardian-1",
-        guardianPrincipalId: "principal-1",
-      } satisfies TrustContext,
-      hasPendingConfirmation: () => confirmationPending,
-    }),
-}));
+const registry = useConversationRegistry();
 
 mock.module("../channels/gateway-guardian-requests.js", () => ({
   createGuardianRequest: async (params: Record<string, unknown>) => {
@@ -57,7 +45,6 @@ mock.module("../tools/tool-approval-handler.js", () => ({
   resolveInlineGrantWaitMs: () => APPROVAL_WINDOW_MS,
 }));
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import type { AssistantEvent } from "../api/index.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { createGuardianRequestForConfirmation } from "./confirmation-guardian-request.js";
@@ -74,6 +61,18 @@ const MSG = {
 
 describe("createGuardianRequestForConfirmation", () => {
   beforeEach(() => {
+    registry.register("conv-1", {
+      assistantId: "self",
+      trustContext: {
+        trustClass: "trusted_contact",
+        sourceChannel: "telegram",
+        requesterExternalUserId: "tg-user-1",
+        requesterChatId: "tg-chat-1",
+        guardianExternalUserId: "tg-guardian-1",
+        guardianPrincipalId: "principal-1",
+      } satisfies TrustContext,
+      hasPendingConfirmation: () => confirmationPending,
+    });
     createCalls.length = 0;
     expireCalls.length = 0;
     bridgeCalls.length = 0;

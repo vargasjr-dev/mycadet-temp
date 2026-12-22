@@ -1,22 +1,24 @@
 import type { ContentBlock } from "../providers/types.js";
-import { getObjectProperty } from "../util/object.js";
 import { escapeXmlAttr } from "../util/xml.js";
+import { resolveMessageContentBlocks } from "./message-content-file.js";
 
 export function extractTextFromStoredMessageContent(
   raw: string | ContentBlock[],
 ): string {
   try {
-    const parsed: unknown = Array.isArray(raw) ? raw : JSON.parse(raw);
-    if (typeof parsed === "string") {
-      return parsed;
-    }
-    if (!Array.isArray(parsed)) {
-      return typeof raw === "string" ? raw : "";
-    }
-    const blocks: ContentBlock[] = parsed;
+    const blocks =
+      typeof raw === "string" ? resolveMessageContentBlocks(raw) : raw;
     const lines: string[] = [];
     for (const block of blocks) {
       switch (block.type) {
+        case "deleted":
+          lines.push("[deleted]");
+          break;
+        case "no_response":
+        case "reaction":
+          break;
+        case "system_card":
+        case "provider_error":
         case "text":
           lines.push(block.text);
           break;
@@ -99,30 +101,16 @@ function stableJson(value: unknown): string {
 export function stringifyMessageContent(
   stored: string | ContentBlock[],
 ): string {
-  let parsed: unknown;
-  if (Array.isArray(stored)) {
-    parsed = stored;
-  } else {
-    try {
-      parsed = JSON.parse(stored);
-    } catch {
-      return stored.trim();
-    }
-  }
-  if (typeof parsed === "string") {
-    return parsed.trim();
-  }
-  if (!Array.isArray(parsed)) {
-    return typeof stored === "string" ? stored.trim() : "";
-  }
-  const parts: string[] = [];
-  for (const block of parsed) {
-    if (getObjectProperty(block, "type") === "text") {
-      const text = getObjectProperty(block, "text");
-      if (typeof text === "string") {
-        parts.push(text);
-      }
-    }
-  }
-  return parts.join("\n").trim();
+  const parsed: ContentBlock[] =
+    typeof stored === "string" ? resolveMessageContentBlocks(stored) : stored;
+  return parsed
+    .flatMap((block) =>
+      block.type === "text" ||
+      block.type === "system_card" ||
+      block.type === "provider_error"
+        ? [block.text]
+        : [],
+    )
+    .join("\n")
+    .trim();
 }

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import type { ActivationProgress } from "../../api/responses/activation.js";
 import { ActivationProgressSchema } from "../../api/responses/activation.js";
 import type { ConversationRow } from "../../persistence/conversation-crud.js";
@@ -21,12 +22,11 @@ import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 // origin client the handlers thread through from the request headers.
 const publishedOrigins: (string | undefined)[] = [];
 
-mock.module("../sync/sync-publisher.js", () => ({
-  publishSyncInvalidation: async (tags: string[], originClientId?: string) => {
+captureSyncEvents((tags, originClientId) => {
+  if (tags.includes("activation:progress")) {
     publishedOrigins.push(originClientId);
-    return { type: "sync_changed", tags };
-  },
-}));
+  }
+});
 
 /** The conversations the daemon can resolve, as the start route sees them. */
 const existingConversationIds = new Set<string>();

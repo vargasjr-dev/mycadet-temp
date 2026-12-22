@@ -33,32 +33,6 @@ import type {
 } from "./types.js";
 import { ContextOverflowError } from "./types.js";
 
-// ── Module mocks ────────────────────────────────────────────────────────────
-//
-// Mutable test fixtures for `getConfig()`. Each test rebuilds the relevant
-// pieces via `setLlmConfig(...)` before exercising the path. The mock is
-// registered once and reads from these closures so subsequent tests don't
-// need to remock the module.
-// Provider registry mock. Tests populate `mockProviders` via `beforeEach` /
-// per-test `set` so `getProvider(name)` can return the right stub.
-const capturedStringSchema = z.string();
-
-const mockProviders = new Map<string, { name: string }>();
-
-mock.module("./registry.js", () => ({
-  getProvider: (name: string) => {
-    const p = mockProviders.get(name);
-    if (!p) {
-      throw new Error(`unknown provider: ${name}`);
-    }
-    return p;
-  },
-  initializeProviders: async () => {},
-  listProviders: () => Array.from(mockProviders.values()),
-}));
-
-// ── Imports (after mocks) ───────────────────────────────────────────────────
-
 // Side-effect import: ensures `provider-send-message.ts` (and its transitive
 // `connection-resolution` + `registry`) are loaded in a deterministic order
 // across the test suite. Without this, bun's module loader has produced
@@ -68,6 +42,7 @@ import "./provider-send-message.js";
 
 // ── Test fixtures ──────────────────────────────────────────────────────────
 
+const capturedStringSchema = z.string();
 const DUMMY_MESSAGES: Message[] = [
   { role: "user", content: [{ type: "text", text: "hello" }] },
 ];
@@ -103,7 +78,6 @@ function setLlmConfig(raw: unknown): void {
 
 beforeEach(() => {
   setConfig("llm", {});
-  mockProviders.clear();
 });
 
 // ── RetryProvider — call-site path ──────────────────────────────────────────

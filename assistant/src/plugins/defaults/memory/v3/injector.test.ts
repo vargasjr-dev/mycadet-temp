@@ -18,8 +18,7 @@
  *       pointer onto the current user message; historical pointers stay)
  *       and metadata persistence (the user-prompt-submit hook's
  *       `memoryV3InjectedBlock` and `memoryV3PointerBlock` writes)
- *     → the real prune valve against the live history (conversation-registry
- *       stubbed to the simulated message arrays)
+ *     → the real prune valve against the live history registered for each conversation
  *     → rehydration from the temp DB (mirroring `daemon/conversation.ts`'s
  *       metadata splice + pruned-section filter) for the restart contract
  *
@@ -63,9 +62,14 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import {
+  deleteConversation,
+  setConversation,
+} from "../../../../daemon/conversation-registry.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
 import { schema } from "../../../../persistence/schema/index.js";
 import { contentBlockArraySchema } from "../../../../providers/content-block-schema.js";
@@ -113,11 +117,8 @@ const realMemoryConfig = { ...(await import("../config.js")) };
 const realDbConnection = {
   ...(await import("../../../../persistence/db-connection.js")),
 };
-const realDense = { ...(await import("./dense.js")) };
+
 const realPageContent = { ...(await import("./page-content.js")) };
-const realConversationRegistry = {
-  ...(await import("../../../../daemon/conversation-registry.js")),
-};
 
 let providerStub: Provider | null = null;
 mock.module("@mycadet/plugin-api", () => ({
@@ -128,19 +129,6 @@ mock.module("@mycadet/plugin-api", () => ({
     carryMockActive
       ? providerStub
       : realPluginApi.getConfiguredProvider(...args),
-}));
-
-// The dense lane is inert in this fixture — the needle drives the finder tail.
-mock.module("./dense.js", () => ({
-  ...realDense,
-  denseLane: async (...args: Parameters<typeof realDense.denseLane>) =>
-    carryMockActive ? [] : realDense.denseLane(...args),
-  // Defensive: this fixture never sets denseK > 0, so orchestrate does not call
-  // the scored lane today — but mirror the delegation so a future denseK > 0
-  // test can't silently reach real Qdrant after the orchestrate swap.
-  denseLaneScored: async (
-    ...args: Parameters<typeof realDense.denseLaneScored>
-  ) => (carryMockActive ? [] : realDense.denseLaneScored(...args)),
 }));
 
 let testSqlite: Database;
@@ -214,16 +202,12 @@ mock.module("./page-content.js", () => ({
 }));
 
 // The prune valve resolves the live conversation through the daemon registry.
-// Route it at the simulated per-conversation histories (and keep the heavy
-// daemon module graph out of this test process — same call as injection.test.ts).
+// The fixture and the registered conversation share the same message array.
 const histories = new Map<string, Message[]>();
-mock.module("../../../../daemon/conversation-registry.js", () => ({
-  ...realConversationRegistry,
-  findConversationOrSubagent: (conversationId: string) => {
-    const messages = histories.get(conversationId);
-    return messages ? { messages } : undefined;
-  },
-}));
+function setHistory(id: string, messages: Message[]) {
+  histories.set(id, messages);
+  setConversation(id, asConversation({ conversationId: id, messages }));
+}
 
 // Real orchestration is wired under the injectors' `observeTurn` seam: each
 // scripted turn runs the REAL `orchestrate` over the fixture lanes and logs
@@ -903,7 +887,7 @@ async function retryTurn(
     .query(/*sql*/ `DELETE FROM messages WHERE id = ?`)
     .run(`${convId}-m${anchorTurn}-assistant`);
   let history = rehydrateFromDb(convId);
-  histories.set(convId, history);
+  setHistory(convId, history);
   const anchorRowId = `${convId}-m${anchorTurn}-user`;
   const tail = history[history.length - 1]!;
   tail.content = tail.content.filter(
@@ -935,7 +919,7 @@ async function retryTurn(
     );
     if (merge.kind === "merged") {
       history = merge.messages;
-      histories.set(convId, history);
+      setHistory(convId, history);
       merged = true;
       capturedInner = merge.inner;
     } else if (merge.kind === "legacy") {
@@ -1172,7 +1156,7 @@ beforeAll(async () => {
   scriptedTurns.clear();
 
   lanes = await buildFixtureLanes();
-  histories.set(CONV, []);
+  setHistory(CONV, []);
 
   // Turns 1–6.
   for (let turn = 1; turn <= 6; turn++) {
@@ -1215,7 +1199,7 @@ beforeAll(async () => {
   restartLiveJson = persistentView(histories.get(CONV)!);
   const rehydrated = rehydrateFromDb(CONV);
   restartRehydratedJson = JSON.stringify(rehydrated);
-  histories.set(CONV, rehydrated);
+  setHistory(CONV, rehydrated);
   resetMemoryV3InjectorStateForTests();
 
   // FORK checkpoint: copy the messages (metadata blocks ride along, as in a
@@ -1231,7 +1215,7 @@ beforeAll(async () => {
     )
     .run(FORK_CONV, CONV);
   forkEverInjected(CONV, FORK_CONV);
-  histories.set(FORK_CONV, rehydrateFromDb(FORK_CONV));
+  setHistory(FORK_CONV, rehydrateFromDb(FORK_CONV));
   forkRecord = await runTurn(FORK_CONV, 9, "strawberry guava", [
     "page-g",
     "hot-three",
@@ -1250,6 +1234,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await flushPruneValveForTests();
+  for (const id of histories.keys()) {
+    deleteConversation(id);
+  }
   carryMockActive = false;
   if (workspaceDir) {
     rmSync(workspaceDir, { recursive: true, force: true });
@@ -1667,7 +1654,7 @@ describe("memory-v3 carry integration: compaction contract", () => {
    *  (its result is a persisted user row, as in the daemon), and a compaction
    *  lands mid-turn before the reply. Returns the compaction's marker. */
   async function injectThenCompactMidTurn(convId: string): Promise<number> {
-    histories.set(convId, []);
+    setHistory(convId, []);
     const first = await runTurn(convId, 1, "apple", KEEP);
     expect(first.netNew).toEqual(REFS);
     expect(refIds(getActiveSections(convId))).toEqual(REFS);
@@ -1711,7 +1698,7 @@ describe("memory-v3 carry integration: compaction contract", () => {
     // Restart: every row predates the compaction, so nothing rehydrates.
     const rehydrated = rehydrateFromDb(COMPACT_CONV, compactedAt);
     expect(v3Blocks(rehydrated)).toBe(0);
-    histories.set(COMPACT_CONV, rehydrated);
+    setHistory(COMPACT_CONV, rehydrated);
     resetMemoryV3InjectorStateForTests();
 
     // The next turn's same selections inject net-new onto its own persisted
@@ -1762,7 +1749,7 @@ describe("memory-v3 carry integration: compaction contract", () => {
 
 describe("memory-v3 carry integration: re-entry contract", () => {
   test("an overflow re-entry re-emits the turn's <memory> and <memory_pointer> bytes and leaves the store unchanged", async () => {
-    histories.set(REENTRY_CONV, []);
+    setHistory(REENTRY_CONV, []);
     await runTurn(REENTRY_CONV, 1, "apple", [
       "core-alpha",
       "core-beta",
@@ -1814,7 +1801,7 @@ describe("memory-v3 carry integration: retry contract", () => {
   const RERUN: Slug[] = ["page-a", "core-alpha", "page-b"];
 
   test("a rerun that injects net-new sections merges them into the anchor's frozen block: one block, both runs' sections once each after a reload, and the store claims exactly those", async () => {
-    histories.set(RETRY_CONV, []);
+    setHistory(RETRY_CONV, []);
     await runTurn(RETRY_CONV, 1, "apple", FIRST);
     const claimedBefore = refIds(getActiveSections(RETRY_CONV));
 
@@ -1842,7 +1829,7 @@ describe("memory-v3 carry integration: retry contract", () => {
   });
 
   test("a retry on a legacy-format anchor leaves the anchor's block untouched and claims nothing new", async () => {
-    histories.set(RETRY_LEGACY_CONV, []);
+    setHistory(RETRY_LEGACY_CONV, []);
     await runTurn(RETRY_LEGACY_CONV, 1, "apple", FIRST);
     // The anchor was persisted by a pre-stamp build: no format stamp.
     const anchorRowId = `${RETRY_LEGACY_CONV}-m1-user`;

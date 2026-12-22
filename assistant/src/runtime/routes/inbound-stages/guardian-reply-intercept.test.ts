@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import { mockHttp } from "../../../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be set up before importing the module under test
@@ -11,7 +12,6 @@ import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.
 let mockDeliveryScopedRequests: { id: string }[] = [];
 let mockIdentityRequests: { id: string }[] = [];
 let routeGuardianReplyCalls: unknown[] = [];
-let deliverChannelReplyCalls: unknown[][] = [];
 
 // Spread the actual module so transitive importers of names this
 // factory does not stub keep resolving (a partial factory breaks at
@@ -23,13 +23,6 @@ mock.module("../../../channels/gateway-guardian-requests.js", () => ({
   listPendingRequestsByDestinationOrEmpty: async () =>
     mockDeliveryScopedRequests,
   listGuardianRequestsOrEmpty: async () => mockIdentityRequests,
-}));
-
-mock.module("../../gateway-client.js", () => ({
-  deliverChannelReply: (url: unknown, payload: unknown, token: unknown) => {
-    deliverChannelReplyCalls.push([url, payload, token]);
-    return Promise.resolve({ ok: true });
-  },
 }));
 
 mock.module("../../guardian-reply-router.js", () => ({
@@ -82,7 +75,7 @@ describe("handleGuardianReplyIntercept", () => {
     mockDeliveryScopedRequests = [];
     mockIdentityRequests = [];
     routeGuardianReplyCalls = [];
-    deliverChannelReplyCalls = [];
+    mockHttp().on("POST", "https://gateway/reply", { ok: true });
   });
 
   test("passes a blocked scope when Slack guardian sends message in non-delivery chat", async () => {

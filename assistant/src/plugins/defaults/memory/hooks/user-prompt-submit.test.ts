@@ -6,7 +6,7 @@ import {
 } from "@mycadet/plugin-api";
 import pino from "pino";
 
-import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../../../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import type { AssistantEvent } from "../../../../api/index.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
@@ -26,12 +26,9 @@ import { shouldRunLegacyMemoryRetrieval } from "./user-prompt-submit.js";
  * Covers the retrieval behavior, the side effects the hook owns (injected-block
  * metadata, recall log, `memory_recalled` event), trust gating, the runtime
  * injection the hook applies for every actor (and the assembled-block persist),
- * error propagation, and abort-signal forwarding. Uses `mock.module` to stub
- * the persistence helpers, `applyRuntimeInjections`, and the conversation
- * registry / trust resolver so the test doesn't touch the developer's real
- * `~/.cadet`, database, or live conversation state. The memory graph handle,
- * abort signal, and trust class are self-resolved by the hook from a fake
- * conversation installed in the registry mock.
+ * error propagation, and abort-signal forwarding. The hook resolves each
+ * registered conversation by ID, including its memory graph and abort signal.
+ * The persistence helpers, runtime injection and trust resolver are stubbed.
  */
 
 // Stub the persistence helpers BEFORE importing the module under test so the
@@ -63,14 +60,10 @@ mock.module("../../../../daemon/conversation-runtime-assembly.js", () => ({
 
 // The hook self-resolves the live conversation and its trust class; both are
 // driven from these refs so each test controls what the hook sees.
-let currentConversation: Conversation | undefined;
+
 let currentTrustClass: "guardian" | "unknown" = "guardian";
-const findConversationOrSubagentMock = mock(
-  (_conversationId?: string) => currentConversation,
-);
-mock.module("../../../../daemon/conversation-registry.js", () => ({
-  findConversationOrSubagent: findConversationOrSubagentMock,
-}));
+
+const registry = useConversationRegistry();
 mock.module("../../../../daemon/trust-context.js", () => ({
   resolveTrustClass: () => currentTrustClass,
 }));
@@ -184,26 +177,26 @@ function makeHookCtx(
 function installConversation(
   graphMemory: ConversationGraphMemory,
   opts?: {
+    conversationId?: string;
     trusted?: boolean;
     abortController?: AbortController;
   },
 ): Conversation {
   currentTrustClass = opts?.trusted === false ? "unknown" : "guardian";
-  currentConversation = asConversation({
+  return registry.register(opts?.conversationId ?? "conv-test", {
     graphMemory,
     trustContext: undefined,
     abortController: opts?.abortController ?? new AbortController(),
   });
-  return currentConversation;
 }
 
 beforeEach(() => {
   updateMessageMetadataMock.mockReset();
   recordMemoryRecallLogMock.mockReset();
   applyRuntimeInjectionsMock.mockClear();
-  findConversationOrSubagentMock.mockClear();
+
   broadcastMessageMock.mockReset();
-  currentConversation = undefined;
+
   currentTrustClass = "guardian";
   setConfig("memory", { enabled: true, v3: { live: false } });
 });
@@ -212,7 +205,10 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
   test("does not run on a memory-retrospective wake", async () => {
     const { memory, prepareMemoryMock, recordPkbQueryVectorsMock } =
       makeFakeGraphMemory();
-    const conversation = installConversation(memory, { trusted: true });
+    const conversation = installConversation(memory, {
+      trusted: true,
+      conversationId: "conv-retro",
+    });
     conversation.currentCallSite = "memoryRetrospective";
     const ctx = makeHookCtx({ conversationId: "conv-retro" });
 
@@ -227,7 +223,10 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
   test("voice front door skips serial legacy retrieval", async () => {
     const { memory, prepareMemoryMock, recordPkbQueryVectorsMock } =
       makeFakeGraphMemory();
-    const conversation = installConversation(memory, { trusted: true });
+    const conversation = installConversation(memory, {
+      trusted: true,
+      conversationId: "conv-voice",
+    });
     conversation.currentCallSite = "voiceFrontDoor";
     const ctx = makeHookCtx({ conversationId: "conv-voice" });
 
@@ -432,7 +431,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
       injectedBlockText: "injected-block",
       metrics: makeMetrics(),
     });
-    installConversation(memory, { trusted: true });
+    installConversation(memory, { trusted: true, conversationId: "conv-42" });
     const ctx = makeHookCtx({
       userMessageId: "msg-42",
       conversationId: "conv-42",

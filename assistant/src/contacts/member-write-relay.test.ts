@@ -11,64 +11,62 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type { ContactWriteResult } from "./types.js";
 
 const optionalStringSchema = z.string().nullish();
 
-type IpcCall = { method: string; params?: Record<string, unknown> };
-
-let ipcCalls: IpcCall[] = [];
 let ipcVerified = true;
 let ipcThrows = false;
 let createContactChannelId = "gw-ch1";
 let revokeOk = true;
 
-const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    if (ipcThrows) {
-      throw new Error("gateway unavailable");
-    }
-    if (method === "create_contact") {
-      return { contactId: "gw-c1", channelId: createContactChannelId };
-    }
-    if (method === "mark_channel_revoked") {
+const gateway = useGatewayRequests();
+beforeEach(() => {
+  gateway.on(
+    /^(create_contact|mark_channel_revoked|upsert_verified_channel)$/,
+    ({ method, params }) => {
+      if (ipcThrows) {
+        throw new Error("gateway unavailable");
+      }
+      if (method === "create_contact") {
+        return { contactId: "gw-c1", channelId: createContactChannelId };
+      }
+      if (method === "mark_channel_revoked") {
+        return {
+          ok: revokeOk,
+          didWrite: true,
+          channel: {
+            id:
+              optionalStringSchema.parse(params?.contactChannelId) ?? "gw-ch1",
+            contactId: "gw-c1",
+            type: "slack",
+            address: "addr",
+            status: "revoked",
+            revokedReason: optionalStringSchema.parse(params?.reason) ?? null,
+          },
+        };
+      }
       return {
-        ok: revokeOk,
-        didWrite: true,
-        channel: {
-          id: optionalStringSchema.parse(params?.contactChannelId) ?? "gw-ch1",
-          contactId: "gw-c1",
-          type: "slack",
-          address: "addr",
-          status: "revoked",
-          revokedReason: optionalStringSchema.parse(params?.reason) ?? null,
-        },
+        ok: true,
+        verified: ipcVerified,
+        channel: ipcVerified
+          ? {
+              id: "gw-ch1",
+              contactId:
+                optionalStringSchema.parse(params?.contactId) ?? "gw-c1",
+              type: optionalStringSchema.parse(params?.type) ?? "telegram",
+              address: optionalStringSchema.parse(params?.address) ?? "addr",
+              status: "active",
+              verifiedAt: 1,
+              verifiedVia:
+                optionalStringSchema.parse(params?.verifiedVia) ?? "invite",
+            }
+          : undefined,
       };
-    }
-    return {
-      ok: true,
-      verified: ipcVerified,
-      channel: ipcVerified
-        ? {
-            id: "gw-ch1",
-            contactId: optionalStringSchema.parse(params?.contactId) ?? "gw-c1",
-            type: optionalStringSchema.parse(params?.type) ?? "telegram",
-            address: optionalStringSchema.parse(params?.address) ?? "addr",
-            status: "active",
-            verifiedAt: 1,
-            verifiedVia:
-              optionalStringSchema.parse(params?.verifiedVia) ?? "invite",
-          }
-        : undefined,
-    };
-  },
-);
-const actualGatewayClient = await import("../ipc/gateway-client.js");
-mock.module("../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+    },
+  );
+});
 
 // Local-mirror primitive.
 const channel: ContactWriteResult["channel"] = {
@@ -97,7 +95,7 @@ const localResult: ContactWriteResult = {
 let mirrorCallOrder = -1;
 const upsertContactChannelMock = mock(
   (_params: Record<string, unknown>): ContactWriteResult | null => {
-    mirrorCallOrder = ipcCalls.length;
+    mirrorCallOrder = gateway.calls().length;
     return localResult;
   },
 );
@@ -116,14 +114,13 @@ const {
 
 describe("activateMemberChannel gateway-first relay", () => {
   beforeEach(() => {
-    ipcCalls = [];
     ipcVerified = true;
     ipcThrows = false;
     mirrorCallOrder = -1;
-    ipcCallPersistentMock.mockClear();
+
     upsertContactChannelMock.mockClear();
     upsertContactChannelMock.mockImplementation(() => {
-      mirrorCallOrder = ipcCalls.length;
+      mirrorCallOrder = gateway.calls().length;
       return localResult;
     });
   });
@@ -138,7 +135,7 @@ describe("activateMemberChannel gateway-first relay", () => {
       verifiedVia: "invite",
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "upsert_verified_channel",
         params: {
@@ -195,7 +192,7 @@ describe("activateMemberChannel gateway-first relay", () => {
       contactId: "target-mom",
     });
 
-    expect(ipcCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
     // Identity-only mirror would land at the schema-default unverified status, so
     // a failed gateway write must not report success off it.
     expect(upsertContactChannelMock).not.toHaveBeenCalled();
@@ -213,7 +210,7 @@ describe("activateMemberChannel gateway-first relay", () => {
       externalChatId: "chat-1",
     });
 
-    expect(ipcCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
     // Gateway activation stands: the gateway channel id is returned even though
     // the best-effort local mirror produced no row.
     expect(result).toEqual({
@@ -250,7 +247,7 @@ describe("activateMemberChannel gateway-first relay", () => {
       contactId: "target-mom",
     });
 
-    expect(ipcCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
     expect(upsertContactChannelMock).not.toHaveBeenCalled();
     expect(result).toEqual({ status: "refused" });
   });
@@ -261,7 +258,7 @@ describe("activateMemberChannel gateway-first relay", () => {
       externalChatId: "+15551234567",
     });
 
-    expect(ipcCalls[0]?.params).toMatchObject({
+    expect(gateway.calls()[0]?.params).toMatchObject({
       type: "phone",
       address: "+15551234567",
       externalChatId: "+15551234567",
@@ -271,9 +268,7 @@ describe("activateMemberChannel gateway-first relay", () => {
 
 describe("seedUnverifiedMemberChannel gateway-first relay", () => {
   beforeEach(() => {
-    ipcCalls = [];
     ipcThrows = false;
-    ipcCallPersistentMock.mockClear();
   });
 
   test("relays to the gateway create_contact IPC with channelType + address + displayName", async () => {
@@ -283,7 +278,7 @@ describe("seedUnverifiedMemberChannel gateway-first relay", () => {
       displayName: "Alice",
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "create_contact",
         params: {
@@ -301,13 +296,13 @@ describe("seedUnverifiedMemberChannel gateway-first relay", () => {
       externalUserId: "U123",
     });
 
-    expect(ipcCalls).toHaveLength(1);
-    expect(ipcCalls[0]!.method).toBe("create_contact");
-    expect(ipcCalls[0]!.params).toEqual({
+    expect(gateway.calls()).toHaveLength(1);
+    expect(gateway.calls()[0]!.method).toBe("create_contact");
+    expect(gateway.calls()[0]!.params).toEqual({
       channelType: "slack",
       address: "U123",
     });
-    expect("displayName" in (ipcCalls[0]!.params ?? {})).toBe(false);
+    expect("displayName" in (gateway.calls()[0]!.params ?? {})).toBe(false);
   });
 
   test("swallows gateway errors (best-effort) so a deny is never blocked", async () => {
@@ -320,13 +315,12 @@ describe("seedUnverifiedMemberChannel gateway-first relay", () => {
       externalUserId: "user-1",
     });
 
-    expect(ipcCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
   });
 });
 
 describe("blockSenderChannel gateway-first relay", () => {
   beforeEach(() => {
-    ipcCalls = [];
     ipcThrows = false;
     createContactChannelId = "gw-ch1";
     revokeOk = true;
@@ -341,16 +335,16 @@ describe("blockSenderChannel gateway-first relay", () => {
     });
 
     expect(result.revoked).toBe(true);
-    expect(ipcCalls.map((c) => c.method)).toEqual([
+    expect(gateway.calls().map((c) => c.method)).toEqual([
       "create_contact",
       "mark_channel_revoked",
     ]);
-    expect(ipcCalls[0]!.params).toEqual({
+    expect(gateway.calls()[0]!.params).toEqual({
       channelType: "slack",
       address: "U-BLOCKED",
       displayName: "Mallory",
     });
-    expect(ipcCalls[1]!.params).toEqual({
+    expect(gateway.calls()[1]!.params).toEqual({
       contactChannelId: "gw-ch1",
       reason: "introduction_block",
     });
@@ -366,7 +360,7 @@ describe("blockSenderChannel gateway-first relay", () => {
 
     expect(result.revoked).toBe(false);
     // The revoke must not be attempted against an unknown channel.
-    expect(ipcCalls.map((c) => c.method)).toEqual(["create_contact"]);
+    expect(gateway.calls().map((c) => c.method)).toEqual(["create_contact"]);
   });
 
   test("fails closed when the gateway relay throws", async () => {

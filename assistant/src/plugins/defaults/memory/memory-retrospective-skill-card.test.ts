@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../../../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 
 // ---------------------------------------------------------------------------
@@ -26,7 +27,7 @@ let syncedToDisk: Array<{
   messageId: string;
   createdAtMs: number;
 }> = [];
-let publishedConversationIds: string[] = [];
+let messageTags: string[] = [];
 
 // Per-conversation overrides for getConversation. `null` marks a deleted
 // conversation (getConversation returns undefined for it); ids absent from
@@ -107,11 +108,9 @@ mock.module("../../../persistence/conversation-disk-view.js", () => ({
   },
 }));
 
-mock.module("../../../runtime/sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: (conversationId: string) => {
-    publishedConversationIds.push(conversationId);
-  },
-}));
+captureSyncEvents((tags) => {
+  messageTags.push(...tags.filter((tag) => tag.endsWith(":messages")));
+});
 
 // Deferred-insert job recorder (`upsertSkillCardInsertJob` is the coalescing
 // upsert the mid-turn branch and the handler's re-upsert both call).
@@ -166,7 +165,7 @@ describe("memory-retrospective skill card", () => {
     seenClientMessageIds = new Set();
     processingConversationIds = [];
     syncedToDisk = [];
-    publishedConversationIds = [];
+    messageTags = [];
     conversationOverrides = {};
     skillCardJobUpserts = [];
   });
@@ -236,7 +235,7 @@ describe("memory-retrospective skill card", () => {
         createdAtMs: 1111,
       },
     ]);
-    expect(publishedConversationIds).toEqual(["src-conv-9"]);
+    expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
   });
 
   test("insert is a no-op when the source conversation was deleted", async () => {
@@ -248,7 +247,7 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(0);
     expect(syncedToDisk).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
   });
 
   test("mid-turn insert defers: no message is written, a skill_card_insert job is upserted with the full payload", async () => {
@@ -266,7 +265,7 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(0);
     expect(syncedToDisk).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
     expect(skillCardJobUpserts).toHaveLength(1);
     expect(skillCardJobUpserts[0]!.payload).toEqual({
       sourceConversationId: "src-conv-9",
@@ -304,7 +303,10 @@ describe("memory-retrospective skill card", () => {
       "persisted-msg-1",
       "persisted-msg-2",
     ]);
-    expect(publishedConversationIds).toEqual(["src-conv-9", "src-conv-9"]);
+    expect(messageTags).toEqual([
+      "conversation:src-conv-9:messages",
+      "conversation:src-conv-9:messages",
+    ]);
   });
 
   test("deduplicated insert (retried delivery) skips disk sync and publish", async () => {
@@ -318,7 +320,7 @@ describe("memory-retrospective skill card", () => {
     expect(addMessageCalls).toHaveLength(1);
     // ...but the disk-view append and client broadcast do not repeat.
     expect(syncedToDisk).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
   });
 
   test("insert is best-effort: a persistence failure never throws", async () => {
@@ -329,7 +331,7 @@ describe("memory-retrospective skill card", () => {
     ]);
 
     expect(addMessageCalls).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
   });
 
   // -------------------------------------------------------------------------
@@ -388,7 +390,7 @@ describe("memory-retrospective skill card", () => {
       clientMessageId: "skill-card-run-conv-1",
     });
     expect(syncedToDisk).toHaveLength(1);
-    expect(publishedConversationIds).toEqual(["src-conv-9"]);
+    expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
     expect(skillCardJobUpserts).toHaveLength(0);
   });
 
@@ -467,7 +469,7 @@ describe("memory-retrospective skill card", () => {
       text: "I just learned how to do Skill A, Skill B",
       _surfaceFallback: true,
     });
-    expect(publishedConversationIds).toEqual(["src-conv-9"]);
+    expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
   });
 
   test("handler defers while the run conversation is still processing: no insert, re-upsert at the same delay", async () => {
@@ -480,7 +482,7 @@ describe("memory-retrospective skill card", () => {
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
     expect(addMessageCalls).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
     expect(skillCardJobUpserts).toHaveLength(1);
     expect(skillCardJobUpserts[0]!.payload).toEqual(insertJobPayload());
     expect(skillCardJobUpserts[0]!.runAfter).toBeGreaterThanOrEqual(
@@ -500,7 +502,7 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(1);
     expect(syncedToDisk).toHaveLength(1);
-    expect(publishedConversationIds).toEqual(["src-conv-9"]);
+    expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
     expect(skillCardJobUpserts).toHaveLength(0);
   });
 
@@ -511,7 +513,7 @@ describe("memory-retrospective skill card", () => {
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
     expect(addMessageCalls).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
     expect(skillCardJobUpserts).toHaveLength(1);
     expect(skillCardJobUpserts[0]!.payload).toEqual(insertJobPayload());
     expect(skillCardJobUpserts[0]!.runAfter).toBeGreaterThanOrEqual(
@@ -530,7 +532,7 @@ describe("memory-retrospective skill card", () => {
     );
 
     expect(addMessageCalls).toHaveLength(0);
-    expect(publishedConversationIds).toHaveLength(0);
+    expect(messageTags).toHaveLength(0);
     expect(skillCardJobUpserts).toHaveLength(0);
   });
 
@@ -543,7 +545,7 @@ describe("memory-retrospective skill card", () => {
     expect(addMessageCalls).toHaveLength(2);
     // ...but the disk-view append and client broadcast fire exactly once.
     expect(syncedToDisk).toHaveLength(1);
-    expect(publishedConversationIds).toEqual(["src-conv-9"]);
+    expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
   });
 
   test("handler drops a malformed payload without inserting, re-upserting, or throwing", async () => {

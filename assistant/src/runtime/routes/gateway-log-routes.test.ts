@@ -2,32 +2,13 @@
  * Unit tests for the gateway_logs_tail route handler.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { ZodError } from "zod";
 
-type IpcCall = {
-  method: string;
-  params?: Record<string, unknown>;
-};
+import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 
-let ipcCalls: IpcCall[] = [];
-let ipcResult: unknown = { lines: [], truncated: false };
-let ipcError: Error | undefined;
-
-const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    if (ipcError) {
-      throw ipcError;
-    }
-    return ipcResult;
-  },
-);
-
-mock.module("../../ipc/gateway-client.js", () => ({
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+const gateway = useGatewayRequests();
 
 import { ROUTES } from "./gateway-log-routes.js";
 
@@ -37,10 +18,7 @@ const gatewayLogsTailRoute = ROUTES.find(
 
 describe("gateway_logs_tail route", () => {
   beforeEach(() => {
-    ipcCalls = [];
-    ipcResult = { lines: [], truncated: false };
-    ipcError = undefined;
-    ipcCallPersistentMock.mockClear();
+    gateway.on("gateway_logs_tail", { lines: [], truncated: false });
   });
 
   test("route is registered with correct operationId, method, and endpoint", () => {
@@ -55,7 +33,7 @@ describe("gateway_logs_tail route", () => {
       body: { n: 5, level: "warn", module: "mcp" },
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "gateway_logs_tail",
         params: { n: 5, level: "warn", module: "mcp" },
@@ -64,10 +42,11 @@ describe("gateway_logs_tail route", () => {
   });
 
   test("returns the parsed IPC response body", async () => {
-    ipcResult = {
+    const ipcResult = {
       lines: [{ msg: "hello", level: 40 }],
       truncated: false,
     };
+    gateway.on("gateway_logs_tail", ipcResult);
 
     const result = await gatewayLogsTailRoute.handler({
       body: { n: 5, level: "warn", module: "mcp" },
@@ -79,19 +58,24 @@ describe("gateway_logs_tail route", () => {
   test("calls gateway IPC with empty params when no filters are provided", async () => {
     await gatewayLogsTailRoute.handler({});
 
-    expect(ipcCalls).toEqual([{ method: "gateway_logs_tail", params: {} }]);
+    expect(gateway.calls()).toEqual([
+      { method: "gateway_logs_tail", params: {} },
+    ]);
   });
 
   test("sends only n when only n is provided", async () => {
     await gatewayLogsTailRoute.handler({ body: { n: 5 } });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       { method: "gateway_logs_tail", params: { n: 5 } },
     ]);
   });
 
   test("propagates gateway IPC errors", async () => {
-    ipcError = new Error("Gateway IPC socket disconnected");
+    gateway.on(
+      "gateway_logs_tail",
+      new Error("Gateway IPC socket disconnected"),
+    );
 
     await expect(gatewayLogsTailRoute.handler({ body: {} })).rejects.toThrow(
       "Gateway IPC socket disconnected",
@@ -99,7 +83,7 @@ describe("gateway_logs_tail route", () => {
   });
 
   test("rejects malformed gateway IPC responses", async () => {
-    ipcResult = { entries: [] };
+    gateway.on("gateway_logs_tail", { entries: [] });
 
     await expect(
       gatewayLogsTailRoute.handler({ body: {} }),
@@ -113,7 +97,7 @@ describe("gateway_logs_tail route", () => {
       }),
     ).rejects.toBeInstanceOf(ZodError);
 
-    expect(ipcCalls).toEqual([]);
+    expect(gateway.calls()).toEqual([]);
   });
 
   test("n: 0 is rejected before calling gateway IPC", async () => {
@@ -121,7 +105,7 @@ describe("gateway_logs_tail route", () => {
       gatewayLogsTailRoute.handler({ body: { n: 0 } }),
     ).rejects.toBeInstanceOf(ZodError);
 
-    expect(ipcCalls).toEqual([]);
+    expect(gateway.calls()).toEqual([]);
   });
 
   test("n: 1001 is rejected before calling gateway IPC", async () => {
@@ -129,13 +113,13 @@ describe("gateway_logs_tail route", () => {
       gatewayLogsTailRoute.handler({ body: { n: 1001 } }),
     ).rejects.toBeInstanceOf(ZodError);
 
-    expect(ipcCalls).toEqual([]);
+    expect(gateway.calls()).toEqual([]);
   });
 
   test("module: '' is accepted", async () => {
     await gatewayLogsTailRoute.handler({ body: { module: "" } });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       { method: "gateway_logs_tail", params: { module: "" } },
     ]);
   });
@@ -146,7 +130,7 @@ describe("gateway_logs_tail route", () => {
       body: { n: 1, level: "error" },
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "gateway_logs_tail",
         params: { n: 7, level: "info", module: "cors" },

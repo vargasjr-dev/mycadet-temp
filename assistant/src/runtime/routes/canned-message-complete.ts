@@ -1,5 +1,6 @@
 import { createAssistantMessage } from "../../agent/message-types.js";
 import type { AssistantEvent } from "../../api/index.js";
+import { taggedHistoryText } from "../../daemon/history-text.js";
 import {
   addMessage,
   recordConversationPersistedSeq,
@@ -41,9 +42,8 @@ export function emitCannedMessageComplete(
 
 /**
  * Persist a system card: a daemon-authored notice that bypasses the agent
- * loop. The row is stamped `messageKind: "system_card"` so transcripts render
- * it as a standalone system notice instead of assistant-persona speech, and
- * display merging never folds it into an adjacent assistant turn.
+ * loop. Persistence records an ordered system_card block so the notice
+ * retains its place alongside other output in the same turn.
  *
  * The card is persisted and announced to clients but not appended to the live
  * conversation's working history, so a card written while a turn is in flight
@@ -92,17 +92,17 @@ export async function persistSystemCard(opts: {
   }
   recordConversationPersistedSeq(conversationId, getCurrentSeq());
   publishConversationMessagesChanged(conversationId);
-  return { id: persistedAssistant.id, message: assistantMsg };
+  return {
+    id: persistedAssistant.id,
+    message: createAssistantMessage(taggedHistoryText("system_card", text)),
+  };
 }
 
 /**
  * Persist a canned assistant "card" (a pre-composed reply that bypasses the
  * agent loop: the /compact, /clean, and summarize-up-to result cards) and
  * seat it in the live conversation's history so the turn that follows sees it.
- * The row is stamped `messageKind: "system_card"` so transcripts render it as a
- * standalone system notice instead of assistant-persona speech, and display
- * merging never folds it into an adjacent assistant turn. Delivery is
- * {@link persistSystemCard}'s.
+ * See {@link persistSystemCard} for delivery.
  *
  * Returns the persisted card's message id so callers can link related
  * records to it (e.g. the compaction `llm_request_logs` row).

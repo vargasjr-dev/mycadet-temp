@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { DisplayMessage } from "@/domains/chat/types/types";
-import {
-  messageCopyText,
-  messagePlainText,
-} from "@/domains/chat/utils/message-plain-text";
+import { messagePlainText } from "@/domains/chat/utils/message-plain-text";
 
 describe("messagePlainText", () => {
   it("joins consecutive text blocks, inserting a space only between non-whitespace boundaries", () => {
@@ -141,7 +138,7 @@ describe("a tool-gated turn's plain text", () => {
 
   it("is copyable when the tool carried the only user-visible text", () => {
     expect(
-      messageCopyText({
+      messagePlainText({
         contentBlocks: [
           { type: "thinking", thinking: "private working notes" },
           { type: "text", text: "Here you go." },
@@ -151,16 +148,23 @@ describe("a tool-gated turn's plain text", () => {
   });
 });
 
-describe("messageCopyText", () => {
+describe("messagePlainText", () => {
   it("offers nothing for a row deleted on its channel", () => {
     expect(
-      messageCopyText({
-        contentBlocks: [{ type: "text", text: "gone" }],
-        deletedAt: 1725100001000,
+      messagePlainText({
+        contentBlocks: [
+          {
+            type: "deleted",
+            messageId: "source",
+            timestamp: "2026-01-01T00:00:00Z",
+            deletedAt: 1725100001000,
+            text: "gone",
+          },
+        ],
       }),
     ).toBe("");
     expect(
-      messageCopyText({ contentBlocks: [{ type: "text", text: "here" }] }),
+      messagePlainText({ contentBlocks: [{ type: "text", text: "here" }] }),
     ).toBe("here");
   });
 });

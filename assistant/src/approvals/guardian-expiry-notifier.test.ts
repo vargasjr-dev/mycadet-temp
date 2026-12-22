@@ -11,6 +11,8 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { initializeDb } from "../persistence/db-init.js";
+
 // Capture requester channel deliveries; optionally fail to exercise the
 // best-effort path.
 const deliveredReplies: Array<{
@@ -92,6 +94,8 @@ import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.j
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { runGuardianExpirySweep } from "../runtime/routes/guardian-expiry-sweep.js";
 import { notifyExpiredGuardianRequest } from "./guardian-expiry-notifier.js";
+
+await initializeDb();
 
 /** Build a fully-populated wire request, overriding the interesting bits. */
 function makeRequest(

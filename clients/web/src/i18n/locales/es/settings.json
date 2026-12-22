@@ -1198,6 +1198,10 @@
     "centsValue": "{cents} ¢",
     "playEnd": "Reproducir tono final"
   },
+  "desktopNotificationSettingsCard": {
+    "title": "Notificaciones del sistema",
+    "deniedDescription": "Las notificaciones están bloqueadas. Permite las notificaciones de Cadet en los ajustes del sistema."
+  },
   "browserNotificationSettingsCard": {
     "title": "Notificaciones del navegador",
     "grantedDescription": "Las notificaciones están permitidas en este navegador.",

@@ -4,16 +4,9 @@
  * daemon to republish the invalidation where clients actually observe it.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-const publishCalls: Array<string | undefined> = [];
-
-mock.module("../../runtime/sync/resource-sync-events.js", () => ({
-  publishActivationProgressChanged: (originClientId?: string) => {
-    publishCalls.push(originClientId);
-  },
-}));
-
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { DB_MIGRATION_READINESS_EXEMPT_OPERATIONS } from "../../daemon/daemon-readiness.js";
 import { NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD } from "../../runtime/sync/worker-daemon-notify.js";
 import {
@@ -21,16 +14,24 @@ import {
   handleNotifyActivationProgressChanged,
 } from "./activation-sync-ipc-routes.js";
 
+const publishedOrigins: Array<string | undefined> = [];
+
+captureSyncEvents((tags, originClientId) => {
+  if (tags.includes("activation:progress")) {
+    publishedOrigins.push(originClientId);
+  }
+});
+
 describe("activation-sync IPC route", () => {
   beforeEach(() => {
-    publishCalls.length = 0;
+    publishedOrigins.length = 0;
   });
 
   test("republishes the activation-progress invalidation on the daemon", () => {
     const result = handleNotifyActivationProgressChanged({ body: {} });
 
     expect(result).toEqual({ ok: true });
-    expect(publishCalls).toEqual([undefined]);
+    expect(publishedOrigins).toEqual([undefined]);
   });
 
   test("is reachable on the IPC surface under the shared method name", () => {

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { initializeDb } from "../../persistence/db-init.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { ForbiddenError } from "./errors.js";
 import { assertHostProxyResultBinding } from "./host-proxy-result-binding.js";
+
+await initializeDb();
 
 const ACTOR = "actor-host-proxy-bind";
 const subscriptions: Array<{ dispose(): void }> = [];

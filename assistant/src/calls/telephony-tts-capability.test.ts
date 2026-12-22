@@ -13,13 +13,13 @@
  *    out skips all fallback (the truncated prompt stands); aborted
  *    synthesis short-circuits with no fallback and no end-of-turn token.
  *
- * The provider catalog, config loader, credential store, provider registry,
- * audio store, and ingress URL modules are all mocked so the tests exercise
- * the capability/fallback logic in isolation.
+ * Credentials use the in-memory backend. The provider catalog, audio store
+ * and ingress URL stubs control which playback paths are available.
  */
 
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -28,6 +28,10 @@ import {
   mock,
   test,
 } from "bun:test";
+
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../security/credential-key.js";
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -47,9 +51,7 @@ let guardMocksActive = false;
 const realProviderCatalogModule = {
   ...(await import("../tts/provider-catalog.js")),
 };
-const realSecureKeysModule = {
-  ...(await import("../security/secure-keys.js")),
-};
+
 const realAudioStoreModule = { ...(await import("./audio-store.js")) };
 const realPublicIngressUrlsModule = {
   ...(await import("../inbound/public-ingress-urls.js")),
@@ -144,19 +146,7 @@ const testConfig = getConfig();
 
 // -- Mutable credential store --------------------------------------------------
 
-let storedKeys: Record<string, string | undefined> = {};
-
-mock.module("../security/secure-keys.js", () => ({
-  ...realSecureKeysModule,
-  getProviderKeyAsync: async (provider: string) =>
-    guardMocksActive
-      ? storedKeys[provider]
-      : realSecureKeysModule.getProviderKeyAsync(provider),
-  getSecureKeyAsync: async (key: string) =>
-    guardMocksActive
-      ? storedKeys[key]
-      : realSecureKeysModule.getSecureKeyAsync(key),
-}));
+let storedKeys: Record<string, string>;
 
 // -- Audio store + ingress URL (used by the tts/synthesis-stream sink) ----------
 
@@ -260,8 +250,12 @@ afterAll(() => {
   guardMocksActive = false;
 });
 
+afterEach(() => {
+  setSecureKeyBackendForTesting(undefined);
+});
+
 beforeEach(() => {
-  storedKeys = {};
+  storedKeys = useMemorySecureKeys();
   registeredProviders.clear();
   finalizeCalls.length = 0;
   testConfig.services.tts.provider = "elevenlabs";
@@ -275,7 +269,7 @@ beforeEach(() => {
 describe("resolveTelephonyTtsCapability", () => {
   test("pcm provider with a resolvable key is playable", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({ status: "playable", providerId: "deepgram" });
@@ -284,7 +278,7 @@ describe("resolveTelephonyTtsCapability", () => {
   test("fish-audio with a resolvable key and referenceId is playable", async () => {
     testConfig.services.tts.provider = "fish-audio";
     testConfig.services.tts.providers["fish-audio"].referenceId = "ref-123";
-    storedKeys["fish-audio"] = "fa-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({
@@ -295,7 +289,7 @@ describe("resolveTelephonyTtsCapability", () => {
 
   test("fish-audio with a key but no referenceId is not playable (missing-fish-audio-reference-id)", async () => {
     testConfig.services.tts.provider = "fish-audio";
-    storedKeys["fish-audio"] = "fa-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({
@@ -307,7 +301,7 @@ describe("resolveTelephonyTtsCapability", () => {
 
   test("provider with mediaStreamPlayback 'none' is not playable (unsupported-format)", async () => {
     testConfig.services.tts.provider = "xai";
-    storedKeys["xai"] = "co-key";
+    storedKeys[credentialKey("xai", "api_key")] = "co-key";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({
@@ -344,15 +338,15 @@ describe("resolveTelephonyTtsCapability", () => {
 
 describe("findPlayableTelephonyTtsFallback", () => {
   test("prefers the ElevenLabs default when its key resolves", async () => {
-    storedKeys["elevenlabs"] = "el-key";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
 
     expect(await findPlayableTelephonyTtsFallback("xai")).toBe("elevenlabs");
   });
 
   test("skips fish-audio without a referenceId and picks the next playable provider", async () => {
-    storedKeys["fish-audio"] = "fa-key";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
 
     expect(await findPlayableTelephonyTtsFallback("elevenlabs")).toBe(
       "deepgram",
@@ -365,7 +359,7 @@ describe("findPlayableTelephonyTtsFallback", () => {
   });
 
   test("returns null when no provider is playable and credentialed", async () => {
-    storedKeys["xai"] = "co-key";
+    storedKeys[credentialKey("xai", "api_key")] = "co-key";
 
     expect(await findPlayableTelephonyTtsFallback()).toBeNull();
   });
@@ -378,7 +372,7 @@ describe("findPlayableTelephonyTtsFallback", () => {
 describe("resolveCallTtsProvider with requiresPcmAudio", () => {
   test("keeps the configured provider when it is playable and credentialed", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
     registerStubProvider("deepgram", async () => {
       return { audio: Buffer.from("x"), contentType: "audio/pcm" };
     });
@@ -391,8 +385,8 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
 
   test("falls back to a playable credentialed provider when the configured provider has an unsupported format", async () => {
     testConfig.services.tts.provider = "xai";
-    storedKeys["xai"] = "co-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("xai", "api_key")] = "co-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
     registerStubProvider("xai", async () => {
       throw new Error("should not be used");
     });
@@ -407,8 +401,8 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
 
   test("falls back when configured fish-audio has a key but no referenceId", async () => {
     testConfig.services.tts.provider = "fish-audio";
-    storedKeys["fish-audio"] = "fa-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
     registerStubProvider("fish-audio", async () => {
       throw new Error("should not be used");
     });
@@ -423,7 +417,7 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
 
   test("falls back when the configured provider is missing credentials", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
     registerStubProvider("deepgram", async () => {
       throw new Error("should not be used");
     });
@@ -437,7 +431,7 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
 
   test("without requiresPcmAudio the configured provider is not swapped for playability", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
     // The CR transport path does not consult the media-stream playability
     // capability.
     registerStubProvider("deepgram", async () => {
@@ -468,8 +462,8 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
 describe("speakSystemPrompt on a PCM-requiring transport", () => {
   test("retries with the fallback provider instead of emitting only end-of-turn", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     const deepgramSynthesize = jest.fn(async () => {
       throw new Error("deepgram synthesis down");
@@ -497,7 +491,7 @@ describe("speakSystemPrompt on a PCM-requiring transport", () => {
 
   test("degrades to end-of-turn only when no fallback provider is available", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
 
     const deepgramSynthesize = jest.fn(async () => {
       throw new Error("deepgram synthesis down");
@@ -514,8 +508,8 @@ describe("speakSystemPrompt on a PCM-requiring transport", () => {
 
   test("does not retry more than once when the fallback provider also fails", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     const deepgramSynthesize = jest.fn(async () => {
       throw new Error("deepgram synthesis down");
@@ -553,8 +547,8 @@ describe("speakSystemPrompt mid-stream failure after audio started", () => {
 
   test("PCM transport: skips the fallback retry — the truncated prompt stands", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     const deepgramStream = jest.fn(failAfterFirstChunk());
     const elevenlabsSynthesize = jest.fn(async () => {
@@ -575,7 +569,7 @@ describe("speakSystemPrompt mid-stream failure after audio started", () => {
   test("non-PCM transport: skips the native text fallback — no full-prompt re-speak", async () => {
     testConfig.services.tts.provider = "fish-audio";
     testConfig.services.tts.providers["fish-audio"].referenceId = "ref-123";
-    storedKeys["fish-audio"] = "fa-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
 
     const fishStream = jest.fn(failAfterFirstChunk());
     registerStreamingStubProvider("fish-audio", fishStream);
@@ -590,8 +584,8 @@ describe("speakSystemPrompt mid-stream failure after audio started", () => {
 
   test("streaming failure before any chunk still retries the fallback provider", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     const deepgramStream = jest.fn(async () => {
       throw new Error("stream refused before first chunk");
@@ -619,8 +613,8 @@ describe("speakSystemPrompt mid-stream failure after audio started", () => {
 describe("speakSystemPrompt aborted synthesis", () => {
   test("PCM transport: abort mid-flight skips the fallback retry and end-of-turn", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     const controller = new AbortController();
     const deepgramSynthesize = jest.fn(async () => {
@@ -649,7 +643,7 @@ describe("speakSystemPrompt aborted synthesis", () => {
   test("non-PCM transport with native-fallback provider: abort skips the text fallback and end-of-turn", async () => {
     testConfig.services.tts.provider = "fish-audio";
     testConfig.services.tts.providers["fish-audio"].referenceId = "ref-123";
-    storedKeys["fish-audio"] = "fa-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
 
     const controller = new AbortController();
     controller.abort();
@@ -672,8 +666,8 @@ describe("speakSystemPrompt aborted synthesis", () => {
 
   test("abort at provider resolution (silent, no throw) skips the end-of-turn token", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     // synthesizeAndEmit does NOT throw when the signal aborts after the
     // provider resolves but before queued emits run — it resolves normally
@@ -704,8 +698,8 @@ describe("speakSystemPrompt aborted synthesis", () => {
 
   test("provider AbortError without our signal aborted is a failure — PCM fallback retry still runs", async () => {
     testConfig.services.tts.provider = "deepgram";
-    storedKeys["deepgram"] = "dg-key";
-    storedKeys["elevenlabs"] = "el-key";
+    storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
+    storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
 
     // Provider-internal network abort: it throws AbortError, but the
     // caller's signal was never aborted — not a cancellation.
@@ -735,7 +729,7 @@ describe("speakSystemPrompt aborted synthesis", () => {
   test("provider AbortError without any signal is a failure — non-PCM native fallback still runs", async () => {
     testConfig.services.tts.provider = "fish-audio";
     testConfig.services.tts.providers["fish-audio"].referenceId = "ref-123";
-    storedKeys["fish-audio"] = "fa-key";
+    storedKeys[credentialKey("fish-audio", "api_key")] = "fa-key";
 
     const fishSynthesize = jest.fn(async () => {
       throw new DOMException("socket torn down", "AbortError");

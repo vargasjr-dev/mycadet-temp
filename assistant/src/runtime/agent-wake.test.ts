@@ -12,7 +12,7 @@
  *
  * The wake's side effects flow through the daemon boundary, so the
  * instrumentation is captured at that boundary: event emission and the
- * ui_surface card via the `broadcastMessage` module mock, and tail
+ * ui_surface card through the event hub, and tail
  * persistence via the `addMessage` module mock. Each double registers itself
  * in `wakeConvRegistry` keyed by `conversationId` so those module mocks can
  * route captured calls back to the originating conversation's probe arrays.
@@ -30,6 +30,7 @@ import { beforeAll } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -62,7 +63,7 @@ mock.module("../schedule/schedule-store.js", () => ({
 
 // ── Per-conversation capture registry ────────────────────────────────
 //
-// Module mocks for the daemon boundary (`broadcastMessage`, `addMessage`)
+// Daemon broadcasts and persisted messages
 // are process-global, so each test double registers itself here keyed by
 // `conversationId`. The mocks look up the originating conversation's probe
 // and record the captured frame / persisted message.
@@ -260,51 +261,49 @@ mock.module("../persistence/conversation-crud.js", () => ({
 // event to a wire frame and broadcasts it; `broadcastWakeSurface` broadcasts
 // the ui_surface card. Route both back to the originating conversation's
 // probe by the `conversationId` stamped on the frame.
-setBroadcastOverrideForTesting(
-  (frame: CapturedFrame & { conversationId?: string }) => {
-    const probe = frame.conversationId
-      ? wakeConvRegistry.get(frame.conversationId)
-      : undefined;
-    if (!probe) {
-      return;
-    }
-    if (frame.type === "ui_surface_show") {
-      const source = z
-        .looseObject({
-          metadata: z
-            .array(
-              z.looseObject({
-                label: z.string().optional(),
-                value: z.string().optional(),
-              }),
-            )
-            .optional(),
-        })
-        .optional()
-        .parse(frame.data)
-        ?.metadata?.find((m) => m.label === "Source")?.value;
-      probe.surfaceBroadcasts.push({
-        surfaceId:
-          typeof frame.surfaceId === "string" ? frame.surfaceId : undefined,
-        source,
-      });
-      return;
-    }
-    probe.emittedEvents.push(frame);
-    probe.persistedAtEachEmit.push(probe.persistedTailCalls.length);
-  },
-);
+captureBroadcasts((event) => {
+  if (event.type === "sync_changed") {
+    messageTags.push(...event.tags);
+    return;
+  }
+  const frame: CapturedFrame & { conversationId?: string } = event;
+  const probe = frame.conversationId
+    ? wakeConvRegistry.get(frame.conversationId)
+    : undefined;
+  if (!probe) {
+    return;
+  }
+  if (frame.type === "ui_surface_show") {
+    const source = z
+      .looseObject({
+        metadata: z
+          .array(
+            z.looseObject({
+              label: z.string().optional(),
+              value: z.string().optional(),
+            }),
+          )
+          .optional(),
+      })
+      .optional()
+      .parse(frame.data)
+      ?.metadata?.find((m) => m.label === "Source")?.value;
+    probe.surfaceBroadcasts.push({
+      surfaceId:
+        typeof frame.surfaceId === "string" ? frame.surfaceId : undefined,
+      source,
+    });
+    return;
+  }
+  probe.emittedEvents.push(frame);
+  probe.persistedAtEachEmit.push(probe.persistedTailCalls.length);
+});
 
 // Sync invalidations published after persisting a wake trigger
 // (`persistTriggerAsEvent`). Captured so tests can assert connected clients are
 // told to refetch the message list so the visible trigger renders live. Reset
 // in beforeEach.
-const publishMessagesChangedCalls: string[] = [];
-mock.module("./sync/resource-sync-events.js", () => ({
-  publishConversationMessagesChanged: (conversationId: string) => {
-    publishMessagesChangedCalls.push(conversationId);
-  },
-}));
+const messageTags: string[] = [];
 
 const mockGetOrCreateConversationCalls: Array<{
   conversationId: string;
@@ -450,7 +449,6 @@ import {
   __resetWakeChainForTests,
   wakeAgentForOpportunity,
 } from "./agent-wake.js";
-import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
 
 // ── Test helpers ─────────────────────────────────────────────────────
 
@@ -738,7 +736,7 @@ beforeEach(() => {
   wakeConvRegistry.clear();
   recordRequestLogCalls.length = 0;
   recordUsageCalls.length = 0;
-  publishMessagesChangedCalls.length = 0;
+  messageTags.length = 0;
   mockGetOrCreateConversationCalls.length = 0;
   mockResolverTarget = null;
   mockConversationOverrideProfiles.clear();
@@ -1329,7 +1327,9 @@ describe("wakeAgentForOpportunity", () => {
     expect(conversation.persistedTailCalls[0]).toEqual(trigger);
     // Connected clients are told the message list changed so the visible
     // trigger renders live (not only on a later manual reload).
-    expect(publishMessagesChangedCalls).toContain(conversation.conversationId);
+    expect(messageTags).toContain(
+      `conversation:${conversation.conversationId}:messages`,
+    );
 
     // It is part of the baseline the loop ran against (proves the push
     // landed before the snapshot on a live, in-memory conversation), and no
@@ -1468,7 +1468,9 @@ describe("wakeAgentForOpportunity", () => {
     expect(conversation.emittedEvents).toHaveLength(0);
     // The whole point of the notification: even with NO assistant stream,
     // clients are told to refetch so the trigger shows live.
-    expect(publishMessagesChangedCalls).toContain(conversation.conversationId);
+    expect(messageTags).toContain(
+      `conversation:${conversation.conversationId}:messages`,
+    );
     // The error-path trigger carries framing only (no untrusted fence).
     const text = z
       .array(z.looseObject({ text: z.string() }))

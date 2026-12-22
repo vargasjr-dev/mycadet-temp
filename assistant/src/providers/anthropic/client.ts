@@ -1186,8 +1186,14 @@ export class AnthropicProvider implements Provider {
       // any history rewrite (compaction, truncation, block merges) invalidates
       // the resent blocks and the API 400s the call. Opt into dropping stale
       // blocks instead of failing the request. Haiku skips the beta endpoint,
-      // so it must not carry the field.
-      if (!isHaiku && params.thinking && typeof params.thinking === "object") {
+      // so it must not carry the field. The API also rejects it on disabled
+      // thinking configs.
+      if (
+        !isHaiku &&
+        params.thinking &&
+        typeof params.thinking === "object" &&
+        params.thinking.type !== "disabled"
+      ) {
         // The SDK's ThinkingConfig type doesn't carry the block-binding beta
         // field yet; the wire accepts it, so the extra key rides in one
         // boundary cast. Delete this when the SDK picks the field up.

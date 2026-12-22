@@ -30,9 +30,12 @@ import {
   QuestionEntrySchema,
 } from "../../api/events/question-request.js";
 import * as conversationKeys from "../../persistence/conversation-key-store.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { ROUTES as APPROVAL_ROUTES } from "./approval-routes.js";
 import type { RouteDefinition } from "./types.js";
+
+await initializeDb();
 
 beforeEach(() => {
   spyOn(conversationKeys, "getConversationByKey").mockReturnValue(null);

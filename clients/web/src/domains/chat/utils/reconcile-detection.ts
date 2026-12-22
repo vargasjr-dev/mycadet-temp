@@ -43,7 +43,16 @@ export function serverSnapshotHasNewContent(
     if (
       messagePlainText(match) !== messagePlainText(sm) ||
       serverHasNewAttachments(sm, match) ||
-      sm.deletedAt !== match.deletedAt
+      sm.contentBlocks?.some((block, index) => {
+        if (!("messageId" in block)) {
+          return false;
+        }
+        const previous = match.contentBlocks?.[index];
+        return (
+          previous?.type !== block.type ||
+          previous.messageId !== block.messageId
+        );
+      })
     ) {
       return true;
     }

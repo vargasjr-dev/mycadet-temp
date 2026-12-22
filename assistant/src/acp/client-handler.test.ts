@@ -10,11 +10,14 @@ import type { PlanEntry, PromptResponse } from "@agentclientprotocol/sdk";
 
 import { AcpSessionUpdateEventSchema } from "../api/events/acp-session-update.js";
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { modelOption } from "./__tests__/helpers/acp-model-option.js";
 import { AcpAgentProcess } from "./agent-process.js";
 import { CadetAcpClientHandler } from "./client-handler.js";
 import { AcpSessionManager } from "./session-manager.js";
+
+await initializeDb();
 
 const ACP_SESSION_ID = "acp-session-abc";
 const PARENT_CONVERSATION_ID = "conv-xyz";

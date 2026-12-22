@@ -36,6 +36,7 @@ import {
   forgetPending,
   insertPending,
   pluginRequests,
+  recordPluginDelivery,
 } from "./pending-store.js";
 import {
   dispatchInteractionResponse,
@@ -245,28 +246,43 @@ export async function resolvePluginInteraction(
   if (!request) {
     return false;
   }
-  if (!claimPlugin(requestId, conversationId)) {
+  const claim = claimPlugin(requestId, conversationId);
+  if (!claim) {
     throw new ConflictError("Interaction is already being resolved");
   }
+  const accepted =
+    claim.delivered === null ? text !== null : claim.delivered === "accepted";
   try {
-    await dispatchInteractionResponse(
-      requestId,
+    const { persistResponse, requireConversation } =
+      await import("./interaction-history.js");
+    requireConversation(conversationId);
+    if (claim.delivered === null) {
+      await dispatchInteractionResponse(
+        requestId,
+        conversationId,
+        request.pluginDetails,
+        text,
+      );
+      recordPluginDelivery(requestId, accepted);
+    }
+    await persistResponse(
       conversationId,
+      requestId,
       request.pluginDetails,
-      text,
+      accepted,
     );
   } catch (error) {
     finishPlugin(requestId, false);
     throw error;
   }
   finishPlugin(requestId, true);
-  emitResolved(requestId, request, text === null ? "rejected" : "approved");
+  emitResolved(requestId, request, accepted ? "approved" : "rejected");
   return true;
 }
 
 function emitResolved(
   requestId: string,
-  interaction: Pick<PendingInteraction, "kind" | "conversationId">,
+  interaction: PendingInteraction,
   state: InteractionResolutionState,
 ): void {
   log.info(

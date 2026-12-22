@@ -31,10 +31,6 @@ await initializeDb();
 
 // ── Mocks (must precede imports from mocked modules) ──────────────────
 
-mock.module("../channels/config.js", () => ({
-  getDeliverableChannels: () => ["cadet", "telegram", "platform", "slack"],
-}));
-
 let persistedDecisions: Array<Record<string, unknown>> = [];
 
 mock.module("./decisions-store.js", () => ({

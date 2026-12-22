@@ -191,15 +191,6 @@ mock.module("../../daemon/host-browser-proxy.js", () => ({
   },
 }));
 
-mock.module("./runtime-check.js", () => ({
-  checkBrowserRuntime: async () => ({
-    playwrightAvailable: true,
-    chromiumInstalled: true,
-    chromiumPath: "/tmp/chromium",
-    error: null,
-  }),
-}));
-
 // url-safety and metadata-store: the attach suites run them REAL; the
 // fill-credential suites flip to the mocks. Real function values are
 // captured before mock.module patches the namespaces in place.

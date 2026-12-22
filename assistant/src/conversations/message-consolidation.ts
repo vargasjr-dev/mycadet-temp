@@ -63,9 +63,7 @@ function isSystemNoticeText(block: ContentBlock): boolean {
  * this predicate in SQL for the attachment listing; the two must change
  * together.
  */
-export function isToolResultOnlyUserMessage(
-  msg: Pick<MessageRow, "role" | "content">,
-): boolean {
+export function isToolResultOnlyUserMessage(msg: MessageRow): boolean {
   if (msg.role !== "user") {
     return false;
   }
@@ -84,9 +82,7 @@ export function isToolResultOnlyUserMessage(
 }
 
 /** A user input opens a turn. Tool outputs continue the current turn. */
-export function isTurnStart(
-  row: Pick<MessageRow, "role" | "content">,
-): boolean {
+export function isTurnStart(row: MessageRow): boolean {
   return row.role === "user" && !isToolResultOnlyUserMessage(row);
 }
 

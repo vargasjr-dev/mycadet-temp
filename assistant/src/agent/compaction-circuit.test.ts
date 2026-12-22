@@ -32,6 +32,7 @@ import type { ConfirmationStateChangedEvent } from "../api/events/confirmation-s
 import type { AssistantEvent } from "../api/index.js";
 import { Conversation } from "../daemon/conversation.js";
 import { computeSummaryQualitySignals } from "../daemon/conversation-agent-loop.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import type { CompactionCircuitEvent } from "../plugins/types.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
@@ -43,6 +44,8 @@ import {
   CompactionCircuit,
 } from "./compaction-circuit.js";
 import type { AgentEvent } from "./loop.js";
+
+await initializeDb();
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -762,12 +765,7 @@ const {
   updateConversationTitle: realUpdateTitle,
   reserveMessage: realReserveMessage,
 } = await import("../persistence/conversation-crud.js");
-const { listConversations: realListConversations } =
-  await import("../persistence/conversation-queries.js");
-const {
-  uploadAttachment: realUploadAttachment,
-  linkAttachmentToMessage: realLinkAttachment,
-} = await import("../persistence/attachments-store.js");
+
 const {
   recordUsageEvent: realRecordUsageEvent,
   listUsageEvents: realListUsageEvents,
@@ -776,12 +774,6 @@ const {
 // stays the real function for later files in the same process.
 const realConversationCrud = {
   ...(await import("../persistence/conversation-crud.js")),
-};
-const realConversationQueries = {
-  ...(await import("../persistence/conversation-queries.js")),
-};
-const realAttachmentsStore = {
-  ...(await import("../persistence/attachments-store.js")),
 };
 const realLlmUsageStore = {
   ...(await import("../persistence/llm-usage-store.js")),
@@ -848,20 +840,7 @@ mock.module("../persistence/conversation-crud.js", () => ({
         : realReserveMessage(...args),
   ),
 }));
-mock.module("../persistence/conversation-queries.js", () => ({
-  ...realConversationQueries,
-  listConversations: (...args: Parameters<typeof realListConversations>) =>
-    persistenceMocksActive ? [] : realListConversations(...args),
-}));
-mock.module("../persistence/attachments-store.js", () => ({
-  ...realAttachmentsStore,
-  uploadAttachment: (...args: Parameters<typeof realUploadAttachment>) =>
-    persistenceMocksActive
-      ? { id: `att-${Date.now()}` }
-      : realUploadAttachment(...args),
-  linkAttachmentToMessage: (...args: Parameters<typeof realLinkAttachment>) =>
-    persistenceMocksActive && realLinkAttachment?.(...args),
-}));
+
 mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   ContextWindowManager: class {
     estimateInputTokens() {

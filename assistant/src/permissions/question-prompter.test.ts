@@ -1,14 +1,25 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
+import { readBatchMetadata } from "../runtime/question-resolution.js";
 import type {
   QuestionBatchSubmission,
   QuestionPromptResult,
 } from "./question-prompter.js";
+
+await initializeDb();
+
+afterEach(() => clearPendingInteractions());
 
 // Use a tiny idle-timeout so the setTimeout backstop branch fires quickly in
 // tests (the schema only requires a positive number of seconds).
@@ -16,45 +27,12 @@ function seedQuestionTimeout(): void {
   setConfig("timeouts", { questionResponseTimeoutSec: 0.05 });
 }
 
-// Use a real Map so QuestionPrompter can store and retrieve callbacks.
-interface MockInteraction {
-  rpcResolve?: (v: unknown) => void;
-  rpcReject?: (e: unknown) => void;
-  timer?: ReturnType<typeof setTimeout>;
-  metadata?: {
-    orderedIds: string[];
-    optionsById: Record<string, string[]>;
-  };
-  toolUseId?: string;
-  questionDetails?: { entries: Array<{ id: string; question: string }> };
-}
-const _piStore = new Map<string, MockInteraction>();
-mock.module("../runtime/pending-interactions.js", () => ({
-  register: (id: string, entry: MockInteraction) => _piStore.set(id, entry),
-  resolvePendingInteraction: (id: string) => {
-    const e = _piStore.get(id);
-    if (e?.timer != null) {
-      clearTimeout(e.timer);
-    }
-    _piStore.delete(id);
-    return e;
-  },
-  get: (id: string) => _piStore.get(id),
-  getAll: () => [..._piStore.values()],
-  getByConversation: () => [],
-  getByKind: () => [],
-  removeByConversation: () => {},
-  clear: () => _piStore.clear(),
-}));
-
-// `QuestionPrompter` imports `broadcastMessage` directly from
-// assistant-event-hub now (the constructor-injection seam was removed).
-// Intercept that one export so each test instance can observe what the
-// prompter would have broadcast — but preserve every other export from
-// the real module so other tests in the same `bun test` run (which
-// share module-level mocks) still see e.g. `assistantEventHub`.
 let _sentBuffer: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) => _sentBuffer.push(msg));
+setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+  if (msg.type === "question_request") {
+    _sentBuffer.push(msg);
+  }
+});
 
 const { QuestionPrompter, QuestionBatchValidationError, buildBatchEntries } =
   await import("./question-prompter.js");
@@ -86,11 +64,11 @@ function resolveBatch(
   requestId: string,
   submissions: QuestionBatchSubmission[],
 ): QuestionPromptResult {
-  const interaction = _piStore.get(requestId);
+  const interaction = getPendingInteraction(requestId);
   if (!interaction?.metadata) {
     throw new Error(`No pending question interaction for ${requestId}`);
   }
-  const { orderedIds, optionsById } = interaction.metadata;
+  const { orderedIds, optionsById } = readBatchMetadata(interaction);
   const entries = buildBatchEntries(
     orderedIds,
     (qid, oid) => (optionsById[qid] ?? []).includes(oid),
@@ -98,10 +76,7 @@ function resolveBatch(
     submissions,
   );
   const result: QuestionPromptResult = { entries, overall: "completed" };
-  if (interaction.timer != null) {
-    clearTimeout(interaction.timer);
-  }
-  _piStore.delete(requestId);
+  resolvePendingInteraction(requestId, "answered");
   interaction.rpcResolve?.(result);
   return result;
 }
@@ -111,21 +86,18 @@ function resolveBatch(
  * status `closed`. Mirrors the route's `kind: "close"` branch.
  */
 function closeBatch(requestId: string): QuestionPromptResult {
-  const interaction = _piStore.get(requestId);
+  const interaction = getPendingInteraction(requestId);
   if (!interaction?.metadata) {
     throw new Error(`No pending question interaction for ${requestId}`);
   }
   const result: QuestionPromptResult = {
-    entries: interaction.metadata.orderedIds.map((id) => ({
+    entries: readBatchMetadata(interaction).orderedIds.map((id) => ({
       questionId: id,
       decision: "skipped" as const,
     })),
     overall: "closed",
   };
-  if (interaction.timer != null) {
-    clearTimeout(interaction.timer);
-  }
-  _piStore.delete(requestId);
+  resolvePendingInteraction(requestId, "answered");
   interaction.rpcResolve?.(result);
   return result;
 }
@@ -169,7 +141,6 @@ const threeQuestionParams = {
 
 describe("QuestionPrompter", () => {
   beforeEach(() => {
-    _piStore.clear();
     seedQuestionTimeout();
   });
 
@@ -195,7 +166,7 @@ describe("QuestionPrompter", () => {
       entries: [{ questionId: "q1", decision: "option", optionId: "a" }],
       overall: "completed",
     });
-    expect(_piStore.has(req.requestId)).toBe(false);
+    expect(getPendingInteraction(req.requestId)).toBeUndefined();
   });
 
   test("persists the full question entries on the interaction for rehydration", async () => {
@@ -210,10 +181,11 @@ describe("QuestionPrompter", () => {
 
     // THEN the registered interaction carries the full entries (not just the
     // id maps in `metadata`) so a history-load render can rehydrate the card
-    const interaction = _piStore.get(req.requestId);
-    expect(interaction?.toolUseId).toBe("tool-q");
-    expect(interaction?.questionDetails?.entries).toHaveLength(3);
-    expect(interaction?.questionDetails?.entries).toEqual(req.questions);
+    const interaction = getPendingInteraction(req.requestId);
+    assert(interaction?.kind === "question");
+    expect(interaction.toolUseId).toBe("tool-q");
+    expect(interaction.questionDetails?.entries).toHaveLength(3);
+    expect(interaction.questionDetails?.entries).toEqual(req.questions);
 
     resolveBatch(req.requestId, [
       { questionId: "q1", kind: "option", optionId: "a" },
@@ -377,7 +349,7 @@ describe("QuestionPrompter", () => {
       signal: ac.signal,
     });
     const req = requireQuestionRequest(sent[0]);
-    expect(_piStore.has(req.requestId)).toBe(true);
+    expect(getPendingInteraction(req.requestId)).toBeDefined();
 
     ac.abort();
     const result = await promise;
@@ -387,10 +359,10 @@ describe("QuestionPrompter", () => {
       { questionId: "q2", decision: "aborted" },
       { questionId: "q3", decision: "aborted" },
     ]);
-    expect(_piStore.has(req.requestId)).toBe(false);
+    expect(getPendingInteraction(req.requestId)).toBeUndefined();
   });
 
-  test("abort after removeByConversation still resolves the Promise (no hang)", async () => {
+  test("abort after the interaction has been removed still resolves the Promise (no hang)", async () => {
     const { prompter, sent } = makePrompter();
     const ac = new AbortController();
 
@@ -399,15 +371,9 @@ describe("QuestionPrompter", () => {
       signal: ac.signal,
     });
     const req = requireQuestionRequest(sent[0]);
-    expect(_piStore.has(req.requestId)).toBe(true);
+    expect(getPendingInteraction(req.requestId)).toBeDefined();
 
-    // Simulate `removeByConversation` clearing the registry entry before
-    // the abort signal fires.
-    const interaction = _piStore.get(req.requestId);
-    if (interaction?.timer != null) {
-      clearTimeout(interaction.timer);
-    }
-    _piStore.delete(req.requestId);
+    resolvePendingInteraction(req.requestId);
 
     ac.abort();
     const result = await promise;
@@ -440,7 +406,7 @@ describe("QuestionPrompter", () => {
 
 test("desktop help presentation survives broadcast and pending recovery until Done", async () => {
   const { prompter, sent } = makePrompter();
-  const pending = prompter.prompt({
+  const promise = prompter.prompt({
     conversationId: "conv-123",
     questions: [
       {
@@ -456,14 +422,14 @@ test("desktop help presentation survives broadcast and pending recovery until Do
   const request = sent.find((event) => event.type === "question_request");
   assert(request);
   expect(request.questions[0]?.presentation).toBe("virtual_desktop");
-  expect(_piStore.get(request.requestId)?.questionDetails?.entries).toEqual(
-    request.questions,
-  );
+  const interaction = getPendingInteraction(request.requestId);
+  assert(interaction?.kind === "question");
+  expect(interaction.questionDetails?.entries).toEqual(request.questions);
   resolveBatch(request.requestId, [
     { questionId: "q1", kind: "option", optionId: "done" },
   ]);
-  expect((await pending).entries).toEqual([
+  expect((await promise).entries).toEqual([
     { questionId: "q1", decision: "option", optionId: "done" },
   ]);
-  expect(_piStore.has(request.requestId)).toBe(false);
+  expect(getPendingInteraction(request.requestId)).toBeUndefined();
 });

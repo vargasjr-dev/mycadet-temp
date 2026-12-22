@@ -27,11 +27,6 @@ mock.module("../runtime/background-job-runner.js", () => ({
   },
 }));
 
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: async () => ({ messageId: "msg-xyz" }),
-  processMessageInBackground: async () => {},
-}));
-
 mock.module("../daemon/disk-pressure-background-gate.js", () => ({
   checkDiskPressureBackgroundGate: () => ({
     action: "allow",

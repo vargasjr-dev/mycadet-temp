@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { AssistantConfigSchema } from "../../../config/schema.js";
+import { findConversation } from "../../../daemon/conversation-registry.js";
 import type { AgentLoopExitReason } from "../../../hooks/types.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
 
@@ -112,11 +114,6 @@ type StubMessage = {
 };
 let messagesByConversationId: Record<string, StubMessage[]> = {};
 
-// In-memory conversation registry stub: id → live processing flag. Ids absent
-// from the map are "unloaded" (findConversation returns undefined), matching
-// the real registry's semantics for conversations not in memory.
-let loadedConversations: Record<string, { processing: boolean }> = {};
-
 // Persisted `processing_started_at` stamps, keyed by conversation id, backing
 // the stale-flag override's age check. Absent ids read as null (stampless).
 let processingStartedAtById: Record<string, number | null> = {};
@@ -136,18 +133,7 @@ mock.module("../../../persistence/conversation-tool-surface.js", () => ({
   },
 }));
 
-mock.module("../../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string | undefined) => {
-    if (!id) {
-      return undefined;
-    }
-    const entry = loadedConversations[id];
-    if (!entry) {
-      return undefined;
-    }
-    return { isProcessing: () => entry.processing };
-  },
-}));
+const registry = useConversationRegistry();
 
 mock.module("./memory-retrospective-state.js", () => ({
   getRetrospectiveState: (_id: string) => mockState,
@@ -219,12 +205,10 @@ mock.module("../../../persistence/conversation-crud.js", () => ({
     };
   },
   // Mirrors the real `isConversationProcessing` which reads the persisted
-  // `processing_started_at` column. In tests, the mock registry
-  // (`loadedConversations`) is the source of truth — a conversation id
+  // `processing_started_at` column. In tests, the registry is the source of truth — a conversation id
   // present with `processing: true` simulates a mid-turn conversation.
   isConversationProcessing: (id: string) => {
-    const entry = loadedConversations[id];
-    return entry?.processing ?? false;
+    return findConversation(id)?.isProcessing() ?? false;
   },
   getConversationProcessingStartedAt: (id: string) =>
     processingStartedAtById[id] ?? null,
@@ -501,7 +485,7 @@ describe("memoryRetrospectiveJob", () => {
     retrospectiveJobUpserts = [];
     conversationOverrides = {};
     messagesByConversationId = { "fork-conv-1": defaultForkRunOutput() };
-    loadedConversations = {};
+
     processingStartedAtById = {};
     mockResolvedUserSlug = "alice";
     resolveUserSlugCalls = [];
@@ -1491,7 +1475,7 @@ describe("memoryRetrospectiveJob", () => {
   // -------------------------------------------------------------------------
 
   test("source mid-turn → source_processing outcome, state fully untouched, no self-upserted row, no fork", async () => {
-    loadedConversations["src-conv-1"] = { processing: true };
+    registry.register("src-conv-1", { isProcessing: () => true });
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
@@ -1516,7 +1500,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("source mid-turn with a fresh processing stamp → still deferred", async () => {
-    loadedConversations["src-conv-1"] = { processing: true };
+    registry.register("src-conv-1", { isProcessing: () => true });
     processingStartedAtById["src-conv-1"] = Date.now() - 60_000;
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
@@ -1526,7 +1510,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("source mid-turn with a stamp older than the stale override → proceeds and runs normally", async () => {
-    loadedConversations["src-conv-1"] = { processing: true };
+    registry.register("src-conv-1", { isProcessing: () => true });
     processingStartedAtById["src-conv-1"] =
       Date.now() - STALE_SOURCE_PROCESSING_OVERRIDE_MS - 60_000;
 
@@ -1541,7 +1525,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("source mid-turn with a set flag but no persisted stamp → deferred (reads as live)", async () => {
-    loadedConversations["src-conv-1"] = { processing: true };
+    registry.register("src-conv-1", { isProcessing: () => true });
     // No processingStartedAtById entry: the stamp write may have failed, so
     // age cannot be established. The bounded deferral budget still caps it.
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
@@ -1551,7 +1535,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("source loaded but idle → normal run, no requeue upsert", async () => {
-    loadedConversations["src-conv-1"] = { processing: false };
+    registry.register("src-conv-1", { isProcessing: () => false });
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
@@ -1563,7 +1547,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("source unloaded (not in registry) → normal run", async () => {
-    // `loadedConversations` is empty — findConversation returns undefined,
+    // The registry is empty — findConversation returns undefined,
     // and an unloaded conversation is by definition not processing.
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 

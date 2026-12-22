@@ -1,18 +1,9 @@
 /**
  * Tests for the live-voice credential-readiness preflight resolver.
  *
- * The STT streaming-transcriber resolver and secure-keys lookups are mocked
- * so the readiness combination logic is exercised in isolation (the real TTS
- * provider catalog is used — every catalog provider supports streaming, so
- * the non-streaming TTS case shadows the "xai" adapter via the catalog's
- * `_setTtsProviderForTests` override seam). `mock.module` is process-global
- * in Bun and leaks into sibling files that run later in the same `bun test`
- * invocation, so each stub delegates to the real implementation unless this
- * file's tests are active (`preflightMocksActive`, toggled in
- * beforeAll/afterAll). The real exports are snapshotted into plain objects
- * NOW, before the stubs register — a module namespace is a live view, so
- * reading the real export after the stub installs would resolve back to the
- * stub (infinite recursion).
+ * The real credential readers use an in-memory backend. The STT resolver
+ * is stubbed while this suite is active. To exercise a non-streaming TTS
+ * provider, the tests override the xai adapter in the real catalog.
  *
  * The `services.stt`/`services.tts` provider selection is seeded for real via
  * `setConfig`. Because two tests configure provider ids the enum schema would
@@ -32,14 +23,16 @@ import {
   test,
 } from "bun:test";
 
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../security/credential-key.js";
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
+
 let preflightMocksActive = false;
 
 const realSttResolveModule = {
   ...(await import("../providers/speech-to-text/resolve.js")),
 };
-const realSecureKeysModule = {
-  ...(await import("../security/secure-keys.js")),
-};
+
 // -- Mutable stub state --------------------------------------------------------
 
 import type { StreamingTranscriber } from "../stt/types.js";
@@ -56,18 +49,6 @@ mock.module("../providers/speech-to-text/resolve.js", () => ({
     preflightMocksActive
       ? streamingTranscriber
       : realSttResolveModule.resolveStreamingTranscriber(),
-}));
-
-mock.module("../security/secure-keys.js", () => ({
-  ...realSecureKeysModule,
-  getProviderKeyAsync: async (provider: string) =>
-    preflightMocksActive
-      ? providerKeys[provider]
-      : realSecureKeysModule.getProviderKeyAsync(provider),
-  getSecureKeyAsync: async (account: string) =>
-    preflightMocksActive
-      ? undefined
-      : realSecureKeysModule.getSecureKeyAsync(account),
 }));
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -109,6 +90,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
+  setSecureKeyBackendForTesting(undefined);
   _resetTtsProviderOverridesForTests();
 });
 
@@ -123,7 +105,10 @@ beforeEach(() => {
     sendAudio: mock(() => {}),
     stop: mock(() => {}),
   };
-  providerKeys = { deepgram: "test-key", "fish-audio": "test-key" };
+  providerKeys = useMemorySecureKeys({
+    [credentialKey("deepgram", "api_key")]: "test-key",
+    [credentialKey("fish-audio", "api_key")]: "test-key",
+  });
   sttProvider = "deepgram";
   ttsProvider = "fish-audio";
   ttsProviders = { "fish-audio": { referenceId: "ref-123" } };
@@ -147,7 +132,7 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
 
   test("STT credentials missing → not-ready with an stt entry naming the credential provider", async () => {
     streamingTranscriber = null;
-    delete providerKeys.deepgram;
+    delete providerKeys[credentialKey("deepgram", "api_key")];
 
     const readiness = expectNotReady(await runReadiness());
     expect(readiness.missing).toEqual([
@@ -193,7 +178,7 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
 
   test("non-streaming TTS provider → not-ready with a tts entry naming the provider", async () => {
     ttsProvider = "xai";
-    providerKeys.xai = "test-key";
+    providerKeys[credentialKey("xai", "api_key")] = "test-key";
     const realXai = getTtsProvider("xai");
     _setTtsProviderForTests({
       ...realXai,
@@ -213,7 +198,7 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
   });
 
   test("streaming TTS provider missing credentials → not-ready naming the missing key", async () => {
-    delete providerKeys["fish-audio"];
+    delete providerKeys[credentialKey("fish-audio", "api_key")];
 
     const readiness = expectNotReady(await runReadiness());
     expect(readiness.missing).toEqual([
@@ -263,8 +248,8 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
 
   test("both STT and TTS missing → both entries, message names both providers", async () => {
     streamingTranscriber = null;
-    delete providerKeys.deepgram;
-    delete providerKeys["fish-audio"];
+    delete providerKeys[credentialKey("deepgram", "api_key")];
+    delete providerKeys[credentialKey("fish-audio", "api_key")];
 
     const readiness = expectNotReady(await runReadiness());
     expect(readiness.missing.map((gap) => gap.kind)).toEqual(["stt", "tts"]);

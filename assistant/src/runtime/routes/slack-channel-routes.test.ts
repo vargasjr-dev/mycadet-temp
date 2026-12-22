@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 
 type MockSlackInfo = {
@@ -28,11 +29,9 @@ useMemorySecureKeys({
   [credentialKey("slack_channel", "user_token")]: "xoxb-test",
 });
 
-mock.module("../sync/sync-publisher.js", () => ({
-  publishSyncInvalidation: async (tags: string[]) => {
-    syncInvalidations.push([...tags]);
-  },
-}));
+captureSyncEvents((tags) => {
+  syncInvalidations.push(tags);
+});
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import {

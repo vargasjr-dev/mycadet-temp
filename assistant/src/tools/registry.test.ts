@@ -21,6 +21,7 @@ import {
   getToolOwner,
   getWorkspaceToolNames,
   initializeTools,
+  registerMcpTools,
   registerPluginTools,
   registerSkillTools,
   registerTool,
@@ -359,6 +360,37 @@ describe("baseline characterization: core app tool surface", () => {
 describe("tool ownership metadata", () => {
   beforeEach(() => {
     __resetRegistryForTesting();
+  });
+
+  test("skips reserved harness names without losing valid tools in any registry", () => {
+    const reserved = makeFakeTool("harness_request_interaction");
+    registerTool(reserved);
+    const skill = makeFakeTool("valid_skill");
+    const plugin = makeFakeTool("valid_plugin");
+    const mcp = makeFakeTool("valid_mcp");
+    const workspace = makeFakeTool("valid_workspace");
+    expect(
+      registerSkillTools("demo", [reserved, skill]).map((t) => t.name),
+    ).toEqual([skill.name]);
+    expect(
+      registerPluginTools("demo", [reserved, plugin]).map((t) => t.name),
+    ).toEqual([plugin.name]);
+    expect(
+      registerMcpTools("demo", [reserved, mcp]).map((t) => t.name),
+    ).toEqual([mcp.name]);
+    expect(
+      registerWorkspaceTools(
+        [reserved, workspace].map((tool) => ({
+          tool,
+          workspacePath: tool.name,
+        })),
+      ).map((t) => t.name),
+    ).toEqual([workspace.name]);
+    expect(getTool(reserved.name)).toBeUndefined();
+    expect(getToolOwner(reserved.name)).toBeUndefined();
+    for (const tool of [skill, plugin, mcp, workspace]) {
+      expect(getTool(tool.name)).toBeDefined();
+    }
   });
 
   test("registerTool reports the default owner (bare-install path)", () => {

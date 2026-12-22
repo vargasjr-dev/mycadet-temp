@@ -1,33 +1,26 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { SecretRequestEvent } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import type { PendingInteraction } from "../runtime/pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+} from "../runtime/pending-interactions.js";
 import type { SecretPromptResult } from "./secret-prompt-types.js";
 
-let broadcastedMessages: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) =>
-  broadcastedMessages.push(msg),
-);
+await initializeDb();
 
-// Use a real Map so SecretPrompter can store and retrieve promptResolve/promptReject callbacks.
-const _piStore = new Map<string, PendingInteraction>();
-mock.module("../runtime/pending-interactions.js", () => ({
-  register: (id: string, entry: PendingInteraction) => _piStore.set(id, entry),
-  resolvePendingInteraction: (id: string) => {
-    const e = _piStore.get(id);
-    _piStore.delete(id);
-    return e;
-  },
-  get: (id: string) => _piStore.get(id),
-  getAll: () => [..._piStore.values()],
-  getByConversation: () => [],
-  getByKind: () => [],
-  removeByConversation: () => {},
-  clear: () => _piStore.clear(),
-}));
+afterEach(() => clearPendingInteractions());
+
+let broadcastedMessages: AssistantEvent[] = [];
+setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+  if (msg.type === "secret_request") {
+    broadcastedMessages.push(msg);
+  }
+});
 
 function getSecretRequest(): SecretRequestEvent {
   const message = broadcastedMessages[0];
@@ -130,7 +123,7 @@ describe("secret response routing", () => {
       ["github.com"],
     );
     const msg = getSecretRequest();
-    const entry = _piStore.get(msg.requestId);
+    const entry = getPendingInteraction(msg.requestId);
     assert(entry?.kind === "secret");
     expect(entry.secretDetails).toMatchObject({
       service: "github",

@@ -1,4 +1,3 @@
-import { expandMessageEvents } from "./expand-message-events";
 import { getDesktopHelpEntry } from "@/domains/chat/desktop/desktop-help";
 import type { PendingQuestionState } from "@/types/interaction-ui-types";
 import type {
@@ -12,7 +11,6 @@ import type {
 } from "@/domains/chat/transcript/types";
 
 import { isCameraFrameRow } from "./camera-frame-rows";
-import { getMessageRenderKind } from "./message-render-kind";
 
 export interface BuildTranscriptItemsInput {
   messages: DisplayMessage[];
@@ -108,7 +106,7 @@ export function buildTranscriptItems(
     }
   }
 
-  for (const message of messages.flatMap(expandMessageEvents)) {
+  for (const message of messages) {
     if (
       message.isSubagentNotification ||
       message.isAcpNotification ||
@@ -125,7 +123,7 @@ export function buildTranscriptItems(
       continue;
     }
 
-    if (getMessageRenderKind(message) === "user") {
+    if (message.role === "user") {
       if (isCameraFrameRow(message)) {
         pendingFrames.push(message);
       } else {
