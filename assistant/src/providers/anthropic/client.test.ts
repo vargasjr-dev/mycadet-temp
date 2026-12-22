@@ -392,10 +392,7 @@ describe("AnthropicProvider — Cache-Control Characterization", () => {
       config: { thinking: { type: "disabled" } },
     });
 
-    expect(lastStreamParams!.thinking).toEqual({
-      type: "disabled",
-      block_binding: { prefix_mismatch_behavior: "drop_block" },
-    });
+    expect(lastStreamParams!.thinking).toEqual({ type: "disabled" });
   });
 
   test("drops unsigned thinking blocks from prior assistant messages", async () => {
@@ -3186,10 +3183,7 @@ describe("OpenRouterProvider — Anthropic dispatch", () => {
       config: { thinking: { type: "disabled" } },
     });
 
-    expect(lastStreamParams!.thinking).toEqual({
-      type: "disabled",
-      block_binding: { prefix_mismatch_behavior: "drop_block" },
-    });
+    expect(lastStreamParams!.thinking).toEqual({ type: "disabled" });
     expect(lastStreamParams!.reasoning).toBeUndefined();
   });
 

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { composerProfileCatalogOptions } from "@/domains/chat/utils/composer-configuration";
 import {
   composerGlobalThresholdOptions,
   initializeDraftComposerConfiguration,
@@ -11,6 +12,7 @@ import {
 } from "@/generated/daemon/@tanstack/react-query.gen";
 import type { ComposerSettingsGetResponse } from "@/generated/daemon/types.gen";
 import { useAssistantCapabilityQuery } from "@/hooks/use-assistant-capability";
+import { useSupportsInferenceProfiles } from "@/lib/backwards-compat/use-supports-inference-profiles";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import { useConversationStore } from "@/stores/conversation-store";
 
@@ -49,6 +51,17 @@ export function useComposerConfiguration(
     enabled: supportsPreferences,
   });
   const preferences = settings.data?.preferences ?? DEFAULT_PREFERENCES;
+  const supportsCatalog = useSupportsInferenceProfiles();
+  const needsCatalog =
+    isDraft &&
+    supportsPreferences &&
+    supportsCatalog &&
+    !!preferences.lastModeId;
+  const catalog = useQuery({
+    ...composerProfileCatalogOptions(assistantId),
+    enabled: needsCatalog,
+  });
+  const waitingForCatalog = needsCatalog && catalog.isPending;
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -64,6 +77,7 @@ export function useComposerConfiguration(
       !config.isSuccess ||
       !globalThreshold.isSuccess ||
       !capabilityKnown ||
+      waitingForCatalog ||
       (supportsPreferences && !settings.isSuccess)
     ) {
       return;
@@ -73,6 +87,7 @@ export function useComposerConfiguration(
       config.data.llm,
       globalThreshold.data.interactive,
       supportsPreferences ? preferences : undefined,
+      catalog.data?.profiles,
     );
   }, [
     id,
@@ -86,6 +101,8 @@ export function useComposerConfiguration(
     supportsPreferences,
     settings.isSuccess,
     preferences,
+    waitingForCatalog,
+    catalog.data,
   ]);
 
   return {

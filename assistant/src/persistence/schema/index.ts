@@ -81,6 +81,7 @@ import {
   notificationPreferences,
 } from "./notifications.js";
 import { oauthApps, oauthConnections, oauthProviders } from "./oauth.js";
+import { pendingInteractions } from "./pending-interactions.js";
 import { workflowJournal, workflowRuns } from "./workflows.js";
 
 /**
@@ -148,6 +149,7 @@ export const schema = {
   oauthApps,
   oauthConnections,
   oauthProviders,
+  pendingInteractions,
   processedCallbacks,
   providerConnections,
   publishedPages,

@@ -21,10 +21,17 @@
  * latest release tag instead, so a hotfix claiming this number would NOT
  * carry the route; if that happens, retarget to the next scheduled cut.
  */
-import { useAssistantSupports } from "@/lib/backwards-compat/utils";
+import {
+  assistantScopedSupports,
+  useAssistantSupports,
+} from "@/lib/backwards-compat/utils";
 
 const MIN_VERSION = "0.11.0";
 
 export function useSupportsInferenceProfiles(): boolean {
   return useAssistantSupports(MIN_VERSION);
+}
+
+export function supportsInferenceProfiles(assistantId: string): boolean {
+  return assistantScopedSupports(MIN_VERSION, assistantId);
 }
