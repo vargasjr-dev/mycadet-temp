@@ -22,8 +22,15 @@ import {
 } from "bun:test";
 
 import { HostFileProxy } from "../../daemon/host-file-proxy.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import type { PendingInteraction } from "../pending-interactions.js";
-import * as pending from "../pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+  register as registerPendingInteraction,
+} from "../pending-interactions.js";
+
+await initializeDb();
 
 const resolveSpy = spyOn(HostFileProxy.instance, "resolve");
 
@@ -43,7 +50,7 @@ import {
 } from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import { ROUTES } from "./host-file-routes.js";
-afterEach(() => pending.clear());
+afterEach(() => clearPendingInteractions());
 
 afterAll(() => {
   resolveSpy.mockRestore();
@@ -66,7 +73,7 @@ function registerPending(
     (overrides.targetClientId
       ? clientActors.get(overrides.targetClientId)
       : undefined);
-  pending.register(requestId, {
+  registerPendingInteraction(requestId, {
     conversationId: "conv-1",
     kind: "host_file",
     ...overrides,
@@ -109,7 +116,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
       expect(result).toEqual({ accepted: true });
       expect(resolveSpy).toHaveBeenCalledTimes(1);
       expect(resolveSpy.mock.calls[0][0]).toBe(requestId);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("trims whitespace from header before comparing", async () => {
@@ -161,7 +168,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -209,7 +216,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -226,7 +233,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
 
       expect(result).toEqual({ accepted: true });
       expect(resolveSpy).toHaveBeenCalledTimes(1);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("accepts when header is present (header ignored for untargeted)", async () => {
@@ -306,7 +313,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -354,7 +361,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -391,7 +398,7 @@ describe("handleHostFileResult — targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 });
@@ -427,7 +434,7 @@ describe("handleHostFileResult: request body validation", () => {
     ).toThrow(BadRequestError);
 
     expect(resolveSpy).toHaveBeenCalledTimes(0);
-    expect(pending.get(requestId)).toBeDefined();
+    expect(getPendingInteraction(requestId)).toBeDefined();
   });
 
   test("accepts a body carrying only requestId", async () => {

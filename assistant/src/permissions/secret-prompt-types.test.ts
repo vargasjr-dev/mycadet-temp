@@ -3,10 +3,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { SecretRequestEvent } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import * as pending from "../runtime/pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+} from "../runtime/pending-interactions.js";
 import type { SecretPromptResult } from "./secret-prompt-types.js";
-afterEach(() => pending.clear());
+
+await initializeDb();
+
+afterEach(() => clearPendingInteractions());
 
 let broadcastedMessages: AssistantEvent[] = [];
 setBroadcastOverrideForTesting((msg: AssistantEvent) => {
@@ -116,7 +123,7 @@ describe("secret response routing", () => {
       ["github.com"],
     );
     const msg = getSecretRequest();
-    const entry = pending.get(msg.requestId);
+    const entry = getPendingInteraction(msg.requestId);
     assert(entry?.kind === "secret");
     expect(entry.secretDetails).toMatchObject({
       service: "github",

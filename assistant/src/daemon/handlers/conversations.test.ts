@@ -18,6 +18,7 @@ import {
 import type { AssistantEvent } from "../../api/index.js";
 import type { QuestionPromptResult } from "../../permissions/question-prompter.js";
 import { questionPromptResultSchema } from "../../permissions/question-prompter.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
 import type { Conversation } from "../conversation.js";
@@ -40,6 +41,8 @@ import {
   steerToMessage,
   supersedePendingInteractionsOnEnqueue,
 } from "./conversations.js";
+
+await initializeDb();
 
 /**
  * Tests for confirmation response handling (handleConfirmationResponse).

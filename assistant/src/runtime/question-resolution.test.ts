@@ -6,9 +6,12 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { initializeDb } from "../persistence/db-init.js";
 import { getObjectProperty } from "../util/object.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { resolvePendingQuestion } from "./question-resolution.js";
+
+await initializeDb();
 
 function registerQuestion(
   requestId: string,

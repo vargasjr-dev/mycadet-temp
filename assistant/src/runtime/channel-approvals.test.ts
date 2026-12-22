@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { findConversation } from "../daemon/conversation-registry.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type {
   ApprovalDecisionResult,
   ChannelApprovalPrompt,
@@ -14,6 +15,8 @@ import {
   handleChannelDecision,
 } from "./channel-approvals.js";
 import * as pendingInteractions from "./pending-interactions.js";
+
+await initializeDb();
 
 const registry = useConversationRegistry();
 

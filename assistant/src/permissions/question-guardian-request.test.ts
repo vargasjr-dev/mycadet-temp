@@ -11,8 +11,16 @@ import { useConversationRegistry } from "../__tests__/helpers/conversation-regis
 import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import * as pending from "../runtime/pending-interactions.js";
-afterEach(() => pending.clear());
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  clear as clearPendingInteractions,
+  register as registerPendingInteraction,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
+
+await initializeDb();
+
+afterEach(() => clearPendingInteractions());
 
 const createGuardianRequestMock = mock(
   (params: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -100,7 +108,7 @@ beforeEach(() => {
   bridgeMock.mockClear();
   withdrawCardsMock.mockClear();
   registerRequester(guardianTrustContext());
-  pending.register("req-1", { kind: "question" });
+  registerPendingInteraction("req-1", { kind: "question" });
   rowAfterExpire = null;
 });
 
@@ -157,7 +165,7 @@ describe("createGuardianRequestForQuestion gating", () => {
   });
 
   test("expires the row instead of bridging when the prompt already resolved", async () => {
-    pending.resolvePendingInteraction("req-1", "answered");
+    resolvePendingInteraction("req-1", "answered");
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
 
     expect(createGuardianRequestMock).toHaveBeenCalledTimes(1);

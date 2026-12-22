@@ -23,8 +23,16 @@ import sharp from "sharp";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import type { PendingInteraction } from "../pending-interactions.js";
-import * as pending from "../pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+  register as registerPendingInteraction,
+  resolvePendingInteraction,
+} from "../pending-interactions.js";
+
+await initializeDb();
 
 interface CuResolveCall {
   requestId: string;
@@ -49,7 +57,7 @@ import {
   setHubClientsForTesting,
 } from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
-afterEach(() => pending.clear());
+afterEach(() => clearPendingInteractions());
 
 import { ROUTES } from "./host-cu-routes.js";
 
@@ -79,14 +87,14 @@ function registerPending(
     ...overrides,
     targetActorPrincipalId,
   };
-  pending.register(requestId, entry);
+  registerPendingInteraction(requestId, entry);
 }
 
 function registerConversation(conversationId = "conv-cu-1"): void {
   const hostCuProxy = new HostCuProxy(5);
   hostCuProxy.processObservation = (requestId, payload) => {
     // Simulate what the real processObservation does: consume the pending interaction
-    pending.resolvePendingInteraction(requestId, "answered");
+    resolvePendingInteraction(requestId, "answered");
     cuResolveSpy.push({
       requestId: requestId,
       payload: { ...payload },
@@ -133,7 +141,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
       expect(cuResolveSpy[0].requestId).toBe(requestId);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("trims whitespace from header before comparing", async () => {
@@ -185,7 +193,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -233,7 +241,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -255,7 +263,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("throws ForbiddenError (403) when submitting actor does not match target client's actor", () => {
@@ -289,7 +297,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
 
     test("throws ForbiddenError (403) when submitting actor header is missing", () => {
@@ -351,7 +359,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("accepts when header is present (header ignored for untargeted)", async () => {
@@ -430,7 +438,7 @@ describe("handleHostCuResult: request body validation", () => {
     ).toThrow(BadRequestError);
 
     expect(cuResolveSpy).toHaveLength(0);
-    expect(pending.get(requestId)).toBeDefined();
+    expect(getPendingInteraction(requestId)).toBeDefined();
   });
 
   test("forwards observation metadata with dimensions from the screenshot bytes", async () => {

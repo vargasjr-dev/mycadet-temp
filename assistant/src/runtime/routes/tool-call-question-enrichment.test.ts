@@ -6,11 +6,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { QuestionEntry } from "../../api/events/question-request.js";
 import type { ConversationMessageToolCall } from "../../api/responses/conversation-message.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { clear, register } from "../pending-interactions.js";
 import {
   collectPendingQuestions,
   enrichToolCallsWithQuestion,
 } from "./tool-call-question-enrichment.js";
+
+await initializeDb();
 
 function toolCall(
   overrides: Partial<ConversationMessageToolCall>,

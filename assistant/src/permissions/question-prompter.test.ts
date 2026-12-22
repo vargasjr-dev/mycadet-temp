@@ -4,14 +4,22 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { AssistantEvent } from "../api/index.js";
+import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import * as pending from "../runtime/pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
 import { readBatchMetadata } from "../runtime/question-resolution.js";
 import type {
   QuestionBatchSubmission,
   QuestionPromptResult,
 } from "./question-prompter.js";
-afterEach(() => pending.clear());
+
+await initializeDb();
+
+afterEach(() => clearPendingInteractions());
 
 // Use a tiny idle-timeout so the setTimeout backstop branch fires quickly in
 // tests (the schema only requires a positive number of seconds).
@@ -56,7 +64,7 @@ function resolveBatch(
   requestId: string,
   submissions: QuestionBatchSubmission[],
 ): QuestionPromptResult {
-  const interaction = pending.get(requestId);
+  const interaction = getPendingInteraction(requestId);
   if (!interaction?.metadata) {
     throw new Error(`No pending question interaction for ${requestId}`);
   }
@@ -68,7 +76,7 @@ function resolveBatch(
     submissions,
   );
   const result: QuestionPromptResult = { entries, overall: "completed" };
-  pending.resolvePendingInteraction(requestId, "answered");
+  resolvePendingInteraction(requestId, "answered");
   interaction.rpcResolve?.(result);
   return result;
 }
@@ -78,7 +86,7 @@ function resolveBatch(
  * status `closed`. Mirrors the route's `kind: "close"` branch.
  */
 function closeBatch(requestId: string): QuestionPromptResult {
-  const interaction = pending.get(requestId);
+  const interaction = getPendingInteraction(requestId);
   if (!interaction?.metadata) {
     throw new Error(`No pending question interaction for ${requestId}`);
   }
@@ -89,7 +97,7 @@ function closeBatch(requestId: string): QuestionPromptResult {
     })),
     overall: "closed",
   };
-  pending.resolvePendingInteraction(requestId, "answered");
+  resolvePendingInteraction(requestId, "answered");
   interaction.rpcResolve?.(result);
   return result;
 }
@@ -158,7 +166,7 @@ describe("QuestionPrompter", () => {
       entries: [{ questionId: "q1", decision: "option", optionId: "a" }],
       overall: "completed",
     });
-    expect(pending.get(req.requestId)).toBeUndefined();
+    expect(getPendingInteraction(req.requestId)).toBeUndefined();
   });
 
   test("persists the full question entries on the interaction for rehydration", async () => {
@@ -173,7 +181,7 @@ describe("QuestionPrompter", () => {
 
     // THEN the registered interaction carries the full entries (not just the
     // id maps in `metadata`) so a history-load render can rehydrate the card
-    const interaction = pending.get(req.requestId);
+    const interaction = getPendingInteraction(req.requestId);
     assert(interaction?.kind === "question");
     expect(interaction.toolUseId).toBe("tool-q");
     expect(interaction.questionDetails?.entries).toHaveLength(3);
@@ -341,7 +349,7 @@ describe("QuestionPrompter", () => {
       signal: ac.signal,
     });
     const req = requireQuestionRequest(sent[0]);
-    expect(pending.get(req.requestId)).toBeDefined();
+    expect(getPendingInteraction(req.requestId)).toBeDefined();
 
     ac.abort();
     const result = await promise;
@@ -351,7 +359,7 @@ describe("QuestionPrompter", () => {
       { questionId: "q2", decision: "aborted" },
       { questionId: "q3", decision: "aborted" },
     ]);
-    expect(pending.get(req.requestId)).toBeUndefined();
+    expect(getPendingInteraction(req.requestId)).toBeUndefined();
   });
 
   test("abort after the interaction has been removed still resolves the Promise (no hang)", async () => {
@@ -363,9 +371,9 @@ describe("QuestionPrompter", () => {
       signal: ac.signal,
     });
     const req = requireQuestionRequest(sent[0]);
-    expect(pending.get(req.requestId)).toBeDefined();
+    expect(getPendingInteraction(req.requestId)).toBeDefined();
 
-    pending.resolvePendingInteraction(req.requestId);
+    resolvePendingInteraction(req.requestId);
 
     ac.abort();
     const result = await promise;
@@ -414,7 +422,7 @@ test("desktop help presentation survives broadcast and pending recovery until Do
   const request = sent.find((event) => event.type === "question_request");
   assert(request);
   expect(request.questions[0]?.presentation).toBe("virtual_desktop");
-  const interaction = pending.get(request.requestId);
+  const interaction = getPendingInteraction(request.requestId);
   assert(interaction?.kind === "question");
   expect(interaction.questionDetails?.entries).toEqual(request.questions);
   resolveBatch(request.requestId, [
@@ -423,5 +431,5 @@ test("desktop help presentation survives broadcast and pending recovery until Do
   expect((await promise).entries).toEqual([
     { questionId: "q1", decision: "option", optionId: "done" },
   ]);
-  expect(pending.get(request.requestId)).toBeUndefined();
+  expect(getPendingInteraction(request.requestId)).toBeUndefined();
 });

@@ -2,11 +2,17 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import { initializeDb } from "../persistence/db-init.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
-import * as pending from "../runtime/pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+} from "../runtime/pending-interactions.js";
+
+await initializeDb();
 
 const requestIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
@@ -71,7 +77,7 @@ describe("HostProxyBase", () => {
 
   afterEach(() => {
     proxy?.dispose();
-    pending.clear();
+    clearPendingInteractions();
   });
 
   describe("request lifecycle", () => {
@@ -133,7 +139,7 @@ describe("HostProxyBase", () => {
       try {
         const promise = proxy.send("tool-1", { payload: "x" }, "conv-1");
         const requestId = requestIdSchema.parse(sentMessages[0].requestId);
-        expect(pending.get(requestId)).toBeDefined();
+        expect(getPendingInteraction(requestId)).toBeDefined();
         expect(proxy.hasPendingRequest(requestId)).toBe(true);
 
         // Default timeout is 60s.
@@ -142,7 +148,7 @@ describe("HostProxyBase", () => {
         await expect(promise).rejects.toBeInstanceOf(HostProxyRequestError);
         await expect(promise).rejects.toMatchObject({ reason: "timeout" });
         expect(proxy.hasPendingRequest(requestId)).toBe(false);
-        expect(pending.get(requestId)).toBeUndefined();
+        expect(getPendingInteraction(requestId)).toBeUndefined();
       } finally {
         jest.useRealTimers();
       }
@@ -176,7 +182,7 @@ describe("HostProxyBase", () => {
       );
 
       const requestId = requestIdSchema.parse(sentMessages[0].requestId);
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
 
       controller.abort();
 
@@ -190,7 +196,7 @@ describe("HostProxyBase", () => {
       expect(cancel.conversationId).toBe("conv-1");
 
       expect(proxy.hasPendingRequest(requestId)).toBe(false);
-      expect(pending.get(requestId)).toBeUndefined();
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("removes abort listener after normal resolve", async () => {
@@ -216,7 +222,7 @@ describe("HostProxyBase", () => {
       );
 
       const requestId = requestIdSchema.parse(sentMessages[0].requestId);
-      expect(pending.get(requestId)).toBeDefined();
+      expect(getPendingInteraction(requestId)).toBeDefined();
       proxy.resolve(requestId, { result: "ok" });
       await promise;
 
@@ -244,7 +250,7 @@ describe("HostProxyBase", () => {
       );
       expect(beforeIds).toHaveLength(2);
       for (const id of beforeIds) {
-        expect(pending.get(id)).toBeDefined();
+        expect(getPendingInteraction(id)).toBeDefined();
       }
 
       proxy.dispose();
@@ -268,7 +274,7 @@ describe("HostProxyBase", () => {
 
       // pendingInteractions notified for each pending request.
       for (const id of beforeIds) {
-        expect(pending.get(id)).toBeUndefined();
+        expect(getPendingInteraction(id)).toBeUndefined();
       }
     });
 
