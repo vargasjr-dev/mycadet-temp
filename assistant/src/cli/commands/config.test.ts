@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 
 const ipc = useCliRequests();
@@ -19,13 +20,10 @@ describe("src/cli/commands/config.test.ts", () => {
 // The `config` CLI is now an IPC-tagged command (routed via cliIpcCall) so
 // these tests assert on the IPC calls the CLI emits, not on direct loader
 // writes. The only non-IPC interaction is `requirePlatformConnection`, which
-// reads the cloud client - mocked below.
+// uses the empty credential store below.
 // ---------------------------------------------------------------------------
 
-let mockCloudClientCreate: () => Promise<Record<
-  string,
-  unknown
-> | null> = async () => null;
+useMemorySecureKeys();
 
 let mockIpcResult: {
   ok: boolean;
@@ -90,8 +88,6 @@ async function runCli(
 
 describe("config set - cloud connection guard for service mode paths", () => {
   beforeEach(() => {
-    // Default: not connected to platform
-    mockCloudClientCreate = async () => null;
     mockIpcResult = { ok: true, result: { ok: true } };
   });
 
@@ -197,9 +193,3 @@ describe("config set - cloud connection guard for service mode paths", () => {
     expect(ipc.calls("config_set")).toHaveLength(0);
   });
 });
-
-mock.module("../../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: () => mockCloudClientCreate(),
-  },
-}));

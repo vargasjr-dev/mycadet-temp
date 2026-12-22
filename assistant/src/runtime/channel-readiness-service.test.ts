@@ -11,7 +11,8 @@ import {
 } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
-import { getIsCloud } from "../config/env-registry.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import { setCloudAssistantId } from "../config/env.js";
 import { credentialKey } from "../security/credential-key.js";
 import type { TelegramWebhookHealthResult } from "../telegram/webhook-health.js";
 import {
@@ -25,35 +26,10 @@ import type {
 } from "./channel-readiness-types.js";
 
 const mockSecureKeys = useMemorySecureKeys();
-let mockHasTwilioCredentials: boolean;
-/** Platform credentials present: base URL + assistant ID + assistant API key. */
-let mockPlatformConnected: boolean;
-
-mock.module("../calls/twilio-rest.js", () => ({
-  getPhoneNumberSid: async () => null,
-  getTwilioCredentials: () => ({
-    accountSid: "AC_test",
-    authToken: "test-auth-token",
-  }),
-  hasTwilioCredentials: () => mockHasTwilioCredentials,
-}));
-
-// Spread the real module: replacing it wholesale drops the exports peer test
-// files import from it, which breaks their named-import validation whenever
-// this mock wins evaluation in a combined run.
-const actualRegistration =
-  await import("../inbound/cloud-callback-registration.js");
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  ...actualRegistration,
-  resolveCloudCallbackRegistrationContext: async () => ({
-    isCloud: getIsCloud(),
-    cloudBaseUrl: "https://cloud.mycadet.ai",
-    assistantId: mockPlatformConnected ? "assistant-123" : "",
-    hasAssistantApiKey: mockPlatformConnected,
-    authHeader: mockPlatformConnected ? "Api-Key secret" : null,
-    enabled: mockPlatformConnected,
-  }),
-}));
+function configureTwilio() {
+  mockSecureKeys[credentialKey("twilio", "auth_token")] = "test-auth-token";
+  setConfig("twilio", { accountSid: "AC_test", phoneNumber: "+15550123" });
+}
 
 // ── Test helpers ────────────────────────────────────────────────────────────
 
@@ -84,7 +60,22 @@ function makeProbe(
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 
-useTestEnv("IS_CLOUD");
+const gateway = useGatewayRequests();
+beforeEach(() =>
+  gateway.on("channel_socket_health", () => {
+    if (socketHealth instanceof Error) {
+      throw socketHealth;
+    }
+    return socketHealth;
+  }),
+);
+useTestEnv("IS_CLOUD", "ASSISTANT_API_KEY");
+afterEach(() => setCloudAssistantId(undefined));
+
+function connectToPlatform() {
+  setCloudAssistantId("assistant-123");
+  process.env.ASSISTANT_API_KEY = "secret";
+}
 
 describe("ChannelReadinessService", () => {
   let service: ChannelReadinessService;
@@ -95,8 +86,6 @@ describe("ChannelReadinessService", () => {
     setConfig("twilio", {});
     setConfig("ingress", {});
     reseedMemorySecureKeys(mockSecureKeys);
-    mockHasTwilioCredentials = false;
-    mockPlatformConnected = false;
   });
 
   test("local checks run on every call (no caching of local results)", async () => {
@@ -269,8 +258,7 @@ describe("ChannelReadinessService", () => {
 
   test("phone readiness accepts managed callback routing when ingress is absent", async () => {
     process.env.IS_CLOUD = "true";
-    mockHasTwilioCredentials = true;
-    setConfig("twilio", { phoneNumber: "+15550123" });
+    configureTwilio();
 
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("phone");
@@ -287,7 +275,7 @@ describe("ChannelReadinessService", () => {
     // LUM-2882: `webhooks register telegram` resolves a cloud callback URL
     // in this configuration, so reporting missing ingress here would hide a
     // registration that is really in place (or really broken).
-    mockPlatformConnected = true;
+    connectToPlatform();
     mockSecureKeys[credentialKey("telegram", "bot_token")] = "123:abc";
     mockSecureKeys[credentialKey("telegram", "webhook_secret")] = "secret";
 
@@ -303,9 +291,8 @@ describe("ChannelReadinessService", () => {
   });
 
   test("phone readiness accepts a cloud-connected assistant with no ingress", async () => {
-    mockPlatformConnected = true;
-    mockHasTwilioCredentials = true;
-    setConfig("twilio", { phoneNumber: "+15550123" });
+    connectToPlatform();
+    configureTwilio();
 
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("phone");
@@ -322,7 +309,7 @@ describe("ChannelReadinessService", () => {
     // Any logged-in local assistant holds cloud credentials for the LLM
     // proxy. Reporting managed routing here would mislabel a webhook that
     // `webhooks register` resolves to the self-hosted URL.
-    mockPlatformConnected = true;
+    connectToPlatform();
     mockSecureKeys[credentialKey("telegram", "bot_token")] = "123:abc";
     mockSecureKeys[credentialKey("telegram", "webhook_secret")] = "secret";
     setConfig("ingress", { publicBaseUrl: "https://tunnel.example.com" });
@@ -341,7 +328,7 @@ describe("ChannelReadinessService", () => {
   test("explicit ingress opt-out blocks the cloud-connected fallback", async () => {
     // Switching ingress off is a decision not to accept inbound webhooks, not
     // an invitation to route them through the cloud instead.
-    mockPlatformConnected = true;
+    connectToPlatform();
     mockSecureKeys[credentialKey("telegram", "bot_token")] = "123:abc";
     mockSecureKeys[credentialKey("telegram", "webhook_secret")] = "secret";
     setConfig("ingress", { enabled: false });
@@ -361,7 +348,7 @@ describe("ChannelReadinessService", () => {
     // registers (`registerEmailCallbackRoute`, the same pattern as Telegram),
     // so a cloud-connected assistant with no public ingress URL still
     // receives email and must not report missing ingress.
-    mockPlatformConnected = true;
+    connectToPlatform();
 
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("email");
@@ -374,8 +361,6 @@ describe("ChannelReadinessService", () => {
   });
 
   test("email readiness reports missing ingress when nothing can route inbound", async () => {
-    mockPlatformConnected = false;
-
     const readiness = createReadinessService();
     const [snapshot] = await readiness.getReadiness("email");
 
@@ -387,8 +372,7 @@ describe("ChannelReadinessService", () => {
   });
 
   test("phone readiness accepts configured public ingress", async () => {
-    mockHasTwilioCredentials = true;
-    setConfig("twilio", { phoneNumber: "+15550123" });
+    configureTwilio();
     setConfig("ingress", { publicBaseUrl: "https://twilio.example.com" });
 
     const readiness = createReadinessService();
@@ -403,8 +387,7 @@ describe("ChannelReadinessService", () => {
   });
 
   test("phone readiness fails when publicBaseUrl is whitespace only", async () => {
-    mockHasTwilioCredentials = true;
-    setConfig("twilio", { phoneNumber: "+15550123" });
+    configureTwilio();
     // Schema-invalid on purpose: the ingress probe reads the RAW config file
     // (loadRawConfig), which is exactly where a hand-edited whitespace URL
     // would live. The validated getConfig() view strips it back to "".
@@ -711,7 +694,6 @@ beforeEach(() => {
   reseedMemorySecureKeys(mockSecureKeys);
   // Reset the seeded slack section to its empty (all-defaults) state.
   setConfig("slack", {});
-  mockHasTwilioCredentials = false;
   fetchCalls = [];
   fetchHandler = () => ({ ok: true, body: { ok: true } });
   socketHealth = { channel: "slack", status: "connected" };
@@ -1095,15 +1077,6 @@ describe("slack inbound delivery", () => {
     );
   });
 });
-
-mock.module("../channels/gateway-channel-socket-health.js", () => ({
-  readChannelSocketHealth: async () => {
-    if (socketHealth instanceof Error) {
-      throw socketHealth;
-    }
-    return socketHealth;
-  },
-}));
 
 /**
  * The Telegram probe's remote check.

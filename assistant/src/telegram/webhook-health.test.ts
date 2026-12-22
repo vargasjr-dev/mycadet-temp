@@ -1,4 +1,12 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
 import { z } from "zod";
 
@@ -7,7 +15,7 @@ import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
-import { getIsCloud } from "../config/env-registry.js";
+import { setCloudAssistantId } from "../config/env.js";
 import { credentialKey } from "../security/credential-key.js";
 
 // ── Mutable mock state ────────────────────────────────────────────────
@@ -19,7 +27,6 @@ const secureKeyValues = useMemorySecureKeyMap();
 // the sweep and the predicate drift apart unnoticed, which is exactly how
 // LUM-2882 stayed invisible: the predicate stopped matching what
 // `webhooks register` actually does for platform-connected local assistants.
-let cloudContextEnabled = false;
 
 type FetchOutcome =
   | { kind: "json"; status?: number; body: unknown }
@@ -51,20 +58,6 @@ function seedTelegram(
 }
 
 // ── Module mocks ──────────────────────────────────────────────────────
-
-const actualRegistration =
-  await import("../inbound/cloud-callback-registration.js");
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  ...actualRegistration,
-  resolveCloudCallbackRegistrationContext: async () => ({
-    isCloud: getIsCloud(),
-    cloudBaseUrl: "https://cloud.mycadet.ai",
-    assistantId: cloudContextEnabled ? "assistant-123" : "",
-    hasAssistantApiKey: cloudContextEnabled,
-    authHeader: cloudContextEnabled ? "Api-Key secret" : null,
-    enabled: cloudContextEnabled,
-  }),
-}));
 
 // Mirrors the real `emitNotificationSignal` contract: it swallows pipeline
 // errors and resolves with `dispatched: false` UNLESS `throwOnError` is set.
@@ -129,14 +122,19 @@ function setWebhookInfo(result: Record<string, unknown>): void {
   fetchOutcome = { kind: "json", body: { ok: true, result } };
 }
 
-useTestEnv("IS_CLOUD");
+useTestEnv("IS_CLOUD", "ASSISTANT_API_KEY");
+afterEach(() => setCloudAssistantId(undefined));
+
+function connectToPlatform() {
+  setCloudAssistantId("assistant-123");
+  process.env.ASSISTANT_API_KEY = "secret";
+}
 
 beforeEach(() => {
   secureKeyValues.clear();
   secureKeyValues.set(BOT_TOKEN_KEY, "12345:test-token");
   secureKeyValues.set(WEBHOOK_SECRET_KEY, "s3cret");
   setConfig("ingress", { publicBaseUrl: "https://example.test" });
-  cloudContextEnabled = false;
   setWebhookInfo({ url: WEBHOOK_URL, pending_update_count: 0 });
   fetchCallCount = 0;
   fetchedUrls.length = 0;
@@ -186,7 +184,7 @@ describe("gating", () => {
     // An opt-out means no inbound webhook is expected at all, so the sweep has
     // nothing to verify even though platform credentials are present.
     setConfig("ingress", { enabled: false });
-    cloudContextEnabled = true;
+    connectToPlatform();
 
     const result = await runTelegramWebhookHealthCheck();
 
@@ -200,7 +198,7 @@ describe("gating", () => {
     // route in this exact configuration, so a broken registration is real and
     // the sweep has to verify it rather than skip.
     setConfig("ingress", {});
-    cloudContextEnabled = true;
+    connectToPlatform();
     setWebhookInfo({
       url: WEBHOOK_URL,
       last_error_date: unixSecondsAgo(30),

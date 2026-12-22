@@ -7,6 +7,8 @@
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../../security/credential-key.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 
 setHubPublishOverrideForTesting(async () => {});
@@ -14,13 +16,7 @@ setHubPublishOverrideForTesting(async () => {});
 // "balanced"/"cost-optimized" route through the Cadet Cloud connection, and
 // the open handler's availability guard judges that route for real. Stand in
 // for a signed-in platform session so these tests exercise the healthy path.
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: true,
-    cloudBaseUrl: "https://test-cloud.mycadet.ai",
-    assistantApiKey: "key",
-  }),
-}));
+useMemorySecureKeys({ [credentialKey("cadet", "assistant_api_key")]: "key" });
 
 // The handler resolves "balanced"/"cost-optimized" through the code-defined
 // default profile catalog and reads `llm.profileSession` schema defaults

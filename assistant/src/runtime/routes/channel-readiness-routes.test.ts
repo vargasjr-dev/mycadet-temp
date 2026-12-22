@@ -2,41 +2,31 @@
  * Tests that the channel readiness service returns real readiness snapshots
  * for email and WhatsApp channels (not unsupported placeholders).
  *
- * Uses the same mock approach as channel-readiness-service.test.ts but
- * exercises the createReadinessService factory to verify probe registration.
+ * Exercises the createReadinessService factory to verify probe registration.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../../__tests__/helpers/secure-keys.js";
-// ---------------------------------------------------------------------------
-// Mocks — must be set up before importing the service
-// ---------------------------------------------------------------------------
-import type { RegisteredInboxState } from "../../email/registered-inbox.js";
-
-const mockSecureKeys = useMemorySecureKeys();
-let mockHasTwilioCredentials: boolean;
-let mockRegisteredInbox: RegisteredInboxState;
-
-mock.module("../../calls/twilio-rest.js", () => ({
-  hasTwilioCredentials: () => mockHasTwilioCredentials,
-  getPhoneNumberSid: async () => null,
-}));
-
-mock.module("../../email/registered-inbox.js", () => ({
-  resolveRegisteredInbox: async () => mockRegisteredInbox,
-  invalidateRegisteredInboxCache: () => {},
-}));
-
-// ---------------------------------------------------------------------------
-// Import under test
-// ---------------------------------------------------------------------------
-
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { setCloudAssistantId } from "../../config/env.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { createReadinessService } from "../channel-readiness-service.js";
+
+const mockSecureKeys = useMemorySecureKeys();
+const assistantKey = credentialKey("cadet", "assistant_api_key");
+let inboxResponse: {
+  status: number;
+  body?: { results: { id: string; address: string }[] };
+};
+afterEach(() => {
+  invalidateRegisteredInboxCache();
+  setCloudAssistantId(undefined);
+});
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -49,8 +39,14 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
     setConfig("whatsapp", {});
     setConfig("email", {});
     reseedMemorySecureKeys(mockSecureKeys);
-    mockHasTwilioCredentials = false;
-    mockRegisteredInbox = { status: "none" };
+    setCloudAssistantId("assistant-test-id");
+    mockSecureKeys[assistantKey] = "key";
+    inboxResponse = { status: 200, body: { results: [] } };
+    mockHttp().on(
+      "GET",
+      "/v1/assistants/assistant-test-id/email-addresses/",
+      () => inboxResponse,
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -97,7 +93,8 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
       expect(inviteCheck!.passed).toBe(true);
     });
 
-    test("checks ingress configuration", async () => {
+    test("fails ingress without a public URL or cloud connection", async () => {
+      delete mockSecureKeys[assistantKey];
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email");
 
@@ -108,14 +105,21 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
       expect(ingressCheck!.passed).toBe(false);
     });
 
+    test("cloud callbacks satisfy ingress without a public URL", async () => {
+      const [snapshot] = await createReadinessService().getReadiness("email");
+      expect(
+        snapshot.localChecks.find((c) => c.name === "ingress")?.passed,
+      ).toBe(true);
+    });
+
     test("ready when the cloud reports a registered inbox", async () => {
       setConfig("ingress", {
         publicBaseUrl: "https://example.com",
         enabled: true,
       });
-      mockRegisteredInbox = {
-        status: "registered",
-        address: "assistant@example.com",
+      inboxResponse = {
+        status: 200,
+        body: { results: [{ id: "1", address: "assistant@example.com" }] },
       };
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
@@ -133,7 +137,6 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
         enabled: true,
       });
       setConfig("email", { address: "stale@example.com" });
-      mockRegisteredInbox = { status: "none" };
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
 
@@ -162,7 +165,7 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
         publicBaseUrl: "https://example.com",
         enabled: true,
       });
-      mockRegisteredInbox = { status: "no_platform" };
+      delete mockSecureKeys[assistantKey];
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
 
@@ -177,7 +180,6 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
         publicBaseUrl: "https://example.com",
         enabled: true,
       });
-      mockRegisteredInbox = { status: "none" };
       mockSecureKeys[credentialKey("resend", "api_key")] = "stored";
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
@@ -191,7 +193,7 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
         publicBaseUrl: "https://example.com",
         enabled: true,
       });
-      mockRegisteredInbox = { status: "unavailable", detail: "HTTP 503" };
+      inboxResponse = { status: 503 };
       mockSecureKeys[credentialKey("mailgun", "api_key")] = "stored";
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
@@ -204,7 +206,7 @@ describe("channel readiness routes — email and WhatsApp probes", () => {
         publicBaseUrl: "https://example.com",
         enabled: true,
       });
-      mockRegisteredInbox = { status: "unavailable", detail: "HTTP 503" };
+      inboxResponse = { status: 503 };
       const service = createReadinessService();
       const [snapshot] = await service.getReadiness("email", true);
 

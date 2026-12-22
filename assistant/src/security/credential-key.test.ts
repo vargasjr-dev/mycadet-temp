@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { credentialKey } from "./credential-key.js";
 
 const mockSecureKeys = useMemorySecureKeys();
@@ -14,29 +15,17 @@ type SocketHealth = {
   lastLivenessAt?: number;
 };
 
-/**
- * Every channel the socket-health reader was asked about, in order.
- *
- * The reader takes the channel as an argument and one function serves every
- * socket-backed channel, so a probe naming the wrong one reports a different
- * channel's connection as its own and no type notices.
- */
-let askedChannels: string[];
+const gateway = useGatewayRequests();
 let socketHealth: SocketHealth | Error;
 
-mock.module("../channels/gateway-channel-socket-health.js", () => ({
-  readChannelSocketHealth: async (channel: string) => {
-    askedChannels.push(channel);
+beforeEach(() => {
+  reseedMemorySecureKeys(mockSecureKeys);
+  gateway.on("channel_socket_health", () => {
     if (socketHealth instanceof Error) {
       throw socketHealth;
     }
     return socketHealth;
-  },
-}));
-
-beforeEach(() => {
-  reseedMemorySecureKeys(mockSecureKeys);
-  askedChannels = [];
+  });
   socketHealth = { channel: "discord", status: "connected" };
   // The default install state: fail-closed and empty, admitting nothing until
   // someone lists channel ids. Tests that need admission say so.
@@ -59,7 +48,9 @@ describe("discord readiness", () => {
   test("asks the gateway about Discord's own socket", async () => {
     await runDiscordProbe();
 
-    expect(askedChannels).toEqual(["discord"]);
+    expect(
+      gateway.calls("channel_socket_health").map((call) => call.params),
+    ).toEqual([{ channel: "discord" }]);
   });
 
   test("a fresh install has no token", async () => {

@@ -10,53 +10,30 @@
  * (label, subtitle, icon, supportsVerification, setupMessages) so clients
  * never need to carry per-channel switches.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import { CHANNEL_METADATA } from "../../channels/types.js";
+import { setCloudAssistantId } from "../../config/env.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
 import { credentialKey } from "../../security/credential-key.js";
-
-// ---------------------------------------------------------------------------
-// Mock state — flipped per-test
-// ---------------------------------------------------------------------------
-
-let mockCloudAssistantId: string | null = "assistant-test-id";
+afterEach(() => {
+  invalidateRegisteredInboxCache();
+  setCloudAssistantId(undefined);
+});
 let mockEmailAddressesResponse: {
-  ok: boolean;
   status: number;
   body: unknown;
 } = {
-  ok: true,
   status: 200,
   body: { count: 0, results: [] },
 };
 let mockFetchThrows = false;
 const mockSecureKeys = useMemorySecureKeys();
-
-mock.module("../../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => ({
-      cloudAssistantId: mockCloudAssistantId,
-      fetch: async (_path: string) => {
-        if (mockFetchThrows) {
-          throw new Error("platform unreachable");
-        }
-        return {
-          ok: mockEmailAddressesResponse.ok,
-          status: mockEmailAddressesResponse.status,
-          json: async () => mockEmailAddressesResponse.body,
-        };
-      },
-    }),
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import after mocks
-// ---------------------------------------------------------------------------
 
 import {
   channelAvailabilityResponseSchema,
@@ -71,14 +48,25 @@ const handler = ROUTES[0]!.handler;
 
 describe("channels/available", () => {
   beforeEach(() => {
-    mockCloudAssistantId = "assistant-test-id";
+    setCloudAssistantId("assistant-test-id");
+    mockHttp().on(
+      "GET",
+      "/v1/assistants/assistant-test-id/email-addresses/",
+      () => {
+        if (mockFetchThrows) {
+          throw new Error("platform unreachable");
+        }
+        return mockEmailAddressesResponse;
+      },
+    );
     mockEmailAddressesResponse = {
-      ok: true,
       status: 200,
       body: { count: 0, results: [] },
     };
     mockFetchThrows = false;
-    reseedMemorySecureKeys(mockSecureKeys);
+    reseedMemorySecureKeys(mockSecureKeys, {
+      [credentialKey("cadet", "assistant_api_key")]: "key",
+    });
   });
 
   test("base list only when no email address registered", async () => {
@@ -94,7 +82,6 @@ describe("channels/available", () => {
 
   test("appends email when at least one address registered (count field)", async () => {
     mockEmailAddressesResponse = {
-      ok: true,
       status: 200,
       body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
     };
@@ -112,7 +99,6 @@ describe("channels/available", () => {
 
   test("appends email when results non-empty even without count field", async () => {
     mockEmailAddressesResponse = {
-      ok: true,
       status: 200,
       body: { results: [{ id: "addr-1", address: "hi@bot" }] },
     };
@@ -132,7 +118,6 @@ describe("channels/available", () => {
 
   test("base list only when platform returns non-ok", async () => {
     mockEmailAddressesResponse = {
-      ok: false,
       status: 500,
       body: { detail: "boom" },
     };
@@ -161,7 +146,8 @@ describe("channels/available", () => {
   });
 
   test("base list only when no cloudAssistantId on client", async () => {
-    mockCloudAssistantId = null;
+    setCloudAssistantId(undefined);
+    mockHttp().on("POST", "/v1/internal/assistants/validate/", { status: 401 });
 
     const result = channelAvailabilityResponseSchema.parse(await handler({}));
 
@@ -175,7 +161,6 @@ describe("channels/available", () => {
 
   test("each channel entry carries display metadata from CHANNEL_METADATA", async () => {
     mockEmailAddressesResponse = {
-      ok: true,
       status: 200,
       body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
     };
@@ -206,7 +191,6 @@ describe("channels/available", () => {
 
   test("email metadata: not verification-capable, mail icon", async () => {
     mockEmailAddressesResponse = {
-      ok: true,
       status: 200,
       body: { count: 1, results: [{ id: "addr-1", address: "hi@bot" }] },
     };

@@ -27,10 +27,6 @@ mock.module("../../contacts/contact-store.js", () => ({
   getContact: () => ({ id: "contact-1", displayName: "Pat" }),
 }));
 
-mock.module("../../contacts/notify-contacts-changed.js", () => ({
-  notifyContactsChanged: () => {},
-}));
-
 const gateway = useGatewayRequests();
 beforeEach(() => {
   gateway.on("verification_sessions_count_recent_sends", { count: 0 });

@@ -1,16 +1,13 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../../security/credential-key.js";
 
 // The profiles pinned below are managed presets judged for real by the
 // session handler's availability guard. Stand in for a signed-in platform
 // session so the pin path under test is the healthy one — same pattern as
 // inference-profile-session-handler.test.ts.
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: true,
-    cloudBaseUrl: "https://test-cloud.mycadet.ai",
-    assistantApiKey: "key",
-  }),
-}));
+useMemorySecureKeys({ [credentialKey("cadet", "assistant_api_key")]: "key" });
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { waitFor } from "../../__tests__/helpers/wait-for.js";

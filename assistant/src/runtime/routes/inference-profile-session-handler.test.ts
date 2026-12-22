@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../../security/credential-key.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the module under test
@@ -19,23 +20,8 @@ const broadcastMessageMock = mock(() => {});
 setHubPublishOverrideForTesting(publishMock);
 setBroadcastOverrideForTesting(broadcastMessageMock);
 
-// The default profiles used below (`balanced`, `cost-optimized`) route through
-// the Cadet Cloud connection, and the handler's availability guard judges
-// that route for real. Stand in for a signed-in platform session so the pin
-// path under test is the healthy one; `managedProxyEnabled` is flipped by the
-// guard test.
-let managedProxyEnabled = true;
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: managedProxyEnabled,
-    cloudBaseUrl: "https://test-cloud.mycadet.ai",
-    assistantApiKey: managedProxyEnabled ? "key" : "",
-  }),
-}));
-
-// Vault stand-in: tests that exercise BYOK availability drop the credential
-// they need into this map and clean it up after.
-const storedKeys = useMemorySecureKeys();
+const assistantKey = credentialKey("cadet", "assistant_api_key");
+const storedKeys = useMemorySecureKeys({ [assistantKey]: "key" });
 // The handler reads the real config: the "balanced" and "cost-optimized"
 // profiles used below are code-default catalog entries that always resolve,
 // and llm.profileSession's schema defaults (1800/43200) are what the TTL
@@ -408,7 +394,7 @@ describe("setInferenceProfileSession", () => {
 
   test("open with an unavailable profile — refuses the pin and names the fix", async () => {
     const conv = createConversation("sess-handler-unavailable-profile");
-    managedProxyEnabled = false;
+    delete storedKeys[assistantKey];
     try {
       const promise = setInferenceProfileSession({
         conversationId: conv.id,
@@ -422,7 +408,7 @@ describe("setInferenceProfileSession", () => {
       // Nothing was pinned.
       expect(getConversation(conv.id)?.inferenceProfile).toBeNull();
     } finally {
-      managedProxyEnabled = true;
+      storedKeys[assistantKey] = "key";
     }
   });
 
@@ -431,7 +417,7 @@ describe("setInferenceProfileSession", () => {
     // Signed out of Cadet, but llm.default points the cloud
     // presets at the user's own anthropic connection — the pin must judge
     // that body, not the Cadet column.
-    managedProxyEnabled = false;
+    delete storedKeys[assistantKey];
     storedKeys["credential/anthropic/api_key"] = "test-key";
     getDb()
       .insert(providerConnections)
@@ -456,7 +442,7 @@ describe("setInferenceProfileSession", () => {
       });
       expect(result.profile).toBe("balanced");
     } finally {
-      managedProxyEnabled = true;
+      storedKeys[assistantKey] = "key";
       delete storedKeys["credential/anthropic/api_key"];
       setConfig("llm", {});
     }
