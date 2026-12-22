@@ -1308,6 +1308,10 @@
     "waiting": "請在瀏覽器中完成 {name} 的登入。",
     "waitingCancel": "請在瀏覽器中完成 {name} 的登入。點擊取消。"
   },
+  "desktopNotificationSettingsCard": {
+    "title": "系統通知",
+    "deniedDescription": "通知已被封鎖。請在系統設定中允許 Cadet 傳送通知。"
+  },
   "browserNotificationSettingsCard": {
     "title": "瀏覽器通知",
     "grantedDescription": "此瀏覽器已允許通知。",

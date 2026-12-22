@@ -7,6 +7,7 @@ import type {
   NotificationDeliveryResult,
   NotificationIdentity,
   ShowNotificationPayload,
+  SystemPermissionStatus,
 } from "@mycadet/ipc-contract";
 
 import { notificationintentresultPost } from "@/generated/daemon/sdk.gen";
@@ -24,6 +25,7 @@ import {
   browserNotificationConversationKey,
   browserNotificationDelivery,
 } from "@/runtime/browser-notification-delivery";
+import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
 import { isElectron } from "@/runtime/is-electron";
 import { isNativePlatform } from "@/runtime/native-platform";
 import { getNotificationIdentitySnapshot } from "@/runtime/notification-avatar";
@@ -152,8 +154,9 @@ export function shouldSuppressFocusedNotificationDelivery(
  * Notification API).
  */
 export function isNotificationsSupported(): boolean {
-  if (isElectron()) {
-    return !!window.cadet?.notifications;
+  const desktop = getElectronNotificationHost();
+  if (desktop || isElectron()) {
+    return !!desktop?.notifications;
   }
   if (isNativePlatform()) {
     return true;
@@ -223,6 +226,15 @@ async function requestBrowserPermission(): Promise<PermissionState> {
  * Resolve the current permission state without prompting the user.
  */
 export async function getNotificationPermission(): Promise<PermissionState> {
+  const desktop = getElectronNotificationHost();
+  if (desktop) {
+    try {
+      const state = await desktop.permissions?.getState();
+      return desktopPermission(state?.notifications.status);
+    } catch {
+      return "unsupported";
+    }
+  }
   if (cachedPermission) {
     return cachedPermission;
   }
@@ -270,7 +282,7 @@ async function requestPermissionOnce(): Promise<PermissionState> {
 
 /** Browser settings action. An unanswered prompt can be retried by a gesture. */
 export function requestBrowserNotificationPermission(): Promise<PermissionState> {
-  if (isNativePlatform() || isElectron()) {
+  if (isNativePlatform() || isElectron() || getElectronNotificationHost()) {
     return getNotificationPermission();
   }
   if (browserPermissionRequest) {
@@ -288,9 +300,36 @@ export function requestBrowserNotificationPermission(): Promise<PermissionState>
   return browserPermissionRequest;
 }
 
+function desktopPermission(status?: SystemPermissionStatus): PermissionState {
+  switch (status) {
+    case "granted":
+      return "granted";
+    case "denied":
+    case "restricted":
+      return "denied";
+    case "unknown":
+    case "not-determined":
+      return "prompt";
+    default:
+      return "unsupported";
+  }
+}
+
+export async function requestDesktopNotificationPermission(): Promise<PermissionState> {
+  try {
+    const state =
+      await getElectronNotificationHost()?.permissions?.request(
+        "notifications",
+      );
+    return desktopPermission(state?.status);
+  } catch {
+    return "unsupported";
+  }
+}
+
 /** Browser settings remain reachable when this browser lacks the API. */
 export function isBrowserNotificationHost(): boolean {
-  return !isElectron() && !isNativePlatform();
+  return !isElectron() && !getElectronNotificationHost() && !isNativePlatform();
 }
 
 /**
@@ -344,9 +383,10 @@ async function registerTapListeners(): Promise<void> {
   // Converts the richer `NotificationActionEvent` into the common
   // `NotificationTapPayload` so the same `tapHandler` is invoked
   // regardless of platform. The listener is permanent (app lifetime).
-  if (isElectron() && window.cadet?.notifications) {
+  const desktopNotifications = getElectronNotificationHost()?.notifications;
+  if (desktopNotifications) {
     try {
-      await window.cadet.notifications.onAction((event) => {
+      await desktopNotifications.onAction((event) => {
         dispatchNotificationTap({
           conversationId: event.conversationId,
           sourceEventName: `electron:${event.category}:${event.kind}`,
@@ -624,8 +664,7 @@ export async function sendNotificationIntentAck(
       body,
       throwOnError: false,
     });
-  } catch {
-  }
+  } catch {}
 }
 
 type SenderPayload = Pick<
@@ -691,7 +730,8 @@ function browserNotificationIcon(
 export async function postLocalNotification(
   args: PostLocalNotificationArgs,
 ): Promise<NotificationSoundDisposition> {
-  const electronHost = isElectron();
+  const desktop = getElectronNotificationHost();
+  const electronHost = !!desktop || isElectron();
   const senderResolution = resolveSenderAtIntent(args);
   const presentationPayload = senderPayload(senderResolution);
   const { sender: _sender, ...tapPresentationPayload } = presentationPayload;
@@ -720,11 +760,11 @@ export async function postLocalNotification(
     );
   }
 
-  if (electronHost && window.cadet?.notifications) {
+  if (desktop?.notifications) {
     let success = true;
     let errorMessage: string | undefined;
     try {
-      const result = await window.cadet.notifications.show({
+      const result = await desktop.notifications.show({
         category: "notificationIntent",
         title: args.title,
         body: args.body,

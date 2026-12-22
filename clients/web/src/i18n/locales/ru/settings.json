@@ -1182,6 +1182,10 @@
     "centsValue": "{cents} ¢",
     "playEnd": "Воспроизвести сигнал завершения"
   },
+  "desktopNotificationSettingsCard": {
+    "title": "Системные уведомления",
+    "deniedDescription": "Уведомления заблокированы. Разрешите уведомления Cadet в системных настройках."
+  },
   "browserNotificationSettingsCard": {
     "title": "Уведомления браузера",
     "grantedDescription": "Уведомления разрешены в этом браузере.",
