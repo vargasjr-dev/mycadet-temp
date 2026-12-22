@@ -22,6 +22,8 @@ import {
 import type { VerificationSessionWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { deriveGuardianDeliveries } from "../__tests__/helpers/derive-guardian-delivery.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
@@ -673,39 +675,7 @@ mock.module("../messaging/providers/telegram-bot/send.js", () => ({
 // "revoked"; mirror that dual-write here so guardian-resolution reads under
 // test observe the downgrade (the assistant-side teardown is now a no-op shim).
 
-// Guardian-delivery reader mock — the inbound challenge guard reads guardian
-// existence from the gateway. Derive the list from the local binding state so
-// the gateway-backed presence guard mirrors the DB the rest of the test sets up.
-const resolveGuardianList = async (input?: { channelTypes?: string[] }) => {
-  const { deriveGuardianDeliveries } =
-    await import("../__tests__/helpers/derive-guardian-delivery.js");
-  return deriveGuardianDeliveries({ channelTypes: input?.channelTypes ?? [] });
-};
-
-const actualDeliveryReader =
-  await import("../contacts/guardian-delivery-reader.js");
-const realGetGuardianDelivery = actualDeliveryReader.getGuardianDelivery;
-const realGetGuardianDeliveryFresh =
-  actualDeliveryReader.getGuardianDeliveryFresh;
-const realGuardianForChannel = actualDeliveryReader.guardianForChannel;
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  ...actualDeliveryReader,
-  getGuardianDelivery: (input?: { channelTypes?: string[] }) =>
-    channelGuardianSuiteActive
-      ? resolveGuardianList(input)
-      : realGetGuardianDelivery(input),
-  getGuardianDeliveryFresh: (input?: { channelTypes?: string[] }) =>
-    channelGuardianSuiteActive
-      ? resolveGuardianList(input)
-      : realGetGuardianDeliveryFresh(input),
-  guardianForChannel: (
-    list: Parameters<typeof realGuardianForChannel>[0],
-    channelType: string,
-  ) =>
-    channelGuardianSuiteActive
-      ? list.find((g) => g.channelType === channelType && g.status === "active")
-      : realGuardianForChannel(list, channelType),
-}));
+useGuardianDeliveryRequests(() => deriveGuardianDeliveries());
 
 await initializeDb();
 

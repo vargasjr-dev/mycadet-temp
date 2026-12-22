@@ -26,24 +26,6 @@ const SLACK_CHANNEL_ID = "C0VERDICT";
 
 const gateway = useGatewayRequests();
 
-let guardianDeliveryReads = 0;
-mock.module("../../../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => {
-    guardianDeliveryReads++;
-    return [];
-  },
-  getGuardianDeliveryFresh: async () => {
-    guardianDeliveryReads++;
-    return [];
-  },
-  peekCachedGuardianDelivery: () => {
-    guardianDeliveryReads++;
-    return undefined;
-  },
-  guardianForChannel: () => undefined,
-  anyGuardian: () => undefined,
-}));
-
 let setMemberVerdictCalls = 0;
 mock.module("../../member-verdict-cache.js", () => ({
   setMemberVerdict: () => {
@@ -250,7 +232,6 @@ function expectDropped(result: Record<string, unknown>): void {
 }
 
 function resetHarness(): void {
-  guardianDeliveryReads = 0;
   setMemberVerdictCalls = 0;
   contactLookups = 0;
   recordInboundCalls = [];
@@ -667,7 +648,7 @@ describe("reaction intercept consumes the stamped verdict directly", () => {
     );
 
     expect(gateway.calls()).toEqual([]);
-    expect(guardianDeliveryReads).toBe(0);
+    expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
     expect(setMemberVerdictCalls).toBe(0);
     expect(contactLookups).toBe(0);
   });

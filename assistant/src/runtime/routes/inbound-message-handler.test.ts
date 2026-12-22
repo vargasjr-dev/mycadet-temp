@@ -26,6 +26,7 @@ import {
   resetGatewayAclStore,
 } from "../../__tests__/helpers/gateway-acl-store.js";
 import { bridgeState } from "../../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { requireObjectRecord } from "../../__tests__/helpers/require-object-record.js";
@@ -4649,15 +4650,7 @@ describe("inbound routing and trust", () => {
     verifiedAt?: number | null;
   }
   let gatewayGuardians: GatewayGuardian[] = [];
-  beforeAll(() => {
-    mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-      getGuardianDelivery: async () => gatewayGuardians,
-      guardianForChannel: (list: GatewayGuardian[], channelType: string) =>
-        list.find(
-          (g) => g.channelType === channelType && g.status === "active",
-        ),
-    }));
-  });
+  useGuardianDeliveryRequests(() => gatewayGuardians);
 
   const deliverReplyCalls: Array<{
     url: string;
@@ -5640,6 +5633,9 @@ describe("Slack reactions", () => {
     status: string;
   }
   let gatewayGuardians: GatewayGuardian[] = [];
+  useGuardianDeliveryRequests(() =>
+    gatewayGuardians.map((g) => ({ ...g, contactId: "guardian" })),
+  );
 
   beforeAll(() => {
     const dispatch = spyOn(
@@ -5649,23 +5645,6 @@ describe("Slack reactions", () => {
       dispatchedWakes.push({ ...params });
     });
     restoreDispatch = () => dispatch.mockRestore();
-
-    mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-      getGuardianDelivery: async () => gatewayGuardians,
-      peekCachedGuardianDelivery: (input?: { channelTypes?: string[] }) => {
-        if (!input?.channelTypes) {
-          return gatewayGuardians;
-        }
-        return gatewayGuardians.filter((g) =>
-          input.channelTypes!.includes(g.channelType),
-        );
-      },
-      guardianForChannel: (list: GatewayGuardian[], channelType: string) =>
-        list.find(
-          (g) => g.channelType === channelType && g.status === "active",
-        ),
-      anyGuardian: (list: GatewayGuardian[]) => list[0],
-    }));
   });
 
   function seedGatewayGuardian(

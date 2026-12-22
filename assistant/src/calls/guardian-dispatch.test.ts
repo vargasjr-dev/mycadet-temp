@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
+import { deriveGuardianDeliveries } from "../__tests__/helpers/derive-guardian-delivery.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import type { ConversationCreatedInfo } from "../notifications/broadcaster.js";
 import type { emitNotificationSignal } from "../notifications/emit-signal.js";
 import type { NotificationDeliveryResult } from "../notifications/types.js";
@@ -15,29 +17,8 @@ import { conversations } from "../persistence/schema/conversations.js";
 import { createCallSession, createPendingQuestion } from "./call-store.js";
 import { dispatchGuardianQuestion } from "./guardian-dispatch.js";
 
-// Note: stale mock for channel-guardian-store.js removed — the barrel was
-// deleted and none of the functions it mocked (getActiveBinding, createBinding,
-// listActiveBindingsByAssistant) existed in the barrel.
-
-// The pending_question request principal is resolved via the gateway guardian
-// delivery for the cadet channel — the SAME source the Cadet actor uses — so
-// the stamped principal always equals the submitting actor principal. The real
-// contacts DB is seeded in resetTables(); the reader mock below derives the
-// gateway delivery from that DB binding so tests model drift / missing guardian
-// by reseeding or clearing the local binding directly.
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async (input?: { channelTypes?: string[] }) => {
-    const { deriveGuardianDeliveries } =
-      await import("../__tests__/helpers/derive-guardian-delivery.js");
-    return deriveGuardianDeliveries({
-      channelTypes: input?.channelTypes ?? [],
-    });
-  },
-  guardianForChannel: (
-    list: Array<{ channelType: string; status: string }>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+// Derive the gateway response from the bindings seeded by resetTables().
+useGuardianDeliveryRequests(() => deriveGuardianDeliveries());
 
 type EmittedSignal = Parameters<typeof emitNotificationSignal>[0];
 const emitCalls: EmittedSignal[] = [];

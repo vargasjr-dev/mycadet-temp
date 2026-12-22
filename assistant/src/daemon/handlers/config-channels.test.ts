@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 import type { ContactChannel } from "../../contacts/types.js";
 
@@ -18,21 +19,7 @@ let mockGwContactChannels: Array<{
   verifiedAt: number | null;
 }> | null = null;
 
-mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async (input?: { channelTypes?: string[] }) => {
-    if (mockGuardians == null) {
-      return null;
-    }
-    if (!input?.channelTypes) {
-      return mockGuardians;
-    }
-    return mockGuardians.filter((g) =>
-      input.channelTypes!.includes(g.channelType),
-    );
-  },
-  guardianForChannel: (list: GuardianDelivery[], channelType: string) =>
-    list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+useGuardianDeliveryRequests(() => mockGuardians);
 
 mock.module("../../contacts/contact-store.js", () => ({
   findContactChannel: () => mockContactChannel,

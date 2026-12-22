@@ -1,3 +1,7 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type { GuardianDelivery } from "@mycadet/gateway-client";
+
 /**
  * Tests for the non-member access request notification flow.
  *
@@ -7,8 +11,7 @@
  * 3. Create a guardian approval request for the access request
  * 4. Deduplicate: don't create duplicate requests for repeated messages
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { getObjectProperty } from "../util/object.js";
 
@@ -54,25 +57,12 @@ mock.module("./gateway-client.js", () => ({
 
 // Guardian identity for the access request resolves via the gateway delivery
 // reader, not the local contacts DB. Seed it per-test via seedGatewayGuardian.
-interface GatewayGuardian {
-  channelType: string;
-  contactId: string;
-  principalId?: string | null;
-  displayName?: string | null;
-  address: string;
-  externalChatId?: string | null;
-  status: string;
-  verifiedAt?: number | null;
-}
-let gatewayGuardians: GatewayGuardian[] = [];
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => gatewayGuardians,
-  guardianForChannel: (list: GatewayGuardian[], channelType: string) =>
-    list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+
+let gatewayGuardians: GuardianDelivery[] = [];
+useGuardianDeliveryRequests(() => gatewayGuardians);
 
 function seedGatewayGuardian(
-  g: Partial<GatewayGuardian> & {
+  g: Partial<GuardianDelivery> & {
     channelType: string;
     address: string;
   },

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { saveRawConfig } from "../config/loader.js";
 import type { ConversationCreatedInfo } from "./broadcaster.js";
 import type { PairingOptions, PairingResult } from "./conversation-pairing.js";
@@ -38,18 +39,12 @@ mock.module("./copy-composer.js", () => ({
   ) => composeFallbackReturn ?? composeFallbackCopy(signal, channels),
 }));
 
-// Stub only getGuardianDelivery; keep the real selectors so this mock is
-// harmless if it leaks into destination-resolver.test.ts under a shared run.
 let onGuardianRead: () => Promise<void> = async () => {};
-const realGuardianReader =
-  await import("../contacts/guardian-delivery-reader.js");
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  ...realGuardianReader,
-  getGuardianDelivery: async () => {
-    await onGuardianRead();
-    return null;
-  },
-}));
+
+useGuardianDeliveryRequests(async () => {
+  await onGuardianRead();
+  return null;
+});
 
 let createPairing = false;
 let nextPairingResult: PairingResult | null = null;

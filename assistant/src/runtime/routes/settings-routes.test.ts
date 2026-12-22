@@ -6,22 +6,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
 import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
+import { deriveGuardianDeliveries } from "../../__tests__/helpers/derive-guardian-delivery.js";
+import { resetGatewayAclStore } from "../../__tests__/helpers/gateway-acl-store.js";
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { getBundledSkillsDir } from "../../config/skills.js";
+import { warmGuardianBindings } from "../../contacts/guardian-delivery-reader.js";
 import {
   clearConversations,
   setConversation,
@@ -58,35 +54,7 @@ import type { RouteHandlerArgs } from "./types.js";
  * records that described the old one.
  */
 
-// Guardian identity resolves via the gateway delivery cache, not the local
-// contacts DB. Seed it per-test via seedGatewayGuardian; persona resolution
-// joins the local contact (userFile) by the delivery's channelType + address.
-interface GatewayGuardian {
-  channelType: string;
-  address: string;
-  status: string;
-}
-let gatewayGuardians: GatewayGuardian[] = [];
-mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-  peekCachedGuardianDelivery: (input?: { channelTypes?: string[] }) => {
-    if (!input?.channelTypes) {
-      return gatewayGuardians;
-    }
-    return gatewayGuardians.filter((g) =>
-      input.channelTypes!.includes(g.channelType),
-    );
-  },
-  guardianForChannel: (list: GatewayGuardian[], channelType: string) =>
-    list.find((g) => g.channelType === channelType && g.status === "active"),
-  anyGuardian: (list: GatewayGuardian[]) => list[0],
-}));
-
-function seedGatewayGuardian(g: {
-  channelType: string;
-  address: string;
-}): void {
-  gatewayGuardians.push({ status: "active", ...g });
-}
+useGuardianDeliveryRequests(() => deriveGuardianDeliveries());
 
 import * as permissions from "../../permissions/checker.js";
 
@@ -137,7 +105,7 @@ function resetContactTables(): void {
   const sqlite = getSqlite();
   sqlite.run("DELETE FROM contact_channels");
   sqlite.run("DELETE FROM contacts");
-  gatewayGuardians = [];
+  resetGatewayAclStore();
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +154,6 @@ describe("GET /workspace-files", () => {
   });
 
   test("with a guardian: includes users/<slug>.md", async () => {
-    seedGatewayGuardian({ channelType: "telegram", address: "Alice" });
     createGuardianBinding({
       channel: "telegram",
       guardianExternalUserId: "Alice",
@@ -194,6 +161,7 @@ describe("GET /workspace-files", () => {
       guardianPrincipalId: "principal-alice",
       verifiedVia: "challenge",
     });
+    await warmGuardianBindings();
 
     const result = workspaceFilesSchema.parse(await handler(makeArgs()));
     const paths = result.files.map((f) => f.path);
@@ -210,7 +178,6 @@ describe("GET /workspace-files", () => {
     let result = workspaceFilesSchema.parse(await handler(makeArgs()));
     expect(result.files.map((f) => f.path)).not.toContain("users/alice.md");
 
-    seedGatewayGuardian({ channelType: "telegram", address: "Alice" });
     createGuardianBinding({
       channel: "telegram",
       guardianExternalUserId: "Alice",
@@ -218,6 +185,7 @@ describe("GET /workspace-files", () => {
       guardianPrincipalId: "principal-alice",
       verifiedVia: "challenge",
     });
+    await warmGuardianBindings();
 
     result = workspaceFilesSchema.parse(await handler(makeArgs()));
     expect(result.files.map((f) => f.path)).toContain("users/alice.md");
@@ -236,7 +204,6 @@ describe("GET /workspace-files/read", () => {
   });
 
   test("reads a guardian users/<slug>.md file", async () => {
-    seedGatewayGuardian({ channelType: "telegram", address: "Alice" });
     createGuardianBinding({
       channel: "telegram",
       guardianExternalUserId: "Alice",
@@ -244,6 +211,7 @@ describe("GET /workspace-files/read", () => {
       guardianPrincipalId: "principal-alice",
       verifiedVia: "challenge",
     });
+    await warmGuardianBindings();
 
     const personaPath = join(testWorkspaceDir, "users", "alice.md");
     expect(existsSync(personaPath)).toBe(true);

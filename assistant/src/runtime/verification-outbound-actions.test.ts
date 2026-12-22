@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
@@ -104,17 +105,7 @@ globalThis.fetch = fetchMock(
 
 useVerificationSessionRequests();
 
-// Guardian-delivery reader mock — the inbound challenge guard reads guardian
-// existence from the gateway. These tests seed no binding, so report an empty
-// list (not bound) rather than a null that would fail closed as already-bound.
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => [],
-  getGuardianDeliveryFresh: async () => [],
-  guardianForChannel: (
-    list: Array<{ channelType: string; status: string }>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+useGuardianDeliveryRequests(() => []);
 
 // Initialize the database (creates all tables)
 await initializeDb();

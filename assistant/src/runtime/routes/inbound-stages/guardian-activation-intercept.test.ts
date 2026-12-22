@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { GuardianDelivery } from "@mycadet/gateway-client";
+
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
+import { useGuardianDeliveryRequests } from "../../../__tests__/helpers/guardian-delivery-requests.js";
 import { mockHttp } from "../../../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
@@ -9,19 +12,12 @@ import { mockHttp } from "../../../__tests__/requests-mock.js";
 
 // Gateway guardian-delivery list: empty = unbound, one entry = bound,
 // null = gateway unreachable.
-let mockGuardianList: Array<Record<string, unknown>> | null = [];
+let mockGuardianList: GuardianDelivery[] | null = [];
 
 let emitNotificationSignalCalls: unknown[] = [];
 let messageIdCounter = 0;
 
-mock.module("../../../contacts/guardian-delivery-reader.js", () => ({
-  // Existence guard reads fresh (uncached) — only this variant is stubbed.
-  getGuardianDeliveryFresh: () => Promise.resolve(mockGuardianList),
-  guardianForChannel: (
-    list: Array<{ channelType: string; status: string }>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+useGuardianDeliveryRequests(() => mockGuardianList);
 
 // Gateway-backed session client (async IPC); the throw toggles simulate an
 // unreachable gateway, where the client wrappers throw transport errors.
@@ -142,7 +138,14 @@ describe("handleGuardianActivationIntercept", () => {
   });
 
   test("bare /start with existing guardian returns null", async () => {
-    mockGuardianList = [{ channelType: "telegram", status: "active" }];
+    mockGuardianList = [
+      {
+        channelType: "telegram",
+        status: "active",
+        contactId: "guardian",
+        address: "telegram-1",
+      },
+    ];
 
     const result = await handleGuardianActivationIntercept(makeParams());
     expect(result).toBeNull();

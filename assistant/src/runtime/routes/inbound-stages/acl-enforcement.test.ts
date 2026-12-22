@@ -15,6 +15,7 @@ import type { TrustVerdict } from "@mycadet/gateway-client";
 
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
 import { getObjectProperty } from "../../../util/object.js";
 
 // Track contact-store reads to prove findContactChannel is NOT used on the
@@ -29,13 +30,8 @@ mock.module("../../../contacts/contact-store.js", () => ({
 
 // Deny copy reads the guardian name from the stamped verdict; this tracker
 // proves no per-deny guardian-delivery IPC fires.
-const guardianDeliveryCalls: unknown[] = [];
-mock.module("../../../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => {
-    guardianDeliveryCalls.push({});
-    return [];
-  },
-}));
+
+const gateway = useGatewayRequests();
 
 mock.module("../../../prompts/user-reference.js", () => ({
   resolveGuardianName: (displayName?: string | null) =>
@@ -139,7 +135,7 @@ beforeEach(() => {
   deliverReplyCalls.length = 0;
   accessRequestCalls.length = 0;
   approvalHandshakeForTest = false;
-  guardianDeliveryCalls.length = 0;
+
   inboundConversationIdForTest = null;
 });
 
@@ -491,7 +487,7 @@ describe("enforceIngressAcl — deny copy names the guardian from the verdict", 
     expect(getObjectProperty(denyReply!.payload, "text")).toContain(
       "Alice Guardian",
     );
-    expect(guardianDeliveryCalls.length).toBe(0);
+    expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
   });
 
   test("absent guardianDisplayName degrades to the default reference", async () => {
@@ -512,7 +508,7 @@ describe("enforceIngressAcl — deny copy names the guardian from the verdict", 
     );
     expect(denyReply).toBeDefined();
     expect(getObjectProperty(denyReply!.payload, "text")).toContain("my human");
-    expect(guardianDeliveryCalls.length).toBe(0);
+    expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
   });
 
   test("Slack verification DM uses the verdict's guardianDisplayName", async () => {
@@ -537,7 +533,7 @@ describe("enforceIngressAcl — deny copy names the guardian from the verdict", 
     );
     expect(dm).toBeDefined();
     expect(getObjectProperty(dm!.payload, "text")).toContain("Alice Guardian");
-    expect(guardianDeliveryCalls.length).toBe(0);
+    expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
   });
 });
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { initializeDb } from "../persistence/db-init.js";
 import type { Provider } from "../providers/types.js";
 import type {
@@ -49,10 +50,14 @@ mock.module("../prompts/system-prompt.js", () => ({
 let guardianDeliveryFixture: Array<{ contactId: string }> = [];
 let contactInfoFixture: Record<string, { notes: string | null } | null> = {};
 
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => guardianDeliveryFixture,
-  anyGuardian: (list: Array<{ contactId: string }>) => list[0],
-}));
+useGuardianDeliveryRequests(() =>
+  guardianDeliveryFixture.map(({ contactId }) => ({
+    contactId,
+    channelType: "cadet",
+    address: "local",
+    status: "active",
+  })),
+);
 
 mock.module("../contacts/contact-store.js", () => ({
   findContactInfoById: (contactId: string) =>

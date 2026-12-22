@@ -9,6 +9,10 @@ import {
   test,
 } from "bun:test";
 
+import type { TrustVerdict } from "@mycadet/gateway-client";
+
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+
 // ---------------------------------------------------------------------------
 // Module mocks — declared before imports of the module under test.
 // ---------------------------------------------------------------------------
@@ -169,7 +173,7 @@ mock.module("./call-setup-router.js", () => ({
   routeSetup: mockRouteSetup,
 }));
 
-// Mock the inbound trust reader. handleStart awaits the combined
+// handleStart awaits the combined
 // verdict + admission-policy read (one gateway round-trip) and threads both
 // into routeSetup so the media-stream transport enforces the gateway ACL and
 // the admission floor. Tests override mockInboundVerdict /
@@ -180,7 +184,7 @@ mock.module("./call-setup-router.js", () => ({
 //
 // The default verdict carries the guardian label the gateway stamps for the
 // phone channel; setup-flow copy reads it via the primed displayName.
-const defaultInboundVerdict = () => ({
+const defaultInboundVerdict = (): TrustVerdict => ({
   trustClass: "unknown",
   canonicalSenderId: null,
   guardianDisplayName: "Alex",
@@ -195,43 +199,26 @@ let mockTrustReadGate: Promise<void> | null = null;
 // The verdict gate lets a test hold mid-setup trust RE-resolution open (the
 // setup flow's default resolver reads the verdict) so it can deliver
 // transcripts during the deferral window.
-let mockInboundVerdict: unknown = defaultInboundVerdict();
+let mockInboundVerdict: TrustVerdict = defaultInboundVerdict();
 let mockVerdictGate: Promise<void> | null = null;
-const mockGetInboundTrustVerdict = jest.fn(
-  async (_args?: Record<string, unknown>) => {
-    if (mockVerdictGate) {
-      await mockVerdictGate;
-    }
-    return mockInboundVerdict;
-  },
-);
-const mockReadPhoneCallerTrust = jest.fn(
-  async (otherPartyNumber: string | undefined) => {
+const gateway = useGatewayRequests();
+beforeEach(() => {
+  gateway.on("resolve_inbound_trust", async () => {
     if (mockTrustReadGate) {
       await mockTrustReadGate;
     }
     if (mockTrustReadUnavailable) {
-      return { ok: false as const };
+      return undefined;
     }
-    const verdict = await mockGetInboundTrustVerdict({
-      channelType: "phone",
-      actorExternalId: otherPartyNumber || undefined,
-    });
+    if (mockVerdictGate) {
+      await mockVerdictGate;
+    }
     return {
-      ok: true as const,
-      verdict,
+      verdict: mockInboundVerdict,
       admissionPolicy: mockAdmissionPolicy,
     };
-  },
-);
-mock.module("./inbound-trust-reader.js", () => ({
-  readPhoneCallerTrust: mockReadPhoneCallerTrust,
-  getPhoneCallerVerdict: (otherPartyNumber: string | undefined) =>
-    mockGetInboundTrustVerdict({
-      channelType: "phone",
-      actorExternalId: otherPartyNumber || undefined,
-    }),
-}));
+  });
+});
 
 // Mock the actor trust resolver (used by handleStart to derive trust context)
 mock.module("../runtime/actor-trust-resolver.js", () => ({
@@ -297,24 +284,6 @@ mock.module("./call-constants.js", () => ({
   getGuardianWaitUpdateSteadyMaxIntervalMs: jest.fn(() => 40_000),
   getSilenceTimeoutMs: jest.fn(() => 30_000),
   getEndCallListenWindowMs: jest.fn(() => 15_000),
-}));
-
-// Guardian delivery reader (IPC-backed). The setup path no longer reads it —
-// the guardian label comes off the verdict — so tests assert these stay
-// uncalled during handleStart; the mock also keeps transitive importers off
-// the real IPC.
-const mockGetGuardianDelivery = jest.fn(async () => [
-  { channelType: "phone", status: "active", displayName: "Alex" },
-]);
-const mockGetGuardianDeliveryFresh = jest.fn(async () => []);
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: mockGetGuardianDelivery,
-  getGuardianDeliveryFresh: mockGetGuardianDeliveryFresh,
-  peekCachedGuardianDelivery: jest.fn(() => null),
-  voiceGuardianDisplayName: jest.fn(() => "Alex"),
-  guardianForChannel: jest.fn(),
-  anyGuardian: jest.fn(),
-  invalidateGuardianDeliveryCache: jest.fn(),
 }));
 
 // Conversation persistence (used by callee verification code posting).
@@ -577,15 +546,14 @@ beforeEach(() => {
   mockPostPointerMessageSafe.mockClear();
   mockRouteSetup.mockClear();
   mockRouteSetupError = null;
-  mockReadPhoneCallerTrust.mockClear();
+
   mockAdmissionPolicy = null;
   mockTrustReadUnavailable = false;
   mockTrustReadGate = null;
-  mockGetInboundTrustVerdict.mockClear();
+
   mockInboundVerdict = defaultInboundVerdict();
   mockVerdictGate = null;
-  mockGetGuardianDelivery.mockClear();
-  mockGetGuardianDeliveryFresh.mockClear();
+
   mockAddMessage.mockClear();
   mockAttemptVerificationCode.mockClear();
   mockVerificationResult = {
@@ -1583,10 +1551,13 @@ describe("media-stream setup outcome scenarios", () => {
       // Exactly one gateway read on the setup path: the combined verdict +
       // admission-policy IPC. No separate guardian display-name prime or
       // delivery cache warm.
-      expect(mockReadPhoneCallerTrust).toHaveBeenCalledTimes(1);
-      expect(mockReadPhoneCallerTrust).toHaveBeenCalledWith("+14155550000");
-      expect(mockGetGuardianDelivery).not.toHaveBeenCalled();
-      expect(mockGetGuardianDeliveryFresh).not.toHaveBeenCalled();
+      expect(gateway.callCount("resolve_inbound_trust")).toBe(1);
+      expect(gateway.lastCall("resolve_inbound_trust")?.params).toEqual({
+        channelType: "phone",
+        actorExternalId: "+14155550000",
+      });
+      expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
+
       expect(routeSetup).toHaveBeenCalledWith(
         expect.objectContaining({
           callSessionId: "call-floor-thread-1",
@@ -1914,8 +1885,10 @@ describe("media-stream setup outcome scenarios", () => {
   describe("gateway trust verdict", () => {
     test("fetches the inbound caller's verdict and threads it into routeSetup", async () => {
       mockInboundVerdict = {
-        channelType: "phone",
-        actorExternalId: "+14155550000",
+        trustClass: "trusted_contact",
+        canonicalSenderId: "+14155550000",
+        type: "phone",
+        address: "+14155550000",
         contactId: "contact-1",
         channelId: "channel-1",
         status: "verified",
@@ -1942,7 +1915,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Verdict fetched for the inbound caller (from number) on the phone channel.
-      expect(mockGetInboundTrustVerdict).toHaveBeenCalledWith({
+      expect(gateway.lastCall("resolve_inbound_trust")?.params).toEqual({
         channelType: "phone",
         actorExternalId: "+14155550000",
       });
@@ -1956,8 +1929,10 @@ describe("media-stream setup outcome scenarios", () => {
       // The real router returns `deny` for a member verdict whose ACL is
       // blocked/revoked/deny; the mock reflects that outcome here.
       mockInboundVerdict = {
-        channelType: "phone",
-        actorExternalId: "+14155550000",
+        trustClass: "unknown",
+        canonicalSenderId: "+14155550000",
+        type: "phone",
+        address: "+14155550000",
         contactId: "contact-1",
         channelId: "channel-1",
         status: "blocked",
