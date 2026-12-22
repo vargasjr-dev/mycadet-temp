@@ -6,17 +6,9 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-// The migration opens the telemetry connection via getTelemetrySqlite(), which
-// routes through the singleton. Mock the path helper so the connection opens a
-// temp file we control, then mock the db-connection getter so it returns that
-// same file's Database.
 const tmpDir = mkdtempSync(join(tmpdir(), "wd-migration-"));
 const telemetryPath = join(tmpDir, "assistant-telemetry.db");
 let openedRaw: Database | null = null;
-
-mock.module("../../util/telemetry-db-path.js", () => ({
-  getTelemetryDbPath: () => telemetryPath,
-}));
 
 mock.module("../db-connection.js", () => ({
   // The migration calls getTelemetrySqlite(); return our temp Database so the

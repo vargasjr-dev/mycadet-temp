@@ -1,10 +1,6 @@
 /**
  * Tests for `assistant/src/plugins/defaults/memory/substrate/reembed-job.ts`.
  *
- * The handler is exercised with the heavy collaborators (embedding backend,
- * Qdrant client) mocked at the module level so the suite never starts a real
- * Qdrant/embedding backend.
- *
  * Coverage: the fan-out enqueues `N` jobs, one per concept-page slug; stacked
  * runs coalesce to one pending job per slug; reserved meta-file slugs are
  * never enqueued.
@@ -21,62 +17,10 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
 import { AssistantConfigSchema } from "../../../../config/schema.js";
-
-// ---------------------------------------------------------------------------
-// Module-level mocks (registered before importing the module under test).
-// ---------------------------------------------------------------------------
-
-// Embedding backend — pulled in transitively through the enqueue helper's
-// module (`jobs/embed-concept-page.ts` also hosts the embed handler). Stub it
-// so the suite runs without an embedding backend.
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  isEmbeddingDimensionAvailable: async () => true,
-  embedWithBackend: async () => ({
-    provider: "local",
-    model: "test-model",
-    vectors: [[0.1, 0.2, 0.3]],
-  }),
-  generateSparseEmbedding: () => ({
-    indices: [1, 2, 3],
-    values: [0.5, 0.5, 0.5],
-  }),
-  getMemoryBackendStatus: async () => ({
-    enabled: true,
-    degraded: false,
-    provider: "local",
-    model: "test-model",
-    reason: null,
-  }),
-  selectedBackendSupportsMultimodal: async () => false,
-  durableEmbeddingCacheExtras: () => [],
-}));
-
-// Qdrant client — stubbed so nothing in the transitive import graph can reach
-// a real Qdrant instance.
-class StubQdrantClient {
-  constructor(_opts: unknown) {}
-  async collectionExists(_name: string) {
-    return { exists: true };
-  }
-  async createCollection() {
-    return {};
-  }
-  async createPayloadIndex() {
-    return {};
-  }
-  async query() {
-    return { points: [] };
-  }
-}
-
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: StubQdrantClient,
-}));
 
 // ---------------------------------------------------------------------------
 // Workspace + DB setup. Imports are deferred to after env is set so any

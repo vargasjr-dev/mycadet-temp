@@ -84,11 +84,6 @@ mock.module("./registry.js", () => ({
   getAllTools: () => [],
 }));
 
-mock.module("./shared/filesystem/path-policy.js", () => ({
-  sandboxPolicy: () => ({ ok: false }),
-  hostPolicy: () => ({ ok: false }),
-}));
-
 // Re-assert the real verification-control-plane-policy implementation.
 // This overrides any mock that an earlier test file may have installed for
 // this module (e.g. tool-approval-handler.test.ts mocks it with denied:false).

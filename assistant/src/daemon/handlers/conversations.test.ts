@@ -59,16 +59,6 @@ mock.module(
   () => gatewaySim.module,
 );
 
-const realLocalActorIdentity =
-  await import("../../runtime/local-actor-identity.js");
-mock.module("../../runtime/local-actor-identity.js", () => ({
-  ...realLocalActorIdentity,
-  resolveLocalAuthContext: () => ({
-    scope: "local_v1",
-    actorPrincipalId: "local-principal",
-  }),
-}));
-
 describe("handleConfirmationResponse guardian status sync", () => {
   const resolveMock = spyOn(pendingInteractions, "resolvePendingInteraction");
   afterAll(() => resolveMock.mockRestore());

@@ -7,61 +7,21 @@ import assert from "node:assert/strict";
  * client must supply a matching `x-cadet-client-id` header or be rejected
  * with 400 (missing) or 403 (mismatch).
  */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 
-// ── Module mocks ─────────────────────────────────────────────────────
+import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
 import type { PendingInteraction } from "../pending-interactions.js";
+import * as pending from "../pending-interactions.js";
 
-// Stored pending interactions keyed by requestId.
-const pendingStore = new Map<string, PendingInteraction>();
-const resolvedIds: string[] = [];
-
-mock.module("../pending-interactions.js", () => ({
-  get: (requestId: string) => pendingStore.get(requestId),
-  resolvePendingInteraction: (requestId: string) => {
-    const entry = pendingStore.get(requestId);
-    if (entry) {
-      pendingStore.delete(requestId);
-      resolvedIds.push(requestId);
-    }
-    return entry;
-  },
-}));
-
-interface ResolveCall {
-  requestId: string;
-  result: {
-    stdout: string;
-    stderr: string;
-    exitCode: number | null;
-    timedOut: boolean;
-  };
-}
-
-const resolveSpy: ResolveCall[] = [];
-
-mock.module("../../daemon/host-bash-proxy.js", () => ({
-  HostBashProxy: {
-    get instance() {
-      return {
-        resolveResult(
-          requestId: string,
-          result: {
-            stdout: string;
-            stderr: string;
-            exitCode: number | null;
-            timedOut: boolean;
-          },
-        ) {
-          // resolveResult() internally calls pendingInteractions.resolvePendingInteraction() in the real
-          // implementation; simulate that here so resolvedIds assertions still hold.
-          resolvedIds.push(requestId);
-          resolveSpy.push({ requestId, result });
-        },
-      };
-    },
-  },
-}));
+const resolveSpy = spyOn(HostBashProxy.instance, "resolveResult");
 
 // Stored actor-principal-id keyed by clientId, populated by tests.
 const clientActorPrincipals = new Map<string, string>();
@@ -71,8 +31,6 @@ setHubClientsForTesting({
   getActorPrincipalIdForClient: (clientId: string) =>
     clientActorPrincipals.get(clientId),
 });
-
-// ── Real imports (after mocks) ───────────────────────────────────────
 
 import {
   setBroadcastOverrideForTesting,
@@ -85,9 +43,12 @@ import {
   NotFoundError,
 } from "./errors.js";
 import { ROUTES } from "./host-bash-routes.js";
+afterEach(() => pending.clear());
 
 afterAll(() => {
-  mock.restore();
+  resolveSpy.mockRestore();
+  setBroadcastOverrideForTesting();
+  setHubClientsForTesting();
 });
 
 const handleHostBashResult = ROUTES.find(
@@ -108,7 +69,7 @@ function registerPending(
     (overrides.targetClientId
       ? clientActorPrincipals.get(overrides.targetClientId)
       : undefined);
-  pendingStore.set(requestId, {
+  pending.register(requestId, {
     conversationId: "conv-1",
     kind: "host_bash",
     ...overrides,
@@ -130,9 +91,7 @@ function bashBody(requestId: string): Record<string, unknown> {
 
 describe("handleHostBashResult", () => {
   beforeEach(() => {
-    pendingStore.clear();
-    resolvedIds.length = 0;
-    resolveSpy.length = 0;
+    resolveSpy.mockClear();
     clientActorPrincipals.clear();
   });
 
@@ -149,8 +108,8 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+      expect(pending.get(requestId)).toBeUndefined();
     });
 
     test("accepts when header is absent", async () => {
@@ -162,8 +121,8 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+      expect(pending.get(requestId)).toBeUndefined();
     });
   });
 
@@ -182,9 +141,9 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
-      expect(resolveSpy[0].requestId).toBe(requestId);
-      expect(resolvedIds).toContain(requestId);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+      expect(resolveSpy.mock.calls[0][0]).toBe(requestId);
+      expect(pending.get(requestId)).toBeUndefined();
     });
 
     test("trims whitespace from x-cadet-client-id before comparing", async () => {
@@ -221,8 +180,8 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+      expect(pending.get(requestId)).toBeUndefined();
     });
 
     test("throws ForbiddenError (403) when submitting actor does not match target client's actor", () => {
@@ -256,8 +215,7 @@ describe("handleHostBashResult", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(pending.get(requestId)).toBeDefined();
     });
 
     test("throws ForbiddenError (403) when x-cadet-actor-principal-id header is missing entirely", () => {
@@ -285,8 +243,7 @@ describe("handleHostBashResult", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(pending.get(requestId)).toBeDefined();
     });
 
     test("throws ForbiddenError (403) when target client has no stored actor principal", () => {
@@ -323,7 +280,7 @@ describe("handleHostBashResult", () => {
           },
         }),
       ).toThrow(ForbiddenError);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(pending.get(requestId)).toBeDefined();
     });
 
     test("a present persisted principal always wins over the live hub record", () => {
@@ -359,8 +316,8 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
+      expect(pending.get(requestId)).toBeUndefined();
     });
 
     test("rejects a different actor when the pending request recorded a source actor", () => {
@@ -389,7 +346,7 @@ describe("handleHostBashResult", () => {
       });
 
       expect(result).toEqual({ accepted: true });
-      expect(resolveSpy).toHaveLength(1);
+      expect(resolveSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -425,8 +382,7 @@ describe("handleHostBashResult", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(pending.get(requestId)).toBeDefined();
     });
   });
 
@@ -474,8 +430,7 @@ describe("handleHostBashResult", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(pending.get(requestId)).toBeDefined();
     });
   });
 
@@ -501,7 +456,7 @@ describe("handleHostBashResult", () => {
 
   test("throws ConflictError when pending interaction is not host_bash kind", () => {
     const requestId = "req-wrong-kind";
-    pendingStore.set(requestId, {
+    pending.register(requestId, {
       conversationId: "conv-1",
       kind: "confirmation",
     });
@@ -516,9 +471,7 @@ describe("handleHostBashResult", () => {
 
 describe("handleHostBashResult: request body validation", () => {
   beforeEach(() => {
-    pendingStore.clear();
-    resolvedIds.length = 0;
-    resolveSpy.length = 0;
+    resolveSpy.mockClear();
     clientActorPrincipals.clear();
   });
 
@@ -544,8 +497,8 @@ describe("handleHostBashResult: request body validation", () => {
       }),
     ).toThrow(BadRequestError);
 
-    expect(resolveSpy).toHaveLength(0);
-    expect(pendingStore.has(requestId)).toBe(true);
+    expect(resolveSpy).toHaveBeenCalledTimes(0);
+    expect(pending.get(requestId)).toBeDefined();
   });
 
   test("accepts a null exitCode (process terminated by a signal)", async () => {
@@ -557,7 +510,7 @@ describe("handleHostBashResult: request body validation", () => {
     });
 
     expect(result).toEqual({ accepted: true });
-    expect(resolveSpy[0].result.exitCode).toBeNull();
+    expect(resolveSpy.mock.calls[0][1].exitCode).toBeNull();
   });
 
   test("tolerates unknown keys", async () => {
@@ -569,7 +522,7 @@ describe("handleHostBashResult: request body validation", () => {
     });
 
     expect(result).toEqual({ accepted: true });
-    expect(resolveSpy[0].result).toEqual({
+    expect(resolveSpy.mock.calls[0][1]).toEqual({
       stdout: "hello\n",
       stderr: "",
       exitCode: 0,

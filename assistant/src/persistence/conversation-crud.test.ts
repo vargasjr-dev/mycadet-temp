@@ -106,17 +106,6 @@ import {
 
 await initializeDb();
 
-mock.module("./embeddings/qdrant-client.js", () => ({
-  getQdrantClient: () => ({
-    searchWithFilter: async () => [],
-    hybridSearch: async () => [],
-    upsertPoints: async () => {},
-    deletePoints: async () => {},
-  }),
-  initQdrantClient: () => {},
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
 describe("getConversationEnabledPlugins / setConversationEnabledPlugins", () => {
   beforeEach(() => {
     const db = getDb();

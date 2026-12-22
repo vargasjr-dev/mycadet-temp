@@ -7,40 +7,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   minimalValidJpeg,
   minimalValidPng,
 } from "../../__tests__/fixtures/image-structure-fixtures.js";
-import type { HostFileInput } from "../../daemon/host-file-proxy.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../../runtime/assistant-event-hub.js";
+import { useHostFileClient } from "../../__tests__/helpers/host-file-client.js";
+import { type HostFileInput } from "../../daemon/host-file-proxy.js";
 import { READ_CHAR_BUDGET } from "../shared/filesystem/file-ops-service.js";
-import type { ToolContext, ToolExecutionResult } from "../types.js";
+import type { ToolContext } from "../types.js";
 import { hostFileReadTool } from "./read.js";
 
-// Mock HostFileProxy singleton so proxy delegation tests can control it.
-let mockFileProxyAvailable = false;
-let mockFileProxyRequestFn: (
-  input: HostFileInput,
-  conversationId: string,
-  signal?: AbortSignal,
-) => Promise<ToolExecutionResult> = () =>
-  Promise.resolve({ content: "", isError: false });
-
-mock.module("../../daemon/host-file-proxy.js", () => ({
-  HostFileProxy: {
-    get instance() {
-      return {
-        isAvailable: () => mockFileProxyAvailable,
-        request: mockFileProxyRequestFn,
-      };
-    },
-  },
-}));
+const connectHostFileClient = useHostFileClient();
 
 const testDirs: string[] = [];
 
@@ -56,14 +35,6 @@ afterEach(() => {
   for (const dir of testDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
-  mockFileProxyAvailable = false;
-  mockFileProxyRequestFn = () =>
-    Promise.resolve({ content: "", isError: false });
-});
-
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
-  listClientsByCapability: () => [],
 });
 
 function makeTempDir(): string {
@@ -284,8 +255,8 @@ describe("host_file_read image support", () => {
       conversationId: string;
       signal?: AbortSignal;
     }> = [];
-    mockFileProxyAvailable = true;
-    mockFileProxyRequestFn = async (input, conversationId, signal) => {
+    const request = connectHostFileClient();
+    request.mockImplementation(async (input, conversationId, signal) => {
       requests.push({ input, conversationId, signal });
       return {
         content: "Image loaded: /host/screenshot.png",
@@ -301,7 +272,7 @@ describe("host_file_read image support", () => {
           },
         ],
       };
-    };
+    });
     const proxyContext: ToolContext = {
       ...makeContext(),
     };
@@ -396,19 +367,15 @@ describe("host_file_read image support", () => {
   });
 
   test("passes target_client_id to HostFileProxy.instance.request", async () => {
-    const capturedInputs: HostFileInput[] = [];
-    mockFileProxyAvailable = true;
-    mockFileProxyRequestFn = async (input) => {
-      capturedInputs.push(input);
-      return { content: "proxied", isError: false };
-    };
+    const request = connectHostFileClient();
+    request.mockResolvedValue({ content: "proxied", isError: false });
 
     await hostFileReadTool.execute(
       { path: "/host/notes.txt", target_client_id: "client-x" },
       makeContext(),
     );
 
-    expect(capturedInputs).toHaveLength(1);
-    expect(capturedInputs[0].targetClientId).toBe("client-x");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0].targetClientId).toBe("client-x");
   });
 });

@@ -11,18 +11,7 @@ import type { SQLQueryBindings } from "bun:sqlite";
  * Memory off, which is the memory-off case exercised here: the dispatch must
  * read the live config's tier, not treat "no concept-page consumer" as v1.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-mock.module("../../../persistence/embeddings/qdrant-client.js", () => ({
-  getQdrantClient: () => ({
-    searchWithFilter: async () => [],
-    hybridSearch: async () => [],
-    upsertPoints: async () => {},
-    deletePoints: async () => {},
-  }),
-  initQdrantClient: () => {},
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import { getConfig } from "../../../config/loader.js";

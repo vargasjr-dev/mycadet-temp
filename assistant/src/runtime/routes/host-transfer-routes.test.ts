@@ -9,23 +9,19 @@
  *  3. Targeted + wrong header → 403 ForbiddenError, operation NOT performed
  *  4. Untargeted (no targetClientId, no header) → success (regression)
  */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ── Module mocks ────────────────────────────────────────────────────────────
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+
 import type { PendingInteraction } from "../pending-interactions.js";
-
-const pendingStore = new Map<string, PendingInteraction>();
-
-mock.module("../pending-interactions.js", () => ({
-  get: (requestId: string) => pendingStore.get(requestId),
-  resolvePendingInteraction: (requestId: string) => {
-    const entry = pendingStore.get(requestId);
-    if (entry) {
-      pendingStore.delete(requestId);
-    }
-    return entry;
-  },
-}));
+import * as pending from "../pending-interactions.js";
 
 // Per-test controls for the proxy stub
 let stubTargetClientId: string | null = null;
@@ -86,14 +82,13 @@ setHubClientsForTesting({
     clientActors.get(clientId),
 });
 
-// ── Real imports (after mocks) ──────────────────────────────────────────────
-
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import { ROUTES } from "./host-transfer-routes.js";
+afterEach(() => pending.clear());
 
 afterAll(() => {
   mock.restore();
@@ -127,7 +122,7 @@ function registerPending(
     (overrides.targetClientId
       ? clientActors.get(overrides.targetClientId)
       : undefined);
-  pendingStore.set(TEST_REQUEST_ID, {
+  pending.register(TEST_REQUEST_ID, {
     conversationId: "conv-1",
     kind: "host_transfer",
     ...overrides,
@@ -139,7 +134,6 @@ function registerPending(
 
 describe("handleTransferContentGet — Phase 3 targetClientId guard", () => {
   beforeEach(() => {
-    pendingStore.clear();
     stubTargetClientId = null;
     stubTargetActorPrincipalId = undefined;
     getTransferContentCalls.length = 0;
@@ -314,7 +308,6 @@ describe("handleTransferContentGet — Phase 3 targetClientId guard", () => {
 
 describe("handleTransferContentPut — Phase 3 targetClientId guard", () => {
   beforeEach(() => {
-    pendingStore.clear();
     stubTargetClientId = null;
     stubTargetActorPrincipalId = undefined;
     receiveTransferContentCalls.length = 0;
@@ -527,7 +520,6 @@ describe("handleTransferContentPut — Phase 3 targetClientId guard", () => {
 
 describe("handleTransferResult — Phase 3 targetClientId guard", () => {
   beforeEach(() => {
-    pendingStore.clear();
     stubTargetClientId = null;
     stubTargetActorPrincipalId = undefined;
     resolveTransferResultCalls.length = 0;
@@ -598,7 +590,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
       await handleTransferResult({ body: resultBody() }).catch(() => {
         // expected
       });
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
   });
 
@@ -634,7 +626,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
       }).catch(() => {
         // expected
       });
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
   });
 
@@ -670,7 +662,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
         }),
       ).toThrow(ForbiddenError);
       expect(resolveTransferResultCalls).toHaveLength(0);
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
 
     test("accepts the recorded source actor on an untargeted pending request", async () => {
@@ -702,7 +694,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
       ).toThrow(ForbiddenError);
       expect(resolveTransferResultCalls).toHaveLength(0);
       // Pending interaction should still be present (not consumed on 403).
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
 
     test("throws ForbiddenError when actor principal header is missing", () => {
@@ -715,7 +707,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
         }),
       ).toThrow(ForbiddenError);
       expect(resolveTransferResultCalls).toHaveLength(0);
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
 
     test("throws ForbiddenError when target client has no stored actor", () => {
@@ -731,7 +723,7 @@ describe("handleTransferResult — Phase 3 targetClientId guard", () => {
         }),
       ).toThrow(ForbiddenError);
       expect(resolveTransferResultCalls).toHaveLength(0);
-      expect(pendingStore.has(TEST_REQUEST_ID)).toBe(true);
+      expect(pending.get(TEST_REQUEST_ID)).toBeDefined();
     });
   });
 });
