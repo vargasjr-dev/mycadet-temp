@@ -5,12 +5,22 @@
  * resolved before the row landed, and never throws.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { initializeDb } from "../persistence/db-init.js";
+import {
+  clear as clearPendingInteractions,
+  register as registerPendingInteraction,
+  resolvePendingInteraction,
+} from "../runtime/pending-interactions.js";
+
+await initializeDb();
+
+afterEach(() => clearPendingInteractions());
 
 const createGuardianRequestMock = mock(
   (params: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -28,7 +38,7 @@ const registry = useConversationRegistry();
 function registerRequester(trustContext: TrustContext) {
   registry.register("conv-1", { trustContext, assistantId: "self" });
 }
-let pendingInteraction: { kind: string } | undefined;
+
 let rowAfterExpire: Record<string, unknown> | null = null;
 
 // Spread the actual module so transitive importers of names this
@@ -47,9 +57,6 @@ mock.module("../approvals/guardian-card-withdrawal.js", () => ({
 }));
 mock.module("../runtime/question-request-guardian-bridge.js", () => ({
   bridgeQuestionRequestToGuardian: bridgeMock,
-}));
-mock.module("../runtime/pending-interactions.js", () => ({
-  get: (_id: string) => pendingInteraction,
 }));
 
 const { createGuardianRequestForQuestion, settlePromotedQuestionRequest } =
@@ -101,7 +108,7 @@ beforeEach(() => {
   bridgeMock.mockClear();
   withdrawCardsMock.mockClear();
   registerRequester(guardianTrustContext());
-  pendingInteraction = { kind: "question" };
+  registerPendingInteraction("req-1", { kind: "question" });
   rowAfterExpire = null;
 });
 
@@ -158,7 +165,7 @@ describe("createGuardianRequestForQuestion gating", () => {
   });
 
   test("expires the row instead of bridging when the prompt already resolved", async () => {
-    pendingInteraction = undefined;
+    resolvePendingInteraction("req-1", "answered");
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
 
     expect(createGuardianRequestMock).toHaveBeenCalledTimes(1);

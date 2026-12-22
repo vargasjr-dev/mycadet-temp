@@ -16,10 +16,13 @@ import assert from "node:assert/strict";
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { initializeDb } from "../../persistence/db-init.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import { ROUTES as QUESTION_ROUTES } from "./question-routes.js";
 import type { RouteDefinition } from "./types.js";
+
+await initializeDb();
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -25,14 +25,6 @@ import {
  * describe survives too, intact for a retried delete.
  */
 
-mock.module("../daemon/handlers/conversations.js", () => ({
-  cancelGeneration: () => true,
-  clearAllConversations: async () => 0,
-  resolveMetaSlashCommand: () => null,
-  switchConversation: async () => null,
-  undoLastMessage: async () => null,
-}));
-
 await initializeDb();
 
 // Captured before the mock replaces the export, so the happy path still runs

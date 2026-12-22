@@ -32,6 +32,7 @@ import type { ConfirmationStateChangedEvent } from "../api/events/confirmation-s
 import type { AssistantEvent } from "../api/index.js";
 import { Conversation } from "../daemon/conversation.js";
 import { computeSummaryQualitySignals } from "../daemon/conversation-agent-loop.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import type { CompactionCircuitEvent } from "../plugins/types.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
@@ -43,6 +44,8 @@ import {
   CompactionCircuit,
 } from "./compaction-circuit.js";
 import type { AgentEvent } from "./loop.js";
+
+await initializeDb();
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 

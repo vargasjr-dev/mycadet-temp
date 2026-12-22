@@ -18,6 +18,7 @@ import {
 import type { AssistantEvent } from "../../api/index.js";
 import type { QuestionPromptResult } from "../../permissions/question-prompter.js";
 import { questionPromptResultSchema } from "../../permissions/question-prompter.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
 import type { Conversation } from "../conversation.js";
@@ -41,6 +42,8 @@ import {
   supersedePendingInteractionsOnEnqueue,
 } from "./conversations.js";
 
+await initializeDb();
+
 /**
  * Tests for confirmation response handling (handleConfirmationResponse).
  *
@@ -58,16 +61,6 @@ mock.module(
   "../../channels/gateway-guardian-requests.js",
   () => gatewaySim.module,
 );
-
-const realLocalActorIdentity =
-  await import("../../runtime/local-actor-identity.js");
-mock.module("../../runtime/local-actor-identity.js", () => ({
-  ...realLocalActorIdentity,
-  resolveLocalAuthContext: () => ({
-    scope: "local_v1",
-    actorPrincipalId: "local-principal",
-  }),
-}));
 
 describe("handleConfirmationResponse guardian status sync", () => {
   const resolveMock = spyOn(pendingInteractions, "resolvePendingInteraction");

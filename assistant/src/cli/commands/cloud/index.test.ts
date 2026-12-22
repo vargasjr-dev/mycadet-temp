@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  runCloud,
-  runCloudCaught,
-  setupCloudIpcMock,
-} from "./__tests__/helpers.js";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+import { runCloud, runCloudCaught } from "./__tests__/helpers.js";
 
-const ipc = setupCloudIpcMock();
+const ipc = useCliRequests();
 
 describe("assistant cloud callback-routes list", () => {
   beforeEach(() => {
-    ipc.calls = [];
-    ipc.response = { ok: true, result: { routes: [] } };
+    ipc.on("cloud_callback_routes_list", { ok: true, result: { routes: [] } });
   });
 
   test("returns empty list when no routes registered", async () => {
     const out = await runCloud(["callback-routes", "list", "--json"]);
 
-    expect(ipc.calls[0][0]).toBe("cloud_callback_routes_list");
+    expect(ipc.calls()[0].method).toBe("cloud_callback_routes_list");
 
     const parsed = JSON.parse(out.join(""));
     expect(parsed.ok).toBe(true);
@@ -44,7 +40,7 @@ describe("assistant cloud callback-routes list", () => {
           "https://dev-cloud.mycadet.ai/v1/gateway/callbacks/019d6d4f-6dbd-779f-91d3-cb273b9429a5/webhooks/telegram/",
       },
     ];
-    ipc.response = { ok: true, result: { routes } };
+    ipc.on("cloud_callback_routes_list", { ok: true, result: { routes } });
 
     const out = await runCloud(["callback-routes", "list", "--json"]);
 
@@ -56,11 +52,11 @@ describe("assistant cloud callback-routes list", () => {
   });
 
   test("fails when platform credentials are missing", async () => {
-    ipc.response = {
+    ipc.on("cloud_callback_routes_list", {
       ok: false,
       error: "Cloud credentials not available",
       statusCode: 422,
-    };
+    });
 
     const { thrown } = await runCloudCaught([
       "callback-routes",
@@ -69,11 +65,11 @@ describe("assistant cloud callback-routes list", () => {
     ]);
 
     assert(thrown instanceof Error);
-    expect(thrown.message).toBe("exitFromIpcResult called");
+    expect(thrown.message).toBe("process.exit(2)");
   });
 
   test("callback-routes register calls cloud_callback_routes_register", async () => {
-    ipc.response = {
+    ipc.on("cloud_callback_routes_register", {
       ok: true,
       result: {
         callbackUrl:
@@ -81,7 +77,7 @@ describe("assistant cloud callback-routes list", () => {
         callbackPath: "webhooks/telegram",
         type: "telegram",
       },
-    };
+    });
 
     const out = await runCloud([
       "callback-routes",
@@ -93,9 +89,12 @@ describe("assistant cloud callback-routes list", () => {
       "--json",
     ]);
 
-    expect(ipc.calls[0][0]).toBe("cloud_callback_routes_register");
-    expect(ipc.calls[0][1].body).toHaveProperty("path", "webhooks/telegram");
-    expect(ipc.calls[0][1].body).toHaveProperty("type", "telegram");
+    expect(ipc.calls()[0].method).toBe("cloud_callback_routes_register");
+    expect(ipc.calls()[0].params?.body).toHaveProperty(
+      "path",
+      "webhooks/telegram",
+    );
+    expect(ipc.calls()[0].params?.body).toHaveProperty("type", "telegram");
 
     const parsed = JSON.parse(out.join(""));
     expect(parsed.ok).toBe(true);
@@ -105,8 +104,7 @@ describe("assistant cloud callback-routes list", () => {
 
 describe("assistant cloud status", () => {
   beforeEach(() => {
-    ipc.calls = [];
-    ipc.response = {
+    ipc.on("cloud_status", {
       ok: true,
       result: {
         isPlatform: false,
@@ -118,11 +116,11 @@ describe("assistant cloud status", () => {
         organizationId: null,
         userId: null,
       },
-    };
+    });
   });
 
   test("platform pod returns full status from context", async () => {
-    ipc.response = {
+    ipc.on("cloud_status", {
       ok: true,
       result: {
         isPlatform: true,
@@ -134,11 +132,11 @@ describe("assistant cloud status", () => {
         organizationId: "org-456",
         userId: "user-789",
       },
-    };
+    });
 
     const out = await runCloud(["status", "--json"]);
 
-    expect(ipc.calls[0][0]).toBe("cloud_status");
+    expect(ipc.calls()[0].method).toBe("cloud_status");
 
     const parsed = JSON.parse(out.join(""));
     expect(parsed.isPlatform).toBe(true);

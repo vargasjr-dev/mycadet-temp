@@ -10,30 +10,29 @@ import assert from "node:assert/strict";
  *
  * Each test registers a conversation with a HostCuProxy that records observations.
  */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
 import sharp from "sharp";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
-// ── Module mocks ─────────────────────────────────────────────────────────────
-// Must be registered before the host-cu-routes module is loaded.
+import { initializeDb } from "../../persistence/db-init.js";
 import type { PendingInteraction } from "../pending-interactions.js";
+import {
+  clear as clearPendingInteractions,
+  get as getPendingInteraction,
+  register as registerPendingInteraction,
+  resolvePendingInteraction,
+} from "../pending-interactions.js";
 
-const pendingStore = new Map<string, PendingInteraction>();
-const resolvedIds: string[] = [];
-
-mock.module("../pending-interactions.js", () => ({
-  get: (requestId: string) => pendingStore.get(requestId),
-  resolvePendingInteraction: (requestId: string) => {
-    const entry = pendingStore.get(requestId);
-    if (entry) {
-      pendingStore.delete(requestId);
-      resolvedIds.push(requestId);
-    }
-    return entry;
-  },
-}));
+await initializeDb();
 
 interface CuResolveCall {
   requestId: string;
@@ -53,21 +52,18 @@ setHubClientsForTesting({
     actorPrincipalByClient.get(clientId),
 });
 
-// ── Real imports (after mocks) ──────────────────────────────────────────────
-// Use dynamic import to ensure the mocks above are applied before loading.
-
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
+afterEach(() => clearPendingInteractions());
 
-const { ROUTES } = await import("./host-cu-routes.js");
+import { ROUTES } from "./host-cu-routes.js";
 
 afterAll(() => {
   setBroadcastOverrideForTesting();
   setHubClientsForTesting();
-  mock.restore();
 });
 
 const handleHostCuResult = ROUTES.find(
@@ -91,15 +87,14 @@ function registerPending(
     ...overrides,
     targetActorPrincipalId,
   };
-  pendingStore.set(requestId, entry);
+  registerPendingInteraction(requestId, entry);
 }
 
 function registerConversation(conversationId = "conv-cu-1"): void {
   const hostCuProxy = new HostCuProxy(5);
   hostCuProxy.processObservation = (requestId, payload) => {
     // Simulate what the real processObservation does: consume the pending interaction
-    pendingStore.delete(requestId);
-    resolvedIds.push(requestId);
+    resolvePendingInteraction(requestId, "answered");
     cuResolveSpy.push({
       requestId: requestId,
       payload: { ...payload },
@@ -121,10 +116,7 @@ function cuBody(requestId: string): Record<string, unknown> {
 
 describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
   beforeEach(() => {
-    pendingStore.clear();
-
     actorPrincipalByClient.clear();
-    resolvedIds.length = 0;
     cuResolveSpy.length = 0;
     // Default: register a conversation with a hostCuProxy
     registerConversation("conv-cu-1");
@@ -149,7 +141,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
       expect(cuResolveSpy[0].requestId).toBe(requestId);
-      expect(resolvedIds).toContain(requestId);
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("trims whitespace from header before comparing", async () => {
@@ -201,8 +193,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -250,8 +241,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
   });
 
@@ -273,7 +263,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("throws ForbiddenError (403) when submitting actor does not match target client's actor", () => {
@@ -307,8 +297,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
         // expected
       });
 
-      expect(resolvedIds).not.toContain(requestId);
-      expect(pendingStore.has(requestId)).toBe(true);
+      expect(getPendingInteraction(requestId)).toBeDefined();
     });
 
     test("throws ForbiddenError (403) when submitting actor header is missing", () => {
@@ -370,7 +359,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 
       expect(result).toEqual({ accepted: true });
       expect(cuResolveSpy).toHaveLength(1);
-      expect(resolvedIds).toContain(requestId);
+      expect(getPendingInteraction(requestId)).toBeUndefined();
     });
 
     test("accepts when header is present (header ignored for untargeted)", async () => {
@@ -421,10 +410,7 @@ describe("handleHostCuResult — Phase 2 targetClientId guard", () => {
 
 describe("handleHostCuResult: request body validation", () => {
   beforeEach(() => {
-    pendingStore.clear();
-
     actorPrincipalByClient.clear();
-    resolvedIds.length = 0;
     cuResolveSpy.length = 0;
     registerConversation("conv-cu-1");
   });
@@ -452,7 +438,7 @@ describe("handleHostCuResult: request body validation", () => {
     ).toThrow(BadRequestError);
 
     expect(cuResolveSpy).toHaveLength(0);
-    expect(pendingStore.has(requestId)).toBe(true);
+    expect(getPendingInteraction(requestId)).toBeDefined();
   });
 
   test("forwards observation metadata with dimensions from the screenshot bytes", async () => {

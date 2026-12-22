@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useCliRequests } from "../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
-// Mocks - declared before imports that depend on platform/logger/ipc
+// Workspace setup
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_DIR = process.env.CADET_WORKSPACE_DIR!;
@@ -26,37 +27,6 @@ function ensureTestDir(): void {
 }
 
 ensureTestDir();
-
-// ---------------------------------------------------------------------------
-// Mocks - ipc/cli-client
-//
-// The `config` CLI is IPC-tagged, so all schema lookups go through the
-// daemon. Mock cliIpcCall so we can drive the response in each test and
-// assert on exit behavior without spinning up a daemon socket.
-// ---------------------------------------------------------------------------
-
-let mockIpcResult: {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-  statusCode?: number;
-} = { ok: true, result: { schema: {} } };
-
-mock.module("../ipc/cli-client.js", () => ({
-  cliIpcCall: async () => mockIpcResult,
-  exitFromIpcResult: (r: { error?: string; statusCode?: number }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    if (r.statusCode === undefined) {
-      process.exit(10);
-    } else if (r.statusCode >= 500) {
-      process.exit(3);
-    } else if (r.statusCode >= 400) {
-      process.exit(2);
-    } else {
-      process.exit(1);
-    }
-  },
-}));
 
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach } from "bun:test";
@@ -283,13 +253,14 @@ describe("z.toJSONSchema integration", () => {
 // ---------------------------------------------------------------------------
 
 describe("CLI schema command", () => {
+  const ipc = useCliRequests();
   test("daemon error for nonexistent path surfaces via exitFromIpcResult", async () => {
     // Drive the IPC mock to return a BadRequest as the daemon would
-    mockIpcResult = {
+    ipc.on("config_schema_get", {
       ok: false,
       error: "No schema found at path: nonexistent",
       statusCode: 400,
-    };
+    });
 
     const program = new Command();
     program.exitOverride();
@@ -321,9 +292,6 @@ describe("CLI schema command", () => {
 
     // 400 → exit 2 (per exitFromIpcResult matrix)
     expect(exitCode).toBe(2);
-
-    // Restore default
-    mockIpcResult = { ok: true, result: { schema: {} } };
   });
 });
 
