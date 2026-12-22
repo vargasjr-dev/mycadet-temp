@@ -1315,6 +1315,10 @@
     "waiting": "请在浏览器中完成 {name} 的登录。",
     "waitingCancel": "请在浏览器中完成 {name} 的登录。点击取消。"
   },
+  "desktopNotificationSettingsCard": {
+    "title": "系统通知",
+    "deniedDescription": "通知已被阻止。请在系统设置中允许 Cadet 发送通知。"
+  },
   "browserNotificationSettingsCard": {
     "title": "浏览器通知",
     "grantedDescription": "此浏览器已允许通知。",

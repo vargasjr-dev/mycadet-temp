@@ -40,6 +40,8 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
 const {
   postLocalNotification,
   requestBrowserNotificationPermission,
+  refreshNotificationPermission,
+  requestDesktopNotificationPermission,
   __resetNotificationsStateForTests,
 } = await import("@/runtime/notifications");
 
@@ -188,4 +190,45 @@ test("an explicit gesture retries an unanswered browser permission prompt", asyn
   expect(promptCallCount).toBe(2);
   settlePrompt?.("granted");
   expect(await second).toBe("granted");
+});
+
+test("a desktop assistant frame delivers through its parent preload even if browser permission is denied", async () => {
+  permission = "denied";
+  const show = mock(async () => ({ success: true }));
+  const request = mock(async () => ({ status: "granted" }));
+  const parent = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", {
+    configurable: true,
+    value: {
+      location: window.location,
+      cadet: {
+        platform: "electron",
+        notifications: { show },
+        permissions: {
+          getState: async () => ({ notifications: { status: "unknown" } }),
+          request,
+        },
+      },
+    },
+  });
+  try {
+    expect(await refreshNotificationPermission()).toBe("prompt");
+    expect(await requestDesktopNotificationPermission()).toBe("granted");
+    expect(request).toHaveBeenCalledWith("notifications");
+    await postLocalNotification(intent("desktop-1", "Native alert"));
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Native alert" }),
+    );
+    expect(posted).toEqual([]);
+    expect(ackArgs[0]?.body).toEqual({
+      deliveryId: "desktop-1",
+      success: true,
+    });
+  } finally {
+    if (parent) {
+      Object.defineProperty(window, "parent", parent);
+    } else {
+      Reflect.deleteProperty(window, "parent");
+    }
+  }
 });
