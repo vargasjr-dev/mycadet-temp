@@ -1317,6 +1317,10 @@
     "centsValue": "{cents} ¢",
     "playEnd": "Play end tone"
   },
+  "desktopNotificationSettingsCard": {
+    "title": "System notifications",
+    "deniedDescription": "Notifications are blocked. Allow Cadet notifications in your system settings."
+  },
   "browserNotificationSettingsCard": {
     "title": "Browser notifications",
     "grantedDescription": "Notifications are allowed in this browser.",

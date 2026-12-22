@@ -1,6 +1,7 @@
 import { windowAttentionPayloadSchema } from "@mycadet/ipc-contract";
 import type { WindowAttentionPayload } from "@mycadet/ipc-contract";
 
+import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
 import { isElectron } from "@/runtime/is-electron";
 import { isNativePlatform } from "@/runtime/native-platform";
 
@@ -58,11 +59,12 @@ export function isAttendedPayload(
 export function subscribeToWindowAttention(
   callback: (payload: WindowAttentionPayload | null) => void,
 ): () => void {
-  if (!isElectron()) {
+  const notifications = getElectronNotificationHost()?.notifications;
+  if (!notifications) {
     return () => undefined;
   }
   const unsubscribe =
-    window.cadet?.notifications?.onWindowAttention?.((payload) => {
+    notifications.onWindowAttention?.((payload) => {
       const parsed = windowAttentionPayloadSchema.safeParse(payload);
       const next = parsed.success ? parsed.data : null;
       attended = isAttendedPayload(next);
@@ -79,7 +81,7 @@ export function subscribeToWindowAttention(
 }
 
 export function supportsWindowAttention(): boolean {
-  return isElectron() && !!window.cadet?.notifications?.onWindowAttention;
+  return !!getElectronNotificationHost()?.notifications?.onWindowAttention;
 }
 
 /**
@@ -109,7 +111,7 @@ export function isWindowAttended(): boolean {
   if (attended !== null) {
     return attended;
   }
-  return !isElectron();
+  return !isElectron() && !getElectronNotificationHost();
 }
 
 /**
@@ -118,7 +120,7 @@ export function isWindowAttended(): boolean {
  * require browser window focus.
  */
 export function isVisibleToUser(): boolean {
-  if (isElectron()) {
+  if (isElectron() || getElectronNotificationHost()) {
     return isWindowAttended();
   }
   return (
@@ -131,7 +133,7 @@ export function isClientAttended(): boolean {
   if (!isVisibleToUser()) {
     return false;
   }
-  if (isElectron() || isNativePlatform()) {
+  if (isElectron() || getElectronNotificationHost() || isNativePlatform()) {
     return true;
   }
   return typeof document !== "undefined" && document.hasFocus();

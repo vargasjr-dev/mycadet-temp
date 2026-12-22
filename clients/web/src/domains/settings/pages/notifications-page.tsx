@@ -3,6 +3,7 @@ import { Navigate } from "react-router";
 
 import { AndroidNotificationSettingsCard } from "@/domains/settings/components/android-notification-settings-card";
 import { BrowserNotificationSettingsCard } from "@/domains/settings/components/browser-notification-settings-card";
+import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
 import { isBrowserNotificationHost } from "@/runtime/notifications";
 import { useTranslation } from "@/i18n";
 import { useIsNativeAndroid } from "@/runtime/platform-detection";
@@ -12,7 +13,9 @@ export function NotificationsPage() {
   const { t } = useTranslation("settings");
   const isNativeAndroid = useIsNativeAndroid();
 
-  if (!isNativeAndroid && !isBrowserNotificationHost()) {
+  const desktop = !!getElectronNotificationHost()?.permissions;
+
+  if (!isNativeAndroid && !desktop && !isBrowserNotificationHost()) {
     return <Navigate replace to={routes.settings.general} />;
   }
 
@@ -35,7 +38,7 @@ export function NotificationsPage() {
       {isNativeAndroid ? (
         <AndroidNotificationSettingsCard />
       ) : (
-        <BrowserNotificationSettingsCard />
+        <BrowserNotificationSettingsCard desktop={desktop} />
       )}
     </div>
   );

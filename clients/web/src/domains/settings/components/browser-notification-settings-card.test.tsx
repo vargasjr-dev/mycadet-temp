@@ -9,9 +9,11 @@ import {
 
 let permission: "prompt" | "denied" | "granted" | "unsupported" = "prompt";
 const request = mock(async () => permission);
+const requestDesktop = mock(async () => permission);
 mock.module("@/runtime/notifications", () => ({
   refreshNotificationPermission: async () => permission,
   requestBrowserNotificationPermission: request,
+  requestDesktopNotificationPermission: requestDesktop,
 }));
 const { BrowserNotificationSettingsCard } =
   await import("@/domains/settings/components/browser-notification-settings-card");
@@ -20,6 +22,7 @@ afterEach(() => {
   cleanup();
   permission = "prompt";
   request.mockClear();
+  requestDesktop.mockClear();
 });
 
 test("permission is requested only from Enable and an unanswered prompt can be retried", async () => {
@@ -53,4 +56,18 @@ test("unsupported browsers explain the limitation", async () => {
   const view = render(<BrowserNotificationSettingsCard />);
   await view.findByText("This browser does not support system notifications.");
   expect(view.queryByRole("button")).toBeNull();
+});
+
+test("desktop settings request system notification permission", async () => {
+  const view = render(<BrowserNotificationSettingsCard desktop />);
+  await view.findByText("System notifications");
+  expect(view.queryByText("Browser notifications")).toBeNull();
+  const button = await view.findByRole("button", {
+    name: "Enable notifications",
+  });
+  await act(async () => {
+    fireEvent.click(button);
+  });
+  expect(requestDesktop).toHaveBeenCalledTimes(1);
+  expect(request).not.toHaveBeenCalled();
 });
