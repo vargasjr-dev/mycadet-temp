@@ -574,9 +574,7 @@ mock.module("./voice-ingress-preflight.js", () => ({
   preflightVoiceIngress: async () =>
     mockPreflightResult ?? realPreflightVoiceIngress(),
 }));
-mock.module("../runtime/channel-verification-service.js", () => ({
-  isGuardian: () => false,
-}));
+
 mock.module("../persistence/conversation-title-service.js", () => ({
   queueGenerateConversationTitle: () => {},
 }));

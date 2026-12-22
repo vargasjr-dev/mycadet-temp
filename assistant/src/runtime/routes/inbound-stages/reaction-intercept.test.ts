@@ -167,13 +167,6 @@ mock.module("./background-dispatch.js", () => ({
   },
 }));
 
-// The intercept imports `processMessage` only to hand it to the dispatch;
-// stub it so the test never drags the daemon turn machinery in at import
-// time.
-mock.module("../../../daemon/process-message.js", () => ({
-  processMessage: async () => ({ messageId: "turn-user-row" }),
-}));
-
 import { handleReactionIntercept } from "./reaction-intercept.js";
 
 // ---------------------------------------------------------------------------

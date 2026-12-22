@@ -14,18 +14,6 @@ mock.module("../messaging/providers/slack/withdraw.js", () => ({
   withdrawSlackApprovalCard,
 }));
 
-const withdrawDiscordApprovalCard = mock(async (_params: unknown) => undefined);
-mock.module("../messaging/providers/discord/withdraw.js", () => ({
-  withdrawDiscordApprovalCard,
-}));
-
-const withdrawTelegramApprovalCard = mock(
-  async (_params: Record<string, unknown>) => ({ complete: true }),
-);
-mock.module("../messaging/providers/telegram-bot/withdraw.js", () => ({
-  withdrawTelegramApprovalCard,
-}));
-
 import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,

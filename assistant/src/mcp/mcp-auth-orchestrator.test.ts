@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
 
@@ -75,19 +77,6 @@ mock.module("../daemon/mcp-reload-service.js", () => ({
   reloadMcpServers: mockReloadMcpServers,
 }));
 
-// Create a fake UnauthorizedError class that the orchestrator's instanceof check
-// will recognize (since we're also mocking the auth module).
-class FakeUnauthorizedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UnauthorizedError";
-  }
-}
-
-mock.module("@modelcontextprotocol/sdk/client/auth.js", () => ({
-  UnauthorizedError: FakeUnauthorizedError,
-}));
-
 const mockFinishAuth = mock(async (_code: string) => {});
 let mockConnectCallCount = 0;
 
@@ -100,7 +89,7 @@ mock.module("@modelcontextprotocol/sdk/client/index.js", () => ({
       if (capturedOnAuthorizationUrl) {
         capturedOnAuthorizationUrl("https://auth.example.com/oauth");
       }
-      throw new FakeUnauthorizedError("unauthorized");
+      throw new UnauthorizedError("unauthorized");
     }
     async close() {}
   },
@@ -108,13 +97,6 @@ mock.module("@modelcontextprotocol/sdk/client/index.js", () => ({
 
 mock.module("@modelcontextprotocol/sdk/client/sse.js", () => ({
   SSEClientTransport: class {
-    constructor(_url: URL, _opts: unknown) {}
-    finishAuth = mockFinishAuth;
-  },
-}));
-
-mock.module("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
-  StreamableHTTPClientTransport: class {
     constructor(_url: URL, _opts: unknown) {}
     finishAuth = mockFinishAuth;
   },

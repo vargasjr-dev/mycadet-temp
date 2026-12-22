@@ -26,8 +26,6 @@ let mockVersionHashes: Record<string, string> = {};
 let mockVersionHashErrors: Set<string> = new Set();
 /** Install metadata by skill id (readInstallMeta derives the id from the directory path). */
 let mockInstallMetas: Record<string, SkillInstallMeta | null> = {};
-/** Merged catalog entries returned by getCachedCatalogSync. */
-const mockCachedCatalog: Array<{ id: string; updatedAt?: string }> = [];
 /** Skill IDs for which registerSkillTools throws (simulates a different-owner tool name collision). */
 let mockRegisterFailures: Set<string> = new Set();
 /** `(skillDir, today)` pairs captured by the mocked touchSkillLastUsed. */
@@ -269,10 +267,6 @@ mock.module("../skills/install-meta.js", () => ({
     recordedLastUsedTouches.push({ skillDir, today });
     return true;
   },
-}));
-
-mock.module("../skills/catalog-cache.js", () => ({
-  getCachedCatalogSync: () => mockCachedCatalog,
 }));
 
 // ---------------------------------------------------------------------------

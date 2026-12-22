@@ -30,13 +30,6 @@ mock.module("../runtime/guardian-reply-router.js", () => ({
   }),
 }));
 
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  createGuardianRequest: async (params: Record<string, unknown>) => ({
-    ...params,
-    requestCode: "ABC123",
-  }),
-}));
-
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
@@ -62,17 +55,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   recordConversationPersistedSeq: () => {},
 }));
 
-mock.module("./conversation-process.js", () => ({
-  buildModelInfoEvent: () => ({
-    type: "model_info",
-    model: "claude-opus-4-7",
-    provider: "anthropic",
-    configuredProviders: ["anthropic"],
-  }),
-  isModelSlashCommand: () => false,
-  formatCompactResult: () => "",
-}));
-
 mock.module("../runtime/trust-context-resolver.js", () => ({
   resolveTrustContext: () => ({
     trustClass: "guardian",
@@ -94,10 +76,6 @@ mock.module("../contacts/guardian-delivery-reader.js", () => ({
       status: "active",
     },
   ],
-}));
-
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCall: async () => ({ ok: true }),
 }));
 
 import { callHandler } from "../__tests__/helpers/call-route-handler.js";

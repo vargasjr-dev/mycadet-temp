@@ -20,7 +20,10 @@
  * co-run test files, so the registered-inbox / cloud-client mocks here must
  * carry the full surface every module under test imports.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -33,7 +36,7 @@ let registeredInbox:
 
 let lastResolveOpts: { fresh?: boolean };
 
-let storedKeys: string[];
+let storedKeys: Record<string, string>;
 
 let emailAddressListResult:
   | { ok: true; addresses: Array<{ id: string; address: string }> }
@@ -79,11 +82,6 @@ mock.module("../cloud/client.js", () => ({
   },
 }));
 
-mock.module("../security/secure-keys.js", () => ({
-  getSecureKeyAsync: async (key: string) =>
-    storedKeys.includes(key) ? "sk-value" : null,
-}));
-
 mock.module("../daemon/handlers/config-channels.js", () => ({
   getReadinessService: () => ({
     invalidateChannel: (channel: string) => {
@@ -113,10 +111,14 @@ const cloudStatusBody = {
   },
 };
 
+afterEach(() => {
+  setSecureKeyBackendForTesting(undefined);
+});
+
 beforeEach(() => {
   registeredInbox = { status: "unregistered" };
   lastResolveOpts = {};
-  storedKeys = [];
+  storedKeys = useMemorySecureKeys();
   emailAddressListResult = {
     ok: true,
     addresses: [{ id: "ea_1", address: "bot@mycadet.bot" }],
@@ -133,20 +135,20 @@ describe("resolveConfiguredEmailService", () => {
       address: "bot@mycadet.bot",
       id: "ea_1",
     };
-    storedKeys = [credentialKey("resend", "api_key")];
+    storedKeys[credentialKey("resend", "api_key")] = "sk-value";
 
     expect(await resolveConfiguredEmailService()).toBe("cadet");
   });
 
   test("reports the credential-backed provider when no inbox is registered", async () => {
-    storedKeys = [credentialKey("resend", "api_key")];
+    storedKeys[credentialKey("resend", "api_key")] = "sk-value";
 
     expect(await resolveConfiguredEmailService()).toBe("resend");
   });
 
   test("falls through to a provider credential when the platform is unreachable", async () => {
     registeredInbox = { status: "unavailable" };
-    storedKeys = [credentialKey("mailgun", "api_key")];
+    storedKeys[credentialKey("mailgun", "api_key")] = "sk-value";
 
     expect(await resolveConfiguredEmailService()).toBe("mailgun");
   });
@@ -182,7 +184,7 @@ describe("getEmailStatus", () => {
   });
 
   test("reports a credential-backed provider with the same shape, never querying the cloud", async () => {
-    storedKeys = [credentialKey("resend", "api_key")];
+    storedKeys[credentialKey("resend", "api_key")] = "sk-value";
 
     const result = await getEmailStatus();
 

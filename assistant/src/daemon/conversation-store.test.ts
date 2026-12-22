@@ -60,19 +60,6 @@ mock.module("../providers/registry.js", () => ({
   resolveProviderFromConnection: async () => mockProviderStub,
 }));
 
-mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) => ({
-    id: 1,
-    name,
-    provider: "anthropic",
-    auth_strategy: "user_managed_credential",
-    credential_alias: null,
-    metadata_json: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }),
-}));
-
 setConfig("llm", {
   callSites: {
     mainAgent: {

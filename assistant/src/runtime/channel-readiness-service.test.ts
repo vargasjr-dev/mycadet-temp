@@ -55,10 +55,6 @@ mock.module("../inbound/cloud-callback-registration.js", () => ({
   }),
 }));
 
-mock.module("./channel-invite-transports/whatsapp.js", () => ({
-  resolveWhatsAppDisplayNumber: () => "",
-}));
-
 // ── Test helpers ────────────────────────────────────────────────────────────
 
 function makeProbe(
