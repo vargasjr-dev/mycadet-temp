@@ -810,8 +810,8 @@ describe("the app server's routes", () => {
         return true;
       },
     };
-    const upgradeRequest = () =>
-      new Request("http://127.0.0.1:7840/v1/channels/ws", {
+    const upgradeRequest = (path = "/v1/channels/ws") =>
+      new Request(`http://127.0.0.1:7840${path}`, {
         headers: {
           upgrade: "websocket",
           "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
@@ -834,6 +834,23 @@ describe("the app server's routes", () => {
     expect(data.upstream).toBeInstanceOf(WebSocket);
     expect(data.queue).toEqual([]);
     expect(response).toBeDefined();
+
+    const otherAssistant = await handler(
+      upgradeRequest("/v1/assistants/other/live-voice"),
+      server,
+    );
+    expect(otherAssistant.status).toBe(404);
+    expect(upgraded).toHaveLength(1);
+
+    await handler(
+      upgradeRequest("/v1/assistants/assistant-1/live-voice?conversationId=conv-1"),
+      server,
+    );
+    expect(upgraded).toHaveLength(2);
+    const voice = upgraded[1]!.data as { upstream: WebSocket };
+    expect(voice.upstream.url).toBe(
+      "ws://127.0.0.1:7830/v1/assistants/assistant-1/live-voice?conversationId=conv-1",
+    );
   });
 });
 

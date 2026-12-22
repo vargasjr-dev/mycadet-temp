@@ -9,16 +9,6 @@ import {
 } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 
-// The default client factory in use-live-voice statically imports the real
-// LiveVoiceChannelClient, which pulls in connection.ts -> the generated SDK.
-// Tests inject fake primitives, so we never construct the real client; mock the
-// connection module so importing the controller doesn't drag in the SDK client.
-mock.module("@/domains/chat/voice/live-voice/connection", () => ({
-  resolveTunnelWsUrl: mock(
-    async () => "wss://tunnel.mycadet.ai/a/v1/live-voice",
-  ),
-}));
-
 import type {
   LiveVoiceChannelClient,
   LiveVoiceClientError,
@@ -33,9 +23,6 @@ import {
   pcmChunk,
 } from "@/domains/chat/voice/live-voice/live-voice-fakes.test-helper";
 
-// Import the controller + store *after* the connection mock is registered, so
-// the real connection.ts (which imports the generated SDK) never enters the
-// static import graph.
 const { useLiveVoice } =
   await import("@/domains/chat/voice/live-voice/use-live-voice");
 const {

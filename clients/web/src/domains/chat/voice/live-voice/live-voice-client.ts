@@ -1,6 +1,4 @@
-import { resolveTunnelWsUrl } from "./connection";
 import { openDesktopVoiceSocket, type VoiceSocket } from "./desktop-voice-socket";
-import { InjectedConfigSchema } from "@/lib/injected-config";
 import {
   type LiveVoiceArchivedServerFrame,
   type LiveVoiceAssistantTextDeltaServerFrame,
@@ -318,7 +316,11 @@ export class LiveVoiceChannelClient {
 
   constructor(options: LiveVoiceChannelClientOptions = {}) {
     this.webSocketFactory =
-      options.webSocketFactory ?? ((url) => new WebSocket(url));
+      options.webSocketFactory ??
+      ((path) =>
+        window.location.protocol === "app:"
+          ? openDesktopVoiceSocket(path)
+          : new WebSocket(path));
     this.connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   }
 
@@ -371,24 +373,9 @@ export class LiveVoiceChannelClient {
 
     let ws: VoiceSocket;
     try {
-      const config = InjectedConfigSchema.safeParse(globalThis.window?.__CADET_CONFIG__);
-      const params = conversationId ? { conversationId } : undefined;
-      if (config.success && config.data.sameOriginLiveVoice) {
-        if (config.data.assistantId !== assistantId) {
-          throw new Error("The active assistant changed before Voice Mode connected.");
-        }
-        const path = `/v1/assistants/${encodeURIComponent(assistantId)}/live-voice` +
-          (params ? `?${new URLSearchParams(params)}` : "");
-        ws = window.location.protocol === "app:"
-          ? openDesktopVoiceSocket(path)
-          : this.webSocketFactory(path);
-      } else {
-        const url = await resolveTunnelWsUrl({ assistantId, routePath: "/v1/live-voice", params });
-        if (this.state !== "connecting") {
-          return;
-        }
-        ws = this.webSocketFactory(url);
-      }
+      const path = `/v1/assistants/${encodeURIComponent(assistantId)}/live-voice`;
+      const query = conversationId ? `?${new URLSearchParams({ conversationId })}` : "";
+      ws = this.webSocketFactory(path + query);
     } catch (err) {
       this.fail(
         "connection-failed",

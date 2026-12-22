@@ -3,16 +3,6 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { VoiceAudioInterruptionEvent } from "@/runtime/native-audio-session";
 
-// The default client factory in use-live-voice statically imports the real
-// LiveVoiceChannelClient, which pulls in connection.ts -> the generated SDK.
-// Tests inject fake primitives, so we never construct the real client; mock the
-// connection module so importing the controller doesn't drag in the SDK client.
-mock.module("@/domains/chat/voice/live-voice/connection", () => ({
-  resolveTunnelWsUrl: mock(
-    async () => "wss://tunnel.mycadet.ai/a/v1/live-voice",
-  ),
-}));
-
 // The iOS audio-session bridge. Stubbed at the module boundary (rather than by
 // faking `isNativeIOS`) so the controller's lifecycle wiring is asserted
 // directly; the bridge's own off-native/skew behavior is pinned by
@@ -77,8 +67,6 @@ import {
 } from "@/domains/chat/voice/live-voice/live-voice-fakes.test-helper";
 import { useSetupLocalAssistant } from "@/testing/use-setup-local-assistant";
 
-// Imported after the connection mock so the real connection.ts never enters
-// the static import graph.
 const { useLiveVoiceSessionController } =
   await import("@/domains/chat/voice/live-voice/use-live-voice-session-controller");
 const { useVoicePrefsStore } = await import("@/stores/voice-prefs-store");

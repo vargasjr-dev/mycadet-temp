@@ -184,12 +184,10 @@ function edgeClientIp(request: Request, peer: string | null): string {
  */
 /** The live-lockfile config as JSON, `<` escaped for inline script use. */
 function servedConfigJson(): string {
-  const lockfile = readLockfile();
-  const entry = servedAssistantFromLockfile(lockfile);
-  return JSON.stringify({
-    ...servedConfigFromLockfile(lockfile),
-    sameOriginLiveVoice: entry ? isLoopbackGatewayCloud(entry.cloud) : false,
-  }).replace(/</g, "\\u003c");
+  return JSON.stringify(servedConfigFromLockfile(readLockfile())).replace(
+    /</g,
+    "\\u003c",
+  );
 }
 
 function configScriptTag(): string {

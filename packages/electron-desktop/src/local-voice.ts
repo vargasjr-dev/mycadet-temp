@@ -16,7 +16,7 @@ type ServedAssistant = NonNullable<
   ReturnType<typeof servedAssistantFromLockfile>
 >;
 
-export function supportsLocalVoice(
+function supportsLocalVoice(
   entry: ServedAssistant | undefined,
 ): entry is ServedAssistant {
   return !!entry && isLoopbackGatewayCloud(entry.cloud);

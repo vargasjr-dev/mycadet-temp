@@ -1,56 +1,7 @@
-/**
- * Tests for the browser live-voice WebSocket client.
- *
- * `resolveTunnelWsUrl` is mocked at module scope to compose the tunnel URL
- * the client would dial, so no real HTTP/SDK call happens. The WebSocket is a
- * hand-rolled fake injected via the client's `webSocketFactory` option, so no
- * global patching is needed.
- *
- * Coverage: start-frame on open, every server frame -> typed event, binary
- * audio passthrough, connect timeout when no `ready`, `busy` handling, mint
- * failure, and clean `end()` / `close()` teardown.
- */
-
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-let mintResult: Promise<{ token: string; expiresAt: string }> = Promise.resolve(
-  { token: "tok-abc", expiresAt: "2026-06-01T00:05:00Z" },
-);
-
-// The client resolves its transport URL via `resolveTunnelWsUrl`. Mock it to
-// the cloud (tunnel) path: await `mintResult` (so the mint-failure test still
-// exercises a rejected resolve) and compose the genuine tunnel URL the client
-// would dial. The connection.ts routing/builders are unit-tested separately in
-// connection.test.ts.
-mock.module("@/domains/chat/voice/live-voice/connection", () => ({
-  resolveTunnelWsUrl: mock(
-    async ({
-      assistantId,
-      params,
-    }: {
-      assistantId: string;
-      params?: Record<string, string>;
-    }) => {
-      const { token } = await mintResult;
-      const url = new URL(
-        `wss://tunnel.mycadet.ai/${assistantId}/v1/live-voice`,
-      );
-      url.searchParams.set("token", token);
-      for (const [key, value] of Object.entries(params ?? {})) {
-        url.searchParams.set(key, value);
-      }
-      return url.toString();
-    },
-  ),
-}));
-
-import type { LiveVoiceChannelClient as LiveVoiceChannelClientType } from "@/domains/chat/voice/live-voice/live-voice-client";
-
-// Import the module under test *after* registering the connection mock, so the
-// mock is in place before the real connection.ts (which imports the generated
-// SDK client) would otherwise be pulled into the static import graph.
-const { LiveVoiceChannelClient } =
-  await import("@/domains/chat/voice/live-voice/live-voice-client");
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  LiveVoiceChannelClient,
+} from "@/domains/chat/voice/live-voice/live-voice-client";
 
 // ---------------------------------------------------------------------------
 // Fake WebSocket
@@ -138,7 +89,7 @@ function makeClient(connectTimeoutMs = 10_000) {
 
 /** Connect and return the underlying fake socket once constructed. */
 async function connectAndGetSocket(
-  client: LiveVoiceChannelClientType,
+  client: LiveVoiceChannelClient,
   args: {
     assistantId: string;
     conversationId?: string;
@@ -158,14 +109,6 @@ async function connectAndGetSocket(
 
 beforeEach(() => {
   FakeWebSocket.instances = [];
-  mintResult = Promise.resolve({
-    token: "tok-abc",
-    expiresAt: "2026-06-01T00:05:00Z",
-  });
-});
-
-afterEach(() => {
-  mock.restore();
 });
 
 // ---------------------------------------------------------------------------
@@ -173,31 +116,14 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("connect", () => {
-  test("mints a token and opens the tunnel WS at the built URL", async () => {
+  test("opens the same-origin voice route with the assistant and conversation IDs", async () => {
     const ws = await connectAndGetSocket(makeClient(), {
-      assistantId: "assistant-1",
-      conversationId: "conv-xyz",
+      assistantId: "assistant/1",
+      conversationId: "conv & xyz",
     });
-    const url = new URL(ws.url);
-    expect(url.protocol).toBe("wss:");
-    expect(url.host).toBe("tunnel.mycadet.ai");
-    expect(url.pathname).toBe("/assistant-1/v1/live-voice");
-    expect(url.searchParams.get("token")).toBe("tok-abc");
-    expect(url.searchParams.get("conversationId")).toBe("conv-xyz");
-  });
-
-  test("a locally served web client opens the same-origin voice route", async () => {
-    const previous = window.__CADET_CONFIG__;
-    window.__CADET_CONFIG__ = { assistantId: "assistant-1", sameOriginLiveVoice: true };
-    try {
-      const ws = await connectAndGetSocket(makeClient(), {
-        assistantId: "assistant-1",
-        conversationId: "conv-xyz",
-      });
-      expect(ws.url).toBe("/v1/assistants/assistant-1/live-voice?conversationId=conv-xyz");
-    } finally {
-      window.__CADET_CONFIG__ = previous;
-    }
+    expect(ws.url).toBe(
+      "/v1/assistants/assistant%2F1/live-voice?conversationId=conv+%26+xyz",
+    );
   });
 
   test("requests arraybuffer binary frames", async () => {
@@ -327,9 +253,12 @@ describe("connect", () => {
     expect("bargeInMinSpeechMs" in frame).toBe(false);
   });
 
-  test("emits error when token minting fails", async () => {
-    mintResult = Promise.reject(new Error("mint boom"));
-    const client = makeClient();
+  test("emits error when opening the socket fails", async () => {
+    const client = new LiveVoiceChannelClient({
+      webSocketFactory: () => {
+        throw new Error("socket failed");
+      },
+    });
     const errors: { reason: string; message: string }[] = [];
     client.on("error", (e) => errors.push(e));
 
@@ -347,7 +276,7 @@ describe("connect", () => {
 
 describe("server frame dispatch", () => {
   async function ready(extra: Record<string, unknown> = {}): Promise<{
-    client: LiveVoiceChannelClientType;
+    client: LiveVoiceChannelClient;
     ws: FakeWebSocket;
   }> {
     const client = makeClient();
