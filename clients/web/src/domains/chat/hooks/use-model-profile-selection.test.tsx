@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { configGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
+import {
+  configGetQueryKey,
+  inferenceProfilesGetQueryKey,
+} from "@/generated/daemon/@tanstack/react-query.gen";
 
 // The same harness use-composer-configuration.test.tsx established: the
 // generated daemon client mocked at module scope, the capability probe behind
@@ -78,6 +81,7 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
   conversationsByIdInferenceprofilePut: put,
 }));
 import { useModelProfileSelection } from "./use-model-profile-selection";
+import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
@@ -140,6 +144,53 @@ afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) {
     client.clear();
+  }
+});
+
+test("catalog-only profiles are selectable and survive a favorites update", async () => {
+  const client = new QueryClient();
+  const path = { assistant_id: "assistant-1" };
+  client.setQueryData(configGetQueryKey({ path }), {
+    llm: { activeProfile: "balanced", profiles: {} },
+  });
+  client.setQueryData(inferenceProfilesGetQueryKey({ path }), {
+    profiles: [
+      {
+        name: "balanced",
+        label: null,
+        status: "active",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        availability: null,
+      },
+      {
+        name: "quality-optimized",
+        label: null,
+        status: "active",
+        provider: "anthropic",
+        model: "claude-opus-4-6",
+        availability: null,
+      },
+    ],
+  });
+  useAssistantIdentityStore
+    .getState()
+    .setIdentity("Cadet", "0.14.2", "assistant-1");
+  try {
+    const { result } = setup("conv-1", client);
+    expect(result.current.profiles.map((profile) => profile.name)).toEqual([
+      "balanced",
+      "quality-optimized",
+    ]);
+    await act(async () => {
+      expect(await result.current.selectModelProfile("quality-optimized")).toBe(
+        true,
+      );
+    });
+    expect(prefs.favoriteModeIds).toContain("quality-optimized");
+    expect(prefs.lastModeId).toBe("quality-optimized");
+  } finally {
+    act(() => useAssistantIdentityStore.getState().clearIdentity());
   }
 });
 

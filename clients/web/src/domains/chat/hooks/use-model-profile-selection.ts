@@ -9,6 +9,7 @@ import {
 import { useStickyProfiles } from "@/assistant/use-sticky-profiles";
 
 import {
+  composerProfileCatalogOptions,
   modelProfiles,
   favoriteModelProfiles,
   serializeComposerWrite,
@@ -34,6 +35,7 @@ import {
   useAssistantCapabilityQuery,
 } from "@/hooks/use-assistant-capability";
 import { useSupportsCompleteProfileSnapshots } from "@/lib/backwards-compat/complete-profile-snapshots";
+import { useSupportsInferenceProfiles } from "@/lib/backwards-compat/use-supports-inference-profiles";
 import { useTranslation } from "@/i18n";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import { useConversationStore } from "@/stores/conversation-store";
@@ -82,9 +84,15 @@ export function useModelProfileSelection() {
     config.data?.llm,
     assistantId,
   );
+  const supportsCatalog = useSupportsInferenceProfiles();
+  const catalogOptions = composerProfileCatalogOptions(assistantId);
+  const { data: catalog } = useQuery({
+    ...catalogOptions,
+    enabled: supportsCatalog,
+  });
   const allProfiles = useMemo<ProfilePickerEntry[]>(
-    () => modelProfiles(profiles, profileOrder),
-    [profiles, profileOrder],
+    () => modelProfiles(profiles, profileOrder, catalog?.profiles),
+    [profiles, profileOrder, catalog],
   );
   const requireOwnProviderAndModel = useSupportsCompleteProfileSnapshots();
   const [optimistic, setOptimistic] = useState<{
@@ -242,9 +250,15 @@ export function useModelProfileSelection() {
       const llm = queryClient.getQueryData<ConfigGetResponse>(
         configGetQueryKey({ path: { assistant_id: assistantId } }),
       )?.llm;
-      const catalog = llm?.profiles
-        ? modelProfiles(llm.profiles, llm.profileOrder ?? [])
-        : allProfiles;
+      const effective = queryClient.getQueryData(catalogOptions.queryKey);
+      const catalog =
+        effective || llm?.profiles
+          ? modelProfiles(
+              llm?.profiles ?? {},
+              llm?.profileOrder ?? [],
+              effective?.profiles,
+            )
+          : allProfiles;
       const result = await composerSettingsPatch({
         path: { assistant_id: assistantId },
         body: {
