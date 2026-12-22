@@ -10,6 +10,25 @@ let appPath = process.cwd();
 const protocolHandle = mock(() => undefined);
 const cookieSet = mock(async () => undefined);
 const cookieGet = mock(async (_filter: { url: string }) => []);
+type VoiceHeaderListener = (
+  details: {
+    url: string;
+    frame: { origin: string };
+    requestHeaders: Record<string, string>;
+  },
+  callback: (result: {
+    cancel?: boolean;
+    requestHeaders?: Record<string, string>;
+  }) => void,
+) => void;
+let voiceHeaderListener: VoiceHeaderListener;
+const onBeforeSendHeaders = (
+  _filter: unknown,
+  handler: VoiceHeaderListener,
+) => {
+  voiceHeaderListener = handler;
+};
+
 const netFetch = mock(async (url: string) => {
   const file = decodeURIComponent(new URL(url).pathname);
   const body = await fs.readFile(file, "utf8");
@@ -29,7 +48,10 @@ mock.module("electron", () =>
     net: { fetch: netFetch },
     protocol: { handle: protocolHandle },
     session: {
-      defaultSession: { cookies: { set: cookieSet, get: cookieGet } },
+      defaultSession: {
+        cookies: { set: cookieSet, get: cookieGet },
+        webRequest: { onBeforeSendHeaders },
+      },
     },
   }),
 );
@@ -52,13 +74,23 @@ let servedConfig: { assistantId?: string; assistantName?: string } = {
   assistantName: "A<ria",
 };
 let runtimeWebDist: string | undefined;
+const localVoiceEntry = {
+  assistantId: "local-test",
+  cloud: "local",
+  port: 7830,
+};
+let servingLocalVoice = false;
 let cliInstallDir: string;
 
 mock.module("@mycadet/local-mode", () => ({
   readLockfile: () => ({ assistants: [] }),
   servedConfigFromLockfile: () => servedConfig,
   servedAssistantFromLockfile: () =>
-    runtimeWebDist ? { cloud: "local" } : undefined,
+    servingLocalVoice
+      ? localVoiceEntry
+      : runtimeWebDist
+        ? { cloud: "local" }
+        : undefined,
   localRuntimeWebDist: () => runtimeWebDist,
 }));
 mock.module("./cli-installer", () => ({
@@ -67,6 +99,8 @@ mock.module("./cli-installer", () => ({
 }));
 
 const { registerAppProtocol } = await import("./app-protocol-forward");
+const { installLocalVoiceGateway } = await import("./local-voice-gateway");
+const { authorityCookieJar } = await import("./authority-cookie-jar");
 
 // Captured before any test redefines it, so the packaged test's win32
 // platform mock restores the real one afterwards.
@@ -139,6 +173,43 @@ const setupPackaged = async (): Promise<void> => {
 };
 
 describe("registerAppProtocol", () => {
+  test("only the trusted app frame gets auth for the selected loopback voice gateway", async () => {
+    await authorityCookieJar.set("http://127.0.0.1:7830", {
+      name: "cadet_web_access",
+      value: "voice-edge-token",
+    });
+    servingLocalVoice = true;
+    try {
+      installLocalVoiceGateway();
+      const request = (url: string, origin: string) =>
+        new Promise<Parameters<Parameters<VoiceHeaderListener>[1]>[0]>(
+          (resolve) => {
+            voiceHeaderListener(
+              { url, frame: { origin }, requestHeaders: {} },
+              resolve,
+            );
+          },
+        );
+      const path = "/v1/assistants/local-test/live-voice";
+      expect(
+        await request(`ws://127.0.0.1:7831${path}`, "app://mycadet.ai"),
+      ).toEqual({ cancel: true });
+      expect(
+        await request(`ws://127.0.0.1:7830${path}`, "https://other.test"),
+      ).toEqual({ cancel: true });
+      expect(
+        await request(
+          `ws://127.0.0.1:7830${path}?conversationId=test`,
+          "app://mycadet.ai",
+        ),
+      ).toEqual({
+        requestHeaders: { Authorization: "Bearer voice-edge-token" },
+      });
+    } finally {
+      servingLocalVoice = false;
+    }
+  });
+
   test("the operator pass carries the session jar", async () => {
     await setupDev();
     await register();

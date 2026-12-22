@@ -1,4 +1,5 @@
 import { tunnelHostForCloudHost } from "@mycadet/service-contracts/ingress";
+import { InjectedConfigSchema } from "@/lib/injected-config";
 
 /**
  * Production tunnel host (no scheme). Fallback when neither the
@@ -175,15 +176,7 @@ export interface ResolveGatewayWsUrlArgs {
 }
 
 /**
- * Resolve a gateway WebSocket URL for `assistantId`, choosing the transport by
- * deployment kind (see the module doc comment). Live voice, the pod
- * desktop, and dictation all route through here.
- *
- * - **Self-hosted**: when {@link getSelfHostedIngressUrl} is primed, dial the
- *   scoped path on that origin. No tunnel token-exchange happens. The slot's
- *   actor token rides when provisioned (the paired plane); local assistants
- *   ride their serving host's injected bearer instead.
- * - **Cloud**: mint a short-lived tunnel WS token and build the tunnel URL.
+ * Resolve the tunnel URL for gateway streams served through Cloud.
  */
 export async function resolveGatewayWsUrl({
   assistantId,
@@ -204,13 +197,30 @@ export interface ResolveLiveVoiceWsUrlArgs {
  * Resolve the live-voice WebSocket URL for the current assistant. Thin wrapper
  * over {@link resolveGatewayWsUrl} for the `/v1/live-voice` route.
  */
-export function resolveLiveVoiceWsUrl({
+export async function resolveLiveVoiceWsUrl({
   assistantId,
   conversationId,
 }: ResolveLiveVoiceWsUrlArgs): Promise<string> {
+  const params = conversationId ? { conversationId } : undefined;
+  const config = InjectedConfigSchema.safeParse(
+    globalThis.window?.__CADET_CONFIG__,
+  );
+  if (config.success && config.data.localVoiceGatewayUrl) {
+    if (config.data.assistantId !== assistantId) {
+      throw new Error(
+        "The active assistant changed before Voice Mode connected.",
+      );
+    }
+    return buildGatewayWsUrl({
+      assistantId,
+      ingressUrl: config.data.localVoiceGatewayUrl,
+      routePath: LIVE_VOICE_ROUTE,
+      params,
+    });
+  }
   return resolveGatewayWsUrl({
     assistantId,
     routePath: LIVE_VOICE_ROUTE,
-    params: conversationId ? { conversationId } : undefined,
+    params,
   });
 }

@@ -232,6 +232,31 @@ describe("resolveGatewayWsUrl", () => {
 });
 
 describe("resolveLiveVoiceWsUrl", () => {
+  test("local desktop voice goes directly to its gateway without minting a tunnel token", async () => {
+    const previous = window.__CADET_CONFIG__;
+    window.__CADET_CONFIG__ = {
+      assistantId: "assistant-1",
+      localVoiceGatewayUrl: "http://127.0.0.1:7830",
+    };
+    try {
+      expect(
+        await resolveLiveVoiceWsUrl({
+          assistantId: "assistant-1",
+          conversationId: "conv-xyz",
+        }),
+      ).toBe(
+        "ws://127.0.0.1:7830/v1/assistants/assistant-1/live-voice?conversationId=conv-xyz",
+      );
+      expect(captured).toBeNull();
+      await expect(
+        resolveLiveVoiceWsUrl({ assistantId: "other" }),
+      ).rejects.toThrow("active assistant changed");
+      expect(captured).toBeNull();
+    } finally {
+      window.__CADET_CONFIG__ = previous;
+    }
+  });
+
   test("cloud path: mints a tunnel token and builds the tunnel URL", async () => {
     // GIVEN no self-hosted ingress (default)
     const raw = await resolveLiveVoiceWsUrl({
