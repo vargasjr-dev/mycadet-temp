@@ -2,7 +2,9 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { saveRawConfig } from "../config/loader.js";
+import { invalidateGuardianDeliveryCache } from "../contacts/guardian-delivery-reader.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { notificationEvents } from "../persistence/schema/notifications.js";
@@ -39,9 +41,7 @@ mock.module("../channels/config.js", () => ({
 
 // Guardian connectivity is resolved from the gateway pull. No active guardian
 // binding ⇒ binding-based channels (telegram) are not reported connected.
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => gatewayGuardians,
-}));
+useGuardianDeliveryRequests(() => gatewayGuardians);
 
 mock.module("./broadcaster.js", () => ({
   NotificationBroadcaster: class {
@@ -1006,6 +1006,7 @@ describe("getConnectedChannels gateway connectivity", () => {
     expect(await getConnectedChannels()).not.toContain("slack");
 
     gatewayGuardians = [gatewayBinding("slack", "D-dm")];
+    invalidateGuardianDeliveryCache();
     expect(await getConnectedChannels()).toContain("slack");
   });
 

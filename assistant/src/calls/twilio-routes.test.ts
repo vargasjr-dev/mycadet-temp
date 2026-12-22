@@ -30,6 +30,7 @@ import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../__tests__/helpers/secure-keys.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { _resetCredentialMetadataCacheForTests } from "../tools/credentials/metadata-store.js";
 import { generateStreamTwiML } from "./twilio-routes.js";
@@ -117,40 +118,7 @@ mock.module("./call-setup-router.js", () => ({
   },
 }));
 
-// Mock the phone channel admission reader and inbound trust reader.
-// TwiML generation must not consult either — both are stream-start
-// concerns owned by the media-stream server.
-let mockAdmissionPolicy: unknown = null;
-let admissionPolicyReads = 0;
-mock.module("./channel-admission-reader.js", () => ({
-  getChannelAdmissionPolicy: async () => {
-    admissionPolicyReads++;
-    return { ok: true as const, policy: mockAdmissionPolicy };
-  },
-}));
-
-let mockInboundVerdict: unknown = null;
-let lastInboundVerdictArgs: Record<string, unknown> | null = null;
-mock.module("./inbound-trust-reader.js", () => ({
-  getPhoneCallerVerdict: async (otherPartyNumber: string | undefined) => {
-    lastInboundVerdictArgs = {
-      channelType: "phone",
-      actorExternalId: otherPartyNumber || undefined,
-    };
-    return mockInboundVerdict;
-  },
-  readPhoneCallerTrust: async (otherPartyNumber: string | undefined) => {
-    lastInboundVerdictArgs = {
-      channelType: "phone",
-      actorExternalId: otherPartyNumber || undefined,
-    };
-    return {
-      ok: true as const,
-      verdict: mockInboundVerdict,
-      admissionPolicy: mockAdmissionPolicy,
-    };
-  },
-}));
+const gateway = useGatewayRequests();
 
 // Mock the STT+TTS credential-readiness preflight consulted at TwiML time.
 // Tests override `mockCredentialReadiness` to exercise the not-ready gate.
@@ -410,11 +378,9 @@ describe("twilio webhook routes", () => {
     mockTwilioApiValidationStatus = 200;
     mockTwilioApiValidationBody = JSON.stringify({ sid: "AC_validated" });
     // Reset admission policy + captured routeSetup context between tests
-    mockAdmissionPolicy = null;
-    admissionPolicyReads = 0;
+
     lastRouteSetupCtx = null;
-    mockInboundVerdict = null;
-    lastInboundVerdictArgs = null;
+
     // Reset credential readiness to ready
     mockCredentialReadiness = { status: "ready" };
     // Reset routeSetup mock to default normal_call
@@ -1150,15 +1116,6 @@ describe("twilio webhook routes", () => {
     }
 
     test("TwiML generation does not invoke routeSetup or the admission/trust readers", async () => {
-      mockAdmissionPolicy = "guardian_only";
-      mockInboundVerdict = {
-        channelType: "phone",
-        actorExternalId: "+14155550134",
-        status: "verified",
-        policy: "allow",
-        resolutionFailed: false,
-      };
-
       const req = makeInboundVoiceRequest({
         CallSid: "CA_no_routing_at_twiml_1",
         From: "+14155550134",
@@ -1170,8 +1127,8 @@ describe("twilio webhook routes", () => {
 
       // Routing and its inputs are resolved at stream start, not TwiML time.
       expect(lastRouteSetupCtx).toBeNull();
-      expect(admissionPolicyReads).toBe(0);
-      expect(lastInboundVerdictArgs).toBeNull();
+      expect(gateway.callCount("get_channel_admission_policy")).toBe(0);
+      expect(gateway.callCount("resolve_inbound_trust")).toBe(0);
     });
   });
 

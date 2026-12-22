@@ -1,24 +1,19 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-type InboundTrustReadResult =
-  | {
-      ok: true;
-      verdict: {
-        trustClass: string;
-        canonicalSenderId: string | null;
-        contactId?: string;
-        status?: string;
-        resolutionFailed?: boolean;
-      };
-      admissionPolicy: string | null;
-    }
-  | { ok: false };
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import type { InboundTrustReadResult } from "../calls/inbound-trust-reader.js";
 
 let nextRead: InboundTrustReadResult = { ok: false };
 
-mock.module("../calls/inbound-trust-reader.js", () => ({
-  readInboundTrust: async () => nextRead,
-}));
+const gateway = useGatewayRequests();
+beforeEach(() =>
+  gateway.on("resolve_inbound_trust", () => {
+    const result = nextRead;
+    return result.ok
+      ? { verdict: result.verdict, admissionPolicy: result.admissionPolicy }
+      : undefined;
+  }),
+);
 
 import {
   PluginTurnNotAdmittedError,

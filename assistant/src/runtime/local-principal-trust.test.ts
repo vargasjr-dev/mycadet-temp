@@ -1,15 +1,15 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import type { GuardianDelivery } from "@mycadet/gateway-client";
 import { ChannelId } from "@mycadet/service-contracts/channels";
+
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 
 // Gateway guardian-delivery list: null = couldn't determine (gateway
 // unreachable), [] = authoritatively no guardian, one active entry = bound.
-let mockGuardianList: Array<Record<string, unknown>> | null = [];
+let mockGuardianList: GuardianDelivery[] | null = [];
 
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: (_input?: { channelTypes?: string[] }) =>
-    Promise.resolve(mockGuardianList),
-}));
+useGuardianDeliveryRequests(() => mockGuardianList);
 
 const { resolveLocalPrincipalTrustContext } =
   await import("./local-principal-trust.js");

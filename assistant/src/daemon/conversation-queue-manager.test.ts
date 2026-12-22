@@ -11,6 +11,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
@@ -66,17 +67,15 @@ mock.module("../runtime/trust-context-resolver.js", () => ({
   }),
 }));
 
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => [
-    {
-      channelType: "cadet",
-      contactId: "guardian-contact",
-      principalId: "test-user",
-      address: "test-user",
-      status: "active",
-    },
-  ],
-}));
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "cadet",
+    contactId: "guardian-contact",
+    principalId: "test-user",
+    address: "test-user",
+    status: "active",
+  },
+]);
 
 import { callHandler } from "../__tests__/helpers/call-route-handler.js";
 import {

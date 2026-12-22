@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import pino from "pino";
 import { z } from "zod";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { MESSAGE_KEYS } from "../i18n/index.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
@@ -125,26 +126,24 @@ mock.module("../persistence/attachments-store.js", () => ({
 let guardianPrincipalId: string | undefined = "guardian-1";
 let guardianLookupGate: Promise<void> | undefined;
 let onGuardianLookup = () => {};
-const realGuardianDelivery =
-  await import("../contacts/guardian-delivery-reader.js");
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  ...realGuardianDelivery,
-  getGuardianDelivery: async () => {
-    onGuardianLookup();
-    if (guardianLookupGate) {
-      await guardianLookupGate;
-    }
-    return guardianPrincipalId
-      ? [
-          {
-            channelType: "cadet",
-            status: "active",
-            principalId: guardianPrincipalId,
-          },
-        ]
-      : null;
-  },
-}));
+
+useGuardianDeliveryRequests(async () => {
+  onGuardianLookup();
+  if (guardianLookupGate) {
+    await guardianLookupGate;
+  }
+  return guardianPrincipalId
+    ? [
+        {
+          channelType: "cadet",
+          contactId: "guardian-contact",
+          address: "local",
+          status: "active",
+          principalId: guardianPrincipalId,
+        },
+      ]
+    : null;
+});
 
 // Defaults to unattended, so every other case in this file exercises the
 // unsuppressed path.

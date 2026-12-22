@@ -13,6 +13,10 @@ import assert from "node:assert/strict";
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import type { GuardianDelivery } from "@mycadet/gateway-client";
+
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
@@ -48,19 +52,9 @@ const findBySurfaceCalls: string[] = [];
 const getOrCreateCalls: string[] = [];
 const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 
-let mockGuardianList: Array<Record<string, unknown>> | null = [];
+let mockGuardianList: GuardianDelivery[] | null = [];
 
-mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: (_input?: { channelTypes?: string[] }) =>
-    Promise.resolve(mockGuardianList),
-  getGuardianDeliveryFresh: (_input?: { channelTypes?: string[] }) =>
-    Promise.resolve(mockGuardianList),
-  peekCachedGuardianDelivery: () => mockGuardianList ?? undefined,
-  guardianForChannel: (
-    list: Array<Record<string, unknown>>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+useGuardianDeliveryRequests(() => mockGuardianList);
 
 mock.module("../../daemon/conversation-registry.js", () => ({
   findConversation: (id: string) => {
@@ -406,7 +400,7 @@ const GUARDIAN_PRINCIPAL = "principal-guardian";
 const CADET_PRINCIPAL_OLD = "cadet-principal-old";
 const CADET_PRINCIPAL_NEW = "cadet-principal-new";
 
-function guardianDelivery(principalId: string): Record<string, unknown> {
+function guardianDelivery(principalId: string): GuardianDelivery {
   return {
     channelType: "cadet",
     contactId: "contact-1",

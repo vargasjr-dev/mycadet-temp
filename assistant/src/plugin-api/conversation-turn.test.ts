@@ -22,7 +22,9 @@ import {
 } from "../__tests__/helpers/mock-provider.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type { AssistantEvent } from "../api/index.js";
+import type { InboundTrustReadResult } from "../calls/inbound-trust-reader.js";
 import { findConversation } from "../daemon/conversation-registry.js";
 import { clearAllActiveConversations } from "../daemon/conversation-store.js";
 import {
@@ -87,25 +89,6 @@ mock.module(
   }),
 );
 
-type InboundTrustReadResult =
-  | {
-      ok: true;
-      verdict: {
-        trustClass: string;
-        canonicalSenderId: string | null;
-        contactId?: string;
-        status?: string;
-        guardianExternalUserId?: string;
-      };
-      admissionPolicy: string | null;
-    }
-  | { ok: false };
-
-const inboundTrustReads: Array<{
-  channelType: string;
-  actorExternalId?: string;
-}> = [];
-
 let inboundTrustResult: InboundTrustReadResult = {
   ok: true,
   verdict: {
@@ -115,15 +98,15 @@ let inboundTrustResult: InboundTrustReadResult = {
   admissionPolicy: "guardian_only",
 };
 
-mock.module("../calls/inbound-trust-reader.js", () => ({
-  readInboundTrust: async (input: {
-    channelType: string;
-    actorExternalId?: string;
-  }) => {
-    inboundTrustReads.push(input);
-    return inboundTrustResult;
-  },
-}));
+const gateway = useGatewayRequests();
+beforeEach(() =>
+  gateway.on("resolve_inbound_trust", () => {
+    const result = inboundTrustResult;
+    return result.ok
+      ? { verdict: result.verdict, admissionPolicy: result.admissionPolicy }
+      : undefined;
+  }),
+);
 
 const { provider: scriptedProvider } = createMockProvider([
   textResponse("scripted reply"),
@@ -248,7 +231,7 @@ function resetDb(): void {
   db.run("DELETE FROM conversations");
   broadcasts.length = 0;
   providerCalls.length = 0;
-  inboundTrustReads.length = 0;
+
   inboundTrustResult = {
     ok: true,
     verdict: {
@@ -749,7 +732,9 @@ describe("runConversationTurn inbound admission", () => {
       content: [{ type: "text", text: "flush the transcript" }],
     });
 
-    expect(inboundTrustReads).toEqual([]);
+    expect(
+      gateway.calls("resolve_inbound_trust").map((call) => call.params),
+    ).toEqual([]);
   });
 
   test("a channel-addressed turn asks the gateway with the sender id", async () => {
@@ -758,7 +743,9 @@ describe("runConversationTurn inbound admission", () => {
       content: [{ type: "text", text: "hello" }],
     });
 
-    expect(inboundTrustReads).toEqual([
+    expect(
+      gateway.calls("resolve_inbound_trust").map((call) => call.params),
+    ).toEqual([
       {
         channelType: "plugin",
         actorExternalId: CHANNEL.externalUserId,

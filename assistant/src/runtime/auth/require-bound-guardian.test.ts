@@ -1,15 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+
 let mockGuardians: GuardianDelivery[] | null = null;
 
-mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => mockGuardians,
-  // Real active-status selector so the auth gate enforces status==="active".
-  guardianForChannel: (list: GuardianDelivery[], channelType: string) =>
-    list.find((g) => g.channelType === channelType && g.status === "active"),
-}));
+useGuardianDeliveryRequests(() => mockGuardians);
 
 import { requireBoundGuardian } from "./require-bound-guardian.js";
 import type { AuthContext } from "./types.js";

@@ -19,6 +19,7 @@ import {
   test,
 } from "bun:test";
 
+import type { GuardianDelivery } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import {
@@ -26,6 +27,7 @@ import {
   makeHeicFixtureBytes,
 } from "../../__tests__/heic-fixture.js";
 import { callHandler } from "../../__tests__/helpers/call-route-handler.js";
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import {
   asConversation,
@@ -3213,7 +3215,7 @@ describe("handleSendMessage", () => {
     sourceActorPrincipalId: string | undefined;
   }> = [];
 
-  let mockGuardians: Array<Record<string, unknown>> | null = [
+  let mockGuardians: GuardianDelivery[] | null = [
     {
       channelType: "cadet",
       contactId: "guardian-contact",
@@ -3223,6 +3225,7 @@ describe("handleSendMessage", () => {
     },
   ];
 
+  useGuardianDeliveryRequests(() => mockGuardians);
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
     const realLocalActorIdentity = await import("../local-actor-identity.js");
@@ -3315,16 +3318,6 @@ describe("handleSendMessage", () => {
       ) => {
         preactivateCalls.push({ sourceInterface, sourceActorPrincipalId });
       },
-    }));
-    mock.module("../../contacts/guardian-delivery-reader.js", () => ({
-      getGuardianDelivery: async () => mockGuardians,
-      guardianForChannel: (
-        list: Array<Record<string, unknown>>,
-        channelType: string,
-      ) =>
-        list.find(
-          (g) => g.channelType === channelType && g.status === "active",
-        ),
     }));
   });
   function makeConversation() {

@@ -16,6 +16,7 @@ import {
   bridgeState,
   gatewayGuardianRequestsStoreBridge,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
 mock.module(
@@ -128,22 +129,15 @@ mock.module("../notifications/emit-signal.js", () => ({
 
 // Guardian principalId is resolved from the gateway binding reader. Mirror the
 // cadet binding seeded by resetTables so guardian dispatch can resolve it.
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  getGuardianDelivery: async () => [
-    {
-      channelType: "cadet",
-      contactId: "guardian-cadet",
-      principalId: "test-principal-id",
-      address: "local",
-      status: "active",
-    },
-  ],
-  guardianForChannel: (
-    list: Array<{ channelType: string; status: string }>,
-    channelType: string,
-  ) => list.find((g) => g.channelType === channelType && g.status === "active"),
-  anyGuardian: (list: unknown[]) => list[0],
-}));
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "cadet",
+    contactId: "guardian-cadet",
+    principalId: "test-principal-id",
+    address: "local",
+    status: "active",
+  },
+]);
 
 mock.module("./voice-session-bridge.js", () => {
   mockStartVoiceTurn = mock(createMockVoiceTurn(["Hello", " there"]));
