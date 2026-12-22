@@ -23,6 +23,7 @@ import {
 } from "../persistence/conversation-crud.js";
 import { getDb, getSqliteFrom } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { pendingInteractions } from "../persistence/schema/pending-interactions.js";
 import { ensurePluginApiShim } from "../plugins/ensure-plugin-api-shim.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
 import { getWorkspaceDir } from "../util/layout.js";
@@ -105,6 +106,10 @@ test("a plugin exits before a later Guardian response and only the stored action
     env: { ...process.env, __CONVERSATION_ID: conversationId },
   });
   const { requestId } = JSON.parse(output);
+  const pending = () => getDb().select().from(pendingInteractions).all();
+  expect(pending()).toMatchObject([
+    { requestId, conversationId, kind: "plugin" },
+  ]);
   expect(JSON.parse(output)).toEqual({ requestId: expect.any(String) });
   removeByConversation(conversationId);
   const cli = execFileSync(
@@ -157,6 +162,7 @@ test("a plugin exits before a later Guardian response and only the stored action
   const attempts = await Promise.allSettled([submit(edited), submit(edited)]);
   expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   const rows = getMessages(conversationId);
+  expect(pending()).toHaveLength(0);
   expect(rows).toHaveLength(3);
   const messageId = rows[2]!.id;
   expect(messageId).not.toBe(requestId);

@@ -1,54 +1,9 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { Database } from "bun:sqlite";
-
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { type BunSQLiteDatabase, drizzle } from "drizzle-orm/bun-sqlite";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-import { getDataDir } from "../util/layout.js";
+import { getDb } from "../persistence/db-connection.js";
+import { pendingInteractions as interactions } from "../persistence/schema/pending-interactions.js";
 import type { PendingInteraction } from "./pending-interactions.js";
-import {
-  type StoredInteraction,
-  storedInteractionSchema,
-} from "./plugin-interaction.js";
-
-// Pending state belongs to the workspace, not the lifetime of a
-// daemon connection. Keep prompts and answers out of the diagnostic SELECT.
-const PENDING_DATABASE = "pending-interactions.sqlite";
-const interactions = sqliteTable("interactions", {
-  requestId: text("requestId").primaryKey(),
-  conversationId: text("conversationId"),
-  kind: text("kind").$type<PendingInteraction["kind"]>().notNull(),
-  resolverPid: integer("owner").notNull(),
-  toolName: text("toolName"),
-  riskLevel: text("riskLevel"),
-  prompt: text("prompt", { mode: "json" }).$type<StoredInteraction>(),
-  answer: text("answer", { enum: ["accepted", "dismissed"] }),
-});
-let connection:
-  | { path: string; sqlite: Database; db: BunSQLiteDatabase }
-  | undefined;
-function database() {
-  const path = join(getDataDir(), PENDING_DATABASE);
-  if (connection?.path === path) {
-    return connection.db;
-  }
-  connection?.sqlite.close();
-  mkdirSync(getDataDir(), { recursive: true });
-  const sqlite = new Database(path, { create: true });
-  sqlite.exec(`PRAGMA busy_timeout=2000;
-    PRAGMA journal_mode=WAL;
-    CREATE TABLE IF NOT EXISTS interactions (
-      requestId TEXT PRIMARY KEY, conversationId TEXT, kind TEXT NOT NULL,
-      owner INTEGER NOT NULL, toolName TEXT, riskLevel TEXT,
-      prompt TEXT, answer TEXT
-    );
-    CREATE INDEX IF NOT EXISTS pending_conversation ON interactions(conversationId, kind);`);
-  const db = drizzle(sqlite);
-  connection = { path, sqlite, db };
-  return db;
-}
+import { storedInteractionSchema } from "./plugin-interaction.js";
 
 const ownedLive = and(
   eq(interactions.resolverPid, process.pid),
@@ -67,7 +22,7 @@ export function insertPending(requestId: string, entry: PendingInteraction) {
     riskLevel: confirmation?.riskLevel ?? null,
   };
   const plugin = entry.kind === "plugin" ? entry.pluginDetails : null;
-  const insert = database()
+  const insert = getDb()
     .insert(interactions)
     .values({
       requestId,
@@ -88,14 +43,14 @@ export function insertPending(requestId: string, entry: PendingInteraction) {
 }
 
 export function forgetPending(requestId: string) {
-  database()
+  getDb()
     .delete(interactions)
     .where(and(ownedLive, eq(interactions.requestId, requestId)))
     .run();
 }
 
 export function clearOwnedPending() {
-  database().delete(interactions).where(ownedLive).run();
+  getDb().delete(interactions).where(ownedLive).run();
 }
 
 function alive(pid: number) {
@@ -113,7 +68,7 @@ function alive(pid: number) {
 export function listPending() {
   const { requestId, conversationId, kind, resolverPid, toolName, riskLevel } =
     interactions;
-  const rows = database()
+  const rows = getDb()
     .select({
       requestId,
       conversationId,
@@ -147,7 +102,7 @@ export function listPending() {
 }
 
 export function pluginRequests(conversationId?: string, requestId?: string) {
-  const rows = database()
+  const rows = getDb()
     .select({
       requestId: interactions.requestId,
       conversationId: interactions.conversationId,
@@ -183,7 +138,7 @@ export function pluginRequests(conversationId?: string, requestId?: string) {
 // Claim through callback delivery and transcript persistence. A dead resolver's
 // claim can be recovered by the next Guardian submission.
 export function claimPlugin(requestId: string, conversationId: string) {
-  const db = database();
+  const db = getDb();
   const target = and(
     eq(interactions.requestId, requestId),
     eq(interactions.conversationId, conversationId),
@@ -230,7 +185,7 @@ function claimedPlugin(requestId: string) {
 // The submitted text belongs to the plugin. Store just enough to resume
 // the transcript write without repeating the callback.
 export function recordPluginDelivery(requestId: string, accepted: boolean) {
-  const result = database()
+  const result = getDb()
     .update(interactions)
     .set({ answer: accepted ? "accepted" : "dismissed" })
     .where(and(claimedPlugin(requestId), isNull(interactions.answer)))
@@ -242,7 +197,7 @@ export function recordPluginDelivery(requestId: string, accepted: boolean) {
 }
 
 export function finishPlugin(requestId: string, success: boolean) {
-  const db = database();
+  const db = getDb();
   if (success) {
     db.delete(interactions).where(claimedPlugin(requestId)).run();
   } else {
