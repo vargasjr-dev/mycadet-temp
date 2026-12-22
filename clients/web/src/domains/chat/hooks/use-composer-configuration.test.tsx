@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { configGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
@@ -44,6 +44,9 @@ let prefs = {
   lastAutonomy: null as string | null,
   favoriteModeIds: [] as string[],
 };
+const getCatalog = mock(async () => ({
+  data: { profiles: [] as InferenceProfileSummary[] },
+}));
 const getSettings = mock(async () => ({ data: { preferences: prefs } }));
 const put = mock(async () => ({ data: {} }));
 mock.module("@/generated/daemon/sdk.gen", () => ({
@@ -62,10 +65,13 @@ mock.module("@/generated/daemon/sdk.gen", () => ({
     data: { conversation: { inferenceProfile: null } },
   }),
   composerSettingsGet: getSettings,
+  inferenceProfilesGet: getCatalog,
   composerSettingsPatch: async () => ({ data: { preferences: prefs } }),
   conversationsByIdInferenceprofilePut: put,
 }));
 import { useComposerConfiguration } from "./use-composer-configuration";
+import type { InferenceProfileSummary } from "@/generated/daemon/types.gen";
+import { useAssistantIdentityStore } from "@/stores/assistant-identity-store";
 import { useConversationStore } from "@/stores/conversation-store";
 import { useComposerStore } from "@/domains/chat/composer-store";
 import { modelProfileFixtures } from "@/domains/chat/components/composer-configuration.test-utils";
@@ -130,6 +136,53 @@ async function configSettled(hook: ReturnType<typeof setup>) {
     ).toBeGreaterThan(0),
   );
 }
+
+test("a draft waits for its saved catalog-only profile before seeding", async () => {
+  useConversationStore.setState({
+    activeConversationId: "draft-catalog",
+    draftConversationIds: new Set(["draft-catalog"]),
+  });
+  prefs.lastModeId = "catalog-only";
+  useAssistantIdentityStore
+    .getState()
+    .setIdentity("Cadet", "0.14.2", "assistant-1");
+  let resolveCatalog!: (value: {
+    data: { profiles: InferenceProfileSummary[] };
+  }) => void;
+  getCatalog.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveCatalog = resolve;
+      }),
+  );
+  try {
+    const hook = setup("draft-catalog");
+    await waitFor(() => expect(resolveCatalog).toBeDefined());
+    expect(hook.result.current.readyForDraft).toBe(false);
+    await act(async () => {
+      resolveCatalog({
+        data: {
+          profiles: [
+            {
+              name: "catalog-only",
+              label: null,
+              status: "active",
+              provider: "anthropic",
+              model: "claude-sonnet-4-6",
+              availability: null,
+            },
+          ],
+        },
+      });
+    });
+    await waitFor(() => expect(hook.result.current.readyForDraft).toBe(true));
+    expect(
+      useConversationStore.getState().pendingDraftProfiles.get("draft-catalog"),
+    ).toBe("catalog-only");
+  } finally {
+    act(() => useAssistantIdentityStore.getState().clearIdentity());
+  }
+});
 
 test("draft init seeds the pending profile and autonomy defaults once", async () => {
   useConversationStore.setState({
