@@ -47,7 +47,11 @@ import { HOOKS } from "../plugin-api/constants.js";
 import { forkConversationMemory } from "../plugins/defaults/memory/fork-conversation-memory.js";
 import { indexMessageNow } from "../plugins/defaults/memory/indexer.js";
 import { runHook } from "../plugins/pipeline.js";
-import type { ContentBlock } from "../providers/types.js";
+import type {
+  ContentBlock,
+  ToolResultContent,
+  ToolUseContent,
+} from "../providers/types.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { publishSyncInvalidation } from "../runtime/sync/sync-publisher.js";
 import { UserError } from "../util/errors.js";
@@ -753,6 +757,47 @@ function monotonicNow(): number {
   const now = Date.now();
   lastTimestamp = Math.max(now, lastTimestamp + 1);
   return lastTimestamp;
+}
+
+/** Append a completed harness tool exchange as one transaction. These
+ * machine-authored rows do not trigger indexing or assistant attention. */
+export function appendToolExchange(
+  conversationId: string,
+  call: ToolUseContent,
+  resultMessageId: string,
+  content: string,
+) {
+  const result: ToolResultContent = {
+    type: "tool_result",
+    tool_use_id: call.id,
+    content,
+  };
+  const callAt = monotonicNow();
+  const resultAt = monotonicNow();
+  getDb().transaction((tx) => {
+    tx.insert(messages)
+      .values([
+        {
+          id: call.id,
+          conversationId,
+          role: "assistant",
+          content: JSON.stringify([call]),
+          createdAt: callAt,
+        },
+        {
+          id: resultMessageId,
+          conversationId,
+          role: "user",
+          content: JSON.stringify([result]),
+          createdAt: resultAt,
+        },
+      ])
+      .run();
+    tx.update(conversations)
+      .set({ updatedAt: resultAt, lastMessageAt: resultAt })
+      .where(eq(conversations.id, conversationId))
+      .run();
+  });
 }
 
 // ── insertMessageCore ─────────────────────────────────────────────────

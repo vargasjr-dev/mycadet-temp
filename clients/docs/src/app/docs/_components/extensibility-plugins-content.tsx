@@ -63,17 +63,17 @@ const API_GROUPS: ApiGroup[] = [
         {
           name: "InteractionRequest",
           kind: "type",
-          desc: "Each button has a plain-text label. Its command is an argument array such as [\"gym\", \"lessons\", \"accept\"]. The host runs the named executable from the plugin’s bin directory without a shell.",
+          desc: "Each button has a plain-text label. Its command is an argument array such as [\"gym\", \"lessons\", \"accept\"]. The host runs the named executable from the plugin’s bin directory without a shell. The host records the plugin as owner.",
         },
         {
           name: "InteractionResult",
           kind: "type",
-          desc: "The request ID returned after registration. The caller can exit immediately. The request survives subsequent turns and restarts.",
+          desc: "The request ID identifies the pending draft and becomes the tool call ID on resolution. The caller can exit immediately. The request survives subsequent turns and restarts.",
         },
         {
           name: "InteractionResponseContext",
           kind: "type",
-          desc: "The command receives requestId, conversationId and accepted as JSON on standard input. Only acceptance includes edited values. Exit zero to complete. Failures and 30-second timeouts allow retry, so deduplicate writes by requestId.",
+          desc: "The command receives requestId, conversationId, messageId and accepted as JSON on standard input. At registration the host assigns a distinct messageId for the response in history and reuses it on retries. Only acceptance includes edited values. Exit zero to complete. Failures and 30-second timeouts allow retry, so deduplicate writes by requestId.",
         },
       ],
     },
