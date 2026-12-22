@@ -2,30 +2,11 @@
  * Unit tests for the trust rule IPC proxy routes.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-type IpcCall = {
-  method: string;
-  params?: Record<string, unknown>;
-};
+import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 
-let ipcCalls: IpcCall[] = [];
-let ipcResult: unknown = { rules: [] };
-let ipcError: Error | undefined;
-
-const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    if (ipcError) {
-      throw ipcError;
-    }
-    return ipcResult;
-  },
-);
-
-mock.module("../../ipc/gateway-client.js", () => ({
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+const gateway = useGatewayRequests();
 
 import { ROUTES as trustRuleRoutes } from "./trust-rules-routes.js";
 
@@ -39,10 +20,7 @@ function findRoute(method: string) {
 
 describe("trustRuleRoutes", () => {
   beforeEach(() => {
-    ipcCalls = [];
-    ipcResult = { rules: [] };
-    ipcError = undefined;
-    ipcCallPersistentMock.mockClear();
+    gateway.on("trust_rules_list", { rules: [] });
   });
 
   describe("trust_rules_list", () => {
@@ -50,14 +28,16 @@ describe("trustRuleRoutes", () => {
       const route = findRoute("trust_rules_list");
       await route.handler({ body: {} });
 
-      expect(ipcCalls).toEqual([{ method: "trust_rules_list", params: {} }]);
+      expect(gateway.calls()).toEqual([
+        { method: "trust_rules_list", params: {} },
+      ]);
     });
 
     test("{ tool: 'bash' } is forwarded", async () => {
       const route = findRoute("trust_rules_list");
       await route.handler({ body: { tool: "bash" } });
 
-      expect(ipcCalls).toEqual([
+      expect(gateway.calls()).toEqual([
         { method: "trust_rules_list", params: { tool: "bash" } },
       ]);
     });
@@ -66,7 +46,7 @@ describe("trustRuleRoutes", () => {
       const route = findRoute("trust_rules_list");
       await route.handler({ body: { include_all: true } });
 
-      expect(ipcCalls).toEqual([
+      expect(gateway.calls()).toEqual([
         { method: "trust_rules_list", params: { include_all: true } },
       ]);
     });
@@ -75,7 +55,7 @@ describe("trustRuleRoutes", () => {
       const route = findRoute("trust_rules_list");
       await route.handler({ body: { origin: "user_defined" } });
 
-      expect(ipcCalls).toEqual([
+      expect(gateway.calls()).toEqual([
         {
           method: "trust_rules_list",
           params: { origin: "user_defined" },
@@ -84,7 +64,7 @@ describe("trustRuleRoutes", () => {
     });
 
     test("returns the parsed gateway IPC response", async () => {
-      ipcResult = {
+      const ipcResult = {
         rules: [
           {
             id: "rule-123",
@@ -100,6 +80,7 @@ describe("trustRuleRoutes", () => {
           },
         ],
       };
+      gateway.on("trust_rules_list", ipcResult);
 
       const route = findRoute("trust_rules_list");
       const result = await route.handler({ body: {} });
@@ -110,7 +91,7 @@ describe("trustRuleRoutes", () => {
 
   describe("error path", () => {
     test("gateway IPC error is propagated", async () => {
-      ipcError = new Error("Gateway IPC call timed out");
+      gateway.on("trust_rules_list", new Error("Gateway IPC call timed out"));
 
       const route = findRoute("trust_rules_list");
       await expect(route.handler({ body: {} })).rejects.toThrow(

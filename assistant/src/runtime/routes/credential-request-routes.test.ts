@@ -1,14 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-// Mock the gateway IPC client before importing the route under test.
-let gatewayResult: unknown;
-let gatewayCalls: Array<{ method: string; params: unknown }> = [];
-mock.module("../../ipc/gateway-client.js", () => ({
-  ipcCall: async (method: string, params?: unknown) => {
-    gatewayCalls.push({ method, params });
-    return gatewayResult;
-  },
-}));
+import { useGatewayRequests } from "../../__tests__/requests-mock.js";
+
+const gateway = useGatewayRequests();
 
 import { ROUTES } from "./credential-request-routes.js";
 
@@ -18,13 +12,12 @@ const route = ROUTES.find(
 
 describe("credential-requests mint route", () => {
   beforeEach(() => {
-    gatewayCalls = [];
-    gatewayResult = {
+    gateway.on("create_credential_request", {
       ok: true,
       token: "tok",
       url: "https://x.test/assistant/credentials/enter?token=tok",
       expiresAt: 123,
-    };
+    });
   });
 
   test("relays the gateway mint result", async () => {
@@ -36,7 +29,7 @@ describe("credential-requests mint route", () => {
       ok: true,
       url: "https://x.test/assistant/credentials/enter?token=tok",
     });
-    expect(gatewayCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "create_credential_request",
         params: { service: "github", field: "api_token", label: "GitHub" },
@@ -45,7 +38,10 @@ describe("credential-requests mint route", () => {
   });
 
   test("maps gateway error codes to user-facing messages", async () => {
-    gatewayResult = { ok: false, error: "no_public_base_url" };
+    gateway.on("create_credential_request", {
+      ok: false,
+      error: "no_public_base_url",
+    });
     const result = await route!.handler({
       body: { service: "github", field: "api_token" },
     });
@@ -58,7 +54,7 @@ describe("credential-requests mint route", () => {
   });
 
   test("reports an unreachable gateway distinctly", async () => {
-    gatewayResult = undefined;
+    gateway.on("create_credential_request", () => undefined);
     const result = await route!.handler({
       body: { service: "github", field: "api_token" },
     });

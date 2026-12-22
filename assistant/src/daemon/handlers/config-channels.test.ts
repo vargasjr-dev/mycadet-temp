@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 import type { ContactChannel } from "../../contacts/types.js";
 
 let mockGuardians: GuardianDelivery[] | null = null;
@@ -16,7 +17,6 @@ let mockGwContactChannels: Array<{
   status: string;
   verifiedAt: number | null;
 }> | null = null;
-let ipcCalls: Array<{ method: string; payload: unknown }> = [];
 
 mock.module("../../contacts/guardian-delivery-reader.js", () => ({
   getGuardianDelivery: async (input?: { channelTypes?: string[] }) => {
@@ -44,76 +44,64 @@ mock.module("../../contacts/notify-contacts-changed.js", () => ({
   notifyContactsChanged: () => {},
 }));
 
-mock.module("../../ipc/gateway-client.js", () => ({
-  ipcCallPersistent: async (method: string, payload: unknown) => {
-    ipcCalls.push({ method, payload });
-    // Gateway session client methods (stubbed gateway responses).
-    if (method === "verification_sessions_count_recent_sends") {
-      return { count: 0 };
-    }
-    if (method === "verification_sessions_create_outbound") {
-      return {
-        sessionId: "sess",
-        secret: "code",
-        challengeHash: "hash",
-        expiresAt: Date.now() + 1000,
-        ttlSeconds: 600,
-      };
-    }
-    if (
-      method === "verification_sessions_update_delivery" ||
-      method === "verification_sessions_revoke_pending"
-    ) {
-      return { ok: true };
-    }
-    if (method === "contacts_get_rich") {
-      if (mockGwContactChannels == null) {
-        return null;
-      }
-      return {
-        ok: true,
-        contact: {
-          id: "contact-1",
-          displayName: "Pat",
-          role: "contact",
-          interactionCount: 0,
-          createdAt: 0,
-          updatedAt: 0,
-          channels: mockGwContactChannels.map((c) => ({
-            id: c.id,
-            contactId: "contact-1",
-            type: "telegram",
-            address: "user-123",
-            isPrimary: true,
-            externalUserId: null,
-            status: c.status,
-            policy: "allow",
-            verifiedAt: c.verifiedAt,
-            verifiedVia: null,
-            lastSeenAt: null,
-            interactionCount: 0,
-            lastInteraction: null,
-            revokedReason: null,
-            blockedReason: null,
-          })),
-        },
-      };
+const gateway = useGatewayRequests();
+beforeEach(() => {
+  gateway.on("verification_sessions_count_recent_sends", { count: 0 });
+  gateway.on("verification_sessions_create_outbound", () => ({
+    sessionId: "sess",
+    secret: "code",
+    challengeHash: "hash",
+    expiresAt: Date.now() + 1000,
+    ttlSeconds: 600,
+  }));
+  gateway.on("verification_sessions_update_delivery", { ok: true });
+  gateway.on("verification_sessions_revoke_pending", { ok: true });
+  gateway.on("contacts_get_rich", () => {
+    if (mockGwContactChannels == null) {
+      return null;
     }
     return {
       ok: true,
-      didWrite: true,
-      channel: {
-        id: "ch-1",
-        contactId: "contact-1",
-        type: "telegram",
-        address: "user-123",
-        status: "revoked",
-        revokedReason: "guardian_binding_revoked",
+      contact: {
+        id: "contact-1",
+        displayName: "Pat",
+        role: "contact",
+        interactionCount: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        channels: mockGwContactChannels.map((c) => ({
+          id: c.id,
+          contactId: "contact-1",
+          type: "telegram",
+          address: "user-123",
+          isPrimary: true,
+          externalUserId: null,
+          status: c.status,
+          policy: "allow",
+          verifiedAt: c.verifiedAt,
+          verifiedVia: null,
+          lastSeenAt: null,
+          interactionCount: 0,
+          lastInteraction: null,
+          revokedReason: null,
+          blockedReason: null,
+        })),
       },
     };
-  },
-  ipcCall: async () => null,
-}));
+  });
+  gateway.on("mark_channel_revoked", {
+    ok: true,
+    didWrite: true,
+    channel: {
+      id: "ch-1",
+      contactId: "contact-1",
+      type: "telegram",
+      address: "user-123",
+      status: "revoked",
+      revokedReason: "guardian_binding_revoked",
+    },
+  });
+});
 
 mock.module("../../runtime/channel-verification-service.js", () => ({
   getGuardianBinding: () => mockBinding,
@@ -171,13 +159,14 @@ describe("revokeVerificationForChannel", () => {
       guardianDeliveryChatId: "chat-123",
     };
     mockContactChannel = { channel: channel() };
-    ipcCalls = [];
   });
 
   test("relays mark_channel_revoked when the gateway delivery is live", async () => {
     mockGuardians = [delivery({ status: "active" })];
     await revokeVerificationForChannel("telegram");
-    expect(ipcCalls.map((c) => c.method)).toContain("mark_channel_revoked");
+    expect(gateway.calls().map((c) => c.method)).toContain(
+      "mark_channel_revoked",
+    );
   });
 
   test("skips a redundant revoke when the gateway delivery is already revoked", async () => {
@@ -186,19 +175,25 @@ describe("revokeVerificationForChannel", () => {
     mockContactChannel = { channel: channel() };
     mockGuardians = [delivery({ status: "revoked" })];
     await revokeVerificationForChannel("telegram");
-    expect(ipcCalls.map((c) => c.method)).not.toContain("mark_channel_revoked");
+    expect(gateway.calls().map((c) => c.method)).not.toContain(
+      "mark_channel_revoked",
+    );
   });
 
   test("skips the relay when the gateway has no delivery for the channel", async () => {
     mockGuardians = [];
     await revokeVerificationForChannel("telegram");
-    expect(ipcCalls.map((c) => c.method)).not.toContain("mark_channel_revoked");
+    expect(gateway.calls().map((c) => c.method)).not.toContain(
+      "mark_channel_revoked",
+    );
   });
 
   test("skips the relay when the gateway is unreachable", async () => {
     mockGuardians = null;
     await revokeVerificationForChannel("telegram");
-    expect(ipcCalls.map((c) => c.method)).not.toContain("mark_channel_revoked");
+    expect(gateway.calls().map((c) => c.method)).not.toContain(
+      "mark_channel_revoked",
+    );
   });
 });
 

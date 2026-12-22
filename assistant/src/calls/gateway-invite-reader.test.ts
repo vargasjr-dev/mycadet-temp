@@ -8,42 +8,20 @@
  * params, and timeouts.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-// ── Controllable IPC mock ────────────────────────────────────────────────────
-
-type IpcHandler = (params?: Record<string, unknown>) => unknown;
-
-const ipcHandlers = new Map<string, IpcHandler>();
-const ipcCallLog: Array<{
-  method: string;
-  params?: Record<string, unknown>;
-  timeoutMs?: number;
-}> = [];
-
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCall: async (
-    method: string,
-    params?: Record<string, unknown>,
-    timeoutMs?: number,
-  ) => {
-    ipcCallLog.push({ method, params, timeoutMs });
-    const handler = ipcHandlers.get(method);
-    return handler ? handler(params) : undefined;
-  },
-  ipcCallPersistent: async () => undefined,
-  resetPersistentClient: () => {},
-}));
+import { describe, expect, test } from "bun:test";
 
 import type {
   ActiveVoiceInvite,
   InviteRedemptionOutcome,
 } from "@mycadet/gateway-client";
 
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import {
   getActiveVoiceInvite,
   redeemVoiceInviteViaGateway,
 } from "./gateway-invite-reader.js";
+
+const gateway = useGatewayRequests();
 
 const CALLER = "+15555550100";
 const CODE = "123456";
@@ -67,14 +45,9 @@ const VALID_OUTCOME = {
 
 const FAILURE = { ok: false, reason: "invalid_or_expired" } as const;
 
-beforeEach(() => {
-  ipcHandlers.clear();
-  ipcCallLog.length = 0;
-});
-
 describe("getActiveVoiceInvite", () => {
   test("returns the gateway-resolved invite on a valid response", async () => {
-    ipcHandlers.set("get_active_voice_invite", () => ({
+    gateway.on("get_active_voice_invite", () => ({
       invite: VALID_INVITE,
     }));
 
@@ -82,17 +55,17 @@ describe("getActiveVoiceInvite", () => {
   });
 
   test("forwards the correct method, params, and timeout", async () => {
-    ipcHandlers.set("get_active_voice_invite", () => ({ invite: null }));
+    gateway.on("get_active_voice_invite", () => ({ invite: null }));
 
     await getActiveVoiceInvite(CALLER);
 
-    const call = ipcCallLog.find((c) => c.method === "get_active_voice_invite");
+    const call = gateway.calls("get_active_voice_invite")[0];
     expect(call?.params).toEqual({ callerExternalUserId: CALLER });
     expect(call?.timeoutMs).toBe(2_000);
   });
 
   test("returns null when the gateway reports no invite", async () => {
-    ipcHandlers.set("get_active_voice_invite", () => ({ invite: null }));
+    gateway.on("get_active_voice_invite", () => ({ invite: null }));
     expect(await getActiveVoiceInvite(CALLER)).toBeNull();
   });
 
@@ -101,14 +74,14 @@ describe("getActiveVoiceInvite", () => {
   });
 
   test("returns null for a malformed invite shape", async () => {
-    ipcHandlers.set("get_active_voice_invite", () => ({
+    gateway.on("get_active_voice_invite", () => ({
       invite: { inviteId: 42 },
     }));
     expect(await getActiveVoiceInvite(CALLER)).toBeNull();
   });
 
-  test("returns null when the IPC call throws", async () => {
-    ipcHandlers.set("get_active_voice_invite", () => {
+  test("returns null when the gateway transport fails", async () => {
+    gateway.on("get_active_voice_invite", () => {
       throw new Error("socket exploded");
     });
     expect(await getActiveVoiceInvite(CALLER)).toBeNull();
@@ -117,13 +90,13 @@ describe("getActiveVoiceInvite", () => {
   test("returns null without dialing IPC when fromNumber is missing", async () => {
     expect(await getActiveVoiceInvite(undefined)).toBeNull();
     expect(await getActiveVoiceInvite("")).toBeNull();
-    expect(ipcCallLog).toHaveLength(0);
+    expect(gateway.calls()).toHaveLength(0);
   });
 });
 
 describe("redeemVoiceInviteViaGateway", () => {
   test("returns the success outcome on a valid response", async () => {
-    ipcHandlers.set("redeem_voice_invite", () => ({
+    gateway.on("redeem_voice_invite", () => ({
       ok: true,
       outcome: VALID_OUTCOME,
     }));
@@ -135,11 +108,11 @@ describe("redeemVoiceInviteViaGateway", () => {
   });
 
   test("forwards the correct method and params", async () => {
-    ipcHandlers.set("redeem_voice_invite", () => FAILURE);
+    gateway.on("redeem_voice_invite", () => FAILURE);
 
     await redeemVoiceInviteViaGateway(CALLER, CODE);
 
-    const call = ipcCallLog.find((c) => c.method === "redeem_voice_invite");
+    const call = gateway.calls("redeem_voice_invite")[0];
     expect(call?.params).toEqual({
       callerExternalUserId: CALLER,
       code: CODE,
@@ -148,7 +121,7 @@ describe("redeemVoiceInviteViaGateway", () => {
   });
 
   test("passes through the gateway's generic failure", async () => {
-    ipcHandlers.set("redeem_voice_invite", () => FAILURE);
+    gateway.on("redeem_voice_invite", () => FAILURE);
     expect(await redeemVoiceInviteViaGateway(CALLER, CODE)).toEqual(FAILURE);
   });
 
@@ -157,12 +130,12 @@ describe("redeemVoiceInviteViaGateway", () => {
   });
 
   test("fails CLOSED on a malformed response", async () => {
-    ipcHandlers.set("redeem_voice_invite", () => ({ ok: true }));
+    gateway.on("redeem_voice_invite", () => ({ ok: true }));
     expect(await redeemVoiceInviteViaGateway(CALLER, CODE)).toEqual(FAILURE);
   });
 
-  test("fails CLOSED when the IPC call throws", async () => {
-    ipcHandlers.set("redeem_voice_invite", () => {
+  test("fails CLOSED when the gateway transport fails", async () => {
+    gateway.on("redeem_voice_invite", () => {
       throw new Error("socket exploded");
     });
     expect(await redeemVoiceInviteViaGateway(CALLER, CODE)).toEqual(FAILURE);

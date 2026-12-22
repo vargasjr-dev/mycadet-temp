@@ -75,11 +75,11 @@ process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
 // Mock gateway IPC so no test accidentally connects to a real gateway socket.
 // The transport answers a sentinel for `get_feature_flags` to short-circuit
 // the retry loop in `initFeatureFlagOverrides()`. Tests that need specific
-// IPC behavior use `mockIpc("gateway")` (`.on`, `.setDefaults`,
+// IPC behavior use `useGatewayRequests()` (`.on`, `.setDefaults`,
 // `.failConnect`, `.failFirstN`).
 installGatewayIpcMock();
 
-// requests-mock channels (mockIpc/mockHttp) are per-test by construction:
+// requests-mock channels (useGatewayRequests/mockHttp) are per-test by construction:
 // clear registrations + history and restore fetch after every test.
 afterEach(() => {
   resetRequestMockChannels();

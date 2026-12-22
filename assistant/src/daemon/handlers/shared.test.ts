@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -13,10 +13,15 @@ import { REDACTED_SENTINEL_OPEN } from "@mycadet/service-contracts/redacted-cred
 import pino from "pino";
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import {
+  asConversation,
+  mockChannelCapabilities,
+} from "../../__tests__/helpers/mock-conversation.js";
 import { createMockProvider } from "../../__tests__/helpers/mock-provider.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 import {
   OPENAI_PROJECT_KEY_REDACTION_MARKER,
   SYNTHETIC_OPAQUE_CREDENTIAL,
@@ -43,6 +48,11 @@ import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { ContentBlock } from "../../providers/types.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
+import {
+  clear as clearPendingInteractions,
+  getAll as getPendingInteractions,
+  resolvePendingInteraction,
+} from "../../runtime/pending-interactions.js";
 import type { ResolvedRevealCandidate } from "../chat-credential-redaction.js";
 import type {
   EventHandlerDeps,
@@ -612,8 +622,6 @@ describe("annotatePersistedAssistantMessage — risk-option arrays (Phase B)", (
  * reopen. The renderHistoryContent tests below cover the read path.
  */
 
-// ── Imports (after mocks) ─────────────────────────────────────────────────────
-
 beforeAll(async () => {
   await initializeDb();
 });
@@ -899,72 +907,36 @@ describe("buildPersistedAssistantContent — persisted-text redaction", () => {
 describe("requestSecretStandalone channel gate", () => {
   afterAll(() => setBroadcastOverrideForTesting());
   let broadcastMessages: AssistantEvent[] = [];
-  const _piStore = new Map<string, { rpcResolve?: (value: unknown) => void }>();
-  // Controls the gateway mint result for the collection-link fallback.
+  const registry = useConversationRegistry();
+  const gateway = useGatewayRequests();
   let gatewayMintResult: unknown;
-  let gatewayMintCalls: Array<{ method: string; params: unknown }> = [];
-  // Controls what the conversation registry returns for the test conversation.
-  // The shape only needs the capability fields `conversationSupportsDynamicUi`
-  // projects — the real projection is a dependency-free leaf and runs unmocked.
-  let registeredConversation:
-    | {
-        currentTurnChannelCapabilities?: { supportsDynamicUi: boolean };
-        channelCapabilities?: { supportsDynamicUi: boolean };
-      }
-    | undefined;
-  beforeAll(async () => {
+  afterEach(() => clearPendingInteractions());
+  beforeAll(() => {
     // A short permission timeout keeps a leaked prompt from lingering; the default
     // `secretDetection.allowOneTimeSend` (false) drives the broadcast field.
     setConfig("timeouts", { secretPromptTimeoutSec: 0.01 });
 
-    setBroadcastOverrideForTesting((msg: AssistantEvent) =>
-      broadcastMessages.push(msg),
-    );
-
-    const pendingInteractions =
-      await import("../../runtime/pending-interactions.js");
-    mock.module("../../runtime/pending-interactions.js", () => ({
-      ...pendingInteractions,
-      register: (id: string, entry: object) => _piStore.set(id, entry),
-      resolvePendingInteraction: (id: string) => {
-        const e = _piStore.get(id);
-        _piStore.delete(id);
-        return e;
-      },
-      get: (id: string) => _piStore.get(id),
-      getAll: () => [..._piStore.values()],
-      getByConversation: () => [],
-      getByKind: () => [],
-      removeByConversation: () => {},
-      clear: () => _piStore.clear(),
-    }));
-
-    mock.module("../../ipc/gateway-client.js", () => ({
-      ipcCall: async (method: string, params?: unknown) => {
-        gatewayMintCalls.push({ method, params });
-        return gatewayMintResult;
-      },
-    }));
-
-    mock.module("../conversation-registry.js", () => ({
-      findConversation: (conversationId: string | undefined) =>
-        conversationId === "conv-1" ? registeredConversation : undefined,
-    }));
+    setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+      if (msg.type === "secret_request") {
+        broadcastMessages.push(msg);
+      }
+    });
   });
   beforeEach(() => {
     broadcastMessages = [];
-    _piStore.clear();
-    registeredConversation = undefined;
     gatewayMintResult = undefined;
-    gatewayMintCalls = [];
+    gateway.on("create_credential_request", () => gatewayMintResult);
   });
 
   test("short-circuits with unsupported_channel for a non-dynamic-UI conversation", async () => {
     // GIVEN the target conversation's channel cannot render dynamic UI and
     // the gateway cannot mint a collection link (unreachable)
-    registeredConversation = {
-      channelCapabilities: { supportsDynamicUi: false },
-    };
+    registry.register("conv-1", {
+      channelCapabilities: mockChannelCapabilities({
+        channel: "telegram",
+        supportsDynamicUi: false,
+      }),
+    });
 
     // WHEN a standalone prompt is scoped to that conversation
     const result = await requestSecretStandalone({
@@ -979,14 +951,17 @@ describe("requestSecretStandalone channel gate", () => {
     expect(result.error).toBe("unsupported_channel");
     expect(result.collectionUrl).toBeUndefined();
     expect(broadcastMessages).toHaveLength(0);
-    expect(_piStore.size).toBe(0);
+    expect(getPendingInteractions().length).toBe(0);
   });
 
   test("returns a one-time collection link when the gateway can mint one", async () => {
     // GIVEN a non-dynamic-UI conversation and a gateway that mints links
-    registeredConversation = {
-      channelCapabilities: { supportsDynamicUi: false },
-    };
+    registry.register("conv-1", {
+      channelCapabilities: mockChannelCapabilities({
+        channel: "telegram",
+        supportsDynamicUi: false,
+      }),
+    });
     gatewayMintResult = {
       ok: true,
       token: "tok",
@@ -1010,8 +985,8 @@ describe("requestSecretStandalone channel gate", () => {
     );
     expect(result.collectionExpiresAt).toBe(1234);
     expect(broadcastMessages).toHaveLength(0);
-    expect(_piStore.size).toBe(0);
-    expect(gatewayMintCalls).toEqual([
+    expect(getPendingInteractions().length).toBe(0);
+    expect(gateway.calls()).toEqual([
       {
         method: "create_credential_request",
         params: {
@@ -1025,9 +1000,12 @@ describe("requestSecretStandalone channel gate", () => {
 
   test("carries the credential policy onto the gateway row at mint time", async () => {
     // GIVEN a non-dynamic-UI conversation and a prompt carrying policy
-    registeredConversation = {
-      channelCapabilities: { supportsDynamicUi: false },
-    };
+    registry.register("conv-1", {
+      channelCapabilities: mockChannelCapabilities({
+        channel: "telegram",
+        supportsDynamicUi: false,
+      }),
+    });
     gatewayMintResult = {
       ok: true,
       token: "tok",
@@ -1050,10 +1028,10 @@ describe("requestSecretStandalone channel gate", () => {
     });
 
     // THEN the mint call carries the policy as JSON for the gateway row
-    expect(gatewayMintCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
     const params = z
       .looseObject({ policyJson: z.string().optional() })
-      .parse(gatewayMintCalls[0]!.params);
+      .parse(gateway.calls()[0]!.params);
     expect(JSON.parse(params.policyJson ?? "{}")).toEqual({
       usageDescription: "Billing lookups",
       allowedTools: ["make_authenticated_request"],
@@ -1066,9 +1044,12 @@ describe("requestSecretStandalone channel gate", () => {
 
   test("falls back to a plain unsupported_channel when minting is refused", async () => {
     // GIVEN the gateway refuses to mint (no public URL)
-    registeredConversation = {
-      channelCapabilities: { supportsDynamicUi: false },
-    };
+    registry.register("conv-1", {
+      channelCapabilities: mockChannelCapabilities({
+        channel: "telegram",
+        supportsDynamicUi: false,
+      }),
+    });
     gatewayMintResult = { ok: false, error: "no_public_base_url" };
 
     // WHEN a standalone prompt is scoped to that conversation
@@ -1086,9 +1067,12 @@ describe("requestSecretStandalone channel gate", () => {
 
   test("broadcasts for a conversation whose channel supports dynamic UI", async () => {
     // GIVEN the target conversation's channel renders dynamic UI
-    registeredConversation = {
-      channelCapabilities: { supportsDynamicUi: true },
-    };
+    registry.register("conv-1", {
+      channelCapabilities: mockChannelCapabilities({
+        channel: "telegram",
+        supportsDynamicUi: true,
+      }),
+    });
 
     // WHEN a standalone prompt is scoped to that conversation
     const promise = requestSecretStandalone({
@@ -1103,7 +1087,9 @@ describe("requestSecretStandalone channel gate", () => {
     expect(broadcastMessages[0]!.type).toBe("secret_request");
 
     // Settle the pending prompt so the test does not leak a timer.
-    const entry = [..._piStore.values()][0];
+    const [entry] = getPendingInteractions();
+    assert(entry);
+    resolvePendingInteraction(entry.requestId, "answered");
     entry?.rpcResolve?.({ value: "v", delivery: "store" });
     await promise;
   });
@@ -1133,12 +1119,12 @@ describe("requestSecretStandalone channel gate", () => {
 
     // THEN nothing is broadcast or registered and the link is returned
     expect(broadcastMessages).toHaveLength(0);
-    expect(_piStore.size).toBe(0);
+    expect(getPendingInteractions().length).toBe(0);
     expect(result.error).toBe("unsupported_channel");
     expect(result.collectionUrl).toBe(
       "https://x.test/assistant/credentials/enter#token=tok",
     );
-    expect(gatewayMintCalls).toHaveLength(1);
+    expect(gateway.calls()).toHaveLength(1);
   });
 
   test("broadcasts when the conversation is not loaded in the registry", async () => {
@@ -1149,7 +1135,6 @@ describe("requestSecretStandalone channel gate", () => {
      * connected desktop/web client.
      */
     // GIVEN no conversation is registered for the id
-    registeredConversation = undefined;
 
     // WHEN a standalone prompt is scoped to the unknown conversation
     const promise = requestSecretStandalone({
@@ -1162,7 +1147,9 @@ describe("requestSecretStandalone channel gate", () => {
     // THEN the secret_request is broadcast
     expect(broadcastMessages).toHaveLength(1);
 
-    const entry = [..._piStore.values()][0];
+    const [entry] = getPendingInteractions();
+    assert(entry);
+    resolvePendingInteraction(entry.requestId, "answered");
     entry?.rpcResolve?.({ value: "v", delivery: "store" });
     await promise;
   });

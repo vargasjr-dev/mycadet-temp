@@ -28,6 +28,7 @@ import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import {
   resetVerificationSessionsSim,
   updateSessionDelivery,
@@ -101,23 +102,7 @@ globalThis.fetch = fetchMock(
   },
 );
 
-// Gateway IPC mock — session lifecycle now goes through the gateway session
-// client; delegate verification_sessions_* methods to the local-service sim
-// so the flows under test keep reading/writing the local test DB.
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCallPersistent: async (
-    method: string,
-    params?: Record<string, unknown>,
-  ) => {
-    const { handleVerificationSessionsIpc, isVerificationSessionsIpcMethod } =
-      await import("../__tests__/helpers/verification-sessions-ipc-sim.js");
-    if (isVerificationSessionsIpcMethod(method)) {
-      return handleVerificationSessionsIpc(method, params);
-    }
-    return { ok: true };
-  },
-  ipcCall: async () => null,
-}));
+useVerificationSessionRequests();
 
 // Guardian-delivery reader mock — the inbound challenge guard reads guardian
 // existence from the gateway. These tests seed no binding, so report an empty

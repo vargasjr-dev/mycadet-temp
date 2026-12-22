@@ -23,23 +23,11 @@ import type { VerificationSessionWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
-type IpcCall = { method: string; params?: Record<string, unknown> };
-
-let ipcCalls: IpcCall[] = [];
 let ipcResponse: unknown;
 let ipcError: Error | null = null;
 
-const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    if (ipcError) {
-      throw ipcError;
-    }
-    return ipcResponse;
-  },
-);
-const actualGatewayClient = await import("../ipc/gateway-client.js");
 let channelGuardianSuiteActive = false;
 
 async function channelGuardianIpc(
@@ -80,18 +68,18 @@ async function channelGuardianIpc(
   };
 }
 
-mock.module("../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcCallPersistent: async (
-    method: string,
-    params?: Record<string, unknown>,
-  ) => {
-    if (channelGuardianSuiteActive) {
-      return channelGuardianIpc(method, params);
-    }
-    return ipcCallPersistentMock(method, params);
-  },
-}));
+const gateway = useGatewayRequests();
+beforeEach(() => {
+  gateway.on(
+    /^(verification_sessions_|mark_channel_revoked$)/,
+    ({ method, params }) => {
+      if (channelGuardianSuiteActive) {
+        return channelGuardianIpc(method, params);
+      }
+      return ipcError ?? ipcResponse;
+    },
+  );
+});
 
 const client = await import("./gateway-verification-sessions.js");
 const { composeApprovalMessage } =
@@ -133,7 +121,6 @@ const GENERIC_VERIFY_FAILED = composeApprovalMessage({
 });
 
 beforeEach(() => {
-  ipcCalls = [];
   ipcResponse = undefined;
   ipcError = null;
 });
@@ -153,7 +140,7 @@ describe("createInboundVerificationSession", () => {
       "conv-xyz",
     );
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_create_inbound",
         params: { channel: "telegram", sourceConversationId: "conv-xyz" },
@@ -206,8 +193,10 @@ describe("createOutboundSession", () => {
       verificationPurpose: "guardian",
     });
 
-    expect(ipcCalls[0]?.method).toBe("verification_sessions_create_outbound");
-    expect(ipcCalls[0]?.params).toEqual({
+    expect(gateway.calls()[0]?.method).toBe(
+      "verification_sessions_create_outbound",
+    );
+    expect(gateway.calls()[0]?.params).toEqual({
       channel: "phone",
       expectedPhoneE164: "+15555550123",
       destinationAddress: "+15555550123",
@@ -255,8 +244,10 @@ describe("createOutboundSessionConditional", () => {
       ifNoneActiveForExternalUserId: "user-1",
     });
 
-    expect(ipcCalls[0]?.method).toBe("verification_sessions_create_outbound");
-    expect(ipcCalls[0]?.params).toEqual({
+    expect(gateway.calls()[0]?.method).toBe(
+      "verification_sessions_create_outbound",
+    );
+    expect(gateway.calls()[0]?.params).toEqual({
       channel: "telegram",
       requireSourceSessionPending: "bootstrap-1",
       ifNoneActiveForExternalUserId: "user-1",
@@ -299,7 +290,7 @@ describe("session lookups", () => {
 
     const result = await client.getPendingSession("telegram");
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_get_pending",
         params: { channel: "telegram" },
@@ -321,7 +312,7 @@ describe("session lookups", () => {
     });
     ipcResponse = session;
     expect(await client.findActiveSession("phone")).toEqual(session);
-    expect(ipcCalls[0]).toEqual({
+    expect(gateway.calls()[0]).toEqual({
       method: "verification_sessions_find_active",
       params: { channel: "phone" },
     });
@@ -362,7 +353,7 @@ describe("resolveBootstrapToken", () => {
       "raw-deep-link-token",
     );
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_resolve_bootstrap",
         params: { channel: "telegram", token: "raw-deep-link-token" },
@@ -383,7 +374,7 @@ describe("session mutations", () => {
   test("bindSessionIdentity sends identity fields and resolves on ok", async () => {
     ipcResponse = { ok: true };
     await client.bindSessionIdentity("sess-1", "user-123", "chat-456");
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_bind_identity",
         params: {
@@ -401,8 +392,10 @@ describe("session mutations", () => {
       consumedByExternalUserId: "user-123",
       consumedByChatId: "chat-456",
     });
-    expect(ipcCalls[0]?.method).toBe("verification_sessions_update_status");
-    expect(ipcCalls[0]?.params).toEqual({
+    expect(gateway.calls()[0]?.method).toBe(
+      "verification_sessions_update_status",
+    );
+    expect(gateway.calls()[0]?.params).toEqual({
       sessionId: "sess-1",
       status: "consumed",
       consumedByExternalUserId: "user-123",
@@ -413,7 +406,7 @@ describe("session mutations", () => {
   test("updateSessionStatus works without extra fields", async () => {
     ipcResponse = { ok: true };
     await client.updateSessionStatus("sess-1", "revoked");
-    expect(ipcCalls[0]?.params).toEqual({
+    expect(gateway.calls()[0]?.params).toEqual({
       sessionId: "sess-1",
       status: "revoked",
       consumedByExternalUserId: undefined,
@@ -424,7 +417,7 @@ describe("session mutations", () => {
   test("updateSessionDelivery sends delivery tracking fields", async () => {
     ipcResponse = { ok: true };
     await client.updateSessionDelivery("sess-1", 1_700_000_100_000, 2, null);
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_update_delivery",
         params: {
@@ -440,7 +433,7 @@ describe("session mutations", () => {
   test("revokePendingSessions sends the channel", async () => {
     ipcResponse = { ok: true };
     await client.revokePendingSessions("phone");
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_revoke_pending",
         params: { channel: "phone" },
@@ -482,7 +475,7 @@ describe("countRecentSendsToDestination", () => {
       60_000,
     );
     expect(count).toBe(3);
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: "verification_sessions_count_recent_sends",
         params: {
@@ -520,7 +513,7 @@ describe("validateAndConsumeVerification", () => {
         "+15555550123",
       ),
     ).toEqual({ success: true, verificationType: "guardian" });
-    expect(ipcCalls[0]).toEqual({
+    expect(gateway.calls()[0]).toEqual({
       method: "verification_sessions_validate_consume",
       params: {
         channel: "phone",

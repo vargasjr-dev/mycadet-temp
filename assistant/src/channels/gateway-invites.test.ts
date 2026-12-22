@@ -7,31 +7,14 @@ import assert from "node:assert/strict";
  * rejection, and unchanged propagation of transport errors (fail-closed —
  * an `IpcCallError` keeps its gateway statusCode for the relay routes).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { INVITES_IPC_METHODS } from "@mycadet/gateway-client";
 import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 
-type IpcCall = { method: string; params?: Record<string, unknown> };
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
-let ipcCalls: IpcCall[] = [];
-let ipcResponse: unknown;
-let ipcError: Error | null = null;
-
-const ipcCallPersistentMock = mock(
-  async (method: string, params?: Record<string, unknown>) => {
-    ipcCalls.push({ method, params });
-    if (ipcError) {
-      throw ipcError;
-    }
-    return ipcResponse;
-  },
-);
-const actualGatewayClient = await import("../ipc/gateway-client.js");
-mock.module("../ipc/gateway-client.js", () => ({
-  ...actualGatewayClient,
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+const gateway = useGatewayRequests();
 
 const client = await import("./gateway-invites.js");
 
@@ -43,22 +26,16 @@ const inviteRow = {
   useCount: 0,
 };
 
-beforeEach(() => {
-  ipcCalls = [];
-  ipcResponse = undefined;
-  ipcError = null;
-});
-
 describe("listInvites", () => {
   test("relays invites_list with only the provided filters", async () => {
-    ipcResponse = { invites: [inviteRow] };
+    gateway.on(INVITES_IPC_METHODS.list, { invites: [inviteRow] });
 
     const invites = await client.listInvites({
       sourceChannel: "telegram",
       status: "active",
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: INVITES_IPC_METHODS.list,
         params: { sourceChannel: "telegram", status: "active" },
@@ -68,17 +45,19 @@ describe("listInvites", () => {
   });
 
   test("sends empty params when no filters are given", async () => {
-    ipcResponse = { invites: [] };
+    gateway.on(INVITES_IPC_METHODS.list, { invites: [] });
 
     await client.listInvites();
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       { method: INVITES_IPC_METHODS.list, params: {} },
     ]);
   });
 
   test("rejects a malformed response", async () => {
-    ipcResponse = { invites: [{ sourceChannel: "telegram" }] };
+    gateway.on(INVITES_IPC_METHODS.list, {
+      invites: [{ sourceChannel: "telegram" }],
+    });
 
     await expect(client.listInvites()).rejects.toThrow(
       "malformed invites_list response",
@@ -88,10 +67,10 @@ describe("listInvites", () => {
 
 describe("createInvite", () => {
   test("relays invites_create and returns the one-time payload", async () => {
-    ipcResponse = {
+    gateway.on(INVITES_IPC_METHODS.create, {
       invite: { ...inviteRow, token: "raw-tok" },
       rawToken: "raw-tok",
-    };
+    });
 
     const result = await client.createInvite({
       contactId: "c1",
@@ -100,7 +79,7 @@ describe("createInvite", () => {
       maxUses: 2,
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: INVITES_IPC_METHODS.create,
         params: {
@@ -118,7 +97,9 @@ describe("createInvite", () => {
   });
 
   test("tolerates an absent rawToken (voice invites)", async () => {
-    ipcResponse = { invite: { ...inviteRow, sourceChannel: "phone" } };
+    gateway.on(INVITES_IPC_METHODS.create, {
+      invite: { ...inviteRow, sourceChannel: "phone" },
+    });
 
     const result = await client.createInvite({
       contactId: "c1",
@@ -129,7 +110,7 @@ describe("createInvite", () => {
   });
 
   test("rejects a malformed response", async () => {
-    ipcResponse = { invite: { id: "inv-1" } };
+    gateway.on(INVITES_IPC_METHODS.create, { invite: { id: "inv-1" } });
 
     await expect(
       client.createInvite({ contactId: "c1", sourceChannel: "telegram" }),
@@ -139,18 +120,20 @@ describe("createInvite", () => {
 
 describe("revokeInvite", () => {
   test("relays invites_revoke and returns the sanitized row", async () => {
-    ipcResponse = { invite: { ...inviteRow, status: "revoked" } };
+    gateway.on(INVITES_IPC_METHODS.revoke, {
+      invite: { ...inviteRow, status: "revoked" },
+    });
 
     const invite = await client.revokeInvite("inv-1");
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       { method: INVITES_IPC_METHODS.revoke, params: { id: "inv-1" } },
     ]);
     expect(invite).toEqual({ ...inviteRow, status: "revoked" });
   });
 
   test("rejects a malformed response", async () => {
-    ipcResponse = { ok: true };
+    gateway.on(INVITES_IPC_METHODS.revoke, { ok: true });
 
     await expect(client.revokeInvite("inv-1")).rejects.toThrow(
       "malformed invites_revoke response",
@@ -160,11 +143,11 @@ describe("revokeInvite", () => {
 
 describe("redeemInviteByToken", () => {
   test("relays the token branch and returns the parsed payload", async () => {
-    ipcResponse = {
+    gateway.on(INVITES_IPC_METHODS.redeem, {
       ok: true,
       invite: { ...inviteRow, status: "redeemed" },
       type: "redeemed",
-    };
+    });
 
     const result = await client.redeemInviteByToken({
       token: "raw-tok",
@@ -173,7 +156,7 @@ describe("redeemInviteByToken", () => {
       displayName: "Alice",
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: INVITES_IPC_METHODS.redeem,
         params: {
@@ -188,7 +171,11 @@ describe("redeemInviteByToken", () => {
   });
 
   test("rejects a response with an off-contract type", async () => {
-    ipcResponse = { ok: true, invite: inviteRow, type: "maybe" };
+    gateway.on(INVITES_IPC_METHODS.redeem, {
+      ok: true,
+      invite: inviteRow,
+      type: "maybe",
+    });
 
     await expect(
       client.redeemInviteByToken({ token: "t", sourceChannel: "telegram" }),
@@ -198,11 +185,11 @@ describe("redeemInviteByToken", () => {
 
 describe("redeemInviteByVoiceCode", () => {
   test("relays the voice branch with the assistantId passthrough", async () => {
-    ipcResponse = {
+    gateway.on(INVITES_IPC_METHODS.redeem, {
       ok: true,
       type: "already_member",
       memberId: "ct-1",
-    };
+    });
 
     const result = await client.redeemInviteByVoiceCode({
       callerExternalUserId: "+15555550100",
@@ -210,7 +197,7 @@ describe("redeemInviteByVoiceCode", () => {
       assistantId: "asst-1",
     });
 
-    expect(ipcCalls).toEqual([
+    expect(gateway.calls()).toEqual([
       {
         method: INVITES_IPC_METHODS.redeem,
         params: {
@@ -228,7 +215,7 @@ describe("redeemInviteByVoiceCode", () => {
   });
 
   test("rejects a malformed response", async () => {
-    ipcResponse = { ok: true };
+    gateway.on(INVITES_IPC_METHODS.redeem, { ok: true });
 
     await expect(
       client.redeemInviteByVoiceCode({
@@ -241,10 +228,13 @@ describe("redeemInviteByVoiceCode", () => {
 
 describe("transport failures", () => {
   test("an IpcCallError propagates unchanged (statusCode preserved)", async () => {
-    ipcError = new IpcCallError("Invite not found", {
-      statusCode: 404,
-      errorCode: "NOT_FOUND",
-    });
+    gateway.on(
+      INVITES_IPC_METHODS.revoke,
+      new IpcCallError("Invite not found", {
+        statusCode: 404,
+        errorCode: "NOT_FOUND",
+      }),
+    );
 
     try {
       await client.revokeInvite("missing");
