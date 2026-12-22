@@ -10,7 +10,6 @@ import { APP_HOST, APP_PROTOCOL } from "./app-config";
 import { registerAppProtocol } from "./app-protocol-forward";
 import { BUNDLES_DIR_NAME, CADET_PROTOCOL } from "./bundle-platform";
 import { registerCadetProtocol } from "./cadet-protocol";
-import { installLocalVoiceGateway } from "./local-voice-gateway";
 import { installGatewayRequestGuard } from "./gateway-request-guard";
 import { installPermissionHandler } from "./permissions";
 import { installCsp } from "./csp";
@@ -236,7 +235,6 @@ export const startApp = async (inputs: DesktopAppInputs): Promise<void> => {
       // app protocol (dev reads the source-tree dists), so the handler and
       // the gateway guard register unconditionally.
       registerAppProtocol(inputs.interfaceId);
-      installLocalVoiceGateway();
       installGatewayRequestGuard({
         appOrigin: { protocol: `${APP_PROTOCOL}:`, host: APP_HOST },
         resolveAllowedOrigin,
