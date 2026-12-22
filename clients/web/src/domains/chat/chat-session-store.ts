@@ -48,6 +48,7 @@ export interface ChatSessionState {
 
   error: ChatError | null;
   notice: ChatError | null;
+  dismissedMemoryNotice: string | null;
   isLoadingHistory: boolean;
 
   // --- Pagination ---
@@ -124,6 +125,7 @@ export interface ChatSessionActions {
   setNotice: (
     updater: ChatError | null | ((prev: ChatError | null) => ChatError | null),
   ) => void;
+  dismissNotice: () => void;
   setIsLoadingHistory: (value: boolean) => void;
   setTranscriptPagination: (
     updater:
@@ -221,6 +223,7 @@ function initialState(): ChatSessionState {
     optimisticSends: [],
     error: null,
     notice: null,
+    dismissedMemoryNotice: null,
     isLoadingHistory: true,
     transcriptPagination: { ...INITIAL_PAGINATION },
     contextWindowUsage: null,
@@ -348,7 +351,27 @@ const useChatSessionStoreBase = create<ChatSessionStore>()((set, get) => ({
     set((s) => ({ error: applyUpdater(s.error, updater) })),
 
   setNotice: (updater) =>
-    set((s) => ({ notice: applyUpdater(s.notice, updater) })),
+    set((s) => {
+      const notice = applyUpdater(s.notice, updater);
+      if (notice?.errorCategory !== "memory_v3_degraded") {
+        return { notice };
+      }
+      // A changed cause or loss of even core memories warrants a fresh warning.
+      if (notice.message === s.dismissedMemoryNotice) {
+        return s;
+      }
+      return { notice, dismissedMemoryNotice: null };
+    }),
+
+  // Sending also clears the banner. Only an explicit dismissal silences repeats.
+  dismissNotice: () =>
+    set((s) => ({
+      notice: null,
+      dismissedMemoryNotice:
+        s.notice?.errorCategory === "memory_v3_degraded"
+          ? s.notice.message
+          : s.dismissedMemoryNotice,
+    })),
 
   setIsLoadingHistory: (value) => set({ isLoadingHistory: value }),
 
@@ -465,6 +488,7 @@ const useChatSessionStoreBase = create<ChatSessionStore>()((set, get) => ({
         ? state.error
         : null,
       notice: null,
+      dismissedMemoryNotice: null,
       isLoadingHistory: true,
       transcriptPagination: { ...INITIAL_PAGINATION },
       contextWindowUsage: usageByConversation.get(activeConversationId) ?? null,

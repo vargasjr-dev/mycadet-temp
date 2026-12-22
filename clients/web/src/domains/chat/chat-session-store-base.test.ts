@@ -67,6 +67,8 @@ beforeEach(() => {
   resetSseDebugStateForTests();
   useChatSessionStore.setState({
     snapshot: null,
+    notice: null,
+    dismissedMemoryNotice: null,
     optimisticSends: [],
     previousConversationId: null,
     previousAssistantId: null,
@@ -81,6 +83,8 @@ afterEach(() => {
   resetSseDebugStateForTests();
   useChatSessionStore.setState({
     snapshot: null,
+    notice: null,
+    dismissedMemoryNotice: null,
     optimisticSends: [],
     previousConversationId: null,
     previousAssistantId: null,
@@ -90,6 +94,46 @@ afterEach(() => {
   useComposerStore.getState().setInput("");
   useTurnStore.getState().resetTurn();
   useInteractionStore.getState().resetAll({ assistantChanged: true });
+});
+
+describe("memory selection notices", () => {
+  const warning = {
+    message: "Core memories only. The provider returned HTTP 400.",
+    errorCategory: "memory_v3_degraded",
+    code: "UNKNOWN",
+  };
+
+  test("only an explicit dismissal suppresses identical warnings in this chat", () => {
+    store().switchToConversation({ assistantId: "a", activeConversationId: CONV });
+    store().setNotice(warning);
+    store().setNotice(null);
+    store().setNotice(warning);
+    expect(store().notice).toEqual(warning);
+
+    store().dismissNotice();
+    store().setNotice(null);
+    store().setNotice({ ...warning });
+    expect(store().notice).toBeNull();
+
+    store().switchToConversation({ assistantId: "a", activeConversationId: "other" });
+    store().setNotice(warning);
+    expect(store().notice).toEqual(warning);
+  });
+
+  test("a repeated warning leaves billing intact and changed failures surface", () => {
+    store().setNotice(warning);
+    store().dismissNotice();
+    const billing = { message: "Add credits", code: "PROVIDER_BILLING" };
+    store().setNotice(billing);
+    store().setNotice(warning);
+    expect(store().notice).toEqual(billing);
+
+    const other = { ...warning, message: "Memory is unavailable." };
+    store().setNotice(other);
+    expect(store().notice).toEqual(other);
+    store().setNotice(warning);
+    expect(store().notice).toEqual(warning);
+  });
 });
 
 describe("chat-session-store - snapshot + optimistic", () => {

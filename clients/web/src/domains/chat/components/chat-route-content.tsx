@@ -701,7 +701,9 @@ export function ChatMainPanel({
             ) ??
             (isCloudCredentialChatError(notice)
               ? buildReprovisionAssistantKeyAction()
-              : undefined),
+              : notice.errorCategory === "memory_v3_degraded"
+                ? doctorAction
+                : undefined),
         }
       : null;
   const genericChatBanner = genericChatError ?? genericChatNotice;
@@ -712,7 +714,7 @@ export function ChatMainPanel({
     if (hasGenericChatError) {
       useChatSessionStore.getState().setError(null);
     } else {
-      useChatSessionStore.getState().setNotice(null);
+      useChatSessionStore.getState().dismissNotice();
     }
   }, [hasGenericChatError]);
 

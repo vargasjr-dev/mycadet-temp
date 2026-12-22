@@ -488,6 +488,12 @@ describe("memoryV3Injector: frozen net-new sections", () => {
       selectorRan: false,
       selectorFailure: new MemoryV3RetrievalUnavailableError(
         "selector unavailable",
+        {
+          reason: "provider_error",
+          cause: Object.assign(new Error("private provider response"), {
+            statusCode: 400,
+          }),
+        },
       ),
     });
 
@@ -503,7 +509,7 @@ describe("memoryV3Injector: frozen net-new sections", () => {
         source: "memory_v3",
         code: "UNKNOWN",
         userMessage:
-          "Memory selection is temporarily unavailable, so this response draws only on your core memories. You can retry in a moment.",
+          "Memory selection is temporarily unavailable, so this response draws only on your core memories. The memory provider returned HTTP 400.",
         errorCategory: "memory_v3_degraded",
       },
     ]);
