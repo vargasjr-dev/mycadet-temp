@@ -63,7 +63,7 @@ const API_GROUPS: ApiGroup[] = [
         {
           name: "InteractionRequest",
           kind: "type",
-          desc: "Each button has a plain-text label. Its command is an argument array such as [\"gym\", \"lessons\", \"accept\"]. The host runs the named executable from the plugin’s bin directory without a shell. The host records the plugin as owner. An optional resource declares the type and ID of the object saved on acceptance. The ID defaults to requestId.",
+          desc: "Each button has a plain-text label. Its command is an argument array such as [\"gym\", \"lessons\", \"accept\"]. The host runs the named executable from the plugin’s bin directory without a shell. The host records the plugin as owner.",
         },
         {
           name: "InteractionResult",

@@ -20,22 +20,10 @@ export function requireConversation(conversationId: string) {
 export async function persistResponse(
   conversationId: string,
   requestId: string,
-  { owner, request, responseMessageId: messageId }: StoredInteraction,
+  { owner, responseMessageId: messageId }: StoredInteraction,
   accepted: boolean,
 ) {
-  const resource = accepted && request.resource;
-  const content = JSON.stringify({
-    owner,
-    accepted,
-    ...(resource
-      ? {
-          resource: {
-            type: resource.type,
-            id: resource.id ?? requestId,
-          },
-        }
-      : {}),
-  });
+  const content = JSON.stringify({ owner, accepted });
   await withSqliteRetry(
     async () => {
       // A previous attempt may have committed both rows and crashed before

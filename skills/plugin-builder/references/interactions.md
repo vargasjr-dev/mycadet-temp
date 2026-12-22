@@ -7,7 +7,6 @@ import { requestInteraction } from "@mycadet/plugin-api";
 
 const { requestId } = await requestInteraction({
   title: "Save this note?",
-  resource: { type: "note" },
   fields: [{ type: "textarea", name: "note", value: "Pack lunch" }],
   accept: { label: "Save note", command: ["fieldnotes", "save"] },
   dismiss: { label: "Discard" },
@@ -36,4 +35,4 @@ The input includes `requestId`, `conversationId`, `messageId` and `accepted`. At
 
 Exit zero after saving. A nonzero exit or 30-second timeout leaves the request open for retry. Key writes by request ID so retrying after a crash cannot duplicate a save.
 
-The host reserves the `harness_` prefix for synthetic calls. Registering a tool with that prefix logs a warning and skips that tool. On resolution the host writes the `harness_request_interaction` tool use and its result together. The call ID is `requestId`. The result row has the callback’s `messageId`, which appears in `mergedMessageIds` on the displayed turn. History records the outcome without copying the draft, edited text or commands. If you declare `resource`, acceptance includes a reference to the saved object. The host records provenance in `owner` with kind `plugin` and the plugin name as its ID. The separate `resource` reference identifies the object within that plugin. Its ID defaults to `requestId`. Supply `resource.id` for a different stable key. Use an immutable object so the reference keeps its original meaning. Dismissals omit the resource.
+The host reserves the `harness_` prefix for synthetic calls. Registering a tool with that prefix logs a warning and skips that tool. On resolution the host writes the `harness_request_interaction` tool use and its result together. The call ID is `requestId`. The result row has the callback’s `messageId`, which appears in `mergedMessageIds` on the displayed turn. The result contains only `owner` and `accepted`. The plugin can store `conversationId` and `messageId` on the saved object to link it to the decision.

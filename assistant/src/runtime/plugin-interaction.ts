@@ -47,13 +47,6 @@ const command = z
       .refine((arg) => !arg.includes("\0")),
   );
 const requestSchema = interactionSchema.safeExtend({
-  // The host supplies the owner. Default the resource ID to the request ID.
-  resource: z
-    .strictObject({
-      type: z.string().trim().min(1).max(128),
-      id: z.string().trim().min(1).max(256).optional(),
-    })
-    .optional(),
   accept: action.extend({ command }),
   dismiss: action.extend({ command: command.optional() }),
 });

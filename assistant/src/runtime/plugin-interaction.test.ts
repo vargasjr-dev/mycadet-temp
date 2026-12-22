@@ -52,7 +52,6 @@ import { handleListMessages } from "./routes/conversation-routes.js";
 const conversationId = "plugin-test";
 const owner = { kind: "plugin", id: "demo" };
 const input: InteractionRequest = {
-  resource: { type: "note" },
   title: "Save this?",
   fields: [{ type: "textarea", name: "feedback", value: "Original" }],
   accept: { label: "Save", command: ["demo", "lessons", "accept"] },
@@ -171,7 +170,6 @@ test("a plugin exits before a later Guardian response and only the stored action
   const result = JSON.stringify({
     owner,
     accepted: true,
-    resource: { type: "note", id: requestId },
   });
   expect(rows[2]).toMatchObject({
     role: "user",
@@ -331,10 +329,7 @@ test("only the host can assign the owner and response message ID", async () => {
 
 test("retry after a failed history write finishes the receipt without repeating the CLI", async () => {
   const { requestId } = await runInPluginContext("demo", () =>
-    requestInteraction(
-      { ...input, resource: { type: "note", id: "custom" } },
-      { conversationId },
-    ),
+    requestInteraction(input, { conversationId }),
   );
   const db = getSqliteFrom(getDb());
   db.exec(
@@ -368,7 +363,6 @@ test("retry after a failed history write finishes the receipt without repeating 
       content: JSON.stringify({
         owner,
         accepted: true,
-        resource: { type: "note", id: "custom" },
       }),
     },
   ]);
@@ -515,7 +509,6 @@ test("a delayed decision stays in the latest turn alongside a card and a real to
       content: JSON.stringify({
         owner,
         accepted: true,
-        resource: { type: "note", id: requestId },
       }),
     },
   ]);
