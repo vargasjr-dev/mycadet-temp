@@ -203,6 +203,54 @@ describe("applyRuntimeInjections re-injection idempotency", () => {
     expect(countTailBlocksWithPrefix(injectedTwice, "<workspace>")).toBe(1);
   });
 
+  test("a compacted tool result continues the active turn without presenting a fresh request", async () => {
+    seedConversation();
+    const history: Message[] = [
+      assistantMsg(
+        "<context_summary>Earlier request: publish</context_summary>",
+      ),
+      userMsg("Check the build"),
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "check", name: "status", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "check", content: "passed" },
+        ],
+      },
+    ];
+    for (const mode of ["full", "minimal"] as const) {
+      const options = {
+        conversationId: FALLBACK_CONVERSATION_ID,
+        reinjection: true,
+        mode,
+      };
+      const first = await applyRuntimeInjections(history, options);
+      const second = await applyRuntimeInjections(
+        stripTailInjectionsForReinjection(first.messages),
+        options,
+      );
+      expect(second.messages.slice(0, -1)).toEqual(history.slice(0, -1));
+      expect(second.messages.at(-1)?.content).toContainEqual(
+        history[3].content[0],
+      );
+      const tail = tailContentTexts(second.messages).join("\n");
+      expect(tail.match(/turn_type: tool_continuation/g)).toHaveLength(1);
+      expect(tail).not.toContain("publish");
+      expect(tail).not.toContain("Check the build");
+
+      const prompt = await applyRuntimeInjections(
+        [...history, userMsg("Check the build")],
+        options,
+      );
+      expect(tailContentTexts(prompt.messages).join("\n")).not.toContain(
+        "tool_continuation",
+      );
+    }
+  });
+
   test("stripping the tail before re-injecting keeps every block single", async () => {
     // GIVEN a fresh turn assembled once
     seedConversation();
