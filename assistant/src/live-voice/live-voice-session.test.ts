@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach } from "bun:test";
 
 import { TrustClass } from "@mycadet/gateway-client";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type {
   VoiceTurnCallbacks,
   VoiceTurnOptions,
@@ -1228,9 +1230,6 @@ let forkMocksActive = false;
 const realConversationStoreModule = {
   ...(await import("../daemon/conversation-store.js")),
 };
-const realLocalActorIdentityModule = {
-  ...(await import("../runtime/local-actor-identity.js")),
-};
 const realLocalPrincipalTrustModule = {
   ...(await import("../runtime/local-principal-trust.js")),
 };
@@ -1303,7 +1302,7 @@ class FakeParentConversation {
 /** The conversation `getOrCreateConversation` hands back. */
 let parentConversation: FakeParentConversation;
 /** `undefined` models an assistant with no local guardian binding. */
-let guardianLookups = 0;
+
 const trustLookups: string[] = [];
 let guardianPrincipalId: string | undefined;
 /** Trust class the local principal resolver returns for that guardian. */
@@ -1319,16 +1318,20 @@ mock.module("../daemon/conversation-store.js", () => ({
       : realConversationStoreModule.getOrCreateConversation(conversationId),
 }));
 
-mock.module("../runtime/local-actor-identity.js", () => ({
-  ...realLocalActorIdentityModule,
-  findLocalGuardianPrincipalId: async () => {
-    if (!forkMocksActive) {
-      return realLocalActorIdentityModule.findLocalGuardianPrincipalId();
-    }
-    guardianLookups++;
-    return guardianPrincipalId;
-  },
-}));
+const gateway = useGatewayRequests();
+useGuardianDeliveryRequests(() =>
+  guardianPrincipalId
+    ? [
+        {
+          channelType: "cadet",
+          contactId: "guardian",
+          address: guardianPrincipalId,
+          principalId: guardianPrincipalId,
+          status: "active",
+        },
+      ]
+    : [],
+);
 
 mock.module("../runtime/local-principal-trust.js", () => ({
   ...realLocalPrincipalTrustModule,
@@ -1495,7 +1498,6 @@ describe("duplex continuation fork-parent hydration", () => {
 describe("live voice turn identity", () => {
   beforeEach(() => {
     forkMocksActive = true;
-    guardianLookups = 0;
     trustLookups.length = 0;
     guardianPrincipalId = "principal-cached";
     resolvedTrustClass = "guardian";
@@ -1513,7 +1515,7 @@ describe("live voice turn identity", () => {
     expect(identity.trustContext).toBeDefined();
     // The gateway's answer, never a second read behind its back. Resolving
     // one here is what let an admitted session run as a different guardian.
-    expect(guardianLookups).toBe(0);
+    expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
     expect(trustLookups).toEqual(["principal-admitted"]);
   });
 

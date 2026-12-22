@@ -21,6 +21,7 @@
 import { mock } from "bun:test";
 
 import { isPlainObject } from "../../util/object.js";
+import { useGuardianRequestStore } from "./gateway-guardian-requests-store-bridge.js";
 
 // ---------------------------------------------------------------------------
 // Module-level processMessage + approval-generators mock.
@@ -64,15 +65,7 @@ mock.module("../../daemon/approval-generators.js", () => ({
   createApprovalConversationGenerator: () => undefined,
 }));
 
-// The inbound pipeline creates guardian requests and delivery rows through
-// the gateway client; tests here have no live gateway, so serve that surface
-// from the in-memory bridge fake (seed/inspect/reset via its `bridgeState`).
-import { gatewayGuardianRequestsStoreBridge } from "./gateway-guardian-requests-store-bridge.js";
-
-mock.module(
-  "../../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 import type { TrustClass, TrustVerdict } from "@mycadet/gateway-client";
 import { isChannelId } from "@mycadet/service-contracts/channels";

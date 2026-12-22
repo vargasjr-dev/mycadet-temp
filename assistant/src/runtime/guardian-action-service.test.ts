@@ -16,14 +16,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import type { GuardianDecisionResult } from "../approvals/guardian-decision-primitive.js";
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 const applyGuardianDecision = mock(
   async (): Promise<GuardianDecisionResult> => ({

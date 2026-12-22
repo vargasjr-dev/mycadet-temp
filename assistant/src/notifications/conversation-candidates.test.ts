@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -36,10 +36,7 @@ import type { NotificationChannel } from "./types.js";
 // The recorder and candidate builder go through the gateway client; serve
 // that surface from the in-memory sim the tests seed.
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 await initializeDb();
 
@@ -165,7 +162,7 @@ describe("buildConversationCandidates guardian enrichment", () => {
       sourceConversationId: convId,
       guardianPrincipalId: TEST_PRINCIPAL,
     });
-    await bridgeState.module.updateGuardianRequest(req.id, {
+    await bridgeState.updateGuardianRequest(req.id, {
       status: "approved",
     });
 

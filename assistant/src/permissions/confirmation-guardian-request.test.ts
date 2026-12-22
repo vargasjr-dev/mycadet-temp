@@ -9,24 +9,20 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import type { AssistantEvent } from "../api/index.js";
+import type { TrustContext } from "../daemon/trust-context-types.js";
+import { createGuardianRequestForConfirmation } from "./confirmation-guardian-request.js";
 
-const createCalls: Array<Record<string, unknown>> = [];
-const expireCalls: string[] = [];
+const gateway = useGatewayRequests();
+useGuardianRequests();
 const bridgeCalls: Array<Record<string, unknown>> = [];
 let confirmationPending = true;
 
 const registry = useConversationRegistry();
-
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  createGuardianRequest: async (params: Record<string, unknown>) => {
-    createCalls.push(params);
-    return { ...params, requestCode: "AB12CD" };
-  },
-  expireGuardianRequest: async (id: string) => {
-    expireCalls.push(id);
-  },
-}));
 
 mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
   bridgeConfirmationRequestToGuardian: async (
@@ -40,14 +36,6 @@ mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
 // passes whether the deadline is read from the resolver or restated as a
 // constant beside it; this value only matches if it is read.
 const APPROVAL_WINDOW_MS = 900_000;
-
-mock.module("../tools/tool-approval-handler.js", () => ({
-  resolveInlineGrantWaitMs: () => APPROVAL_WINDOW_MS,
-}));
-
-import type { AssistantEvent } from "../api/index.js";
-import type { TrustContext } from "../daemon/trust-context-types.js";
-import { createGuardianRequestForConfirmation } from "./confirmation-guardian-request.js";
 
 const MSG = {
   type: "confirmation_request",
@@ -73,8 +61,7 @@ describe("createGuardianRequestForConfirmation", () => {
       } satisfies TrustContext,
       hasPendingConfirmation: () => confirmationPending,
     });
-    createCalls.length = 0;
-    expireCalls.length = 0;
+    setConfig("timeouts", { permissionTimeoutSec: APPROVAL_WINDOW_MS / 1000 });
     bridgeCalls.length = 0;
     confirmationPending = true;
   });
@@ -82,13 +69,13 @@ describe("createGuardianRequestForConfirmation", () => {
   test("creates the gateway row and bridges while the confirmation is pending", async () => {
     await createGuardianRequestForConfirmation(MSG, "conv-1");
 
-    expect(createCalls).toHaveLength(1);
-    expect(createCalls[0]).toMatchObject({
+    expect(gateway.callCount("guardian_requests_create")).toBe(1);
+    expect(gateway.lastCall("guardian_requests_create")!.params).toMatchObject({
       id: "req-conf-1",
       kind: "tool_approval",
       guardianPrincipalId: "principal-1",
     });
-    expect(expireCalls).toHaveLength(0);
+    expect(gateway.callCount("guardian_requests_expire")).toBe(0);
     expect(bridgeCalls).toHaveLength(1);
   });
 
@@ -97,8 +84,10 @@ describe("createGuardianRequestForConfirmation", () => {
     await createGuardianRequestForConfirmation(MSG, "conv-1");
     const after = Date.now();
 
-    expect(createCalls).toHaveLength(1);
-    const expiresAt = z.number().parse(createCalls[0].expiresAt);
+    expect(gateway.callCount("guardian_requests_create")).toBe(1);
+    const expiresAt = z
+      .number()
+      .parse(gateway.lastCall("guardian_requests_create")!.params?.expiresAt);
 
     // Bracketed against the clock either side of the call rather than compared
     // to a single Date.now(), so the assertion cannot flake on a slow tick.
@@ -112,14 +101,19 @@ describe("createGuardianRequestForConfirmation", () => {
       "conv-1",
     );
     await createGuardianRequestForConfirmation(
-      { ...MSG, input: { activity: "Stopping the app" } },
+      {
+        ...MSG,
+        requestId: "req-conf-2",
+        input: { activity: "Stopping the app" },
+      },
       "conv-1",
     );
 
-    expect(createCalls.map((call) => call.activityText)).toEqual([
-      undefined,
-      "Stopping the app",
-    ]);
+    expect(
+      gateway
+        .calls("guardian_requests_create")
+        .map((call) => call.params?.activityText),
+    ).toEqual([undefined, "Stopping the app"]);
   });
 
   test("expires the row and skips the bridge when the confirmation resolved mid-create", async () => {
@@ -127,8 +121,10 @@ describe("createGuardianRequestForConfirmation", () => {
 
     await createGuardianRequestForConfirmation(MSG, "conv-1");
 
-    expect(createCalls).toHaveLength(1);
-    expect(expireCalls).toEqual(["req-conf-1"]);
+    expect(gateway.callCount("guardian_requests_create")).toBe(1);
+    expect(
+      gateway.calls("guardian_requests_expire").map((call) => call.params),
+    ).toEqual([{ id: "req-conf-1" }]);
     expect(bridgeCalls).toHaveLength(0);
   });
 });

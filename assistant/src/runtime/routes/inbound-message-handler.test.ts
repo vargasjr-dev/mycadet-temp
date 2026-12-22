@@ -33,10 +33,9 @@ import { requireObjectRecord } from "../../__tests__/helpers/require-object-reco
 import { seedContactChannel } from "../../__tests__/helpers/seed-contact-channel.js";
 import {
   createOutboundSession,
-  createOutboundSessionGuarded,
   findActiveSession,
-  getPendingSession,
   resetVerificationSessionsSim,
+  useVerificationSessionRequests,
   validateAndConsumeVerification,
 } from "../../__tests__/helpers/verification-sessions-ipc-sim.js";
 import {
@@ -5305,23 +5304,7 @@ describe("inbound routing and trust", () => {
   });
 
   describe("Slack verification sessions", () => {
-    beforeAll(() => {
-      mock.module("../../channels/gateway-verification-sessions.js", () => ({
-        createOutboundSession: async (
-          params: Parameters<typeof createOutboundSession>[0],
-        ) => createOutboundSession(params),
-        createOutboundSessionConditional: async (
-          params: Parameters<typeof createOutboundSessionGuarded>[0],
-        ) => createOutboundSessionGuarded(params),
-        getPendingSession: async (channel: string) =>
-          getPendingSession(channel),
-        findActiveSession: async (
-          channel: string,
-          filter?: Parameters<typeof findActiveSession>[1],
-        ) => findActiveSession(channel, filter),
-      }));
-    });
-
+    useVerificationSessionRequests();
     function seedGatewayGuardian(
       g: Partial<GatewayGuardian> & { channelType: string; address: string },
     ): void {
@@ -6391,21 +6374,8 @@ describe("Trusted contacts across channels", () => {
       composeApprovalMessage: () => "mock approval message",
       composeApprovalMessageGenerative: async () => "mock generative message",
     }));
-    mock.module("../../channels/gateway-verification-sessions.js", () => ({
-      createOutboundSession: async (
-        params: Parameters<typeof createOutboundSession>[0],
-      ) => createOutboundSession(params),
-      createOutboundSessionConditional: async (
-        params: Parameters<typeof createOutboundSessionGuarded>[0],
-      ) => createOutboundSessionGuarded(params),
-      getPendingSession: async (channel: string) => getPendingSession(channel),
-      findActiveSession: async (
-        channel: string,
-        filter?: Parameters<typeof findActiveSession>[1],
-      ) => findActiveSession(channel, filter),
-    }));
   });
-
+  useVerificationSessionRequests();
   const emitSignalCalls: Array<Record<string, unknown>> = [];
 
   // Mock access-request-helper directly to capture notification calls.

@@ -7,8 +7,10 @@
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -22,11 +24,8 @@ await initializeDb();
 
 afterEach(() => clearPendingInteractions());
 
-const createGuardianRequestMock = mock(
-  (params: Record<string, unknown>): Promise<Record<string, unknown>> =>
-    Promise.resolve({ ...params, requestCode: "ABC123" }),
-);
-const expireGuardianRequestMock = mock((_id: string) => Promise.resolve());
+const sim = useGuardianRequests();
+const gateway = useGatewayRequests();
 const bridgeMock = mock((_params: Record<string, unknown>) =>
   Promise.resolve({ bridged: true as const, signalId: "req-1" }),
 );
@@ -39,19 +38,6 @@ function registerRequester(trustContext: TrustContext) {
   registry.register("conv-1", { trustContext, assistantId: "self" });
 }
 
-let rowAfterExpire: Record<string, unknown> | null = null;
-
-// Spread the actual module so transitive importers of names this
-// factory does not stub keep resolving (a partial factory breaks at
-// import time when the graph gains a new named import).
-const actualGatewayGuardianRequests =
-  await import("../channels/gateway-guardian-requests.js");
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  ...actualGatewayGuardianRequests,
-  createGuardianRequest: createGuardianRequestMock,
-  expireGuardianRequest: expireGuardianRequestMock,
-  getGuardianRequestOrNull: (_id: string) => Promise.resolve(rowAfterExpire),
-}));
 mock.module("../approvals/guardian-card-withdrawal.js", () => ({
   withdrawGuardianRequestCards: withdrawCardsMock,
 }));
@@ -103,21 +89,18 @@ function guardianTrustContext(
 }
 
 beforeEach(() => {
-  createGuardianRequestMock.mockClear();
-  expireGuardianRequestMock.mockClear();
   bridgeMock.mockClear();
   withdrawCardsMock.mockClear();
   registerRequester(guardianTrustContext());
   registerPendingInteraction("req-1", { kind: "question" });
-  rowAfterExpire = null;
 });
 
 describe("createGuardianRequestForQuestion gating", () => {
   test("promotes a guardian's single question on a card-capable channel and bridges it", async () => {
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
 
-    expect(createGuardianRequestMock).toHaveBeenCalledTimes(1);
-    expect(createGuardianRequestMock.mock.calls[0]?.[0]).toMatchObject({
+    expect(gateway.callCount("guardian_requests_create")).toBe(1);
+    expect(gateway.lastCall("guardian_requests_create")?.params).toMatchObject({
       id: "req-1",
       kind: "pending_question",
       sourceChannel: "telegram",
@@ -131,7 +114,7 @@ describe("createGuardianRequestForQuestion gating", () => {
       conversationId: "conv-1",
       question: entry,
     });
-    expect(expireGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_expire")).toBe(0);
   });
 
   test("skips multi-question batches", async () => {
@@ -141,13 +124,13 @@ describe("createGuardianRequestForQuestion gating", () => {
       }),
       "conv-1",
     );
-    expect(createGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_create")).toBe(0);
   });
 
   test("skips non-guardian turns", async () => {
     registerRequester(guardianTrustContext({ trustClass: "trusted_contact" }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
-    expect(createGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_create")).toBe(0);
   });
 
   test("skips channels without question-card delivery (whatsapp, cadet)", async () => {
@@ -155,28 +138,26 @@ describe("createGuardianRequestForQuestion gating", () => {
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
     registerRequester(guardianTrustContext({ sourceChannel: "cadet" }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
-    expect(createGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_create")).toBe(0);
   });
 
   test("skips guardian turns with no bound principal", async () => {
     registerRequester(guardianTrustContext({ guardianPrincipalId: undefined }));
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
-    expect(createGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_create")).toBe(0);
   });
 
   test("expires the row instead of bridging when the prompt already resolved", async () => {
     resolvePendingInteraction("req-1", "answered");
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
 
-    expect(createGuardianRequestMock).toHaveBeenCalledTimes(1);
-    expect(expireGuardianRequestMock).toHaveBeenCalledTimes(1);
+    expect(gateway.callCount("guardian_requests_create")).toBe(1);
+    expect(gateway.callCount("guardian_requests_expire")).toBe(1);
     expect(bridgeMock).not.toHaveBeenCalled();
   });
 
   test("never throws when the gateway create fails", async () => {
-    createGuardianRequestMock.mockImplementationOnce(() =>
-      Promise.reject(new Error("gateway down")),
-    );
+    gateway.on("guardian_requests_create", new Error("gateway down"));
     await expect(
       createGuardianRequestForQuestion(makeEvent(), "conv-1"),
     ).resolves.toBeUndefined();
@@ -186,17 +167,13 @@ describe("createGuardianRequestForQuestion gating", () => {
 describe("settlePromotedQuestionRequest", () => {
   test("expires the promoted row and withdraws its cards once", async () => {
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
-    rowAfterExpire = {
-      id: "req-1",
-      kind: "pending_question",
-      status: "expired",
-    };
-
     settlePromotedQuestionRequest("req-1");
     await flush();
 
-    expect(expireGuardianRequestMock).toHaveBeenCalledTimes(1);
-    expect(expireGuardianRequestMock.mock.calls[0]?.[0]).toBe("req-1");
+    expect(gateway.callCount("guardian_requests_expire")).toBe(1);
+    expect(gateway.lastCall("guardian_requests_expire")?.params).toEqual({
+      id: "req-1",
+    });
     expect(withdrawCardsMock).toHaveBeenCalledTimes(1);
     expect(withdrawCardsMock.mock.calls[0]?.[0]).toMatchObject({
       status: "expired",
@@ -205,30 +182,25 @@ describe("settlePromotedQuestionRequest", () => {
     // The promotion is consumed: a second settle is a no-op.
     settlePromotedQuestionRequest("req-1");
     await flush();
-    expect(expireGuardianRequestMock).toHaveBeenCalledTimes(1);
+    expect(gateway.callCount("guardian_requests_expire")).toBe(1);
   });
 
   test("skips withdrawal when the row was already decided by the pipeline", async () => {
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
     // The expire CAS missed — the row reads its decided status, meaning the
     // decision primitive already withdrew the cards.
-    rowAfterExpire = {
-      id: "req-1",
-      kind: "pending_question",
-      status: "approved",
-    };
-
+    await sim.updateGuardianRequest("req-1", { status: "approved" });
     settlePromotedQuestionRequest("req-1");
     await flush();
 
-    expect(expireGuardianRequestMock).toHaveBeenCalledTimes(1);
+    expect(gateway.callCount("guardian_requests_expire")).toBe(1);
     expect(withdrawCardsMock).not.toHaveBeenCalled();
   });
 
   test("is a no-op for requests that never promoted", async () => {
     settlePromotedQuestionRequest("req-never-promoted");
     await flush();
-    expect(expireGuardianRequestMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_expire")).toBe(0);
     expect(withdrawCardsMock).not.toHaveBeenCalled();
   });
 });

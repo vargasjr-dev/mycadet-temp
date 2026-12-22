@@ -23,28 +23,17 @@ import {
   test,
 } from "bun:test";
 
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+
 // ── Module mocks (must come before source imports) ───────────────────
 
-// Gateway guardian-request client — in-memory map driven by tests.
-const guardianRequests = new Map<
-  string,
-  Pick<GuardianRequestWire, "id" | "status">
->();
-// Spread the actual module so transitive importers of names this
-// factory does not stub keep resolving (a partial factory breaks at
-// import time when the graph gains a new named import).
-const actualGatewayGuardianRequests =
-  await import("../channels/gateway-guardian-requests.js");
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  ...actualGatewayGuardianRequests,
-  getGuardianRequestOrNull: async (id: string) =>
-    guardianRequests.get(id) ?? null,
-}));
-
+const sim = useGuardianRequests();
+let onSignal: (() => void) | undefined;
 let emitSignalCalls: Array<Record<string, unknown>> = [];
 mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: (params: Record<string, unknown>) => {
     emitSignalCalls.push(params);
+    onSignal?.();
     return Promise.resolve();
   },
 }));
@@ -108,10 +97,7 @@ const START_PARAMS = {
 let nowValue = 1_000_000;
 
 function seedRequest(status: GuardianRequestWire["status"]): void {
-  guardianRequests.set(REQUEST_ID, {
-    id: REQUEST_ID,
-    status,
-  });
+  sim.seedRequest({ kind: "access_request", id: REQUEST_ID, status });
 }
 
 function createController(overrides?: Partial<GuardianWaitControllerDeps>) {
@@ -173,8 +159,8 @@ function optIntoCallback(controller: GuardianWaitController): void {
 beforeEach(() => {
   jest.useFakeTimers();
   nowValue = 1_000_000;
-  guardianRequests.clear();
   emitSignalCalls = [];
+  onSignal = undefined;
   storeEvents = [];
   seedWaitIntervals();
 });
@@ -546,11 +532,11 @@ describe("GuardianWaitController", () => {
       controller.start(START_PARAMS);
       optIntoCallback(controller);
 
+      const emitted = new Promise<void>((resolve) => {
+        onSignal = resolve;
+      });
       controller.dispose("transport_closed");
-      // The handoff enriches from an async gateway read before emitting.
-      for (let i = 0; i < 5; i++) {
-        await Promise.resolve();
-      }
+      await emitted;
       expect(emitSignalCalls).toHaveLength(1);
       expect(emitSignalCalls[0].contextPayload).toMatchObject({
         reason: "transport_closed",

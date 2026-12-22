@@ -1,77 +1,42 @@
-/**
- * In-memory stand-in for the gateway-native guardian-request client
- * (`src/channels/gateway-guardian-requests.js`), for tests that exercise the
- * decision cluster without a live gateway.
- *
- * Mirrors the gateway service's semantics for the surface the decide-cluster
- * tests rely on: caller-seeded rows, pending-only code lookup, list filters,
- * the atomic decide (status CAS + recorded ACL outcome + minted session), and
- * the delivery/scope lookups used by reply routing.
- *
- * Failure injection mirrors the wire contract's atomicity:
- * - `state.decideError` — the decide throws before touching anything.
- * - `state.outcomeError` — the decide throws when it carries an `aclOutcome`,
- *   leaving the row pending (the gateway transaction rolled back).
- * - `state.readError` — throwing reads fail; `...OrNull`/`...OrEmpty`
- *   variants degrade to their fallback like the production client.
- *
- * Per the test-machinery isolation rules this helper imports nothing from
- * `src/`; the wire shapes are declared structurally and the pure derivations
- * come from the shared contract package.
+/** In-memory guardian requests and deliveries for the gateway IPC transport.
+ * Tests seed rows and inject read or decision failures via the returned state.
  */
-
 import { randomUUID } from "node:crypto";
+import { beforeEach } from "bun:test";
 
 import {
+  CreateGuardianRequestDeliveryIpcParamsSchema,
+  CreateGuardianRequestIpcParamsSchema,
+  type DecideGuardianRequestIpcParams,
+  DecideGuardianRequestIpcParamsSchema,
+  type DecideGuardianRequestIpcResponse,
   DELIVERY_STATUS,
   deriveGuardianRequestSourceType,
+  ExpireGuardianRequestIpcParamsSchema,
+  GetGuardianRequestByCallSessionIpcParamsSchema,
+  GetGuardianRequestByCodeIpcParamsSchema,
+  GetGuardianRequestByPendingQuestionIpcParamsSchema,
+  GetGuardianRequestIpcParamsSchema,
+  GUARDIAN_REQUESTS_IPC_METHODS as methods,
+  type GuardianRequestDeliveryWire,
+  GuardianRequestInScopeIpcParamsSchema,
+  type GuardianRequestWire,
   INTERACTION_BOUND_KINDS,
   isGuardianRequestExpired,
+  ListExpiredPendingGuardianRequestsIpcParamsSchema,
+  ListGuardianRequestDeliveriesByChatIpcParamsSchema,
+  ListGuardianRequestDeliveriesIpcParamsSchema,
+  ListGuardianRequestsIpcParamsSchema,
+  ListPendingGuardianRequestsByDestinationIpcParamsSchema,
+  ListPendingGuardianRequestsByScopeIpcParamsSchema,
+  UpdateGuardianRequestDeliveryIpcParamsSchema,
+  UpdateGuardianRequestIpcParamsSchema,
 } from "@mycadet/gateway-client";
 
-export interface SimGuardianRequest {
-  id: string;
-  kind: string;
-  sourceType: "voice" | "desktop" | "channel";
-  sourceChannel: string | null;
-  sourceConversationId: string | null;
-  requesterExternalUserId: string | null;
-  requesterChatId: string | null;
-  guardianExternalUserId: string | null;
-  guardianPrincipalId: string | null;
-  callSessionId: string | null;
-  pendingQuestionId: string | null;
-  questionText: string | null;
-  requestCode: string | null;
-  toolName: string | null;
-  inputDigest: string | null;
-  commandPreview: string | null;
-  riskLevel: string | null;
-  activityText: string | null;
-  executionTarget: string | null;
-  requesterSignals: string | null;
-  requestTrigger: string | null;
-  status: "pending" | "approved" | "denied" | "expired" | "cancelled";
-  answerText: string | null;
-  decidedByExternalUserId: string | null;
-  decidedByPrincipalId: string | null;
-  followupState: string | null;
-  expiresAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-}
+import { useGatewayRequests } from "./requests-mock.js";
 
-export interface SimGuardianDelivery {
-  id: string;
-  requestId: string;
-  destinationChannel: string;
-  destinationConversationId: string | null;
-  destinationChatId: string | null;
-  destinationMessageId: string | null;
-  status: string;
-  createdAt: number;
-  updatedAt: number;
-}
+export type SimGuardianRequest = GuardianRequestWire;
+export type SimGuardianDelivery = GuardianRequestDeliveryWire;
 
 type SeedRequestParams = Partial<SimGuardianRequest> & { kind: string };
 
@@ -206,7 +171,7 @@ export function createGuardianGatewaySim() {
     }
   }
 
-  // ── Client-module implementations ───────────────────────────────────
+  // Gateway operations
 
   async function getGuardianRequest(
     id: string,
@@ -565,61 +530,6 @@ export function createGuardianGatewaySim() {
     return seedRequest(params);
   }
 
-  function degrade<Args extends unknown[], T>(
-    read: (...args: Args) => Promise<T>,
-    fallback: T,
-  ): (...args: Args) => Promise<T> {
-    return async (...args: Args): Promise<T> => {
-      try {
-        return await read(...args);
-      } catch {
-        return fallback;
-      }
-    };
-  }
-
-  /**
-   * Drop-in replacement for the gateway-guardian-requests client module —
-   * same surface: reads whose only callers are deny paths appear solely as
-   * their degrading variant.
-   */
-  const module = {
-    createGuardianRequest,
-    getGuardianRequest,
-    getGuardianRequestOrNull: degrade(getGuardianRequest, null),
-    getGuardianRequestByCodeOrNull: degrade(getGuardianRequestByCode, null),
-    listGuardianRequests,
-    listGuardianRequestsOrEmpty: degrade(listGuardianRequests, []),
-    updateGuardianRequest,
-    decideGuardianRequest,
-    expireGuardianRequest,
-    listExpiredPendingGuardianRequests,
-    createGuardianRequestDelivery,
-    updateGuardianRequestDelivery,
-    listGuardianRequestDeliveries,
-    listGuardianRequestDeliveriesByChat,
-    listGuardianRequestDeliveriesOrEmpty: degrade(
-      listGuardianRequestDeliveries,
-      [],
-    ),
-    listPendingRequestsByDestinationOrEmpty: degrade(
-      listPendingRequestsByDestination,
-      [],
-    ),
-    listPendingRequestsByScope,
-    listPendingRequestsByScopeOrEmpty: degrade(listPendingRequestsByScope, []),
-    isGuardianRequestInScopeOrFalse: degrade(isGuardianRequestInScope, false),
-    getPendingRequestByCallSession,
-    getPendingRequestByCallSessionOrNull: degrade(
-      getPendingRequestByCallSession,
-      null,
-    ),
-    getRequestByPendingQuestionOrNull: degrade(
-      getRequestByPendingQuestion,
-      null,
-    ),
-  };
-
   return {
     requests,
     deliveries,
@@ -629,8 +539,120 @@ export function createGuardianGatewaySim() {
     seedDelivery,
     getRequest,
     reopenRequest,
-    module,
+    createGuardianRequest,
+    getGuardianRequest,
+    getGuardianRequestByCode,
+    listGuardianRequests,
+    updateGuardianRequest,
+    decideGuardianRequest,
+    expireGuardianRequest,
+    listExpiredPendingGuardianRequests,
+    createGuardianRequestDelivery,
+    updateGuardianRequestDelivery,
+    listGuardianRequestDeliveries,
+    listGuardianRequestDeliveriesByChat,
+    listPendingRequestsByDestination,
+    listPendingRequestsByScope,
+    isGuardianRequestInScope,
+    getPendingRequestByCallSession,
+    getRequestByPendingQuestion,
   };
 }
 
 export type GuardianGatewaySim = ReturnType<typeof createGuardianGatewaySim>;
+
+/** Serve gateway IPC requests so the real client handles response validation and read fallbacks. */
+export function useGuardianRequests(
+  sim = createGuardianGatewaySim(),
+  decide: (
+    params: DecideGuardianRequestIpcParams,
+  ) => Promise<DecideGuardianRequestIpcResponse> = sim.decideGuardianRequest,
+) {
+  const gateway = useGatewayRequests();
+  beforeEach(() => {
+    sim.reset();
+    gateway.on(methods.create, ({ params }) => {
+      const input = CreateGuardianRequestIpcParamsSchema.parse(params);
+      return sim.createGuardianRequest(input);
+    });
+    gateway.on(methods.get, ({ params }) => {
+      const { id } = GetGuardianRequestIpcParamsSchema.parse(params);
+      return sim.getGuardianRequest(id);
+    });
+    gateway.on(methods.getByCode, ({ params }) => {
+      const { code } = GetGuardianRequestByCodeIpcParamsSchema.parse(params);
+      return sim.getGuardianRequestByCode(code);
+    });
+    gateway.on(methods.list, ({ params }) => {
+      const input = ListGuardianRequestsIpcParamsSchema.parse(params);
+      return sim.listGuardianRequests(input);
+    });
+    gateway.on(methods.update, async ({ params }) => {
+      const { id, patch } = UpdateGuardianRequestIpcParamsSchema.parse(params);
+      await sim.updateGuardianRequest(id, patch);
+      return { ok: true };
+    });
+    gateway.on(methods.decide, ({ params }) => {
+      const input = DecideGuardianRequestIpcParamsSchema.parse(params);
+      return decide(input);
+    });
+    gateway.on(methods.expire, async ({ params }) => {
+      const { id } = ExpireGuardianRequestIpcParamsSchema.parse(params);
+      await sim.expireGuardianRequest(id);
+      return { ok: true };
+    });
+    gateway.on(methods.listExpiredPending, ({ params }) => {
+      const { limit, assistantStartedAt } =
+        ListExpiredPendingGuardianRequestsIpcParamsSchema.parse(params);
+      return sim.listExpiredPendingGuardianRequests(limit, assistantStartedAt);
+    });
+    gateway.on(methods.createDelivery, ({ params }) => {
+      const input = CreateGuardianRequestDeliveryIpcParamsSchema.parse(params);
+      return sim.createGuardianRequestDelivery(input);
+    });
+    gateway.on(methods.updateDelivery, async ({ params }) => {
+      const { id, patch } =
+        UpdateGuardianRequestDeliveryIpcParamsSchema.parse(params);
+      await sim.updateGuardianRequestDelivery(id, patch);
+      return { ok: true };
+    });
+    gateway.on(methods.listDeliveries, ({ params }) => {
+      const { requestId } =
+        ListGuardianRequestDeliveriesIpcParamsSchema.parse(params);
+      return sim.listGuardianRequestDeliveries(requestId);
+    });
+    gateway.on(methods.listDeliveriesByChat, ({ params }) => {
+      const { channel, chatId } =
+        ListGuardianRequestDeliveriesByChatIpcParamsSchema.parse(params);
+      return sim.listGuardianRequestDeliveriesByChat(channel, chatId);
+    });
+    gateway.on(methods.listPendingByDestination, ({ params }) => {
+      const input =
+        ListPendingGuardianRequestsByDestinationIpcParamsSchema.parse(params);
+      return sim.listPendingRequestsByDestination(input);
+    });
+    gateway.on(methods.listPendingByScope, ({ params }) => {
+      const { conversationId, channel } =
+        ListPendingGuardianRequestsByScopeIpcParamsSchema.parse(params);
+      return sim.listPendingRequestsByScope(conversationId, channel);
+    });
+    gateway.on(methods.inScope, async ({ params }) => {
+      const { requestId, conversationId } =
+        GuardianRequestInScopeIpcParamsSchema.parse(params);
+      return {
+        inScope: await sim.isGuardianRequestInScope(requestId, conversationId),
+      };
+    });
+    gateway.on(methods.getByCallSession, ({ params }) => {
+      const { callSessionId } =
+        GetGuardianRequestByCallSessionIpcParamsSchema.parse(params);
+      return sim.getPendingRequestByCallSession(callSessionId);
+    });
+    gateway.on(methods.getByPendingQuestion, ({ params }) => {
+      const { pendingQuestionId } =
+        GetGuardianRequestByPendingQuestionIpcParamsSchema.parse(params);
+      return sim.getRequestByPendingQuestion(pendingQuestionId);
+    });
+  });
+  return sim;
+}

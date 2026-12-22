@@ -14,15 +14,12 @@ import { z } from "zod";
 // that surface from the in-memory sim so dispatch never opens IPC.
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 // ── Config ──────────────────────────────────────────────────────────
 // These tests run against the real config loader. `getConfig()` returns the

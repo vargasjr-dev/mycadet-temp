@@ -21,16 +21,26 @@ import {
 } from "bun:test";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 
 const registry = useConversationRegistry();
 
 // Anchored guardian principal, driven per-test to exercise the guardian
 // principal gate (undefined = anchor unresolvable).
 let _anchorPrincipalId: string | undefined;
-mock.module("../local-actor-identity.js", () => ({
-  findLocalGuardianPrincipalId: async () => _anchorPrincipalId,
-}));
-
+useGuardianDeliveryRequests(() =>
+  _anchorPrincipalId
+    ? [
+        {
+          channelType: "cadet",
+          contactId: "guardian",
+          address: _anchorPrincipalId,
+          principalId: _anchorPrincipalId,
+          status: "active",
+        },
+      ]
+    : [],
+);
 import type { TrustVerdict } from "@mycadet/gateway-client";
 import { z } from "zod";
 

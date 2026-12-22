@@ -22,6 +22,7 @@ import {
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useGuardianRequests } from "../../__tests__/guardian-gateway-sim.js";
 import {
   fakeHeifHeaderBytes,
   makeHeicFixtureBytes,
@@ -3226,21 +3227,15 @@ describe("handleSendMessage", () => {
   ];
 
   useGuardianDeliveryRequests(() => mockGuardians);
+  useGuardianRequests();
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
-    const realLocalActorIdentity = await import("../local-actor-identity.js");
     mock.module("../../persistence/conversation-key-store.js", () => ({
       getOrCreateConversation: () => ({ conversationId: "conv-plugins-test" }),
       getConversationByKey: () => null,
     }));
     mock.module("../guardian-reply-router.js", () => ({
       routeGuardianReply: routeGuardianReplyMock,
-    }));
-    mock.module("../../channels/gateway-guardian-requests.js", () => ({
-      createGuardianRequest: async (params: Record<string, unknown>) => ({
-        ...params,
-        requestCode: "ABC123",
-      }),
     }));
     mock.module("../../persistence/conversation-crud.js", () => ({
       setConversationProcessingStartedAt: () => {},
@@ -3278,13 +3273,6 @@ describe("handleSendMessage", () => {
       }),
       isModelSlashCommand: () => false,
       formatCompactResult: () => "",
-    }));
-    mock.module("../local-actor-identity.js", () => ({
-      ...realLocalActorIdentity,
-      findLocalGuardianPrincipalId: async () =>
-        mockGuardians?.find(
-          (g) => g.channelType === "cadet" && g.status === "active",
-        )?.principalId,
     }));
     mock.module("../trust-context-resolver.js", () => ({
       resolveTrustContext: () => ({

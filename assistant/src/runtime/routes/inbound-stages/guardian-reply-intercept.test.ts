@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useGuardianRequests } from "../../../__tests__/guardian-gateway-sim.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { mockHttp } from "../../../__tests__/requests-mock.js";
 
@@ -9,21 +10,15 @@ import { mockHttp } from "../../../__tests__/requests-mock.js";
 // Mocks — must be set up before importing the module under test
 // ---------------------------------------------------------------------------
 
-let mockDeliveryScopedRequests: { id: string }[] = [];
-let mockIdentityRequests: { id: string }[] = [];
+const sim = useGuardianRequests();
+function seedPendingRequest(id: string) {
+  sim.seedRequest({
+    kind: "tool_approval",
+    id,
+    guardianExternalUserId: "user-42",
+  });
+}
 let routeGuardianReplyCalls: unknown[] = [];
-
-// Spread the actual module so transitive importers of names this
-// factory does not stub keep resolving (a partial factory breaks at
-// import time when the graph gains a new named import).
-const actualGatewayGuardianRequests =
-  await import("../../../channels/gateway-guardian-requests.js");
-mock.module("../../../channels/gateway-guardian-requests.js", () => ({
-  ...actualGatewayGuardianRequests,
-  listPendingRequestsByDestinationOrEmpty: async () =>
-    mockDeliveryScopedRequests,
-  listGuardianRequestsOrEmpty: async () => mockIdentityRequests,
-}));
 
 mock.module("../../guardian-reply-router.js", () => ({
   routeGuardianReply: (ctx: unknown) => {
@@ -72,17 +67,14 @@ function makeParams(
 
 describe("handleGuardianReplyIntercept", () => {
   beforeEach(() => {
-    mockDeliveryScopedRequests = [];
-    mockIdentityRequests = [];
     routeGuardianReplyCalls = [];
     mockHttp().on("POST", "https://gateway/reply", { ok: true });
   });
 
   test("passes a blocked scope when Slack guardian sends message in non-delivery chat", async () => {
     // No delivery-scoped requests for this chat
-    mockDeliveryScopedRequests = [];
     // Identity-based lookup would find a pending request in a different chat
-    mockIdentityRequests = [{ id: "identity-req" }];
+    seedPendingRequest("identity-req");
 
     await handleGuardianReplyIntercept(makeParams({ sourceChannel: "slack" }));
 
@@ -94,8 +86,7 @@ describe("handleGuardianReplyIntercept", () => {
 
   test("preserves identity fallback for non-Slack channels when no deliveries exist", async () => {
     // No delivery-scoped requests for this chat
-    mockDeliveryScopedRequests = [];
-    mockIdentityRequests = [{ id: "identity-req" }];
+    seedPendingRequest("identity-req");
 
     await handleGuardianReplyIntercept(
       makeParams({ sourceChannel: "telegram" }),
@@ -108,12 +99,13 @@ describe("handleGuardianReplyIntercept", () => {
   });
 
   test("passes an identity-unioned scoped set when Slack guardian is in delivery chat", async () => {
-    mockDeliveryScopedRequests = [{ id: "delivered-req" }];
-    mockIdentityRequests = [
-      { id: "delivered-req" },
-      { id: "identity-only-req" },
-    ];
-
+    seedPendingRequest("delivered-req");
+    seedPendingRequest("identity-only-req");
+    sim.seedDelivery({
+      requestId: "delivered-req",
+      destinationChannel: "slack",
+      destinationChatId: "chat-123",
+    });
     await handleGuardianReplyIntercept(makeParams({ sourceChannel: "slack" }));
 
     expect(routeGuardianReplyCalls).toHaveLength(1);

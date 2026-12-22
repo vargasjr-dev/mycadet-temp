@@ -1,10 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import type { GuardianRequestWire } from "@mycadet/gateway-client";
+
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { getDb, getSqlite, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
+import { runMigrationSteps } from "../persistence/migrations/run-migrations.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
@@ -16,32 +20,7 @@ import {
 setBroadcastOverrideForTesting(() => {});
 setHubPublishOverrideForTesting(() => {});
 
-// Gateway reads used by reconciliation. Stubs are swapped per test; the
-// spread keeps every other export real so transitive importers keep
-// working (partial factories break at import time).
-const actualGateway = await import("../channels/gateway-guardian-requests.js");
-let listGuardianRequestsStub: () => Promise<unknown[]> = async () => [];
-let getGuardianRequestStub: (id: string) => Promise<unknown> = async () => null;
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  ...actualGateway,
-  listGuardianRequests: () => listGuardianRequestsStub(),
-  getGuardianRequest: (id: string) => getGuardianRequestStub(id),
-}));
-
-// The heal's completion sentinel lives in the daemon checkpoint ledger. An
-// in-memory map stands in so the heal runs without a database; it is cleared
-// per test so every test starts unhealed. The spread keeps the module's other
-// exports real for transitive importers.
-const actualCheckpoints = await import("../persistence/checkpoints.js");
-const checkpointStore = new Map<string, string>();
-mock.module("../persistence/checkpoints.js", () => ({
-  ...actualCheckpoints,
-  getMemoryCheckpoint: (key: string) => checkpointStore.get(key) ?? null,
-  setMemoryCheckpoint: (key: string, value: string) => {
-    checkpointStore.set(key, value);
-  },
-}));
-
+const sim = useGuardianRequests();
 const {
   buildPendingGuardianProjection,
   guardianFeedItemId,
@@ -53,7 +32,6 @@ const {
 const {
   appendFeedItem,
   bulkSetFeedItemStatus,
-
   patchFeedItemStatus,
   readNotificationInbox,
 } = await import("./inbox-store.js");
@@ -64,15 +42,14 @@ type FeedItem = import("../api/responses/notification-inbox.js").FeedItem;
 let workspaceDir: string;
 let origWorkspaceDir: string | undefined;
 
-beforeEach(() => {
+beforeEach(async () => {
   workspaceDir = mkdtempSync(join(tmpdir(), "cadet-gfp-"));
   origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
   resetDb();
   migrateNotificationInbox(getDb());
-  listGuardianRequestsStub = async () => [];
-  getGuardianRequestStub = async () => null;
-  checkpointStore.clear();
+  // The migration runner creates the checkpoint ledger even with no pending steps.
+  await runMigrationSteps(getDb(), []);
 });
 
 afterEach(() => {
@@ -440,43 +417,22 @@ describe("writeGuardianFeedReceipt", () => {
 });
 
 describe("reconcileGuardianFeedProjections", () => {
-  const wireRequest = (overrides: Record<string, unknown>) => ({
-    id: "req-r",
-    kind: "tool_approval",
-    sourceType: "channel",
-    sourceChannel: "slack",
-    sourceConversationId: "conv-1",
-    requesterExternalUserId: "U1",
-    requesterChatId: null,
-    guardianExternalUserId: null,
-    guardianPrincipalId: null,
-    callSessionId: null,
-    pendingQuestionId: null,
-    questionText: "Alice asked the assistant to look up an issue",
-    requestCode: "ABC123",
-    toolName: "linear_graphql",
-    inputDigest: null,
-    commandPreview: null,
-    riskLevel: null,
-    activityText: null,
-    executionTarget: null,
-    requesterSignals: null,
-    requestTrigger: null,
-    status: "pending",
-    answerText: null,
-    decidedByExternalUserId: null,
-    decidedByPrincipalId: null,
-    followupState: null,
-    expiresAt: null,
-    createdAt: Date.now(),
-    updatedAt: Date.parse("2026-08-31T12:00:00.000Z"),
-    ...overrides,
-  });
-
+  function seedRequest(overrides: Partial<GuardianRequestWire>) {
+    sim.seedRequest({
+      id: "req-r",
+      kind: "tool_approval",
+      sourceChannel: "slack",
+      sourceConversationId: "conv-1",
+      requesterExternalUserId: "U1",
+      questionText: "Alice asked the assistant to look up an issue",
+      requestCode: "ABC123",
+      toolName: "linear_graphql",
+      updatedAt: Date.parse("2026-08-31T12:00:00.000Z"),
+      ...overrides,
+    });
+  }
   test("does not recreate an approval card from a previous assistant", async () => {
-    listGuardianRequestsStub = async () => [
-      wireRequest({ id: "old", createdAt: 1, expiresAt: Date.now() + 60_000 }),
-    ];
+    seedRequest({ id: "old", createdAt: 1, expiresAt: Date.now() + 60_000 });
     await reconcileGuardianFeedProjections();
     expect(
       readNotificationInbox().items.some(
@@ -486,7 +442,7 @@ describe("reconcileGuardianFeedProjections", () => {
   });
 
   test("backfills an item for a pending request that has none", async () => {
-    listGuardianRequestsStub = async () => [wireRequest({ id: "req-r" })];
+    seedRequest({ id: "req-r" });
     await reconcileGuardianFeedProjections();
     const item = readNotificationInbox().items.find(
       (i) => i.id === guardianFeedItemId("req-r"),
@@ -498,9 +454,7 @@ describe("reconcileGuardianFeedProjections", () => {
 
   test("receipts an actionable item whose request went terminal", async () => {
     await appendFeedItem(pendingGuardianItem("req-t"));
-    listGuardianRequestsStub = async () => [];
-    getGuardianRequestStub = async () =>
-      wireRequest({ id: "req-t", status: "denied" });
+    seedRequest({ id: "req-t", status: "denied" });
     await reconcileGuardianFeedProjections();
     const item = readNotificationInbox().items.find(
       (i) => i.id === guardianFeedItemId("req-t"),
