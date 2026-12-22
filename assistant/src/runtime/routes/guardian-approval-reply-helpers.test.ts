@@ -1,24 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { mockHttp } from "../../__tests__/requests-mock.js";
+
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the module under test
 // ---------------------------------------------------------------------------
-
-const deliveredMessages: Array<{
-  url: string;
-  body: Record<string, unknown>;
-}> = [];
-
-let deliveryShouldFail = false;
-
-mock.module("../gateway-client.js", () => ({
-  deliverChannelReply: async (url: string, body: Record<string, unknown>) => {
-    if (deliveryShouldFail) {
-      throw new Error("simulated delivery failure");
-    }
-    deliveredMessages.push({ url, body });
-  },
-}));
 
 mock.module("../approval-message-composer.js", () => ({
   composeApprovalMessageGenerative: async () => "Already resolved.",
@@ -43,8 +29,7 @@ const noopLogger = pino({ level: "silent" });
 
 describe("deliverStaleApprovalReply deduplication", () => {
   beforeEach(() => {
-    deliveredMessages.length = 0;
-    deliveryShouldFail = false;
+    mockHttp().on("POST", "https://example.com/reply", { ok: true });
     clearStaleNotificationCache();
   });
 
@@ -63,7 +48,7 @@ describe("deliverStaleApprovalReply deduplication", () => {
       errorLogMessage: "test",
     });
 
-    expect(deliveredMessages).toHaveLength(1);
+    expect(mockHttp().calls("POST")).toHaveLength(1);
   });
 
   test("suppresses duplicate 'approval_already_resolved' for the same chat", async () => {
@@ -81,7 +66,7 @@ describe("deliverStaleApprovalReply deduplication", () => {
     await deliverStaleApprovalReply(params);
     await deliverStaleApprovalReply(params);
 
-    expect(deliveredMessages).toHaveLength(1);
+    expect(mockHttp().calls("POST")).toHaveLength(1);
   });
 
   test("allows 'approval_already_resolved' for different chats", async () => {
@@ -97,7 +82,7 @@ describe("deliverStaleApprovalReply deduplication", () => {
     await deliverStaleApprovalReply({ ...base, chatId: "chat-1" });
     await deliverStaleApprovalReply({ ...base, chatId: "chat-2" });
 
-    expect(deliveredMessages).toHaveLength(2);
+    expect(mockHttp().calls("POST")).toHaveLength(2);
   });
 
   test("does not deduplicate non-'approval_already_resolved' scenarios", async () => {
@@ -114,7 +99,7 @@ describe("deliverStaleApprovalReply deduplication", () => {
     await deliverStaleApprovalReply(params);
     await deliverStaleApprovalReply(params);
 
-    expect(deliveredMessages).toHaveLength(2);
+    expect(mockHttp().calls("POST")).toHaveLength(2);
   });
 
   test("allows re-send after cache is cleared (simulates TTL expiry)", async () => {
@@ -129,13 +114,13 @@ describe("deliverStaleApprovalReply deduplication", () => {
     };
 
     await deliverStaleApprovalReply(params);
-    expect(deliveredMessages).toHaveLength(1);
+    expect(mockHttp().calls("POST")).toHaveLength(1);
 
     // Simulate TTL expiry
     clearStaleNotificationCache();
 
     await deliverStaleApprovalReply(params);
-    expect(deliveredMessages).toHaveLength(2);
+    expect(mockHttp().calls("POST")).toHaveLength(2);
   });
 
   test("does not cache dedup key when delivery fails, allowing retries", async () => {
@@ -150,13 +135,15 @@ describe("deliverStaleApprovalReply deduplication", () => {
     };
 
     // First attempt fails — should not cache the dedup key
-    deliveryShouldFail = true;
+    mockHttp().on("POST", params.replyCallbackUrl, [
+      new Error("simulated delivery failure"),
+    ]);
     await deliverStaleApprovalReply(params);
-    expect(deliveredMessages).toHaveLength(0);
+    expect(mockHttp().calls("POST")).toHaveLength(1);
 
     // Second attempt succeeds — should not be suppressed by dedup
-    deliveryShouldFail = false;
+
     await deliverStaleApprovalReply(params);
-    expect(deliveredMessages).toHaveLength(1);
+    expect(mockHttp().calls("POST")).toHaveLength(2);
   });
 });

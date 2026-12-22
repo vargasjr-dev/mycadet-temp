@@ -58,6 +58,7 @@ import { getObjectProperty, isPlainObject } from "../util/object.js";
 
 /** A recorded CLI/gateway IPC request. */
 export interface IpcCallRecord {
+  timeoutMs?: number;
   method: string;
   params?: Record<string, unknown>;
 }
@@ -169,7 +170,7 @@ class MockChannel<I> {
     this.registrations.push({ match, describe, respond: () => response });
   }
 
-  dispatch(req: I): unknown {
+  dispatch(req: I, fallback?: () => unknown): unknown {
     for (let i = this.registrations.length - 1; i >= 0; i--) {
       const registration = this.registrations[i];
       if (registration.queue !== undefined && registration.queue.length === 0) {
@@ -188,15 +189,16 @@ class MockChannel<I> {
       }
       return registration.respond!(req);
     }
+    if (fallback) {
+      // Include calls answered by transport defaults in negative assertions.
+      this.callHistory.push(req);
+      return fallback();
+    }
     throw new NoMockMatchError(this.unmatchedMessage(req));
   }
 
   history(): readonly I[] {
     return this.callHistory;
-  }
-
-  isEmpty(): boolean {
-    return this.registrations.length === 0;
   }
 
   reset(): void {
@@ -279,6 +281,7 @@ function describeIpcRequest(req: IpcCallRecord): string {
   return `IPC ${req.method} ${JSON.stringify(req.params ?? {})}`;
 }
 
+const unmatchedGatewayRequest = Symbol("unmatched gateway request");
 const gatewayChannel = new MockChannel<IpcCallRecord>(
   compileIpcMatcher,
   describeIpcRequest,
@@ -345,9 +348,9 @@ function ipcController(target: MockChannel<IpcCallRecord>): IpcMockController {
   };
 }
 
-export async function mockIpc(
-  _channel: "gateway",
-): Promise<IpcMockController & GatewayTransportControls> {
+/** The preload installs the transport and resets registrations after every test. */
+export function useGatewayRequests(): IpcMockController &
+  GatewayTransportControls {
   return {
     ...ipcController(gatewayChannel),
     setDefaults: (results) => {
@@ -402,19 +405,21 @@ export function ipcError(
 export function dispatchGatewayIpcRequest(
   method: string,
   params?: Record<string, unknown>,
+  timeoutMs?: number,
 ): { handled: boolean; value?: unknown } {
-  if (gatewayChannel.isEmpty()) {
-    return { handled: false };
-  }
   try {
-    return {
-      handled: true,
-      value: gatewayChannel.dispatch({ method, params }),
-    };
+    const value = gatewayChannel.dispatch(
+      {
+        method,
+        params,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      },
+      () => unmatchedGatewayRequest,
+    );
+    return value === unmatchedGatewayRequest
+      ? { handled: false }
+      : { handled: true, value };
   } catch (error) {
-    if (error instanceof NoMockMatchError) {
-      return { handled: false };
-    }
     return { handled: true, value: error };
   }
 }
@@ -513,12 +518,12 @@ function gatewayDefaultAnswer(method: string): unknown {
 class FakePersistentIpcClient extends EventEmitter {
   async call(
     method: string,
-    _params?: Record<string, unknown>,
-    _timeoutMs?: number,
+    params?: Record<string, unknown>,
+    timeoutMs?: number,
   ): Promise<unknown> {
     gatewayPersistentCallCounts[method] =
       (gatewayPersistentCallCounts[method] ?? 0) + 1;
-    const dispatched = dispatchGatewayIpcRequest(method, _params);
+    const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
     if (dispatched.handled) {
       if (dispatched.value instanceof Error) {
         throw dispatched.value;
@@ -557,8 +562,10 @@ export function installGatewayIpcMock(): void {
       _socketPath: string,
       method: string,
       params?: Record<string, unknown>,
+      _logger?: unknown,
+      timeoutMs?: number,
     ): Promise<unknown> => {
-      const dispatched = dispatchGatewayIpcRequest(method, params);
+      const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
       if (dispatched.handled) {
         // Real ipcCall returns undefined on failure — mirror that behavior.
         return dispatched.value instanceof Error ? undefined : dispatched.value;

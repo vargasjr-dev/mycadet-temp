@@ -3223,10 +3223,6 @@ describe("handleSendMessage", () => {
     },
   ];
 
-  const ipcCallMock = mock(
-    async (): Promise<Record<string, unknown> | undefined> => ({ ok: true }),
-  );
-
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
     const realLocalActorIdentity = await import("../local-actor-identity.js");
@@ -3329,9 +3325,6 @@ describe("handleSendMessage", () => {
         list.find(
           (g) => g.channelType === channelType && g.status === "active",
         ),
-    }));
-    mock.module("../../ipc/gateway-client.js", () => ({
-      ipcCall: ipcCallMock,
     }));
   });
   function makeConversation() {
@@ -3551,7 +3544,6 @@ describe("handleSendMessage", () => {
     beforeEach(() => {
       addMessageMock.mockClear();
       setConversationEnabledPluginsMock.mockClear();
-      ipcCallMock.mockClear();
     });
 
     afterEach(() => {

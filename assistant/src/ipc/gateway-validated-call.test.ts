@@ -2,26 +2,15 @@ import assert from "node:assert/strict";
 /**
  * Tests for ipcCallPersistentValidated connect-failure mapping.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { ServiceUnavailableError } from "../runtime/routes/errors.js";
 
-let ipcError: Error | undefined;
-let ipcResult: unknown = { ok: true };
-
-const ipcCallPersistentMock = mock(async () => {
-  if (ipcError) {
-    throw ipcError;
-  }
-  return ipcResult;
-});
-
-mock.module("./gateway-client.js", () => ({
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+const gateway = useGatewayRequests();
 
 const { ipcCallPersistentValidated } =
   await import("./gateway-validated-call.js");
@@ -30,9 +19,7 @@ const OkSchema = z.object({ ok: z.literal(true) });
 
 describe("ipcCallPersistentValidated", () => {
   beforeEach(() => {
-    ipcError = undefined;
-    ipcResult = { ok: true };
-    ipcCallPersistentMock.mockClear();
+    gateway.on("ping", { ok: true });
   });
 
   test("returns a schema-valid response", async () => {
@@ -41,8 +28,11 @@ describe("ipcCallPersistentValidated", () => {
   });
 
   test("propagates ServiceUnavailableError from ipcCallPersistent", async () => {
-    ipcError = new ServiceUnavailableError(
-      "Gateway is not reachable over IPC: connect ENOENT",
+    gateway.on(
+      "ping",
+      new ServiceUnavailableError(
+        "Gateway is not reachable over IPC: connect ENOENT",
+      ),
     );
 
     await expect(
@@ -51,10 +41,13 @@ describe("ipcCallPersistentValidated", () => {
   });
 
   test("propagates IpcCallError unchanged", async () => {
-    ipcError = new IpcCallError("Invite not found", {
-      statusCode: 404,
-      errorCode: "NOT_FOUND",
-    });
+    gateway.on(
+      "ping",
+      new IpcCallError("Invite not found", {
+        statusCode: 404,
+        errorCode: "NOT_FOUND",
+      }),
+    );
 
     try {
       await ipcCallPersistentValidated("ping", {}, OkSchema);

@@ -13,26 +13,9 @@
  * differ between the cached read and the pre-prompt refresh.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-// ── Controllable IPC mock ────────────────────────────────────────────────────
-
-type IpcHandler = (params?: Record<string, unknown>) => unknown;
-
-const ipcHandlers = new Map<string, IpcHandler>();
-const ipcCallLog: Array<{ method: string; params?: Record<string, unknown> }> =
-  [];
-
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCall: async (method: string, params?: Record<string, unknown>) => {
-    ipcCallLog.push({ method, params });
-    const handler = ipcHandlers.get(method);
-    return handler ? handler(params) : undefined;
-  },
-  ipcCallPersistent: async () => undefined,
-  resetPersistentClient: () => {},
-}));
-
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import {
   _clearGlobalCacheForTesting,
   _resetFailureCoalesceForTesting,
@@ -43,28 +26,24 @@ import {
   refreshAutoApproveThreshold,
 } from "./gateway-threshold-reader.js";
 
-function countCalls(method: string): number {
-  return ipcCallLog.filter((c) => c.method === method).length;
-}
+const gateway = useGatewayRequests();
 
 describe("refreshAutoApproveThreshold", () => {
   beforeEach(() => {
     _clearGlobalCacheForTesting();
     _resetFailureCoalesceForTesting();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   test("bypasses a stale conversation cache and returns the fresh override", async () => {
     // Seed the cache with "low" via the normal read path.
-    ipcHandlers.set("get_conversation_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => ({
       threshold: "low",
     }));
     expect(await getAutoApproveThreshold("conv-1", "conversation")).toBe("low");
 
     // The user switches the conversation to Full access — the gateway now
     // returns "high", but the reader's 5s cache still holds "low".
-    ipcHandlers.set("get_conversation_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => ({
       threshold: "high",
     }));
     expect(await getAutoApproveThreshold("conv-1", "conversation")).toBe("low");
@@ -76,20 +55,22 @@ describe("refreshAutoApproveThreshold", () => {
   });
 
   test("primes the conversation cache so subsequent reads skip IPC", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => ({
       threshold: "high",
     }));
 
     expect(await refreshAutoApproveThreshold("conv-2", "conversation")).toBe(
       "high",
     );
-    const callsAfterRefresh = countCalls("get_conversation_threshold");
+    const callsAfterRefresh = gateway.callCount("get_conversation_threshold");
 
     expect(await getAutoApproveThreshold("conv-2", "conversation")).toBe(
       "high",
     );
     // Cache hit — no additional IPC round-trip.
-    expect(countCalls("get_conversation_threshold")).toBe(callsAfterRefresh);
+    expect(gateway.callCount("get_conversation_threshold")).toBe(
+      callsAfterRefresh,
+    );
   });
 
   test("returns null when the conversation override read fails", async () => {
@@ -99,12 +80,12 @@ describe("refreshAutoApproveThreshold", () => {
     ).toBeNull();
     // Must not fall through to the global read: without the override we
     // cannot know whether the conversation is stricter than the global.
-    expect(countCalls("get_global_thresholds")).toBe(0);
+    expect(gateway.callCount("get_global_thresholds")).toBe(0);
   });
 
   test("falls through to a fresh global read when no override exists", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("get_global_thresholds", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("get_global_thresholds", () => ({
       interactive: "high",
       autonomous: "low",
       headless: "none",
@@ -116,7 +97,7 @@ describe("refreshAutoApproveThreshold", () => {
   });
 
   test("bypasses a stale global cache", async () => {
-    ipcHandlers.set("get_global_thresholds", () => ({
+    gateway.on("get_global_thresholds", () => ({
       interactive: "medium",
       autonomous: "low",
       headless: "none",
@@ -127,7 +108,7 @@ describe("refreshAutoApproveThreshold", () => {
 
     // The user switches the global interactive threshold to Full access —
     // the reader's 30s global cache still holds "medium".
-    ipcHandlers.set("get_global_thresholds", () => ({
+    gateway.on("get_global_thresholds", () => ({
       interactive: "high",
       autonomous: "low",
       headless: "none",
@@ -147,7 +128,7 @@ describe("refreshAutoApproveThreshold", () => {
   });
 
   test("resolves the context-appropriate global field", async () => {
-    ipcHandlers.set("get_global_thresholds", () => ({
+    gateway.on("get_global_thresholds", () => ({
       interactive: "high",
       autonomous: "medium",
       headless: "none",
@@ -161,7 +142,7 @@ describe("refreshAutoApproveThreshold", () => {
     );
     // Background/headless contexts never consult the per-conversation
     // override, mirroring getAutoApproveThreshold.
-    expect(countCalls("get_conversation_threshold")).toBe(0);
+    expect(gateway.callCount("get_conversation_threshold")).toBe(0);
   });
 
   test("returns null when the global read fails", async () => {
@@ -171,7 +152,7 @@ describe("refreshAutoApproveThreshold", () => {
   });
 
   test("returns null for an invalid global value", async () => {
-    ipcHandlers.set("get_global_thresholds", () => ({
+    gateway.on("get_global_thresholds", () => ({
       interactive: "bogus",
       autonomous: "low",
       headless: "none",
@@ -192,7 +173,7 @@ const CELL_QUERY = {
 } as const;
 
 function setGlobals(interactive: string): void {
-  ipcHandlers.set("get_global_thresholds", () => ({
+  gateway.on("get_global_thresholds", () => ({
     interactive,
     autonomous: "low",
     headless: "none",
@@ -203,15 +184,13 @@ describe("channel-permission cell layer", () => {
   beforeEach(() => {
     _clearGlobalCacheForTesting();
     _resetFailureCoalesceForTesting();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   test("the conversation override beats the cell", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => ({
       threshold: "high",
     }));
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
 
@@ -219,12 +198,12 @@ describe("channel-permission cell layer", () => {
       await getAutoApproveThreshold("conv-c1", "conversation", CELL_QUERY),
     ).toBe("high");
     // The override short-circuits — the cell is never consulted.
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("the cell beats the global default", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("high");
@@ -232,7 +211,7 @@ describe("channel-permission cell layer", () => {
     expect(
       await getAutoApproveThreshold("conv-c2", "conversation", CELL_QUERY),
     ).toBe("none");
-    expect(countCalls("get_global_thresholds")).toBe(0);
+    expect(gateway.callCount("get_global_thresholds")).toBe(0);
   });
 
   // For non-guardian actors the cell layer is total: a successful walk that
@@ -240,8 +219,8 @@ describe("channel-permission cell layer", () => {
   // threshold collapsed to the channel's two levels — so a contact's turn
   // never consumes a raw global threshold.
   test("no cell resolves the collapsed global for a contact", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("medium");
@@ -253,8 +232,8 @@ describe("channel-permission cell layer", () => {
 
   // The collapse keeps `none`: a Strict global yields Strict rooms.
   test("no cell under a Strict global resolves Strict for a contact", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("none");
@@ -267,8 +246,8 @@ describe("channel-permission cell layer", () => {
   // The channel setting governs other people in the room — a guardian query
   // with no cell keeps falling through to the global thresholds.
   test("no cell falls through to global for a guardian query", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("medium");
@@ -286,7 +265,7 @@ describe("channel-permission cell layer", () => {
     // read the "background"/"headless" global fields — but a strict channel
     // cell must still beat them. Gating the cell branch on the conversation
     // context would reintroduce the guardian background auto-approve bypass.
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("high");
@@ -303,19 +282,19 @@ describe("channel-permission cell layer", () => {
   });
 
   test("without a cell query the cascade never consults the matrix", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     setGlobals("medium");
 
     expect(await getAutoApproveThreshold("conv-c4", "conversation")).toBe(
       "medium",
     );
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   // An unreadable cell may be a Strict cell, so a contact's read fails
   // closed rather than consuming the raw global.
   test("a cell transport failure resolves Strict for a contact on the cached read", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     // No resolve handler registered → ipcCall returns undefined.
     setGlobals("medium");
 
@@ -330,8 +309,8 @@ describe("channel-permission cell layer", () => {
     // failure: a contact's hot path resolves Strict, refresh keeps its
     // prompt, nothing is cached so a real cell is seen as soon as the
     // response is healthy.
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => null);
     setGlobals("high");
 
     expect(
@@ -341,7 +320,7 @@ describe("channel-permission cell layer", () => {
       await refreshAutoApproveThreshold("conv-c12", "conversation", CELL_QUERY),
     ).toBeNull();
 
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     expect(
@@ -353,8 +332,8 @@ describe("channel-permission cell layer", () => {
   // resolution, which for a contact is the room default rather than the
   // (possibly looser) global threshold.
   test("an invalid cell threshold value is treated as no cell", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "bogus", scope: "channel" },
     }));
     setGlobals("medium");
@@ -365,8 +344,8 @@ describe("channel-permission cell layer", () => {
   });
 
   test("cell resolutions are cached within the TTL, including negatives", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "low", scope: "adapter" },
     }));
 
@@ -376,11 +355,11 @@ describe("channel-permission cell layer", () => {
     expect(
       await getAutoApproveThreshold("conv-c7", "conversation", CELL_QUERY),
     ).toBe("low");
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(1);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(1);
 
     // A different coordinate is a different cache entry. The negative
     // resolution resolves the contact default, not the global threshold.
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("high");
@@ -391,11 +370,11 @@ describe("channel-permission cell layer", () => {
     expect(
       await getAutoApproveThreshold("conv-c7", "conversation", otherChannel),
     ).toBe("low");
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(2);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(2);
   });
 
   test("transport failures are not cached, so a real cell is seen on retry", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     setGlobals("high");
 
     // First read: cell lookup fails — the contact resolves Strict.
@@ -406,7 +385,7 @@ describe("channel-permission cell layer", () => {
     // The IPC recovers — the next read must see the real cell instead of a
     // cached failure. The cell's threshold is distinguishable from the
     // fail-closed value, so this passes only if the retry truly re-reads.
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "low", scope: "channel" },
     }));
     expect(
@@ -415,8 +394,8 @@ describe("channel-permission cell layer", () => {
   });
 
   test("refresh bypasses a stale cell cache and returns the fresh cell", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "low", scope: "channel" },
     }));
     expect(
@@ -424,7 +403,7 @@ describe("channel-permission cell layer", () => {
     ).toBe("low");
 
     // A guardian tightens the cell — the 5s cell cache still holds "low".
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     expect(
@@ -448,7 +427,7 @@ describe("channel-permission cell layer", () => {
     // "high" — falling through to global would re-evaluate the prompt into
     // a silent auto-approve. The refresh must return null (caller keeps its
     // prompt) and must not even attempt the global read.
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     // No resolve_channel_permission_threshold handler → ipcCall returns
     // undefined, the transport-failure shape (`{ ok: false }` cell result).
     setGlobals("high");
@@ -456,15 +435,15 @@ describe("channel-permission cell layer", () => {
     expect(
       await refreshAutoApproveThreshold("conv-c10", "conversation", CELL_QUERY),
     ).toBeNull();
-    expect(countCalls("get_global_thresholds")).toBe(0);
+    expect(gateway.callCount("get_global_thresholds")).toBe(0);
   });
 
   // The refresh resolves the same room default the cached read resolves, so
   // a prompt re-evaluated mid-turn cannot flip to a looser global than the
   // level the room advertises.
   test("refresh resolves the collapsed global when no cell exists", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("medium");
@@ -475,8 +454,8 @@ describe("channel-permission cell layer", () => {
   });
 
   test("refresh falls through to the raw global for a guardian query", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     setGlobals("medium");
@@ -502,15 +481,13 @@ describe("channel cell two-level collapse", () => {
   beforeEach(() => {
     _clearGlobalCacheForTesting();
     _resetFailureCoalesceForTesting();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   test.each(["medium", "high"] as const)(
     "a stored %s cell resolves as low for a contact",
     async (stored) => {
-      ipcHandlers.set("get_conversation_threshold", () => null);
-      ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+      gateway.on("get_conversation_threshold", () => null);
+      gateway.on("resolve_channel_permission_threshold", () => ({
         resolved: { threshold: stored, scope: "channel" },
       }));
 
@@ -523,8 +500,8 @@ describe("channel cell two-level collapse", () => {
   test.each(["none", "low"] as const)(
     "a %s cell is untouched by the collapse",
     async (stored) => {
-      ipcHandlers.set("get_conversation_threshold", () => null);
-      ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+      gateway.on("get_conversation_threshold", () => null);
+      gateway.on("resolve_channel_permission_threshold", () => ({
         resolved: { threshold: stored, scope: "channel" },
       }));
 
@@ -537,8 +514,8 @@ describe("channel cell two-level collapse", () => {
   // The channel setting governs other people in the room; the guardian's own
   // lane is out of its scope, so a guardian-contact-type cell keeps its value.
   test("a guardian-contact-type cell keeps its stored threshold", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "high", scope: "channel" },
     }));
 
@@ -553,8 +530,8 @@ describe("channel cell two-level collapse", () => {
   // The cache stores the raw resolution; the collapse is applied on the read
   // side, so a cache hit collapses identically to a fresh resolve.
   test("cache hits collapse the same as fresh resolves", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "high", scope: "channel" },
     }));
 
@@ -572,7 +549,7 @@ describe("channel cell two-level collapse", () => {
     expect(first).toBe("low");
     expect(second).toBe("low");
     // One IPC round-trip: the second read came from the cell cache.
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(1);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(1);
   });
 });
 
@@ -584,14 +561,12 @@ describe("contact cell layer failure semantics", () => {
   beforeEach(() => {
     _clearGlobalCacheForTesting();
     _resetFailureCoalesceForTesting();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   // An unreadable cell may be a Strict cell — a transient IPC failure must
   // not hand a contact the raw global instead.
   test("a failed cell read resolves Strict for a contact, not the global", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     // No resolve handler registered → transport failure.
     setGlobals("high");
 
@@ -601,7 +576,7 @@ describe("contact cell layer failure semantics", () => {
   });
 
   test("a failed cell read falls through to global for a guardian query", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
+    gateway.on("get_conversation_threshold", () => null);
     setGlobals("high");
 
     expect(
@@ -615,8 +590,8 @@ describe("contact cell layer failure semantics", () => {
   // The refresh exists to see writes the caches hide — the no-cell default
   // must read the globals fresh, not the 30s cache.
   test("refresh derives the no-cell default from fresh globals", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: null,
     }));
     // Prime the global cache at Strict.
@@ -641,16 +616,14 @@ describe("contact-level ceiling", () => {
   beforeEach(() => {
     _clearGlobalCacheForTesting();
     _resetFailureCoalesceForTesting();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   test("the conversation override beats the contact ceiling", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => ({
       threshold: "none",
     }));
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "low", scope: "channel" },
     }));
     setGlobals("low");
@@ -663,14 +636,14 @@ describe("contact-level ceiling", () => {
         "contact-1",
       ),
     ).toBe("none");
-    expect(countCalls("get_contact_threshold")).toBe(0);
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("get_contact_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("the contact ceiling beats the cell", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("low");
@@ -683,13 +656,13 @@ describe("contact-level ceiling", () => {
         "contact-1",
       ),
     ).toBe("high");
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("the contact ceiling is not collapsed", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "medium" }));
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("get_contact_threshold", () => ({ threshold: "medium" }));
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("low");
@@ -705,9 +678,9 @@ describe("contact-level ceiling", () => {
   });
 
   test("a null contact ceiling inherits the cell cascade", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("get_contact_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("get_contact_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("high");
@@ -723,8 +696,8 @@ describe("contact-level ceiling", () => {
   });
 
   test("a contact-threshold transport failure falls through to the cell", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("high");
@@ -740,9 +713,9 @@ describe("contact-level ceiling", () => {
   });
 
   test("refresh honors the contact ceiling after a conversation miss", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "none", scope: "channel" },
     }));
     setGlobals("low");
@@ -755,12 +728,12 @@ describe("contact-level ceiling", () => {
         "contact-1",
       ),
     ).toBe("high");
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("refresh keeps the prompt when the contact lookup fails", async () => {
-    ipcHandlers.set("get_conversation_threshold", () => null);
-    ipcHandlers.set("resolve_channel_permission_threshold", () => ({
+    gateway.on("get_conversation_threshold", () => null);
+    gateway.on("resolve_channel_permission_threshold", () => ({
       resolved: { threshold: "low", scope: "channel" },
     }));
     setGlobals("high");
@@ -773,47 +746,47 @@ describe("contact-level ceiling", () => {
         "contact-1",
       ),
     ).toBeNull();
-    expect(countCalls("resolve_channel_permission_threshold")).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("getContactAutoApproveThreshold returns a live ceiling and caches it", async () => {
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
 
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("high");
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("high");
-    expect(countCalls("get_contact_threshold")).toBe(1);
+    expect(gateway.callCount("get_contact_threshold")).toBe(1);
   });
 
   test("invalidateContactThresholdCache drops a cached ceiling", async () => {
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("high");
 
     invalidateContactThresholdCache("contact-1");
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "low" }));
+    gateway.on("get_contact_threshold", () => ({ threshold: "low" }));
 
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("low");
-    expect(countCalls("get_contact_threshold")).toBe(2);
+    expect(gateway.callCount("get_contact_threshold")).toBe(2);
   });
 
   test("invalidateAllContactThresholdCaches drops every cached ceiling", async () => {
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "high" }));
+    gateway.on("get_contact_threshold", () => ({ threshold: "high" }));
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("high");
 
     invalidateAllContactThresholdCaches();
-    ipcHandlers.set("get_contact_threshold", () => ({ threshold: "none" }));
+    gateway.on("get_contact_threshold", () => ({ threshold: "none" }));
 
     expect(await getContactAutoApproveThreshold("contact-1")).toBe("none");
-    expect(countCalls("get_contact_threshold")).toBe(2);
+    expect(gateway.callCount("get_contact_threshold")).toBe(2);
   });
 
   test("getContactAutoApproveThreshold returns null for an unset contact", async () => {
-    ipcHandlers.set("get_contact_threshold", () => null);
+    gateway.on("get_contact_threshold", () => null);
 
     expect(await getContactAutoApproveThreshold("contact-1")).toBeNull();
   });
 
   test("getContactAutoApproveThreshold returns null when contactId is missing", async () => {
     expect(await getContactAutoApproveThreshold(undefined)).toBeNull();
-    expect(countCalls("get_contact_threshold")).toBe(0);
+    expect(gateway.callCount("get_contact_threshold")).toBe(0);
   });
 });

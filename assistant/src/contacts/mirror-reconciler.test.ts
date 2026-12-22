@@ -13,22 +13,15 @@ import type { SQLQueryBindings } from "bun:sqlite";
  * The daemon DB is real; the gateway snapshot arrives through a mocked
  * `ipcCallPersistent`.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { ContactsIdentitySnapshotIpcResponse } from "@mycadet/gateway-client/gateway-ipc-contracts";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 let snapshot: ContactsIdentitySnapshotIpcResponse = { ok: true, contacts: [] };
-const ipcCallPersistentMock = mock(async (method: string) => {
-  if (method !== "contacts_identity_snapshot") {
-    throw new Error(`unexpected IPC method: ${method}`);
-  }
-  return snapshot;
-});
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCallPersistent: ipcCallPersistentMock,
-}));
+const gateway = useGatewayRequests();
 
 import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -102,7 +95,7 @@ useCompletedMigrations();
 beforeEach(() => {
   resetContactTables();
   snapshot = { ok: true, contacts: [] };
-  ipcCallPersistentMock.mockClear();
+  gateway.on("contacts_identity_snapshot", () => snapshot);
 });
 
 describe("healing toward the gateway snapshot", () => {
@@ -361,9 +354,9 @@ describe("what a pull must never touch", () => {
       userFileOnCreate: null,
       reassignConflictingChannels: false,
     });
-    ipcCallPersistentMock.mockImplementationOnce(async () => {
-      throw new Error("gateway unreachable");
-    });
+    gateway.on("contacts_identity_snapshot", [
+      new Error("gateway unreachable"),
+    ]);
 
     await runMirrorReconcile();
 

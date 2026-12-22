@@ -8,35 +8,11 @@
  * rule.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
-// ── Controllable IPC mock ────────────────────────────────────────────────────
-
-type IpcHandler = (params?: Record<string, unknown>) => unknown;
-
-const ipcHandlers = new Map<string, IpcHandler>();
-const ipcCallLog: Array<{
-  method: string;
-  params?: Record<string, unknown>;
-  timeoutMs?: number;
-}> = [];
-
-mock.module("../ipc/gateway-client.js", () => ({
-  ipcCall: async (
-    method: string,
-    params?: Record<string, unknown>,
-    timeoutMs?: number,
-  ) => {
-    ipcCallLog.push({ method, params, timeoutMs });
-    const handler = ipcHandlers.get(method);
-    return handler ? handler(params) : undefined;
-  },
-  ipcCallPersistent: async () => undefined,
-  resetPersistentClient: () => {},
-}));
-
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import {
   __resetGuardianDeliveryCacheForTest,
   anyGuardian,
@@ -47,11 +23,9 @@ import {
   warmGuardianBindings,
 } from "./guardian-delivery-reader.js";
 
-const METHOD = "resolve_guardian_delivery";
+const gateway = useGatewayRequests();
 
-function countCalls(method: string): number {
-  return ipcCallLog.filter((c) => c.method === method).length;
-}
+const METHOD = "resolve_guardian_delivery";
 
 const telegramGuardian: GuardianDelivery = {
   channelType: "telegram",
@@ -70,74 +44,72 @@ const emailGuardian: GuardianDelivery = {
 describe("getGuardianDelivery", () => {
   beforeEach(() => {
     __resetGuardianDeliveryCacheForTest();
-    ipcHandlers.clear();
-    ipcCallLog.length = 0;
   });
 
   test("returns the parsed guardian list", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
 
     expect(await getGuardianDelivery()).toEqual([telegramGuardian]);
   });
 
   test("bounds the IPC read with a short timeout", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [] }));
+    gateway.on(METHOD, () => ({ guardians: [] }));
 
     await getGuardianDelivery();
 
-    const call = ipcCallLog.find((c) => c.method === METHOD);
+    const call = gateway.calls(METHOD)[0];
     expect(call?.timeoutMs).toBe(2_000);
   });
 
   test("returns null when IPC transport fails (undefined)", async () => {
-    ipcHandlers.set(METHOD, () => undefined);
+    gateway.on(METHOD, () => undefined);
     expect(await getGuardianDelivery()).toBeNull();
   });
 
-  test("returns null when the IPC call throws", async () => {
-    ipcHandlers.set(METHOD, () => {
+  test("returns null when the gateway transport fails", async () => {
+    gateway.on(METHOD, () => {
       throw new Error("socket exploded");
     });
     expect(await getGuardianDelivery()).toBeNull();
   });
 
   test("returns null for a malformed response shape", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: "not-an-array" }));
+    gateway.on(METHOD, () => ({ guardians: "not-an-array" }));
     expect(await getGuardianDelivery()).toBeNull();
   });
 
   test("two calls within the TTL issue only ONE IPC call (cache hit)", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
 
     await getGuardianDelivery();
     await getGuardianDelivery();
 
-    expect(countCalls(METHOD)).toBe(1);
+    expect(gateway.callCount(METHOD)).toBe(1);
   });
 
   test("caches per channelTypes filter key", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
 
     await getGuardianDelivery();
     await getGuardianDelivery({ channelTypes: ["telegram"] });
 
     // Distinct keys ("ALL" vs "telegram") miss each other → two IPC calls.
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("invalidateGuardianDeliveryCache() forces the next call to re-fetch", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
 
     await getGuardianDelivery();
     invalidateGuardianDeliveryCache();
     await getGuardianDelivery();
 
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("a burst of concurrent cold-cache calls issues only ONE IPC call (single-flight)", async () => {
     let resolveIpc: ((value: unknown) => void) | undefined;
-    ipcHandlers.set(
+    gateway.on(
       METHOD,
       () =>
         new Promise((resolve) => {
@@ -153,7 +125,7 @@ describe("getGuardianDelivery", () => {
     resolveIpc?.({ guardians: [telegramGuardian] });
     const results = await burst;
 
-    expect(countCalls(METHOD)).toBe(1);
+    expect(gateway.callCount(METHOD)).toBe(1);
     expect(results).toEqual([
       [telegramGuardian],
       [telegramGuardian],
@@ -163,7 +135,7 @@ describe("getGuardianDelivery", () => {
 
   test("an invalidation DURING an in-flight fetch is not masked — the next call re-fetches", async () => {
     let resolveIpc: ((value: unknown) => void) | undefined;
-    ipcHandlers.set(
+    gateway.on(
       METHOD,
       () =>
         new Promise((resolve) => {
@@ -179,63 +151,63 @@ describe("getGuardianDelivery", () => {
 
     // The pre-invalidation result must NOT have been cached: the next read
     // issues a fresh IPC rather than serving the now-stale value.
-    ipcHandlers.set(METHOD, () => ({ guardians: [emailGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [emailGuardian] }));
     expect(await getGuardianDelivery()).toEqual([emailGuardian]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("a failure does NOT poison the cache — the next call retries", async () => {
-    ipcHandlers.set(METHOD, () => undefined);
+    gateway.on(METHOD, () => undefined);
     expect(await getGuardianDelivery()).toBeNull();
 
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
     expect(await getGuardianDelivery()).toEqual([telegramGuardian]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("fresh read ignores a stale cached entry and re-fetches", async () => {
     // Seed the cache with an empty list (the stale gateway-side view).
-    ipcHandlers.set(METHOD, () => ({ guardians: [] }));
+    gateway.on(METHOD, () => ({ guardians: [] }));
     expect(await getGuardianDelivery()).toEqual([]);
 
     // A cached read still serves the stale empty list (no new IPC)...
     expect(await getGuardianDelivery()).toEqual([]);
-    expect(countCalls(METHOD)).toBe(1);
+    expect(gateway.callCount(METHOD)).toBe(1);
 
     // ...but a fresh read bypasses the cache and sees the now-present guardian.
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
     expect(await getGuardianDeliveryFresh()).toEqual([telegramGuardian]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("fresh read updates the cache with the fresh result", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [] }));
+    gateway.on(METHOD, () => ({ guardians: [] }));
     await getGuardianDelivery();
 
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
     await getGuardianDeliveryFresh();
 
     // A subsequent cached read serves the refreshed value without a new IPC.
     expect(await getGuardianDelivery()).toEqual([telegramGuardian]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("getGuardianDeliveryFresh bypasses a stale cached empty list", async () => {
-    ipcHandlers.set(METHOD, () => ({ guardians: [] }));
+    gateway.on(METHOD, () => ({ guardians: [] }));
     expect(await getGuardianDelivery({ channelTypes: ["telegram"] })).toEqual(
       [],
     );
 
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
     expect(
       await getGuardianDeliveryFresh({ channelTypes: ["telegram"] }),
     ).toEqual([telegramGuardian]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 
   test("a burst of forceRefresh reads still coalesces single-flight", async () => {
     let resolveIpc: ((value: unknown) => void) | undefined;
-    ipcHandlers.set(
+    gateway.on(
       METHOD,
       () =>
         new Promise((resolve) => {
@@ -251,14 +223,14 @@ describe("getGuardianDelivery", () => {
     resolveIpc?.({ guardians: [telegramGuardian] });
     await burst;
 
-    expect(countCalls(METHOD)).toBe(1);
+    expect(gateway.callCount(METHOD)).toBe(1);
   });
 
   test("a fresh read does NOT coalesce with an in-flight non-force fetch (issues its own IPC)", async () => {
     // A normal read starts a fetch that will resolve to the pre-write empty
     // list and is still in flight when the fresh read arrives.
     let resolveStale: ((value: unknown) => void) | undefined;
-    ipcHandlers.set(
+    gateway.on(
       METHOD,
       () =>
         new Promise((resolve) => {
@@ -270,14 +242,14 @@ describe("getGuardianDelivery", () => {
     // The gateway-side write lands (not reflected in the in-flight fetch). The
     // fresh read must NOT reuse the stale in-flight promise — it issues its own
     // IPC observing the post-write guardian.
-    ipcHandlers.set(METHOD, () => ({ guardians: [telegramGuardian] }));
+    gateway.on(METHOD, () => ({ guardians: [telegramGuardian] }));
     const fresh = await getGuardianDeliveryFresh();
     expect(fresh).toEqual([telegramGuardian]);
 
     // Release the stale fetch last; it must not have masked the fresh result.
     resolveStale?.({ guardians: [] });
     expect(await stale).toEqual([]);
-    expect(countCalls(METHOD)).toBe(2);
+    expect(gateway.callCount(METHOD)).toBe(2);
   });
 });
 
