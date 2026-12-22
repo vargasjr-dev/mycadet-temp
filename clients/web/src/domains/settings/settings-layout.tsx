@@ -3,7 +3,7 @@ import { Outlet, useLocation } from "react-router";
 
 import { useTranslation } from "@/i18n";
 import { useSupportsCredentialsSettings } from "@/lib/backwards-compat/use-supports-credentials-settings";
-import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
+import { getElectronHost } from "@/runtime/electron-host";
 import { isBrowserNotificationHost } from "@/runtime/notifications";
 import { useIsNativeAndroid } from "@/runtime/platform-detection";
 import { useTitleBarStore } from "@/stores/title-bar-store";
@@ -32,7 +32,7 @@ export function SettingsLayout() {
   const { t } = useTranslation("settings");
   const notificationSettingsAvailable =
     useIsNativeAndroid() ||
-    !!getElectronNotificationHost()?.permissions ||
+    !!getElectronHost()?.permissions ||
     isBrowserNotificationHost();
   const activeAssistantId = useActiveAssistantId();
   // The Credentials tab needs routes that only newer assistants

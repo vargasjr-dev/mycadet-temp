@@ -1,7 +1,7 @@
 import { windowAttentionPayloadSchema } from "@mycadet/ipc-contract";
 import type { WindowAttentionPayload } from "@mycadet/ipc-contract";
 
-import { getElectronNotificationHost } from "@/runtime/electron-notification-host";
+import { getElectronHost } from "@/runtime/electron-host";
 import { isElectron } from "@/runtime/is-electron";
 import { isNativePlatform } from "@/runtime/native-platform";
 
@@ -59,7 +59,7 @@ export function isAttendedPayload(
 export function subscribeToWindowAttention(
   callback: (payload: WindowAttentionPayload | null) => void,
 ): () => void {
-  const notifications = getElectronNotificationHost()?.notifications;
+  const notifications = getElectronHost()?.notifications;
   if (!notifications) {
     return () => undefined;
   }
@@ -81,7 +81,7 @@ export function subscribeToWindowAttention(
 }
 
 export function supportsWindowAttention(): boolean {
-  return !!getElectronNotificationHost()?.notifications?.onWindowAttention;
+  return !!getElectronHost()?.notifications?.onWindowAttention;
 }
 
 /**
@@ -111,7 +111,7 @@ export function isWindowAttended(): boolean {
   if (attended !== null) {
     return attended;
   }
-  return !isElectron() && !getElectronNotificationHost();
+  return !isElectron() && !getElectronHost();
 }
 
 /**
@@ -120,7 +120,7 @@ export function isWindowAttended(): boolean {
  * require browser window focus.
  */
 export function isVisibleToUser(): boolean {
-  if (isElectron() || getElectronNotificationHost()) {
+  if (isElectron() || getElectronHost()) {
     return isWindowAttended();
   }
   return (
@@ -133,7 +133,7 @@ export function isClientAttended(): boolean {
   if (!isVisibleToUser()) {
     return false;
   }
-  if (isElectron() || getElectronNotificationHost() || isNativePlatform()) {
+  if (isElectron() || getElectronHost() || isNativePlatform()) {
     return true;
   }
   return typeof document !== "undefined" && document.hasFocus();

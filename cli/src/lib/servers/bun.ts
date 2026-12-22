@@ -429,6 +429,12 @@ function upgradeToGateway(
   if (!entry) {
     return new Response(null, { status: 502 });
   }
+  if (
+    /^\/v1\/assistants\/[^/]+\/live-voice$/.test(url.pathname) &&
+    url.pathname !== `/v1/assistants/${encodeURIComponent(entry.assistantId)}/live-voice`
+  ) {
+    return new Response(null, { status: 404 });
+  }
   const target = new URL(`${url.pathname}${url.search}`, getGatewayUrl(entry));
   target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
   const headers: Record<string, string> = {};

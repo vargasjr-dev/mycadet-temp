@@ -21,6 +21,7 @@ import type {
 } from "@mycadet/service-contracts/remote-web-pairing";
 
 import type {
+  LocalVoiceSocketEvent,
   AppVersionInfo,
   AssistantStatus,
   BundleScanData,
@@ -852,6 +853,12 @@ export interface CadetBridge {
     onStep(callback: (event: VellumMigrationStepEvent) => void): () => void;
     onState(callback: (state: VellumMigrationRunState) => void): () => void;
   };
+  localVoice: {
+    connect(path: string, onEvent: (event: LocalVoiceSocketEvent) => void): {
+      send(data: string | ArrayBuffer): void;
+      close(): void;
+    };
+  };
   hostProxy: {
     /**
      * Forward a host-proxy frame (`host_*_request` / `host_*_cancel`) that
@@ -905,6 +912,7 @@ export const CADET_BRIDGE_KEYS = [
   "update",
   "vellumMigration",
   "hostProxy",
+  "localVoice",
 ] as const satisfies readonly (keyof CadetBridge)[];
 
 ({}) satisfies Record<

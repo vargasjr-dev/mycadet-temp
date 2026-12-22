@@ -1,5 +1,5 @@
-/** Desktop notification capabilities live in the top-level preload. */
-export function getElectronNotificationHost(): Window["cadet"] {
+/** Desktop capabilities live in the top-level preload. */
+export function getElectronHost(): Window["cadet"] {
   if (typeof window === "undefined") {
     return undefined;
   }

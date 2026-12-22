@@ -139,6 +139,7 @@ declare global {
         };
       };
       permissions?: CadetBridge["permissions"];
+      localVoice?: CadetBridge["localVoice"];
       commands: {
         on(callback: (command: CadetCommand) => void): () => void;
       };

@@ -1,4 +1,4 @@
-import { resolveLiveVoiceWsUrl } from "@/domains/chat/voice/live-voice/connection";
+import { openDesktopVoiceSocket, type VoiceSocket } from "./desktop-voice-socket";
 import {
   type LiveVoiceArchivedServerFrame,
   type LiveVoiceAssistantTextDeltaServerFrame,
@@ -243,11 +243,11 @@ const DEFAULT_SESSION_CONTROLS: readonly LiveVoiceSessionControl[] = [
   "mute",
 ];
 
-/** Factory so tests can inject a mock WebSocket. Defaults to the global. */
-export type WebSocketFactory = (url: string) => WebSocket;
+/** Opens a Voice Mode transport for a path on the serving origin. */
+export type WebSocketFactory = (path: string) => VoiceSocket;
 
 export interface LiveVoiceChannelClientOptions {
-  /** Override the WebSocket constructor (tests). */
+  /** Override the voice transport factory (tests). */
   webSocketFactory?: WebSocketFactory;
   /** Override the connect timeout (tests). */
   connectTimeoutMs?: number;
@@ -264,7 +264,7 @@ export class LiveVoiceChannelClient {
   private readonly connectTimeoutMs: number;
 
   private state: SessionState = "idle";
-  private ws: WebSocket | null = null;
+  private ws: VoiceSocket | null = null;
   private connectTimeout: ReturnType<typeof setTimeout> | null = null;
   private conversationId: string | undefined;
   private turnDetection: LiveVoiceTurnDetectionMode | undefined;
@@ -316,7 +316,11 @@ export class LiveVoiceChannelClient {
 
   constructor(options: LiveVoiceChannelClientOptions = {}) {
     this.webSocketFactory =
-      options.webSocketFactory ?? ((url) => new WebSocket(url));
+      options.webSocketFactory ??
+      ((path) =>
+        window.location.protocol === "app:"
+          ? openDesktopVoiceSocket(path)
+          : new WebSocket(path));
     this.connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
   }
 
@@ -343,8 +347,7 @@ export class LiveVoiceChannelClient {
   }
 
   /**
-   * Resolve the transport URL (cloud tunnel token or self-hosted gateway +
-   * actor token), open the WebSocket, and send the `start` frame on open.
+   * Open the serving host’s voice socket and send the `start` frame on open.
    * Resolves once the socket is opening; session readiness is signalled via the
    * `ready` event (or `error` / `busy` if it never arrives).
    */
@@ -368,24 +371,11 @@ export class LiveVoiceChannelClient {
     this.entry = entry;
     this.sessionControls = sessionControls ?? DEFAULT_SESSION_CONTROLS;
 
-    let url: string;
+    let ws: VoiceSocket;
     try {
-      url = await resolveLiveVoiceWsUrl({ assistantId, conversationId });
-    } catch (err) {
-      this.fail(
-        "connection-failed",
-        messageOf(err, "Failed to start live-voice session"),
-      );
-      return;
-    }
-    // A late close()/end() during the await must abort the connect.
-    if (this.state !== "connecting") {
-      return;
-    }
-
-    let ws: WebSocket;
-    try {
-      ws = this.webSocketFactory(url);
+      const path = `/v1/assistants/${encodeURIComponent(assistantId)}/live-voice`;
+      const query = conversationId ? `?${new URLSearchParams({ conversationId })}` : "";
+      ws = this.webSocketFactory(path + query);
     } catch (err) {
       this.fail(
         "connection-failed",

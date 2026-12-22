@@ -3,7 +3,7 @@
  * socket's close code means once it is gone.
  */
 
-import { resolveGatewayWsUrl } from "@/domains/chat/voice/live-voice/connection";
+import { resolveTunnelWsUrl } from "@/domains/chat/voice/live-voice/connection";
 
 const DESKTOP_STREAM_ROUTE = "/v1/desktop/stream";
 
@@ -38,12 +38,12 @@ export function desktopEndReasonForClose(code: number): DesktopEndReason {
 
 /**
  * Resolve the desktop stream WebSocket URL for `assistantId`. Thin wrapper
- * over {@link resolveGatewayWsUrl} for the `/v1/desktop/stream` route.
+ * over {@link resolveTunnelWsUrl} for the `/v1/desktop/stream` route.
  */
 export function resolveDesktopStreamWsUrl(
   assistantId: string,
 ): Promise<string> {
-  return resolveGatewayWsUrl({
+  return resolveTunnelWsUrl({
     assistantId,
     routePath: DESKTOP_STREAM_ROUTE,
   });

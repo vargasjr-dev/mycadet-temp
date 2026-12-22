@@ -185,7 +185,7 @@ function makeWorkspace(): string {
 }
 
 /** Seed the one assistant entry the served config resolves from the lockfile. */
-function seedAssistant(name = "Homelab"): void {
+function seedAssistant(name = "Homelab", cloud: "local" | "custom" = "local"): void {
   const path = resolveLockfilePath();
   realFs.mkdirSync(join(path, ".."), { recursive: true });
   realFs.writeFileSync(
@@ -195,9 +195,10 @@ function seedAssistant(name = "Homelab"): void {
         {
           assistantId: "assistant-1",
           name,
-          cloud: "local",
+          cloud,
           port: 7830,
           localUrl: "http://127.0.0.1:7830",
+          ...(cloud === "custom" ? { ipAddress: "127.0.0.1" } : {}),
         },
       ],
       activeAssistant: "assistant-1",
@@ -810,8 +811,8 @@ describe("the app server's routes", () => {
         return true;
       },
     };
-    const upgradeRequest = () =>
-      new Request("http://127.0.0.1:7840/v1/channels/ws", {
+    const upgradeRequest = (path = "/v1/channels/ws") =>
+      new Request(`http://127.0.0.1:7840${path}`, {
         headers: {
           upgrade: "websocket",
           "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
@@ -834,6 +835,32 @@ describe("the app server's routes", () => {
     expect(data.upstream).toBeInstanceOf(WebSocket);
     expect(data.queue).toEqual([]);
     expect(response).toBeDefined();
+
+    const otherAssistant = await handler(
+      upgradeRequest("/v1/assistants/other/live-voice"),
+      server,
+    );
+    expect(otherAssistant.status).toBe(404);
+    expect(upgraded).toHaveLength(1);
+
+    await handler(
+      upgradeRequest("/v1/assistants/assistant-1/live-voice?conversationId=conv-1"),
+      server,
+    );
+    expect(upgraded).toHaveLength(2);
+    expect(upgraded[1]?.data).toMatchObject({
+      upstream: {
+        url: "ws://127.0.0.1:7830/v1/assistants/assistant-1/live-voice?conversationId=conv-1",
+      },
+    });
+
+    seedAssistant("Remote", "custom");
+    const remoteOtherAssistant = await handler(
+      upgradeRequest("/v1/assistants/other/live-voice"),
+      server,
+    );
+    expect(remoteOtherAssistant.status).toBe(404);
+    expect(upgraded).toHaveLength(2);
   });
 });
 
