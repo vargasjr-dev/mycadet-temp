@@ -1,13 +1,16 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { createMockProvider } from "../__tests__/helpers/mock-provider.js";
@@ -26,6 +29,7 @@ import { initializeDb } from "../persistence/db-init.js";
 import { pendingInteractions } from "../persistence/schema/pending-interactions.js";
 import { ensurePluginApiShim } from "../plugins/ensure-plugin-api-shim.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
+import { buildBashEnv } from "../tools/terminal/safe-env.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
 import {
@@ -552,4 +556,93 @@ test("retry after commit republishes history without another callback or exchang
     pluginDetails.responseMessageId,
   ]);
   expect(pluginRequests(id)).toEqual([]);
+});
+
+describe("Gym plugin", () => {
+  const gymConversationId = "gym-test";
+  const gymDir = join(getWorkspaceDir(), "plugins", "gym");
+  const lessons = join(gymDir, "data", "lessons");
+
+  beforeAll(() => {
+    createConversation({ id: gymConversationId });
+    cpSync(resolve(import.meta.dir, "../../../plugins/gym"), gymDir, {
+      recursive: true,
+    });
+  });
+
+  function propose() {
+    const output = execFileSync(
+      "gym",
+      ["lessons", "propose", "--feedback", "Make lunch longer."],
+      {
+        encoding: "utf8",
+        env: { ...buildBashEnv(), __CONVERSATION_ID: gymConversationId },
+      },
+    );
+    return JSON.parse(output).requestId;
+  }
+
+  test("Tell saves only the accepted wording and links it to the decision", async () => {
+    const dismissed = propose();
+    expect(existsSync(lessons)).toBe(false);
+    expect(
+      await resolvePluginInteraction(dismissed, gymConversationId, null),
+    ).toBe(true);
+    expect(existsSync(lessons)).toBe(false);
+
+    const id = propose();
+    const pending = pluginRequests(gymConversationId, id)[0]!.pluginDetails;
+    expect(pending.request.fields[0].value).toBe("Make lunch longer.");
+    const text = 'Default "lunch" to 60 minutes.\nLeave other events alone.';
+    await resolvePluginInteraction(id, gymConversationId, text);
+    const decision = getMessages(gymConversationId).at(-1)!;
+    expect(decision.content).toMatchObject([
+      { type: "tool_result", tool_use_id: id },
+    ]);
+    const path = join(lessons, `${id}.json`);
+    const saved = readFileSync(path, "utf8");
+    expect(JSON.parse(saved)).toEqual({
+      id,
+      createdAt: expect.any(String),
+      conversationId: gymConversationId,
+      messageId: decision.id,
+      feedback: { type: "tell", text },
+    });
+
+    // Simulate losing the callback acknowledgement after writing the lesson.
+    await dispatchInteractionResponse(
+      id,
+      gymConversationId,
+      pending,
+      "Different wording",
+    );
+    expect(readFileSync(path, "utf8")).toBe(saved);
+    expect(readdirSync(lessons)).toEqual([`${id}.json`]);
+  }, 30000);
+
+  test("Gym rejects blank proposals and invalid callback IDs", () => {
+    const env = { ...buildBashEnv(), __CONVERSATION_ID: gymConversationId };
+    const invalid = spawnSync(
+      "gym",
+      ["lessons", "propose", "--feedback", "  "],
+      {
+        env,
+      },
+    );
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr.toString()).toContain("Feedback");
+    const callback = spawnSync("gym", ["lessons", "accept"], {
+      env,
+      input: JSON.stringify({
+        requestId: "../outside",
+        messageId: crypto.randomUUID(),
+        conversationId: gymConversationId,
+        accepted: true,
+        values: { feedback: "Invalid request" },
+      }),
+    });
+    expect(callback.status).toBe(1);
+    expect(callback.stderr.toString()).toContain("Invalid lesson acceptance");
+    expect(existsSync(join(gymDir, "data", "outside.json"))).toBe(false);
+  });
 });
