@@ -3,7 +3,6 @@ import { afterEach, expect, test } from "bun:test";
 import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import { waitFor } from "../__tests__/helpers/wait-for.js";
-import { startAppPinReconcileSweep } from "../apps/app-pin-reconciler.js";
 import { getDb } from "../persistence/db-connection.js";
 import { startChannelRetrySweep } from "../runtime/channel-retry-sweep.js";
 import { startGuardianExpirySweep } from "../runtime/routes/guardian-expiry-sweep.js";
@@ -86,12 +85,4 @@ test("a fatal database initialization error skips all five sweeps", () => {
   getDb();
   setDbMigrationFailed(new Error("initialization failed"));
   expect(started([...maintenance, ...readyOnly])).toBe(0);
-});
-
-test("app pin startup waits for migrations before its first cleanup", () => {
-  getDb();
-  setDbMigrating();
-  expect(startAppPinReconcileSweep()).toBeUndefined();
-  setDbMigrationFailed(new Error("initialization failed"));
-  expect(startAppPinReconcileSweep()).toBeUndefined();
 });

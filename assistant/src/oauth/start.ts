@@ -7,21 +7,12 @@ import { oauthProviders } from "../persistence/schema/oauth.js";
 import { listProviders, type OAuthProviderRow } from "./oauth-store.js";
 import { PROVIDER_SEED_DATA } from "./seed-providers.js";
 
-type CatalogEntry = (typeof PROVIDER_SEED_DATA)[string];
-type ProviderProfile = Pick<
-  CatalogEntry,
-  "provider" | "authorizeUrl" | "tokenExchangeUrl" | "defaultScopes"
-> &
-  Partial<CatalogEntry>;
-
 /** Sync changed catalog fields while preserving user-defined base URLs. */
-export function startOAuthProviders(
-  profiles: ProviderProfile[] = Object.values(PROVIDER_SEED_DATA),
-): void {
+export function startOAuthProviders(): void {
   const db = getDb();
   const now = Date.now();
   const stored = new Map(listProviders().map((row) => [row.provider, row]));
-  for (const p of profiles) {
+  for (const p of Object.values(PROVIDER_SEED_DATA)) {
     const fields = {
       authorizeUrl: p.authorizeUrl,
       tokenExchangeUrl: p.tokenExchangeUrl,
@@ -108,6 +99,5 @@ export function startOAuthProviders(
         },
       })
       .run();
-    stored.set(p.provider, { ...next, updatedAt: now });
   }
 }

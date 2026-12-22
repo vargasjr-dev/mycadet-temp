@@ -67,13 +67,47 @@ import {
   updateProvider,
   upsertApp,
 } from "./oauth-store.js";
+import { PROVIDER_SEED_DATA } from "./seed-providers.js";
 import { startOAuthProviders } from "./start.js";
 
 await initializeDb();
 
+type CatalogEntry = (typeof PROVIDER_SEED_DATA)[string];
+type TestProvider = Pick<
+  CatalogEntry,
+  "provider" | "authorizeUrl" | "tokenExchangeUrl" | "defaultScopes"
+> &
+  Partial<CatalogEntry>;
+
+// Simulate a catalog change for one synchronous startup pass.
+function seedProviders(profiles: TestProvider[]): void {
+  const original = { ...PROVIDER_SEED_DATA };
+  try {
+    for (const key of Object.keys(original)) {
+      delete PROVIDER_SEED_DATA[key];
+    }
+    for (const profile of profiles) {
+      PROVIDER_SEED_DATA[profile.provider] = {
+        displayLabel: profile.provider,
+        description: "",
+        category: "engineering",
+        dashboardUrl: null,
+        clientIdPlaceholder: null,
+        ...profile,
+      };
+    }
+    startOAuthProviders();
+  } finally {
+    for (const { provider } of profiles) {
+      delete PROVIDER_SEED_DATA[provider];
+    }
+    Object.assign(PROVIDER_SEED_DATA, original);
+  }
+}
+
 /** Seed a minimal provider row for FK satisfaction. */
 function seedTestProvider(provider = "github"): void {
-  startOAuthProviders([
+  seedProviders([
     {
       provider,
       authorizeUrl: `https://${provider}.example.com/authorize`,
@@ -145,7 +179,7 @@ describe("provider operations", () => {
     });
 
     test("creates rows for new providers", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/login/oauth/authorize",
@@ -180,7 +214,7 @@ describe("provider operations", () => {
     });
 
     test("updates implementation fields while preserving user-customizable fields on re-seed", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/login/oauth/authorize",
@@ -197,7 +231,7 @@ describe("provider operations", () => {
       const originalCreatedAt = original!.createdAt;
 
       // Re-seed with corrected values (simulates a code fix deployed on upgrade)
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/login/oauth/authorize-v2",
@@ -227,7 +261,7 @@ describe("provider operations", () => {
     });
 
     test("persists pingUrl when provided", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -242,7 +276,7 @@ describe("provider operations", () => {
     });
 
     test("pingUrl defaults to null when omitted", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -256,7 +290,7 @@ describe("provider operations", () => {
 
     test("preserves user-customizable fields while overwriting implementation fields on re-seed", () => {
       // Initial seed with all fields
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -293,7 +327,7 @@ describe("provider operations", () => {
       expect(beforeReseed!.baseUrl).toBe("https://custom.github.com/api");
 
       // Re-seed with updated implementation fields
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize-v2",
@@ -332,7 +366,7 @@ describe("provider operations", () => {
     });
 
     test("persists custom scopeSeparator when provided", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -349,7 +383,7 @@ describe("provider operations", () => {
     });
 
     test("scopeSeparator defaults to ' ' when omitted", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -364,7 +398,7 @@ describe("provider operations", () => {
     });
 
     test("re-seeding with a changed scopeSeparator overwrites the stored value", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "linear",
           authorizeUrl: "https://linear.app/oauth/authorize",
@@ -380,7 +414,7 @@ describe("provider operations", () => {
 
       // Re-seed with a different separator — it should be overwritten,
       // proving scopeSeparator is in the onConflictDoUpdate set clause.
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "linear",
           authorizeUrl: "https://linear.app/oauth/authorize",
@@ -396,7 +430,7 @@ describe("provider operations", () => {
     });
 
     test("persists refreshUrl when provided", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -412,7 +446,7 @@ describe("provider operations", () => {
     });
 
     test("refreshUrl defaults to null when omitted", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -427,7 +461,7 @@ describe("provider operations", () => {
     });
 
     test("re-seeding with a changed refreshUrl overwrites the stored value", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -443,7 +477,7 @@ describe("provider operations", () => {
       // Re-seed with a different refreshUrl — it should be overwritten,
       // proving refreshUrl is in the onConflictDoUpdate set clause (not
       // preserved like baseUrl).
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -458,7 +492,7 @@ describe("provider operations", () => {
     });
 
     test("persists revokeUrl and revokeBodyTemplate when provided", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -478,7 +512,7 @@ describe("provider operations", () => {
     });
 
     test("revokeUrl and revokeBodyTemplate default to null when omitted", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -494,7 +528,7 @@ describe("provider operations", () => {
     });
 
     test("writes logoUrl on insert", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "google",
           authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -511,7 +545,7 @@ describe("provider operations", () => {
     });
 
     test("overwrites logoUrl on conflict", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "google",
           authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -529,7 +563,7 @@ describe("provider operations", () => {
       // Re-seed with a different logoUrl — it should be overwritten,
       // proving logoUrl is in the onConflictDoUpdate set clause alongside
       // the other display-metadata fields.
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "google",
           authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -545,7 +579,7 @@ describe("provider operations", () => {
     });
 
     test("re-seeding with a changed revokeUrl overwrites the stored value", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -561,7 +595,7 @@ describe("provider operations", () => {
       // Re-seed with a different revokeUrl — it should be overwritten,
       // proving revokeUrl is in the onConflictDoUpdate set clause (not
       // preserved like baseUrl).
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "test-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -622,7 +656,7 @@ describe("provider operations", () => {
     });
 
     test("startOAuthProviders leaves a user-customized google base URL untouched", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "google",
           authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -640,7 +674,7 @@ describe("provider operations", () => {
     });
 
     test("applies client_secret_post default when tokenEndpointAuthMethod is omitted from seed", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "no-auth-method-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -656,7 +690,7 @@ describe("provider operations", () => {
     });
 
     test("defaults tokenExchangeBodyFormat to 'form' when omitted from seed", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "no-body-format-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -672,7 +706,7 @@ describe("provider operations", () => {
     });
 
     test("persists explicit tokenExchangeBodyFormat value on seed", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "json-body-format-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -726,7 +760,7 @@ describe("provider operations", () => {
     });
 
     test("migration 216 is idempotent — running twice on backfilled rows is a no-op", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "already-set-provider",
           authorizeUrl: "https://example.com/authorize",
@@ -747,7 +781,7 @@ describe("provider operations", () => {
 
   describe("getProvider", () => {
     test("returns the correct row", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -959,7 +993,7 @@ describe("provider operations", () => {
 
   describe("updateProvider", () => {
     test("updates scopeSeparator on an existing row", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -983,7 +1017,7 @@ describe("provider operations", () => {
       // An empty separator would join scopes into a single concatenated token
       // (e.g. ["read","write"].join("") === "readwrite") which is never a
       // valid OAuth authorize URL value. Coerce to the default.
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1003,7 +1037,7 @@ describe("provider operations", () => {
     });
 
     test("sets refreshUrl on an existing row where it was previously null", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1030,7 +1064,7 @@ describe("provider operations", () => {
     });
 
     test("leaves refreshUrl unchanged when not passed to updateProvider", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1056,7 +1090,7 @@ describe("provider operations", () => {
     });
 
     test("sets revokeUrl on an existing row where it was previously null", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1079,7 +1113,7 @@ describe("provider operations", () => {
     });
 
     test("sets revokeBodyTemplate on an existing row and JSON round-trips", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1111,7 +1145,7 @@ describe("provider operations", () => {
     });
 
     test("leaves revokeUrl and revokeBodyTemplate unchanged when not passed to updateProvider", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "github",
           authorizeUrl: "https://github.com/authorize",
@@ -1142,7 +1176,7 @@ describe("provider operations", () => {
     });
 
     test("coerces empty string tokenEndpointAuthMethod to client_secret_post", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "update-empty-test",
           authorizeUrl: "https://example.com/authorize",
@@ -1167,7 +1201,7 @@ describe("provider operations", () => {
     });
 
     test("coerces empty string tokenExchangeBodyFormat to 'form'", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "update-empty-body-format-test",
           authorizeUrl: "https://example.com/authorize",
@@ -1258,7 +1292,7 @@ describe("provider operations", () => {
 
   describe("scopeSeparator empty-string coercion", () => {
     test("startOAuthProviders coerces empty-string scopeSeparator to ' '", () => {
-      startOAuthProviders([
+      seedProviders([
         {
           provider: "linear",
           authorizeUrl: "https://linear.app/oauth/authorize",
@@ -2117,7 +2151,7 @@ describe("disconnectOAuthProvider", () => {
     revokeUrl: string | null,
     revokeBodyTemplate?: Record<string, string>,
   ): void {
-    startOAuthProviders([
+    seedProviders([
       {
         provider,
         authorizeUrl: `https://${provider}.example.com/authorize`,
@@ -2410,7 +2444,7 @@ describe("disconnectOAuthProvider", () => {
 
   test("coerces non-string body template values to strings", async () => {
     // Use the seed path to exercise a stored template with a numeric value.
-    startOAuthProviders([
+    seedProviders([
       {
         provider: "google",
         authorizeUrl: "https://google.example.com/authorize",

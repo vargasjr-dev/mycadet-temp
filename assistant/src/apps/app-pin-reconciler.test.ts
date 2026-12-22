@@ -31,7 +31,10 @@ import {
 import { BadRequestError } from "../runtime/routes/errors.js";
 import type { RouteDefinition } from "../runtime/routes/types.js";
 import { getWorkspacePluginsDir } from "../util/layout.js";
-import { reconcileAppPins } from "./app-pin-reconciler.js";
+import {
+  reconcileAppPins,
+  startAppPinReconcileSweep,
+} from "./app-pin-reconciler.js";
 import { listAppPins, updateAppPin } from "./app-pin-store.js";
 import { createApp, deleteApp, isPluginAppId } from "./app-store.js";
 
@@ -278,6 +281,15 @@ describe("apps_pin", () => {
 
     expect(publishCalls).toHaveLength(1);
   });
+});
+
+test("app pin startup leaves orphan pins alone until migrations finish", async () => {
+  const appId = installPluginApp("demo", "widget");
+  await pin(appId, { pinned: true });
+  uninstallPlugin("demo");
+
+  expect(startAppPinReconcileSweep()).toBeUndefined();
+  expect(listAppPins().map((entry) => entry.appId)).toEqual([appId]);
 });
 
 /*
