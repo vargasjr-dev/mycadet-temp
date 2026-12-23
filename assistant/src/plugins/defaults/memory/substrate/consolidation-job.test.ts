@@ -202,31 +202,6 @@ mock.module("../../../../persistence/checkpoints.js", () => ({
   },
 }));
 
-// ── v3 live gate mock ───────────────────────────────────────────────
-//
-// `memory.v3.live` being on appends `memory_v3_maintain` to the
-// post-consolidation follow-up fan-out, selects the v3 article-shape prompt,
-// and includes the core-pages curation section. `v3FlagOn` toggles the gate
-// for the existing on/off tests; `flagStates["memory-v3-live"]` overrides it
-// for the article-shape tests.
-let v3FlagOn = false;
-let flagStates: Record<string, boolean> = {};
-// The v3-live gate lives in config (`config.memory.v3.live`), read via
-// `isMemoryV3Live`; drive it through `flagStates["memory-v3-live"]` (and
-// `v3FlagOn` for the existing on/off tests).
-mock.module("../../../../config/memory-v3-gate.js", () => ({
-  isMemoryV3Live: () => flagStates["memory-v3-live"] ?? v3FlagOn,
-  isMemoryEnabled: (config?: { memory?: { enabled?: boolean } }) =>
-    config?.memory?.enabled !== false,
-  usesConceptPageMemory: (memory?: {
-    enabled?: boolean;
-    v2?: { enabled?: boolean };
-    v3?: { live?: boolean };
-  }) =>
-    memory?.enabled !== false &&
-    (memory?.v3?.live === true || memory?.v2?.enabled === true),
-}));
-
 // ── Workspace pin ───────────────────────────────────────────────────
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
@@ -261,6 +236,9 @@ const CONFIG = AssistantConfigSchema.parse({
   },
 });
 
+const V3_CONFIG = AssistantConfigSchema.parse({
+  memory: { ...CONFIG.memory, v3: { live: true } },
+});
 /** CONFIG plus a per-run entry cap for the chunked-cutoff tests. */
 function configWithMaxEntries(
   maxEntries: number | null,
@@ -330,8 +308,6 @@ beforeEach(() => {
   checkpointStore.clear();
 
   // v3 follow-up flag default: off.
-  v3FlagOn = false;
-  flagStates = {};
 });
 
 // ---------------------------------------------------------------------------
@@ -788,8 +764,7 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
   });
 
   test("enqueues memory_v3_maintain as a follow-up when a v3 flag is on", async () => {
-    v3FlagOn = true;
-    const result = await memoryV2ConsolidateJob(makeJob(), CONFIG);
+    const result = await memoryV2ConsolidateJob(makeJob(), V3_CONFIG);
 
     expect(result.kind).toBe("invoked");
     expect(enqueuedJobs.map((j) => j.type)).toEqual([
@@ -799,7 +774,6 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
   });
 
   test("does not enqueue memory_v3_maintain when v3 flags are off", async () => {
-    v3FlagOn = false;
     const result = await memoryV2ConsolidateJob(makeJob(), CONFIG);
 
     expect(result.kind).toBe("invoked");
@@ -809,7 +783,6 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
   test("includes the core-pages curation section in the prompt only when a v3 flag is on", async () => {
     // v2-only installs must not be instructed to curate memory/core-pages.md
     // — the file feeds the v3 core lane and is inert without it.
-    v3FlagOn = false;
     await memoryV2ConsolidateJob(makeJob(), CONFIG);
     expect(capturedStringSchema.parse(runnerLastArgs?.prompt)).not.toContain(
       "core-pages",
@@ -818,8 +791,7 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
     // The first run consumed the buffer. Refill it so the second
     // invocation doesn't bail at the empty-buffer gate.
     writeFileSync(bufferPath(), "- [Apr 27, 9:10 AM] Alice refactored.\n");
-    v3FlagOn = true;
-    await memoryV2ConsolidateJob(makeJob(), CONFIG);
+    await memoryV2ConsolidateJob(makeJob(), V3_CONFIG);
     expect(capturedStringSchema.parse(runnerLastArgs?.prompt)).toContain(
       "## 10. Review `memory/core-pages.md`",
     );
@@ -1332,10 +1304,9 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
   });
 
   test("a pending reembed suppresses its duplicate; v3 maintain still enqueues", async () => {
-    v3FlagOn = true;
     pendingJobTypes.add("memory_v2_reembed");
 
-    const result = await memoryV2ConsolidateJob(makeJob(), CONFIG);
+    const result = await memoryV2ConsolidateJob(makeJob(), V3_CONFIG);
 
     expect(result.kind).toBe("invoked");
     if (result.kind !== "invoked") {
@@ -1346,11 +1317,10 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
   });
 
   test("pending rows of both follow-up types suppress all enqueues", async () => {
-    v3FlagOn = true;
     pendingJobTypes.add("memory_v2_reembed");
     pendingJobTypes.add("memory_v3_maintain");
 
-    const result = await memoryV2ConsolidateJob(makeJob(), CONFIG);
+    const result = await memoryV2ConsolidateJob(makeJob(), V3_CONFIG);
 
     expect(result.kind).toBe("invoked");
     if (result.kind !== "invoked") {
@@ -1710,7 +1680,6 @@ describe("article-shape selection — keyed on the live gate", () => {
 
   test("v3 off → v2 article shape", async () => {
     writeFileSync(bufferPath(), "- [Apr 27, 9:00 AM] Alice prefers VS Code.\n");
-    flagStates = { "memory-v3-live": false };
 
     await memoryV2ConsolidateJob(makeJob(), CONFIG);
 
@@ -1724,9 +1693,8 @@ describe("article-shape selection — keyed on the live gate", () => {
 
   test("live on → v3 article shape", async () => {
     writeFileSync(bufferPath(), "- [Apr 27, 9:00 AM] Alice prefers VS Code.\n");
-    flagStates = { "memory-v3-live": true };
 
-    await memoryV2ConsolidateJob(makeJob(), CONFIG);
+    await memoryV2ConsolidateJob(makeJob(), V3_CONFIG);
 
     expect(runnerCalls).toBe(1);
     const prompt = capturedStringSchema.parse(runnerLastArgs?.prompt);
@@ -1747,24 +1715,19 @@ describe("memoryV2ConsolidateJob: over-long sections repair step", () => {
   };
 
   test("v3 live: the lister runs against the workspace and its report reaches the prompt", async () => {
-    flagStates["memory-v3-live"] = true;
     const seen: string[] = [];
-    try {
-      const result = await memoryV2ConsolidateJob(makeJob(), CONFIG, {
-        listOverlongSections: async (workspaceDir) => {
-          seen.push(workspaceDir);
-          return REPORT;
-        },
-      });
+    const result = await memoryV2ConsolidateJob(makeJob(), V3_CONFIG, {
+      listOverlongSections: async (workspaceDir) => {
+        seen.push(workspaceDir);
+        return REPORT;
+      },
+    });
 
-      expect(result.kind).toBe("invoked");
-      expect(seen).toHaveLength(1);
-      expect(String(runnerLastArgs?.prompt)).toContain(
-        "`memory/concepts/project-notes.md`, `## design notes` (95,270 characters)",
-      );
-    } finally {
-      delete flagStates["memory-v3-live"];
-    }
+    expect(result.kind).toBe("invoked");
+    expect(seen).toHaveLength(1);
+    expect(String(runnerLastArgs?.prompt)).toContain(
+      "`memory/concepts/project-notes.md`, `## design notes` (95,270 characters)",
+    );
   });
 
   test("v3 not live: the lister never runs and the prompt carries no step", async () => {
@@ -1784,20 +1747,15 @@ describe("memoryV2ConsolidateJob: over-long sections repair step", () => {
   });
 
   test("a failing lister omits the step and the run proceeds", async () => {
-    flagStates["memory-v3-live"] = true;
-    try {
-      const result = await memoryV2ConsolidateJob(makeJob(), CONFIG, {
-        listOverlongSections: async () => {
-          throw new Error("scan failed");
-        },
-      });
+    const result = await memoryV2ConsolidateJob(makeJob(), V3_CONFIG, {
+      listOverlongSections: async () => {
+        throw new Error("scan failed");
+      },
+    });
 
-      expect(result.kind).toBe("invoked");
-      expect(String(runnerLastArgs?.prompt)).not.toContain(
-        "split sections that exceed",
-      );
-    } finally {
-      delete flagStates["memory-v3-live"];
-    }
+    expect(result.kind).toBe("invoked");
+    expect(String(runnerLastArgs?.prompt)).not.toContain(
+      "split sections that exceed",
+    );
   });
 });

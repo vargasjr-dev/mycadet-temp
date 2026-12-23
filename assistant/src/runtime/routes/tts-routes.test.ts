@@ -1,37 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ---------------------------------------------------------------------------
-// Module mocks — must appear before any imports of the modules under test
-// ---------------------------------------------------------------------------
-
-// -- Config mock -----------------------------------------------------------
-
-const mockConfig = {
-  services: {
-    tts: {
-      provider: "elevenlabs",
-      providers: {
-        elevenlabs: { voiceId: "test-voice" },
-        "fish-audio": { referenceId: "test-ref" },
-      },
-    },
-  },
-};
-
-// -- TTS config resolver mock ----------------------------------------------
-
-mock.module("../../tts/tts-config-resolver.js", () => ({
-  resolveTtsConfig: () => ({
-    provider: mockConfig.services.tts.provider,
-    providerConfig: {},
-  }),
-}));
-
-// -- TTS text sanitizer mock -----------------------------------------------
-
-mock.module("../../calls/tts-text-sanitizer.js", () => ({
-  sanitizeForTts: (text: string) => text,
-}));
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 
 // -- synthesizeText mock ---------------------------------------------------
 
@@ -112,6 +81,12 @@ async function expectRouteError(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
+  setConfig("services", {
+    tts: {
+      provider: "elevenlabs",
+      providers: { elevenlabs: { voiceId: "test-voice" } },
+    },
+  });
   mockSynthesizeResult = {
     audio: Buffer.from("fake-audio"),
     contentType: "audio/mpeg",

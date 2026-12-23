@@ -122,17 +122,6 @@ mock.module("../daemon/approval-generators.js", () => ({
   createApprovalConversationGenerator: () => _approvalGenerator,
 }));
 
-// The inbound handler imports processMessage directly — stub it so it doesn't
-// attempt to spin up an LLM turn. The background dispatch is fire-and-forget;
-// tests only assert on the synchronous HTTP response.
-mock.module("../daemon/process-message.js", () => ({
-  resolveTurnChannel: () => "whatsapp",
-  resolveTurnInterface: () => "whatsapp",
-  prepareConversationForMessage: async () => ({}),
-  processMessage: async () => ({ messageId: `mock-msg-${Date.now()}` }),
-  processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-}));
-
 // Tests call addMessage without skipIndexing — keep memory indexing off so no
 // background memory work runs against the test DB.
 setConfig("memory", { enabled: false, v2: { enabled: false } });

@@ -34,7 +34,7 @@
  * are running (`injectionMockActive`) — mirrors the sibling test files.
  */
 
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import {
   afterAll,
   beforeEach,
@@ -45,10 +45,9 @@ import {
   test,
 } from "bun:test";
 
-import { drizzle } from "drizzle-orm/bun-sqlite";
-
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../__tests__/helpers/test-database.js";
 import { clearConversations } from "../../daemon/conversation-registry.js";
 import { unwrapMemoryBlock } from "../../plugins/defaults/memory/memory-marker.js";
 import { isCapabilitySlug } from "../../plugins/defaults/memory/v3/capabilities.js";
@@ -61,14 +60,7 @@ import {
   type Slug,
 } from "../../plugins/defaults/memory/v3/types.js";
 import type { InjectionBlock } from "../../plugins/types.js";
-import { schema } from "./index.js";
 
-const realMemoryConfig = {
-  ...(await import("../../plugins/defaults/memory/config.js")),
-};
-const realDbConnection = {
-  ...(await import("../db-connection.js")),
-};
 const realPageContent = {
   ...(await import("../../plugins/defaults/memory/v3/page-content.js")),
 };
@@ -107,14 +99,14 @@ const logCalls: Array<{ data: unknown; msg: string }> = [];
 
 let testSqlite: Database;
 // The section store (the prune valve's candidate set and recency) lives on
-// the dedicated memory connection, resolved via `getMemorySqlite`, stubbed to
+// the dedicated memory connection, resolved via `getMemorySqlite`, backed by
 // a second in-memory DB carrying the store's schema.
 let memorySqlite: Database;
-let testDb = makeDb();
+
 function makeDb() {
-  testSqlite = new Database(":memory:");
-  const db = drizzle(testSqlite, { schema });
-  memorySqlite = new Database(":memory:");
+  testSqlite = openTestDatabase("main");
+
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
   // The prune valve strips only sections locatable in persisted
   // `memoryV3InjectedBlock` rows (`collectPersistedV3Sections`), minimal
@@ -129,41 +121,11 @@ function makeDb() {
       created_at INTEGER NOT NULL
     )
   `);
-  return db;
 }
-
-mock.module("../db-connection.js", () => ({
-  ...realDbConnection,
-  getDb: () => (injectionMockActive ? testDb : realDbConnection.getDb()),
-  getSqliteFrom: (db: Parameters<typeof realDbConnection.getSqliteFrom>[0]) =>
-    injectionMockActive ? testSqlite : realDbConnection.getSqliteFrom(db),
-  getMemorySqlite: () =>
-    injectionMockActive ? memorySqlite : realDbConnection.getMemorySqlite(),
-  getMemoryDb: () =>
-    injectionMockActive
-      ? drizzle(memorySqlite, { schema })
-      : realDbConnection.getMemoryDb(),
-}));
 
 // The injector reads `memory.enabled` / `memory.v3.live` through the real
 // `getConfig()`; the produce helpers seed those for real from the mutable
 // knobs below via `seedMemoryConfig()`.
-
-// Memory code resolves its config through the plugin's own accessor, not
-// getConfig(); the prune valve reads its bounds there — stub the same
-// conditional slice.
-mock.module("../../plugins/defaults/memory/config.js", () => ({
-  getMemoryConfig: () =>
-    injectionMockActive
-      ? {
-          enabled: memoryEnabled,
-          v3: {
-            live: liveEnabled,
-            prune: pruneConfig ?? undefined,
-          },
-        }
-      : realMemoryConfig.getMemoryConfig(),
-}));
 
 // During a turn, the injector pins their memo against
 // LRU eviction by the live conversation's processing flag.
@@ -238,7 +200,7 @@ const { MemoryV3RetrievalUnavailableError } =
 function seedMemoryConfig(): void {
   setConfig("memory", {
     enabled: memoryEnabled,
-    v3: { live: liveEnabled },
+    v3: { live: liveEnabled, prune: pruneConfig ?? undefined },
   });
 }
 
@@ -388,7 +350,7 @@ beforeEach(async () => {
   turnResults = new Map();
   observeTurnSpy.mockClear();
   logCalls.length = 0;
-  testDb = makeDb();
+  makeDb();
 
   resetMemoryV3InjectorStateForTests();
   resetConversationNoticesForTests();
@@ -399,6 +361,9 @@ afterAll(async () => {
   await flushPruneValveForTests();
   injectionMockActive = false;
 });
+
+// Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
+const openTestDatabase = useTestDatabases();
 
 // ─── frozen net-new sections ────────────────────────────────────────────────
 

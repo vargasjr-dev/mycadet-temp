@@ -25,18 +25,18 @@
  * in-memory SQLite DB backs the write assertions via the
  * `memory_v3_selections` migration.
  */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { VOICE_ESCALATION_CONTINUATION_MESSAGE_KIND } from "@mycadet/plugin-api";
-import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
 import { MemoryV3GateSchema } from "../../../../config/schemas/memory-v3.js";
+import { setDbUnavailableForTesting } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import { schema } from "../../../../persistence/schema/index.js";
 import { stripOrphanedSurrogates } from "../../../../util/unicode.js";
 import type { HotSetEntry, HotSetOptions } from "./hot-set.js";
 import type { orchestrate, OrchestrateResult } from "./orchestrate.js";
@@ -236,25 +236,22 @@ let capturedPageBody: ((slug: string) => Promise<string>) | null = null;
 
 // Shared in-memory DBs so writes are observable from the test. The selection
 // and injected-section rows live on the dedicated memory connection (`memorySqlite`,
-// resolved through the stubbed `getMemorySqlite`).
+// resolved through `getMemorySqlite`).
 let testSqlite: Database;
 let memorySqlite: Database;
-// When false, the stubbed `getMemorySqlite` resolves to null — the contract
-// the plugin sees when the dedicated memory database cannot be opened.
-let memoryDbAvailable = true;
-let testDb = makeDb();
+
+const openTestDatabase = useTestDatabases();
 function makeDb() {
-  testSqlite = new Database(":memory:");
+  testSqlite = openTestDatabase("main");
   testSqlite.exec("PRAGMA journal_mode=WAL");
-  const db = drizzle(testSqlite, { schema });
-  memorySqlite = new Database(":memory:");
+
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3SelectionsSchema(memorySqlite);
   // The live injector's net-new dedup reads/writes the everInjected store.
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
   // `observeTurn` records each turn's candidate pool next to its selections.
   ensureMemoryV3PoolsSchema(memorySqlite);
   ensureMemoryV3PoolInputsSchema(memorySqlite);
-  return db;
 }
 
 // The fake index lists the LIVE pages — `initLanes` filters the core and hot
@@ -340,14 +337,6 @@ mock.module("./hot-set.js", () => ({
 mock.module("../../../../persistence/conversation-crud.js", () => ({
   ...realConversationCrud,
   getMessages: () => messages.map((m, i) => ({ ...m, id: `m${i}` })),
-}));
-
-mock.module("../../../../persistence/db-connection.js", () => ({
-  getDb: () => testDb,
-  getSqliteFrom: () => testSqlite,
-  getMemorySqlite: () => (memoryDbAvailable ? memorySqlite : null),
-  getMemoryDb: () =>
-    memoryDbAvailable ? drizzle(memorySqlite, { schema }) : null,
 }));
 
 mock.module("../substrate/page-index.js", () => ({
@@ -674,7 +663,7 @@ beforeEach(() => {
   shadowMockActive = true;
   liveEnabled = false;
   memoryEnabled = true;
-  memoryDbAvailable = true;
+
   learnedEdgesCap = 0;
   extraRealConceptPages = 0;
   selectorEnabledCfg = false;
@@ -701,7 +690,7 @@ beforeEach(() => {
   coreSetSlugs = [];
   hotSetResult = [];
   hotSetOpts = null;
-  testDb = makeDb();
+  makeDb();
   mockLanesVersion = null;
   lanesVersionReadThrows = false;
   bumpCounter = 0;
@@ -744,7 +733,7 @@ describe("memory-v3 engine", () => {
   });
 
   test("the turn-log write and the message-id backfill no-op when the memory database is unavailable", () => {
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     const result = poolOf(["page-1"]);
     expect(() =>
       writeTurnLog(
@@ -759,7 +748,7 @@ describe("memory-v3 engine", () => {
     ).not.toThrow();
 
     // Nothing landed while the connection was down.
-    memoryDbAvailable = true;
+
     expect(readRows()).toHaveLength(0);
     expect(readPools()).toHaveLength(0);
   });

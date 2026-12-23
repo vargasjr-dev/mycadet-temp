@@ -109,11 +109,6 @@ mock.module("../../daemon/credential-transcript-scrub.js", () => ({
   }),
 }));
 
-// Keep transient credentials in the test process.
-mock.module("../../tools/credentials/broker.js", () => ({
-  credentialBroker: { injectTransient: mock(() => {}) },
-}));
-
 import { persistPromptedCredential } from "../../credential-execution/prompted-credential.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import {

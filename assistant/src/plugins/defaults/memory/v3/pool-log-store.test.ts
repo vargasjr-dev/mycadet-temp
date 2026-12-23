@@ -17,16 +17,13 @@
  *   - reads degrade to `null` when the memory connection is unavailable, and
  *     an unreadable `candidates_json` reads `null`;
  *   - `ensureMemoryV3PoolsSchema` is idempotent.
- *
- * `mock.module` is process-global and leaks into sibling files in a directory
- * run, so the db-connection stub DELEGATES to the real implementation unless
- * this test is actively running (`storeMockActive`). Mirrors
- * `selection-log-store.test.ts`.
  */
 
-import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
+import { setDbUnavailableForTesting } from "../../../../persistence/db-singleton.js";
 import type { OrchestrateResult } from "./orchestrate.js";
 import {
   ensureMemoryV3PoolInputsSchema,
@@ -40,32 +37,14 @@ import type {
 import { renderFinderLine } from "./pool-select.js";
 import type { MemoryRoutingTurn, Section, Slug } from "./types.js";
 
-const realDb = {
-  ...(await import("../../../../persistence/db-connection.js")),
-};
-
-let storeMockActive = false;
-// When false, the stubbed `getMemorySqlite` resolves to null: the contract
-// the store sees when the dedicated memory database cannot be opened.
-let memoryDbAvailable = true;
-
 let memorySqlite: Database;
-makeDb();
+
+const openTestDatabase = useTestDatabases();
 function makeDb() {
-  memorySqlite = new Database(":memory:");
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3PoolsSchema(memorySqlite);
   ensureMemoryV3PoolInputsSchema(memorySqlite);
 }
-
-mock.module("../../../../persistence/db-connection.js", () => ({
-  ...realDb,
-  getMemorySqlite: () =>
-    storeMockActive
-      ? memoryDbAvailable
-        ? memorySqlite
-        : null
-      : realDb.getMemorySqlite(),
-}));
 
 const {
   buildPoolInput,
@@ -80,13 +59,7 @@ const {
 } = await import("./pool-log-store.js");
 
 beforeEach(() => {
-  storeMockActive = true;
-  memoryDbAvailable = true;
   makeDb();
-});
-
-afterAll(() => {
-  storeMockActive = false;
 });
 
 function section(article: Slug, title: string, ordinal: number): Section {
@@ -437,7 +410,7 @@ describe("writePool / readPoolForTurn", () => {
 
   test("degrades to a null read when the memory database is unavailable", () => {
     writePool(memorySqlite, "conv-1", 4, buildPoolRecord(orchestrated()));
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
 
     expect(readPoolForTurn("conv-1", 4)).toBeNull();
   });
@@ -481,7 +454,7 @@ describe("readPoolForMessageIds", () => {
   test("degrades to null when the memory database is unavailable", () => {
     writePool(memorySqlite, "conv-1", 4, buildPoolRecord(orchestrated()));
     stamp("conv-1", 4, "msg-4");
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
 
     expect(readPoolForMessageIds(["msg-4"])).toBeNull();
   });
@@ -758,7 +731,7 @@ describe("pool input capture", () => {
       4,
       buildPoolInput(orchestratedWithPool(), turn, "select wisely"),
     );
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     expect(readPoolInputForTurn("conv-1", 4)).toBeNull();
     expect(readPoolText(hashPoolText("core card"))).toBeNull();
   });

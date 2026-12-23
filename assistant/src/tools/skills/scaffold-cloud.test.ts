@@ -2173,10 +2173,6 @@ describe("managed skill lifecycle: scaffold → catalog → prompt → delete", 
     // would load every bundled skill).
     setConfig("skills", { allowBundled: [] });
 
-    mock.module("../../skills/catalog-cache.js", () => ({
-      getCatalog: async () => [],
-    }));
-
     mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
       embedWithBackend: async (_config: unknown, inputs: unknown[]) => ({
         provider: "local",

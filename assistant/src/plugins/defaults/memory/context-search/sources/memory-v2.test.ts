@@ -7,7 +7,7 @@
  *   - Lexical file-search fallback over `<workspace>/memory/concepts/*.md`.
  *
  * The activation path is exercised by mocking `hybridQueryConceptPages`,
- * `getEdgeIndex`, and `readPage`. The lexical fallback is exercised against
+ * and `readPage`. The lexical fallback is exercised against
  * a real temp workspace so its directory walk and term scoring run end-to-end.
  *
  * Generic placeholders (`alice`, `bob`, etc.) per the cross-cutting safety
@@ -26,7 +26,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { AssistantConfig } from "../../../../../config/schema.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
-import type { EdgeIndex } from "../../substrate/edge-index.js";
 import type { ConceptPage } from "../../substrate/types.js";
 import type { RecallSearchContext } from "../types.js";
 let denseEmbedReturn: number[] = [0.1, 0.2, 0.3];
@@ -64,18 +63,6 @@ mock.module("../../substrate/qdrant.js", () => ({
     }
     return qdrantHits;
   },
-}));
-
-let edgeIndex: EdgeIndex = {
-  outgoing: new Map<string, Set<string>>(),
-  incoming: new Map<string, Set<string>>(),
-};
-
-mock.module("../../substrate/edge-index.js", () => ({
-  getEdgeIndex: async (): Promise<EdgeIndex> => edgeIndex,
-  invalidateEdgeIndex: () => {},
-  getReachable: () => new Set<string>(),
-  totalEdgeCount: () => 0,
 }));
 
 const pageStore = new Map<string, ConceptPage>();
@@ -163,10 +150,6 @@ beforeEach(() => {
   qdrantHits = [];
   qdrantThrows = null;
   qdrantCalls.length = 0;
-  edgeIndex = {
-    outgoing: new Map<string, Set<string>>(),
-    incoming: new Map<string, Set<string>>(),
-  };
   pageStore.clear();
   denseEmbedReturn = [0.1, 0.2, 0.3];
 });

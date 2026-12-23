@@ -18,11 +18,6 @@ import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
 
 await initializeDb();
 
-mock.module("../persistence/conversation-key-store.js", () => ({
-  getOrCreateConversation: () => ({ conversationId: "conv-hidden-queue" }),
-  getConversationByKey: () => null,
-}));
-
 mock.module("../runtime/guardian-reply-router.js", () => ({
   routeGuardianReply: async () => ({
     consumed: false,

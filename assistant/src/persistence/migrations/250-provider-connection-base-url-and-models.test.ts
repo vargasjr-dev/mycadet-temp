@@ -7,12 +7,13 @@
  * and stubbed DNS resolution.
  */
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import { clearStoredDb, setStoredDb } from "../../persistence/db-singleton.js";
 import { schema } from "../schema/index.js";
 import { migrateCreateProviderConnections } from "./243-provider-connections.js";
 import { migrateProviderConnectionStatusLabel } from "./244-provider-connection-status-label.js";
@@ -32,12 +33,10 @@ function bootDb() {
   return db;
 }
 
-// Create and hold a test DB; the mock returns it from getDb().
 const testDb = bootDb();
-
-mock.module("../db-connection.js", () => ({
-  getDb: () => testDb,
-}));
+clearStoredDb("main");
+setStoredDb("main", testDb, () => testDb.$client.close());
+afterAll(() => clearStoredDb("main"));
 
 // Mock DNS resolution: all hostnames resolve to a public IP by default.
 // Tests that need private-IP resolution override this per-test.

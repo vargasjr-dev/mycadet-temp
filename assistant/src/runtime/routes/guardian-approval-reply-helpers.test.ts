@@ -1,21 +1,8 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { mockHttp } from "../../__tests__/requests-mock.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../approval-message-composer.js", () => ({
-  composeApprovalMessageGenerative: async () => "Already resolved.",
-}));
-
-// ---------------------------------------------------------------------------
-// Import the module under test after mocks are set up
-// ---------------------------------------------------------------------------
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import {
   clearStaleNotificationCache,
   deliverStaleApprovalReply,

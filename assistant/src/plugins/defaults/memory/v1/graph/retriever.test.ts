@@ -45,13 +45,6 @@ mock.module("../../../../../persistence/embeddings/embed.js", () => ({
   },
 }));
 
-mock.module(
-  "../../../../../persistence/embeddings/embedding-backend.js",
-  () => ({
-    selectedBackendSupportsMultimodal: async () => false,
-  }),
-);
-
 // Optional input-aware search router. When set, chooses a candidate list
 // based on the query vector's identity (vector equality on the first 3 dims).
 type SearchHit = { nodeId: string; score: number };
@@ -64,15 +57,6 @@ mock.module("./graph-search.js", () => ({
     }
     return [];
   },
-}));
-
-// Returning `null` from getConfiguredProvider causes rerankAndDedup and
-// dedupCrossCategory to fall back to the candidate list without calling an
-// LLM, keeping these tests fully offline.
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => null,
 }));
 
 import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";

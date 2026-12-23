@@ -2,7 +2,12 @@
  * Verifies that rebuildIndexJob enqueues embed jobs for graph nodes and
  * semantic triggers alongside segments, summaries, and media.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import {
+  clearStoredDb,
+  setStoredDb,
+} from "../../../../../persistence/db-singleton.js";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -15,13 +20,6 @@ mock.module("../../../../../persistence/jobs-store.js", () => ({
     enqueuedJobs.push({ type, payload });
   },
 }));
-
-mock.module(
-  "../../../../../persistence/embeddings/embedding-backend.js",
-  () => ({
-    selectedBackendSupportsMultimodal: async () => false,
-  }),
-);
 
 // ── In-memory SQLite ─────────────────────────────────────────────────
 
@@ -36,7 +34,12 @@ let sqlite: Database;
 
 function createTestDb() {
   sqlite = new Database(":memory:");
-  db = drizzle(sqlite, { schema });
+  const connection = drizzle(sqlite, { schema });
+  db = connection;
+  clearStoredDb("main");
+  clearStoredDb("memory");
+  setStoredDb("main", connection, () => sqlite.close());
+  setStoredDb("memory", connection, () => {});
 
   // Create minimal tables needed by rebuildIndexJob
   sqlite.exec(`
@@ -119,11 +122,10 @@ function createTestDb() {
 // The graph cluster now lives on the memory connection, which rebuildIndexJob
 // reads through memoryDbOrNull. Point both handles at the single in-memory db
 // that holds every table this test creates.
-mock.module("../../../../../persistence/db-connection.js", () => ({
-  getDb: () => db,
-  getMemoryDb: () => db,
-  getMemorySqlite: () => sqlite,
-}));
+afterEach(() => {
+  clearStoredDb("memory");
+  clearStoredDb("main");
+});
 
 // ── Tests ────────────────────────────────────────────────────────────
 

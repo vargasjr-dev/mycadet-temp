@@ -29,8 +29,12 @@ let attentionState: AttentionState | null = null;
 let alreadyNotified = false;
 const notifiedProbeArgs: Array<[string, number]> = [];
 
+let emitError: Error | undefined;
 mock.module("./emit-signal.js", () => ({
   emitNotificationSignal: async (params: any) => {
+    if (emitError) {
+      throw emitError;
+    }
     emitCalls.push(params);
     return {
       signalId: "sig-1",
@@ -41,7 +45,6 @@ mock.module("./emit-signal.js", () => ({
     };
   },
 }));
-
 const realEventsStore = await import("./events-store.js");
 mock.module("./events-store.js", () => ({
   ...realEventsStore,
@@ -200,29 +203,8 @@ async function run(
   });
 }
 
-/**
- * The recording emit mock. Re-registered in `beforeEach` because one case
- * swaps in a throwing implementation to prove the producer swallows a pipeline
- * failure, and `mock.module` is process-wide: without this, every test
- * declared after that one would see the throwing version.
- */
-function installRecordingEmitMock(): void {
-  mock.module("./emit-signal.js", () => ({
-    emitNotificationSignal: async (params: any) => {
-      emitCalls.push(params);
-      return {
-        signalId: "sig-1",
-        deduplicated: false,
-        dispatched: true,
-        reason: "ok",
-        deliveryResults: [],
-      };
-    },
-  }));
-}
-
 beforeEach(() => {
-  installRecordingEmitMock();
+  emitError = undefined;
   emitCalls.length = 0;
   warnCalls.length = 0;
   infoCalls.length = 0;
@@ -521,15 +503,8 @@ describe("emitScheduleResultNotification", () => {
   });
 
   test("swallows an emit failure so a successful run is not failed by it", async () => {
-    mock.module("./emit-signal.js", () => ({
-      emitNotificationSignal: async () => {
-        throw new Error("simulated pipeline failure");
-      },
-    }));
-    const { emitScheduleResultNotification: emitWithBrokenPipeline } =
-      await import("./schedule-result-producer.js");
-
-    await emitWithBrokenPipeline({
+    emitError = new Error("simulated pipeline failure");
+    await emitScheduleResultNotification({
       scheduleId: SCHEDULE_ID,
       scheduleName: "Morning briefing",
       conversationId: CONVERSATION_ID,
@@ -538,7 +513,7 @@ describe("emitScheduleResultNotification", () => {
       rlog,
     });
 
-    // Asserting the cause, not just that something warned: a re-import that
+    // Asserting the cause, not just that something warned: a pipeline that
     // failed for an unrelated reason would also land in the catch.
     expect(warnCalls).toHaveLength(1);
     const loggedError = getObjectProperty(warnCalls[0]?.[0], "err");

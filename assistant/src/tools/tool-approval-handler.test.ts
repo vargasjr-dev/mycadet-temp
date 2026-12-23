@@ -1589,12 +1589,6 @@ describe("Guardian approval integration", () => {
         return { ok: true };
       },
     }));
-    mock.module("../runtime/channel-approvals.js", () => ({
-      getApprovalInfoByConversation: () => mockPendingApprovals,
-      getChannelApprovalPrompt: () => null,
-      buildApprovalUIMetadata: () => ({}),
-      handleChannelDecision: () => ({ applied: false }),
-    }));
   });
   const emittedSignals: Array<Record<string, unknown>> = [];
 
@@ -1618,14 +1612,6 @@ describe("Guardian approval integration", () => {
   }> = [];
   let failDeliveryWhen: ((payload: Record<string, unknown>) => boolean) | null =
     null;
-
-  // Mock pending interactions (channel-approvals)
-  let mockPendingApprovals: Array<{
-    requestId: string;
-    toolName: string;
-    input: Record<string, unknown>;
-    riskLevel: string;
-  }> = [];
 
   process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
 
@@ -2634,14 +2620,6 @@ describe("Guardian approval integration", () => {
   describe("(e) guardian-only prompt delivery invariant", () => {
     beforeEach(() => {
       deliveredReplies.length = 0;
-      mockPendingApprovals = [
-        {
-          requestId: "req-prompt-test",
-          toolName: "bash",
-          input: { command: "ls" },
-          riskLevel: "high",
-        },
-      ];
     });
 
     test("trusted_contact does NOT receive approval prompt UI (notifier only sends waiting message)", async () => {

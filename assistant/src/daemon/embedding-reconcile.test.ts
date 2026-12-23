@@ -21,9 +21,6 @@ import {
 // Snapshot into plain objects NOW: a module namespace is a live view, so reading
 // a real export AFTER its stub is installed would resolve back to the stub.
 const realJobsStore = { ...(await import("../persistence/jobs-store.js")) };
-const realMemoryV3Gate = {
-  ...(await import("../config/memory-v3-gate.js")),
-};
 const realV2Qdrant = {
   ...(await import("../plugins/defaults/memory/substrate/qdrant.js")),
 };
@@ -55,12 +52,13 @@ function delegate<F extends (...args: never[]) => unknown>(
 
 function fakeConfig(
   provider: AssistantConfig["memory"]["embeddings"]["provider"] = "auto",
-  opts: { enabled?: boolean; v2Enabled?: boolean } = {},
+  opts: { enabled?: boolean; v2Enabled?: boolean; v3Live?: boolean } = {},
 ): AssistantConfig {
   return AssistantConfigSchema.parse({
     memory: {
       enabled: opts.enabled ?? true,
       v2: { enabled: opts.v2Enabled ?? true },
+      v3: { live: opts.v3Live ?? false },
       embeddings: { provider },
       qdrant: { vectorSize: 384 },
     },
@@ -403,10 +401,11 @@ describe("reconcileEmbeddingIdentity", () => {
  * delegation is decided at CALL time, so it stays correct regardless of when a
  * later file captured its import bindings.
  */
-async function withDefaultDepsMocks(opts: {
-  v3Live: boolean;
-  pendingTypes?: ReadonlyArray<string>;
-}) {
+async function withDefaultDepsMocks(
+  opts: {
+    pendingTypes?: ReadonlyArray<string>;
+  } = {},
+) {
   const pending = new Set(opts.pendingTypes ?? []);
   const spies = {
     enqueueMemoryJob: mock(() => "job-id"),
@@ -430,13 +429,7 @@ async function withDefaultDepsMocks(opts: {
       realJobsStore.hasActiveJobOfType,
     ),
   }));
-  mock.module("../config/memory-v3-gate.js", () => ({
-    ...realMemoryV3Gate,
-    isMemoryV3Live: delegate(
-      () => opts.v3Live,
-      realMemoryV3Gate.isMemoryV3Live,
-    ),
-  }));
+
   mock.module("../plugins/defaults/memory/substrate/qdrant.js", () => ({
     ...realV2Qdrant,
     ensureConceptPageCollection: delegate(
@@ -492,7 +485,7 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
     const config = fakeConfig("gemini");
 
     // No pending reembed: enqueues exactly once.
-    const first = await withDefaultDepsMocks({ v3Live: false });
+    const first = await withDefaultDepsMocks();
     await first.reconcile(config, {
       ...first.defaultDeps(config),
       ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
@@ -505,7 +498,6 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
 
     // A reembed is already pending: a second reconcile must not enqueue again.
     const second = await withDefaultDepsMocks({
-      v3Live: false,
       pendingTypes: ["memory_v2_reembed"],
     });
     await second.reconcile(config, {
@@ -517,9 +509,7 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
 
   test("commit-fresh skips the v3 section ensure when v3 is not live", async () => {
     const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks({
-      v3Live: false,
-    });
+    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
     await reconcile(config, {
       ...defaultDeps(config),
@@ -531,10 +521,8 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
   });
 
   test("commit-fresh ensures the v3 section collection when v3 is live", async () => {
-    const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks({
-      v3Live: true,
-    });
+    const config = fakeConfig("gemini", { v3Live: true });
+    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
     await reconcile(config, {
       ...defaultDeps(config),
@@ -547,9 +535,7 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
 
   test("migrate skips the v3 section recreate when v3 is not live", async () => {
     const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks({
-      v3Live: false,
-    });
+    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
     await reconcile(config, {
       ...defaultDeps(config),
@@ -561,10 +547,8 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
   });
 
   test("migrate recreates the v3 section collection when v3 is live", async () => {
-    const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks({
-      v3Live: true,
-    });
+    const config = fakeConfig("gemini", { v3Live: true });
+    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
     await reconcile(config, {
       ...defaultDeps(config),
@@ -576,10 +560,8 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
   });
 
   test("migrate does not roll back when only the v3 recreate fails (v2 already rebuilt)", async () => {
-    const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks({
-      v3Live: true,
-    });
+    const config = fakeConfig("gemini", { v3Live: true });
+    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
     // v2 rebuilds successfully; the v3 section recreate then throws.
     spies.recreateSectionCollection.mockImplementation(async () => {
       throw new Error("v3 recreate failed");

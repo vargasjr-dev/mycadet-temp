@@ -15,26 +15,15 @@
  *     inherited span, tombstones carried over);
  *   - migration idempotence (run twice), and the one-shot legacy copy the
  *     lazy per-connection ensure records in the checkpoint ledger.
- *
- * The rows live on the dedicated memory connection, resolved via
- * `getMemorySqlite`, stubbed to an in-memory DB carrying the table's schema,
- * with `memoryDbAvailable` toggled to `null` for the fail-soft case; the
- * checkpoint ledger the ensure records its copy in rides `getDb`, stubbed to
- * an in-memory main DB carrying `memory_checkpoints`.
- *
- * `mock.module` is process-global and leaks into sibling files in a directory
- * run, so the db-connection stub DELEGATES to the real implementation unless
- * this test is actively running (`storeMockActive`, toggled in
- * beforeEach/afterAll). Mirrors `__tests__/selection-log-store.test.ts`.
  */
-import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
+import { setDbUnavailableForTesting } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3EverInjectedSchema } from "../../../../persistence/migrations/345-move-memory-v3-ever-injected-to-memory-db.js";
-import { schema } from "../../../../persistence/schema/index.js";
 import { wrapMemoryBlock } from "../memory-marker.js";
 import { injectedSectionHeader } from "../substrate/injected-block-slugs.js";
 import { renderedBytes } from "../substrate/injected-block-slugs.js";
@@ -45,22 +34,16 @@ import {
 } from "./plugin-schema.js";
 import type { InjectedBlock } from "./types.js";
 
-const realDb = {
-  ...(await import("../../../../persistence/db-connection.js")),
-};
-
-let storeMockActive = false;
-let memoryDbAvailable = true;
-
 let memorySqlite: Database;
 /** The main connection, carrying the checkpoint ledger the sections ensure
  *  records its one-shot legacy copy in. */
 let mainSqlite: Database;
-makeDb();
+
+const openTestDatabase = useTestDatabases();
 function makeDb() {
-  memorySqlite = new Database(":memory:");
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
-  mainSqlite = new Database(":memory:");
+  mainSqlite = openTestDatabase("main");
   mainSqlite.exec(/*sql*/ `
     CREATE TABLE memory_checkpoints (
       key TEXT PRIMARY KEY,
@@ -69,24 +52,6 @@ function makeDb() {
     )
   `);
 }
-
-mock.module("../../../../persistence/db-connection.js", () => ({
-  ...realDb,
-  getDb: () =>
-    storeMockActive ? drizzle(mainSqlite, { schema }) : realDb.getDb(),
-  getMemorySqlite: () =>
-    storeMockActive
-      ? memoryDbAvailable
-        ? memorySqlite
-        : null
-      : realDb.getMemorySqlite(),
-  getMemoryDb: () =>
-    storeMockActive
-      ? memoryDbAvailable
-        ? drizzle(memorySqlite, { schema })
-        : null
-      : realDb.getMemoryDb(),
-}));
 
 const {
   clearConversation,
@@ -105,13 +70,7 @@ const {
 } = await import("./ever-injected-store.js");
 
 beforeEach(() => {
-  storeMockActive = true;
-  memoryDbAvailable = true;
   makeDb();
-});
-
-afterAll(() => {
-  storeMockActive = false;
 });
 
 /** Project the oracle rows down to the fields a test asserts on. */
@@ -729,7 +688,7 @@ describe("seedEverInjectedFromBlocks", () => {
 
 describe("memory-side schema", () => {
   test("a store call on a fresh memory connection creates the table itself (the lazy per-connection ensure)", () => {
-    memorySqlite = new Database(":memory:");
+    memorySqlite = openTestDatabase("memory");
 
     recordInjected(
       "conv-1",
@@ -743,7 +702,7 @@ describe("memory-side schema", () => {
   });
 
   test("the plugin-init ensure creates the table and no-ops when the memory database is unavailable", () => {
-    memorySqlite = new Database(":memory:");
+    memorySqlite = openTestDatabase("memory");
     ensureMemoryV3PluginSchema();
     expect(
       memorySqlite
@@ -753,7 +712,7 @@ describe("memory-side schema", () => {
         .get(),
     ).not.toBeNull();
 
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     expect(() => ensureMemoryV3PluginSchema()).not.toThrow();
   });
 
@@ -799,7 +758,7 @@ describe("memory-side schema", () => {
 
 describe("fail-soft without a memory database", () => {
   test("reads return empty and writes no-op when the memory DB is unavailable", () => {
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     expect(() =>
       recordInjected(
         "conv-1",

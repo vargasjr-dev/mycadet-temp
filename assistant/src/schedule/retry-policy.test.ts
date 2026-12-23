@@ -56,17 +56,6 @@ mock.module("../runtime/background-job-runner.js", () => ({
   },
 }));
 
-// The scheduler's conversation-reuse path dispatches through `processMessage`;
-// route it to the same per-test delegate the runner mock uses.
-let processMessageImpl: (
-  conversationId: string,
-  message: string,
-) => Promise<unknown> = async () => {};
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: (conversationId: string, message: string) =>
-    processMessageImpl(conversationId, message),
-}));
-
 // Notify-mode firings dispatch through `emitNotificationSignal`; a per-test
 // delegate lets a scenario make the notification throw to drive failure paths.
 let emitNotificationSignalImpl: (
@@ -96,9 +85,7 @@ import { runDueSchedulesOnce, runScheduleDueWorkOnce } from "./scheduler.js";
 import type { ScheduleMessageProcessor } from "./scheduler-types.js";
 
 /**
- * Wire a single per-test `processMessage` callback into both schedule dispatch
- * paths — the conversation-reuse path (mocked `daemon/process-message`) and the
- * fresh-bootstrap path (mocked `runBackgroundJob`) — and return a handle that
+ * Wire the per-test callback into the background runner and return a handle that
  * drives schedule execution directly via `runDueSchedulesOnce` (the schedule
  * worker's path). Avoids spawning the real worker process in tests while
  * exercising the exact execution + retry logic.
@@ -111,7 +98,7 @@ function startScheduler(
   const dispatch = async (conversationId: string, message: string) => {
     await processMessage(conversationId, message, { trustClass: "guardian" });
   };
-  processMessageImpl = dispatch;
+
   injectedProcessMessageForRunner = dispatch;
   // Mimic the real scheduler's immediate startup tick that fires due
   // schedules once; tests await a short delay for it to settle before

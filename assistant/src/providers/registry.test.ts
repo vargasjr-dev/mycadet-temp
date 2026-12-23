@@ -113,18 +113,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
       createConnection: () => ({ ok: true, value: {} }),
     }));
 
-    mock.module("../persistence/db-connection.js", () => ({
-      getDb: () => ({
-        select: () => ({
-          from: () => ({
-            where: () => ({ get: () => null, all: () => [] }),
-            all: () => [],
-          }),
-        }),
-        insert: () => ({ values: () => ({ run: () => {} }) }),
-      }),
-    }));
-
     // Anthropic SDK mock — returns a canned response.
     mock.module("@anthropic-ai/sdk", () => ({
       default: class MockAnthropic {

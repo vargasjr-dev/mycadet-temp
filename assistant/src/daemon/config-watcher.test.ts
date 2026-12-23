@@ -146,10 +146,6 @@ captureSyncEvents((tags) => {
   }
 });
 
-mock.module("../cloud/sync-identity.js", () => ({
-  syncIdentityNameToPlatform: () => {},
-}));
-
 // Import after mocks are set up
 const { ConfigWatcher } = await import("./config-watcher.js");
 

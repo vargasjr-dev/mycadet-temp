@@ -18,7 +18,15 @@
  * The logger is stubbed so the default-scorer failure path stays quiet; the
  * ranking tests never reach it because they inject a fake scorer.
  */
-import { describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { ScoredSlug } from "./candidate-match.js";
@@ -43,14 +51,6 @@ mock.module("../substrate/sim.js", () => ({
   ...realSim,
   simBatch: (text: string, slugs: readonly string[]) =>
     simBatchImpl(text, slugs),
-}));
-
-// Make the retry backoff instant so the persistent-failure test does not wait
-// out the real exponential delays.
-const realRetry = await import("../../../../util/retry.js");
-mock.module("../../../../util/retry.js", () => ({
-  ...realRetry,
-  abortableSleep: async () => {},
 }));
 
 const {
@@ -252,6 +252,25 @@ const persistentError = () => new Error("qdrant collection not found");
 const fakeConfig = AssistantConfigSchema.parse({});
 
 describe("nearestExistingSkills — default scorer retries transient failures", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  async function scoreWithRetries() {
+    const result = nearestExistingSkills("ship the web app to prod", {
+      config: fakeConfig,
+      loadCatalog: catalog("deploy-web"),
+    });
+    // Let the rejected scorer schedule each backoff before advancing the clock.
+    for (let retry = 0; retry < 4; retry++) {
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.runOnlyPendingTimers();
+    }
+    return result;
+  }
   test("a transient error that succeeds on retry yields the hit, not []", async () => {
     let calls = 0;
     simBatchImpl = async (_text, slugs) => {
@@ -267,10 +286,7 @@ describe("nearestExistingSkills — default scorer retries transient failures", 
       );
     };
 
-    const result = await nearestExistingSkills("ship the web app to prod", {
-      config: fakeConfig,
-      loadCatalog: catalog("deploy-web"),
-    });
+    const result = await scoreWithRetries();
 
     expect(result).toEqual([{ skillId: "deploy-web", score: 0.95 }]);
     expect(calls).toBe(2);
@@ -283,10 +299,7 @@ describe("nearestExistingSkills — default scorer retries transient failures", 
       throw transientError();
     };
 
-    const result = await nearestExistingSkills("ship the web app to prod", {
-      config: fakeConfig,
-      loadCatalog: catalog("deploy-web"),
-    });
+    const result = await scoreWithRetries();
 
     expect(result).toEqual([]);
     // 1 initial attempt + EMBED_MAX_RETRIES (3) retries = 4 calls.
@@ -300,10 +313,7 @@ describe("nearestExistingSkills — default scorer retries transient failures", 
       throw persistentError();
     };
 
-    const result = await nearestExistingSkills("ship the web app to prod", {
-      config: fakeConfig,
-      loadCatalog: catalog("deploy-web"),
-    });
+    const result = await scoreWithRetries();
 
     expect(result).toEqual([]);
     // No retry on a non-transient failure: exactly one attempt.
