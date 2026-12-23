@@ -101,6 +101,47 @@ beforeEach(() => {
 });
 
 describe("CallSiteRoutingProvider", () => {
+  test.each([
+    "mainAgent",
+    "heartbeatAgent",
+    "memoryV2Consolidation",
+    "memoryRetrospective",
+    "compactionAgent",
+  ] as const)(
+    "%s uses the active BYOK connection and model when the Anthropic default has no key",
+    async (callSite) => {
+      setLlmConfig({
+        default: {
+          provider: "anthropic",
+          provider_connection: "anthropic-personal",
+        },
+        activeProfile: "own-key",
+        profiles: {
+          "own-key": {
+            provider: "openai",
+            provider_connection: "house-openai",
+            model: "gpt-5.4",
+          },
+        },
+      });
+
+      // Exercise both transport selection and the model sent to the adapter.
+      const adapter = makeProvider("openai", (options) => {
+        expect(options?.config?.model).toBe("gpt-5.4");
+      });
+      const routed = new CallSiteRoutingProvider(
+        makeProvider("anthropic", () => {
+          throw new Error("No Anthropic credential on this install");
+        }),
+        makeConnectionHook({ "house-openai": new RetryProvider(adapter) }),
+      );
+      const response = await routed.sendMessage(DUMMY_MESSAGES, {
+        config: { callSite },
+      });
+      expect(response.actualProvider).toBe("openai");
+    },
+  );
+
   test("routes to default provider when callSite is absent", async () => {
     setLlmConfig({
       default: { provider: "anthropic", model: "claude-opus-4-7" },
