@@ -2311,6 +2311,10 @@ export interface RuntimeInjectionOptions {
    * commit to the turn's first produce alone, so the two sites agree.
    */
   reinjection?: boolean;
+  /** Preserve the initiating turn's timestamp and actor across compaction. */
+  frozenTurnContext?: string;
+  /** A live tool suffix will be reattached. Reloading Slack would duplicate it. */
+  preserveTranscript?: boolean;
 }
 
 /**
@@ -2440,8 +2444,7 @@ export async function applyRuntimeInjections(
   // configured and client timezones to surface a mismatch affordance.
   //
   // `current_time` is computed fresh here from those timezone inputs rather
-  // than frozen, so every assembly — including post-compaction re-injections
-  // later in a long turn — reflects the current wall clock.
+  // than frozen. A retained turn keeps its original block on reinjection.
   //
   // The block must never go silent: when the loop has not frozen a snapshot
   // for this assembly (a conversation evicted from the live registry and
@@ -2504,19 +2507,19 @@ export async function applyRuntimeInjections(
   // from persisted rows scoped by the conversation's Slack compaction
   // boundary: once compaction runs, the watermark advances and the summary
   // message is prepended, so the load returns the compacted view rather than
-  // resurrecting folded history. Sourced from the live conversation so every
-  // re-injection (including the post-compaction hook) reflects the current
-  // boundary without the orchestrator threading a snapshot in.
-  const slackChronologicalMessages = channelCapabilities
-    ? loadSlackChronologicalMessages(conversationId, channelCapabilities, {
-        trustClass: liveConversation?.getTrustContext()?.trustClass,
-        contextSummary: liveConversation?.contextSummary,
-        contextCompactedMessageCount:
-          liveConversation?.contextCompactedMessageCount,
-        slackContextCompactionWatermarkTs:
-          liveConversation?.slackContextCompactionWatermarkTs,
-      })
-    : null;
+  // resurrecting folded history. Keep the compacted transcript when the
+  // caller is reattaching an in-flight tool exchange.
+  const slackChronologicalMessages =
+    channelCapabilities && !options.preserveTranscript
+      ? loadSlackChronologicalMessages(conversationId, channelCapabilities, {
+          trustClass: liveConversation?.getTrustContext()?.trustClass,
+          contextSummary: liveConversation?.contextSummary,
+          contextCompactedMessageCount:
+            liveConversation?.contextCompactedMessageCount,
+          slackContextCompactionWatermarkTs:
+            liveConversation?.slackContextCompactionWatermarkTs,
+        })
+      : null;
   // Assemble the per-turn TurnContext handed to the injector chain. The
   // turn-identity fields come from `options` when supplied; `requestId` is the
   // only one the caller must provide, since the other three are recovered from
@@ -2566,7 +2569,11 @@ export async function applyRuntimeInjections(
   const appends: InjectionBlock[] = [];
   const afterMemory: InjectionBlock[] = [];
   let replaceBlock: InjectionBlock | null = null;
-  for (const block of chainBlocks) {
+  for (const produced of chainBlocks) {
+    const block =
+      produced.id === "unified-turn-context" && options.frozenTurnContext
+        ? { ...produced, text: options.frozenTurnContext }
+        : produced;
     switch (block.placement ?? "append-user-tail") {
       case "replace-run-messages":
         // Later replace-run-messages blocks would overwrite earlier ones;

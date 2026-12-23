@@ -279,6 +279,23 @@ export function createContextSummaryMessage(summary: string): Message {
   return message;
 }
 
+/** Copy only the original summary block so repeated recovery replaces any
+ * runtime context attached after it. Never promote arbitrary assistant text. */
+export function copyCompactionSummary(
+  head: Message | undefined,
+): Message | null {
+  if (
+    head?.role !== "assistant" ||
+    (!isSyntheticCompactionMessage(head) &&
+      !INTERNAL_CONTEXT_SUMMARY_MESSAGES.has(head))
+  ) {
+    return null;
+  }
+  const copy = { ...head, content: head.content.slice(0, 1) };
+  INTERNAL_CONTEXT_SUMMARY_MESSAGES.add(copy);
+  return copy;
+}
+
 export function getSummaryFromContextMessage(
   message: Message | undefined,
 ): string | null {

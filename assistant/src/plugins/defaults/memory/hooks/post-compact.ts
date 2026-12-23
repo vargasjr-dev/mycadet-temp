@@ -48,6 +48,7 @@
 import type { HookFunction, PostCompactContext } from "@mycadet/plugin-api";
 
 import { getConfig } from "../../../../config/loader.js";
+import { isSyntheticCompactionMessage } from "../../../../context/compactor.js";
 import { findConversationOrSubagent } from "../../../../daemon/conversation-registry.js";
 import {
   applyRuntimeInjections,
@@ -57,6 +58,7 @@ import {
   FALLBACK_TURN_TRUST,
   resolveTrustClass,
 } from "../../../../daemon/trust-context.js";
+import { copyCompactionSummary } from "../../compaction/window-manager.js";
 import { getLiveGraphMemory } from "../graph/conversation-graph-memory.js";
 import { stripTailInjectionsForReinjection } from "../tail-reinjection-strip.js";
 
@@ -88,10 +90,39 @@ const postCompact: HookFunction<PostCompactContext> = async (ctx) => {
     config.llm,
     conversationId,
   );
-  // Clear any per-turn injection blocks the base still carries on its tail
-  // (the ones the compaction strip keeps in history) before re-injecting, so
-  // the continuation history holds a single copy of each block.
-  const strippedHistory = stripTailInjectionsForReinjection(history);
+  // Tool responses share the user role, even when accompanied by guidance.
+  // Keep the complete exchange outside the tail-oriented injection pipeline.
+  let anchor = history.length - 1;
+  for (; anchor >= 0; anchor--) {
+    const message = history[anchor];
+    if (
+      message.role === "user" &&
+      !isSyntheticCompactionMessage(message) &&
+      !message.content.some(
+        (block) =>
+          block.type === "tool_result" ||
+          block.type === "web_search_tool_result",
+      )
+    ) {
+      break;
+    }
+  }
+  const original = history[anchor]?.content.find(
+    (block) =>
+      block.type === "text" &&
+      block.text.startsWith("<turn_context>\n") &&
+      block.text.endsWith("\n</turn_context>"),
+  );
+  // Emergency compaction can leave only a summary and an in-flight tool
+  // exchange. Render into a scratch message that never reaches the provider.
+  const summary = anchor < 0 ? copyCompactionSummary(history[0]) : null;
+  if (anchor < 0 && !summary) {
+    return;
+  }
+  const strippedHistory =
+    anchor < 0
+      ? [{ role: "user" as const, content: [] }]
+      : stripTailInjectionsForReinjection(history.slice(0, anchor + 1));
   // `reinjection`: the blocks this assembly attaches are never persisted
   // (the captured blocks are dropped below, and every message in the base
   // predates the compaction's `historyStrippedAt` marker), so the memory-v3
@@ -106,10 +137,23 @@ const postCompact: HookFunction<PostCompactContext> = async (ctx) => {
     conversationId,
     trust,
     reinjection: true,
+    frozenTurnContext: original?.type === "text" ? original.text : undefined,
+    preserveTranscript: anchor < history.length - 1,
   });
   // Write the re-injected history back onto the threaded context; the loop
   // reads it from there once the hook settles.
-  ctx.history = result.messages;
+  if (summary) {
+    summary.content.push(
+      { type: "text", text: "Runtime context for the summarized turn:" },
+      ...result.messages.at(-1)!.content,
+    );
+    ctx.history = [summary, ...history.slice(1)];
+  } else {
+    ctx.history =
+      anchor === history.length - 1
+        ? result.messages
+        : [...result.messages, ...history.slice(anchor + 1)];
+  }
   // Re-track the nodes the memory graph last injected so they survive against
   // the re-injected history. Untrusted actors never received a memory-graph
   // injection, so there is nothing to re-track. The live graph handle is looked
