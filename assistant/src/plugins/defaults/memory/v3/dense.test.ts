@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 
 // Stub the shared embedding backend. Records the queries it was asked to embed
@@ -51,9 +52,7 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   },
 }));
 
-// Mock the @qdrant/js-client-rest client. The mock records the query params and
-// returns whatever section points the test programmed (in descending score
-// order, matching Qdrant's behavior).
+// Record Qdrant HTTP requests and supply per-test responses.
 type MockPoint = {
   payload: Record<string, unknown>;
   score?: number;
@@ -75,8 +74,7 @@ const state: {
   scrollThrows: null,
 };
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async query(name: string, params: { query: unknown; limit: number }) {
     state.queryCalls.push({
       collection: name,
@@ -99,9 +97,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 // In-memory stand-in for the memory checkpoints the section store's chunker
 // rebuild hold reads and writes. `throws` mirrors a checkpoint ledger the

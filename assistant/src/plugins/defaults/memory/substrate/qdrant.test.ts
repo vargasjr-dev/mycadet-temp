@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 
 // Per-suite tmp data dir so the reembed sentinel never lands in the
 // developer's real ~/.cadet workspace. The real getDataDir() is
@@ -13,8 +15,7 @@ const REEMBED_SENTINEL_PATH = join(
   ".memory-v2-reembed-required",
 );
 
-// Mock the underlying @qdrant/js-client-rest package. The mock client
-// records every call and lets each test program the next response.
+// Record Qdrant HTTP requests and supply per-test responses.
 type MockPoint = {
   id: string;
   vector: {
@@ -131,8 +132,7 @@ const state: {
   createIndexThrowQueue: [],
 };
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     state.collectionExistsCalls++;
     return { exists: state.collectionExistsBeforeCreate };
@@ -222,9 +222,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 const {
   ensureConceptPageCollection,

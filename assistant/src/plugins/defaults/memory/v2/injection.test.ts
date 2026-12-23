@@ -44,6 +44,7 @@ import {
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
@@ -84,8 +85,7 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   generateSparseEmbedding: () => state.sparseReturn,
 }));
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     return { exists: true };
   }
@@ -107,9 +107,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 // ---------------------------------------------------------------------------
 // Skill-store mock
@@ -532,9 +530,6 @@ function resetState(): void {
   activationStoreState.saveShouldThrow = false;
   routerState.nextResult = null;
   routerState.callCount = 0;
-  // The qdrant module caches its client; the cached client may be a
-  // MockQdrantClient instance from a sibling test file. Reset to force a
-  // fresh `new QdrantClient()` against this file's mock.
   _resetMemoryV2QdrantForTests();
 }
 

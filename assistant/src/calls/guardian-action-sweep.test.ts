@@ -1,15 +1,15 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 
 const deliveredMessages: Array<{
   url: string;
   body: Record<string, unknown>;
 }> = [];
 
-mock.module("../runtime/gateway-client.js", () => ({
-  deliverChannelReply: async (url: string, body: Record<string, unknown>) => {
-    deliveredMessages.push({ url, body });
-  },
-}));
+useChannelDeliveries(async (url: string, body: Record<string, unknown>) => {
+  deliveredMessages.push({ url, body });
+});
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";

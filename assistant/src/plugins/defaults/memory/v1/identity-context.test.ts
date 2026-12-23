@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { usePersonaFile } from "../../../../__tests__/helpers/persona-file.js";
 
 /**
  * Locks the memory plugin's identity block (`buildIdentityContext`) to the
@@ -12,19 +14,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
  * drop the corresponding cases here.
  */
 
-// ── Mocks (must precede imports from mocked modules) ──────────────────
-
-// Both composers fold in resolveGuardianPersona; stub it so the parity cases
-// control the persona without needing a contacts fixture. Spread-real keeps
-// the module's other exports intact for transitive importers.
-let personaValue: string | null = null;
-const realPersonaResolver =
-  await import("../../../../prompts/persona-resolver.js");
-mock.module("../../../../prompts/persona-resolver.js", () => ({
-  ...realPersonaResolver,
-  resolveGuardianPersona: () => personaValue,
-}));
-
+const setPersona = usePersonaFile("default.md");
 const { buildCoreIdentityContext } =
   await import("../../../../prompts/system-prompt.js");
 const { buildIdentityContext } = await import("./identity-context.js");
@@ -39,7 +29,7 @@ const templatesDir = join(import.meta.dirname, "../../../../prompts/templates");
 function resetFixtures(): void {
   rmSync(identityPath, { force: true });
   rmSync(soulPath, { force: true });
-  personaValue = null;
+  setPersona(null);
 }
 
 /** Assert plugin output === host output, and return it for content checks. */
@@ -89,7 +79,7 @@ describe("memory identity-context parity", () => {
 
   test("guardian persona is appended last", () => {
     writeFileSync(identityPath, "# Identity\n\nI am the workspace assistant.");
-    personaValue = "## User\n\nAlice (she/her), prefers terse updates.";
+    setPersona("## User\n\nAlice (she/her), prefers terse updates.");
     const output = expectParity();
     expect(output).toBe(
       "# Identity\n\nI am the workspace assistant.\n\n## User\n\nAlice (she/her), prefers terse updates.",
@@ -97,7 +87,7 @@ describe("memory identity-context parity", () => {
   });
 
   test("persona alone still produces a block", () => {
-    personaValue = "## User\n\nAlice (she/her).";
+    setPersona("## User\n\nAlice (she/her).");
     expect(expectParity()).toBe("## User\n\nAlice (she/her).");
   });
 });

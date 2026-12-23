@@ -27,6 +27,7 @@ import {
 
 import type { Message } from "@mycadet/plugin-api";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfig } from "../../../../config/schema.js";
 
 // ---------------------------------------------------------------------------
@@ -71,8 +72,7 @@ const qdrantState: {
   queryResponses: { dense: [], sparse: [] },
 };
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     return { exists: true };
   }
@@ -94,9 +94,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 const embedWithBackendMock = mock(async (_config, texts: string[]) => ({
   provider: "local",

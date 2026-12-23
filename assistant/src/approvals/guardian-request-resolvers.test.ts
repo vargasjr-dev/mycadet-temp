@@ -14,6 +14,7 @@ import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
@@ -74,14 +75,9 @@ const deliverReplyCalls: Array<{
   url: string;
   payload: Record<string, unknown>;
 }> = [];
-mock.module("../runtime/gateway-client.js", () => ({
-  deliverChannelReply: async (
-    url: string,
-    payload: Record<string, unknown>,
-  ) => {
-    deliverReplyCalls.push({ url, payload });
-  },
-}));
+useChannelDeliveries(async (url: string, payload: Record<string, unknown>) => {
+  deliverReplyCalls.push({ url, payload });
+});
 
 const withdrawCalls: Array<Record<string, unknown>> = [];
 mock.module("./guardian-card-withdrawal.js", () => ({

@@ -4,22 +4,16 @@ import {
   describe,
   expect,
   jest,
-  mock,
   setSystemTime,
   test,
 } from "bun:test";
 
 import { z } from "zod";
 
-let mockClient: {
-  baseUrl: string;
-  cloudAssistantId: string;
-  fetch: (path: string, init: RequestInit) => Promise<Response>;
-} | null;
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 
-mock.module("./client.js", () => ({
-  CadetCloudClient: { create: async () => mockClient },
-}));
+const seedCloud = useCloudIdentity();
 
 import { getLogger } from "../util/logger.js";
 import { createCloudPatchQueue, type SyncedKey } from "./cloud-patch-queue.js";
@@ -34,15 +28,14 @@ let respond: () => Response;
 let builds: number;
 let queues: Array<{ dispose: () => void }>;
 
-function makeClient(assistantId = "asst-1", baseUrl = "https://platform.a") {
-  return {
-    baseUrl,
-    cloudAssistantId: assistantId,
-    fetch: async (path: string, init: RequestInit) => {
-      patches.push({ path, body: JSON.parse(z.string().parse(init.body)) });
-      return respond();
-    },
-  };
+function capturePatches() {
+  mockHttp().on({ method: "PATCH" }, ({ url, body }) => {
+    patches.push({
+      path: new URL(url).pathname,
+      body: z.object({ value: z.string() }).passthrough().parse(body),
+    });
+    return respond();
+  });
 }
 
 function makeQueue(
@@ -93,7 +86,8 @@ describe("createCloudPatchQueue", () => {
     patches = [];
     builds = 0;
     respond = () => new Response("{}", { status: 200 });
-    mockClient = makeClient();
+    seedCloud();
+    capturePatches();
     queues = [];
   });
 
@@ -121,10 +115,10 @@ describe("createCloudPatchQueue", () => {
     const queue = makeQueue();
     queue.enqueue("a");
     await settle();
-    mockClient = makeClient("asst-2");
+    seedCloud("asst-2");
     queue.enqueue("a");
     await settle();
-    mockClient = makeClient("asst-2", "https://platform.b");
+    seedCloud("asst-2", "https://platform.b");
     queue.enqueue("a");
     await settle();
     queue.enqueue("a");
@@ -152,10 +146,10 @@ describe("createCloudPatchQueue", () => {
     const queue = makeQueue();
     queue.enqueue(undefined);
     await settle();
-    mockClient = null;
+    seedCloud(null);
     queue.enqueue("a");
     await settle();
-    mockClient = makeClient("");
+    seedCloud("");
     queue.enqueue("a");
     await settle();
 
@@ -179,15 +173,9 @@ describe("createCloudPatchQueue", () => {
 
   test("a thrown fetch is swallowed and retried on the next enqueue", async () => {
     const queue = makeQueue();
-    mockClient = {
-      ...makeClient(),
-      fetch: async () => {
-        throw new Error("boom");
-      },
-    };
+    mockHttp().on({ method: "PATCH" }, [new Error("boom")]);
     queue.enqueue("a");
     await settle();
-    mockClient = makeClient();
     queue.enqueue("a");
     await settle();
 
@@ -300,15 +288,9 @@ describe("createCloudPatchQueue", () => {
 
   test("a thrown fetch retries on backoff", async () => {
     const queue = makeQueue({ retryDelaysMs: [100] });
-    mockClient = {
-      ...makeClient(),
-      fetch: async () => {
-        throw new Error("boom");
-      },
-    };
+    mockHttp().on({ method: "PATCH" }, [new Error("boom")]);
     queue.enqueue("a");
     await settle();
-    mockClient = makeClient();
     await elapse(100);
 
     expect(patches).toHaveLength(1);

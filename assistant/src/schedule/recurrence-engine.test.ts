@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { beforeEach, mock } from "bun:test";
 
+import { useFirstMessage } from "../__tests__/helpers/first-message.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   computeNextRunAt,
@@ -247,10 +248,7 @@ describe("HeartbeatService disk pressure gate", () => {
   });
 });
 
-mock.module("../runtime/pre-first-message-gate.js", () => ({
-  hasReceivedUserMessage: () => true,
-  _resetPreFirstMessageGateCacheForTests: () => {},
-}));
+useFirstMessage();
 mock.module("../heartbeat/heartbeat-run-store.js", () => ({
   insertPendingHeartbeatRun: mockInsertPendingHeartbeatRun,
   startHeartbeatRun: mockStartHeartbeatRun,

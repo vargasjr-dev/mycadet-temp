@@ -2,8 +2,8 @@
  * Tests for `assistant/src/plugins/defaults/memory/v2/backfill-jobs.ts`.
  *
  * Each handler is exercised with the heavy collaborators (migration runner,
- * embedding backend, Qdrant client, activation pipeline) mocked at the
- * module level so the suite never starts a real Qdrant/embedding backend.
+ * embedding backend, activation pipeline) and Qdrant HTTP responses
+ * stubbed so the suite never starts a real Qdrant/embedding backend.
  *
  * Coverage matrix:
  *   - migrate: wraps `runMemoryV2Migration`; force flag propagates;
@@ -27,6 +27,7 @@ import {
   test,
 } from "bun:test";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { MessageRole } from "../../../../persistence/conversation-crud.js";
@@ -137,8 +138,7 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
 // `simBatch` runs per-channel queries. Returning empty hit lists keeps the
 // candidate set bounded by prior state, which is enough to verify that
 // `activation-recompute` exercises the pipeline end-to-end.
-class StubQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     return { exists: true };
   }
@@ -153,9 +153,7 @@ class StubQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: StubQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 // ---------------------------------------------------------------------------
 // Workspace + DB setup. Imports are deferred to after env is set so any

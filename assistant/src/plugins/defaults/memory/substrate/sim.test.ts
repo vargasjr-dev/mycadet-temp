@@ -2,11 +2,8 @@
  * Tests for `substrate/sim.ts` — hybrid dense + sparse similarity over the
  * v2 concept-page collection.
  *
- * The embedding backend and the underlying `@qdrant/js-client-rest` are both
- * mocked so the test is hermetic and fast. We mock at the Qdrant client
- * level (not at `../qdrant.js`) so the real `hybridQueryConceptPages`
- * implementation runs end-to-end — that way nothing about the v2 qdrant
- * module's exports leaks into other test files in the same Bun process.
+ * Stub embeddings and serve Qdrant HTTP responses while exercising the
+ * real SDK and hybrid query implementation.
  *
  * Coverage:
  *   - clamp01 boundaries.
@@ -17,6 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import {
   AssistantConfig,
   AssistantConfigSchema,
@@ -96,8 +94,7 @@ mock.module("./sparse-bm25.js", () => ({
   },
 }));
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     // The v2 qdrant module's readiness cache latches on the first call,
     // so reporting "exists: true" once is enough for every test.
@@ -128,9 +125,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 const { simBatch, clamp01, effectiveWeights } = await import("./sim.js");
 const { _resetMemoryV2QdrantForTests } = await import("./qdrant.js");
@@ -147,10 +142,6 @@ function resetState(): void {
   state.queryResponses.dense.length = 0;
   state.queryResponses.sparse.length = 0;
   state.queryCalls.length = 0;
-  // Bun's `mock.module` persists across files in the same process, so the
-  // qdrant module's singleton may already hold a MockQdrantClient instance
-  // from a sibling test file. Reset readiness so each test in this file
-  // gets a fresh `new QdrantClient()` resolved against our mock.
   _resetMemoryV2QdrantForTests();
 }
 

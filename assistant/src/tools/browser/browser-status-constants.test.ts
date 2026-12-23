@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { HostBrowserProxy } from "../../daemon/host-browser-proxy.js";
 import { CHROME_EXTENSION_INSTALL_HINT } from "../capability-offer.js";
 import { DESKTOP_APP_INSTALL_HINT } from "../capability-offer.js";
 import type { ToolContext } from "../types.js";
@@ -69,27 +70,12 @@ mock.module("./runtime-check.js", () => ({
   }),
 }));
 
-/** Mutable proxy returned by HostBrowserProxy.instance. */
-let mockSingletonProxy: {
-  isAvailable: () => boolean;
-  hasExtensionClient: () => boolean;
-  request: unknown;
-} | null = null;
-
-const unavailableFallback = {
-  isAvailable: () => false,
-  hasExtensionClient: () => false,
-  request: () => Promise.reject(new Error("no extension")),
-};
-
-mock.module("../../daemon/host-browser-proxy.js", () => ({
-  HostBrowserProxy: {
-    get instance() {
-      return mockSingletonProxy ?? unavailableFallback;
-    },
-  },
-}));
-
+afterEach(() => HostBrowserProxy.disposeInstance());
+function connectBrowser(extension = true) {
+  const proxy = HostBrowserProxy.instance;
+  proxy.isAvailable = () => true;
+  proxy.hasExtensionClient = () => extension;
+}
 const { executeBrowserStatus } = await import("./browser-execution.js");
 
 function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
@@ -112,7 +98,6 @@ describe("executeBrowserStatus", () => {
     probeErrors[BROWSER_STATUS_MODE.EXTENSION] = null;
     probeErrors[BROWSER_STATUS_MODE.CDP_INSPECT] = null;
     probeErrors[BROWSER_STATUS_MODE.LOCAL] = null;
-    mockSingletonProxy = null;
   });
 
   test("reports extension preflight-unavailable when no host browser proxy is bound", async () => {
@@ -151,11 +136,7 @@ describe("executeBrowserStatus", () => {
   });
 
   test("reports extension as connected when probe fails on restricted chrome:// page", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
     probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
       "cdp_error",
@@ -177,11 +158,7 @@ describe("executeBrowserStatus", () => {
   // ── macOS host-browser proxy mode tests ─────────────────────────────
 
   test("reports extension as available when singleton proxy is connected", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     const result = await executeBrowserStatus(
       {},
       makeContext({
@@ -200,7 +177,6 @@ describe("executeBrowserStatus", () => {
   });
 
   test("reports extension unavailable when no Chrome Extension is connected", async () => {
-    // mockSingletonProxy = null → falls back to unavailableFallback (hasExtensionClient = false)
     const result = await executeBrowserStatus({}, makeContext());
     expect(result.isError).toBe(false);
     const payload = JSON.parse(result.content);
@@ -220,11 +196,7 @@ describe("executeBrowserStatus", () => {
   });
 
   test("probe failure diagnostics include remediation actions", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
     probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
       "transport_error",
@@ -248,11 +220,7 @@ describe("executeBrowserStatus", () => {
   });
 
   test("recommendation order follows auto candidate precedence with available extension", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     const result = await executeBrowserStatus({}, makeContext());
     expect(result.isError).toBe(false);
     const payload = JSON.parse(result.content);
@@ -274,11 +242,7 @@ describe("executeBrowserStatus", () => {
     // Bridge-only scenario: the auto candidate list leads with host-bridge,
     // which is not a pinnable status mode — recommendation must fall to the
     // first candidate that IS a checkable mode.
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => false,
-      request: () => {},
-    };
+    connectBrowser(false);
     buildCandidateListMock.mockImplementationOnce((_context: ToolContext) => [
       { kind: "host-bridge", reason: "mock bridge" },
       { kind: BROWSER_STATUS_MODE.CDP_INSPECT, reason: "mock" },
@@ -293,11 +257,7 @@ describe("executeBrowserStatus", () => {
   });
 
   test("restricted chrome:// page probe includes transport details", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
     probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
       "cdp_error",
@@ -316,11 +276,7 @@ describe("executeBrowserStatus", () => {
   });
 
   test("reports extension as connected when probe fails on the Chrome Web Store / extensions gallery", async () => {
-    mockSingletonProxy = {
-      isAvailable: () => true,
-      hasExtensionClient: () => true,
-      request: () => {},
-    };
+    connectBrowser();
     probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
     probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
       "cdp_error",

@@ -17,7 +17,14 @@ import {
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useTestDatabases } from "../__tests__/helpers/test-database.js";
+import {
+  finishMigrations,
+  resetReadinessForTest,
+} from "../daemon/daemon-readiness.js";
+import { getSqlite } from "../persistence/db-connection.js";
 
 // ── Shared mock plumbing (must precede module-under-test imports) ──────────
 //
@@ -30,9 +37,6 @@ import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 
 let scrubMocksActive = false;
 
-const realDbConnection = {
-  ...(await import("../persistence/db-connection.js")),
-};
 const realConversationCrud = {
   ...(await import("../persistence/conversation-crud.js")),
 };
@@ -42,35 +46,20 @@ const realDiskView = {
 const realMessageLexical = {
   ...(await import("../persistence/job-handlers/message-lexical.js")),
 };
-const realRegistry = {
-  ...(await import("./conversation-registry.js")),
-};
-const realReadiness = {
-  ...(await import("./daemon-readiness.js")),
-};
-
 interface FakeDbRow {
   id: string;
   conversationId: string;
   content: string;
 }
-const dbRows: FakeDbRow[] = [];
-
-// The engine builds its WHERE clause with real drizzle expressions (ignored
-// here) and consumes `.select().from().where().all()`.
-const fakeDb = {
-  select: () => ({
-    from: () => ({
-      where: () => ({ all: () => dbRows.map((row) => ({ ...row })) }),
-    }),
-  }),
-};
-
-mock.module("../persistence/db-connection.js", () => ({
-  ...realDbConnection,
-  getDb: () => (scrubMocksActive ? fakeDb : realDbConnection.getDb()),
-}));
-
+const openDatabase = useTestDatabases();
+function seedRows(...rows: FakeDbRow[]) {
+  const insert = getSqlite().prepare(
+    "INSERT INTO messages(id,conversation_id,content,created_at,finalized) VALUES (?,?,?,?,1)",
+  );
+  for (const row of rows) {
+    insert.run(row.id, row.conversationId, row.content, Date.now());
+  }
+}
 const updateCalls: Array<{ messageId: string; content: string }> = [];
 const updateThrowsFor = new Set<string>();
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -118,27 +107,11 @@ interface FakeResidentConversation {
   conversationId: string;
   messages: FakeResidentMessage[];
 }
-const residentConversations: FakeResidentConversation[] = [];
-const residentSubagentConversations: FakeResidentConversation[] = [];
-mock.module("./conversation-registry.js", () => ({
-  ...realRegistry,
-  allConversations: () =>
-    scrubMocksActive
-      ? residentConversations.values()
-      : realRegistry.allConversations(),
-  allSubagentConversations: () =>
-    scrubMocksActive
-      ? residentSubagentConversations.values()
-      : realRegistry.allSubagentConversations(),
-}));
-
-mock.module("./daemon-readiness.js", () => ({
-  ...realReadiness,
-  getDbMigrationReadiness: () =>
-    scrubMocksActive
-      ? { state: "ready" }
-      : realReadiness.getDbMigrationReadiness(),
-}));
+const registry = useConversationRegistry();
+function registerResident(row: FakeResidentConversation, subagent = false) {
+  const register = subagent ? registry.registerSubagent : registry.register;
+  Object.assign(register(row.conversationId, {}), { messages: row.messages });
+}
 
 // ── Imports (after mocks) ──────────────────────────────────────────────────
 
@@ -194,22 +167,24 @@ beforeAll(() => {
   scrubMocksActive = true;
 });
 afterAll(() => {
+  resetReadinessForTest();
   scrubMocksActive = false;
 });
 
 describe("scrubStoredCredentialFromTranscripts", () => {
   beforeEach(() => {
-    dbRows.length = 0;
+    openDatabase("main").exec(
+      "CREATE TABLE messages(id TEXT PRIMARY KEY,conversation_id TEXT,content TEXT,created_at INTEGER,finalized INTEGER)",
+    );
+    finishMigrations();
     updateCalls.length = 0;
     updateThrowsFor.clear();
     rebuildCalls.length = 0;
     lexicalCalls.length = 0;
-    residentConversations.length = 0;
-    residentSubagentConversations.length = 0;
   });
 
   test("scrubs a user text message and stamps _redactionVersion", async () => {
-    dbRows.push(textRow("msg-1", "conv-1", `here is my key: ${VALUE}`));
+    seedRows(textRow("msg-1", "conv-1", `here is my key: ${VALUE}`));
 
     const result = await scrubStoredCredentialFromTranscripts(VALUE);
 
@@ -226,7 +201,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   test("scrubs the JSON-escaped form inside a tool_use command input", async () => {
     const quotedValue = 'cred-"quoted"-value-1234';
     const escapedForm = JSON.stringify(quotedValue).slice(1, -1);
-    dbRows.push({
+    seedRows({
       id: "msg-2",
       conversationId: "conv-2",
       content: JSON.stringify([
@@ -253,7 +228,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("scrubs tool_result string content", async () => {
-    dbRows.push({
+    seedRows({
       id: "msg-3",
       conversationId: "conv-3",
       content: JSON.stringify([
@@ -276,7 +251,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     // contains quotes, so a byte replace on the serialized form would
     // corrupt the row — the scrub must replace within the parsed value and
     // re-encode.
-    dbRows.push({
+    seedRows({
       id: "msg-json-string",
       conversationId: "conv-js",
       content: JSON.stringify(`pasted: ${VALUE}`),
@@ -296,7 +271,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     // blocks verbatim — so stamping without neutralizing would promote a
     // forged sentinel into a trusted, chip-renderable one.
     const forged = "〔redacted:Credential:vercel:api_token〕";
-    dbRows.push(
+    seedRows(
       textRow("msg-forged", "conv-forged", `${forged} and key ${VALUE}`),
     );
 
@@ -319,7 +294,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     // write — its surviving sentinels are redactor-authored and must not be
     // defused when the scrub touches the block.
     const genuine = "〔redacted:Credential:vercel:api_token〕";
-    dbRows.push({
+    seedRows({
       id: "msg-stamped",
       conversationId: "conv-stamped",
       content: JSON.stringify([
@@ -342,7 +317,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("scrubs unsigned thinking blocks", async () => {
-    dbRows.push({
+    seedRows({
       id: "msg-think",
       conversationId: "conv-1",
       content: JSON.stringify([
@@ -362,7 +337,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   test("leaves provider-signed thinking blocks untouched", async () => {
     // The signature covers the text; a rewritten signed block would be
     // rejected on history replay.
-    dbRows.push({
+    seedRows({
       id: "msg-signed",
       conversationId: "conv-1",
       content: JSON.stringify([
@@ -381,7 +356,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("scrubs legacy plain-string content rows with a plain replace", async () => {
-    dbRows.push({
+    seedRows({
       id: "msg-legacy",
       conversationId: "conv-legacy",
       content: `plain history line with ${VALUE} in it`,
@@ -396,7 +371,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("one call scrubs text, tool_use input, and tool_result across DB and resident memory", async () => {
-    dbRows.push(
+    seedRows(
       textRow("msg-a", "conv-x", `pasted: ${VALUE}`),
       {
         id: "msg-b",
@@ -418,7 +393,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
         ]),
       },
     );
-    residentConversations.push({
+    registerResident({
       conversationId: "conv-x",
       messages: [
         { role: "user", content: [{ type: "text", text: `pasted: ${VALUE}` }] },
@@ -466,8 +441,8 @@ describe("scrubStoredCredentialFromTranscripts", () => {
         },
       ],
     };
-    residentConversations.push(topLevel);
-    residentSubagentConversations.push(subagent);
+    registerResident(topLevel);
+    registerResident(subagent, true);
 
     const result = await scrubStoredCredentialFromTranscripts(VALUE);
 
@@ -484,8 +459,8 @@ describe("scrubStoredCredentialFromTranscripts", () => {
 
   test("values shorter than 8 chars are a no-op", async () => {
     const short = "short12"; // 7 chars
-    dbRows.push(textRow("msg-4", "conv-4", `key: ${short}`));
-    residentConversations.push({
+    seedRows(textRow("msg-4", "conv-4", `key: ${short}`));
+    registerResident({
       conversationId: "conv-4",
       messages: [
         { role: "user", content: [{ type: "text", text: `key: ${short}` }] },
@@ -504,8 +479,8 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("value absent from the transcript produces zero writes", async () => {
-    dbRows.push(textRow("msg-5", "conv-5", "nothing sensitive here"));
-    residentConversations.push({
+    seedRows(textRow("msg-5", "conv-5", "nothing sensitive here"));
+    registerResident({
       conversationId: "conv-5",
       messages: [
         { role: "user", content: [{ type: "text", text: "still nothing" }] },
@@ -524,7 +499,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("a message not containing the value is never rewritten", async () => {
-    dbRows.push(
+    seedRows(
       textRow("msg-6", "conv-6", `secret: ${VALUE}`),
       textRow("msg-7", "conv-6", "unrelated message"),
     );
@@ -537,7 +512,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
   });
 
   test("resolves with partial counts when updateMessageContent throws", async () => {
-    dbRows.push(
+    seedRows(
       textRow("msg-8", "conv-8", `first: ${VALUE}`),
       textRow("msg-9", "conv-9", `second: ${VALUE}`),
     );

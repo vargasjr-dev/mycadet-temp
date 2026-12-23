@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { TrustVerdict } from "@mycadet/gateway-client";
 
+import { useChannelDeliveries } from "../../../__tests__/helpers/channel-deliveries.js";
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
@@ -41,11 +42,9 @@ mock.module("../../../prompts/user-reference.js", () => ({
 }));
 
 const deliverReplyCalls: Array<{ url: string; payload: unknown }> = [];
-mock.module("../../gateway-client.js", () => ({
-  deliverChannelReply: async (url: string, payload: unknown) => {
-    deliverReplyCalls.push({ url, payload });
-  },
-}));
+useChannelDeliveries(async (url: string, payload: unknown) => {
+  deliverReplyCalls.push({ url, payload });
+});
 
 const accessRequestCalls: unknown[] = [];
 let approvalHandshakeForTest = false;
@@ -101,7 +100,7 @@ function makeParams(
     sourceMetadata: undefined,
     actorDisplayName: "Sender One",
     actorUsername: "sender_one",
-    replyCallbackUrl: "http://localhost/deliver",
+    replyCallbackUrl: "http://localhost/deliver/telegram",
     assistantId: "assistant-1",
     isCallbackInteraction: false,
     ...overrides,

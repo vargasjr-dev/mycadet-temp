@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { ChannelDeliveryResult, StreamOp } from "@mycadet/gateway-client";
 import {
   ChannelReplyPayloadSchema,
   StreamOpSchema,
 } from "@mycadet/gateway-client";
+
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
+import { slackTransport } from "../messaging/providers/slack/transport.js";
 
 type DeliverCall = { callbackUrl: string; payload: Record<string, unknown> };
 
@@ -22,27 +25,12 @@ let streamOpImpl: (op: StreamOp) => Promise<{
   ok: boolean;
   ts?: string;
 }> = async () => ({ ok: true, ts: "stream-ts-1" });
-/**
- * What the transport lookup reports for the callback under test. A channel
- * declares it can stream by implementing the method, so `undefined` here is a
- * channel that cannot, and `streamPersists` is what says whether the stream
- * leaves the reply behind.
- */
-let transportImpl:
-  | {
-      streamReply?: unknown;
-      streamPersists?: boolean;
-      maxStreamTextChars?: number;
-    }
-  | undefined = { streamReply: () => undefined, streamPersists: true };
-
-mock.module("../messaging/providers/index.js", () => ({
-  getTransportForCallback: () => transportImpl,
-  sendChannelStreamOp: async (
-    _callbackUrl: string,
-    _chatId: string,
-    op: StreamOp,
-  ) => {
+const originalSlack = { ...slackTransport };
+afterEach(() => {
+  Object.assign(slackTransport, originalSlack);
+});
+beforeEach(() => {
+  slackTransport.streamReply = async (_ctx, _chatId, op) => {
     // Every op the session emits must be valid on the wire, the same
     // guarantee the reply-payload mock below enforces. A task-only append
     // carrying neither words nor a plan would move nothing, and the
@@ -50,22 +38,16 @@ mock.module("../messaging/providers/index.js", () => ({
     StreamOpSchema.parse(op);
     sentStreamOps.push(op);
     return streamOpImpl(op);
-  },
-}));
-
-mock.module("./gateway-client.js", () => ({
-  deliverChannelReply: async (
-    callbackUrl: string,
-    payload: Record<string, unknown>,
-  ) => {
-    // Every payload the session emits must be valid on the wire — in
-    // particular a task-only append must satisfy the contract's
-    // text-or-appended-or-plan refinement.
-    ChannelReplyPayloadSchema.parse(payload);
-    deliverCalls.push({ callbackUrl, payload });
-    return deliverImpl(callbackUrl, payload);
-  },
-}));
+  };
+});
+useChannelDeliveries(async (callbackUrl, payload) => {
+  // Every payload the session emits must be valid on the wire — in
+  // particular a task-only append must satisfy the contract's
+  // text-or-appended-or-plan refinement.
+  ChannelReplyPayloadSchema.parse(payload);
+  deliverCalls.push({ callbackUrl, payload });
+  return deliverImpl(callbackUrl, payload);
+});
 
 import type { AssistantEvent } from "../api/index.js";
 import {
@@ -163,9 +145,6 @@ const streamedMarkdown = (): string =>
     .join("");
 
 beforeEach(() => {
-  // A channel that streams and whose stream is the reply, which is what the
-  // suite below assumes unless a test says otherwise.
-  transportImpl = { streamReply: () => undefined, streamPersists: true };
   deliverCalls.length = 0;
   sentStreamOps.length = 0;
   streamOpImpl = async () => ({ ok: true, ts: "stream-ts-1" });
@@ -174,14 +153,13 @@ beforeEach(() => {
 
 describe("channelCanStreamReply", () => {
   test("a channel whose transport implements streamReply can stream", () => {
-    transportImpl = { streamReply: () => undefined, streamPersists: true };
     expect(channelCanStreamReply(CALLBACK_URL)).toBe(true);
   });
 
   test("a channel whose transport omits streamReply cannot", () => {
     // Omitting the method is how a channel with no such primitive declares
     // it, so there is nothing else to consult.
-    transportImpl = { streamPersists: false };
+    delete slackTransport.streamReply;
     expect(channelCanStreamReply(CALLBACK_URL)).toBe(false);
   });
 
@@ -190,10 +168,9 @@ describe("channelCanStreamReply", () => {
   });
 
   test("a session is not created for a channel that cannot stream", () => {
-    transportImpl = undefined;
     expect(
       createChannelReplySession({
-        replyCallbackUrl: CALLBACK_URL,
+        replyCallbackUrl: "https://example.test/unknown",
         chatId: CHANNEL,
       }),
     ).toBeUndefined();
@@ -225,7 +202,7 @@ describe("createChannelReplySession", () => {
     // channel that does not persist its stream reports `fallback`: durable
     // delivery still sends the reply, exactly as for a channel that never
     // streamed. Reporting `streamed` here would drop the reply entirely.
-    transportImpl = { streamReply: () => undefined, streamPersists: false };
+    Object.assign(slackTransport, { streamPersists: false });
     const session = createChannelReplySession({
       replyCallbackUrl: CALLBACK_URL,
       chatId: CHANNEL,
@@ -246,7 +223,7 @@ describe("createChannelReplySession", () => {
     // reader can already see. A preview leaves none, and its id names nothing
     // durable, so recording it would send recovery to edit a message that
     // never existed and lose the reply instead of posting it.
-    transportImpl = { streamReply: () => undefined, streamPersists: false };
+    Object.assign(slackTransport, { streamPersists: false });
     const opened: string[] = [];
     const session = createChannelReplySession({
       replyCallbackUrl: CALLBACK_URL,
@@ -370,11 +347,7 @@ describe("createChannelReplySession", () => {
   });
 
   test("drains a body wider than the channel's cap, one operation per chunk", async () => {
-    transportImpl = {
-      streamReply: () => undefined,
-      streamPersists: true,
-      maxStreamTextChars: 10,
-    };
+    Object.assign(slackTransport, { maxStreamTextChars: 10 });
     const session = createChannelReplySession({
       replyCallbackUrl: CALLBACK_URL,
       chatId: CHANNEL,
@@ -403,11 +376,7 @@ describe("createChannelReplySession", () => {
     // begins at the chunk that failed. Advancing it for a delta the channel
     // only partly took would resume past unsent text, or re-send text the
     // reader can already see.
-    transportImpl = {
-      streamReply: () => undefined,
-      streamPersists: true,
-      maxStreamTextChars: 10,
-    };
+    Object.assign(slackTransport, { maxStreamTextChars: 10 });
     const session = createChannelReplySession({
       replyCallbackUrl: CALLBACK_URL,
       chatId: CHANNEL,
@@ -442,6 +411,7 @@ describe("createChannelReplySession", () => {
   });
 
   test("hands a body of any width over as one delta", async () => {
+    Object.assign(slackTransport, { maxStreamTextChars: undefined });
     // Splitting belongs to the channel whose API sets the cap, so the session
     // must not pre-split: a channel with a wider cap, or none, would be paying
     // for Slack's. What it owes is the whole delta, once.

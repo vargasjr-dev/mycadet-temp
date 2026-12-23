@@ -884,7 +884,7 @@ const mockedFetch = Object.assign(
       );
     }
     const value = channel.dispatch(toHttpRequestRecord(input, init));
-    return toResponse(value);
+    return toResponse(await value);
   },
   { preconnect: () => {} },
 );

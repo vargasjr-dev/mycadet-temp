@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 /**
  * Tests for the non-member access request notification flow.
  *
@@ -46,14 +47,9 @@ const deliverReplyCalls: Array<{
   url: string;
   payload: Record<string, unknown>;
 }> = [];
-mock.module("./gateway-client.js", () => ({
-  deliverChannelReply: async (
-    url: string,
-    payload: Record<string, unknown>,
-  ) => {
-    deliverReplyCalls.push({ url, payload });
-  },
-}));
+useChannelDeliveries(async (url: string, payload: Record<string, unknown>) => {
+  deliverReplyCalls.push({ url, payload });
+});
 
 // Guardian identity for the access request resolves via the gateway delivery
 // reader, not the local contacts DB. Seed it per-test via seedGatewayGuardian.

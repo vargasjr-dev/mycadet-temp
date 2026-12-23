@@ -1,8 +1,22 @@
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import {
+  dropAcpConnectCardRaised,
+  markAcpConnectCardRaised,
+} from "../../acp/acp-connect-card-state.js";
+import { resolveChannelCapabilities } from "../../daemon/conversation-runtime-assembly.js";
 import type { SlackChannelConfigResult } from "../../daemon/handlers/config-slack-channel.js";
 import type { SecretPromptResult } from "../../permissions/secret-prompt-types.js";
+import { credentialBroker } from "../../tools/credentials/broker.js";
 
 // ---------------------------------------------------------------------------
 // Mutable mock state (closed over by the mock factories below)
@@ -26,15 +40,6 @@ let transientInjections: Array<{
   value: string;
 }>;
 let syncedServices: string[];
-// The ACP redirect requires a resident conversation that supports dynamic UI
-// and has already raised the Connect card.
-let dynamicUiSupported = true;
-let cardRaised = true;
-
-mock.module("../../acp/acp-connect-card-state.js", () => ({
-  hasAcpConnectCardRaised: mock(() => cardRaised),
-}));
-
 // ---------------------------------------------------------------------------
 // Mocks for the route's collaborators
 // ---------------------------------------------------------------------------
@@ -83,19 +88,21 @@ mock.module("../../daemon/handlers/config-slack-channel.js", () => ({
   ),
 }));
 
-mock.module("../../tools/credentials/broker.js", () => ({
-  credentialBroker: {
-    injectTransient: mock((service: string, field: string, value: string) => {
+beforeEach(() => {
+  const inject = spyOn(credentialBroker, "injectTransient").mockImplementation(
+    (service, field, value) => {
       transientInjections.push({ service, field, value });
-    }),
-  },
-}));
+    },
+  );
+  restoreInjection = () => inject.mockRestore();
+});
+let restoreInjection: () => void;
+afterEach(() => {
+  restoreInjection();
+  dropAcpConnectCardRaised("conv-1");
+});
 
 const registry = useConversationRegistry();
-
-mock.module("../../daemon/channel-ui-capability.js", () => ({
-  conversationSupportsDynamicUi: mock(() => dynamicUiSupported),
-}));
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
@@ -136,8 +143,6 @@ describe("credentials/prompt route", () => {
     setSpy.mockClear();
     transientInjections = [];
     syncedServices = [];
-    dynamicUiSupported = true;
-    cardRaised = true;
   });
 
   test("forwards usageDescription as the prompt purpose and to metadata", async () => {
@@ -693,8 +698,7 @@ describe("credentials/prompt route", () => {
     // GIVEN an interactive conversation that can render the Connect card AND a
     // missing-token acp_spawn failure has already raised one
     registry.register("conv-1");
-    dynamicUiSupported = true;
-    cardRaised = true;
+    markAcpConnectCardRaised("conv-1");
 
     // WHEN the model prompts for the ACP Claude OAuth token
     const result = credentialPromptResponseSchema.parse(
@@ -731,8 +735,6 @@ describe("credentials/prompt route", () => {
      */
     // GIVEN a dynamic-UI conversation where no card has been raised
     registry.register("conv-1");
-    dynamicUiSupported = true;
-    cardRaised = false;
 
     // WHEN the token is prompted for
     const result = credentialPromptResponseSchema.parse(
@@ -758,8 +760,10 @@ describe("credentials/prompt route", () => {
      * fallback must remain available — the redirect guard must NOT fire.
      */
     // GIVEN a conversation that cannot render dynamic UI
-    registry.register("conv-1");
-    dynamicUiSupported = false;
+    registry.register("conv-1", {
+      channelCapabilities: resolveChannelCapabilities("telegram"),
+    });
+    markAcpConnectCardRaised("conv-1");
 
     // WHEN the model prompts for the ACP Claude OAuth token
     const result = credentialPromptResponseSchema.parse(

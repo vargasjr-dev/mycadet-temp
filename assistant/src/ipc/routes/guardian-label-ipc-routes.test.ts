@@ -1,24 +1,23 @@
-/**
- * The gateway-facing guardian-label method is IPC-only: registered on the
- * assistant IPC server by operationId and absent from the shared HTTP route
- * set. The persona content is driven through a persona-resolver mock so the
- * tests exercise the real `resolveGuardianName` priority chain without disk.
- */
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-// Mutable persona content — the value `resolveGuardianPersonaStrict()`
-// returns (comment-stripped string, or null when no guardian / missing file).
-let mockGuardianPersona: string | null = null;
-
-// Snapshot-spread the real module so untouched exports (used elsewhere in the
-// import chain) stay intact.
-const actualPersonaResolver = await import("../../prompts/persona-resolver.js");
-mock.module("../../prompts/persona-resolver.js", () => ({
-  ...actualPersonaResolver,
-  resolveGuardianPersonaStrict: () => mockGuardianPersona,
-}));
-
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+import { usePersonaFile } from "../../__tests__/helpers/persona-file.js";
+import { getGuardianDelivery } from "../../contacts/guardian-delivery-reader.js";
+import { initializeDb } from "../../persistence/db-init.js";
+const setPersona = usePersonaFile("guardian.md");
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "cadet",
+    contactId: "guardian-contact",
+    principalId: "test-user",
+    address: "test-user",
+    status: "active",
+  },
+]);
+await initializeDb();
+beforeEach(async () => {
+  await getGuardianDelivery();
+});
 const { GUARDIAN_LABEL_IPC_METHODS, handleResolveGuardianLabel } =
   await import("./guardian-label-ipc-routes.js");
 const { ROUTES: contactRoutes } =
@@ -26,7 +25,7 @@ const { ROUTES: contactRoutes } =
 
 describe("resolve_guardian_label", () => {
   beforeEach(() => {
-    mockGuardianPersona = null;
+    setPersona(null);
   });
 
   test("is reachable on the IPC surface by operationId", () => {
@@ -41,14 +40,14 @@ describe("resolve_guardian_label", () => {
   });
 
   test("returns the persona preferred name when present", () => {
-    mockGuardianPersona = "- Preferred name/reference: John\n";
+    setPersona("- Preferred name/reference: John\n");
     expect(
       handleResolveGuardianLabel({ body: { storedDisplayName: "Stored" } }),
     ).toEqual({ label: "John" });
   });
 
   test("falls back to the stored displayName when no preferred name is set", () => {
-    mockGuardianPersona = "- Preferred name/reference:\n";
+    setPersona("- Preferred name/reference:\n");
     expect(
       handleResolveGuardianLabel({ body: { storedDisplayName: "Stored" } }),
     ).toEqual({ label: "Stored" });

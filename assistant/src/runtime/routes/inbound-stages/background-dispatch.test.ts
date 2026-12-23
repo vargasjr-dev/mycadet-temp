@@ -10,7 +10,10 @@ import {
 
 import { z } from "zod";
 
+import { useChannelDeliveries } from "../../../__tests__/helpers/channel-deliveries.js";
 import * as guardianReader from "../../../contacts/guardian-delivery-reader.js";
+import { slackTransport } from "../../../messaging/providers/slack/transport.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import * as approvals from "../../channel-approvals.js";
 
 const deliveredChannelReplies: Array<{
@@ -43,7 +46,7 @@ let siblingStreamedReplyTs: string | undefined;
 let deliverChannelReplyImpl: (
   callbackUrl: string,
   payload: Record<string, unknown>,
-) => Promise<Record<string, unknown>> = async () => ({ ok: true });
+) => Promise<{ ok: boolean; ts?: string }> = async () => ({ ok: true });
 let deliverReplyViaCallbackImpl: (
   ...args: unknown[]
 ) => Promise<void> = async () => {};
@@ -95,15 +98,10 @@ mock.module("../../../persistence/delivery-status.js", () => ({
   getSiblingEventDeliveryStatuses: () => siblingDeliveryStatuses,
 }));
 
-mock.module("../../gateway-client.js", () => ({
-  deliverChannelReply: async (
-    callbackUrl: string,
-    payload: Record<string, unknown>,
-  ) => {
-    deliveredChannelReplies.push({ callbackUrl, payload });
-    return deliverChannelReplyImpl(callbackUrl, payload);
-  },
-}));
+useChannelDeliveries(async (url, payload) => {
+  deliveredChannelReplies.push({ callbackUrl: url, payload });
+  return deliverChannelReplyImpl(url, payload);
+});
 
 const sentStreamOps: Array<Record<string, unknown>> = [];
 let sendChannelStreamOpImpl: (
@@ -117,29 +115,17 @@ let setChannelActivityImpl: (
 // the controller reports each phase once and the assertions read as the turn's
 // lifecycle rather than as timer ticks. A test that needs the self-expiring
 // shape sets a cadence.
-let activityRefreshMsImpl: () => number | undefined = () => undefined;
-mock.module("../../../messaging/providers/index.js", () => ({
-  supportsChannelActivity: () => true,
-  channelActivityRefreshMs: () => activityRefreshMsImpl(),
-  setChannelActivity: async (
-    _callbackUrl: string,
-    target: Record<string, unknown>,
-  ) => {
-    sentActivity.push(target);
-    return setChannelActivityImpl(target);
-  },
-  // Slack declares it can stream by implementing the method; whether a given
-  // conversation can is Slack's own answer to `start`, which is why the stub
-  // below models the refusal rather than gating before the call.
-  getTransportForCallback: () => ({
-    streamReply: () => undefined,
-    streamPersists: true,
-  }),
-  sendChannelStreamOp: async (
-    callbackUrl: string,
-    _chatId: string,
-    op: Record<string, unknown>,
-  ) => {
+const originalSlack = { ...slackTransport };
+afterEach(() => {
+  Object.assign(slackTransport, originalSlack);
+  Reflect.deleteProperty(slackTransport, "activityRefreshMs");
+});
+beforeEach(() => {
+  slackTransport.setActivity = async (_ctx, target) => {
+    sentActivity.push({ ...target });
+    return setChannelActivityImpl({ ...target });
+  };
+  slackTransport.streamReply = async ({ callbackUrl }, _chatId, op) => {
     sentStreamOps.push(op);
     // `chat.startStream` streams into a thread, and names the reader when the
     // room has more than one, so a start lacking either is refused. Modelled
@@ -158,9 +144,8 @@ mock.module("../../../messaging/providers/index.js", () => ({
       }
     }
     return sendChannelStreamOpImpl(op);
-  },
-}));
-
+  };
+});
 mock.module("../../channel-reply-delivery.js", () => ({
   deliverReplyViaCallback: async (...args: unknown[]) => {
     const options = z
@@ -202,6 +187,7 @@ import {
 } from "./background-dispatch.js";
 import { __resetChannelTurnAdmissionForTests } from "./channel-turn-admission.js";
 
+await initializeDb();
 beforeEach(() => {
   __resetChannelTurnAdmissionForTests();
   clearConversations();
@@ -210,7 +196,7 @@ beforeEach(() => {
   sendChannelStreamOpImpl = async () => ({ ok: true });
   sentActivity.length = 0;
   setChannelActivityImpl = () => ({ ok: true });
-  activityRefreshMsImpl = () => undefined;
+
   markedProcessedEvents.length = 0;
   processingFailureEvents.length = 0;
   retryableFailureEvents.length = 0;
@@ -1276,7 +1262,7 @@ describe("channel activity timing", () => {
 
     // A self-expiring channel re-asserts on a timer, which is the only shape
     // where a refresh backlog can form at all.
-    activityRefreshMsImpl = () => 5;
+    Object.assign(slackTransport, { activityRefreshMs: 5 });
 
     let release: (() => void) | undefined;
     let calls = 0;

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+
 // ---------------------------------------------------------------------------
 // Mutable mock state
 // ---------------------------------------------------------------------------
@@ -11,7 +14,7 @@ let mockConnections:
   | Array<Record<string, unknown> & { clientId?: string; accountInfo?: string }>
   | undefined;
 let mockAccessToken: string | undefined;
-let mockCloudClient: Record<string, unknown> | null = null;
+const seedCloud = useCloudIdentity();
 let syncManualTokenCalls: string[] = [];
 
 // ---------------------------------------------------------------------------
@@ -61,12 +64,6 @@ mock.module("./manual-token-connection.js", () => ({
   },
 }));
 
-mock.module("../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => mockCloudClient,
-  },
-}));
-
 // ---------------------------------------------------------------------------
 // Import the module under test (after all mocks are registered)
 // ---------------------------------------------------------------------------
@@ -85,22 +82,6 @@ import { UserOAuthConnection } from "./user-oauth-connection.js";
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeMockClient() {
-  return {
-    baseUrl: "https://platform.example.com",
-    assistantApiKey: "sk-test-key",
-    cloudAssistantId: "asst-123",
-    fetch: mock(async () => {
-      return new Response(
-        JSON.stringify({
-          results: [{ id: "platform-conn-1", account_label: null }],
-        }),
-        { status: 200 },
-      );
-    }),
-  };
-}
-
 function setupDefaults(): void {
   mockProvider = {
     provider: "google",
@@ -118,7 +99,10 @@ function setupDefaults(): void {
   };
   mockAccessToken = "tok-valid";
   mockConnections = undefined;
-  mockCloudClient = makeMockClient();
+  seedCloud("asst-123", "https://platform.example.com", "sk-test-key");
+  mockHttp().on("https://platform.example.com/", {
+    results: [{ id: "platform-conn-1", account_label: null }],
+  });
   syncManualTokenCalls = [];
 }
 
