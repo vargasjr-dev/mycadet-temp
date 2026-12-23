@@ -11,7 +11,7 @@ import {
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import type { AssistantEvent } from "../api/index.js";
 import * as surfaces from "../daemon/conversation-surfaces.js";
@@ -45,10 +45,7 @@ mock.module("../messaging/providers/telegram-bot/withdraw.js", () => ({
 // The recorder writes through the gateway client; serve that surface from
 // the in-memory sim the assertions read.
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 await initializeDb();
 
@@ -847,7 +844,7 @@ describe("recordGuardianRequestDeliveries", () => {
       channel: "cadet",
       conversationId: "conv-1",
     });
-    await bridgeState.module.updateGuardianRequestDelivery(pre!.id, {
+    await bridgeState.updateGuardianRequestDelivery(pre!.id, {
       status: "withdrawn",
     });
 

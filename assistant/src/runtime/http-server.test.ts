@@ -18,10 +18,7 @@ import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { resolveLocalTrustVerdict } from "../__tests__/helpers/channel-test-adapter.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
-import {
-  bridgeState,
-  gatewayGuardianRequestsStoreBridge,
-} from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { seedApp } from "../__tests__/helpers/seed-app.js";
@@ -1738,11 +1735,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     // to match the isolated route-level scope (no real indexing on this path).
     setConfig("secretDetection", { enabled: false });
     setConfig("memory", { enabled: false });
-
-    mock.module(
-      "../channels/gateway-guardian-requests.js",
-      () => gatewayGuardianRequestsStoreBridge,
-    );
   });
 
   let server: RuntimeHttpServer;

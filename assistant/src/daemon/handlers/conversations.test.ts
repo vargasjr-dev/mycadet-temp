@@ -10,7 +10,7 @@ import {
   test,
 } from "bun:test";
 
-import { createGuardianGatewaySim } from "../../__tests__/guardian-gateway-sim.js";
+import { useGuardianRequests } from "../../__tests__/guardian-gateway-sim.js";
 import {
   asConversation,
   mockMessageQueue,
@@ -56,11 +56,7 @@ await initializeDb();
 
 // Sim-backed gateway client: `gatewaySim.state.decideCalls` records any
 // guardian-request status writes the handler under test performs.
-const gatewaySim = createGuardianGatewaySim();
-mock.module(
-  "../../channels/gateway-guardian-requests.js",
-  () => gatewaySim.module,
-);
+const gatewaySim = useGuardianRequests();
 
 describe("handleConfirmationResponse guardian status sync", () => {
   const resolveMock = spyOn(pendingInteractions, "resolvePendingInteraction");

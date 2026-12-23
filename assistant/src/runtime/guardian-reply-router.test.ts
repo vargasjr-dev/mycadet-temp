@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { initializeDb } from "../persistence/db-init.js";
 import * as pendingInteractions from "./pending-interactions.js";
 
@@ -29,25 +30,9 @@ const applyGuardianDecisionMock = mock(
     Promise.resolve({ applied: true }),
 );
 
-// Gateway-request reads return fixtures configured per test.
-let requestsById = new Map<string, GuardianRequestWire>();
-let pendingList: GuardianRequestWire[] = [];
-
+const sim = useGuardianRequests();
 mock.module("../approvals/guardian-decision-primitive.js", () => ({
   applyGuardianDecision: applyGuardianDecisionMock,
-}));
-
-// Spread the actual module so transitive importers of names this
-// factory does not stub keep resolving (a partial factory breaks at
-// import time when the graph gains a new named import).
-const actualGatewayGuardianRequests =
-  await import("../channels/gateway-guardian-requests.js");
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  ...actualGatewayGuardianRequests,
-  getGuardianRequestOrNull: (id: string) =>
-    Promise.resolve(requestsById.get(id) ?? null),
-  getGuardianRequestByCodeOrNull: () => Promise.resolve(null),
-  listGuardianRequestsOrEmpty: () => Promise.resolve(pendingList),
 }));
 
 const { routeGuardianReply } = await import("./guardian-reply-router.js");
@@ -120,8 +105,6 @@ beforeEach(() => {
   applyGuardianDecisionMock.mockImplementation(() =>
     Promise.resolve({ applied: true }),
   );
-  requestsById = new Map();
-  pendingList = [];
   pendingInteractions.clear();
 });
 
@@ -132,7 +115,7 @@ afterEach(() => {
 describe("answer-option callback taps", () => {
   test("applies an option token on an answer-mode request as userText", async () => {
     const request = makeRequest();
-    requestsById.set(request.id, request);
+    sim.seedRequest(request);
     registerLiveQuestion(request.id);
 
     const result = await routeGuardianReply(
@@ -151,7 +134,7 @@ describe("answer-option callback taps", () => {
 
   test("applies the skip token as a reject decision carrying the token", async () => {
     const request = makeRequest();
-    requestsById.set(request.id, request);
+    sim.seedRequest(request);
     registerLiveQuestion(request.id);
 
     await routeGuardianReply(
@@ -171,7 +154,7 @@ describe("answer-option callback taps", () => {
       kind: "tool_approval",
       toolName: "bash",
     });
-    requestsById.set(request.id, request);
+    sim.seedRequest(request);
 
     const result = await routeGuardianReply(
       makeContext({ callbackData: "apr:req-t1:answer_0" }),
@@ -186,7 +169,7 @@ describe("answer-option callback taps", () => {
     // the interaction. The tap must fall through to stale handling, never
     // commit a decision that can no longer resolve anything.
     const request = makeRequest();
-    requestsById.set(request.id, request);
+    sim.seedRequest(request);
 
     const result = await routeGuardianReply(
       makeContext({ callbackData: "apr:req-q1:answer_1" }),
@@ -199,7 +182,7 @@ describe("answer-option callback taps", () => {
 
 describe("bare-text answers to a sole pending question", () => {
   test("treats an unprefixed reply as the answer and consumes it", async () => {
-    pendingList = [makeRequest()];
+    sim.seedRequest(makeRequest());
     registerLiveQuestion("req-q1");
 
     const result = await routeGuardianReply(
@@ -218,7 +201,7 @@ describe("bare-text answers to a sole pending question", () => {
   });
 
   test('a decision-looking word ("no") is the ANSWER, not a rejection', async () => {
-    pendingList = [makeRequest()];
+    sim.seedRequest(makeRequest());
     registerLiveQuestion("req-q1");
 
     await routeGuardianReply(makeContext({ messageText: "no" }));
@@ -231,9 +214,9 @@ describe("bare-text answers to a sole pending question", () => {
   });
 
   test("non-decision text with a sole approval-mode request stays not consumed", async () => {
-    pendingList = [
+    sim.seedRequest(
       makeRequest({ id: "req-t1", kind: "tool_approval", toolName: "bash" }),
-    ];
+    );
 
     const result = await routeGuardianReply(
       makeContext({ messageText: "3pm works" }),
@@ -248,7 +231,7 @@ describe("bare-text answers to a sole pending question", () => {
     // visible cross-chat; an unprefixed reply must only count as the answer
     // in the conversation the question was asked in. Codes and taps stay
     // cross-chat.
-    pendingList = [makeRequest()];
+    sim.seedRequest(makeRequest());
     registerLiveQuestion("req-q1");
 
     const result = await routeGuardianReply(
@@ -266,7 +249,7 @@ describe("bare-text answers to a sole pending question", () => {
     // App-card answer or timeout can leave the row briefly pending with no
     // interaction behind it. The reply must flow to a normal agent turn, not
     // into a decision that then fails to resolve anything.
-    pendingList = [makeRequest()];
+    sim.seedRequest(makeRequest());
 
     const result = await routeGuardianReply(
       makeContext({ messageText: "unrelated new request" }),
@@ -277,7 +260,7 @@ describe("bare-text answers to a sole pending question", () => {
   });
 
   test("a voice question (callSessionId) keeps its existing code/NL paths", async () => {
-    pendingList = [makeRequest({ id: "req-v1", callSessionId: "call-1" })];
+    sim.seedRequest(makeRequest({ id: "req-v1", callSessionId: "call-1" }));
 
     const result = await routeGuardianReply(
       makeContext({ messageText: "3pm works", conversationId: "conv-1" }),

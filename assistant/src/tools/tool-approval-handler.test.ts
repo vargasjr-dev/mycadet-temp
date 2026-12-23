@@ -18,10 +18,11 @@ import {
   resetThresholdReaderMock,
   thresholdReaderMock,
 } from "../__tests__/gateway-threshold-reader-mock.js";
-import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import {
   mintGrantFromDecision,
   type MintGrantParams,
@@ -1576,15 +1577,6 @@ describe("Guardian approval integration", () => {
         reason: "no_challenge",
       }),
     }));
-    mock.module("../channels/gateway-verification-sessions.js", () => ({
-      createOutboundSession: async () => ({
-        sessionId: "test-session",
-        secret: "123456",
-        challengeHash: "hash",
-        expiresAt: Date.now() + 600_000,
-        ttlSeconds: 600,
-      }),
-    }));
     mock.module("../runtime/gateway-client.js", () => ({
       deliverChannelReply: async (
         url: string,
@@ -1603,7 +1595,6 @@ describe("Guardian approval integration", () => {
       buildApprovalUIMetadata: () => ({}),
       handleChannelDecision: () => ({ applied: false }),
     }));
-    mock.module("../channels/gateway-guardian-requests.js", () => sim.module);
   });
   const emittedSignals: Array<Record<string, unknown>> = [];
 
@@ -1638,7 +1629,8 @@ describe("Guardian approval integration", () => {
 
   process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
 
-  const sim = createGuardianGatewaySim();
+  useVerificationSessionRequests();
+  const sim = useGuardianRequests();
   // The verification secret transits via the atomic decide's mintedSession.
   sim.state.mintedSecret = "123456";
 
@@ -1806,7 +1798,7 @@ describe("Guardian approval integration", () => {
         expect(result.result.content).toContain("verified channel identity");
 
         // No guardian request should have been created
-        const requests = await sim.module.listGuardianRequestsOrEmpty({
+        const requests = await sim.listGuardianRequests({
           kind: "tool_grant_request",
           status: "pending",
         });
@@ -1846,7 +1838,7 @@ describe("Guardian approval integration", () => {
           expect(result.result.content).toContain("guardian approval");
         }
 
-        const requests = await sim.module.listGuardianRequestsOrEmpty({
+        const requests = await sim.listGuardianRequests({
           kind: "tool_grant_request",
           status: "pending",
         });
@@ -2217,7 +2209,7 @@ describe("Guardian approval integration", () => {
         expect(elapsed).toBeLessThan(200);
 
         // No guardian request created
-        const requests = await sim.module.listGuardianRequestsOrEmpty({
+        const requests = await sim.listGuardianRequests({
           kind: "tool_grant_request",
           status: "pending",
         });
@@ -2321,7 +2313,7 @@ describe("Guardian approval integration", () => {
 
       // Stamp inline_wait_active
       const waitMarker = "inline_wait_active:" + Date.now();
-      await sim.module.updateGuardianRequest(req.id, {
+      await sim.updateGuardianRequest(req.id, {
         followupState: waitMarker,
       });
 
@@ -2554,7 +2546,7 @@ describe("Guardian approval integration", () => {
       expect(result.result.content).toContain("verified channel identity");
 
       // No guardian request created — unknown actors don't escalate
-      const requests = await sim.module.listGuardianRequestsOrEmpty({
+      const requests = await sim.listGuardianRequests({
         kind: "tool_grant_request",
         status: "pending",
       });
@@ -2742,7 +2734,7 @@ describe("Guardian approval integration", () => {
       });
 
       // Stamp inline_wait_active (as checkPreExecutionGates would do)
-      await sim.module.updateGuardianRequest(req.id, {
+      await sim.updateGuardianRequest(req.id, {
         followupState: "inline_wait_active:" + Date.now(),
       });
 
@@ -2764,7 +2756,7 @@ describe("Guardian approval integration", () => {
 
       // waitForInlineGrant does NOT clear followupState — the caller (checkPreExecutionGates) does.
       // For this test, manually clear it to simulate what checkPreExecutionGates does after timeout.
-      await sim.module.updateGuardianRequest(req.id, { followupState: null });
+      await sim.updateGuardianRequest(req.id, { followupState: null });
 
       // After followupState is cleared, later guardian approval sends retry notification
       const freshReq = sim.getRequest(req.id);
@@ -2815,7 +2807,7 @@ describe("Guardian approval integration", () => {
       });
 
       // Set a stale inline_wait_active marker
-      await sim.module.updateGuardianRequest(req.id, {
+      await sim.updateGuardianRequest(req.id, {
         followupState: `inline_wait_active:${staleTimestamp}`,
       });
 
@@ -2879,7 +2871,7 @@ describe("Guardian approval integration", () => {
           expiresAt: Date.now() + 60_000,
         });
 
-        await sim.module.updateGuardianRequest(req.id, {
+        await sim.updateGuardianRequest(req.id, {
           followupState: `inline_wait_active:${liveTimestamp}`,
         });
 
@@ -2925,7 +2917,7 @@ describe("Guardian approval integration", () => {
         expiresAt: Date.now() + 60_000,
       });
 
-      await sim.module.updateGuardianRequest(req.id, {
+      await sim.updateGuardianRequest(req.id, {
         followupState: `inline_wait_active:${freshTimestamp}`,
       });
 
@@ -3162,7 +3154,7 @@ describe("Guardian approval integration", () => {
 
       // Stamp inline_wait_active
       const waitMarker = "inline_wait_active:" + Date.now();
-      await sim.module.updateGuardianRequest(req.id, {
+      await sim.updateGuardianRequest(req.id, {
         followupState: waitMarker,
       });
 
@@ -3190,7 +3182,7 @@ describe("Guardian approval integration", () => {
       expect(elapsed).toBeLessThan(1_000);
 
       // Simulate what checkPreExecutionGates does after abort: clear followupState
-      await sim.module.updateGuardianRequest(req.id, { followupState: null });
+      await sim.updateGuardianRequest(req.id, { followupState: null });
 
       // After followupState is cleared, a later guardian approval should send retry notification
       const freshReq = sim.getRequest(req.id);

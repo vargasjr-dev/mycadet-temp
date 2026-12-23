@@ -11,6 +11,7 @@ import {
 
 import type { TrustVerdict } from "@mycadet/gateway-client";
 
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
@@ -355,18 +356,10 @@ mock.module("../runtime/access-request-helper.js", () => ({
 }));
 
 // Gateway guardian-request client polled by the guardian wait controller.
-let mockGuardianRequest: { status: string } | null = null;
-const mockGetGuardianRequest = jest.fn(async () => mockGuardianRequest);
-// Spread the actual module so transitive importers of names this
-// factory does not stub keep resolving (a partial factory breaks at
-// import time when the graph gains a new named import).
-const actualGatewayGuardianRequests =
-  await import("../channels/gateway-guardian-requests.js");
-mock.module("../channels/gateway-guardian-requests.js", () => ({
-  ...actualGatewayGuardianRequests,
-  getGuardianRequestOrNull: mockGetGuardianRequest,
-}));
-
+const guardianRequests = useGuardianRequests();
+function seedAccessRequest(status: "pending" | "approved" | "denied") {
+  guardianRequests.seedRequest({ id: "req-1", kind: "access_request", status });
+}
 // Wait-state helpers: no heartbeats in tests; capture callback handoffs.
 const mockEmitCallbackHandoff = jest.fn(
   (args: { callbackHandoffNotified: boolean }) => ({
@@ -570,8 +563,6 @@ beforeEach(() => {
   };
   mockNotifyGuardianOfAccessRequest.mockClear();
   mockNotifyResult = { notified: true, created: true, requestId: "req-1" };
-  mockGetGuardianRequest.mockClear();
-  mockGuardianRequest = null;
   mockEmitCallbackHandoff.mockClear();
   mockTtsPlaybackDelayMs = 5;
   mockAccessRequestPollIntervalMs = 5;
@@ -2522,7 +2513,7 @@ describe("setup flows over the media-stream transport", () => {
       );
       expect(session.getSetupFlow()?.getState()).toBe("capturing_name");
 
-      mockGuardianRequest = { status: "pending" };
+      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
@@ -2548,7 +2539,7 @@ describe("setup flows over the media-stream transport", () => {
       expect(registerCallController).not.toHaveBeenCalled();
 
       // The guardian approves; the wait poll picks it up.
-      mockGuardianRequest = { status: "approved" };
+      seedAccessRequest("approved");
       await sleep(40);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
@@ -2573,11 +2564,11 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      mockGuardianRequest = { status: "pending" };
+      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
-      mockGuardianRequest = { status: "denied" };
+      seedAccessRequest("denied");
       await sleep(40);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
@@ -2607,7 +2598,7 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      mockGuardianRequest = { status: "pending" };
+      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
@@ -2637,7 +2628,7 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      mockGuardianRequest = { status: "pending" };
+      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
       expect(session.getSetupFlow()?.getState()).toBe(
@@ -2657,7 +2648,7 @@ describe("setup flows over the media-stream transport", () => {
       expect(session.getSetupFlow()).toBeNull();
 
       // A late approval must not resurrect the torn-down call.
-      mockGuardianRequest = { status: "approved" };
+      seedAccessRequest("approved");
       await sleep(40);
       expect(registerCallController).not.toHaveBeenCalled();
       expect(finalizeCall).toHaveBeenCalledTimes(1);
@@ -2774,12 +2765,12 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      mockGuardianRequest = { status: "pending" };
+      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
       const releaseSpeech = gateNextSpeech();
-      mockGuardianRequest = { status: "denied" };
+      seedAccessRequest("denied");
       await sleep(40);
 
       expect(updateCallSession).toHaveBeenCalledWith(

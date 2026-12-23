@@ -16,13 +16,10 @@ mock.module("../messaging/providers/slack/withdraw.js", () => ({
 
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 import { initializeDb } from "../persistence/db-init.js";
 import { syncTerminalGuardianRequestStatus } from "./guardian-request-status-sync.js";

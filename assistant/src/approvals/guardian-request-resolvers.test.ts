@@ -13,7 +13,7 @@ import {
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
@@ -90,8 +90,7 @@ mock.module("./guardian-card-withdrawal.js", () => ({
   },
 }));
 
-const sim = createGuardianGatewaySim();
-mock.module("../channels/gateway-guardian-requests.js", () => sim.module);
+const sim = useGuardianRequests();
 
 await initializeDb();
 

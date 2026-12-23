@@ -39,14 +39,7 @@ mock.module("../daemon/process-message.js", () => ({
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
 
-import {
-  bindSessionIdentity,
-  createOutboundSession,
-  createOutboundSessionGuarded,
-  resolveBootstrapToken,
-  updateSessionDelivery,
-  updateSessionStatus,
-} from "../__tests__/helpers/verification-sessions-ipc-sim.js";
+import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { handleChannelInbound } from "./routes/inbound-message-handler.js";
 import {
@@ -54,31 +47,7 @@ import {
   GUARDIAN_VERIFY_TEMPLATE_KEYS,
 } from "./verification-templates.js";
 
-// The inbound stages read/write sessions via the gateway-backed IPC client;
-// delegate it to the in-memory sim so the bootstrap flow keeps running
-// without a live gateway.
-mock.module("../channels/gateway-verification-sessions.js", () => ({
-  resolveBootstrapToken: async (channel: string, token: string) =>
-    resolveBootstrapToken(channel, token),
-  bindSessionIdentity: async (
-    id: string,
-    externalUserId: string,
-    chatId: string,
-  ) => bindSessionIdentity(id, externalUserId, chatId),
-  updateSessionStatus: async (
-    ...args: Parameters<typeof updateSessionStatus>
-  ) => updateSessionStatus(...args),
-  createOutboundSession: async (
-    params: Parameters<typeof createOutboundSession>[0],
-  ) => createOutboundSession(params),
-  createOutboundSessionConditional: async (
-    params: Parameters<typeof createOutboundSessionGuarded>[0],
-  ) => createOutboundSessionGuarded(params),
-  updateSessionDelivery: async (
-    ...args: Parameters<typeof updateSessionDelivery>
-  ) => updateSessionDelivery(...args),
-}));
-
+useVerificationSessionRequests();
 // ---------------------------------------------------------------------------
 // Template tests: channel verification reply templates are deterministic
 // ---------------------------------------------------------------------------

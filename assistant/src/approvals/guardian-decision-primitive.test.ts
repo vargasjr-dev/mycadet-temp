@@ -25,7 +25,7 @@ import {
   test,
 } from "bun:test";
 
-import { createGuardianGatewaySim } from "../__tests__/guardian-gateway-sim.js";
+import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import { getDb } from "../persistence/db-connection.js";
@@ -65,8 +65,7 @@ const registry = useConversationRegistry();
 
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
-const sim = createGuardianGatewaySim();
-mock.module("../channels/gateway-guardian-requests.js", () => sim.module);
+const sim = useGuardianRequests();
 
 await initializeDb();
 
@@ -2306,6 +2305,8 @@ describe("routing invariant: invite handoff bypass for access requests", () => {
       sourceConversationId: "conv-access-2",
       guardianExternalUserId: "guardian-1",
       guardianPrincipalId: TEST_PRINCIPAL_ID,
+      requesterExternalUserId: "requester-1",
+      requesterChatId: "chat-1",
       requestCode: "A00B01",
       toolName: "ingress_access_request",
       expiresAt: Date.now() + 60_000,
@@ -2336,6 +2337,8 @@ describe("routing invariant: invite handoff bypass for access requests", () => {
       sourceConversationId: "conv-access-desktop",
       guardianExternalUserId: "guardian-1",
       guardianPrincipalId: TEST_PRINCIPAL_ID,
+      requesterExternalUserId: "requester-1",
+      requesterChatId: "chat-1",
       requestCode: "C0D3A5",
       toolName: "ingress_access_request",
       expiresAt: Date.now() + 60_000,

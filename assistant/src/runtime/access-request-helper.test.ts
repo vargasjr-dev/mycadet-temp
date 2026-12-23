@@ -357,7 +357,7 @@ describe("non-member access request notification", () => {
 
     // 2) Guardian denies — resolve the *real* request (same CAS transition the
     // deny primitive performs), preserving its conversationId.
-    const denied = await bridgeState.module.decideGuardianRequest({
+    const denied = await bridgeState.decideGuardianRequest({
       id: created[0].id,
       expectedStatus: "pending",
       status: "denied",

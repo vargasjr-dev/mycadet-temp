@@ -21,6 +21,7 @@ import { beforeEach } from "bun:test";
 import {
   bindsSameIdentity,
   boundIdentity,
+  FindActiveSessionIpcParamsSchema,
   hashVerificationSecret,
   VERIFICATION_SESSIONS_IPC_METHODS,
   VerificationSessionSchema,
@@ -629,8 +630,11 @@ export async function handleVerificationSessionsIpc(
       );
     case M.getPending:
       return getPendingSession(string.parse(params.channel));
-    case M.findActive:
-      return findActiveSession(string.parse(params.channel));
+    case M.findActive: {
+      const { channel, ...filter } =
+        FindActiveSessionIpcParamsSchema.parse(params);
+      return findActiveSession(channel, filter);
+    }
     case M.resolveBootstrap:
       return resolveBootstrapToken(
         string.parse(params.channel),

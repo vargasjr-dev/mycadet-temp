@@ -57,13 +57,10 @@ mock.module("./channel-verification-service.js", () => ({
 // surface from the in-memory sim the assertions read.
 import {
   bridgeState,
-  gatewayGuardianRequestsStoreBridge,
+  useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 
-mock.module(
-  "../channels/gateway-guardian-requests.js",
-  () => gatewayGuardianRequestsStoreBridge,
-);
+useGuardianRequestStore();
 
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
