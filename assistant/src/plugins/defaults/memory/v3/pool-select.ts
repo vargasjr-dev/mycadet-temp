@@ -104,6 +104,7 @@ const log = getLogger("memory-v3-pool-select");
  */
 export class MemoryV3RetrievalUnavailableError extends Error {
   readonly conversationNotice?: PendingConversationNotice;
+  readonly reason?: PoolSelectorFailureReason;
   readonly pool?: SelectorPool;
   readonly turn?: MemoryRoutingTurn;
 
@@ -112,6 +113,7 @@ export class MemoryV3RetrievalUnavailableError extends Error {
     options?: {
       cause?: unknown;
       conversationNotice?: PendingConversationNotice;
+      reason?: PoolSelectorFailureReason;
       pool?: SelectorPool;
       turn?: MemoryRoutingTurn;
     },
@@ -122,6 +124,7 @@ export class MemoryV3RetrievalUnavailableError extends Error {
     );
     this.name = "MemoryV3RetrievalUnavailableError";
     this.conversationNotice = options?.conversationNotice;
+    this.reason = options?.reason;
     this.pool = options?.pool;
     this.turn = options?.turn;
   }
@@ -203,6 +206,11 @@ type PoolSelectorAttemptFailureReason =
   | "unexpected_tool_name"
   | "schema_mismatch"
   | "unusable_answers";
+
+type PoolSelectorFailureReason =
+  | PoolSelectorAttemptFailureReason
+  | "provider_unavailable"
+  | "context_budget";
 
 interface PoolSelectorAttemptFailure {
   attempt: number;
@@ -1028,6 +1036,7 @@ async function selectPoolWithTypesafe(
         `memory-v3 pool selector provider call failed after retries: ${redactedDetail}`,
         {
           cause: lastError,
+          reason: "provider_error",
           conversationNotice: providerBillingNoticeFromError(lastError),
           pool,
           turn,
@@ -1047,7 +1056,7 @@ async function selectPoolWithTypesafe(
     );
     throw new MemoryV3RetrievalUnavailableError(
       "memory-v3 pool selector returned no usable selection after retries",
-      { pool, turn },
+      { reason: "unusable_answers", pool, turn },
     );
   }
 
@@ -1111,7 +1120,7 @@ export async function selectPool(
     );
     throw new MemoryV3RetrievalUnavailableError(
       "memory-v3 pool selector provider unavailable",
-      { pool, turn },
+      { reason: "provider_unavailable", pool, turn },
     );
   }
 
@@ -1167,7 +1176,7 @@ export async function selectPool(
     );
     throw new MemoryV3RetrievalUnavailableError(
       "memory-v3 pool selector has no candidate that fits the context budget",
-      { pool: budgetedPool, turn: budgetedTurn },
+      { reason: "context_budget", pool: budgetedPool, turn: budgetedTurn },
     );
   }
 
@@ -1306,6 +1315,7 @@ export async function selectPool(
         `memory-v3 pool selector provider call failed after retries: ${redactedDetail}`,
         {
           cause: lastError,
+          reason: "provider_error",
           conversationNotice: providerBillingNoticeFromError(lastError),
           pool: budgetedPool,
           turn: budgetedTurn,
@@ -1325,7 +1335,11 @@ export async function selectPool(
     );
     throw new MemoryV3RetrievalUnavailableError(
       "memory-v3 pool selector returned no usable selection after retries",
-      { pool: budgetedPool, turn: budgetedTurn },
+      {
+        reason: failures.at(-1)?.reason,
+        pool: budgetedPool,
+        turn: budgetedTurn,
+      },
     );
   }
 

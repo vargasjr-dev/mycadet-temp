@@ -178,6 +178,38 @@ export function memoryV3TurnMemoSizeForTests(): number {
  *  orchestration itself failed) or the stable prefix unjudged. */
 type MemoryV3DegradedScope = "none" | "stable-prefix";
 
+// Keep provider text, prompts and memory content out of the public notice.
+function selectorFailureDetail(err: MemoryV3RetrievalUnavailableError): string {
+  switch (err.reason) {
+    case "provider_unavailable":
+      return "The memory selector has no available provider.";
+    case "context_budget":
+      return "No memory candidate fit the selector’s context window.";
+    case "provider_error": {
+      const cause = err.cause;
+      const status =
+        cause instanceof Error && "statusCode" in cause
+          ? cause.statusCode
+          : undefined;
+      return typeof status === "number" &&
+        Number.isInteger(status) &&
+        status >= 400 &&
+        status < 600
+        ? `The memory provider returned HTTP ${status}.`
+        : "The memory provider request failed.";
+    }
+    case "missing_tool_use":
+      return "The model skipped the memory selection tool.";
+    case "unexpected_tool_name":
+      return "The model called a different tool.";
+    case "schema_mismatch":
+    case "unusable_answers":
+      return "The model returned an invalid memory selection.";
+    default:
+      return "You can retry in a moment.";
+  }
+}
+
 function queueMemoryV3ConversationNotice(
   err: MemoryV3RetrievalUnavailableError,
   ctx: TurnContext,
@@ -187,9 +219,10 @@ function queueMemoryV3ConversationNotice(
     source: "memory_v3",
     code: "UNKNOWN",
     userMessage:
-      scope === "stable-prefix"
-        ? "Memory selection is temporarily unavailable, so this response draws only on your core memories. You can retry in a moment."
-        : "Memory is temporarily unavailable, so this response may not use your saved memories. You can retry in a moment.",
+      (scope === "stable-prefix"
+        ? "Memory selection is temporarily unavailable, so this response draws only on your core memories. "
+        : "Memory is temporarily unavailable, so this response may not use your saved memories. ") +
+      selectorFailureDetail(err),
     errorCategory: "memory_v3_degraded",
   };
   queueConversationNotice(

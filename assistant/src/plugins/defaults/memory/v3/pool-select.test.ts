@@ -523,6 +523,7 @@ describe("selectPool — infrastructure failures throw", () => {
     }
 
     assert(caught instanceof MemoryV3RetrievalUnavailableError);
+    expect(caught.reason).toBe("context_budget");
     expect(caught.message).toBe(
       "memory-v3 pool selector has no candidate that fits the context budget",
     );
@@ -575,7 +576,8 @@ describe("selectPool — infrastructure failures throw", () => {
     }
 
     expect(thrown).toBeInstanceOf(MemoryV3RetrievalUnavailableError);
-    assert(thrown instanceof Error);
+    assert(thrown instanceof MemoryV3RetrievalUnavailableError);
+    expect(thrown.reason).toBe("provider_error");
     expect(thrown.message).not.toContain(providerSecret);
     expect(thrown.message).toContain("[REDACTED]");
 
