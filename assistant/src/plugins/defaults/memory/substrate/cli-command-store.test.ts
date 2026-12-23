@@ -117,10 +117,6 @@ mock.module("./sparse-bm25.js", () => ({
   getConceptPageCorpusStats: () => null,
 }));
 
-mock.module("../anisotropy.js", () => ({
-  applyCorrectionIfCalibrated: async (v: number[]) => v,
-}));
-
 mock.module("./qdrant.js", () => ({
   upsertConceptPageEmbedding: async (params: UpsertCall) => {
     if (state.upsertThrows) {

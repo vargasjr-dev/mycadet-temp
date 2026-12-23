@@ -30,20 +30,15 @@
  *     locatable persisted text is tombstoned in ONE pass and the valve does
  *     not loop-fire afterwards;
  *   - `schedulePruneValve` deferred execution via `flushPruneValveForTests`.
- *
- * `mock.module` is process-global and leaks into sibling files in a directory
- * run, so the db-connection / config stubs DELEGATE to the real implementation
- * unless this test is actively running (`pruneMockActive`) — mirrors
- * `ever-injected-store.test.ts`.
  */
 
-import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import type { ContentBlock, Message } from "@mycadet/plugin-api";
-import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { schema } from "../../../../persistence/schema/index.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { wrapMemoryBlock, wrapMemoryPointerBlock } from "../memory-marker.js";
 import {
   escapeInjectedBody,
@@ -59,26 +54,22 @@ import {
   sectionRefId,
 } from "./types.js";
 
-const realDb = {
-  ...(await import("../../../../persistence/db-connection.js")),
-};
-const realMemoryConfig = { ...(await import("../config.js")) };
-
-let pruneMockActive = false;
-let pruneConfig: {
+function configurePruning(prune?: {
   maxResidentBytes: number;
   targetResidentBytes: number;
-} | null = null;
+}) {
+  setConfig("memory", { v3: { live: true, prune } });
+}
 
 let testSqlite: Database;
 // The section store, which carries `planPrune`'s candidates and recency,
 // lives on the dedicated memory connection, resolved via `getMemorySqlite`,
-// stubbed to a second in-memory DB carrying the store's schema.
+// backed by a second in-memory DB carrying the store's schema.
 let memorySqlite: Database;
-let testDb = makeDb();
+
 function makeDb() {
-  testSqlite = new Database(":memory:");
-  const db = drizzle(testSqlite, { schema });
+  testSqlite = openTestDatabase("main");
+
   // Minimal `messages` shape, `collectPersistedV3Sections` reads only
   // `conversation_id` and `metadata`.
   testSqlite.run(/*sql*/ `
@@ -91,31 +82,9 @@ function makeDb() {
       created_at INTEGER NOT NULL
     )
   `);
-  memorySqlite = new Database(":memory:");
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
-  return db;
 }
-
-mock.module("../../../../persistence/db-connection.js", () => ({
-  ...realDb,
-  getDb: () => (pruneMockActive ? testDb : realDb.getDb()),
-  getSqliteFrom: (db: Parameters<typeof realDb.getSqliteFrom>[0]) =>
-    pruneMockActive ? testSqlite : realDb.getSqliteFrom(db),
-  getMemorySqlite: () =>
-    pruneMockActive ? memorySqlite : realDb.getMemorySqlite(),
-  getMemoryDb: () =>
-    pruneMockActive ? drizzle(memorySqlite, { schema }) : realDb.getMemoryDb(),
-}));
-
-// Memory code resolves its config through the plugin's own accessor
-// (`getMemoryConfig`), not `getConfig()`; the prune valve reads its bounds
-// there, so only this stub is needed.
-mock.module("../config.js", () => ({
-  getMemoryConfig: () =>
-    pruneMockActive
-      ? { v3: { prune: pruneConfig ?? undefined } }
-      : realMemoryConfig.getMemoryConfig(),
-}));
 
 const {
   filterResidentPointerEntries,
@@ -250,15 +219,16 @@ function insertUserRowWithV3Block(
 }
 
 beforeEach(() => {
-  pruneMockActive = true;
-  pruneConfig = null;
-  testDb = makeDb();
+  configurePruning();
+  makeDb();
 });
 
 afterAll(async () => {
   await flushPruneValveForTests();
-  pruneMockActive = false;
 });
+
+// Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
+const openTestDatabase = useTestDatabases();
 
 // ─── parseInjectedSections / filterPrunedSections ────────────────────────────
 
@@ -1136,7 +1106,7 @@ describe("stripPrunedSectionsFromMessages", () => {
 
 describe("runPruneValve", () => {
   test("below the cap: no-op, nothing marked pruned (idempotent)", async () => {
-    pruneConfig = { maxResidentBytes: 1_000, targetResidentBytes: 500 };
+    configurePruning({ maxResidentBytes: 1_000, targetResidentBytes: 500 });
     recordInjected("conv-1", [{ slug: "page-a", key: "", bytes: 100 }], 1_000);
 
     expect(await runPruneValve("conv-1")).toBeNull();
@@ -1145,7 +1115,7 @@ describe("runPruneValve", () => {
   });
 
   test("missing prune config: bails before touching the store", async () => {
-    pruneConfig = null;
+    configurePruning();
     recordInjected("conv-1", [{ slug: "page-a", key: "", bytes: 100 }], 1_000);
     expect(await runPruneValve("conv-1")).toBeNull();
   });
@@ -1168,7 +1138,7 @@ describe("runPruneValve", () => {
       1_000,
     );
 
-    pruneConfig = { maxResidentBytes: 300, targetResidentBytes: 200 };
+    configurePruning({ maxResidentBytes: 300, targetResidentBytes: 200 });
     expect(await runPruneValve("conv-1")).toBeNull();
     expect(getPrunedSections("conv-1").size).toBe(0);
   });
@@ -1206,7 +1176,7 @@ describe("runPruneValve", () => {
 
     // Resident 600 > max 300; tombstoning the drifted section's 500 bytes
     // reaches the 200 target in one pass without touching page-a.
-    pruneConfig = { maxResidentBytes: 300, targetResidentBytes: 200 };
+    configurePruning({ maxResidentBytes: 300, targetResidentBytes: 200 });
     const plan = await runPruneValve("conv-1", {
       liveMessages: () => liveMessages,
       now: 9_000,
@@ -1277,7 +1247,7 @@ describe("runPruneValve", () => {
       },
     ];
 
-    pruneConfig = { maxResidentBytes: 250, targetResidentBytes: 100 };
+    configurePruning({ maxResidentBytes: 250, targetResidentBytes: 100 });
     const plan = await runPruneValve("conv-1", {
       liveMessages: () => liveMessages,
       now: 9_000,
@@ -1356,7 +1326,7 @@ describe("runPruneValve", () => {
         ],
       },
     ];
-    pruneConfig = { maxResidentBytes: 200, targetResidentBytes: 0 };
+    configurePruning({ maxResidentBytes: 200, targetResidentBytes: 1 });
     const plan = await runPruneValve("conv-1", {
       liveMessages: () => liveMessages,
       now: 9_000,
@@ -1394,7 +1364,7 @@ describe("runPruneValve", () => {
       1_000,
     );
 
-    pruneConfig = { maxResidentBytes: 200, targetResidentBytes: 100 };
+    configurePruning({ maxResidentBytes: 200, targetResidentBytes: 100 });
     const plan = await runPruneValve("conv-1", {
       liveMessages: () => null,
       now: 2_000,
@@ -1432,7 +1402,7 @@ describe("schedulePruneValve", () => {
     );
     touchSelected("conv-1", [{ slug: "page-b", key: "" }], 2_000);
 
-    pruneConfig = { maxResidentBytes: 300, targetResidentBytes: 200 };
+    configurePruning({ maxResidentBytes: 300, targetResidentBytes: 200 });
     schedulePruneValve("conv-1", { liveMessages: () => null });
     // Synchronously after scheduling, nothing has been pruned yet.
     expect(getPrunedSections("conv-1").size).toBe(0);
@@ -1442,7 +1412,7 @@ describe("schedulePruneValve", () => {
   });
 
   test("valve failures are swallowed (never affect the turn)", async () => {
-    pruneConfig = { maxResidentBytes: 0, targetResidentBytes: 0 };
+    configurePruning({ maxResidentBytes: 2, targetResidentBytes: 1 });
     insertUserRowWithV3Block(
       "conv-1",
       "m1",

@@ -49,7 +49,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
 import type {
@@ -58,20 +58,19 @@ import type {
   Provider,
   ProviderResponse,
 } from "@mycadet/plugin-api";
-import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import {
   deleteConversation,
   setConversation,
 } from "../../../../daemon/conversation-registry.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import { schema } from "../../../../persistence/schema/index.js";
 import { contentBlockArraySchema } from "../../../../providers/content-block-schema.js";
 import {
   MEMORY_POINTER_PREFIX,
@@ -113,10 +112,6 @@ import {
 let carryMockActive = false;
 
 const realPluginApi = await import("@mycadet/plugin-api");
-const realMemoryConfig = { ...(await import("../config.js")) };
-const realDbConnection = {
-  ...(await import("../../../../persistence/db-connection.js")),
-};
 
 const realPageContent = { ...(await import("./page-content.js")) };
 
@@ -133,14 +128,14 @@ mock.module("@mycadet/plugin-api", () => ({
 
 let testSqlite: Database;
 // Selection and section-store rows live on the dedicated memory connection,
-// resolved via `getMemorySqlite` — stubbed to a second in-memory DB carrying
+// resolved via `getMemorySqlite` — backed by a second in-memory DB carrying
 // the relocated tables' schema. Messages stay in main.
 let memorySqlite: Database;
-let testDb = makeDb();
+
 function makeDb() {
-  testSqlite = new Database(":memory:");
-  const db = drizzle(testSqlite, { schema });
-  memorySqlite = new Database(":memory:");
+  testSqlite = openTestDatabase("main");
+
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3SelectionsSchema(memorySqlite);
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
   ensureMemoryV3PoolsSchema(memorySqlite);
@@ -156,39 +151,15 @@ function makeDb() {
       created_at INTEGER NOT NULL
     )
   `);
-  return db;
 }
-mock.module("../../../../persistence/db-connection.js", () => ({
-  ...realDbConnection,
-  getDb: () => (carryMockActive ? testDb : realDbConnection.getDb()),
-  getSqliteFrom: (db: Parameters<typeof realDbConnection.getSqliteFrom>[0]) =>
-    carryMockActive ? testSqlite : realDbConnection.getSqliteFrom(db),
-  getMemorySqlite: () =>
-    carryMockActive ? memorySqlite : realDbConnection.getMemorySqlite(),
-  getMemoryDb: () =>
-    carryMockActive
-      ? drizzle(memorySqlite, { schema })
-      : realDbConnection.getMemoryDb(),
-}));
 
 /** Mutable prune config: `null` until the script opens the valve window. */
-let pruneConfig: {
+function configurePruning(prune?: {
   maxResidentBytes: number;
   targetResidentBytes: number;
-} | null = null;
-// The injector reads `memory.v3.live` (via `isMemoryV3Live`) through the real
-// `getConfig()`; `beforeAll` seeds `memory.v3.live: true` for real.
-
-// Memory code resolves its config through the plugin's own accessor, not
-// getConfig(); the prune valve reads its bounds there — stub the same
-// conditional slice.
-mock.module("../config.js", () => ({
-  getMemoryConfig: () =>
-    carryMockActive
-      ? { v3: { live: true, prune: pruneConfig ?? undefined } }
-      : realMemoryConfig.getMemoryConfig(),
-}));
-
+}) {
+  setConfig("memory", { v3: { live: true, prune } });
+}
 // Pages resolve from the in-memory fixture corpus (the disk read is the only
 // stubbed step), so leads split by the same rules as the lanes' section index
 // and injected bytes are exactly what `renderV3SectionInjection` produces
@@ -1145,13 +1116,13 @@ beforeAll(async () => {
   // The injector gates on `memory.v3.live` (read via real `getConfig()`),
   // which defaults false — seed it true so the live path runs.
   setConfig("memory", { v3: { live: true } });
-  testDb = makeDb();
+  makeDb();
   providerStub = makeProviderStub();
   resetMemoryV3InjectorStateForTests();
   records.length = 0;
   stablePrefixCaptures.length = 0;
   selectCalls = 0;
-  pruneConfig = null;
+  configurePruning();
   histories.clear();
   scriptedTurns.clear();
 
@@ -1181,14 +1152,14 @@ beforeAll(async () => {
     target: residentAfter6 + incoming - bytesFreedExpected,
     bytesFreedExpected,
   };
-  pruneConfig = {
+  configurePruning({
     maxResidentBytes: pruneWindow.max,
     targetResidentBytes: pruneWindow.target,
-  };
+  });
   records.push(await runTurn(CONV, 7, SCRIPT[6]!.query, SCRIPT[6]!.keep));
   // Close the valve window so the remaining turns exercise re-injection
   // without a second prune.
-  pruneConfig = null;
+  configurePruning();
 
   records.push(await runTurn(CONV, 8, SCRIPT[7]!.query, SCRIPT[7]!.keep));
 
@@ -1242,6 +1213,9 @@ afterAll(async () => {
     rmSync(workspaceDir, { recursive: true, force: true });
   }
 });
+
+// Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
+const openTestDatabase = useTestDatabases();
 
 // ---------------------------------------------------------------------------
 // Contract assertions.

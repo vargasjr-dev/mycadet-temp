@@ -39,10 +39,6 @@ import { credentialKey } from "../../security/credential-key.js";
 import { BadRequestError } from "./errors.js";
 import { notifyCesOfAssistantApiKeyUpdate, ROUTES } from "./secret-routes.js";
 
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  syncManualTokenConnection: async () => {},
-}));
-
 // The REAL secure-keys module pinned to a faultable memory backend — the
 // tests index the store directly and toggle write failures, same as the old
 // inline fake did.
@@ -99,16 +95,6 @@ mock.module("../../tools/credentials/metadata-store.js", () => ({
     metadataDeletes.push({ service, field });
   },
 }));
-
-// `handleAddSecret` fires this detached when a cloud-proxy credential lands —
-// a v2-memory side effect outside this suite's provider-registry scope. Stub it
-// to a no-op; its behavior is covered by boot-maintenance.test.ts.
-mock.module(
-  "../../plugins/defaults/memory/substrate/boot-maintenance.js",
-  () => ({
-    maybeReseedCapabilitiesAfterCloudCredential: async () => {},
-  }),
-);
 
 // Live platform registration (`cadet login` against a running assistant)
 // must re-enqueue the name and avatar syncs that no-op'd at startup.

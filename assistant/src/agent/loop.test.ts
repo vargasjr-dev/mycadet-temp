@@ -6366,62 +6366,6 @@ mock.module("../security/secure-keys.js", () => ({
       : realGetSecureKeyAsync(key),
 }));
 
-const actualConfigLoader = await import("../config/loader.js");
-const realGetConfig = actualConfigLoader.getConfig;
-mock.module("../config/loader.js", () => ({
-  getConfig: () => (suiteActive ? {} : realGetConfig()),
-}));
-
-// ── Persistence mocks (same shape as daemon/conversation-agent-loop-handlers.test.ts) ─────
-
-const actualDiskView = await import("../persistence/conversation-disk-view.js");
-const realSyncMessageToDisk = actualDiskView.syncMessageToDisk;
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  ...actualDiskView,
-  syncMessageToDisk: (...args: Parameters<typeof realSyncMessageToDisk>) =>
-    suiteActive ? undefined : realSyncMessageToDisk(...args),
-}));
-
-const actualRequestLogStore =
-  await import("../persistence/llm-request-log-store.js");
-const realRecordRequestLog = actualRequestLogStore.recordRequestLog;
-const realBackfillMessageIdOnLogs =
-  actualRequestLogStore.backfillMessageIdOnLogs;
-const actualLlmRequestLogStore =
-  await import("../persistence/llm-request-log-store.js");
-mock.module("../persistence/llm-request-log-store.js", () => ({
-  ...actualLlmRequestLogStore,
-  recordRequestLog: (...args: Parameters<typeof realRecordRequestLog>) =>
-    suiteActive ? undefined : realRecordRequestLog(...args),
-  backfillMessageIdOnLogs: (
-    ...args: Parameters<typeof realBackfillMessageIdOnLogs>
-  ) => (suiteActive ? undefined : realBackfillMessageIdOnLogs(...args)),
-}));
-
-const actualRecallLogStore =
-  await import("../plugins/defaults/memory/memory-recall-log-store.js");
-const realBackfillMemoryRecallLogMessageId =
-  actualRecallLogStore.backfillMemoryRecallLogMessageId;
-mock.module("../plugins/defaults/memory/memory-recall-log-store.js", () => ({
-  ...actualRecallLogStore,
-  backfillMemoryRecallLogMessageId: (
-    ...args: Parameters<typeof realBackfillMemoryRecallLogMessageId>
-  ) =>
-    suiteActive ? undefined : realBackfillMemoryRecallLogMessageId(...args),
-}));
-
-const actualActivationLogStore =
-  await import("../plugins/defaults/memory/v2/activation-log-store.js");
-const realBackfillMemoryV2ActivationMessageId =
-  actualActivationLogStore.backfillMemoryV2ActivationMessageId;
-mock.module("../plugins/defaults/memory/v2/activation-log-store.js", () => ({
-  ...actualActivationLogStore,
-  backfillMemoryV2ActivationMessageId: (
-    ...args: Parameters<typeof realBackfillMemoryV2ActivationMessageId>
-  ) =>
-    suiteActive ? undefined : realBackfillMemoryV2ActivationMessageId(...args),
-}));
-
 describe("chat reveal guard priming (live reveal-guard barrier)", () => {
   beforeAll(() => {
     suiteActive = true;

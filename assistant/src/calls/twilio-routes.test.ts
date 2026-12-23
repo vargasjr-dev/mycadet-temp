@@ -68,10 +68,6 @@ function readMockTwilioAuthToken(): string | undefined {
   return mockSecureKeyStore[credentialKey("twilio", "auth_token")];
 }
 
-function readMockTwilioPhoneNumber(): string | undefined {
-  return twilioConfigSchema.parse(loadRawConfig().twilio ?? {}).phoneNumber;
-}
-
 function resolveIngressBaseUrlFromConfig(ingressConfig: unknown): string {
   const schema = z.object({
     ingress: z.object({ publicBaseUrl: z.unknown() }).optional(),
@@ -125,33 +121,6 @@ const gateway = useGatewayRequests();
 let mockCredentialReadiness: Record<string, unknown> = { status: "ready" };
 mock.module("./telephony-credential-preflight.js", () => ({
   resolveTelephonyCredentialReadiness: async () => mockCredentialReadiness,
-}));
-
-mock.module("./twilio-provider.js", () => ({
-  TwilioVoiceProvider: class {
-    readonly name = "twilio";
-    static getAuthToken(): string | null {
-      return null;
-    }
-    static verifyWebhookSignature(): boolean {
-      return true;
-    }
-    async initiateCall() {
-      return { callSid: "CA_mock_test" };
-    }
-    async endCall() {
-      return;
-    }
-  },
-}));
-
-mock.module("./twilio-config.js", () => ({
-  getTwilioConfig: () => ({
-    accountSid: "AC_test",
-    authToken: "test-auth-token-for-webhooks",
-    phoneNumber: "+14155550111",
-  }),
-  resolveTwilioPhoneNumber: readMockTwilioPhoneNumber,
 }));
 
 mock.module("./twilio-rest.js", () => ({

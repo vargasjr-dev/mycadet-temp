@@ -826,12 +826,6 @@ describe("executeBrowserFillCredential", () => {
   });
 });
 
-mock.module("./browser-screencast.js", () => ({
-  getSender: () => null,
-  stopBrowserScreencast: async () => {},
-  stopAllScreencasts: async () => {},
-  ensureScreencast: async () => {},
-}));
 describe("local CDP tools", () => {
   beforeEach(() => {
     factoryMocked = false;
@@ -3114,14 +3108,6 @@ describe("browser mode selection", () => {
         },
       };
     });
-  });
-
-  beforeAll(() => {
-    mock.module("./auth-detector.js", () => ({
-      detectAuthChallenge: async () => null,
-      detectCaptchaChallenge: async () => null,
-      formatAuthChallenge: () => "",
-    }));
   });
 
   // Default url-safety: allow everything

@@ -10,7 +10,9 @@
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
@@ -21,24 +23,13 @@ const noopLogger: Record<string, unknown> = new Proxy<Record<string, unknown>>(
   },
 );
 
-let configMemoryV2Enabled = true;
-let configMemoryEnabled = true;
-// Mirrors the `memory.v2.consolidation_max_buffer_lines` schema default; the
-// Buffer-cap tests move it.
-let configMaxBufferLines: number | null = 100;
-
-// static-context reads its gates and the substrate tuning through the
-// plugin's own config accessor.
-mock.module("../config.js", () => ({
-  getMemoryConfig: () => ({
-    enabled: configMemoryEnabled,
-    v2: {
-      enabled: configMemoryV2Enabled,
-      consolidation_max_buffer_lines: configMaxBufferLines,
-    },
-  }),
-}));
-
+function seedMemory(lines: number | null = 100, enabled = true, v2 = true) {
+  setConfig("memory", {
+    enabled,
+    v2: { enabled: v2, consolidation_max_buffer_lines: lines },
+    v3: { live: false },
+  });
+}
 const { readMemoryV2StaticContent } = await import("./static-context.js");
 
 const MEMORY_FILES = [
@@ -64,9 +55,7 @@ function cleanupMemoryDir(): void {
 describe("readMemoryV2StaticContent", () => {
   beforeEach(() => {
     mkdirSync(TEST_DIR, { recursive: true });
-    configMemoryV2Enabled = true;
-    configMemoryEnabled = true;
-    configMaxBufferLines = 100;
+    seedMemory(100);
   });
 
   afterEach(() => {
@@ -74,7 +63,7 @@ describe("readMemoryV2StaticContent", () => {
   });
 
   test("returns null when config.memory.v2.enabled is off", () => {
-    configMemoryV2Enabled = false;
+    seedMemory(100, true, false);
     for (const file of MEMORY_FILES) {
       writeMemoryFile(file, `Content ${file}`);
     }
@@ -82,7 +71,7 @@ describe("readMemoryV2StaticContent", () => {
   });
 
   test("returns null when config.memory.enabled is off even with v2 on", () => {
-    configMemoryEnabled = false;
+    seedMemory(100, false);
     for (const file of MEMORY_FILES) {
       writeMemoryFile(file, `Content ${file}`);
     }
@@ -173,9 +162,7 @@ describe("readMemoryV2StaticContent Buffer cap", () => {
 
   beforeEach(() => {
     mkdirSync(TEST_DIR, { recursive: true });
-    configMemoryV2Enabled = true;
-    configMemoryEnabled = true;
-    configMaxBufferLines = 10;
+    seedMemory(10);
   });
 
   afterEach(() => {
@@ -329,7 +316,7 @@ describe("readMemoryV2StaticContent Buffer cap", () => {
   });
 
   test("leaves the buffer unbounded when the size trigger is disabled", () => {
-    configMaxBufferLines = null;
+    seedMemory(null);
     const buffer = bufferEntries(30);
     writeMemoryFile("buffer.md", buffer);
 

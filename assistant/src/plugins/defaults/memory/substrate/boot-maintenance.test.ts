@@ -167,14 +167,6 @@ mock.module("./page-store.js", () => ({
     pageStoreDelegates.hasConceptPages(workspaceDir),
 }));
 
-// The real embedding-reconcile statically imports the real `../qdrant.js`
-// (among a large daemon graph); mocking it keeps that graph out of the module
-// cache entirely. No test here asserts on the reconcile itself — the reseed
-// path contains its failures by contract.
-mock.module("../../../../daemon/embedding-reconcile.js", () => ({
-  reconcileEmbeddingIdentity: async () => {},
-}));
-
 const {
   maybeRebuildConceptCollection,
   maybeSeedCapabilitySkills,

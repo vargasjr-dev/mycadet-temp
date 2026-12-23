@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import type { ResolvedSkillEntry } from "@mycadet/plugin-api";
 
@@ -27,29 +27,11 @@ import type { Section, SectionIndex, Slug } from "./types.js";
 // it off (null = never delete) and override per prune test.
 function makeConfig(skillPruneDays: number | null = null): AssistantConfig {
   return AssistantConfigSchema.parse({
-    memory: { maintenance: { skillPruneDays } },
+    memory: { v3: { live: memoryV3LiveSlot }, maintenance: { skillPruneDays } },
   });
 }
 
-// v3-live (config-gated) is driven through the `isMemoryV3Live` mock slot below;
-// the config arg otherwise only carries the maintenance branch the prune stage
-// reads (default off — null = never delete).
-const CONFIG = makeConfig();
-
 let memoryV3LiveSlot = false;
-mock.module("../../../../config/memory-v3-gate.js", () => ({
-  isMemoryV3Live: () => memoryV3LiveSlot,
-  isV3TierActive: () => memoryV3LiveSlot,
-  isMemoryEnabled: (config?: { memory?: { enabled?: boolean } }) =>
-    config?.memory?.enabled !== false,
-  usesConceptPageMemory: (memory?: {
-    enabled?: boolean;
-    v2?: { enabled?: boolean };
-    v3?: { live?: boolean };
-  }) =>
-    memory?.enabled !== false &&
-    (memory?.v3?.live === true || memory?.v2?.enabled === true),
-}));
 
 function makeSection(article: Slug, ordinal: number): Section {
   return {
@@ -106,7 +88,7 @@ describe("maintainJob", () => {
       commit: 0,
     };
     const base: MaintainJobDeps = {
-      config: CONFIG,
+      config: makeConfig(),
       ensureSectionCollection: async () => {},
       selectChangedPages: async () => [],
       buildSectionIndex: async (slugs) => {
@@ -164,7 +146,7 @@ describe("maintainJob", () => {
       },
     });
 
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
 
     expect(order).toEqual(["ensure", "select"]);
   });
@@ -185,7 +167,7 @@ describe("maintainJob", () => {
         return [];
       },
     });
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
     expect(order).toEqual(["ensure", "version", "select"]);
   });
 
@@ -193,7 +175,7 @@ describe("maintainJob", () => {
     const { deps: d, calls } = deps({
       selectChangedPages: async () => ["page-a"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.disabled).toBe(true);
     expect(calls.built.length).toBe(0);
     expect(calls.invalidate).toBe(0);
@@ -204,7 +186,7 @@ describe("maintainJob", () => {
     const { deps: d, calls } = deps({
       selectChangedPages: async () => ["page-a", "page-b"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.disabled).toBe(false);
     expect(outcome.reembedded).toBe(2);
@@ -241,7 +223,7 @@ describe("maintainJob", () => {
         order.push(`upsert:${sections[0]!.article}`);
       },
     });
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
 
     expect(order).toEqual([
       "warm:page-a,page-b,page-c",
@@ -262,7 +244,7 @@ describe("maintainJob", () => {
         throw new Error("embedding backend down");
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.reembedded).toBe(2);
     expect(outcome.reembedFailures).toBe(0);
@@ -278,7 +260,7 @@ describe("maintainJob", () => {
     const { deps: d, calls } = deps({
       selectChangedPages: async () => ["page-a"],
     });
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
 
     expect(calls.warmed).toEqual([]);
     expect(calls.built).toEqual([["page-a"]]);
@@ -289,7 +271,7 @@ describe("maintainJob", () => {
     const { deps: d, calls } = deps({
       selectChangedPages: async () => ["page-a"],
     });
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
     expect(calls.built).toEqual([["page-a"]]);
     expect(calls.invalidate).toBe(1);
   });
@@ -297,7 +279,7 @@ describe("maintainJob", () => {
   test("skips the dense store entirely when no pages changed", async () => {
     memoryV3LiveSlot = true;
     const { deps: d, calls } = deps({ selectChangedPages: async () => [] });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.reembedded).toBe(0);
     expect(calls.built.length).toBe(0);
     expect(calls.deleted.length).toBe(0);
@@ -318,7 +300,7 @@ describe("maintainJob", () => {
         calls.upserted.push(sections);
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.reembedded).toBe(2);
     expect(outcome.reembedFailures).toBe(1);
@@ -343,7 +325,7 @@ describe("maintainJob", () => {
         throw new Error("select boom");
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.failures).toContain("reembed");
     expect(calls.commit).toBe(0);
     expect(calls.invalidate).toBe(1);
@@ -355,7 +337,7 @@ describe("maintainJob", () => {
     const { deps: d, calls } = deps({
       selectChangedPages: async () => ["page-a"],
     });
-    await maintainJob(JOB, CONFIG, d);
+    await maintainJob(JOB, makeConfig(), d);
     expect(calls.commit).toBe(1);
   });
 
@@ -366,7 +348,7 @@ describe("maintainJob", () => {
         throw new Error("select boom");
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.failures).toContain("reembed");
     expect(calls.commit).toBe(0);
   });
@@ -385,7 +367,7 @@ describe("maintainJob", () => {
       ],
       listIndexedSlugs: async () => ["page-live", "skills/example"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.pruned).toBe(1);
     expect(outcome.pruneFailures).toBe(0);
@@ -402,7 +384,7 @@ describe("maintainJob", () => {
       listSectionArticles: async () => ["page-a", "page-b"],
       listIndexedSlugs: async () => ["page-a", "page-b", "page-c"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.pruned).toBe(0);
     expect(calls.deleted).toEqual([]);
@@ -420,7 +402,7 @@ describe("maintainJob", () => {
         calls.deleted.push(article);
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.pruned).toBe(2);
     expect(outcome.pruneFailures).toBe(1);
@@ -445,7 +427,7 @@ describe("maintainJob", () => {
       // no-ops here and this test exercises core-validation in isolation.
       listSectionArticles: async () => ["skills/example"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.danglingCoreSlugs).toEqual(["page-gone"]);
     expect(outcome.failures).toEqual([]);
@@ -462,7 +444,7 @@ describe("maintainJob", () => {
       loadCoreSet: () => ["page-a", "page-b"],
       listIndexedSlugs: async () => ["page-a", "page-b", "page-c"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.danglingCoreSlugs).toEqual([]);
   });
 
@@ -476,7 +458,7 @@ describe("maintainJob", () => {
         return [];
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
     expect(outcome.danglingCoreSlugs).toEqual([]);
     // The reconcile and prune stages each read the index once; the empty core
     // stage adds no further read.
@@ -490,7 +472,7 @@ describe("maintainJob", () => {
         throw new Error("core boom");
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.failures).toContain("core-validate");
     expect(outcome.danglingCoreSlugs).toEqual([]);
@@ -505,7 +487,7 @@ describe("maintainJob", () => {
         throw new Error("scroll boom");
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.failures).toContain("prune");
     expect(outcome.pruned).toBe(0);
@@ -531,7 +513,7 @@ describe("maintainJob", () => {
       ],
       listSectionArticles: async () => ["page-a", "skills/already"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     // Only the caps missing from the store are embedded; the real page (handled
     // by the change-delta stage) and the already-stored cap are left alone.
@@ -552,7 +534,7 @@ describe("maintainJob", () => {
       listSectionArticles: async () => [],
       readCapabilityBody: async () => "", // capability store not seeded yet
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.capabilitiesReconciled).toBe(0);
     expect(outcome.reconcileFailures).toBe(0);
@@ -593,7 +575,7 @@ describe("maintainJob", () => {
         calls.commit += 1;
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(order).toEqual([
       "build:page-a:body for page-a",
@@ -628,7 +610,7 @@ describe("maintainJob", () => {
         calls.upserted.push(sections);
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     // The page and the good row were refreshed; the failed row's points are
     // gone (delete-then-upsert), so the commit that would release the
@@ -651,7 +633,7 @@ describe("maintainJob", () => {
       readCapabilityBody: async (slug) =>
         slug === "skills/cold" ? "" : `capability body for ${slug}`,
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     // The cold row's points were built by the previous chunker, so a commit
     // over them would release the dense-read hold onto ordinals that can
@@ -675,7 +657,7 @@ describe("maintainJob", () => {
       listIndexedSlugs: async () => ["page-a", "skills/stored"],
       listSectionArticles: async () => ["page-a", "skills/stored"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(calls.built).toEqual([["skills/stored"]]);
     expect(outcome.reembedded).toBe(1);
@@ -695,13 +677,13 @@ describe("maintainJob", () => {
         seeded ? `capability body for ${slug}` : "",
     });
 
-    const held = await maintainJob(JOB, CONFIG, d);
+    const held = await maintainJob(JOB, makeConfig(), d);
     expect(held.unrebuiltCapabilityRows).toEqual(["skills/cold"]);
     expect(calls.deleted).toEqual([]);
     expect(calls.commit).toBe(0);
 
     seeded = true;
-    const rebuilt = await maintainJob(JOB, CONFIG, d);
+    const rebuilt = await maintainJob(JOB, makeConfig(), d);
     expect(rebuilt.reembedded).toBe(1);
     expect(rebuilt.unrebuiltCapabilityRows).toEqual([]);
     expect(calls.deleted).toEqual(["skills/cold"]);
@@ -709,7 +691,7 @@ describe("maintainJob", () => {
 
     // With the marker cleared the next pass is ordinary: the stored
     // capability row is left alone.
-    const ordinary = await maintainJob(JOB, CONFIG, d);
+    const ordinary = await maintainJob(JOB, makeConfig(), d);
     expect(ordinary.reembedded).toBe(0);
     expect(calls.commit).toBe(2);
   });
@@ -732,7 +714,7 @@ describe("maintainJob", () => {
         calls.commit += 1;
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     // The warm row is rebuilt; the gone row renders empty (no capability
     // resolves it) and is not blanked, then the prune removes its stale
@@ -763,7 +745,7 @@ describe("maintainJob", () => {
         throw new Error(`delete boom: ${article}`);
       },
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     expect(outcome.pruneFailures).toBe(1);
     expect(outcome.unrebuiltCapabilityRows).toEqual(["skills/gone"]);
@@ -782,7 +764,7 @@ describe("maintainJob", () => {
       ],
       listSectionArticles: async () => ["page-a", "skills/stored"],
     });
-    const outcome = await maintainJob(JOB, CONFIG, d);
+    const outcome = await maintainJob(JOB, makeConfig(), d);
 
     // Only the changed page and the missing row are embedded; a stored
     // capability row is touched only by a version rebuild.
@@ -864,7 +846,7 @@ describe("backfillAllSections", () => {
       probed: 0,
     };
     const base: BackfillJobDeps = {
-      config: CONFIG,
+      config: makeConfig(),
       selectAllPages: async () => [],
       ensureSectionCollection: async () => {
         calls.ensured += 1;
@@ -915,7 +897,7 @@ describe("backfillAllSections", () => {
       selectAllPages: async () => ["page-a", "skills/example"],
       readPageBody,
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     // Both the real page AND the synthetic capability row were embedded.
     expect(outcome.articles).toBe(2);
@@ -946,7 +928,7 @@ describe("backfillAllSections", () => {
           ? "# Example\nrendered skill"
           : `body for ${slug}`,
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     expect(outcome.failures).toBe(0);
     expect(calls.warmed.map((s) => s.map((x) => x.article))).toEqual([
@@ -965,7 +947,7 @@ describe("backfillAllSections", () => {
       selectAllPages: async () => ["page-a"],
       nowMs: () => 99999,
     });
-    await backfillAllSections(CONFIG, d);
+    await backfillAllSections(makeConfig(), d);
     expect(calls.committed).toEqual([99999]);
   });
 
@@ -979,7 +961,7 @@ describe("backfillAllSections", () => {
         calls.upserted.push(sections);
       },
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     expect(outcome.articles).toBe(2);
     expect(outcome.failures).toBe(1);
@@ -1001,7 +983,7 @@ describe("backfillAllSections", () => {
         throw new EmbeddingBackendUnavailableError();
       },
     });
-    await expect(backfillAllSections(CONFIG, d)).rejects.toThrow(
+    await expect(backfillAllSections(makeConfig(), d)).rejects.toThrow(
       EmbeddingBackendUnavailableError,
     );
     // Nothing deleted, upserted, or committed — the corpus is untouched.
@@ -1025,7 +1007,7 @@ describe("backfillAllSections", () => {
         calls.upserted.push(sections);
       },
     });
-    await expect(backfillAllSections(CONFIG, d)).rejects.toThrow(
+    await expect(backfillAllSections(makeConfig(), d)).rejects.toThrow(
       EmbeddingBackendUnavailableError,
     );
     // page-1 embedded; page-2's delete ran then its embed threw → ABORT. page-3
@@ -1042,7 +1024,7 @@ describe("backfillAllSections", () => {
         throw new EmbeddingBillingBlockError();
       },
     });
-    await expect(backfillAllSections(CONFIG, d)).rejects.toThrow(
+    await expect(backfillAllSections(makeConfig(), d)).rejects.toThrow(
       EmbeddingBillingBlockError,
     );
     // First article's delete ran, its embed threw → abort. Second never touched.
@@ -1069,7 +1051,7 @@ describe("backfillAllSections", () => {
       selectAllPages: async () => ["skills/example", "page-a"],
       readPageBody,
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     // The cold row was skipped without building on the first pass, then built
     // and embedded on the retry.
@@ -1091,7 +1073,7 @@ describe("backfillAllSections", () => {
       readPageBody: async (slug) =>
         slug === "skills/example" ? "" : `body for ${slug}`,
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     // The empty render must never wipe previously-good points with nothing.
     expect(calls.deleted).toEqual(["page-a"]);
@@ -1118,7 +1100,7 @@ describe("backfillAllSections", () => {
           ? "# Skill: example\nexample capability body"
           : `body for ${slug}`,
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     expect(listCalls).toBe(2);
     // Only the late CAPABILITY row is swept in; page-a is not re-embedded.
@@ -1134,7 +1116,7 @@ describe("backfillAllSections", () => {
       selectAllPages: async () => ["page-empty"],
       readPageBody: async () => "",
     });
-    const outcome = await backfillAllSections(CONFIG, d);
+    const outcome = await backfillAllSections(makeConfig(), d);
 
     // Existing behavior for on-disk pages: an empty body still replaces the
     // page's sections (the chunker synthesizes a minimal head section) — only
@@ -1240,7 +1222,7 @@ describe("maintainJob skill usage-prune", () => {
         },
         null,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       // Default-off: nothing deleted even though one skill is 90 days stale.
       expect(deletedSkills).toEqual([]);
@@ -1266,7 +1248,7 @@ describe("maintainJob skill usage-prune", () => {
         },
         null,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual([]);
       // Only the assistant-authored skill is reported; user + untagged protected.
@@ -1286,7 +1268,7 @@ describe("maintainJob skill usage-prune", () => {
         { "stale-assistant": meta("assistant", "lastUsedAt", 45) },
         30,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual(["stale-assistant"]);
       expect(outcome.prunedSkills).toEqual(["stale-assistant"]);
@@ -1306,7 +1288,7 @@ describe("maintainJob skill usage-prune", () => {
         },
         30,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual([]);
       expect(outcome.prunedSkills).toEqual([]);
@@ -1320,7 +1302,7 @@ describe("maintainJob skill usage-prune", () => {
         { "fresh-assistant": meta("assistant", "lastUsedAt", 5) },
         30,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual([]);
       expect(outcome.prunedSkills).toEqual([]);
@@ -1337,7 +1319,7 @@ describe("maintainJob skill usage-prune", () => {
         { "never-used": meta("assistant", "installedAt", 60) },
         30,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual(["never-used"]);
       expect(outcome.prunedSkills).toEqual(["never-used"]);
@@ -1363,7 +1345,7 @@ describe("maintainJob skill usage-prune", () => {
           },
         },
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       // The failing delete did not abort the others.
       expect(deleted).toEqual(["doomed", "survivor"]);
@@ -1384,7 +1366,7 @@ describe("maintainJob skill usage-prune", () => {
         { borderline: meta("assistant", "lastUsedAt", 20) },
         30,
       );
-      const outcome = await maintainJob(JOB, CONFIG, d);
+      const outcome = await maintainJob(JOB, makeConfig(), d);
 
       expect(deletedSkills).toEqual([]);
       expect(outcome.prunedSkills).toEqual([]);

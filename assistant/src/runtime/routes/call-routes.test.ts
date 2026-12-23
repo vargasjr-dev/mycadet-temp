@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../../security/credential-key.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import {
   cancelCallResponseSchema,
@@ -36,28 +37,15 @@ mock.module("../../calls/twilio-provider.js", () => ({
   TwilioVoiceProvider: MockTwilioVoiceProvider,
 }));
 
-// Mock Twilio config
-mock.module("../../calls/twilio-config.js", () => ({
-  getTwilioConfig: (assistantId?: string) => ({
-    accountSid: "AC_test",
-    authToken: "test_token",
-    phoneNumber: assistantId === "asst-alpha" ? "+15550009999" : "+15550001111",
-  }),
-}));
-
-useMemorySecureKeys();
-mock.module("../../calls/voice-ingress-preflight.js", () => ({
-  preflightVoiceIngress: async () => ({
-    ok: true,
-    publicBaseUrl: "https://test.example.com",
-    ingressConfig: {
-      ingress: {
-        enabled: true,
-        publicBaseUrl: "https://test.example.com",
-      },
-    },
-  }),
-}));
+useMemorySecureKeys({
+  [credentialKey("twilio", "auth_token")]: "test_token",
+  [credentialKey("deepgram", "api_key")]: "dg-key",
+});
+setConfig("twilio", { accountSid: "AC_test", phoneNumber: "+15550001111" });
+setConfig("services", {
+  stt: { provider: "deepgram" },
+  tts: { provider: "deepgram" },
+});
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {

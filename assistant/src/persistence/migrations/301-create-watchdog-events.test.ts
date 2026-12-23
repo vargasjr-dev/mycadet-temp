@@ -1,23 +1,9 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-const tmpDir = mkdtempSync(join(tmpdir(), "wd-migration-"));
-const telemetryPath = join(tmpDir, "assistant-telemetry.db");
-let openedRaw: Database | null = null;
-
-mock.module("../db-connection.js", () => ({
-  // The migration calls getTelemetrySqlite(); return our temp Database so the
-  // DDL runs against it. getSqliteFrom is used in other contexts but not by
-  // this migration when the mock is active.
-  getTelemetrySqlite: () => openedRaw,
-  getSqliteFrom: (db: { $client: Database }) => db.$client,
-}));
-
+import { useTestDatabases } from "../../__tests__/helpers/test-database.js";
 import { schema } from "../schema/index.js";
 import { createWatchdogEventsTable } from "./301-create-watchdog-events.js";
 
@@ -26,11 +12,7 @@ function createTestDb() {
   return { sqlite, db: drizzle(sqlite, { schema }) };
 }
 
-function openTelemetryRaw(): Database {
-  openedRaw = new Database(telemetryPath);
-  return openedRaw;
-}
-
+const openDatabase = useTestDatabases();
 function columnNames(raw: Database): string[] {
   return raw
     .query<
@@ -57,7 +39,7 @@ function indexNames(raw: Database): string[] {
 
 describe("migration 300: watchdog_events table on telemetry DB", () => {
   test("creates the table with the expected columns", () => {
-    const raw = openTelemetryRaw();
+    const raw = openDatabase("telemetry");
     const { db } = createTestDb();
 
     createWatchdogEventsTable(db);
@@ -72,7 +54,7 @@ describe("migration 300: watchdog_events table on telemetry DB", () => {
   });
 
   test("creates the (created_at, id) cursor index", () => {
-    const raw = openTelemetryRaw();
+    const raw = openDatabase("telemetry");
     const { db } = createTestDb();
 
     createWatchdogEventsTable(db);
@@ -88,7 +70,7 @@ describe("migration 300: watchdog_events table on telemetry DB", () => {
   });
 
   test("is idempotent — re-run is a no-op and preserves existing rows", () => {
-    const raw = openTelemetryRaw();
+    const raw = openDatabase("telemetry");
     const { db } = createTestDb();
 
     createWatchdogEventsTable(db);

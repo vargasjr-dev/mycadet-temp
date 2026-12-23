@@ -13,19 +13,12 @@ import { z } from "zod";
 
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { AssistantConfigSchema } from "../config/schema.js";
+import { credentialKey } from "../security/credential-key.js";
 
 // Track whether the Twilio provider's initiateCall should succeed or throw
 let twilioInitiateCallBehavior: "success" | "error" = "success";
 let twilioInitiateCallCount = 0;
 let twilioInitiateCallArgs: Array<Record<string, unknown>> = [];
-
-mock.module("./twilio-config.js", () => ({
-  getTwilioConfig: (assistantId?: string) => ({
-    accountSid: "AC_test",
-    authToken: "test_token",
-    phoneNumber: assistantId === "ast-alpha" ? "+15550003333" : "+15550001111",
-  }),
-}));
 
 mock.module("./twilio-provider.js", () => ({
   TwilioVoiceProvider: class {
@@ -56,7 +49,15 @@ mock.module("./twilio-provider.js", () => ({
   },
 }));
 
-useMemorySecureKeys();
+const keys = useMemorySecureKeys({
+  [credentialKey("twilio", "auth_token")]: "test_token",
+  [credentialKey("deepgram", "api_key")]: "dg-key",
+});
+setConfig("twilio", { accountSid: "AC_test", phoneNumber: "+15550001111" });
+setConfig("services", {
+  stt: { provider: "deepgram" },
+  tts: { provider: "deepgram" },
+});
 /**
  * Fires on each callback-URL resolution. Lets a test land a cancel inside the
  * async setup that runs after the call session and its lease already exist.
@@ -67,19 +68,6 @@ mock.module("../inbound/cloud-callback-registration.js", () => ({
     onResolveCallbackUrl?.();
     return fn();
   },
-}));
-
-mock.module("../inbound/public-ingress-urls.js", () => ({
-  getTwilioVoiceWebhookUrl: () =>
-    "https://test.example.com/webhooks/twilio/voice/test",
-  getTwilioStatusCallbackUrl: () =>
-    "https://test.example.com/webhooks/twilio/status",
-}));
-
-// Credential readiness gate inside preflightVoiceIngress — ready by default.
-let mockCredentialReadiness: Record<string, unknown> = { status: "ready" };
-mock.module("./telephony-credential-preflight.js", () => ({
-  resolveTelephonyCredentialReadiness: async () => mockCredentialReadiness,
 }));
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -119,7 +107,7 @@ beforeEach(() => {
   twilioInitiateCallCount = 0;
   twilioInitiateCallArgs = [];
   seedIngress(true);
-  mockCredentialReadiness = { status: "ready" };
+  keys[credentialKey("deepgram", "api_key")] = "dg-key";
   onResolveCallbackUrl = null;
 });
 
@@ -312,7 +300,7 @@ describe("startCall — pointer message regression", () => {
       {
         from: "+15550001111",
         to: "+15559876543",
-        webhookUrl: "https://test.example.com/webhooks/twilio/voice/test",
+        webhookUrl: `https://test.example.com/webhooks/twilio/voice?callSessionId=${result.ok ? result.session.id : ""}`,
         statusCallbackUrl: "https://test.example.com/webhooks/twilio/status",
       },
     ]);
@@ -363,19 +351,7 @@ describe("startCall — pointer message regression", () => {
   test("fails fast when telephony credentials are not ready and never reaches Twilio dialing", async () => {
     const convId = "conv-domain-creds-not-ready";
     ensureConversation(convId);
-    mockCredentialReadiness = {
-      status: "not-ready",
-      missing: [
-        {
-          kind: "stt",
-          providerId: "deepgram",
-          reason: 'No API key configured for credential provider "deepgram"',
-        },
-      ],
-      userMessage:
-        'Phone calls are unavailable because they require an API key for the speech-to-text provider "deepgram".',
-    };
-
+    delete keys[credentialKey("deepgram", "api_key")];
     const result = await startCall({
       phoneNumber: "+15559876543",
       task: "Test call",
@@ -507,27 +483,7 @@ describe("startCall: a stopped turn never dials", () => {
  * binding so the conversation never appears as an unbound desktop conversation.
  */
 
-useMemorySecureKeys();
-
-let mockPreflightResult:
-  | { ok: true; ingressConfig: unknown; publicBaseUrl: string }
-  | { ok: false; error: string; status: 503 }
-  | null = null;
-
-await initializeDb();
-
 describe("startVerificationCall — voice binding", () => {
-  beforeEach(() => {
-    mockPreflightResult = {
-      ok: true as const,
-      ingressConfig: {
-        calls: { callerIdentity: { allowPerCallOverride: true } },
-        ingress: { enabled: true, publicBaseUrl: "https://test.example.com" },
-      },
-      publicBaseUrl: "https://test.example.com",
-    };
-  });
-
   test("creates a voice channel binding for the guardian verification conversation", async () => {
     const sessionId = "gv-session-001";
     const result = await startVerificationCall({
@@ -548,12 +504,7 @@ describe("startVerificationCall — voice binding", () => {
   });
 
   test("fails with 503 when voice ingress preflight fails", async () => {
-    mockPreflightResult = {
-      ok: false,
-      error: "Voice callback gateway is unhealthy",
-      status: 503,
-    };
-
+    seedIngress(false);
     const result = await startVerificationCall({
       phoneNumber: "+15559999999",
       verificationSessionId: "gv-session-preflight-fail",
@@ -562,19 +513,7 @@ describe("startVerificationCall — voice binding", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.status).toBe(503);
-      expect(result.error).toContain("Voice callback gateway is unhealthy");
+      expect(result.error).toContain("Public ingress is disabled");
     }
   });
 });
-
-const { preflightVoiceIngress: realPreflightVoiceIngress } =
-  await import("./voice-ingress-preflight.js");
-
-mock.module("./voice-ingress-preflight.js", () => ({
-  preflightVoiceIngress: async () =>
-    mockPreflightResult ?? realPreflightVoiceIngress(),
-}));
-
-mock.module("../persistence/conversation-title-service.js", () => ({
-  queueGenerateConversationTitle: () => {},
-}));

@@ -22,15 +22,15 @@
  * unless this test is actively running (`storeMockActive`, toggled in
  * beforeEach/afterAll). Mirrors `shadow-plugin.test.ts`.
  */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
+import { setDbUnavailableForTesting } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
-import { schema } from "../../../../persistence/schema/index.js";
 import { ConceptPageSchema } from "../substrate/types.js";
 import {
   ensureMemoryV3PoolsSchema,
@@ -39,36 +39,30 @@ import {
 import type { PoolCandidateRecord, PoolLane } from "./pool-log-store.js";
 import { type Section, sectionKey } from "./types.js";
 
-const realDb = {
-  ...(await import("../../../../persistence/db-connection.js")),
-};
 const realPageContent = { ...(await import("./page-content.js")) };
 const realPageStore = { ...(await import("../substrate/page-store.js")) };
 
 let storeMockActive = false;
-// When false, the stubbed `getMemorySqlite` resolves to null — the contract
-// the store sees when the dedicated memory database cannot be opened.
-let memoryDbAvailable = true;
 
 let testSqlite: Database;
 // Selection rows live on the dedicated memory connection, resolved via
-// `getMemorySqlite` — stubbed to a second in-memory DB carrying the relocated
+// `getMemorySqlite` — backed by a second in-memory DB carrying the relocated
 // table's schema. The fork-source fallback still reads `messages` from main.
 let memorySqlite: Database;
-let testDb = makeDb();
+
+const openTestDatabase = useTestDatabases();
 function makeDb() {
-  testSqlite = new Database(":memory:");
+  testSqlite = openTestDatabase("main");
   testSqlite.exec("PRAGMA journal_mode=WAL");
-  const db = drizzle(testSqlite, { schema });
+
   // The fork-source fallback reads `messages.metadata.forkSourceMessageId`; the
   // inspector store touches only these two columns, so a minimal table suffices.
   testSqlite.exec(`CREATE TABLE messages (id TEXT PRIMARY KEY, metadata TEXT)`);
-  memorySqlite = new Database(":memory:");
+  memorySqlite = openTestDatabase("memory");
   ensureMemoryV3SelectionsSchema(memorySqlite);
   // The plugin's own column on the relocated table, so `seed` can write keys.
   ensureMemoryV3SelectionsSectionKeyOnce(memorySqlite);
   ensureMemoryV3PoolsSchema(memorySqlite);
-  return db;
 }
 
 /** One pooled candidate in the persisted shape `writePool` stores. */
@@ -144,19 +138,6 @@ function stampPool(
     .run(messageId, conversationId, turn);
 }
 
-mock.module("../../../../persistence/db-connection.js", () => ({
-  ...realDb,
-  getDb: () => (storeMockActive ? testDb : realDb.getDb()),
-  getSqliteFrom: (db: Parameters<typeof realDb.getSqliteFrom>[0]) =>
-    storeMockActive ? testSqlite : realDb.getSqliteFrom(db),
-  getMemorySqlite: () =>
-    storeMockActive
-      ? memoryDbAvailable
-        ? memorySqlite
-        : null
-      : realDb.getMemorySqlite(),
-}));
-
 // Bodies of the pages the inspector reconstructs matched sections from; a
 // slug with no entry reads from disk, where this unit's pages do not exist.
 const pageBodies = new Map<string, string>();
@@ -191,18 +172,18 @@ const {
   getMemoryV3SelectionForInspectorByMessageIds,
   summarizeSelections,
 } = await import("./selection-log-store.js");
-// The pool writer resolves the same stubbed memory connection, so tests seed
+// The pool writer resolves the same memory connection, so tests seed
 // pool rows through it and read them back through the inspector store.
 const { writePool } = await import("./pool-log-store.js");
 
 beforeEach(() => {
   storeMockActive = true;
-  memoryDbAvailable = true;
+
   // The inspector's `live` flag comes from `isMemoryV3Live(getConfig())`,
   // which reads `memory.v3.live` — seed it for real.
   setConfig("memory", { v3: { live: false } });
   pageBodies.clear();
-  testDb = makeDb();
+  makeDb();
 });
 
 afterAll(() => {
@@ -616,7 +597,7 @@ describe("getMemoryV3SelectionForInspectorByMessageIds", () => {
       [{ slug: "domain-a/page-1", source: "needle" }],
       "msg-deg",
     );
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     expect(await getMemoryV3SelectionForInspector("conv-deg", 1)).toBeNull();
     expect(
       await getMemoryV3SelectionForInspectorByMessageIds(["msg-deg"]),
@@ -682,7 +663,7 @@ describe("summarizeSelections", () => {
     // Rows exist, but with the memory connection down the summary must
     // degrade to zeroes rather than throw.
     seed("conv-deg", 1, [{ slug: "domain-a/page-1", source: "needle" }]);
-    memoryDbAvailable = false;
+    setDbUnavailableForTesting("memory");
     expect(summarizeSelections("conv-deg")).toEqual({
       bySource: {
         core: 0,
@@ -829,7 +810,7 @@ describe("matched-section reconstruction", () => {
   });
 
   test("a selections table created without section_key (as migration 338 leaves it) gains the column on the first read", async () => {
-    memorySqlite = new Database(":memory:");
+    memorySqlite = openTestDatabase("memory");
     ensureMemoryV3SelectionsSchema(memorySqlite);
     ensureMemoryV3PoolsSchema(memorySqlite);
     memorySqlite
@@ -968,7 +949,7 @@ describe("selection reads after a failed section_key ensure", () => {
     // ALTER cannot reach: the ensure fails open, so every read that names
     // `section_key` throws, and the inspector must see no v3 diagnostic
     // instead of a failed route.
-    memorySqlite = new Database(":memory:");
+    memorySqlite = openTestDatabase("memory");
     ensureMemoryV3SelectionsSchema(memorySqlite);
     memorySqlite
       .query(

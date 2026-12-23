@@ -1,42 +1,10 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import type { CliIpcCallResult } from "../../ipc/cli-client.js";
-
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-type IpcHandler = (
-  method: string,
-  ...args: unknown[]
-) => Promise<CliIpcCallResult>;
-
-let mockIpcCallFn = mock<IpcHandler>(() =>
-  Promise.resolve({ ok: true, result: {} }),
-);
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: (...args: Parameters<IpcHandler>) => mockIpcCallFn(...args),
-  exitFromIpcResult: mock((r: { error?: string }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 10;
-  }),
-}));
-
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
+import { ipcError, useCliRequests } from "../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
 beforeEach(() => {
-  mockIpcCallFn = mock<IpcHandler>(() =>
-    Promise.resolve({ ok: true, result: {} }),
-  );
   process.exitCode = 0;
 });
 
@@ -76,42 +44,34 @@ async function runDomainCommand(...args: string[]) {
 // ---------------------------------------------------------------------------
 
 function mockDomainStatusWithVerification() {
-  mockIpcCallFn = mock<IpcHandler>((method: string) => {
-    if (method === "domain_status") {
-      return Promise.resolve({
-        ok: true,
-        result: {
-          results: [
-            {
-              id: "550e8400-e29b-41d4-a716-446655440000",
-              subdomain: "becky",
-              domain: "becky.mycadet.bot",
-              status: "active",
-              verified: true,
-              created_at: "2026-04-15T19:00:00Z",
-            },
-          ],
-        },
-      });
-    }
-    return Promise.resolve({
-      ok: true,
-      result: {
+  ipc.on("domain_status", {
+    results: [
+      {
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        subdomain: "becky",
         domain: "becky.mycadet.bot",
-        status: "verified",
-        message: "DNS records have been verified.",
+        status: "active",
+        verified: true,
+        created_at: "2026-04-15T19:00:00Z",
       },
-    });
+    ],
+  });
+  ipc.on("domain_verification_status", {
+    domain: "becky.mycadet.bot",
+    status: "verified",
+    message: "DNS records have been verified.",
   });
 }
-
 describe("assistant domain status", () => {
   test("calls domain_status and domain_verification_status", async () => {
     mockDomainStatusWithVerification();
 
     await runDomainCommand("domain", "status", "becky");
 
-    expect(mockIpcCallFn).toHaveBeenCalledTimes(2);
+    expect(ipc.calls().map((call) => call.method)).toEqual([
+      "domain_status",
+      "domain_verification_status",
+    ]);
     expect(process.exitCode).toBe(0);
   });
 
@@ -132,24 +92,16 @@ describe("assistant domain status", () => {
   });
 
   test("no domain registered shows helpful message", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: { results: [] },
-      }),
-    );
+    ipc.on("domain_status", { results: [] });
 
     await runDomainCommand("domain", "status", "becky");
     expect(process.exitCode).toBe(1);
   });
 
   test("IPC error with --json outputs error envelope", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Service unavailable",
-        statusCode: 503,
-      }),
+    ipc.on(
+      "domain_status",
+      ipcError("Service unavailable", { statusCode: 503 }),
     );
 
     const output = await runDomainCommand(
@@ -165,77 +117,61 @@ describe("assistant domain status", () => {
   });
 
   test("IPC error without --json calls exitFromIpcResult", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Platform credentials not configured",
-        statusCode: 401,
-      }),
+    ipc.on(
+      "domain_status",
+      ipcError("Platform credentials not configured", { statusCode: 401 }),
     );
 
-    await runDomainCommand("domain", "status", "becky");
-    expect(process.exitCode).not.toBe(0);
+    await expect(runDomainCommand("domain", "status", "becky")).rejects.toThrow(
+      "process.exit(2)",
+    );
+    expect(process.exitCode).toBe(2);
   });
 });
 
 describe("assistant domain register", () => {
   test("calls domain_register with subdomain param", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "becky.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "becky.mycadet.bot",
+      status: "active",
+      verified: true,
+      created_at: "2026-04-15T19:00:00Z",
+    });
 
     await runDomainCommand("domain", "register", "becky");
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
+    expect(ipc.lastCall()?.params).toEqual({
       body: { subdomain: "becky" },
     });
     expect(process.exitCode).toBe(0);
   });
 
   test("registration without subdomain sends empty body", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "my-assistant.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "my-assistant.mycadet.bot",
+      status: "active",
+      verified: true,
+      created_at: "2026-04-15T19:00:00Z",
+    });
 
     await runDomainCommand("domain", "register");
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
+    expect(ipc.lastCall()?.params).toEqual({
       body: {},
     });
     expect(process.exitCode).toBe(0);
   });
 
   test("--json outputs structured response", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "becky.mycadet.bot",
-          status: "active",
-          verified: true,
-          created_at: "2026-04-15T19:00:00Z",
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "becky.mycadet.bot",
+      status: "active",
+      verified: true,
+      created_at: "2026-04-15T19:00:00Z",
+    });
 
     const output = await runDomainCommand(
       "domain",
@@ -251,10 +187,9 @@ describe("assistant domain register", () => {
   });
 
   test("IPC error with --json outputs error envelope", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: false,
-        error: "This assistant already has a registered domain.",
+    ipc.on(
+      "domain_register",
+      ipcError("This assistant already has a registered domain.", {
         statusCode: 400,
       }),
     );
@@ -272,30 +207,24 @@ describe("assistant domain register", () => {
   });
 
   test("IPC error without --json calls exitFromIpcResult", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Platform credentials not configured",
-        statusCode: 401,
-      }),
+    ipc.on(
+      "domain_register",
+      ipcError("Platform credentials not configured", { statusCode: 401 }),
     );
 
-    await runDomainCommand("domain", "register", "velly");
-    expect(process.exitCode).not.toBe(0);
+    await expect(
+      runDomainCommand("domain", "register", "velly"),
+    ).rejects.toThrow("process.exit(2)");
+    expect(process.exitCode).toBe(2);
   });
 
   test("--email-username is included in IPC body", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "velly.mycadet.bot",
+      status: "active",
+      verified: true,
+    });
 
     await runDomainCommand(
       "domain",
@@ -305,28 +234,23 @@ describe("assistant domain register", () => {
       "hello",
     );
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
+    expect(ipc.lastCall()?.params).toEqual({
       body: { subdomain: "velly", email_username: "hello" },
     });
     expect(process.exitCode).toBe(0);
   });
 
   test("email error in response is surfaced as warning", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-          email_error: {
-            detail: "MX records not ready",
-            code: "email_setup_failed",
-          },
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "velly.mycadet.bot",
+      status: "active",
+      verified: true,
+      email_error: {
+        detail: "MX records not ready",
+        code: "email_setup_failed",
+      },
+    });
 
     await runDomainCommand(
       "domain",
@@ -340,21 +264,16 @@ describe("assistant domain register", () => {
   });
 
   test("--json includes email_error in output", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-          email_error: {
-            detail: "MX records not ready",
-            code: "email_setup_failed",
-          },
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "velly.mycadet.bot",
+      status: "active",
+      verified: true,
+      email_error: {
+        detail: "MX records not ready",
+        code: "email_setup_failed",
+      },
+    });
 
     const output = await runDomainCommand(
       "domain",
@@ -374,21 +293,16 @@ describe("assistant domain register", () => {
   });
 
   test("without --email-username behavior is unchanged", async () => {
-    mockIpcCallFn = mock<IpcHandler>(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          id: "550e8400-e29b-41d4-a716-446655440000",
-          domain: "velly.mycadet.bot",
-          status: "active",
-          verified: true,
-        },
-      }),
-    );
+    ipc.on("domain_register", {
+      id: "550e8400-e29b-41d4-a716-446655440000",
+      domain: "velly.mycadet.bot",
+      status: "active",
+      verified: true,
+    });
 
     await runDomainCommand("domain", "register", "velly");
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("domain_register", {
+    expect(ipc.lastCall()?.params).toEqual({
       body: { subdomain: "velly" },
     });
     expect(process.exitCode).toBe(0);

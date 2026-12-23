@@ -6340,18 +6340,6 @@ describe("Slack reactions", () => {
 
 describe("Trusted contacts across channels", () => {
   beforeAll(() => {
-    mock.module("../../notifications/emit-signal.js", () => ({
-      emitNotificationSignal: async (params: Record<string, unknown>) => {
-        emitSignalCalls.push(params);
-        return {
-          signalId: "mock-signal-id",
-          deduplicated: false,
-          dispatched: true,
-          reason: "mock",
-          deliveryResults: [],
-        };
-      },
-    }));
     mock.module("../access-request-helper.js", () => ({
       notifyGuardianOfAccessRequest: (params: Record<string, unknown>) => {
         notifyGuardianCalls.push(params);
@@ -6370,13 +6358,8 @@ describe("Trusted contacts across channels", () => {
         deliverReplyCalls.push({ url, payload });
       },
     }));
-    mock.module("../approval-message-composer.js", () => ({
-      composeApprovalMessage: () => "mock approval message",
-      composeApprovalMessageGenerative: async () => "mock generative message",
-    }));
   });
   useVerificationSessionRequests();
-  const emitSignalCalls: Array<Record<string, unknown>> = [];
 
   // Mock access-request-helper directly to capture notification calls.
   // Bun's mock.module does not intercept transitive imports reliably, so
@@ -6404,7 +6387,7 @@ describe("Trusted contacts across channels", () => {
     db.run("DELETE FROM contact_channels");
     db.run("DELETE FROM contacts");
     resetGatewayAclStore();
-    emitSignalCalls.length = 0;
+
     notifyGuardianCalls.length = 0;
     deliverReplyCalls.length = 0;
   }

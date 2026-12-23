@@ -3230,10 +3230,6 @@ describe("handleSendMessage", () => {
   useGuardianRequests();
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
-    mock.module("../../persistence/conversation-key-store.js", () => ({
-      getOrCreateConversation: () => ({ conversationId: "conv-plugins-test" }),
-      getConversationByKey: () => null,
-    }));
     mock.module("../guardian-reply-router.js", () => ({
       routeGuardianReply: routeGuardianReplyMock,
     }));
@@ -3256,24 +3252,7 @@ describe("handleSendMessage", () => {
       reserveMessage: mock(async () => ({ id: "msg-reserve" })),
       recordConversationPersistedSeq: () => {},
     }));
-    mock.module("../../persistence/attachments-store.js", () => ({
-      getAttachmentsByIds: () => [],
-      resolveAttachmentsForPersist: () => [],
-      attachmentExists: () => false,
-      linkAttachmentToMessage: () => {},
-      attachInlineAttachmentToMessage: () => {},
-      validateAttachmentUpload: () => ({ ok: true }),
-    }));
-    mock.module("../../daemon/conversation-process.js", () => ({
-      buildModelInfoEvent: () => ({
-        type: "model_info",
-        model: "claude-opus-4-7",
-        provider: "anthropic",
-        configuredProviders: ["anthropic"],
-      }),
-      isModelSlashCommand: () => false,
-      formatCompactResult: () => "",
-    }));
+
     mock.module("../trust-context-resolver.js", () => ({
       resolveTrustContext: () => ({
         trustClass: "guardian",

@@ -287,21 +287,7 @@ mock.module("../notifications/emit-signal.js", () => ({
     emittedNotificationSignals.push({ sourceEventName: opts.sourceEventName });
   },
 }));
-mock.module("../prompts/persona-resolver.js", () => ({
-  GUARDIAN_PERSONA_TEMPLATE: "# User Profile\n",
-  resolveGuardianPersona: () => "# User Profile\n",
-  // buildSystemPrompt now uses resolveUserSlug (for ctx) instead of
-  // resolvePersonaContext — give the mock a noop so the import
-  // doesn't fail.
-  resolveUserSlug: () => null,
-}));
-mock.module("../persistence/conversation-title-service.js", () => ({
-  GENERATING_TITLE: "Generating title...",
-  AUTO_TITLE_DETERMINISTIC: 2,
-  deriveDeterministicTitle: (context: { systemHint?: string }) =>
-    context.systemHint ?? "Untitled Conversation",
-  queueGenerateConversationTitle: () => {},
-}));
+
 mock.module("../daemon/disk-pressure-background-gate.js", () => ({
   checkDiskPressureBackgroundGate: () => ({
     action: "skip",
