@@ -17,7 +17,6 @@ import { resolveCapabilities } from "../../../runtime/capabilities.js";
  */
 export interface UnifiedTurnContextOptions {
   timestamp: string;
-  toolContinuation?: boolean;
   interfaceName?: string;
   /**
    * App the user currently has open on screen. Rendered as the `visible_app:`
@@ -118,12 +117,7 @@ export function buildUnifiedTurnContextBlock(
       `timezone_update_available: after explicit user confirmation, persist client_device_timezone with \`assistant config set ui.userTimezone "${sanitizedClientDeviceTimezone}"\``,
     );
   }
-  if (options.toolContinuation) {
-    lines.push("turn_type: tool_continuation");
-    lines.push(
-      "Continue the task that produced these tool results. No new user message arrived. Treat prior requests quoted in the summary or history as context only.",
-    );
-  } else if (options.timeSinceLastMessage) {
+  if (options.timeSinceLastMessage) {
     lines.push(`time_since_last_message: ${options.timeSinceLastMessage}`);
   }
   if (options.modelProfile) {

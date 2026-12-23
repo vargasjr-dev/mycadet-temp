@@ -14,13 +14,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
 import { requireTextBlock } from "../../../__tests__/helpers/require-text-block.js";
+import { stripInjectionsForCompaction } from "../../../context/strip-injections.js";
 import {
   clearConversations,
   setConversation,
 } from "../../../daemon/conversation-registry.js";
 import { applyRuntimeInjections } from "../../../daemon/conversation-runtime-assembly.js";
+import { OpenAIChatCompletionsProvider } from "../../../providers/openai/chat-completions-provider.js";
 import type { Message } from "../../../providers/types.js";
+import { createContextSummaryMessage } from "../compaction/window-manager.js";
 import { registerDefaultPluginInjectors } from "../index.js";
+import postCompact from "./hooks/post-compact.js";
 import { stripTailInjectionsForReinjection } from "./tail-reinjection-strip.js";
 
 // Populate the injector registry with the default plugins' injectors the way
@@ -181,6 +185,87 @@ describe("applyRuntimeInjections re-injection idempotency", () => {
     clearConversations();
   });
 
+  const exchange: Message[] = [
+    {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "logs", name: "read_logs", input: {} }],
+    },
+    {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "logs",
+          content: "Everything looks healthy",
+        },
+      ],
+    },
+  ];
+
+  async function compactAgain(history: Message[]) {
+    const ctx = {
+      history: stripInjectionsForCompaction(history),
+      requestId: "req-logs",
+      conversationId: FALLBACK_CONVERSATION_ID,
+      isNonInteractive: false,
+      modelProfileKey: "profile-1",
+      logger: { debug() {}, info() {}, warn() {}, error() {} },
+      broadcast: () => {},
+    };
+    await postCompact(ctx);
+    return ctx.history;
+  }
+
+  test("compacting Deploy / Done leaves Check the logs as the only request on the wire", async () => {
+    seedConversation();
+    const summary = createContextSummaryMessage(
+      "User: Deploy the application. Assistant: Done.",
+    );
+    const original =
+      "<turn_context>\ncurrent_time: noon\nactor: David\n</turn_context>";
+    let history = [summary, userMsg(original, "Check the logs"), ...exchange];
+    const provider = new OpenAIChatCompletionsProvider("unused", "gpt-4o");
+    for (let pass = 0; pass < 2; pass++) {
+      history = await compactAgain(history);
+      expect(history[0]).toBe(summary);
+      expect(history.slice(2)).toEqual(exchange);
+      const prompt = tailContentTexts(history.slice(0, 2));
+      expect(
+        prompt.filter((text) => text.startsWith("<turn_context>")),
+      ).toEqual([original]);
+      expect(prompt).toContain("Check the logs");
+      expect(prompt).toContain(WORKSPACE_BLOCK);
+      const wire = await provider["toOpenAIMessages"](history);
+      expect(wire.map((message) => message.role)).toEqual([
+        "assistant",
+        "user",
+        "assistant",
+        "tool",
+      ]);
+      expect(wire.at(-1)).toMatchObject({
+        tool_call_id: "logs",
+        content: "Everything looks healthy",
+      });
+    }
+  });
+
+  test("when the initiating request was summarized, context stays with the summary before the tools", async () => {
+    seedConversation();
+    const summary = createContextSummaryMessage(
+      "Deploy completed. Checking the logs.",
+    );
+    let history = [summary, ...exchange];
+    for (let pass = 0; pass < 2; pass++) {
+      history = await compactAgain(history);
+      expect(history.slice(1)).toEqual(exchange);
+      expect(history[0].role).toBe("assistant");
+      expect(history[0].content[0]).toEqual(summary.content[0]);
+      expect(countTailBlocksWithPrefix([history[0]], "<turn_context>")).toBe(1);
+      expect(countTailBlocksWithPrefix([history[0]], "<workspace>")).toBe(1);
+    }
+    expect(summary.content).toHaveLength(1);
+  });
+
   test("re-injecting an already-injected base without the strip double-stacks the non-presence-gated block", async () => {
     // GIVEN a fresh turn assembled once, so its tail carries one workspace and
     // one turn-context block
@@ -201,54 +286,6 @@ describe("applyRuntimeInjections re-injection idempotency", () => {
     expect(countTailBlocksWithPrefix(injectedTwice, "<turn_context>")).toBe(2);
     // AND the presence-gated workspace block stays single
     expect(countTailBlocksWithPrefix(injectedTwice, "<workspace>")).toBe(1);
-  });
-
-  test("a compacted tool result continues the active turn without presenting a fresh request", async () => {
-    seedConversation();
-    const history: Message[] = [
-      assistantMsg(
-        "<context_summary>Earlier request: publish</context_summary>",
-      ),
-      userMsg("Check the build"),
-      {
-        role: "assistant",
-        content: [{ type: "tool_use", id: "check", name: "status", input: {} }],
-      },
-      {
-        role: "user",
-        content: [
-          { type: "tool_result", tool_use_id: "check", content: "passed" },
-        ],
-      },
-    ];
-    for (const mode of ["full", "minimal"] as const) {
-      const options = {
-        conversationId: FALLBACK_CONVERSATION_ID,
-        reinjection: true,
-        mode,
-      };
-      const first = await applyRuntimeInjections(history, options);
-      const second = await applyRuntimeInjections(
-        stripTailInjectionsForReinjection(first.messages),
-        options,
-      );
-      expect(second.messages.slice(0, -1)).toEqual(history.slice(0, -1));
-      expect(second.messages.at(-1)?.content).toContainEqual(
-        history[3].content[0],
-      );
-      const tail = tailContentTexts(second.messages).join("\n");
-      expect(tail.match(/turn_type: tool_continuation/g)).toHaveLength(1);
-      expect(tail).not.toContain("publish");
-      expect(tail).not.toContain("Check the build");
-
-      const prompt = await applyRuntimeInjections(
-        [...history, userMsg("Check the build")],
-        options,
-      );
-      expect(tailContentTexts(prompt.messages).join("\n")).not.toContain(
-        "tool_continuation",
-      );
-    }
   });
 
   test("stripping the tail before re-injecting keeps every block single", async () => {

@@ -7,7 +7,6 @@
  * that must survive injection downgrade.
  */
 
-import { isToolResultMessage } from "../../../context/refusal-quarantine.js";
 import type { InjectionBlock, Injector, TurnContext } from "../../types.js";
 import { DEFAULT_INJECTOR_ORDER } from "../injector-order.js";
 import { buildUnifiedTurnContextBlock } from "./unified-turn-context.js";
@@ -27,16 +26,12 @@ import { buildUnifiedTurnContextBlock } from "./unified-turn-context.js";
 const unifiedTurnContextInjector: Injector = {
   name: "unified-turn-context",
   order: DEFAULT_INJECTOR_ORDER.unifiedTurnContext,
-  async produce(ctx: TurnContext, runMessages): Promise<InjectionBlock | null> {
+  async produce(ctx: TurnContext): Promise<InjectionBlock | null> {
     const { timestamp } = ctx;
     if (!timestamp) {
       return null;
     }
-    // Providers can serialize the injected text separately from the tool
-    // result, as a user message. Identify that continuation before adding text.
-    const tail = runMessages?.at(-1);
     const text = buildUnifiedTurnContextBlock({
-      toolContinuation: !!tail && isToolResultMessage(tail),
       timestamp,
       interfaceName: ctx.interfaceName,
       visibleApp: ctx.visibleApp,
