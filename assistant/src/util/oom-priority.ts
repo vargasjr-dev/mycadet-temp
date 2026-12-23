@@ -1,27 +1,11 @@
 /**
- * Linux OOM-killer priority for the daemon and everything it spawns.
- *
- * When the container hits its memory limit the kernel kills the process with
- * the highest oom_score: its share of memory plus `oom_score_adj`. The daemon
- * is usually the largest process in the container, so by default it is the
- * victim and the assistant goes down with the runaway tool. Setting the daemon
- * strongly negative and every child non-negative makes the kernel take a tool,
- * desktop, or worker process first and leave the assistant running.
- *
- * Children inherit the parent's value at fork, so every spawn path must reset
- * its child: shell children through `buildShellInvocation`, desktop children
- * through the desktop session's spawn wrapper, workers and Qdrant through a
- * parent-side write right after spawn. Raising a value never needs a
- * capability; lowering one below the inherited value needs CAP_SYS_RESOURCE,
- * which the cloud grants and self-hosted Docker (non-root) does not. There
- * the daemon stays at 0, which children at +1000 still lose to.
+ * Linux OOM priorities for child processes. The daemon inherits its launcher's
+ * priority. Set worker and tool priorities explicitly so a protected launcher
+ * does not accidentally protect every descendant.
  */
-
 import { writeFileSync } from "node:fs";
 
-/** Strongly avoided but still killable as a last resort, unlike -1000. */
-export const DAEMON_OOM_SCORE_ADJ = -700;
-/** The monitor records the kill, so it outlives everything but the daemon. */
+/** Protect the monitor so it can record a kill under memory pressure. */
 export const MONITOR_OOM_SCORE_ADJ = -500;
 /** Workers and Qdrant: kernel default, picked by memory share alone. */
 export const WORKER_OOM_SCORE_ADJ = 0;

@@ -4,15 +4,14 @@
  * - `evaluateTick` must derive the blocked duration as elapsed-beyond-interval
  *   and apply the threshold inclusively, clamping early/normal ticks to zero so
  *   a healthy loop never reports.
- * - `start`/`stop` must be idempotent and safe to call in any order so daemon
- *   startup and the two shutdown paths can call them unconditionally.
+ * - Startup returns an idempotent stop function.
  * - `buildBlockTelemetryDetail` must never send conversation titles and must
  *   always fit the server's detail byte cap, since an oversize bag drops the
  *   whole report.
  */
 import { describe, expect, test } from "bun:test";
 
-const { evaluateTick, startEventLoopWatchdog, stopEventLoopWatchdog } =
+const { evaluateTick, startEventLoopWatchdog } =
   await import("./event-loop-watchdog.js");
 
 describe("evaluateTick", () => {
@@ -69,15 +68,8 @@ describe("evaluateTick", () => {
   });
 });
 
-describe("start/stop lifecycle", () => {
-  test("start and stop are idempotent and order-independent", () => {
-    // GIVEN a fresh module
-    // WHEN start/stop are called repeatedly and out of order
-    // THEN none of the calls throw (daemon boot + both shutdown paths are safe)
-    expect(() => stopEventLoopWatchdog()).not.toThrow();
-    expect(() => startEventLoopWatchdog()).not.toThrow();
-    expect(() => startEventLoopWatchdog()).not.toThrow();
-    expect(() => stopEventLoopWatchdog()).not.toThrow();
-    expect(() => stopEventLoopWatchdog()).not.toThrow();
-  });
+test("the watchdog returns an idempotent stop function", () => {
+  const stop = startEventLoopWatchdog();
+  stop();
+  stop();
 });

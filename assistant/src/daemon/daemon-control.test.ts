@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { afterEach, expect, test } from "bun:test";
 
+import {
+  readDaemonBootTime,
+  recordDaemonBootTime,
+} from "../monitoring/daemon-boot-time.js";
 import { getPidPath } from "../util/layout.js";
 import { startPidFile } from "./daemon-control.js";
 import { drainStopTasks } from "./stop-tasks.js";
@@ -15,7 +19,9 @@ afterEach(() => {
 
 test("startup preserves another live process's PID before IPC binds", () => {
   writeFileSync(path, String(process.ppid));
+  recordDaemonBootTime(1234);
   expect(startPidFile).toThrow(/already owned/);
+  expect(readDaemonBootTime()).toBe(1234);
   expect(readFileSync(path, "utf8")).toBe(String(process.ppid));
 });
 

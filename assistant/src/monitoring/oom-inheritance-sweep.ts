@@ -1,7 +1,7 @@
 /**
  * Resets OOM protection that daemon children inherit at fork.
  *
- * The daemon runs at a strongly negative `oom_score_adj` and every spawn path
+ * The daemon may inherit a negative `oom_score_adj` and every spawn path
  * is meant to reset its child, but a path that forgets leaves a child as
  * protected as the daemon. The monitor sees every process, so it walks the
  * daemon's descendants and writes 0 over any negative value it finds. Raising

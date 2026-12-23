@@ -116,7 +116,7 @@ function categorizeDaemonError(err: unknown): DaemonStartupError {
     };
   }
 
-  // Environment validation errors thrown by validateEnv() or its int() helper
+  // Environment validation errors thrown by loadEnv() or its int() helper
   if (
     message.startsWith("Invalid GATEWAY_PORT") ||
     message.startsWith("Invalid RUNTIME_HTTP_PORT") ||

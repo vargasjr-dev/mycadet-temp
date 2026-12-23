@@ -1,10 +1,7 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
-import {
-  runAsyncSqlite,
-  spawnDetachedWalCheckpoint,
-} from "../persistence/db-async-query.js";
-import { getSqlite, isDbOpen, resetDb } from "../persistence/db-connection.js";
+import { resetDb } from "../persistence/db-connection.js";
+import { checkpointDatabaseBeforeExit } from "../persistence/db-shutdown.js";
 import { getLogger } from "../util/logger.js";
 import { cleanupPidFileIfOwner } from "./daemon-control.js";
 import {
@@ -12,24 +9,11 @@ import {
   isShuttingDown,
   isStartupComplete,
 } from "./daemon-readiness.js";
-import { stopDiskPressureGuardForLifecycle } from "./disk-pressure-guard-lifecycle.js";
-import { stopEventLoopWatchdog } from "./event-loop-watchdog.js";
-import { stopOrphanReaper } from "./orphan-reaper.js";
-import { stopResourcePressureGuardForLifecycle } from "./resource-pressure-guard-lifecycle.js";
 import { drainStopTasks } from "./stop-tasks.js";
 
 const log = getLogger("lifecycle");
 
 let shutdownTasks: StopTask[] = [];
-
-export function stopBackgroundServices(): void {
-  stopDiskPressureGuardForLifecycle();
-  stopResourcePressureGuardForLifecycle();
-  stopOrphanReaper();
-  stopEventLoopWatchdog();
-}
-
-let forcingExit = false;
 
 function reportStopError(err: unknown): void {
   exitCode = 1;
@@ -63,17 +47,7 @@ async function shutdown(): Promise<void> {
   // Keep the timer referenced even if a pending stop owns no active handles.
   const forceTimer = setTimeout(() => {
     log.warn("Graceful shutdown timed out, forcing exit");
-    forcingExit = true;
-    // A stuck shutdown may never reach the graceful WAL checkpoint below —
-    // fold the WAL from a detached subprocess that survives this exit, so
-    // the next boot opens a small WAL instead of paying a multi-minute
-    // recovery. Skipped when the DB was never opened: there is nothing to
-    // fold, and sqlite3 would create an empty DB file.
-    if (isDbOpen() && !spawnDetachedWalCheckpoint()) {
-      log.warn(
-        "No sqlite3 CLI on host — WAL left at high-water mark on force-exit",
-      );
-    }
+    checkpointDatabaseBeforeExit();
     void drainStopTasks(shutdownTasks, "forced", reportStopError);
     process.exit(1);
   }, 30_000);
@@ -81,64 +55,6 @@ async function shutdown(): Promise<void> {
   await drainStopTasks(shutdownTasks, "graceful", reportStopError);
   clearTimeout(forceTimer);
   process.exit(exitCode);
-}
-
-export async function stopDatabase(): Promise<void> {
-  // The timeout already requested a detached checkpoint. Never start a
-  // competing checkpoint or block forced exit on a synchronous SQLite call.
-  if (forcingExit) {
-    return;
-  }
-
-  // Optimize query planner statistics before closing so they persist for
-  // the next session. Checkpoint WAL and close SQLite so no writes are
-  // lost on exit. Each step is in its own try block so later steps still
-  // run if an earlier one throws (e.g. SQLITE_BUSY). Skipped entirely when
-  // the DB was never opened: there is nothing to persist, fold, or close,
-  // and the lazy `getSqlite()` accessor would open the database just to
-  // tear it down.
-  if (isDbOpen()) {
-    try {
-      getSqlite().exec("PRAGMA optimize");
-    } catch (err) {
-      log.warn({ err }, "PRAGMA optimize at shutdown failed (non-fatal)");
-    }
-    // Fold the WAL back into the main database so the next boot opens a
-    // small WAL instead of paying a multi-minute recovery (see
-    // `checkpointWalBeforeOpen` in db-init.ts). Runs through `runAsyncSqlite`
-    // (sqlite3 subprocess when available) because a synchronous checkpoint
-    // of a WAL at its high-water mark blocks the event loop, which keeps the
-    // force-exit timer above from ever firing. Off the loop, the timer stays
-    // armed — and if it fires mid-checkpoint, the subprocess survives
-    // `process.exit` and finishes the fold in the background.
-    try {
-      const checkpointResult = await runAsyncSqlite(
-        "PRAGMA wal_checkpoint(TRUNCATE)",
-        "shutdown:wal-checkpoint-truncate",
-      );
-      if (checkpointResult.ok) {
-        log.info(
-          {
-            backend: checkpointResult.backend,
-            elapsedMs: checkpointResult.elapsedMs,
-          },
-          "Shutdown WAL checkpoint complete",
-        );
-      } else {
-        log.warn(
-          { error: checkpointResult.error, backend: checkpointResult.backend },
-          "WAL checkpoint failed (non-fatal)",
-        );
-      }
-    } catch (err) {
-      log.warn({ err }, "WAL checkpoint failed (non-fatal)");
-    }
-    try {
-      resetDb();
-    } catch (err) {
-      log.warn({ err }, "Database close failed (non-fatal)");
-    }
-  }
 }
 
 /**
@@ -151,9 +67,7 @@ export async function stopDatabase(): Promise<void> {
  * Assistant process exiting early never deletes the live Assistant's PID file.
  */
 export function exitDuringStartup(code: number): void {
-  if (isDbOpen()) {
-    spawnDetachedWalCheckpoint();
-  }
+  checkpointDatabaseBeforeExit();
   cleanupPidFileIfOwner(process.pid);
   process.exit(code);
 }
