@@ -4,13 +4,20 @@ import { setHubClientsForTesting } from "../../runtime/assistant-event-hub.js";
 
 /** Exercise presence resolution with a single connected client per interface. */
 export function useClientPresence() {
-  const defaults = () => ({
-    focusedConversationId: null as string | null,
+  const defaults = (): {
+    focusedConversationId: string | null;
+    actorPrincipalId: string;
+    desktopAttended: boolean;
+    failWeb: boolean;
+    failDesktop: boolean;
+    reads: string[];
+  } => ({
+    focusedConversationId: null,
     actorPrincipalId: "guardian-1",
     desktopAttended: false,
     failWeb: false,
     failDesktop: false,
-    reads: [] as string[],
+    reads: [],
   });
   const state = defaults();
   beforeEach(() => {
