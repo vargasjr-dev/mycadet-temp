@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { getDb } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { oauthProviders } from "../persistence/schema/oauth.js";
+
+await initializeDb();
+
 // ---------------------------------------------------------------------------
 // Mocks — must be set up BEFORE importing the module under test
 // ---------------------------------------------------------------------------
@@ -70,56 +76,10 @@ mock.module("./token-persistence.js", () => ({
 // No scope policy mock needed — scope validation has been removed.
 // The orchestrator uses requestedScopes directly or falls back to defaultScopes.
 
-// Provider store mock — configurable per test
-type ProviderRow = {
-  provider: string;
-  authorizeUrl: string;
-  tokenExchangeUrl: string;
-  refreshUrl: string | null;
-  tokenEndpointAuthMethod: string;
-  tokenExchangeBodyFormat: string;
-  userinfoUrl: string | null;
-  baseUrl: string | null;
-  defaultScopes: string;
-  availableScopes: string | null;
-  scopeSeparator: string;
-  authorizeParams: string | null;
-  pingUrl: string | null;
-  pingMethod: string | null;
-  pingHeaders: string | null;
-  pingBody: string | null;
-  revokeUrl: string | null;
-  revokeBodyTemplate: string | null;
-  cloudServiceConfigKey: string | null;
-  displayLabel: string | null;
-  description: string | null;
-  dashboardUrl: string | null;
-  clientIdPlaceholder: string | null;
-  requiresClientSecret: number;
-  loopbackPort: number | null;
-  injectionTemplates: string | null;
-  appType: string | null;
-  setupNotes: string | null;
-  identityUrl: string | null;
-  identityMethod: string | null;
-  identityHeaders: string | null;
-  identityBody: string | null;
-  identityResponsePaths: string | null;
-  identityFormat: string | null;
-  identityOkField: string | null;
-  responseOkField: string | null;
-  featureFlag: string | null;
-  createdAt: number;
-  updatedAt: number;
-};
-
-let mockProviderStore: Record<string, ProviderRow> = {};
-
-mock.module("./oauth-store.js", () => ({
-  getProvider: (key: string) => mockProviderStore[key],
-}));
-
-// ---------------------------------------------------------------------------
+type ProviderRow = typeof oauthProviders.$inferInsert;
+function seedProvider(row: ProviderRow) {
+  getDb().insert(oauthProviders).values(row).run();
+}
 // Import module under test AFTER mocks are in place
 // ---------------------------------------------------------------------------
 
@@ -157,7 +117,7 @@ function makeProviderRow(
     pingBody: null,
     revokeUrl: null,
     revokeBodyTemplate: null,
-    cloudServiceConfigKey: null,
+
     displayLabel: null,
     description: null,
     dashboardUrl: null,
@@ -175,7 +135,7 @@ function makeProviderRow(
     identityFormat: null,
     identityOkField: null,
     responseOkField: null,
-    featureFlag: null,
+
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -210,7 +170,7 @@ beforeEach(() => {
   lastStartArgs = null;
   setPublicBaseUrl("");
   mockIdentityResult = "user@example.com";
-  mockProviderStore = {};
+  getDb().delete(oauthProviders).run();
   mockPrepareResult = {
     authorizeUrl: "https://provider.example.com/authorize?prepared",
     state: "mock-state-123",
@@ -235,7 +195,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("deferred (non-interactive) flow", () => {
     test('callbackTransport: "loopback" → passes loopback options to prepareOAuth2Flow', async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -259,7 +219,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test('callbackTransport: "gateway" → passes gateway options to prepareOAuth2Flow', async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       const result = await orchestrateOAuthConnect({
@@ -282,7 +242,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("callbackTransport omitted → defaults to loopback", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -305,7 +265,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("gateway without ingress configured → returns error", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl(""); // no ingress
 
       const result = await orchestrateOAuthConnect({
@@ -323,7 +283,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("loopback without ingress configured → succeeds", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl(""); // no ingress
 
       const result = await orchestrateOAuthConnect({
@@ -347,7 +307,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("interactive flow", () => {
     test('callbackTransport: "loopback" → passes loopback options to startOAuth2Flow', async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -371,7 +331,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test('callbackTransport: "gateway" → passes gateway options to startOAuth2Flow', async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -394,7 +354,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("callbackTransport omitted → defaults to loopback", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -424,7 +384,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("provider x transport matrix", () => {
     test("Google + loopback → loopback transport with Google loopbackPort", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "google",
@@ -440,7 +400,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Google + gateway → gateway transport", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       await orchestrateOAuthConnect({
@@ -456,7 +416,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + loopback → loopback transport with Outlook loopbackPort", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "outlook",
@@ -472,7 +432,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + gateway → gateway transport", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       await orchestrateOAuthConnect({
@@ -488,7 +448,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Google + loopback (interactive) → loopback transport", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "google",
@@ -505,7 +465,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Google + gateway (interactive) → gateway transport", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "google",
@@ -521,7 +481,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + loopback (interactive) → loopback transport with Outlook loopbackPort", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "outlook",
@@ -538,7 +498,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + gateway (interactive) → gateway transport", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "outlook",
@@ -560,7 +520,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("backward compatibility", () => {
     test("missing callbackTransport defaults to loopback (deferred, Google)", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -576,7 +536,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("missing callbackTransport defaults to loopback (deferred, Outlook)", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "outlook",
@@ -592,7 +552,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("missing callbackTransport defaults to loopback (interactive, Google)", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "google",
@@ -609,7 +569,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("missing callbackTransport defaults to loopback (interactive, Outlook)", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
 
       const result = await orchestrateOAuthConnect({
         service: "outlook",
@@ -632,7 +592,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("error cases", () => {
     test("gateway without ingress (deferred, Google) → returns error", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("");
 
       const result = await orchestrateOAuthConnect({
@@ -652,7 +612,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("gateway without ingress (deferred, Outlook) → returns error", async () => {
-      mockProviderStore["outlook"] = OUTLOOK_PROVIDER;
+      seedProvider(OUTLOOK_PROVIDER);
       setPublicBaseUrl("");
 
       const result = await orchestrateOAuthConnect({
@@ -695,10 +655,12 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("provider without loopbackPort", () => {
     test("loopback transport passes undefined loopbackPort when provider has none", async () => {
-      mockProviderStore["custom"] = makeProviderRow({
-        provider: "custom",
-        loopbackPort: null, // no fixed port
-      });
+      seedProvider(
+        makeProviderRow({
+          provider: "custom",
+          loopbackPort: null, // no fixed port
+        }),
+      );
 
       await orchestrateOAuthConnect({
         service: "custom",
@@ -720,10 +682,12 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("scope separator propagation", () => {
     test("comma separator from providerRow propagates to oauthConfig (deferred)", async () => {
-      mockProviderStore["linear"] = makeProviderRow({
-        provider: "linear",
-        scopeSeparator: ",",
-      });
+      seedProvider(
+        makeProviderRow({
+          provider: "linear",
+          scopeSeparator: ",",
+        }),
+      );
 
       await orchestrateOAuthConnect({
         service: "linear",
@@ -740,7 +704,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("space separator (default) from providerRow propagates to oauthConfig (deferred)", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "google",
@@ -757,10 +721,12 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("comma separator from providerRow propagates to oauthConfig (interactive)", async () => {
-      mockProviderStore["linear"] = makeProviderRow({
-        provider: "linear",
-        scopeSeparator: ",",
-      });
+      seedProvider(
+        makeProviderRow({
+          provider: "linear",
+          scopeSeparator: ",",
+        }),
+      );
 
       await orchestrateOAuthConnect({
         service: "linear",
@@ -778,7 +744,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("space separator from providerRow propagates to oauthConfig (interactive)", async () => {
-      mockProviderStore["google"] = GOOGLE_PROVIDER;
+      seedProvider(GOOGLE_PROVIDER);
 
       await orchestrateOAuthConnect({
         service: "google",

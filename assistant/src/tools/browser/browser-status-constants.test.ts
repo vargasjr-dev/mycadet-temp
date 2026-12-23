@@ -59,17 +59,6 @@ mock.module("./cdp-client/factory.js", () => ({
   isDesktopAutoCooldownActive: () => false,
 }));
 
-const realRuntimeCheck = await import("./runtime-check.js");
-mock.module("./runtime-check.js", () => ({
-  ...realRuntimeCheck,
-  checkBrowserRuntime: async () => ({
-    playwrightAvailable: true,
-    chromiumInstalled: true,
-    chromiumPath: "/tmp/chromium",
-    error: null,
-  }),
-}));
-
 afterEach(() => HostBrowserProxy.disposeInstance());
 function connectBrowser(extension = true) {
   const proxy = HostBrowserProxy.instance;

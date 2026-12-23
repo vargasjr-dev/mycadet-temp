@@ -1,49 +1,41 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { z } from "zod";
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
 } from "../../__tests__/helpers/secure-keys.js";
+import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
-
-const secureKeyStore = useMemorySecureKeys();
-
-// Track metadata upsert calls to verify policy
-let lastUpsertCall: {
-  service: string;
-  field: string;
-  policy: Record<string, unknown> | undefined;
-} | null = null;
-let metadataDeleted: { service: string; field: string } | null = null;
-
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  deleteCredentialMetadata: (service: string, field: string) => {
-    metadataDeleted = { service, field };
-    return true;
-  },
-  upsertCredentialMetadata: (
-    service: string,
-    field: string,
-    policy?: Record<string, unknown>,
-  ) => {
-    lastUpsertCall = { service, field, policy };
-    return {};
-  },
-}));
-
+import {
+  _resetCredentialMetadataCacheForTests,
+  getCredentialMetadata,
+  upsertCredentialMetadata,
+} from "../../tools/credentials/metadata-store.js";
 import {
   deleteVercelConfig,
   getVercelConfig,
   setVercelConfig,
 } from "./config-vercel.js";
 
+const secureKeyStore = useMemorySecureKeys();
+
+const session = startTestCesRecordServer();
+afterAll(async () => {
+  _resetCredentialMetadataCacheForTests();
+  await cesRecordBackend.close();
+  await session.stop();
+});
+function metadata() {
+  return getCredentialMetadata("vercel", "api_token");
+}
+
 describe("Vercel config handler", () => {
   beforeEach(() => {
     reseedMemorySecureKeys(secureKeyStore);
-    lastUpsertCall = null;
-    metadataDeleted = null;
+    session.records.clear();
+    _resetCredentialMetadataCacheForTests();
   });
 
   // -- setVercelConfig --
@@ -62,37 +54,42 @@ describe("Vercel config handler", () => {
     test("metadata does not include bash in allowedTools", async () => {
       await setVercelConfig("vl_test_token_123");
 
-      expect(lastUpsertCall).not.toBeNull();
-      const tools = z
-        .array(z.string())
-        .parse(lastUpsertCall!.policy?.allowedTools);
+      expect(metadata()).toBeDefined();
+      const tools = metadata()!.allowedTools;
       expect(tools).not.toContain("bash");
     });
 
     test("metadata does not include deploy in allowedTools", async () => {
       await setVercelConfig("vl_test_token_123");
 
-      expect(lastUpsertCall).not.toBeNull();
-      const tools = z
-        .array(z.string())
-        .parse(lastUpsertCall!.policy?.allowedTools);
+      expect(metadata()).toBeDefined();
+      const tools = metadata()!.allowedTools;
       expect(tools).not.toContain("deploy");
     });
 
     test("metadata explicitly clears injection templates", async () => {
+      await upsertCredentialMetadata("vercel", "api_token", {
+        injectionTemplates: [
+          {
+            hostPattern: "api.vercel.com",
+            injectionType: "header",
+            headerName: "Authorization",
+            valuePrefix: "Bearer ",
+          },
+        ],
+      });
+      expect(metadata()?.injectionTemplates).toHaveLength(1);
       await setVercelConfig("vl_test_token_123");
 
-      expect(lastUpsertCall).not.toBeNull();
-      expect(lastUpsertCall!.policy?.injectionTemplates).toBeNull();
+      expect(metadata()).toBeDefined();
+      expect(metadata()?.injectionTemplates).toBeUndefined();
     });
 
     test("publish_page and unpublish_page remain in allowedTools", async () => {
       await setVercelConfig("vl_test_token_123");
 
-      expect(lastUpsertCall).not.toBeNull();
-      const tools = z
-        .array(z.string())
-        .parse(lastUpsertCall!.policy?.allowedTools);
+      expect(metadata()).toBeDefined();
+      const tools = metadata()!.allowedTools;
       expect(tools).toContain("publish_page");
       expect(tools).toContain("unpublish_page");
     });
@@ -100,10 +97,8 @@ describe("Vercel config handler", () => {
     test("allowedTools contains only publish_page and unpublish_page", async () => {
       await setVercelConfig("vl_test_token_123");
 
-      expect(lastUpsertCall).not.toBeNull();
-      const tools = z
-        .array(z.string())
-        .parse(lastUpsertCall!.policy?.allowedTools);
+      expect(metadata()).toBeDefined();
+      const tools = metadata()!.allowedTools;
       expect(tools).toEqual(["publish_page", "unpublish_page"]);
     });
 
@@ -141,6 +136,8 @@ describe("Vercel config handler", () => {
     test("removes both secure key and metadata", async () => {
       secureKeyStore[credentialKey("vercel", "api_token")] = "token-to-delete";
 
+      await upsertCredentialMetadata("vercel", "api_token");
+      expect(metadata()).toBeDefined();
       const result = await deleteVercelConfig();
 
       expect(result.success).toBe(true);
@@ -150,10 +147,7 @@ describe("Vercel config handler", () => {
         secureKeyStore[credentialKey("vercel", "api_token")],
       ).toBeUndefined();
       // Metadata should be deleted
-      expect(metadataDeleted).toEqual({
-        service: "vercel",
-        field: "api_token",
-      });
+      expect(metadata()).toBeUndefined();
     });
   });
 });

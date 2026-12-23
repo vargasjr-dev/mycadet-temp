@@ -18,21 +18,9 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-// ── Platform + logger mocks (must come before any source imports) ────
-
 // ── Assistant event hub mock ───────────────────────────────────────
 
 setHubPublishOverrideForTesting(async () => {});
-
-// ── Session runtime assembly mock ──────────────────────────────────
-
-mock.module("../../daemon/conversation-runtime-assembly.js", () => ({
-  resolveChannelCapabilities: () => ({
-    supportsRichText: false,
-    supportsDynamicUi: false,
-    supportsVoiceInput: true,
-  }),
-}));
 
 // ── Conversation store mock (voice bridge resolves conversations here) ──
 

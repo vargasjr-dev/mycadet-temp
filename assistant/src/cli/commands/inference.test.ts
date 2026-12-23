@@ -9,16 +9,18 @@
  * The IPC client is mocked with canned responses so tests can assert the
  * request contract without opening an assistant socket.
  */
-
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
+
+import { useStdin } from "../../__tests__/helpers/stdin.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
 let mockStdinContent: string | null = null;
+useStdin(() => mockStdinContent);
 let lastIpcCall: {
   method: string;
   params?: Record<string, unknown>;
@@ -45,19 +47,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   ) => {
     lastIpcCall = { method, params, options };
     return mockIpcResult;
-  },
-}));
-
-// Stdin is read via fd 0 through the shared helper, never by reopening
-// "/dev/stdin" (which fails ENXIO for pipe read-ends). A null content
-// simulates stdin with no readable data.
-mock.module("../../util/read-stdin.js", () => ({
-  STDIN_FD: 0,
-  readStdinSync: () => {
-    if (mockStdinContent === null) {
-      throw new Error("EAGAIN: resource temporarily unavailable");
-    }
-    return mockStdinContent;
   },
 }));
 

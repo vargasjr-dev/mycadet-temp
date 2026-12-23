@@ -1,140 +1,24 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
-// ─── Mocks (must be before any imports that depend on them) ─────────────────
+import { eq } from "drizzle-orm";
 
-const noop = () => {};
-const noopLogger = {
-  info: noop,
-  warn: noop,
-  error: noop,
-  debug: noop,
-  trace: noop,
-  fatal: noop,
-  child: () => noopLogger,
-};
-
-// Conversation store mock
-const mockMessages: Array<{ id: string; role: string; content: string }> = [];
-let mockMessageIdCounter = 0;
-
-mock.module("../../persistence/conversation-crud.js", () => ({
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => mockMessages,
-  addMessage: (_convId: string, role: string, content: string) => {
-    const msg = { id: `msg-${++mockMessageIdCounter}`, role, content };
-    mockMessages.push(msg);
-    return msg;
-  },
-  createConversation: () => ({ id: "conv-mock" }),
-  getConversation: () => ({ id: "conv-mock" }),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-// Attachments store mock
-const mockAttachments: Array<{
-  id: string;
-  originalFilename: string;
-  mimeType: string;
-  sizeBytes: number;
-}> = [];
-let mockAttachmentIdCounter = 0;
-
-mock.module("../../persistence/attachments-store.js", () => ({
-  attachFileBackedAttachmentToMessage: (
-    _messageId: string,
-    _position: number,
-    filename: string,
-    mimeType: string,
-    _filePath: string,
-    sizeBytes: number,
-  ) => {
-    const att = {
-      id: `att-${++mockAttachmentIdCounter}`,
-      originalFilename: filename,
-      mimeType,
-      sizeBytes,
-    };
-    mockAttachments.push(att);
-    return att;
-  },
-  uploadFileBackedAttachment: (
-    filename: string,
-    mimeType: string,
-    _filePath: string,
-    sizeBytes: number,
-  ) => {
-    const att = {
-      id: `att-${++mockAttachmentIdCounter}`,
-      originalFilename: filename,
-      mimeType,
-      sizeBytes,
-    };
-    mockAttachments.push(att);
-    return att;
-  },
-  linkAttachmentToMessage: noop,
-  setAttachmentThumbnail: noop,
-}));
-
-// The allowed recordings directory used by the recording handler
-const ALLOWED_RECORDINGS_DIR = `${process.env.HOME}/Library/Application Support/mycadet/recordings`;
-
-// Mock node:fs for file existence/stat checks and realpathSync in the recording handler
-let mockFileExists = true;
-let mockFileSize = 1024;
-
-mock.module("node:fs", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const realFs = require("fs");
-  return {
-    ...realFs,
-    existsSync: (p: string) => {
-      // Intercept paths that look like recording files (allowed dir or /tmp/)
-      if (p.includes("recording") || p.includes("/tmp/")) {
-        return mockFileExists;
-      }
-      return realFs.existsSync(p);
-    },
-    statSync: (p: string, opts?: any) => {
-      if (p.includes("recording") || p.includes("/tmp/")) {
-        return { size: mockFileSize };
-      }
-      return realFs.statSync(p, opts);
-    },
-    realpathSync: (p: string) => {
-      // For test paths under the allowed directory or /tmp/, return as-is
-      // to avoid hitting the filesystem (which would throw ENOENT)
-      if (
-        p.includes("recording") ||
-        p.includes("/tmp/") ||
-        p.includes("mycadet")
-      ) {
-        return p;
-      }
-      return realFs.realpathSync(p);
-    },
-    readFileSync: realFs.readFileSync,
-  };
-});
-
-// Capture broadcastMessage calls
-const broadcastedMessages: Array<{ type: string; [k: string]: unknown }> = [];
-setBroadcastOverrideForTesting((msg) => {
-  broadcastedMessages.push(msg);
-});
-
-// ─── Imports (after mocks) ──────────────────────────────────────────────────
-
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import {
+  attachments,
+  conversations,
+  messages,
+} from "../../persistence/schema/conversations.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import type { RecordingStatus } from "../message-types/computer-use.js";
 import {
@@ -143,6 +27,58 @@ import {
   handleRecordingStatusCore,
   handleRecordingStop,
 } from "./recording.js";
+
+await initializeDb();
+const home = process.env.HOME;
+let recordingsDir: string;
+let tempHome: string;
+beforeEach(() => {
+  tempHome = mkdtempSync(join(tmpdir(), "recording-test-"));
+  process.env.HOME = tempHome;
+  recordingsDir = join(
+    process.env.HOME,
+    "Library/Application Support/mycadet/recordings",
+  );
+  mkdirSync(recordingsDir, { recursive: true });
+  __resetRecordingState();
+});
+afterEach(() => {
+  if (home === undefined) {
+    delete process.env.HOME;
+  } else {
+    process.env.HOME = home;
+  }
+  rmSync(tempHome, { recursive: true, force: true });
+  getDb().delete(attachments).run();
+});
+afterAll(() => setBroadcastOverrideForTesting());
+function createRecording(filename: string, size: number) {
+  const path = join(recordingsDir, filename);
+  writeFileSync(path, Buffer.alloc(size));
+  return path;
+}
+function seedConversation(id: string) {
+  getDb()
+    .insert(conversations)
+    .values({ id, createdAt: 1, updatedAt: 1 })
+    .run();
+  return id;
+}
+function storedMessages(id: string) {
+  return getDb()
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, id))
+    .all();
+}
+function storedAttachments() {
+  return getDb().select().from(attachments).all();
+}
+// Capture broadcastMessage calls
+const broadcastedMessages: Array<{ type: string; [k: string]: unknown }> = [];
+setBroadcastOverrideForTesting((msg) => {
+  broadcastedMessages.push(msg);
+});
 
 // ─── Test helpers ───────────────────────────────────────────────────────────
 
@@ -154,16 +90,6 @@ function createSent(): Array<{ type: string; [k: string]: unknown }> {
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe("handleRecordingStart", () => {
-  beforeEach(() => {
-    __resetRecordingState();
-    mockMessages.length = 0;
-    mockAttachments.length = 0;
-    mockMessageIdCounter = 0;
-    mockAttachmentIdCounter = 0;
-    mockFileExists = true;
-    mockFileSize = 1024;
-  });
-
   test("sends recording_start event and returns a UUID", () => {
     const sent = createSent();
     const conversationId = "conv-1";
@@ -225,16 +151,6 @@ describe("handleRecordingStart", () => {
 });
 
 describe("handleRecordingStop", () => {
-  beforeEach(() => {
-    __resetRecordingState();
-    mockMessages.length = 0;
-    mockAttachments.length = 0;
-    mockMessageIdCounter = 0;
-    mockAttachmentIdCounter = 0;
-    mockFileExists = true;
-    mockFileSize = 1024;
-  });
-
   test("sends recording_stop for an active recording", () => {
     const sent = createSent();
     const conversationId = "conv-stop-1";
@@ -296,19 +212,9 @@ describe("handleRecordingStop", () => {
 });
 
 describe("handleRecordingStatusCore", () => {
-  beforeEach(() => {
-    __resetRecordingState();
-    mockMessages.length = 0;
-    mockAttachments.length = 0;
-    mockMessageIdCounter = 0;
-    mockAttachmentIdCounter = 0;
-    mockFileExists = true;
-    mockFileSize = 1024;
-  });
-
   test("handles started status without errors", async () => {
     createSent();
-    const conversationId = "conv-status-1";
+    const conversationId = seedConversation("conv-status-1");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -325,7 +231,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("handles stopped status with file — creates attachment and notifies client", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-stopped";
+    const conversationId = seedConversation("conv-status-stopped");
 
     // Bind socket
 
@@ -334,17 +240,22 @@ describe("handleRecordingStatusCore", () => {
     sent.length = 0;
 
     // Even with an existing assistant message, a NEW one should be created
-    mockMessages.push({
-      id: "existing-msg",
-      role: "assistant",
-      content: "Hello",
-    });
+    getDb()
+      .insert(messages)
+      .values({
+        conversationId,
+        createdAt: 1,
+        id: "existing-msg",
+        role: "assistant",
+        content: "Hello",
+      })
+      .run();
 
     const statusMsg: RecordingStatus = {
       type: "recording_status",
       conversationId: recordingId!,
       status: "stopped",
-      filePath: `${ALLOWED_RECORDINGS_DIR}/recording.mov`,
+      filePath: createRecording("recording.mov", 1024),
       durationMs: 5000,
     };
 
@@ -361,12 +272,12 @@ describe("handleRecordingStatusCore", () => {
     expect(completeMsg.conversationId).toBe(conversationId);
 
     // Attachment should have been created
-    expect(mockAttachments.length).toBe(1);
-    expect(mockAttachments[0].mimeType).toBe("video/quicktime");
-    expect(mockAttachments[0].sizeBytes).toBe(mockFileSize);
+    expect(storedAttachments().length).toBe(1);
+    expect(storedAttachments()[0].mimeType).toBe("video/quicktime");
+    expect(storedAttachments()[0].sizeBytes).toBe(1024);
 
     // A new assistant message should have been created (not reuse existing-msg)
-    const createdMsg = mockMessages.find(
+    const createdMsg = storedMessages(conversationId).find(
       (m) => m.id !== "existing-msg" && m.role === "assistant",
     );
     expect(createdMsg).toBeTruthy();
@@ -374,7 +285,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("handles stopped status and creates assistant message when none exists", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-no-msg";
+    const conversationId = seedConversation("conv-status-no-msg");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -386,23 +297,23 @@ describe("handleRecordingStatusCore", () => {
       type: "recording_status",
       conversationId: recordingId!,
       status: "stopped",
-      filePath: `${ALLOWED_RECORDINGS_DIR}/recording.mp4`,
+      filePath: createRecording("recording.mp4", 1024),
       durationMs: 3000,
     };
 
     await handleRecordingStatusCore(statusMsg);
 
-    // An assistant message should have been created via addMessage mock
-    expect(mockMessages.length).toBeGreaterThanOrEqual(1);
-    const createdMsg = mockMessages.find((m) => m.role === "assistant");
+    // An assistant message should have been created via addMessage
+    expect(storedMessages(conversationId).length).toBeGreaterThanOrEqual(1);
+    const createdMsg = storedMessages(conversationId).find(
+      (m) => m.role === "assistant",
+    );
     expect(createdMsg).toBeTruthy();
   });
 
   test("handles stopped status when file does not exist — notifies client", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-no-file";
-
-    mockFileExists = false;
+    const conversationId = seedConversation("conv-status-no-file");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -412,7 +323,7 @@ describe("handleRecordingStatusCore", () => {
       type: "recording_status",
       conversationId: recordingId!,
       status: "stopped",
-      filePath: `${ALLOWED_RECORDINGS_DIR}/nonexistent.mov`,
+      filePath: `${recordingsDir}/nonexistent.mov`,
       durationMs: 1000,
     };
 
@@ -420,7 +331,7 @@ describe("handleRecordingStatusCore", () => {
     await handleRecordingStatusCore(statusMsg);
 
     // No attachment should have been created
-    expect(mockAttachments.length).toBe(0);
+    expect(storedAttachments().length).toBe(0);
 
     // Client should be notified that the recording failed to save
     const textDeltas = sent.filter((m) => m.type === "assistant_text_delta");
@@ -434,10 +345,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("handles stopped status with zero-length file — treated as failure", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-zero-file";
-
-    mockFileExists = true;
-    mockFileSize = 0;
+    const conversationId = seedConversation("conv-status-zero-file");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -447,14 +355,14 @@ describe("handleRecordingStatusCore", () => {
       type: "recording_status",
       conversationId: recordingId!,
       status: "stopped",
-      filePath: `${ALLOWED_RECORDINGS_DIR}/recording-empty.mov`,
+      filePath: createRecording("recording-empty.mov", 0),
       durationMs: 2000,
     };
 
     await handleRecordingStatusCore(statusMsg);
 
     // No attachment should have been created for a zero-length file
-    expect(mockAttachments.length).toBe(0);
+    expect(storedAttachments().length).toBe(0);
 
     // Client should be told the recording failed to save
     const textDeltas = sent.filter((m) => m.type === "assistant_text_delta");
@@ -475,10 +383,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("successful finalization — attachment created and success message sent", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-success";
-
-    mockFileExists = true;
-    mockFileSize = 4096;
+    const conversationId = seedConversation("conv-status-success");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -488,15 +393,15 @@ describe("handleRecordingStatusCore", () => {
       type: "recording_status",
       conversationId: recordingId!,
       status: "stopped",
-      filePath: `${ALLOWED_RECORDINGS_DIR}/recording-good.mov`,
+      filePath: createRecording("recording-good.mov", 4096),
       durationMs: 5000,
     };
 
     await handleRecordingStatusCore(statusMsg);
 
     // Attachment should have been created
-    expect(mockAttachments.length).toBe(1);
-    expect(mockAttachments[0].sizeBytes).toBe(4096);
+    expect(storedAttachments().length).toBe(1);
+    expect(storedAttachments()[0].sizeBytes).toBe(4096);
 
     // Success message should be present
     const textDeltas = sent.filter((m) => m.type === "assistant_text_delta");
@@ -512,10 +417,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("rejects file path outside allowed directory", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-outside-dir";
-
-    mockFileExists = true;
-    mockFileSize = 4096;
+    const conversationId = seedConversation("conv-status-outside-dir");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -532,7 +434,7 @@ describe("handleRecordingStatusCore", () => {
     await handleRecordingStatusCore(statusMsg);
 
     // No attachment should have been created — path is outside allowlist
-    expect(mockAttachments.length).toBe(0);
+    expect(storedAttachments().length).toBe(0);
 
     // Client should be told the recording is unavailable
     const textDeltas = sent.filter((m) => m.type === "assistant_text_delta");
@@ -548,7 +450,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("failed finalization — failure status sent and no success message", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-fail-final";
+    const conversationId = seedConversation("conv-status-fail-final");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -565,7 +467,7 @@ describe("handleRecordingStatusCore", () => {
     await handleRecordingStatusCore(statusMsg);
 
     // No attachment should have been created
-    expect(mockAttachments.length).toBe(0);
+    expect(storedAttachments().length).toBe(0);
 
     // Should send failure message, not success
     const textDeltas = sent.filter((m) => m.type === "assistant_text_delta");
@@ -582,7 +484,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("handles failed status and notifies client", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-failed";
+    const conversationId = seedConversation("conv-status-failed");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();
@@ -609,7 +511,7 @@ describe("handleRecordingStatusCore", () => {
 
   test("handles failed status with no error message", async () => {
     const sent = createSent();
-    const conversationId = "conv-status-failed-no-err";
+    const conversationId = seedConversation("conv-status-failed-no-err");
 
     const recordingId = handleRecordingStart(conversationId, undefined);
     expect(recordingId).not.toBeNull();

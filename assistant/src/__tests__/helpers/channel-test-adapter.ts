@@ -24,7 +24,7 @@ import { isPlainObject } from "../../util/object.js";
 import { useGuardianRequestStore } from "./gateway-guardian-requests-store-bridge.js";
 
 // ---------------------------------------------------------------------------
-// Module-level processMessage + approval-generators mock.
+// Module-level processMessage mock.
 //
 // Declared here (in the adapter) rather than in each test file so that
 // the mock is registered BEFORE any transitive import of the handler
@@ -58,11 +58,6 @@ mock.module("../../daemon/process-message.js", () => ({
     return Promise.resolve({ messageId: `mock-msg-adapter-${Date.now()}` });
   },
   processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-}));
-
-mock.module("../../daemon/approval-generators.js", () => ({
-  createApprovalCopyGenerator: () => undefined,
-  createApprovalConversationGenerator: () => undefined,
 }));
 
 useGuardianRequestStore();

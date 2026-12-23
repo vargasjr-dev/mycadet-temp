@@ -6,16 +6,17 @@ import type {
 } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useAttachments } from "../../../__tests__/helpers/attachments.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import type { CallbackContext } from "../channel-transport.js";
+
+const { storeHolds, watchReads } = await useAttachments();
 
 // Derive the mock signature from the real export so the test cannot drift from
 // the production call signature.
 type CallTelegramBotApi = typeof import("./api.js").callTelegramBotApi;
 type CallTelegramBotApiMultipart =
   typeof import("./api.js").callTelegramBotApiMultipart;
-type GetAttachmentContent =
-  typeof import("../../../persistence/attachments-store.js").getAttachmentContent;
 
 type TelegramTestResult = { message_id?: number };
 
@@ -27,7 +28,6 @@ const callTelegramBotApiMultipartMock = mock<
     ...args: Parameters<CallTelegramBotApiMultipart>
   ) => Promise<TelegramTestResult>
 >(async () => ({}));
-const getAttachmentContentMock = mock<GetAttachmentContent>(() => null);
 
 mock.module("./api.js", () => ({
   callTelegramBotApi: callTelegramBotApiMock,
@@ -40,10 +40,6 @@ mock.module("./api.js", () => ({
       this.description = description;
     }
   },
-}));
-
-mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentContent: getAttachmentContentMock,
 }));
 
 const { TelegramNonRetryableError } = await import("./api.js");
@@ -85,8 +81,6 @@ beforeEach(() => {
   callTelegramBotApiMock.mockImplementation(async () => ({}));
   callTelegramBotApiMultipartMock.mockReset();
   callTelegramBotApiMultipartMock.mockImplementation(async () => ({}));
-  getAttachmentContentMock.mockReset();
-  getAttachmentContentMock.mockImplementation(() => null);
 });
 
 describe("sendTelegramRichReply", () => {
@@ -715,11 +709,6 @@ describe("sendTelegramAttachments", () => {
     return { id, filename, mimeType, sizeBytes, kind: "file" };
   }
 
-  /** Serve these bytes from the attachment store, keyed by attachment id. */
-  function storeHolds(contents: Record<string, Buffer>) {
-    getAttachmentContentMock.mockImplementation((id) => contents[id] ?? null);
-  }
-
   const multipartCalls = () =>
     callTelegramBotApiMultipartMock.mock.calls.map(([method, form]) => ({
       method,
@@ -831,11 +820,12 @@ describe("sendTelegramAttachments", () => {
   test("skips an attachment whose declared size is over the cap without reading it", async () => {
     storeHolds({ "att-1": Buffer.from("png") });
 
+    const readCount = watchReads("att-1");
     const result = await sendTelegramAttachments("123", [
       attachment("att-1", "huge.mov", "video/mp4", MAX_ATTACHMENT_BYTES + 1),
     ]);
 
-    expect(getAttachmentContentMock).not.toHaveBeenCalled();
+    expect(readCount()).toBe(0);
     expect(multipartCalls()).toHaveLength(0);
     expect(noticeTexts()).toEqual([
       "\u26a0\ufe0f 1 attachment(s) could not be delivered: huge.mov",
@@ -859,11 +849,13 @@ describe("sendTelegramAttachments", () => {
   });
 
   test("reports an attachment the store has no content for", async () => {
+    storeHolds({ "att-1": null });
+    const readCount = watchReads("att-1");
     const result = await sendTelegramAttachments("123", [
       attachment("att-1", "missing.txt", "text/plain"),
     ]);
 
-    expect(getAttachmentContentMock).toHaveBeenCalledWith("att-1");
+    expect(readCount()).toBe(1);
     expect(multipartCalls()).toHaveLength(0);
     expect(noticeTexts()).toEqual([
       "\u26a0\ufe0f 1 attachment(s) could not be delivered: missing.txt",

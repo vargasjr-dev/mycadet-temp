@@ -1,8 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 
-import { z } from "zod";
-
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useBackgroundTool } from "../__tests__/helpers/notifications.js";
 import type {
   QueuedDispatch,
   QueuedMessage,
@@ -14,7 +13,7 @@ let tasks: Array<
     createdAt?: number;
   }
 > = [];
-let tools: unknown[] = [];
+
 let queued = false;
 let processing = false;
 
@@ -51,18 +50,8 @@ mock.module("../persistence/subagent-store.js", () => ({
     createdAt: 100,
   }),
 }));
-mock.module("../tools/background-tool-registry.js", () => ({
-  hasBackgroundToolWork: (
-    _conversationId: string,
-    options?: { startedAfter?: number },
-  ) =>
-    tools.some(
-      (tool) =>
-        options?.startedAfter === undefined ||
-        z.looseObject({ startedAt: z.number() }).parse(tool).startedAt >=
-          options.startedAfter,
-    ),
-}));
+
+const { startTool, stopTool } = useBackgroundTool("conv-123");
 const registry = useConversationRegistry();
 const { hasPendingBackgroundWork } =
   await import("./has-pending-background-work.js");
@@ -84,7 +73,6 @@ beforeEach(() => {
     snapshotQueuedMessages: () => queuedMessages,
   });
   tasks = [];
-  tools = [];
   queued = false;
   queuedMessages = [];
   taskCreatedAt = 100;
@@ -111,9 +99,9 @@ test("a pending user-facing child, command, or parent continuation delays comple
   tasks = [{ role: "worker", isFork: true, sendResultToUser: true }];
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   tasks = [];
-  tools = [{}];
+  startTool();
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
-  tools = [];
+  stopTool();
   queued = true;
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   queued = false;
@@ -132,7 +120,7 @@ test("a later ordinary reply ignores pending work from an earlier turn", () => {
   tasks = [
     { role: "worker", isFork: false, sendResultToUser: true, createdAt: 100 },
   ];
-  tools = [{ startedAt: 100 }];
+  startTool(100);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     false,
   );
@@ -141,7 +129,7 @@ test("a later ordinary reply ignores pending work from an earlier turn", () => {
     true,
   );
   tasks = [];
-  tools = [{ startedAt: 200 }];
+  startTool(200);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     true,
   );

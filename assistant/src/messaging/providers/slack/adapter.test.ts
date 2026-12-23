@@ -2,14 +2,22 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
 import type { OAuthConnection } from "../../../oauth/connection.js";
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "../../../oauth/manual-token-connection.js";
+import { startOAuthProviders } from "../../../oauth/start.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import { setSecureKeyBackendForTesting } from "../../../security/secure-keys.js";
+
+await initializeDb();
+startOAuthProviders();
 
 afterEach(() => {
   setSecureKeyBackendForTesting(undefined);
 });
 
-let hasOAuthConnection = false;
 const BOT_TOKEN = "xoxb-BOT";
 
 const OAUTH_FALLBACK_SENTINEL = "OAUTH_FALLBACK_NOT_STUBBED";
@@ -23,17 +31,6 @@ const resolveOAuthConnectionMock = mock(
 );
 mock.module("../../../oauth/connection-resolver.js", () => ({
   resolveOAuthConnection: resolveOAuthConnectionMock,
-}));
-// Spread rather than list: a partial factory silently drops whatever the
-// module under test imports next, and `resolveSlackAuth` reaching
-// `getConnectionByProvider` is what surfaced that here as a real query
-// against a database this suite never built.
-const actualOauthStore = await import("../../../oauth/oauth-store.js");
-mock.module("../../../oauth/oauth-store.js", () => ({
-  ...actualOauthStore,
-  getConnectionByProvider: () =>
-    hasOAuthConnection ? { id: "conn-oauth" } : undefined,
-  isProviderConnected: async () => false,
 }));
 
 const findContactChannelMock = mock((): unknown => undefined);
@@ -842,8 +839,8 @@ function makeTokenConnection(account: string, token: string): OAuthConnection {
 }
 
 describe("Slack adapter token routing", () => {
-  beforeEach(() => {
-    hasOAuthConnection = true;
+  beforeEach(async () => {
+    await ensureManualTokenConnection("slack");
     captured.length = 0;
     resolveOAuthConnectionMock.mockReset();
     resolveOAuthConnectionMock.mockImplementation(async () => {
@@ -857,7 +854,7 @@ describe("Slack adapter token routing", () => {
   });
 
   afterEach(() => {
-    hasOAuthConnection = false;
+    removeManualTokenConnection("slack");
     globalThis.fetch = originalFetch;
   });
 

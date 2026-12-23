@@ -6,86 +6,24 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
 
-import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
-import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-
-const testDir = process.env.CADET_WORKSPACE_DIR!;
-const secureStorePath = join(testDir, "keys.enc");
-const metadataPath = join(testDir, "metadata.json");
-
-// Mock oauth-store (getConnectionByProvider)
-let oauthConnectionStore: Record<
-  string,
-  { id: string; status: string; accountInfo?: string | null }
-> = {};
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (provider: string) =>
-    oauthConnectionStore[provider] ?? undefined,
-  createConnection: () => ({ id: "test-conn-id" }),
-  updateConnection: () => true,
-  deleteConnection: (id: string) => {
-    for (const [key, conn] of Object.entries(oauthConnectionStore)) {
-      if (conn.id === id) {
-        delete oauthConnectionStore[key];
-        return true;
-      }
-    }
-    return false;
-  },
-  upsertApp: async () => ({ id: "test-app-id" }),
-}));
-
-// Mock manual-token-connection
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  ensureManualTokenConnection: async (
-    provider: string,
-    accountInfo?: string,
-  ) => {
-    oauthConnectionStore[provider] = {
-      id: `conn-${provider}`,
-      status: "active",
-      accountInfo: accountInfo ?? null,
-    };
-  },
-  removeManualTokenConnection: (provider: string) => {
-    delete oauthConnectionStore[provider];
-  },
-  syncManualTokenConnection: async (provider: string, accountInfo?: string) => {
-    const { getSecureKeyAsync } = await import("../../security/secure-keys.js");
-    if (provider !== "slack_channel") {
-      return;
-    }
-    const hasBotToken = !!(await getSecureKeyAsync(
-      credentialKey("slack_channel", "bot_token"),
-    ));
-    const hasAppToken = !!(await getSecureKeyAsync(
-      credentialKey("slack_channel", "app_token"),
-    ));
-    if (hasBotToken && hasAppToken) {
-      oauthConnectionStore[provider] = {
-        id: `conn-${provider}`,
-        status: "active",
-        accountInfo: accountInfo ?? null,
-      };
-      return;
-    }
-    delete oauthConnectionStore[provider];
-  },
-}));
-
-// Mock fetch for Slack API validation
-const originalFetch = globalThis.fetch;
-
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
+import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { loadRawConfig } from "../../config/loader.js";
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "../../oauth/manual-token-connection.js";
+import { getConnectionByProvider } from "../../oauth/oauth-store.js";
+import { startOAuthProviders } from "../../oauth/start.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
 import * as secureKeys from "../../security/secure-keys.js";
@@ -107,9 +45,18 @@ import {
   setSlackChannelConfig,
 } from "./config-slack-channel.js";
 
+await initializeDb();
+startOAuthProviders();
+
+const testDir = process.env.CADET_WORKSPACE_DIR!;
+const secureStorePath = join(testDir, "keys.enc");
+const metadataPath = join(testDir, "metadata.json");
+
+// Mock fetch for Slack API validation
+const originalFetch = globalThis.fetch;
+
 // The awaited catalog write needs a live CES record backend.
 const cesSession = startTestCesRecordServer();
-import { setConfig } from "../../__tests__/helpers/set-config.js";
 
 afterAll(async () => {
   globalThis.fetch = originalFetch;
@@ -125,7 +72,7 @@ afterEach(() => {
 describe("Slack channel config handler", () => {
   beforeEach(() => {
     _resetCredentialMetadataCacheForTests();
-    oauthConnectionStore = {};
+    removeManualTokenConnection("slack_channel");
     setConfig("slack", {});
     globalThis.fetch = originalFetch;
     useMemorySecureKeys();
@@ -143,10 +90,7 @@ describe("Slack channel config handler", () => {
   });
 
   test("GET returns connected: true when oauth_connection is active and both keys exist", async () => {
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
     await Promise.all([
       setSecureKeyAsync(
         credentialKey("slack_channel", "bot_token"),
@@ -181,15 +125,12 @@ describe("Slack channel config handler", () => {
 
     expect(result.success).toBe(true);
     expect(result.connected).toBe(true);
-    expect(oauthConnectionStore["slack_channel"]).toBeDefined();
+    expect(getConnectionByProvider("slack_channel")).toBeDefined();
   });
 
   test("GET reports per-field token presence independently of connection row", async () => {
     // Only bot_token in credential store, no app_token, but connection row exists
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
     await setSecureKeyAsync(
       credentialKey("slack_channel", "bot_token"),
       "xoxb-test",
@@ -246,10 +187,7 @@ describe("Slack channel config handler", () => {
   });
 
   test("GET returns metadata from config when available", async () => {
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
     await Promise.all([
       setSecureKeyAsync(
         credentialKey("slack_channel", "bot_token"),
@@ -821,10 +759,7 @@ describe("Slack channel config handler", () => {
     upsertCredentialMetadata("slack_channel", "bot_token", {});
     upsertCredentialMetadata("slack_channel", "app_token", {});
     upsertCredentialMetadata("slack_channel", "user_token", {});
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
 
     const result = await clearSlackUserToken();
 
@@ -853,8 +788,8 @@ describe("Slack channel config handler", () => {
     expect(getCredentialMetadata("slack_channel", "app_token")).toBeDefined();
 
     // oauth_connection row was not touched.
-    expect(oauthConnectionStore["slack_channel"]).toBeDefined();
-    expect(oauthConnectionStore["slack_channel"].status).toBe("active");
+    expect(getConnectionByProvider("slack_channel")).toBeDefined();
+    expect(getConnectionByProvider("slack_channel")?.status).toBe("active");
 
     // GET reports the right state after the surgical delete.
     const after = await getSlackChannelConfig();
@@ -876,10 +811,7 @@ describe("Slack channel config handler", () => {
         "xapp-test",
       ),
     ]);
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
 
     const result = await clearSlackUserToken();
 
@@ -889,15 +821,12 @@ describe("Slack channel config handler", () => {
     expect(result.hasAppToken).toBe(true);
     expect(result.hasUserToken).toBe(false);
     // bot+app tokens and oauth_connection remain intact.
-    expect(oauthConnectionStore["slack_channel"]).toBeDefined();
-    expect(oauthConnectionStore["slack_channel"].status).toBe("active");
+    expect(getConnectionByProvider("slack_channel")).toBeDefined();
+    expect(getConnectionByProvider("slack_channel")?.status).toBe("active");
   });
 
   test("GET reports hasUserToken: false when only bot+app tokens present", async () => {
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
     await Promise.all([
       setSecureKeyAsync(
         credentialKey("slack_channel", "bot_token"),
@@ -918,10 +847,7 @@ describe("Slack channel config handler", () => {
   });
 
   test("GET reports hasUserToken: true when all three tokens are present", async () => {
-    oauthConnectionStore["slack_channel"] = {
-      id: "conn-slack",
-      status: "active",
-    };
+    await ensureManualTokenConnection("slack_channel");
     await Promise.all([
       setSecureKeyAsync(
         credentialKey("slack_channel", "bot_token"),

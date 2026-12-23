@@ -1,109 +1,47 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-
-const mockListProviders = mock(() => [
-  {
-    provider: "google",
-    displayLabel: "Google",
-    description: "Google OAuth provider",
-    dashboardUrl: "https://console.cloud.google.com/apis/credentials",
-    clientIdPlaceholder: null,
-    logoUrl: "https://cdn.simpleicons.org/google",
-    requiresClientSecret: 1,
-    cloudServiceConfigKey: "google-oauth",
-    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-    tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-    refreshUrl: null,
-    tokenEndpointAuthMethod: "client_secret_post",
-    tokenExchangeBodyFormat: "form",
-    userinfoUrl: null,
-    baseUrl: null,
-    defaultScopes: "[]",
-    availableScopes: null,
-    scopeSeparator: null,
-    authorizeParams: null,
-
-    pingUrl: null,
-    pingMethod: null,
-    pingHeaders: null,
-    pingBody: null,
-    revokeUrl: null,
-    revokeBodyTemplate: null,
-    loopbackPort: null,
-    injectionTemplates: null,
-    appType: null,
-    setupNotes: null,
-    identityUrl: null,
-    identityMethod: null,
-    identityHeaders: null,
-    identityBody: null,
-    identityFormat: null,
-    identityOkField: null,
-    responseOkField: null,
-    identityResponsePaths: null,
-    createdAt: 1735689500000,
-    updatedAt: 1735689550000,
-  },
-  {
-    provider: "github",
-    displayLabel: "GitHub",
-    description: "GitHub OAuth provider",
-    dashboardUrl: "https://github.com/settings/developers",
-    clientIdPlaceholder: null,
-    logoUrl: null,
-    requiresClientSecret: 1,
-    cloudServiceConfigKey: null,
-    authorizeUrl: "https://github.com/login/oauth/authorize",
-    tokenExchangeUrl: "https://github.com/login/oauth/access_token",
-    refreshUrl: null,
-    tokenEndpointAuthMethod: "client_secret_post",
-    tokenExchangeBodyFormat: "form",
-    userinfoUrl: null,
-    baseUrl: null,
-    defaultScopes: "[]",
-    availableScopes: null,
-    scopeSeparator: null,
-    authorizeParams: null,
-
-    pingUrl: null,
-    pingMethod: null,
-    pingHeaders: null,
-    pingBody: null,
-    revokeUrl: null,
-    revokeBodyTemplate: null,
-    loopbackPort: null,
-    injectionTemplates: null,
-    appType: null,
-    setupNotes: null,
-    identityUrl: null,
-    identityMethod: null,
-    identityHeaders: null,
-    identityBody: null,
-    identityFormat: null,
-    identityOkField: null,
-    responseOkField: null,
-    identityResponsePaths: null,
-    createdAt: 1735689600000,
-    updatedAt: 1735689650000,
-  },
-]);
-
-const mockGetProvider = mock((provider: string) => {
-  const all = mockListProviders();
-  return all.find((p) => p.provider === provider) ?? undefined;
-});
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  listProviders: mockListProviders,
-  getProvider: mockGetProvider,
-}));
-
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { oauthProviders } from "../../persistence/schema/oauth.js";
 import { NotFoundError } from "./errors.js";
 import { ROUTES } from "./oauth-providers.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
+
+await initializeDb();
+
+getDb()
+  .insert(oauthProviders)
+  .values([
+    {
+      provider: "google",
+      displayLabel: "Google",
+      description: "Google OAuth provider",
+      dashboardUrl: "https://console.cloud.google.com/apis/credentials",
+      logoUrl: "https://cdn.simpleicons.org/google",
+      requiresClientSecret: 1,
+      authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenExchangeUrl: "https://oauth2.googleapis.com/token",
+
+      createdAt: 1735689500000,
+      updatedAt: 1735689550000,
+    },
+    {
+      provider: "github",
+      displayLabel: "GitHub",
+      description: "GitHub OAuth provider",
+      dashboardUrl: "https://github.com/settings/developers",
+      requiresClientSecret: 1,
+      authorizeUrl: "https://github.com/login/oauth/authorize",
+      tokenExchangeUrl: "https://github.com/login/oauth/access_token",
+
+      createdAt: 1735689600000,
+      updatedAt: 1735689650000,
+    },
+  ])
+  .run();
 
 function getRoute(method: string, endpoint: string): RouteDefinition {
   const route = ROUTES.find(

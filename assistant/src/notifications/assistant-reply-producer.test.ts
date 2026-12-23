@@ -10,6 +10,7 @@ import { z } from "zod";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { seedAttention } from "../__tests__/helpers/notifications.js";
 import { MESSAGE_KEYS } from "../i18n/index.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
@@ -20,8 +21,11 @@ import {
   MEMORY_V2_CONSOLIDATION_SOURCE,
   resolveConversationKind,
 } from "../persistence/conversation-types.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { ContentBlock } from "../providers/types.js";
 import { NOTIFICATION_TITLE_MAX_LENGTH } from "./notification-utils.js";
+
+await initializeDb();
 
 // ── Module mocks ───────────────────────────────────────────────────────
 //
@@ -117,6 +121,7 @@ let assistantAttachments: Array<{ originalFilename: string }> = [];
 const attachmentLookups: string[] = [];
 const realAttachmentsStore =
   await import("../persistence/attachments-store.js");
+
 mock.module("../persistence/attachments-store.js", () => ({
   ...realAttachmentsStore,
   getAttachmentMetadataForMessage: (messageId: string) => {
@@ -124,7 +129,6 @@ mock.module("../persistence/attachments-store.js", () => ({
     return assistantAttachments;
   },
 }));
-
 let guardianPrincipalId: string | undefined = "guardian-1";
 let guardianLookupGate: Promise<void> | undefined;
 let onGuardianLookup = () => {};
@@ -148,19 +152,6 @@ useGuardianDeliveryRequests(async () => {
 });
 
 const presence = useClientPresence();
-
-const realAttentionStore =
-  await import("../persistence/conversation-attention-store.js");
-mock.module("../persistence/conversation-attention-store.js", () => ({
-  ...realAttentionStore,
-  getAttentionStateByConversationIds: (ids: string[]) => {
-    const map = new Map<string, AttentionState>();
-    if (attentionState) {
-      map.set(ids[0], attentionState);
-    }
-    return map;
-  },
-}));
 
 const { emitAssistantReplyNotification } =
   await import("./assistant-reply-producer.js");
@@ -317,6 +308,7 @@ const rlog = Object.assign(pino({ enabled: false }), {
 async function run(
   overrides: Partial<Parameters<typeof emitAssistantReplyNotification>[0]> = {},
 ): Promise<void> {
+  seedAttention(attentionState);
   await emitAssistantReplyNotification({
     conversationId: CONVERSATION_ID,
     assistantMessageId: ASSISTANT_MESSAGE_ID,
@@ -417,6 +409,7 @@ describe("emitAssistantReplyNotification", () => {
         pendingBackgroundWork = true;
       } else {
         attentionState!.lastSeenAssistantMessageAt = assistantRow!.createdAt;
+        seedAttention(attentionState);
       }
       releaseLookup();
       await notification;

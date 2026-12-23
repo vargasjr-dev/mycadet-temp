@@ -112,11 +112,6 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   generateSparseEmbedding: () => state.sparseReturn,
 }));
 
-mock.module("./sparse-bm25.js", () => ({
-  generateBm25DocEmbedding: () => state.sparseReturn,
-  getConceptPageCorpusStats: () => null,
-}));
-
 mock.module("./qdrant.js", () => ({
   upsertConceptPageEmbedding: async (params: UpsertCall) => {
     if (state.upsertThrows) {

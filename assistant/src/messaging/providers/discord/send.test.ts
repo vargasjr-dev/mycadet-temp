@@ -1,3 +1,14 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { z } from "zod";
+
+import { useAttachments } from "../../../__tests__/helpers/attachments.js";
+import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
+import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { credentialKey } from "../../../security/credential-key.js";
+
+const { storeHolds } = await useAttachments();
 /**
  * The Discord request shape, asserted against a stubbed fetch.
  *
@@ -7,30 +18,16 @@
  * unit test can hold, and the parts whose breakage is silent (a wrong route
  * 404s into a failed delivery, a missing `allowed_mentions` pings a server).
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { z } from "zod";
-
-import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
-import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 
 const capturedStringSchema = z.string();
 
 const BOT_TOKEN = "discord-bot-token";
-
-import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
-import { credentialKey } from "../../../security/credential-key.js";
 
 // The REAL secure-keys module pinned to a live memory backend, seeded under
 // the credential key the Discord transport reads.
 useMemorySecureKeys({
   [credentialKey("discord_channel", "bot_token")]: BOT_TOKEN,
 });
-
-mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentContent: (id: string) =>
-    id === "missing" ? null : Buffer.from("file-bytes"),
-}));
 
 const {
   sendDiscordReply,
@@ -40,6 +37,7 @@ const {
   DiscordPartialSendError,
 } = await import("./send.js");
 
+beforeEach(() => storeHolds({ a1: Buffer.from("file-bytes") }));
 const originalFetch = globalThis.fetch;
 
 interface Captured {

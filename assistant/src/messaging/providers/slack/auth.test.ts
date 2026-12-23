@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../../../__tests__/helpers/secure-keys.js";
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "../../../oauth/manual-token-connection.js";
+import { startOAuthProviders } from "../../../oauth/start.js";
+import { initializeDb } from "../../../persistence/db-init.js";
+
+await initializeDb();
+startOAuthProviders();
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before importing the module under test
 // ---------------------------------------------------------------------------
 
 const secureKeys = useMemorySecureKeyMap();
-let connectionByProvider: Record<string, { id: string } | undefined> = {};
-mock.module("../../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (provider: string) => connectionByProvider[provider],
-  isProviderConnected: async () => false,
-}));
 
 let oauthConnection: unknown = null;
 const resolveOAuthCalls: Array<{ provider: string; opts: unknown }> = [];
@@ -32,7 +36,7 @@ const USER_KEY = "credential/slack_channel/user_token";
 
 beforeEach(() => {
   secureKeys.clear();
-  connectionByProvider = {};
+  removeManualTokenConnection("slack");
   oauthConnection = null;
   resolveOAuthCalls.length = 0;
 });
@@ -62,7 +66,7 @@ describe("resolveSlackAuth", () => {
     // drop `search.messages`, which a bot token cannot call, while a usable
     // user token sat in the connection.
     secureKeys.set(BOT_KEY, "xoxb-bot");
-    connectionByProvider["slack"] = { id: "conn-1" };
+    await ensureManualTokenConnection("slack");
     oauthConnection = { accessToken: "xoxp-oauth" };
 
     expect<unknown>(await resolveSlackAuth("user")).toBe(oauthConnection);
@@ -71,7 +75,7 @@ describe("resolveSlackAuth", () => {
   test("the pasted user token still wins over an OAuth connection", async () => {
     secureKeys.set(BOT_KEY, "xoxb-bot");
     secureKeys.set(USER_KEY, "xoxp-user");
-    connectionByProvider["slack"] = { id: "conn-1" };
+    await ensureManualTokenConnection("slack");
     oauthConnection = { accessToken: "xoxp-oauth" };
 
     expect(await resolveSlackAuth("user")).toBe("xoxp-user");
@@ -83,7 +87,7 @@ describe("resolveSlackAuth", () => {
     // A revoked or unrefreshable connection must not take messaging down: the
     // bot token still serves every read it can.
     secureKeys.set(BOT_KEY, "xoxb-bot");
-    connectionByProvider["slack"] = { id: "conn-1" };
+    await ensureManualTokenConnection("slack");
     oauthConnection = null; // the mock throws for this
 
     expect(await resolveSlackAuth("user")).toBe("xoxb-bot");
@@ -91,7 +95,7 @@ describe("resolveSlackAuth", () => {
   });
 
   test("resolves the refreshing OAuth connection for legacy installs", async () => {
-    connectionByProvider["slack"] = { id: "conn-1" };
+    await ensureManualTokenConnection("slack");
     oauthConnection = { accessToken: "xoxb-oauth" };
     expect<unknown>(await resolveSlackAuth("bot")).toBe(oauthConnection);
     expect(resolveOAuthCalls).toEqual([

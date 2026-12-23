@@ -1,29 +1,9 @@
-/**
- * Tests for the chat-persist sentinel redaction path (LUM-2768).
- *
- * Covers the three stages independently: reveal-command parsing (pure
- * string work), candidate resolution (mocked credential store), and the
- * byte-match sentinel substitution. The failure-direction invariant is the
- * core assertion set: anything short of an exact plaintext match must
- * degrade to the plain (non-revealable) sentinel, never a mislabeled
- * enriched one.
- */
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
-
-const SECRET_STORE = useMemorySecureKeys();
-
-mock.module("../tools/credentials/metadata-store.js", () => ({
-  getCredentialMetadataById: (id: string) =>
-    id === "11111111-2222-4333-8444-555555555555"
-      ? { service: "openai", field: "api_key" }
-      : undefined,
-}));
-
-// ── Imports (after mocks) ────────────────────────────────────────────────
 import {
   OPENAI_PROJECT_KEY_REDACTION_MARKER,
   SYNTHETIC_OPENAI_PROJECT_KEY,
@@ -33,7 +13,12 @@ import {
   openRevealProofWindow,
   recordRevealSuccess,
 } from "../runtime/reveal-success-registry.js";
+import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { redactSecrets } from "../security/secret-scanner.js";
+import {
+  _resetCredentialMetadataCacheForTests,
+  upsertCredentialMetadata,
+} from "../tools/credentials/metadata-store.js";
 import {
   collectRevealRefsFromCommand,
   drainCandidateGuardedChunk,
@@ -42,6 +27,25 @@ import {
   resolveRefIdentities,
   resolveRevealCandidates,
 } from "./chat-credential-redaction.js";
+
+const session = startTestCesRecordServer();
+afterAll(async () => {
+  _resetCredentialMetadataCacheForTests();
+  await cesRecordBackend.close();
+  await session.stop();
+});
+/**
+ * Tests for the chat-persist sentinel redaction path (LUM-2768).
+ *
+ * Covers the three stages independently: reveal-command parsing (pure
+ * string work), candidate resolution (isolated credential store), and the
+ * byte-match sentinel substitution. The failure-direction invariant is the
+ * core assertion set: anything short of an exact plaintext match must
+ * degrade to the plain (non-revealable) sentinel, never a mislabeled
+ * enriched one.
+ */
+
+const SECRET_STORE = useMemorySecureKeys();
 
 const UUID = "11111111-2222-4333-8444-555555555555";
 
@@ -227,9 +231,13 @@ describe("resolveRevealCandidates", () => {
   });
 
   test("resolves a UUID ref through metadata and dedupes with the flag ref", async () => {
+    const { credentialId: id } = await upsertCredentialMetadata(
+      "openai",
+      "api_key",
+    );
     SECRET_STORE["credential/openai/api_key"] = SYNTHETIC_OPENAI_PROJECT_KEY;
     const out = await resolveRevealCandidates([
-      { id: UUID },
+      { id },
       { service: "openai", field: "api_key" },
     ]);
     expect(out).toHaveLength(1);
@@ -311,9 +319,13 @@ describe("resolveRevealCandidates", () => {
 });
 
 describe("resolveRefIdentities (eager staging lookup)", () => {
-  test("resolves a UUID ref to service/field and keeps the id", () => {
-    expect(resolveRefIdentities([{ id: UUID }])).toEqual([
-      { id: UUID, service: "openai", field: "api_key" },
+  test("resolves a UUID ref to service/field and keeps the id", async () => {
+    const { credentialId: id } = await upsertCredentialMetadata(
+      "openai",
+      "api_key",
+    );
+    expect(resolveRefIdentities([{ id }])).toEqual([
+      { id, service: "openai", field: "api_key" },
     ]);
   });
 
