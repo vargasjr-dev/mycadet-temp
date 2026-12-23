@@ -1,8 +1,8 @@
 import { type StopTask } from "@mycadet/shared/lifecycle";
 
 import { resetDb } from "../persistence/db-connection.js";
-import { checkpointDatabaseBeforeExit } from "../persistence/db-shutdown.js";
 import { getLogger } from "../util/logger.js";
+import { checkpointDatabaseBeforeExit } from "../workspace/start.js";
 import { cleanupPidFileIfOwner } from "./daemon-control.js";
 import {
   beginShutdown,
