@@ -7,10 +7,12 @@ import type {
 import { z } from "zod";
 
 import { useAttachments } from "../../../__tests__/helpers/attachments.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import type { CallbackContext } from "../channel-transport.js";
 
-const { storeHolds, watchReads } = await useAttachments();
+await initializeDb();
+const { storeHolds, watchReads } = useAttachments();
 
 // Derive the mock signature from the real export so the test cannot drift from
 // the production call signature.

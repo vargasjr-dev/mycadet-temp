@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ApprovalUIMetadata } from "@mycadet/gateway-client";
 
 import { useAttachments } from "../../../__tests__/helpers/attachments.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import type { CallbackContext } from "../channel-transport.js";
 
-const { storeHolds, watchReads } = await useAttachments();
+await initializeDb();
+const { storeHolds, watchReads } = useAttachments();
 
 // The Cloud API answers every accepted send with the id it assigned. The stubs
 // hand back a fresh id per call so the tests can tell which post each id

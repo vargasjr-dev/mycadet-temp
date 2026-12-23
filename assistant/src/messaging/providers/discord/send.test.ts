@@ -1,14 +1,3 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-
-import { z } from "zod";
-
-import { useAttachments } from "../../../__tests__/helpers/attachments.js";
-import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
-import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
-import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
-import { credentialKey } from "../../../security/credential-key.js";
-
-const { storeHolds } = await useAttachments();
 /**
  * The Discord request shape, asserted against a stubbed fetch.
  *
@@ -18,6 +7,19 @@ const { storeHolds } = await useAttachments();
  * unit test can hold, and the parts whose breakage is silent (a wrong route
  * 404s into a failed delivery, a missing `allowed_mentions` pings a server).
  */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { z } from "zod";
+
+import { useAttachments } from "../../../__tests__/helpers/attachments.js";
+import { fetchMock } from "../../../__tests__/helpers/fetch-mock.js";
+import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { initializeDb } from "../../../persistence/db-init.js";
+import { credentialKey } from "../../../security/credential-key.js";
+
+await initializeDb();
+const { storeHolds } = useAttachments();
 
 const capturedStringSchema = z.string();
 

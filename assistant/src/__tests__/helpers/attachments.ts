@@ -3,13 +3,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, spyOn } from "bun:test";
 
 import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
 import { attachments } from "../../persistence/schema/conversations.js";
 const fs = await import("node:fs");
 
 /** Store real file-backed attachments. A null buffer models a lost file. */
-export async function useAttachments() {
-  await initializeDb();
+export function useAttachments() {
   let directory: string;
   let restore: (() => void) | undefined;
   beforeEach(() => {
