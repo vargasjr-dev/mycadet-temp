@@ -64,8 +64,6 @@ function insertAssistantMessage(
     .run();
 }
 
-useCompletedMigrations();
-
 describe("conversation-attention-store", () => {
   beforeEach(() => {
     clearTables();
@@ -916,6 +914,7 @@ function routePolicy(endpoint: string, method?: string) {
 }
 
 describe("POST /v1/conversations/unread", () => {
+  useCompletedMigrations();
   let server: RuntimeHttpServer;
   let port: number;
 

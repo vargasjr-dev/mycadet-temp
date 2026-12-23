@@ -12,7 +12,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
-import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 
 const publishCalls: unknown[] = [];
 
@@ -32,7 +31,10 @@ import {
 import { BadRequestError } from "../runtime/routes/errors.js";
 import type { RouteDefinition } from "../runtime/routes/types.js";
 import { getWorkspacePluginsDir } from "../util/layout.js";
-import { reconcileAppPins } from "./app-pin-reconciler.js";
+import {
+  reconcileAppPins,
+  startAppPinReconcileSweep,
+} from "./app-pin-reconciler.js";
 import { listAppPins, updateAppPin } from "./app-pin-store.js";
 import { createApp, deleteApp, isPluginAppId } from "./app-store.js";
 
@@ -281,11 +283,12 @@ describe("apps_pin", () => {
   });
 });
 
-test("an open database alone does not permit pin cleanup before migrations finish", async () => {
+test("app pin startup leaves orphan pins alone until migrations finish", async () => {
   const appId = installPluginApp("demo", "widget");
   await pin(appId, { pinned: true });
   uninstallPlugin("demo");
-  reconcileAppPins();
+
+  expect(startAppPinReconcileSweep()).toBeUndefined();
   expect(listAppPins().map((entry) => entry.appId)).toEqual([appId]);
 });
 
@@ -301,8 +304,6 @@ test("an open database alone does not permit pin cleanup before migrations finis
  * sequence does not have, and the case would pass without proving anything.
  */
 describe("orphan pins across a plugin reinstall", () => {
-  useCompletedMigrations();
-
   test("a retired plugin's pin does not return when it is installed again", async () => {
     const pluginAppId = installPluginApp("demo", "widget");
     await pin(pluginAppId, { pinned: true });

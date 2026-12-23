@@ -52,8 +52,6 @@ import { conversationKeys, conversations } from "./schema/conversations.js";
 
 await initializeDb();
 
-useCompletedMigrations();
-
 describe("POST /v1/conversations/:id/cancel", () => {
   const cancelRoute = ROUTES.find(
     (r) => r.operationId === "cancelConversationGeneration",
@@ -480,6 +478,7 @@ const AUTH_HEADERS = {
 };
 
 describe("SSE assistant-events endpoint", async () => {
+  useCompletedMigrations();
   let server: RuntimeHttpServer;
   let port: number;
 

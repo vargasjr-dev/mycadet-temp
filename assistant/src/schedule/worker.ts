@@ -101,7 +101,7 @@ function watchForMcpReload(): void {
 
 async function main(): Promise<void> {
   // The daemon spawns us after migrations succeed. Readiness is process-local,
-  // so plugin reconciliation and scheduled turns need that result here too.
+  // so scheduled turns need that result here too.
   finishMigrations();
   // Only the daemon stamps SSE seqs and writes the shared reservation file.
   disableStreamSeqStamping();
@@ -138,8 +138,7 @@ async function main(): Promise<void> {
   }
 
   // Converge plugin-declared schedules into cron_jobs rows before the first
-  // tick claims them. The reconciler contains its own failures and checks DB
-  // migration readiness itself; the catch is startup insurance.
+  // tick claims them. The reconciler contains its own failures.
   try {
     await reconcilePluginSchedules();
   } catch (err) {

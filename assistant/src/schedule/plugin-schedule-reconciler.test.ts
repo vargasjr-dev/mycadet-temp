@@ -10,7 +10,6 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import type { EmitSignalParams } from "../notifications/emit-signal.js";
 
 const emittedSignals: EmitSignalParams[] = [];
@@ -193,8 +192,6 @@ function resetReconcilerFixtures(): void {
   activationProbes.length = 0;
   resetDefinitionErrorEmitGuardForTests();
 }
-
-useCompletedMigrations();
 
 describe("reconcilePluginSchedules", () => {
   beforeEach(() => {

@@ -6,10 +6,6 @@ import { z } from "zod";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { ServicesSchema } from "../config/schemas/services.js";
-import {
-  resetReadinessForTest,
-  setDbMigrating,
-} from "../daemon/daemon-readiness.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { getProvider } from "./oauth-store.js";
 import { expectedScopesForStoredToken } from "./scope-utils.js";
@@ -247,9 +243,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
 useMemorySecureKeyMap();
 
 await initializeDb();
-setDbMigrating();
 startOAuthProviders();
-resetReadinessForTest();
 
 describe("oauth provider profiles (DB-seeded)", () => {
   test("google provider row includes Drive, Sheets, and Slides in default scopes", () => {

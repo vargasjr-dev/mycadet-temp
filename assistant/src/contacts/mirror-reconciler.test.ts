@@ -17,7 +17,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { ContactsIdentitySnapshotIpcResponse } from "@mycadet/gateway-client/gateway-ipc-contracts";
 
-import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 let snapshot: ContactsIdentitySnapshotIpcResponse = { ok: true, contacts: [] };
@@ -89,8 +88,6 @@ function gatewayContact(opts: {
     })),
   };
 }
-
-useCompletedMigrations();
 
 beforeEach(() => {
   resetContactTables();

@@ -9,7 +9,6 @@
  * while underlying SQL columns retain their original snake_case names
  * (provider_key, auth_url, token_url, display_name, extra_params).
  */
-import { isDeepStrictEqual } from "node:util";
 
 import {
   deleteOAuthTokens,
@@ -51,175 +50,6 @@ export type OAuthConnectionRow = typeof oauthConnections.$inferSelect;
 // ---------------------------------------------------------------------------
 // Provider operations
 // ---------------------------------------------------------------------------
-
-/** Sync changed catalog fields while preserving user-defined base URLs. */
-export function seedProviders(
-  profiles: Array<{
-    provider: string;
-    authorizeUrl: string;
-    tokenExchangeUrl: string;
-    refreshUrl?: string;
-    tokenEndpointAuthMethod?: string;
-    tokenExchangeBodyFormat?: string;
-    userinfoUrl?: string;
-    pingUrl?: string;
-    pingMethod?: string;
-    pingHeaders?: Record<string, string>;
-    pingBody?: unknown;
-    revokeUrl?: string;
-    revokeBodyTemplate?: Record<string, string | number>;
-    baseUrl?: string;
-    defaultScopes: string[];
-    availableScopes?: AvailableScopes;
-    scopeSeparator?: string;
-    authorizeParams?: Record<string, string>;
-    displayLabel?: string;
-    description?: string;
-    dashboardUrl?: string | null;
-    clientIdPlaceholder?: string | null;
-    logoUrl?: string | null;
-    requiresClientSecret?: boolean;
-    loopbackPort?: number;
-    injectionTemplates?: Array<{
-      hostPattern: string;
-      injectionType: string;
-      headerName: string;
-      valuePrefix: string;
-    }>;
-    appType?: string;
-    setupNotes?: string[];
-    identityUrl?: string;
-    identityMethod?: string;
-    identityHeaders?: Record<string, string>;
-    identityBody?: unknown;
-    identityResponsePaths?: string[];
-    identityFormat?: string;
-    identityOkField?: string;
-    responseOkField?: string;
-  }>,
-): void {
-  const db = getDb();
-  const now = Date.now();
-  const stored = new Map(listProviders().map((row) => [row.provider, row]));
-  for (const p of profiles) {
-    const fields = {
-      authorizeUrl: p.authorizeUrl,
-      tokenExchangeUrl: p.tokenExchangeUrl,
-      refreshUrl: p.refreshUrl ?? null,
-      // Coerce undefined and empty string to the default. The schema declares
-      // this column as NOT NULL with default "client_secret_post"; passing null
-      // here would be a type error, and an empty string is never a valid OAuth
-      // token endpoint auth method.
-      tokenEndpointAuthMethod:
-        p.tokenEndpointAuthMethod || "client_secret_post",
-      tokenExchangeBodyFormat: p.tokenExchangeBodyFormat || "form",
-      userinfoUrl: p.userinfoUrl ?? null,
-      pingUrl: p.pingUrl ?? null,
-      pingMethod: p.pingMethod ?? null,
-      pingHeaders: p.pingHeaders ? JSON.stringify(p.pingHeaders) : null,
-      pingBody: p.pingBody !== undefined ? JSON.stringify(p.pingBody) : null,
-      revokeUrl: p.revokeUrl ?? null,
-      revokeBodyTemplate: p.revokeBodyTemplate
-        ? JSON.stringify(p.revokeBodyTemplate)
-        : null,
-      baseUrl: p.baseUrl ?? null,
-      defaultScopes: JSON.stringify(p.defaultScopes),
-      availableScopes: p.availableScopes
-        ? JSON.stringify(p.availableScopes)
-        : null,
-      // Coerce empty string to the default space separator. An empty separator
-      // would join scopes into a single concatenated token (e.g. "readwrite"),
-      // which is never a valid OAuth authorize URL value.
-      scopeSeparator: p.scopeSeparator || " ",
-      authorizeParams: p.authorizeParams
-        ? JSON.stringify(p.authorizeParams)
-        : null,
-      displayLabel: p.displayLabel ?? null,
-      description: p.description ?? null,
-      dashboardUrl: p.dashboardUrl ?? null,
-      clientIdPlaceholder: p.clientIdPlaceholder ?? null,
-      logoUrl: p.logoUrl ?? null,
-      requiresClientSecret: p.requiresClientSecret !== false ? 1 : 0,
-      loopbackPort: p.loopbackPort ?? null,
-      injectionTemplates: p.injectionTemplates
-        ? JSON.stringify(p.injectionTemplates)
-        : null,
-      appType: p.appType ?? null,
-      setupNotes: p.setupNotes ? JSON.stringify(p.setupNotes) : null,
-      identityUrl: p.identityUrl ?? null,
-      identityMethod: p.identityMethod ?? null,
-      identityHeaders: p.identityHeaders
-        ? JSON.stringify(p.identityHeaders)
-        : null,
-      identityBody:
-        p.identityBody !== undefined ? JSON.stringify(p.identityBody) : null,
-      identityResponsePaths: p.identityResponsePaths
-        ? JSON.stringify(p.identityResponsePaths)
-        : null,
-      identityFormat: p.identityFormat ?? null,
-      identityOkField: p.identityOkField ?? null,
-      responseOkField: p.responseOkField ?? null,
-    };
-    const current = stored.get(p.provider);
-    const next: OAuthProviderRow = {
-      provider: p.provider,
-      ...fields,
-      baseUrl: current?.baseUrl ?? fields.baseUrl,
-      createdAt: current?.createdAt ?? now,
-      updatedAt: current?.updatedAt ?? now,
-    };
-    if (isDeepStrictEqual(current, next)) {
-      continue;
-    }
-
-    db.insert(oauthProviders)
-      .values({
-        provider: p.provider,
-        ...fields,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: oauthProviders.provider,
-        set: {
-          ...fields,
-          baseUrl: sql`COALESCE(${oauthProviders.baseUrl}, ${fields.baseUrl})`,
-          updatedAt: now,
-        },
-      })
-      .run();
-    stored.set(p.provider, { ...next, updatedAt: now });
-  }
-}
-
-/**
- * Rewrite a provider's stored base URL, but only when it still holds a known
- * stale default value. Existing installs are seeded with `COALESCE(baseUrl,
- * seedValue)`, so a corrected seed base URL never propagates on its own — a row
- * created with the old default keeps it forever. This targeted update advances
- * that specific stale value to the current default while leaving user-customized
- * base URLs (anything other than `staleBaseUrl`) untouched.
- *
- * Idempotent: once the row holds `nextBaseUrl` the WHERE clause matches nothing.
- * Returns the number of rows updated.
- */
-export function migrateProviderBaseUrl(params: {
-  provider: string;
-  staleBaseUrl: string;
-  nextBaseUrl: string;
-}): number {
-  const db = getDb();
-  db.update(oauthProviders)
-    .set({ baseUrl: params.nextBaseUrl, updatedAt: Date.now() })
-    .where(
-      and(
-        eq(oauthProviders.provider, params.provider),
-        eq(oauthProviders.baseUrl, params.staleBaseUrl),
-      ),
-    )
-    .run();
-  return rawChanges();
-}
 
 /** Look up a provider by its primary key. */
 export function getProvider(provider: string): OAuthProviderRow | undefined {
@@ -306,7 +136,7 @@ export function registerProvider(params: {
     availableScopes: params.availableScopes
       ? JSON.stringify(params.availableScopes)
       : null,
-    // Coerce empty string to the default space separator (see seedProviders).
+    // Coerce empty string to the default space separator.
     scopeSeparator: params.scopeSeparator || " ",
     authorizeParams: params.authorizeParams
       ? JSON.stringify(params.authorizeParams)
@@ -472,7 +302,7 @@ export function updateProvider(
   }
   if (
     params.scopeSeparator !== undefined
-  ) // Coerce empty string to the default space separator (see seedProviders).
+  ) // Coerce empty string to the default space separator.
   {
     set.scopeSeparator = params.scopeSeparator || " ";
   }

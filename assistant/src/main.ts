@@ -14,11 +14,7 @@ import { initializeCesClient } from "./credential-execution/ces-runtime.js";
 import { startConfigWatcher } from "./daemon/config-watcher.js";
 import { startConversationStore } from "./daemon/conversation-store.js";
 import { startPidFile } from "./daemon/daemon-control.js";
-import {
-  setDbMigrating,
-  setDbMigrationFailed,
-  setStartupComplete,
-} from "./daemon/daemon-readiness.js";
+import { setStartupComplete } from "./daemon/daemon-readiness.js";
 import { startDiskPressureGuardForLifecycle } from "./daemon/disk-pressure-guard-lifecycle.js";
 import { startEventLoopWatchdog } from "./daemon/event-loop-watchdog.js";
 import { initializePlugins } from "./daemon/external-plugins-bootstrap.js";
@@ -37,16 +33,11 @@ import { startCliIpcServer } from "./ipc/assistant-server.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { recordDaemonBootTime } from "./monitoring/daemon-boot-time.js";
-import { startOAuthProviders } from "./oauth/start.js";
-import { getMaxPersistedConversationSeq } from "./persistence/conversation-crud.js";
-import { initializeDb } from "./persistence/db-init.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
-import { clearLifecycleQuiesce } from "./persistence/lifecycle-quiesce.js";
 import { ensurePromptFiles } from "./prompts/system-prompt.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
-import { floorSeqAbove } from "./runtime/assistant-stream-state.js";
 import { startChannelRetrySweep } from "./runtime/channel-retry-sweep.js";
 import { startRuntimeHttpServer } from "./runtime/http-server.js";
 import { markCurrentProcessAsMain } from "./runtime/process-role.js";
@@ -115,8 +106,7 @@ async function main(): Promise<void> {
     startBrowserManager,
     // Serve health probes while migrations run. Drain HTTP before SQLite.
     startRuntimeHttpServer,
-    initializeWorkspace,
-    startOAuthProviders,
+    ensurePromptFiles,
     startWorkspaceMigrations,
     startTwilioProvider,
     startCommitEnrichmentService,
@@ -165,40 +155,6 @@ async function main(): Promise<void> {
   setStartupComplete();
 
   log.info({ durationMs: Date.now() - startupStartedAt }, "Assistant started");
-}
-
-async function initializeWorkspace(): Promise<void> {
-  setDbMigrating();
-  log.info("Assistant startup: initializing DB");
-  ensurePromptFiles();
-
-  try {
-    const initResult = await initializeDb();
-    // Clear the previous boot's lease before yielding to HTTP.
-    clearLifecycleQuiesce();
-    // Never reuse a sequence number already served to a client. The anchor
-    // column may be unavailable after a failed migration.
-    try {
-      floorSeqAbove(getMaxPersistedConversationSeq());
-    } catch (err) {
-      log.warn(
-        { err },
-        "stream seq floor from persisted anchors failed — continuing startup",
-      );
-    }
-    if (initResult.migrationsOk) {
-      log.info("Assistant startup: DB initialized");
-    } else {
-      setDbMigrationFailed(undefined, initResult);
-      log.error(initResult, "Assistant startup: DB migrations failed");
-    }
-  } catch (err) {
-    setDbMigrationFailed(err);
-    log.error(
-      { err },
-      "DB initialization failed — continuing startup in degraded mode",
-    );
-  }
 }
 
 main().catch((err) => {

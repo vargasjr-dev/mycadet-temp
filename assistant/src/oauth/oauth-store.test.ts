@@ -1,6 +1,5 @@
 import {
   afterAll,
-  afterEach,
   beforeEach,
   describe,
   expect,
@@ -42,10 +41,6 @@ import {
   mockFetch,
   resetMockFetch,
 } from "../__tests__/mock-fetch.js";
-import {
-  resetReadinessForTest,
-  setDbMigrating,
-} from "../daemon/daemon-readiness.js";
 import { getDb } from "../persistence/db-connection.js";
 import { getSqliteFrom } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -67,16 +62,48 @@ import {
   isProviderConnected,
   listActiveConnectionsByProvider,
   listConnections,
-  migrateProviderBaseUrl,
   registerProvider,
-  seedProviders,
   updateConnection,
   updateProvider,
   upsertApp,
 } from "./oauth-store.js";
+import { PROVIDER_SEED_DATA } from "./seed-providers.js";
 import { startOAuthProviders } from "./start.js";
 
 await initializeDb();
+
+type CatalogEntry = (typeof PROVIDER_SEED_DATA)[string];
+type TestProvider = Pick<
+  CatalogEntry,
+  "provider" | "authorizeUrl" | "tokenExchangeUrl" | "defaultScopes"
+> &
+  Partial<CatalogEntry>;
+
+// Simulate a catalog change for one synchronous startup pass.
+function seedProviders(profiles: TestProvider[]): void {
+  const original = { ...PROVIDER_SEED_DATA };
+  try {
+    for (const key of Object.keys(original)) {
+      delete PROVIDER_SEED_DATA[key];
+    }
+    for (const profile of profiles) {
+      PROVIDER_SEED_DATA[profile.provider] = {
+        displayLabel: profile.provider,
+        description: "",
+        category: "engineering",
+        dashboardUrl: null,
+        clientIdPlaceholder: null,
+        ...profile,
+      };
+    }
+    startOAuthProviders();
+  } finally {
+    for (const { provider } of profiles) {
+      delete PROVIDER_SEED_DATA[provider];
+    }
+    Object.assign(PROVIDER_SEED_DATA, original);
+  }
+}
 
 /** Seed a minimal provider row for FK satisfaction. */
 function seedTestProvider(provider = "github"): void {
@@ -117,13 +144,8 @@ afterAll(() => {
 // ---------------------------------------------------------------------------
 
 describe("provider operations", () => {
-  describe("seedProviders", () => {
-    afterEach(resetReadinessForTest);
-
+  describe("startOAuthProviders", () => {
     test("an unchanged boot writes no provider rows and only changed or missing rows are synced", () => {
-      startOAuthProviders();
-      expect(getProvider("github")).toBeUndefined();
-      setDbMigrating();
       const changes = getSqliteFrom(getDb()).query<{ count: number }, []>(
         "SELECT total_changes() AS count",
       );
@@ -588,7 +610,6 @@ describe("provider operations", () => {
     });
 
     test("startOAuthProviders seeds Google, Twitter, and Linear with revoke config and leaves other providers null", () => {
-      setDbMigrating();
       startOAuthProviders();
 
       const google = getProvider("google");
@@ -629,32 +650,9 @@ describe("provider operations", () => {
     });
 
     test("startOAuthProviders seeds google with a host-only base URL", () => {
-      setDbMigrating();
       startOAuthProviders();
       const google = getProvider("google");
       expect(google!.baseUrl).toBe("https://www.googleapis.com");
-    });
-
-    test("startOAuthProviders advances a stale gmail-scoped google base URL to the host-only default", () => {
-      // Simulate a pre-existing install seeded with the old mailbox-scoped base
-      // URL, then preserved by seedProviders' COALESCE on subsequent startups.
-      seedProviders([
-        {
-          provider: "google",
-          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-          tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-          baseUrl: "https://gmail.googleapis.com/gmail/v1/users/me",
-          defaultScopes: [],
-        },
-      ]);
-      expect(getProvider("google")!.baseUrl).toBe(
-        "https://gmail.googleapis.com/gmail/v1/users/me",
-      );
-
-      setDbMigrating();
-      startOAuthProviders();
-
-      expect(getProvider("google")!.baseUrl).toBe("https://www.googleapis.com");
     });
 
     test("startOAuthProviders leaves a user-customized google base URL untouched", () => {
@@ -668,44 +666,10 @@ describe("provider operations", () => {
         },
       ]);
 
-      setDbMigrating();
       startOAuthProviders();
 
       expect(getProvider("google")!.baseUrl).toBe(
         "https://proxy.internal.example/google",
-      );
-    });
-
-    test("migrateProviderBaseUrl only rewrites rows holding the stale value", () => {
-      seedProviders([
-        {
-          provider: "test-provider",
-          authorizeUrl: "https://example.com/authorize",
-          tokenExchangeUrl: "https://example.com/token",
-          baseUrl: "https://old.example.com",
-          defaultScopes: [],
-        },
-      ]);
-
-      const changed = migrateProviderBaseUrl({
-        provider: "test-provider",
-        staleBaseUrl: "https://old.example.com",
-        nextBaseUrl: "https://new.example.com",
-      });
-      expect(changed).toBe(1);
-      expect(getProvider("test-provider")!.baseUrl).toBe(
-        "https://new.example.com",
-      );
-
-      // Idempotent: a second run matches nothing.
-      const changedAgain = migrateProviderBaseUrl({
-        provider: "test-provider",
-        staleBaseUrl: "https://old.example.com",
-        nextBaseUrl: "https://new.example.com",
-      });
-      expect(changedAgain).toBe(0);
-      expect(getProvider("test-provider")!.baseUrl).toBe(
-        "https://new.example.com",
       );
     });
 
@@ -1327,7 +1291,7 @@ describe("provider operations", () => {
   });
 
   describe("scopeSeparator empty-string coercion", () => {
-    test("seedProviders coerces empty-string scopeSeparator to ' '", () => {
+    test("startOAuthProviders coerces empty-string scopeSeparator to ' '", () => {
       seedProviders([
         {
           provider: "linear",

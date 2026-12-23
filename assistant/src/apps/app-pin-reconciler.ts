@@ -15,10 +15,6 @@
  * and a periodic backstop sweep (`main.ts`) that covers the
  * `.disabled` sentinel, which the CLI flips out of process without poking the
  * source reconcile.
- *
- * Self-contained in the same way: it never throws, and it checks database
- * readiness itself rather than relying on its callers to be ordered after
- * migrations.
  */
 
 import type { StopTask } from "@mycadet/shared/lifecycle";
@@ -37,9 +33,6 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 /** Drop every pin whose app is not currently installed. Never throws. */
 export function reconcileAppPins(): void {
-  if (getDbMigrationReadiness().state !== "ready") {
-    return;
-  }
   try {
     const live = new Set([
       ...listApps().map((app) => app.id),
