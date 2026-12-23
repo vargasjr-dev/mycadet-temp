@@ -10,6 +10,7 @@ import {
 
 import { z } from "zod";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { Section } from "./types.js";
 
@@ -167,8 +168,7 @@ mock.module("../../../../persistence/embeddings/embedding-cache.js", () => ({
   },
 }));
 
-// Mock the underlying @qdrant/js-client-rest package. The mock client records
-// every call and lets each test program collection existence.
+// Record Qdrant HTTP requests and supply per-test responses.
 type MockPoint = {
   id: string;
   vector: number[];
@@ -230,8 +230,7 @@ const state: {
   scrollThrows: null,
 };
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     state.collectionExistsCalls++;
     return { exists: state.collectionExists };
@@ -284,9 +283,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 // Records the checkpoint clears `ensureSectionCollection` performs when it
 // (re)creates an empty collection, so tests can assert the embed high-water is

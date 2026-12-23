@@ -6,10 +6,10 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
+import { useQdrantRequests } from "../../__tests__/helpers/qdrant-requests.js";
 import { applyNestedDefaults } from "../../config/loader.js";
 import { AssistantConfig } from "../../config/schema.js";
 import {
@@ -137,7 +137,7 @@ const REBUILD_SENTINEL_PATH = join(
   ".memory-v1-rebuild-required",
 );
 
-// ── Mock Qdrant REST client ───────────────────────────────────────────
+// ── Qdrant HTTP fixtures ───────────────────────────────────────────
 
 interface MockCallLog {
   collectionExists: number;
@@ -188,8 +188,8 @@ function resetMockState() {
   };
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: class MockQdrantClient {
+useQdrantRequests(
+  new (class QdrantResponses {
     async collectionExists(_name: string) {
       callLog.collectionExists++;
       return { exists: mockCollectionExists };
@@ -253,8 +253,8 @@ mock.module("@qdrant/js-client-rest", () => ({
     async upsert(_name: string, _opts: unknown) {
       callLog.upsert++;
     }
-  },
-}));
+  })(),
+);
 
 beforeEach(() => {
   resetMockState();

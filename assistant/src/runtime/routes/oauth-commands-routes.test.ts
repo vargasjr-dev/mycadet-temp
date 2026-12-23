@@ -16,6 +16,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+
 // ---------------------------------------------------------------------------
 // Mock state — flipped per-test in beforeEach hooks
 // ---------------------------------------------------------------------------
@@ -86,22 +89,7 @@ let mockActiveConnectionsByProvider: Record<string, MockConnectionRow[]> = {};
 let mockAllConnections: Record<string, MockConnectionRow[]> = {};
 let mockApps: Record<string, unknown> = {};
 let mockTokenValue = "tok-fake";
-let platformAvailable = true;
-let cloudAssistantId: string | null = "assistant-1";
-let mockFetchImpl: (
-  path: string,
-  init?: RequestInit,
-) => Promise<{
-  ok: boolean;
-  status: number;
-  json: () => Promise<unknown>;
-  text: () => Promise<string>;
-}> = async () => ({
-  ok: true,
-  status: 200,
-  json: async () => ({}),
-  text: async () => "",
-});
+const seedCloud = useCloudIdentity();
 let mockResolveResponse: {
   status: number;
   headers: Record<string, string>;
@@ -172,20 +160,6 @@ mock.module("../../oauth/manual-token-connection.js", () => ({
   },
 }));
 
-mock.module("../../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => {
-      if (!platformAvailable) {
-        return null;
-      }
-      return {
-        cloudAssistantId,
-        fetch: (path: string, init?: RequestInit) => mockFetchImpl(path, init),
-      };
-    },
-  },
-}));
-
 mock.module("../../security/token-manager.js", () => ({
   withValidToken: async <T>(_provider: string, fn: (t: string) => Promise<T>) =>
     fn(mockTokenValue),
@@ -240,14 +214,7 @@ beforeEach(() => {
   mockAllConnections = {};
   mockApps = {};
   mockTokenValue = "tok-fake";
-  platformAvailable = true;
-  cloudAssistantId = "assistant-1";
-  mockFetchImpl = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({}),
-    text: async () => "",
-  });
+  seedCloud("assistant-1");
   mockResolveResponse = { status: 200, headers: {}, body: { ok: true } };
   mockResolveRequests = [];
   mockSyncManualTokenCalls = [];
@@ -326,12 +293,7 @@ describe("POST oauth/disconnect", () => {
 
   test("managed mode with no active connections raises NotFound", async () => {
     seedServiceModes({ "google-oauth": "managed" });
-    mockFetchImpl = async () => ({
-      ok: true,
-      status: 200,
-      json: async () => [],
-      text: async () => "[]",
-    });
+    mockHttp().on("https://platform.a/", { body: [] });
     await expect(
       getRoute("POST", "oauth/disconnect").handler(
         makeArgs({ body: { provider: "google" } }),

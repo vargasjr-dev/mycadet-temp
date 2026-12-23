@@ -15,14 +15,11 @@
  * cached email snapshot: the provider check lives in the TTL-cached remote
  * bucket, so without the invalidation the channel badge serves the
  * pre-write verdict for the rest of the TTL.
- *
- * One file, one set of module mocks: mock.module is process-wide across
- * co-run test files, so the registered-inbox / cloud-client mocks here must
- * carry the full surface every module under test imports.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
 
 // ---------------------------------------------------------------------------
@@ -36,6 +33,7 @@ let registeredInbox:
 
 let lastResolveOpts: { fresh?: boolean };
 
+const seedCloud = useCloudIdentity();
 let storedKeys: Record<string, string>;
 
 let emailAddressListResult:
@@ -61,25 +59,6 @@ mock.module("./registered-inbox.js", () => ({
   },
   listEmailAddresses: async () => emailAddressListResult,
   invalidateRegisteredInboxCache: () => {},
-}));
-
-mock.module("../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () =>
-      cloudStatusResponse === null
-        ? null
-        : {
-            cloudAssistantId: "asst_1",
-            fetch: async (url: string) => {
-              cloudFetchCalls.push(url);
-              return {
-                ok: cloudStatusResponse.ok,
-                status: cloudStatusResponse.status,
-                json: async () => cloudStatusResponse.body,
-              };
-            },
-          },
-  },
 }));
 
 mock.module("../daemon/handlers/config-channels.js", () => ({
@@ -118,7 +97,11 @@ afterEach(() => {
 beforeEach(() => {
   registeredInbox = { status: "unregistered" };
   lastResolveOpts = {};
-  storedKeys = useMemorySecureKeys();
+  storedKeys = seedCloud("asst_1");
+  mockHttp().on("https://platform.a/", ({ url }) => {
+    cloudFetchCalls.push(url.slice("https://platform.a".length));
+    return cloudStatusResponse;
+  });
   emailAddressListResult = {
     ok: true,
     addresses: [{ id: "ea_1", address: "bot@mycadet.bot" }],

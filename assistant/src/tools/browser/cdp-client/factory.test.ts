@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import { captureLogs } from "../../../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
-import type { HostBrowserProxy } from "../../../daemon/host-browser-proxy.js";
+import { HostBrowserProxy } from "../../../daemon/host-browser-proxy.js";
 import type { ToolContext } from "../../types.js";
 import { CdpError } from "./errors.js";
 
@@ -166,26 +166,7 @@ captureLogs((level, args) => {
   }
 });
 
-/** Mutable singleton proxy. Tests set this to control extension availability. */
-let mockSingletonProxy: HostBrowserProxy | null = null;
-
-const { HostBrowserProxy: RealHostBrowserProxy } =
-  await import("../../../daemon/host-browser-proxy.js");
-
-/** Default proxy that reports unavailable — used when no test override is set. */
-const unavailableFallback = makeUnavailableProxy();
-
-mock.module("../../../daemon/host-browser-proxy.js", () => ({
-  HostBrowserProxy: {
-    get instance() {
-      return mockSingletonProxy ?? unavailableFallback;
-    },
-    reset() {
-      mockSingletonProxy = null;
-    },
-  },
-}));
-
+afterEach(() => HostBrowserProxy.disposeInstance());
 // Import under test AFTER mock.module calls so that the factory's
 // top-level imports resolve to our fakes.
 const {
@@ -205,7 +186,6 @@ const {
 
 /**
  * Minimal ToolContext suitable for factory tests.
- * Extension availability is controlled via `mockSingletonProxy`.
  */
 function makeContext(
   overrides: Partial<ToolContext> & { conversationId: string },
@@ -218,7 +198,7 @@ function makeContext(
  * Both isAvailable() and hasExtensionClient() return true.
  */
 function makeAvailableProxy(): HostBrowserProxy {
-  const proxy = new RealHostBrowserProxy();
+  const proxy = HostBrowserProxy.instance;
   proxy.request = mock<HostBrowserProxy["request"]>(async () => ({
     content: "{}",
     isError: false,
@@ -233,7 +213,7 @@ function makeAvailableProxy(): HostBrowserProxy {
  * (no Chrome Extension). isAvailable() is true but hasExtensionClient() is false.
  */
 function makeMacosBridgeOnlyProxy(): HostBrowserProxy {
-  const proxy = new RealHostBrowserProxy();
+  const proxy = HostBrowserProxy.instance;
   proxy.request = mock<HostBrowserProxy["request"]>(async () => ({
     content: "{}",
     isError: false,
@@ -248,7 +228,7 @@ function makeMacosBridgeOnlyProxy(): HostBrowserProxy {
  * (proxy exists but no client of any kind is connected).
  */
 function makeUnavailableProxy(): HostBrowserProxy {
-  const proxy = new RealHostBrowserProxy();
+  const proxy = HostBrowserProxy.instance;
   proxy.request = mock<HostBrowserProxy["request"]>(async () => ({
     content: "{}",
     isError: false,
@@ -293,14 +273,13 @@ describe("getCdpClient", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   // ── Candidate selection (kind reported before first send) ────────────
 
   test("routes to ExtensionCdpClient when hostBrowserProxy is set and available", async () => {
     const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "test-convo",
     });
@@ -334,8 +313,8 @@ describe("getCdpClient", () => {
   });
 
   test("skips extension when hostBrowserProxy is present but unavailable", async () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "disconnected-proxy",
     });
@@ -356,8 +335,8 @@ describe("getCdpClient", () => {
 
   test("skips extension but uses cdp-inspect when proxy unavailable and cdp-inspect enabled", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "disconnected-inspect",
     });
@@ -376,8 +355,8 @@ describe("getCdpClient", () => {
 
   test("extension wins even when cdpInspect is enabled", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "ext-wins",
     });
@@ -460,8 +439,8 @@ describe("getCdpClient", () => {
   // ── Backwards compatibility: omitted mode behaves as auto ───────────
 
   test("getCdpClient without options behaves identically to auto mode", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "no-opts",
     });
@@ -488,8 +467,8 @@ describe("getCdpClient", () => {
   // ── send() forwarding ────────────────────────────────────────────────
 
   test("forwards send() through the manager to the extension-backed client", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "send-ext",
     });
@@ -635,8 +614,8 @@ describe("getCdpClient", () => {
   });
 
   test("dispose() on an extension-backed client tears down the extension client", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "dispose-ext",
     });
@@ -704,8 +683,8 @@ describe("getCdpClient", () => {
   });
 
   test("context with transportInterface set routes normally to extension backend", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-ext",
       transportInterface: "macos",
@@ -757,7 +736,7 @@ describe("getCdpClient", () => {
     // ToolContext through to ExtensionCdpClient on every candidate-list path
     // so the actor identity reaches the proxy at request time.
     const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "actor-bound",
       sourceActorPrincipalId: "user-actor-1",
@@ -778,7 +757,7 @@ describe("getCdpClient", () => {
 
   test("threads targetClientId from options into createExtensionCdpClient", async () => {
     const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "targeted-client",
       sourceActorPrincipalId: "user-actor-1",
@@ -822,7 +801,7 @@ describe("getCdpClient", () => {
   test("auto mode + targetClientId + extension available → routes only to extension, no other backends tried", async () => {
     setCdpInspectEnabled(true); // cdp-inspect would normally be in the candidate list
     const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "auto-targeted-ext-available",
       sourceActorPrincipalId: "actor-42",
@@ -861,12 +840,11 @@ describe("buildCandidateList", () => {
     setDesktopAutoConfig({ enabled: true, cooldownMs: 30_000 });
     _resetDesktopAutoCooldown();
     _resetHostBridgeCooldown();
-    mockSingletonProxy = null;
   });
 
   test("includes extension candidate when proxy is present and available", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "candidates-ext",
     });
@@ -880,8 +858,8 @@ describe("buildCandidateList", () => {
   });
 
   test("excludes extension candidate when proxy is present but unavailable", () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "candidates-no-ext",
     });
@@ -897,8 +875,8 @@ describe("buildCandidateList", () => {
     // The bridge gets its own first-class candidate kind — it must NOT be
     // labelled "extension" (it routes raw CDP through localhost:9222 on the
     // host and cannot serve Cadet.* pseudo-methods).
-    const fakeProxy = makeMacosBridgeOnlyProxy();
-    mockSingletonProxy = fakeProxy;
+    makeMacosBridgeOnlyProxy();
+
     const ctx = makeContext({
       conversationId: "candidates-macos-bridge-only",
     });
@@ -911,7 +889,7 @@ describe("buildCandidateList", () => {
   });
 
   test("host-bridge candidate is absent when an extension is connected", () => {
-    mockSingletonProxy = makeAvailableProxy();
+    makeAvailableProxy();
     const ctx = makeContext({ conversationId: "candidates-ext-no-bridge" });
 
     const candidates = buildCandidateList(ctx);
@@ -921,7 +899,7 @@ describe("buildCandidateList", () => {
   });
 
   test("host-bridge candidate is absent when the proxy is unavailable", () => {
-    mockSingletonProxy = makeUnavailableProxy();
+    makeUnavailableProxy();
     const ctx = makeContext({ conversationId: "candidates-no-bridge" });
 
     const candidates = buildCandidateList(ctx);
@@ -931,7 +909,7 @@ describe("buildCandidateList", () => {
   });
 
   test("host-bridge candidate is skipped while the bridge cooldown is active", () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const ctx = makeContext({ conversationId: "candidates-bridge-cooldown" });
 
     recordHostBridgeCooldown();
@@ -945,7 +923,7 @@ describe("buildCandidateList", () => {
   });
 
   test("host-bridge cooldown is independent of the desktop-auto cooldown", () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const ctx = makeContext({
       conversationId: "candidates-bridge-cooldown-independent",
       transportInterface: "macos",
@@ -963,7 +941,7 @@ describe("buildCandidateList", () => {
   test("host-bridge cooldown is scoped per actor", () => {
     // One actor's missing debug port must not suppress another actor's
     // only route to their own Chrome on a multi-actor cloud daemon.
-    mockSingletonProxy = makeActorScopedProxy({
+    makeActorScopedProxy({
       extensionActors: [],
       bridgeActors: ["actor-a", "actor-b"],
     });
@@ -993,7 +971,7 @@ describe("buildCandidateList", () => {
   });
 
   test("ordering on a macOS turn with bridge only: host-bridge > cdp-inspect > local", () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const ctx = makeContext({
       conversationId: "candidates-bridge-order",
       transportInterface: "macos",
@@ -1010,7 +988,7 @@ describe("buildCandidateList", () => {
 
   test("host-bridge create() threads proxy + actor and never reads pinned tabs", () => {
     const fakeProxy = makeMacosBridgeOnlyProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "candidates-bridge-create",
       sourceActorPrincipalId: "actor-1",
@@ -1031,7 +1009,7 @@ describe("buildCandidateList", () => {
     // Actor A has an extension; actor B has only the bridge. B's
     // conversation must get the host-bridge candidate, not an
     // extension-labelled client that the proxy would route to B's bridge.
-    mockSingletonProxy = makeActorScopedProxy({
+    makeActorScopedProxy({
       extensionActors: ["actor-a"],
       bridgeActors: ["actor-b"],
     });
@@ -1047,7 +1025,7 @@ describe("buildCandidateList", () => {
   });
 
   test("multi-actor: the extension owner still gets the extension candidate", () => {
-    mockSingletonProxy = makeActorScopedProxy({
+    makeActorScopedProxy({
       extensionActors: ["actor-a"],
       bridgeActors: ["actor-b"],
     });
@@ -1063,7 +1041,7 @@ describe("buildCandidateList", () => {
   });
 
   test("multi-actor: actor with no clients at all gets neither proxy candidate", () => {
-    mockSingletonProxy = makeActorScopedProxy({
+    makeActorScopedProxy({
       extensionActors: ["actor-a"],
       bridgeActors: ["actor-b"],
     });
@@ -1094,8 +1072,8 @@ describe("buildCandidateList", () => {
 
   test("candidate order: extension > cdp-inspect > local when all present", () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "candidates-all",
     });
@@ -1120,8 +1098,8 @@ describe("buildCandidateList", () => {
   // ── targetClientId: no-fallback single-extension list (Fix 2) ────────
 
   test("targetClientId: returns a single extension candidate when extension is available", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({ conversationId: "target-with-ext" });
 
     const candidates = buildCandidateList(ctx, "host-client-42");
@@ -1149,7 +1127,7 @@ describe("buildCandidateList", () => {
 
   test("targetClientId: threads targetClientId into the extension candidate's create() call", async () => {
     const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+
     const ctx = makeContext({
       conversationId: "target-threads-id",
       sourceActorPrincipalId: "actor-1",
@@ -1191,12 +1169,10 @@ describe("buildChainedClient failover", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   test("fails over from extension to local on transport_error", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension client fail with transport_error
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1236,8 +1212,7 @@ describe("buildChainedClient failover", () => {
 
   test("fails over from extension to cdp-inspect to local on transport errors", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail with transport_error
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1285,7 +1260,7 @@ describe("buildChainedClient failover", () => {
   });
 
   test("fails over from host-bridge to local and records the bridge cooldown", async () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
 
     // Bridge fails like Chrome without a debug port: structured
     // "unreachable" envelope → transport_error.
@@ -1323,7 +1298,7 @@ describe("buildChainedClient failover", () => {
   });
 
   test("host-bridge failover records the cooldown under the failing actor only", async () => {
-    mockSingletonProxy = makeActorScopedProxy({
+    makeActorScopedProxy({
       extensionActors: [],
       bridgeActors: ["actor-a", "actor-b"],
     });
@@ -1360,7 +1335,7 @@ describe("buildChainedClient failover", () => {
   });
 
   test("sticky host-bridge client rejects tab operations with a clear error", async () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const ctx = makeContext({ conversationId: "bridge-tab-ops" });
 
     const client = getCdpClient(ctx);
@@ -1376,8 +1351,7 @@ describe("buildChainedClient failover", () => {
 
   test("does NOT fail over on cdp_error -- propagates immediately", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail with cdp_error (not transport_error)
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1441,8 +1415,7 @@ describe("buildChainedClient failover", () => {
 
   test("backend becomes sticky after first successful command", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail on first call with transport_error
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1519,8 +1492,7 @@ describe("buildChainedClient failover", () => {
   });
 
   test("kind reflects the active backend after failover", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1549,8 +1521,7 @@ describe("buildChainedClient failover", () => {
   });
 
   test("dispose cleans up failed backends from failover chain", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -1599,7 +1570,6 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   // ── buildCandidateList with desktopAuto ─────────────────────────────
@@ -1619,8 +1589,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with extension available: extension > cdp-inspect > local", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-all",
       transportInterface: "macos",
@@ -1636,8 +1606,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with registry-routed proxy unavailable skips desktop-auto cdp-inspect (extension intent)", () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-proxy-unavailable-no-inspect",
       transportInterface: "macos",
@@ -1652,8 +1622,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with singleton proxy unavailable still includes desktop-auto cdp-inspect", () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-proxy-unavailable-inspect-allowed",
       transportInterface: "macos",
@@ -1683,8 +1653,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with extension available still includes cdp-inspect as fallback", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-ext-available-inspect-fallback",
       transportInterface: "macos",
@@ -1836,8 +1806,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with registry-routed proxy unavailable still tries cdp-inspect (desktop-auto)", async () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-proxy-unavail-route",
       transportInterface: "macos",
@@ -1859,8 +1829,8 @@ describe("desktop-auto cdp-inspect (macOS)", () => {
   });
 
   test("macOS turn with singleton proxy unavailable still tries cdp-inspect (desktop-auto)", async () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-proxy-unavail-local",
       transportInterface: "macos",
@@ -1955,14 +1925,13 @@ describe("pinned-mode selection", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   // ── Pinned extension ────────────────────────────────────────────────
 
   test("pinned extension mode routes to extension when proxy is available", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "pinned-ext",
     });
@@ -2000,8 +1969,8 @@ describe("pinned-mode selection", () => {
   });
 
   test("pinned extension mode throws when proxy is present but unavailable", () => {
-    const fakeProxy = makeUnavailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeUnavailableProxy();
+
     const ctx = makeContext({
       conversationId: "pinned-ext-unavail",
     });
@@ -2022,8 +1991,7 @@ describe("pinned-mode selection", () => {
   });
 
   test("pinned extension mode does NOT fall back to local on transport error", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail with transport_error
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -2113,8 +2081,8 @@ describe("pinned-mode selection", () => {
   // ── Pinned local ────────────────────────────────────────────────────
 
   test("pinned local mode routes to local", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "pinned-local",
     });
@@ -2172,12 +2140,11 @@ describe("buildPinnedCandidateList", () => {
     setDesktopAutoConfig({ enabled: true, cooldownMs: 30_000 });
     _resetDesktopAutoCooldown();
     _resetHostBridgeCooldown();
-    mockSingletonProxy = null;
   });
 
   test("extension mode produces single extension candidate", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "bpl-ext",
     });
@@ -2233,8 +2200,8 @@ describe("buildPinnedCandidateList", () => {
     // This is the bug case: isAvailable() = true but hasExtensionClient() = false.
     // Before the fix, this would build an extension candidate that silently
     // dispatched to the macOS bridge and failed with a misleading localhost:9222 error.
-    const fakeProxy = makeMacosBridgeOnlyProxy();
-    mockSingletonProxy = fakeProxy;
+    makeMacosBridgeOnlyProxy();
+
     const ctx = makeContext({ conversationId: "bpl-ext-macos-bridge-only" });
 
     try {
@@ -2249,7 +2216,7 @@ describe("buildPinnedCandidateList", () => {
   });
 
   test("host-bridge mode produces single host-bridge candidate when bridge-only", () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const ctx = makeContext({ conversationId: "bpl-bridge" });
 
     const candidates = buildPinnedCandidateList(ctx, "host-bridge");
@@ -2260,7 +2227,7 @@ describe("buildPinnedCandidateList", () => {
   });
 
   test("host-bridge mode throws with diagnostics when proxy is unavailable", () => {
-    mockSingletonProxy = makeUnavailableProxy();
+    makeUnavailableProxy();
     const ctx = makeContext({ conversationId: "bpl-bridge-absent" });
 
     try {
@@ -2282,7 +2249,7 @@ describe("buildPinnedCandidateList", () => {
     // available. Throwing trips acquireCdpClientWithMode's sticky-fallback
     // retry, which clears the memo and re-runs auto so the conversation
     // upgrades to the extension candidate.
-    mockSingletonProxy = makeAvailableProxy();
+    makeAvailableProxy();
     const ctx = makeContext({ conversationId: "bpl-bridge-ext-upgrade" });
 
     try {
@@ -2312,13 +2279,11 @@ describe("attempt diagnostics", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   test("exhausted candidates error includes full attempt diagnostics", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -2399,8 +2364,7 @@ describe("attempt diagnostics", () => {
   });
 
   test("successful fallback still records diagnostics for failed candidates", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -2435,8 +2399,7 @@ describe("attempt diagnostics", () => {
 
   test("auto-mode fallback log includes candidate sequence and failure reasons", async () => {
     setCdpInspectEnabled(true);
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -2604,12 +2567,10 @@ describe("no-fallback guarantees", () => {
     setDesktopAutoConfig({ enabled: true, cooldownMs: 30_000 });
     _resetDesktopAutoCooldown();
     logWarnCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   test("pinned extension: only one candidate is ever constructed", async () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
 
     // Make extension fail
     createExtensionCdpClientMock.mockImplementationOnce(
@@ -2730,14 +2691,13 @@ describe("macOS host-browser proxy without extension registry", () => {
     _resetHostBridgeCooldown();
     logWarnCalls.length = 0;
     logDebugCalls.length = 0;
-    mockSingletonProxy = null;
   });
 
   test("macOS turn with SSE-provisioned hostBrowserProxy selects extension backend", async () => {
     // Simulates macOS provisioning a HostBrowserProxy via SSE (no extension
     // registry connection). The proxy is available so extension is selected.
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-sse-proxy",
       transportInterface: "macos",
@@ -2756,8 +2716,8 @@ describe("macOS host-browser proxy without extension registry", () => {
   });
 
   test("macOS turn with both proxy and cdp-inspect produces deterministic 3-candidate chain", () => {
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "macos-deterministic",
       transportInterface: "macos",
@@ -2790,8 +2750,8 @@ describe("macOS host-browser proxy without extension registry", () => {
     // Verify non-macOS interfaces are unaffected by the macOS host-browser
     // enablement — proxy presence drives extension selection regardless of
     // interface.
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({
       conversationId: "non-macos-proxy",
       transportInterface: "cli",
@@ -2813,8 +2773,8 @@ describe("macOS host-browser proxy without extension registry", () => {
     // client and must forward setCdpSessionId calls to the underlying
     // extension client — otherwise --new-tab would silently fail to
     // re-target CDP commands.
-    const fakeProxy = makeAvailableProxy();
-    mockSingletonProxy = fakeProxy;
+    makeAvailableProxy();
+
     const ctx = makeContext({ conversationId: "set-session-id-test" });
     const client = getCdpClient(ctx);
     // The scopedClient should expose setCdpSessionId (which it didn't
@@ -2842,12 +2802,11 @@ describe("native renderer browser compatibility", () => {
     setDesktopAutoConfig({ enabled: true, cooldownMs: 30_000 });
     _resetDesktopAutoCooldown();
     _resetHostBridgeCooldown();
-    mockSingletonProxy = null;
   });
   test.each(["macos", "windows"] as const)(
     "%s web renderer sends CDP to the connected host bridge",
     async (clientOs) => {
-      mockSingletonProxy = makeMacosBridgeOnlyProxy();
+      makeMacosBridgeOnlyProxy();
       const client = getCdpClient(
         makeContext({
           conversationId: "conv-native",
@@ -2886,7 +2845,7 @@ describe("native renderer browser compatibility", () => {
   );
 
   test("explicit Playwright choice overrides the native browser default", async () => {
-    mockSingletonProxy = makeMacosBridgeOnlyProxy();
+    makeMacosBridgeOnlyProxy();
     const client = getCdpClient(
       makeContext({
         conversationId: "conv-native",

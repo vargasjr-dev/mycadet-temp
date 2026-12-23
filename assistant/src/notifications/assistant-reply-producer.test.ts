@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import pino from "pino";
 import { z } from "zod";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { MESSAGE_KEYS } from "../i18n/index.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
@@ -145,39 +147,7 @@ useGuardianDeliveryRequests(async () => {
     : null;
 });
 
-// Defaults to unattended, so every other case in this file exercises the
-// unsuppressed path.
-let desktopAttended = false;
-let desktopPresenceShouldThrow = false;
-const desktopPresenceArgs: unknown[][] = [];
-const realDesktopPresence = await import("../runtime/desktop-presence.js");
-mock.module("../runtime/desktop-presence.js", () => ({
-  ...realDesktopPresence,
-  isDesktopAttended: (...args: unknown[]) => {
-    desktopPresenceArgs.push(args);
-    if (desktopPresenceShouldThrow) {
-      throw new Error("simulated presence read failure");
-    }
-    return desktopAttended;
-  },
-}));
-
-// Defaults to unfocused, so every other case in this file exercises the
-// unsuppressed path.
-let webFocused = false;
-let webPresenceShouldThrow = false;
-const webPresenceArgs: unknown[][] = [];
-const realWebPresence = await import("../runtime/web-presence.js");
-mock.module("../runtime/web-presence.js", () => ({
-  ...realWebPresence,
-  isWebConversationFocused: (...args: unknown[]) => {
-    webPresenceArgs.push(args);
-    if (webPresenceShouldThrow) {
-      throw new Error("simulated presence read failure");
-    }
-    return webFocused;
-  },
-}));
+const presence = useClientPresence();
 
 const realAttentionStore =
   await import("../persistence/conversation-attention-store.js");
@@ -370,13 +340,8 @@ beforeEach(() => {
   guardianPrincipalId = "guardian-1";
   guardianLookupGate = undefined;
   onGuardianLookup = () => {};
-  desktopPresenceArgs.length = 0;
-  webPresenceArgs.length = 0;
   assistantAttachments = [];
-  desktopAttended = false;
-  desktopPresenceShouldThrow = false;
-  webFocused = false;
-  webPresenceShouldThrow = false;
+  presence.focusedConversationId = null;
   getConversationShouldThrow = false;
   conversationRow = makeConversation();
   assistantRow = makeAssistantRow([
@@ -695,7 +660,7 @@ describe("emitAssistantReplyNotification", () => {
   // so the producer's contract here is the hint it emits, not the silence.
   describe("desktop presence", () => {
     beforeEach(() => {
-      desktopAttended = true;
+      presence.desktopAttended = true;
     });
 
     for (const [name, makeRow] of [
@@ -708,25 +673,37 @@ describe("emitAssistantReplyNotification", () => {
 
         expect(emitCalls).toHaveLength(1);
         expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
-        expect(desktopPresenceArgs).toEqual([]);
+        expect(presence.reads.filter((id) => id !== "web")).toEqual([]);
       });
     }
 
     test("ignores whole-computer presence even when its read would fail", async () => {
       initiatingRow = makeMacOriginatedMessage();
-      desktopPresenceShouldThrow = true;
+      presence.failDesktop = true;
       await run();
 
       expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
-      expect(desktopPresenceArgs).toEqual([]);
+      expect(presence.reads.filter((id) => id !== "web")).toEqual([]);
       expect(warnCalls).toHaveLength(0);
     });
   });
 
   describe("web presence", () => {
+    const presenceWarnings: unknown[][] = [];
+    captureLogs((level, args, name) => {
+      if (level === "warn" && name === "web-presence") {
+        presenceWarnings.push(args);
+      }
+    });
+    test("another user's focused tab does not suppress the guardian's notification", async () => {
+      presence.actorPrincipalId = "other-user";
+      await run();
+      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+    });
     beforeEach(() => {
+      presenceWarnings.length = 0;
       initiatingRow = makeWebOriginatedMessage();
-      webFocused = true;
+      presence.focusedConversationId = CONVERSATION_ID;
     });
 
     test("marks the signal source-active while a web tab reports itself focused on this conversation", async () => {
@@ -736,9 +713,7 @@ describe("emitAssistantReplyNotification", () => {
       expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(true);
       // Scoped to this conversation, unlike desktop attendance: a focused tab
       // only speaks for the conversation it is actually looking at.
-      expect(webPresenceArgs).toEqual([
-        [CONVERSATION_ID, { actorPrincipalId: "guardian-1" }],
-      ]);
+      expect(presence.reads).toEqual(["web"]);
     });
 
     test("does not suppress without a resolved recipient", async () => {
@@ -747,11 +722,11 @@ describe("emitAssistantReplyNotification", () => {
 
       expect(emitCalls).toHaveLength(1);
       expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
-      expect(webPresenceArgs).toEqual([]);
+      expect(presence.reads).not.toContain("web");
     });
 
     test("leaves the signal live when no web tab is focused on this conversation", async () => {
-      webFocused = false;
+      presence.focusedConversationId = null;
 
       await run();
 
@@ -760,13 +735,13 @@ describe("emitAssistantReplyNotification", () => {
     });
 
     test("leaves the signal live when the web presence read throws", async () => {
-      webPresenceShouldThrow = true;
+      presence.failWeb = true;
 
       await run();
 
       expect(emitCalls).toHaveLength(1);
       expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
-      expect(warnCalls).toHaveLength(1);
+      expect(presenceWarnings).toHaveLength(1);
     });
 
     test("marks the signal source-active for a turn opened from the macOS app when a web tab is focused here", async () => {
@@ -776,9 +751,7 @@ describe("emitAssistantReplyNotification", () => {
 
       expect(emitCalls).toHaveLength(1);
       expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(true);
-      expect(webPresenceArgs).toEqual([
-        [CONVERSATION_ID, { actorPrincipalId: "guardian-1" }],
-      ]);
+      expect(presence.reads).toEqual(["web"]);
     });
   });
 

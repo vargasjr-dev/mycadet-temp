@@ -20,11 +20,18 @@ import {
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { useFirstMessage } from "../__tests__/helpers/first-message.js";
+import { usePersonaFile } from "../__tests__/helpers/persona-file.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type {
   CredentialHealthReport,
   CredentialHealthResult,
 } from "../credential-health/credential-health-service.js";
+import {
+  clearLifecycleQuiesce,
+  setLifecycleQuiesce,
+} from "../persistence/lifecycle-quiesce.js";
+import { GUARDIAN_PERSONA_TEMPLATE } from "../prompts/persona-resolver.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
@@ -71,17 +78,8 @@ setBroadcastOverrideForTesting((msg: BroadcastedMessage) => {
 });
 setHubPublishOverrideForTesting(publishSpy);
 
-let preFirstMessageGateOpen = true;
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
-
-// Default the warm-pool gate to OPEN for existing tests — they predate
-// the gate and expect heartbeat/filing/etc. to run on every tick. Tests
-// that specifically exercise the gate path override this mock locally.
-mock.module("../runtime/pre-first-message-gate.js", () => ({
-  hasReceivedUserMessage: () => preFirstMessageGateOpen,
-  _resetPreFirstMessageGateCacheForTests: () => {},
-}));
-
+const setReceived = useFirstMessage();
 // ── Heartbeat run store mock ───────────────────────────────────────
 const mockInsertPendingHeartbeatRun = mock(() => "mock-run-id");
 const mockStartHeartbeatRun = mock(() => true);
@@ -174,43 +172,7 @@ mock.module("../schedule/recurrence-engine.js", () => ({
   },
 }));
 
-// ── Guardian persona mock ─────────────────────────────────────────
-//
-// `heartbeat-service.isShallowProfile` reads the guardian persona via
-// `resolveGuardianPersona()` and compares against the exported
-// `GUARDIAN_PERSONA_TEMPLATE` scaffold. We mock the module so each
-// test can seed whatever persona content it needs; the scaffold text
-// below is kept byte-identical to the real template in
-// `persona-resolver.ts` so the "scaffold-only" path triggers a match.
-const GUARDIAN_PERSONA_TEMPLATE = `_ Lines starting with _ are comments - they won't appear in the system prompt
-
-# User Profile
-
-Store details about your user here. Edit freely - build this over time as you learn about them. Don't be pushy about seeking details, but when you learn something, write it down. More context makes you more useful.
-
-- Preferred name/reference:
-- Pronouns:
-- Locale:
-- Work role:
-- Goals:
-- Hobbies/fun:
-- Daily tools:
-`;
-
-// `resolveGuardianPersona` returns already-stripped + trimmed content
-// (or null for missing/empty files). Tests mutate this variable to
-// drive `isShallowProfile`.
-let mockGuardianPersona: string | null = null;
-
-mock.module("../prompts/persona-resolver.js", () => ({
-  GUARDIAN_PERSONA_TEMPLATE,
-  resolveGuardianPersona: () => mockGuardianPersona,
-  // buildSystemPrompt now uses resolveUserSlug (for ctx) instead of
-  // resolvePersonaContext — give the mock a noop so the import
-  // doesn't fail.
-  resolveUserSlug: () => null,
-}));
-
+const setPersona = usePersonaFile("default.md");
 // Mock conversation store
 const createdConversations: Array<{ title: string; conversationType: string }> =
   [];
@@ -412,7 +374,7 @@ describe("HeartbeatService", () => {
     createdConversations.length = 0;
     conversationIdCounter = 0;
     mockStoredMessages.length = 0;
-    mockGuardianPersona = null;
+    setPersona(null);
     mockCredentialHealthReport = null;
     mockCheckAllCredentialsFail = false;
     emittedNotificationSignals.length = 0;
@@ -842,21 +804,21 @@ describe("HeartbeatService", () => {
   describe("isShallowProfile", () => {
     test("returns true when IDENTITY.md is template and guardian persona is missing", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = null;
+      setPersona(null);
 
       expect(isShallowProfile()).toBe(true);
     });
 
     test("returns true when IDENTITY.md is template and guardian persona has only scaffold fields", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       expect(isShallowProfile()).toBe(true);
     });
 
     test("returns true when IDENTITY.md is template and guardian persona is empty string", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = "";
+      setPersona("");
 
       expect(isShallowProfile()).toBe(true);
     });
@@ -866,21 +828,22 @@ describe("HeartbeatService", () => {
         join(testWorkspaceDir, "IDENTITY.md"),
         "# IDENTITY.md\n\n- **Name:** Jarvis\n",
       );
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       expect(isShallowProfile()).toBe(false);
     });
 
     test("returns false when guardian persona has real content", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona =
-        "# User Profile\n\n- Preferred name/reference: Alice\n- Work role: designer";
+      setPersona(
+        "# User Profile\n\n- Preferred name/reference: Alice\n- Work role: designer",
+      );
 
       expect(isShallowProfile()).toBe(false);
     });
 
     test("returns false when IDENTITY.md does not exist", () => {
-      mockGuardianPersona = null;
+      setPersona(null);
 
       expect(isShallowProfile()).toBe(false);
     });
@@ -889,7 +852,7 @@ describe("HeartbeatService", () => {
   describe("relationship-depth prompt injection", () => {
     test("includes <relationship-depth> when profile is shallow", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       const service = createService();
       const { prompt, includedReengagement } =
@@ -905,7 +868,7 @@ describe("HeartbeatService", () => {
         join(testWorkspaceDir, "IDENTITY.md"),
         "# IDENTITY.md\n\n- **Name:** Jarvis\n",
       );
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       const service = createService();
       const { prompt, includedReengagement } =
@@ -917,7 +880,7 @@ describe("HeartbeatService", () => {
 
     test("omits <relationship-depth> when cooldown has not elapsed", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
       // Write a recent timestamp to simulate cooldown not elapsed
       writeFileSync(
         join(testWorkspaceDir, ".reengagement-ts"),
@@ -934,7 +897,7 @@ describe("HeartbeatService", () => {
 
     test("includes <relationship-depth> when cooldown has elapsed", () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
       // Write a timestamp from 19 hours ago
       const nineteenHoursAgo = Date.now() - 19 * 60 * 60 * 1000;
       writeFileSync(
@@ -952,7 +915,7 @@ describe("HeartbeatService", () => {
 
     test("does not record timestamp when processMessage fails", async () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       const service = createService({
         processMessage: async () => {
@@ -969,7 +932,7 @@ describe("HeartbeatService", () => {
 
     test("records timestamp after successful delivery", async () => {
       writeFileSync(join(testWorkspaceDir, "IDENTITY.md"), IDENTITY_TEMPLATE);
-      mockGuardianPersona = SCAFFOLD_PERSONA;
+      setPersona(SCAFFOLD_PERSONA);
 
       const service = createService();
       await service.runOnce();
@@ -1869,16 +1832,6 @@ const runStoreStub = {
   getLastHeartbeatRunAt: () => lastRunAtFromHistory,
 };
 
-// Stub the drain quiesce lease so tests can flip it without a database.
-// Defaults to INACTIVE so existing tests keep passing.
-const realLifecycleQuiesce =
-  await import("../persistence/lifecycle-quiesce.js");
-let quiesceLeaseActive = false;
-mock.module("../persistence/lifecycle-quiesce.js", () => ({
-  ...realLifecycleQuiesce,
-  isLifecycleQuiesced: () => quiesceLeaseActive,
-}));
-
 const { HeartbeatConfigSchema } =
   await import("../config/schemas/heartbeat.js");
 // LLM spend per conversation, read by the service through its
@@ -1902,7 +1855,7 @@ describe("heartbeat with stubbed background jobs", () => {
     mock.module("./heartbeat-run-store.js", () => runStoreStub);
     mockCheckAllCredentialsFail = false;
     mockCredentialHealthReport = null;
-    mockGuardianPersona = null;
+    setPersona(null);
   });
   let origWorkspaceDir: string | undefined;
 
@@ -1917,7 +1870,7 @@ describe("heartbeat with stubbed background jobs", () => {
     skipHeartbeatRunCalls.length = 0;
     completeHeartbeatRunCalls.length = 0;
     lastRunAtFromHistory = null;
-    preFirstMessageGateOpen = true;
+
     conversationSpendUsd.clear();
     seedHeartbeat();
     runBackgroundJobImpl = async () => ({
@@ -2065,7 +2018,7 @@ describe("heartbeat with stubbed background jobs", () => {
     });
 
     test("scheduled run skips with reason 'pre_first_user_message' when the user has not yet interacted", async () => {
-      preFirstMessageGateOpen = false;
+      setReceived(false);
       const service = new HeartbeatService();
       // start() seeds `_pendingRunId` via `scheduleNextRun` so the skip is
       // recorded with the pending run id. Without start() the test still
@@ -2092,7 +2045,7 @@ describe("heartbeat with stubbed background jobs", () => {
     });
 
     test("forced run bypasses the pre-first-message gate (manual operator action)", async () => {
-      preFirstMessageGateOpen = false;
+      setReceived(false);
       const service = new HeartbeatService();
 
       await service.runOnce({ force: true });
@@ -2106,7 +2059,7 @@ describe("heartbeat with stubbed background jobs", () => {
     });
 
     test("scheduled run skips with reason 'quiesced' while the drain lease is active", async () => {
-      quiesceLeaseActive = true;
+      setLifecycleQuiesce();
       const service = new HeartbeatService();
       service.start();
       skipHeartbeatRunCalls.length = 0;
@@ -2121,12 +2074,12 @@ describe("heartbeat with stubbed background jobs", () => {
         );
       } finally {
         await service.stop();
-        quiesceLeaseActive = false;
+        clearLifecycleQuiesce();
       }
     });
 
     test("forced run bypasses the quiesce gate (manual operator action)", async () => {
-      quiesceLeaseActive = true;
+      setLifecycleQuiesce();
       const service = new HeartbeatService();
 
       try {
@@ -2137,7 +2090,7 @@ describe("heartbeat with stubbed background jobs", () => {
           false,
         );
       } finally {
-        quiesceLeaseActive = false;
+        clearLifecycleQuiesce();
       }
     });
 

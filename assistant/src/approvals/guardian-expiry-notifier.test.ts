@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { initializeDb } from "../persistence/db-init.js";
 
@@ -19,20 +20,15 @@ import { initializeDb } from "../persistence/db-init.js";
 // best-effort path.
 const deliveredReplies: Array<{
   url: string;
-  payload: { chatId: string; text: string; assistantId?: string };
+  payload: { chatId: string; text?: string; assistantId?: string };
 }> = [];
 let deliveryError: Error | null = null;
-mock.module("../runtime/gateway-client.js", () => ({
-  deliverChannelReply: async (
-    url: string,
-    payload: { chatId: string; text: string; assistantId?: string },
-  ) => {
-    if (deliveryError) {
-      throw deliveryError;
-    }
-    deliveredReplies.push({ url, payload });
-  },
-}));
+useChannelDeliveries(async (url: string, payload) => {
+  if (deliveryError) {
+    throw deliveryError;
+  }
+  deliveredReplies.push({ url, payload });
+});
 
 // Capture hub broadcasts (interaction_resolved) emitted by pendingInteractions.
 const broadcasts: Array<Record<string, unknown>> = [];

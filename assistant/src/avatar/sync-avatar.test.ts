@@ -26,7 +26,8 @@ import { AvatarState } from "@mycadet/avatar-manifest";
 import { NOTIFICATION_AVATAR_SPEC_VERSION } from "@mycadet/avatar-manifest/notification-avatar";
 import { z } from "zod";
 
-import * as realCloudClient from "../cloud/client.js";
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import * as realAvatarManifest from "./avatar-manifest.js";
 import * as realEnsureRaster from "./ensure-raster.js";
 import * as realResvgLazy from "./resvg-lazy.js";
@@ -40,17 +41,12 @@ import * as realResvgLazy from "./resvg-lazy.js";
 const REAL_AVATAR_MANIFEST = { ...realAvatarManifest };
 const REAL_ENSURE_RASTER = { ...realEnsureRaster };
 const REAL_RESVG_LAZY = { ...realResvgLazy };
-const REAL_PLATFORM_CLIENT = { ...realCloudClient };
 const realReadContainedAvatarRaster =
   REAL_ENSURE_RASTER.readContainedAvatarRaster;
 
 let mockState: AvatarState;
 let mockRasterPath: string | null;
-let mockClient: {
-  baseUrl: string;
-  cloudAssistantId: string;
-  fetch: (path: string, init: RequestInit) => Promise<Response>;
-} | null;
+const seedCloud = useCloudIdentity();
 /** Manifest states the accent backfill persisted during a test. */
 let manifestWrites: AvatarState[] = [];
 let mockResvgAvailable = false;
@@ -60,10 +56,6 @@ let lastResvgSvg = "";
 let rasterCalls = 0;
 
 function installMocks(): void {
-  mock.module("../cloud/client.js", () => ({
-    CadetCloudClient: { create: async () => mockClient },
-  }));
-
   mock.module("./avatar-manifest.js", () => ({
     readAvatarState: () => mockState,
     computeImageMeta: (path: string) => {
@@ -111,7 +103,6 @@ function installMocks(): void {
 }
 
 function restoreRealModules(): void {
-  mock.module("../cloud/client.js", () => REAL_PLATFORM_CLIENT);
   mock.module("./avatar-manifest.js", () => REAL_AVATAR_MANIFEST);
   mock.module("./ensure-raster.js", () => REAL_ENSURE_RASTER);
   mock.module("./resvg-lazy.js", () => REAL_RESVG_LAZY);
@@ -223,15 +214,20 @@ interface Patch {
 let patches: Patch[];
 let respond: () => Response;
 
-function makeClient(assistantId = "asst-1", baseUrl = "https://platform.a") {
-  return {
-    baseUrl,
-    cloudAssistantId: assistantId,
-    fetch: async (path: string, init: RequestInit) => {
-      patches.push({ path, body: JSON.parse(z.string().parse(init.body)) });
-      return respond();
-    },
-  };
+function capturePatches() {
+  mockHttp().on({ method: "PATCH" }, ({ url, body }) => {
+    patches.push({
+      path: new URL(url).pathname,
+      body: z
+        .object({
+          avatar_base64: z.string().nullable(),
+          notification_avatar_base64: z.string().nullable().optional(),
+        })
+        .passthrough()
+        .parse(body),
+    });
+    return respond();
+  });
 }
 
 async function settle(): Promise<void> {
@@ -250,7 +246,8 @@ describe("syncAvatarToCloud", () => {
     manifestWrites = [];
     rasterCalls = 0;
     respond = () => new Response("{}", { status: 200 });
-    mockClient = makeClient();
+    seedCloud();
+    capturePatches();
     mockResvgAvailable = false;
     mockRenderThrows = false;
     mockRenderedPng = Buffer.from("small");
@@ -301,7 +298,7 @@ describe("syncAvatarToCloud", () => {
   test("re-registering to another assistant id re-sends the same raster", async () => {
     syncAvatarToCloud();
     await settle();
-    mockClient = makeClient("asst-2");
+    seedCloud("asst-2");
     syncAvatarToCloud();
     await settle();
     syncAvatarToCloud();
@@ -745,7 +742,7 @@ describe("syncAvatarToCloud", () => {
     await settle();
 
     _resetSyncAvatarStateForTests();
-    mockClient = makeClient("asst-2");
+    seedCloud("asst-2");
     syncAvatarToCloud();
     await settle();
 
@@ -871,10 +868,10 @@ describe("syncAvatarToCloud", () => {
   });
 
   test("no-op without a cloud client or assistant id", async () => {
-    mockClient = null;
+    seedCloud(null);
     syncAvatarToCloud();
     await settle();
-    mockClient = makeClient("");
+    seedCloud("");
     syncAvatarToCloud();
     await settle();
 

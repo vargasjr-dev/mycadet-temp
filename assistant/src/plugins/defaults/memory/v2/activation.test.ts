@@ -16,6 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
@@ -74,8 +75,7 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   },
 }));
 
-class MockQdrantClient {
-  constructor(_opts: unknown) {}
+class QdrantResponses {
   async collectionExists(_name: string) {
     return { exists: true };
   }
@@ -103,9 +103,7 @@ class MockQdrantClient {
   }
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: MockQdrantClient,
-}));
+useQdrantRequests(new QdrantResponses());
 
 // Reranker mock — keeps the activation tests hermetic when rerank.enabled is
 // flipped on by an integration case. Tests stage `rerankState.scores` to
@@ -166,18 +164,13 @@ function resetState(): void {
   state.queryCalls.length = 0;
   rerankState.scores = null;
   rerankState.calls.length = 0;
-  // Bun's `mock.module` persists across files in the same process, so the
-  // qdrant module's `_client` singleton may already hold a MockQdrantClient
-  // instance from a sibling test file (e.g. sim.test.ts). Resetting the
-  // cache AND any latched readiness forces a fresh `new QdrantClient()` —
-  // which under our mock above resolves to *this* file's MockQdrantClient.
   _resetMemoryV2QdrantForTests();
 }
 
 /**
  * Build a minimal AssistantConfig with the v2 weights `simBatch` and the
  * activation pipeline reach for. All non-v2 fields are irrelevant — the
- * embedding backend and qdrant client are mocked.
+ * embedding backend and Qdrant HTTP responses are stubbed.
  */
 function makeConfig(
   overrides: Partial<{

@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { DiskPressureStatus } from "./disk-pressure-status-changed.js";
 
@@ -11,9 +12,7 @@ const deliverChannelReplyMock = mock(
 const expectedRemoteBlockReply =
   "Storage is critically low, so remote messages are ignored until the guardian frees enough space. Please try again later.";
 
-mock.module("../../runtime/gateway-client.js", () => ({
-  deliverChannelReply: deliverChannelReplyMock,
-}));
+useChannelDeliveries(deliverChannelReplyMock);
 
 const lockedDiskPressureStatus: DiskPressureStatus = {
   enabled: true,

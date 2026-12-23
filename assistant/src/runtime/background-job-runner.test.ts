@@ -14,6 +14,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useClientPresence } from "../__tests__/helpers/client-presence.js";
+import { useFirstMessage } from "../__tests__/helpers/first-message.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 
@@ -98,27 +100,8 @@ mock.module("../notifications/emit-signal.js", () => ({
   },
 }));
 
-// Stub the pre-first-message gate. Default OPEN — every pre-existing
-// test assumes a fully-onboarded daemon. The dedicated "gate closed"
-// test flips this to false.
-let preFirstMessageGateOpen = true;
-mock.module("./pre-first-message-gate.js", () => ({
-  hasReceivedUserMessage: () => preFirstMessageGateOpen,
-}));
-
-// Web presence backs the `visibleInSourceNow` attention hint. Recording the
-// arguments lets the suppression tests assert not just the resolved hint but
-// whether presence was consulted at all.
-let webConversationFocused = false;
-const webPresenceArgs: unknown[][] = [];
-const realWebPresence = await import("./web-presence.js");
-mock.module("./web-presence.js", () => ({
-  ...realWebPresence,
-  isWebConversationFocused: (...args: unknown[]) => {
-    webPresenceArgs.push(args);
-    return webConversationFocused;
-  },
-}));
+const setReceived = useFirstMessage();
+const presence = useClientPresence();
 
 // Import after mocks are in place.
 const { runBackgroundJob } = await import("./background-job-runner.js");
@@ -151,9 +134,7 @@ beforeEach(() => {
   emitCalls.length = 0;
   addMessageCalls.length = 0;
   addMessageError = null;
-  preFirstMessageGateOpen = true;
-  webConversationFocused = false;
-  webPresenceArgs.length = 0;
+
   processMessageImpl = async () => ({ messageId: "msg-1" });
   emitImpl = async () => ({
     signalId: "sig-1",
@@ -566,7 +547,7 @@ describe("runBackgroundJob", () => {
 
   describe("pre-first-message gate", () => {
     test("gate closed: no bootstrap, no processMessage, no notification — result reports skipReason", async () => {
-      preFirstMessageGateOpen = false;
+      setReceived(false);
 
       const result = await runBackgroundJob(baseOpts());
 
@@ -579,7 +560,7 @@ describe("runBackgroundJob", () => {
     });
 
     test("gate closed but allowPreFirstUserMessage=true: runs normally", async () => {
-      preFirstMessageGateOpen = false;
+      setReceived(false);
 
       const result = await runBackgroundJob(
         baseOpts({ allowPreFirstUserMessage: true }),
@@ -595,7 +576,7 @@ describe("runBackgroundJob", () => {
 
 describe("runBackgroundJob presence suppression", () => {
   beforeEach(() => {
-    webConversationFocused = true;
+    presence.focusedConversationId = STUB_CONVERSATION_ID;
   });
 
   function emittedHint(): Record<string, unknown> {
@@ -615,7 +596,7 @@ describe("runBackgroundJob presence suppression", () => {
 
     expect(result.ok).toBe(false);
     expect(emittedHint()).toMatchObject({ visibleInSourceNow: true });
-    expect(webPresenceArgs).toEqual([[STUB_CONVERSATION_ID]]);
+    expect(presence.reads).toEqual(["web"]);
   });
 
   test("a timeout alerts even when the conversation is focused", async () => {
@@ -627,7 +608,7 @@ describe("runBackgroundJob presence suppression", () => {
 
     expect(result.errorKind).toBe("timeout");
     expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
-    expect(webPresenceArgs).toEqual([]);
+    expect(presence.reads).not.toContain("web");
   });
 
   test("a throw out of processMessage alerts even when the conversation is focused", async () => {
@@ -642,7 +623,7 @@ describe("runBackgroundJob presence suppression", () => {
     expect(result.errorKind).toBe("exception");
     expect(result.turnFailure).toBeUndefined();
     expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
-    expect(webPresenceArgs).toEqual([]);
+    expect(presence.reads).not.toContain("web");
   });
 
   test("a sandwich persistence failure alerts even when the conversation is focused", async () => {
@@ -663,7 +644,7 @@ describe("runBackgroundJob presence suppression", () => {
     expect(result.conversationId).toBe(STUB_CONVERSATION_ID);
     expect(processMessageCalls).toHaveLength(0);
     expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
-    expect(webPresenceArgs).toEqual([]);
+    expect(presence.reads).not.toContain("web");
   });
 
   test("a bootstrap failure alerts even when a conversation is focused", async () => {
@@ -674,6 +655,6 @@ describe("runBackgroundJob presence suppression", () => {
     expect(result.ok).toBe(false);
     expect(result.conversationId).toBe("");
     expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
-    expect(webPresenceArgs).toEqual([]);
+    expect(presence.reads).not.toContain("web");
   });
 });

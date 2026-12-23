@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { QdrantClient } from "@qdrant/js-client-rest";
 
-// ── Mock Qdrant REST client ───────────────────────────────────────────
+import { useQdrantRequests } from "../../__tests__/helpers/qdrant-requests.js";
+
+// ── Qdrant HTTP fixtures ───────────────────────────────────────────
 
 type CreateCollectionArgs = Parameters<QdrantClient["createCollection"]>;
 
@@ -64,8 +66,8 @@ function resetMockState() {
   mockQueryPoints = [];
 }
 
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: class MockQdrantClient {
+useQdrantRequests(
+  new (class QdrantResponses {
     async collectionExists(_name: string) {
       return { exists: mockCollectionExists };
     }
@@ -114,8 +116,8 @@ mock.module("@qdrant/js-client-rest", () => ({
     async count(_name: string, _opts: unknown) {
       return { count: 7 };
     }
-  },
-}));
+  })(),
+);
 
 import type { SparseEmbedding } from "./embedding-types.js";
 import {

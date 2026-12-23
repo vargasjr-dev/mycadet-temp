@@ -1,16 +1,11 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-let mockClient: {
-  baseUrl: string;
-  cloudAssistantId: string;
-  fetch: (path: string, init: RequestInit) => Promise<Response>;
-} | null;
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 
-mock.module("./client.js", () => ({
-  CadetCloudClient: { create: async () => mockClient },
-}));
+const seedCloud = useCloudIdentity();
 
 import { syncIdentityNameToPlatform } from "./sync-identity.js";
 
@@ -21,15 +16,14 @@ interface Patch {
 
 let patches: Patch[];
 
-function makeClient(assistantId = "asst-1") {
-  return {
-    baseUrl: "https://platform.a",
-    cloudAssistantId: assistantId,
-    fetch: async (path: string, init: RequestInit) => {
-      patches.push({ path, body: JSON.parse(z.string().parse(init.body)) });
-      return new Response("{}", { status: 200 });
-    },
-  };
+function capturePatches() {
+  mockHttp().on({ method: "PATCH" }, ({ url, body }) => {
+    patches.push({
+      path: new URL(url).pathname,
+      body: z.object({ name: z.string() }).passthrough().parse(body),
+    });
+    return new Response("{}");
+  });
 }
 
 async function settle(): Promise<void> {
@@ -43,7 +37,8 @@ async function settle(): Promise<void> {
 describe("syncIdentityNameToPlatform", () => {
   beforeEach(() => {
     patches = [];
-    mockClient = makeClient();
+    seedCloud();
+    capturePatches();
   });
 
   test("PATCHes the name and dedups an unchanged name", async () => {
@@ -68,7 +63,7 @@ describe("syncIdentityNameToPlatform", () => {
 
   test("empty names and a missing client are no-ops", async () => {
     syncIdentityNameToPlatform("");
-    mockClient = null;
+    seedCloud(null);
     syncIdentityNameToPlatform("Eve");
     await settle();
 

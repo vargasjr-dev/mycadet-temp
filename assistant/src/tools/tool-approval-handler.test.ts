@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 
+import { ChannelReplyPayloadSchema } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import {
@@ -19,10 +20,12 @@ import {
   thresholdReaderMock,
 } from "../__tests__/gateway-threshold-reader-mock.js";
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import {
   mintGrantFromDecision,
   type MintGrantParams,
@@ -1531,6 +1534,24 @@ describe("buildInactiveToolMessage", () => {
 });
 
 describe("Guardian approval integration", () => {
+  beforeEach(() => {
+    mockHttp().on("POST", "http://localhost:3000/reply", ({ url, body }) => {
+      deliveredReplies.push({
+        url,
+        payload: ChannelReplyPayloadSchema.parse(body),
+      });
+      return { ok: true };
+    });
+  });
+  useChannelDeliveries(
+    async (url: string, payload: Record<string, unknown>) => {
+      if (failDeliveryWhen?.(payload)) {
+        throw new Error("simulated delivery failure");
+      }
+      deliveredReplies.push({ url, payload });
+      return { ok: true };
+    },
+  );
   beforeAll(() => {
     mock.module("../notifications/emit-signal.js", () => ({
       emitNotificationSignal: async (params: Record<string, unknown>) => {
@@ -1577,18 +1598,6 @@ describe("Guardian approval integration", () => {
         reason: "no_challenge",
       }),
     }));
-    mock.module("../runtime/gateway-client.js", () => ({
-      deliverChannelReply: async (
-        url: string,
-        payload: Record<string, unknown>,
-      ) => {
-        if (failDeliveryWhen?.(payload)) {
-          throw new Error("simulated delivery failure");
-        }
-        deliveredReplies.push({ url, payload });
-        return { ok: true };
-      },
-    }));
   });
   const emittedSignals: Array<Record<string, unknown>> = [];
 
@@ -1603,7 +1612,7 @@ describe("Guardian approval integration", () => {
     status: "active",
   };
 
-  // Mock gateway client — capture delivery calls. `failDeliveryWhen` lets a test
+  // Capture channel deliveries. `failDeliveryWhen` lets a test
   // simulate a delivery failure for a specific payload (e.g. a DM that can't be
   // opened) so fallback paths can be exercised.
   const deliveredReplies: Array<{

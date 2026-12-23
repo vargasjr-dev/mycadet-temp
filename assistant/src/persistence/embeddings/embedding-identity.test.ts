@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useQdrantRequests } from "../../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../../config/schema.js";
+import {
+  _resetEmbeddingBillingBreaker,
+  recordBillingBlock,
+} from "../../persistence/embeddings/embedding-billing-breaker.js";
 
 const CONFIG = AssistantConfigSchema.parse({
   memory: { qdrant: { url: "http://127.0.0.1:6333", vectorSize: 768 } },
@@ -12,7 +17,7 @@ let backendToReturn: {
   model: string;
   embed: (inputs: string[]) => Promise<number[][]>;
 } | null = null;
-let breakerOpen = false;
+afterEach(_resetEmbeddingBillingBreaker);
 let selectBackendThrows = false;
 
 const selectEmbeddingBackendMock = mock(async () => {
@@ -42,10 +47,6 @@ mock.module("./embedding-backend.js", () => ({
   resolveBackendDimension: resolveBackendDimensionMock,
 }));
 
-mock.module("./embedding-billing-breaker.js", () => ({
-  isEmbeddingBillingBreakerOpen: () => breakerOpen,
-}));
-
 // ── Stub the Qdrant REST client ────────────────────────────────────
 let collectionExistsResult = { exists: true };
 let getCollectionResult: unknown = {
@@ -66,19 +67,17 @@ const getCollectionMock = mock(async () => {
   }
   return getCollectionResult;
 });
-mock.module("@qdrant/js-client-rest", () => ({
-  QdrantClient: class {
-    collectionExists = collectionExistsMock;
-    getCollection = getCollectionMock;
-  },
-}));
+useQdrantRequests({
+  collectionExists: collectionExistsMock,
+  getCollection: getCollectionMock,
+});
 
 const { probeBackendDimension, readConceptPageCollectionDim } =
   await import("./embedding-identity.js");
 
 describe("probeBackendDimension", () => {
   beforeEach(() => {
-    breakerOpen = false;
+    _resetEmbeddingBillingBreaker();
     selectBackendThrows = false;
     backendToReturn = {
       provider: "openai",
@@ -100,7 +99,7 @@ describe("probeBackendDimension", () => {
   });
 
   test("returns null when the billing breaker is open", async () => {
-    breakerOpen = true;
+    recordBillingBlock();
     expect(await probeBackendDimension(CONFIG)).toBeNull();
     // Breaker short-circuits before selecting a backend.
     expect(selectEmbeddingBackendMock).not.toHaveBeenCalled();

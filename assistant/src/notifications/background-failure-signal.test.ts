@@ -2,18 +2,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useClientPresence } from "../__tests__/helpers/client-presence.js";
+
 const capturedStringSchema = z.string();
 
-let webFocused = false;
-const webPresenceArgs: unknown[][] = [];
-const realWebPresence = await import("../runtime/web-presence.js");
-mock.module("../runtime/web-presence.js", () => ({
-  ...realWebPresence,
-  isWebConversationFocused: (...args: unknown[]) => {
-    webPresenceArgs.push(args);
-    return webFocused;
-  },
-}));
+const presence = useClientPresence();
 
 const emitCalls: Array<Record<string, unknown>> = [];
 mock.module("./emit-signal.js", () => ({
@@ -124,8 +117,7 @@ describe("emitBackgroundFailureSignal", () => {
 describe("emitBackgroundFailureSignal source-active suppression", () => {
   beforeEach(() => {
     emitCalls.length = 0;
-    webFocused = false;
-    webPresenceArgs.length = 0;
+    presence.focusedConversationId = null;
   });
 
   function emitWithPresence(presenceConversationId: string): void {
@@ -140,29 +132,29 @@ describe("emitBackgroundFailureSignal source-active suppression", () => {
   }
 
   test("reports the source as visible when the carried conversation is focused", () => {
-    webFocused = true;
+    presence.focusedConversationId = "conv-3";
 
     emitWithPresence("conv-3");
 
     expect(emitCalls[0].attentionHints).toMatchObject({
       visibleInSourceNow: true,
     });
-    expect(webPresenceArgs).toEqual([["conv-3"]]);
+    expect(presence.reads).toEqual(["web"]);
   });
 
   test("reports the source as not visible when the conversation is unfocused", () => {
-    webFocused = false;
+    presence.focusedConversationId = null;
 
     emitWithPresence("conv-3");
 
     expect(emitCalls[0].attentionHints).toMatchObject({
       visibleInSourceNow: false,
     });
-    expect(webPresenceArgs).toEqual([["conv-3"]]);
+    expect(presence.reads).toEqual(["web"]);
   });
 
   test("the scheduler and sweep-job reports carry no presence conversation", () => {
-    webFocused = true;
+    presence.focusedConversationId = "conv-3";
 
     emitBackgroundFailureSignal({
       jobName: "schedule:job-1",
@@ -185,6 +177,6 @@ describe("emitBackgroundFailureSignal source-active suppression", () => {
         visibleInSourceNow: false,
       });
     }
-    expect(webPresenceArgs).toEqual([]);
+    expect(presence.reads).not.toContain("web");
   });
 });

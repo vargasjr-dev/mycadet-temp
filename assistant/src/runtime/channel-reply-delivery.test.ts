@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 
+import { ChannelReplyPayloadSchema } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { REACTION_MESSAGE_KIND } from "../persistence/conversation-types.js";
 import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import { getObjectProperty } from "../util/object.js";
@@ -75,21 +78,8 @@ let deliveryFailAtIndex = -1;
 const editCalls: { callbackUrl: string; target: Record<string, unknown> }[] =
   [];
 
-mock.module("../messaging/providers/index.js", () => ({
-  editChannelMessage: async (
-    callbackUrl: string,
-    target: Record<string, unknown>,
-  ) => {
-    editCalls.push({ callbackUrl, target });
-    return { ok: true };
-  },
-}));
-
-mock.module("./gateway-client.js", () => ({
-  deliverChannelReply: async (
-    callbackUrl: string,
-    payload: Record<string, unknown>,
-  ) => {
+useChannelDeliveries(
+  async (callbackUrl: string, payload: Record<string, unknown>) => {
     if (
       deliveryFailAtIndex >= 0 &&
       deliveryCalls.length === deliveryFailAtIndex
@@ -106,7 +96,10 @@ mock.module("./gateway-client.js", () => ({
     }
     return { ok: true };
   },
-}));
+  (callbackUrl, target) => {
+    editCalls.push({ callbackUrl, target: { ...target } });
+  },
+);
 
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
@@ -1902,6 +1895,17 @@ describe("channel-reply-delivery", () => {
 
 describe("resuming after a stream that delivered every segment", () => {
   beforeEach(() => {
+    mockHttp().on(
+      "POST",
+      "https://callback.example.com/reply",
+      ({ url, body }) => {
+        deliveryCalls.push({
+          callbackUrl: url,
+          payload: ChannelReplyPayloadSchema.parse(body),
+        });
+        return { ok: true };
+      },
+    );
     deliveryCalls.length = 0;
     conversationMessages.length = 0;
     renderedHistoryContentQueue.length = 0;

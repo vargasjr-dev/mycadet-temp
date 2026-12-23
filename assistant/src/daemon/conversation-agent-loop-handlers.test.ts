@@ -11,6 +11,7 @@ import {
 import pino from "pino";
 import { z } from "zod";
 
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import {
@@ -1087,11 +1088,9 @@ mock.module("../persistence/delivery-crud.js", () => ({
 }));
 
 let nextDeliveryTs: string | null = null;
-mock.module("../runtime/gateway-client.js", () => ({
-  deliverChannelReply: async () => ({
-    ok: true,
-    ...(nextDeliveryTs ? { ts: nextDeliveryTs } : {}),
-  }),
+useChannelDeliveries(async () => ({
+  ok: true,
+  ...(nextDeliveryTs ? { ts: nextDeliveryTs } : {}),
 }));
 
 function makeDeps(

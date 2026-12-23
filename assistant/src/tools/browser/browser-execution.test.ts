@@ -10,6 +10,7 @@
 
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -22,6 +23,7 @@ import {
 import { z } from "zod";
 
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { HostBrowserProxy } from "../../daemon/host-browser-proxy.js";
 import { credentialKey } from "../../security/credential-key.js";
 import * as secureKeysModule from "../../security/secure-keys.js";
 import { parseExternalContentEnvelope } from "../../security/untrusted-content.js";
@@ -178,19 +180,10 @@ mock.module("./browser-manager.js", () => ({
   },
 }));
 
-mock.module("../../daemon/host-browser-proxy.js", () => ({
-  HostBrowserProxy: {
-    get instance() {
-      return {
-        isAvailable: () => false,
-        hasExtensionClient: () => false,
-        waitForExtensionClient: waitForExtensionClientMock,
-        request: () => Promise.reject(new Error("no extension")),
-      };
-    },
-  },
-}));
-
+beforeEach(() => {
+  HostBrowserProxy.instance.waitForExtensionClient = waitForExtensionClientMock;
+});
+afterEach(() => HostBrowserProxy.disposeInstance());
 // url-safety and metadata-store: the attach suites run them REAL; the
 // fill-credential suites flip to the mocks. Real function values are
 // captured before mock.module patches the namespaces in place.
@@ -3063,18 +3056,6 @@ describe("browser mode selection", () => {
     }));
   });
 
-  // The real proxy is an always-present singleton; stub the grace wait so
-  // extension-pinned acquisition doesn't poll for the full window here.
-  beforeAll(() => {
-    mock.module("../../daemon/host-browser-proxy.js", () => ({
-      HostBrowserProxy: {
-        get instance() {
-          return { waitForExtensionClient: async () => true };
-        },
-      },
-    }));
-  });
-
   // ── Minimal browserManager stub ──────────────────────────────────────
 
   /** Mutable memo shared between mock methods and tests. */
@@ -3822,24 +3803,11 @@ describe("browser navigation", () => {
   }
 
   let mockExtensionAvailable = false;
-
-  beforeAll(() => {
-    mock.module("../../daemon/host-browser-proxy.js", () => ({
-      HostBrowserProxy: {
-        get instance() {
-          // The real proxy is a lazily-created singleton that always exists;
-          // `isAvailable`/`waitForExtensionClient` reflect whether an extension
-          // is connected rather than the instance being absent.
-          return {
-            isAvailable: () => mockExtensionAvailable,
-            waitForExtensionClient: async () => mockExtensionAvailable,
-            request: mock(async () => ({})),
-          };
-        },
-      },
-    }));
+  beforeEach(() => {
+    const proxy = HostBrowserProxy.instance;
+    proxy.isAvailable = () => mockExtensionAvailable;
+    proxy.waitForExtensionClient = async () => mockExtensionAvailable;
   });
-
   beforeAll(() => {
     mock.module("./cdp-client/factory.js", () => ({
       getCdpClient: (context: { conversationId: string }) =>

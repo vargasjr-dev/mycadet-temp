@@ -6,34 +6,31 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+
 const parentState = { stale: false, inFlight: false };
 const rebuilt: string[] = [];
 const delivered: string[] = [];
 
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => {
-    if (id === "missing-parent") {
-      return undefined;
-    }
-    return {
-      isStale: () => parentState.stale,
-      hasInFlightWork: () => parentState.inFlight,
-      enqueueMessage: (options: { content: string }) => {
-        delivered.push(options.content);
-        return { queued: true };
-      },
-      kickDrainQueue: async () => {},
-    };
-  },
-}));
-
+const registry = useConversationRegistry();
+beforeEach(() => {
+  registry.register("parent-1", {
+    isStale: () => parentState.stale,
+    hasInFlightWork: () => parentState.inFlight,
+    enqueueMessage: (options: { content: string }) => {
+      delivered.push(options.content);
+      return { queued: true, requestId: "parent-request" };
+    },
+    kickDrainQueue: async () => {},
+  });
+});
 mock.module("../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async (id: string) => {
     rebuilt.push(id);
     return {
       enqueueMessage: (options: { content: string }) => {
         delivered.push(`rebuilt:${options.content}`);
-        return { queued: true };
+        return { queued: true, requestId: "parent-request" };
       },
       kickDrainQueue: async () => {},
     };

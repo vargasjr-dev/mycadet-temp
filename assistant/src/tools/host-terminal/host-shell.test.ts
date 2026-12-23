@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
 import type { WakeOptions } from "../../runtime/agent-wake.js";
 import {
   setBroadcastOverrideForTesting,
@@ -136,20 +137,16 @@ let mockProxyRequestImpl: (
   },
   conversationId: string,
   signal?: AbortSignal,
+  sourceActorPrincipalId?: string,
 ) => Promise<ToolExecutionResult> = () =>
   Promise.resolve({ content: "", isError: false });
 
-mock.module("../../daemon/host-bash-proxy.js", () => ({
-  HostBashProxy: {
-    get instance() {
-      return {
-        isAvailable: () => mockProxyAvailable,
-        request: (...args: Parameters<typeof mockProxyRequestImpl>) =>
-          mockProxyRequestImpl(...args),
-      };
-    },
-  },
-}));
+beforeEach(() => {
+  const proxy = HostBashProxy.instance;
+  proxy.isAvailable = () => mockProxyAvailable;
+  proxy.request = (...args) => mockProxyRequestImpl(...args);
+});
+afterEach(() => HostBashProxy.disposeInstance());
 
 // ---------------------------------------------------------------------------
 // Helpers

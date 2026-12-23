@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 import { z } from "zod";
 
+import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
 import {
   handleChannelInbound,
   setAdapterProcessMessage,
@@ -4655,16 +4656,12 @@ describe("inbound routing and trust", () => {
     url: string;
     payload: Record<string, unknown>;
   }> = [];
-  beforeAll(() => {
-    mock.module("../gateway-client.js", () => ({
-      deliverChannelReply: async (
-        url: string,
-        payload: Record<string, unknown>,
-      ) => {
-        deliverReplyCalls.push({ url, payload });
-      },
-    }));
-  });
+  useChannelDeliveries(
+    async (url: string, payload: Record<string, unknown>) => {
+      deliverReplyCalls.push({ url, payload });
+    },
+  );
+  beforeAll(() => {});
 
   describe("introduction nudge on first admit", () => {
     function resetState(): void {
@@ -6339,6 +6336,11 @@ describe("Slack reactions", () => {
 });
 
 describe("Trusted contacts across channels", () => {
+  useChannelDeliveries(
+    async (url: string, payload: Record<string, unknown>) => {
+      deliverReplyCalls.push({ url, payload });
+    },
+  );
   beforeAll(() => {
     mock.module("../access-request-helper.js", () => ({
       notifyGuardianOfAccessRequest: (params: Record<string, unknown>) => {
@@ -6348,14 +6350,6 @@ describe("Trusted contacts across channels", () => {
           created: true,
           requestId: `mock-req-${Date.now()}`,
         };
-      },
-    }));
-    mock.module("../gateway-client.js", () => ({
-      deliverChannelReply: async (
-        url: string,
-        payload: Record<string, unknown>,
-      ) => {
-        deliverReplyCalls.push({ url, payload });
       },
     }));
   });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, mock, test } from "bun:test";
 
 import { asc, eq } from "drizzle-orm";
 
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import {
@@ -39,7 +40,7 @@ let deliverReplyViaCallbackImpl: (
 let deliverChannelReplyImpl: (
   callbackUrl: string,
   payload: Record<string, unknown>,
-) => Promise<Record<string, unknown>> = async () => ({ ok: true });
+) => Promise<{ ok: boolean; ts?: string }> = async () => ({ ok: true });
 
 mock.module("./channel-reply-delivery.js", () => ({
   deliverReplyViaCallback: async (
@@ -101,15 +102,12 @@ mock.module("./channel-reply-delivery.js", () => ({
   },
 }));
 
-mock.module("./gateway-client.js", () => ({
-  deliverChannelReply: async (
-    callbackUrl: string,
-    payload: Record<string, unknown>,
-  ) => {
+useChannelDeliveries(
+  async (callbackUrl: string, payload: Record<string, unknown>) => {
     liveDeliveryCalls.push({ callbackUrl, payload });
     return deliverChannelReplyImpl(callbackUrl, payload);
   },
-}));
+);
 
 import * as deliveryCrud from "../persistence/delivery-crud.js";
 
