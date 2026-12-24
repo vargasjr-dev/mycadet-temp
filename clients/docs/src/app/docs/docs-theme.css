@@ -279,6 +279,10 @@ html:has(.docs-shell) {
   text-decoration-color: rgba(27, 94, 48, 0.62) !important;
 }
 
+.docs-shell .docs-main .docs-breadcrumb a:not(:hover) {
+  color: inherit !important;
+}
+
 .docs-shell .docs-main code {
   border: 1px solid var(--docs-border);
   background: var(--docs-sidebar-bg);

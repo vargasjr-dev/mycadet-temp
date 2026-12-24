@@ -1,7 +1,10 @@
 import fs from "fs";
 import path from "path";
 
-import { DocsContent } from "@/app/docs/_components/docs-content";
+import {
+  type DocsBreadcrumb,
+  DocsContent,
+} from "@/app/docs/_components/docs-content";
 import { ReleaseMarkdown } from "@/app/docs/_components/release-markdown";
 import { TableOfContents } from "@/app/docs/_components/table-of-contents";
 import { extractMarkdownToc } from "@/lib/markdown-toc";
@@ -10,7 +13,7 @@ interface MarkdownDocProps {
   /** Path to the markdown file under `src/content/`, without the `.md` extension. */
   file: string;
   title: string;
-  breadcrumb: string;
+  breadcrumb: DocsBreadcrumb;
   /** Render the page's markdown jump list as `.docs-nav-cards`. */
   navCards?: boolean;
 }
