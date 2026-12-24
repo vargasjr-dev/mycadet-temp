@@ -1,3 +1,8 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+useEmbeddingRequests();
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,34 +34,11 @@ useMemoryCollection({ query: () => ({ points: points() }), search: points });
  * update + fingerprint collision, delete + 404.
  */
 
-// ── Controllable mocks for semantic search ─────────────────────────────
-
-let mockBackendStatus: {
-  enabled: boolean;
-  provider: string | null;
-  model: string | null;
-} = { enabled: false, provider: null, model: null };
-
-const mockEmbedResult: {
-  provider: string;
-  model: string;
-  vectors: number[][];
-} = { provider: "local", model: "test", vectors: [[0.1, 0.2, 0.3]] };
-
 let mockHybridSearchResults: Array<{
   id: string;
   score: number;
   payload: Record<string, unknown>;
 }> = [];
-
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  getMemoryBackendStatus: async () => mockBackendStatus,
-  embedWithBackend: async () => mockEmbedResult,
-  generateSparseEmbedding: () => ({
-    indices: [0, 1, 2],
-    values: [0.5, 0.3, 0.2],
-  }),
-}));
 
 // Programmable synthetic skill list for the memory-stats page-index count.
 // `getPageIndex` dynamically imports skill-store, so mocking it here lets the
@@ -215,7 +197,10 @@ describe("Memory Item Routes", () => {
   beforeEach(() => {
     _resetQdrantBreaker();
     // Keep memory v2 disabled so the v1 paths under test stay active.
-    setConfig("memory", { v2: { enabled: false } });
+    setConfig("memory", {
+      embeddings: { provider: "custom" },
+      v2: { enabled: false },
+    });
     const db = getMemorySqlite()!;
     db.run("DELETE FROM memory_graph_node_edits");
     db.run("DELETE FROM memory_graph_triggers");
@@ -420,11 +405,7 @@ describe("Memory Item Routes", () => {
       });
 
       // Enable semantic search
-      mockBackendStatus = {
-        enabled: true,
-        provider: "local",
-        model: "test",
-      };
+      setConfig("memory", { ...embeddingConfig, v2: { enabled: false } });
       // Qdrant returns i2 first (higher relevance), then i1
       mockHybridSearchResults = [
         {
@@ -451,7 +432,7 @@ describe("Memory Item Routes", () => {
       expect(body.total).toBe(2);
 
       // Reset
-      mockBackendStatus = { enabled: false, provider: null, model: null };
+
       mockHybridSearchResults = [];
     });
 
@@ -468,7 +449,7 @@ describe("Memory Item Routes", () => {
       });
 
       // Backend unavailable
-      mockBackendStatus = { enabled: false, provider: null, model: null };
+
       mockHybridSearchResults = [];
 
       const res = await callHandler(route, { queryParams: { search: "dark" } });
@@ -496,11 +477,7 @@ describe("Memory Item Routes", () => {
         content: "s3\nthird item",
       });
 
-      mockBackendStatus = {
-        enabled: true,
-        provider: "local",
-        model: "test",
-      };
+      setConfig("memory", { ...embeddingConfig, v2: { enabled: false } });
       mockHybridSearchResults = [
         {
           id: "pt-1",
@@ -530,7 +507,7 @@ describe("Memory Item Routes", () => {
       expect(body.total).toBe(3);
 
       // Reset
-      mockBackendStatus = { enabled: false, provider: null, model: null };
+
       mockHybridSearchResults = [];
     });
 
@@ -541,11 +518,7 @@ describe("Memory Item Routes", () => {
         content: "dark mode\nUser prefers dark mode",
       });
 
-      mockBackendStatus = {
-        enabled: true,
-        provider: "local",
-        model: "test",
-      };
+      setConfig("memory", { ...embeddingConfig, v2: { enabled: false } });
       // Qdrant returns nothing
       mockHybridSearchResults = [];
 
@@ -557,7 +530,7 @@ describe("Memory Item Routes", () => {
       expect(body.items[0].id).toBe("i1");
 
       // Reset
-      mockBackendStatus = { enabled: false, provider: null, model: null };
+
       mockHybridSearchResults = [];
     });
   });

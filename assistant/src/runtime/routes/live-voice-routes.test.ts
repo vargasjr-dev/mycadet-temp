@@ -1,3 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach } from "bun:test";
+
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { setLiveVoiceSessionManagerForTesting } from "../../live-voice/live-voice-manager.js";
+import { LiveVoiceSessionManager } from "../../live-voice/live-voice-session-manager.js";
+import { credentialKey } from "../../security/credential-key.js";
+
 /**
  * Tests for the live-voice preflight and session-end routes.
  *
@@ -9,35 +20,22 @@
  * The session-end route is the out-of-band recovery path (LUM-3440): it
  * reports whether it actually reclaimed the daemon's single live-voice slot.
  *
- * NOTE: `bun mock.module` leaks across files. Run this file on its own
- * (`bun test <thisfile>`) — a multi-file run may report a spurious failure.
  */
 
-import { describe, expect, mock, test } from "bun:test";
-
-import type { LiveVoiceCredentialReadiness } from "../../live-voice/live-voice-credential-preflight.js";
-import type { LiveVoiceSessionReleaseResult } from "../../live-voice/live-voice-session-manager.js";
-
-const calls: string[] = [];
-let readiness: LiveVoiceCredentialReadiness = { status: "ready" };
-let releaseResult: LiveVoiceSessionReleaseResult = { released: false };
-
-mock.module("../../live-voice/live-voice-credential-preflight.js", () => ({
-  resolveLiveVoiceCredentialReadiness: async () => {
-    calls.push("resolve");
-    return readiness;
-  },
-}));
-
-mock.module("../../live-voice/live-voice-manager.js", () => ({
-  getLiveVoiceSessionManager: () => ({
-    endActiveSession: async () => {
-      calls.push("endActiveSession");
-      return releaseResult;
+const keys = useMemorySecureKeys();
+beforeEach(() => {
+  setConfig("services", {
+    stt: { provider: "deepgram" },
+    tts: {
+      provider: "fish-audio",
+      providers: { "fish-audio": { referenceId: "ref" } },
     },
-  }),
-}));
+  });
+  keys[credentialKey("deepgram", "api_key")] = "test";
+  keys[credentialKey("fish-audio", "api_key")] = "test";
+});
 
+afterEach(() => setLiveVoiceSessionManagerForTesting(null));
 const { ROUTES } = await import("./live-voice-routes.js");
 
 const preflightRoute = ROUTES.find(
@@ -50,54 +48,74 @@ const sessionEndRoute = ROUTES.find(
 
 describe("live_voice_preflight_post", () => {
   test("returns { status: 'ready' } when readiness reports ready", async () => {
-    calls.length = 0;
-    readiness = { status: "ready" };
-
     const result = await preflightRoute.handler({});
 
     expect(result).toEqual({ status: "ready" });
   });
 
   test("passes through the missing list and userMessage when not-ready", async () => {
-    calls.length = 0;
-    readiness = {
-      status: "not-ready",
-      missing: [
-        { kind: "tts", providerId: "cadet", reason: "needs a connection" },
-      ],
-      userMessage: "Live voice is unavailable because it requires X.",
-    };
+    delete keys[credentialKey("deepgram", "api_key")];
 
     const result = await preflightRoute.handler({});
 
-    expect(result).toEqual(readiness);
+    expect(result).toMatchObject({
+      status: "not-ready",
+      missing: [{ kind: "stt", providerId: "deepgram" }],
+      userMessage: expect.stringContaining("deepgram"),
+    });
   });
 
   test("resolves readiness without touching persisted config", async () => {
-    calls.length = 0;
-    readiness = { status: "ready" };
-
+    const config = join(process.env.CADET_WORKSPACE_DIR!, "config.json");
+    const before = readFileSync(config, "utf8");
     await preflightRoute.handler({});
 
-    expect(calls).toEqual(["resolve"]);
+    expect(readFileSync(config, "utf8")).toBe(before);
   });
 });
 
 describe("live_voice_session_end_post", () => {
   test("reports the session it reclaimed", async () => {
-    calls.length = 0;
-    releaseResult = { released: true, sessionId: "session-1" };
+    const events: unknown[] = [];
+    const manager = new LiveVoiceSessionManager({
+      createSessionId: () => "session-1",
+      createSession: () => ({
+        start: () => {
+          events.push("started");
+        },
+        handleClientFrame: (frame) => {
+          events.push(frame);
+        },
+        handleBinaryAudio: (data) => {
+          events.push(data);
+        },
+        close: () => {
+          events.push("closed");
+        },
+      }),
+    });
+    setLiveVoiceSessionManagerForTesting(manager);
+    await manager.startSession(
+      {
+        type: "start",
+        conversationId: "conv-1",
+        audio: { mimeType: "audio/pcm", sampleRate: 24000, channels: 1 },
+      },
+      {
+        sendFrame: (frame) => {
+          events.push(frame);
+        },
+      },
+    );
 
     const result = await sessionEndRoute.handler({});
 
     expect(result).toEqual({ ended: true, sessionId: "session-1" });
-    expect(calls).toEqual(["endActiveSession"]);
+    expect(manager.activeSessionId).toBeNull();
+    expect(events).toContain("closed");
   });
 
   test("reports no session rather than failing when the slot is free", async () => {
-    calls.length = 0;
-    releaseResult = { released: false };
-
     const result = await sessionEndRoute.handler({});
 
     expect(result).toEqual({ ended: false, sessionId: null });

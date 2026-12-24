@@ -1,3 +1,8 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+useEmbeddingRequests();
 import assert from "node:assert/strict";
 /**
  * Tests for `assistant/src/memory/v2/injection.ts`.
@@ -15,8 +20,7 @@ import assert from "node:assert/strict";
  *     empty → null block, skills participate in `everInjected` so they
  *     deduplicate across turns just like concepts.
  *
- * Hermetic by design: the embedding backend, qdrant client, and `getConfig`
- * are mocked at the module level so the suite never reaches a real backend.
+ * Embedding and Qdrant requests use HTTP fixtures.
  * The skill-store cache (`getSkillCapability`) is mocked so each test can
  * stage skill content without touching the real catalog.
  * The activation-store uses an in-memory SQLite database so writes are
@@ -65,30 +69,13 @@ type QueryResponse = {
   points: Array<{ score?: number; payload: Record<string, unknown> }>;
 };
 const state: {
-  embedReturn: number[][];
-  sparseReturn: { indices: number[]; values: number[] };
   queryResponses: { dense: QueryResponse[]; sparse: QueryResponse[] };
 } = {
-  embedReturn: [[0.1, 0.2, 0.3]],
-  sparseReturn: { indices: [1, 2, 3], values: [0.5, 0.5, 0.5] },
   queryResponses: {
     dense: [],
     sparse: [],
   },
 };
-
-const realEmbeddingBackend =
-  await import("../../../../persistence/embeddings/embedding-backend.js");
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  isEmbeddingDimensionAvailable: async () => true,
-  embedWithBackend: async () => ({
-    provider: "local",
-    model: "test-model",
-    vectors: state.embedReturn,
-  }),
-  generateSparseEmbedding: () => state.sparseReturn,
-}));
 
 class QdrantResponses {
   async collectionExists(_name: string) {
@@ -412,6 +399,7 @@ function makeConfig(
   const { router, ...rest } = overrides;
   return AssistantConfigSchema.parse({
     memory: {
+      ...embeddingConfig,
       v2: {
         d: 0.3,
         c_user: 0.3,
@@ -493,8 +481,6 @@ function stageTurn(
 }
 
 function resetState(): void {
-  state.embedReturn = [[0.1, 0.2, 0.3]];
-  state.sparseReturn = { indices: [1, 2, 3], values: [0.5, 0.5, 0.5] };
   state.queryResponses.dense.length = 0;
   state.queryResponses.sparse.length = 0;
   skillState.entries.clear();

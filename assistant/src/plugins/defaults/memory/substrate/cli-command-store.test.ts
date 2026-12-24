@@ -1,3 +1,13 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
+useEmbeddingRequests({
+  failure: () => state.embedThrows,
+  vectors: (inputs) =>
+    inputs.map((_, i) => state.embedReturn[i] ?? [0.1, 0.2, 0.3]),
+});
 /**
  * Tests for `substrate/cli-command-store.ts`.
  *
@@ -12,13 +22,14 @@
  *   - It swallows embedding-backend errors and leaves prior cache intact.
  *   - Stale in-flight results yield to the latest requested generation.
  *
- * Hermetic by design: the embedding backend and Qdrant module are
+ * Embeddings use HTTP fixtures. Qdrant is
  * module-mocked, and the declarative command list is staged per test — the
  * seed reads pure data from `@mycadet/plugin-api`, so it never imports the
  * CLI's action graph.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import type { CliCommandHelp } from "../../../../cli/lib/cli-command-help.js";
 import { isCliCommandSlug } from "./capability-slugs.js";
 
@@ -50,7 +61,6 @@ interface TestState {
   commands: CliCommandHelp[];
   embedThrows: Error | null;
   embedReturn: number[][];
-  sparseReturn: { indices: number[]; values: number[] };
   upsertCalls: UpsertCall[];
   pruneCalls: PruneCall[];
   upsertThrows: Error | null;
@@ -63,7 +73,6 @@ const state: TestState = {
   commands: [],
   embedThrows: null,
   embedReturn: [],
-  sparseReturn: { indices: [1], values: [1] },
   upsertCalls: [],
   pruneCalls: [],
   upsertThrows: null,
@@ -97,19 +106,6 @@ function setCommands(...commands: CliCommandHelp[]): void {
 // so no test wires the Commander action graph.
 mock.module("../../../../cli/index.help.js", () => ({
   CLI_COMMAND_HELP: state.commands,
-}));
-
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  embedWithBackend: async (_config: unknown, inputs: unknown[]) => {
-    if (state.embedThrows) {
-      throw state.embedThrows;
-    }
-    const vectors = state.embedReturn.length
-      ? state.embedReturn
-      : inputs.map(() => [0.1, 0.2, 0.3]);
-    return { provider: "local", model: "test-model", vectors };
-  },
-  generateSparseEmbedding: () => state.sparseReturn,
 }));
 
 mock.module("./qdrant.js", () => ({
@@ -153,7 +149,6 @@ function resetState(): void {
   state.commands.length = 0;
   state.embedThrows = null;
   state.embedReturn = [];
-  state.sparseReturn = { indices: [1], values: [1] };
   state.upsertCalls.length = 0;
   state.pruneCalls.length = 0;
   state.upsertThrows = null;
@@ -288,6 +283,7 @@ describe("seedV2CliCommandEntries", () => {
 
     state.upsertCalls.length = 0;
     state.pruneCalls.length = 0;
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error("backend exploded");
 
     await expect(seedV2CliCommandEntries()).resolves.toBeUndefined();
@@ -300,6 +296,7 @@ describe("seedV2CliCommandEntries", () => {
 
   test("propagates embedding errors when throwOnError is set", async () => {
     setCommands(help("config", "Manage configuration"));
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error("backend exploded");
 
     await expect(
@@ -314,6 +311,7 @@ describe("seedV2CliCommandEntries", () => {
     // still populate from the declarative help so CLI commands are
     // discoverable from first boot; only the dense Qdrant upsert is deferred.
     setCommands(help("config", "Manage configuration"));
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error(
       'Embedding backend "gemini" is not configured',
     );
@@ -357,3 +355,5 @@ describe("seedV2CliCommandEntries", () => {
     expect(state.pruneCalls[0].activeSuffixes).toEqual([]);
   });
 });
+
+beforeEach(() => setConfig("memory", embeddingConfig));

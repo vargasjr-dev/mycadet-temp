@@ -1,3 +1,19 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { getDb } from "../persistence/db-connection.js";
+import { isConnectionCompatibleWithModel } from "./connection-model-compat.js";
+import { describeSubscriptionModelIncompatibility } from "./connection-model-compat.js";
+import type { Auth } from "./inference/auth.js";
+import {
+  createConnection,
+  type CreateConnectionInput as Connection,
+  deleteConnection,
+} from "./inference/connections.js";
+import { getConfiguredProvider } from "./provider-send-message.js";
+
 /**
  * Tests for the Codex-subscription model-compatibility gate on auto-resolved
  * provider connections.
@@ -14,13 +30,6 @@
  *      predicate as an additional `.find()` filter, plus the pinned-connection
  *      path which bypasses the gate entirely.
  */
-
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { setConfig } from "../__tests__/helpers/set-config.js";
-import { isConnectionCompatibleWithModel } from "./connection-model-compat.js";
-import { describeSubscriptionModelIncompatibility } from "./connection-model-compat.js";
-import type { Auth } from "./inference/auth.js";
 
 // ---------------------------------------------------------------------------
 // Pure predicate tests — no mocking required.
@@ -74,31 +83,7 @@ describe("isConnectionCompatibleWithModel", () => {
 
 // ---------------------------------------------------------------------------
 // Integration tests through the real connection store.
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
-import { getDb } from "../persistence/db-connection.js";
-import {
-  createConnection,
-  type CreateConnectionInput as Connection,
-  deleteConnection,
-} from "./inference/connections.js";
 useWorkspaceDatabase();
-// Records the connection name handed to the resolver so tests can assert
-// which connection auto-resolution selected.
-const resolveProviderCalls: Connection[] = [];
-
-mock.module("./registry.js", () => ({
-  getProvider: (name: string) => {
-    throw new Error(`legacy getProvider should not be called: ${name}`);
-  },
-  initializeProviders: async () => {},
-  listProviders: () => [{ name: "stub" }],
-  resolveProviderFromConnection: async (connection: Connection) => {
-    resolveProviderCalls.push(connection);
-    return { name: connection.provider, tag: connection.name };
-  },
-}));
-
-import { getConfiguredProvider } from "./provider-send-message.js";
 
 function registerConnections(connections: Connection[]): void {
   for (const c of connections) {
@@ -106,7 +91,10 @@ function registerConnections(connections: Connection[]): void {
   }
 }
 function reset(): void {
-  resolveProviderCalls.length = 0;
+  useMemorySecureKeys({
+    "credential/openai": "key",
+    "credential/openai-codex/access_token": "token",
+  });
   for (const c of [OPENAI_KEY, OPENAI_CODEX]) {
     deleteConnection(getDb(), c.name, { force: true });
   }
@@ -141,8 +129,7 @@ describe("auto-resolution skips oauth_subscription connections for non-Codex mod
     });
 
     expect(result).not.toBeNull();
-    expect(resolveProviderCalls.length).toBe(1);
-    expect(resolveProviderCalls[0].name).toBe("openai-key");
+    expect(result?.routeAttribution?.connectionName).toBe("openai-key");
   });
 
   test("Codex model can select the oauth_subscription connection", async () => {
@@ -154,8 +141,7 @@ describe("auto-resolution skips oauth_subscription connections for non-Codex mod
     });
 
     expect(result).not.toBeNull();
-    expect(resolveProviderCalls.length).toBe(1);
-    expect(resolveProviderCalls[0].name).toBe("openai-codex");
+    expect(result?.routeAttribution?.connectionName).toBe("openai-codex");
   });
 
   test("non-Codex model with only an oauth_subscription connection resolves to null (no misroute)", async () => {
@@ -170,7 +156,6 @@ describe("auto-resolution skips oauth_subscription connections for non-Codex mod
     });
 
     expect(result).toBeNull();
-    expect(resolveProviderCalls.length).toBe(0);
   });
 
   test("explicitly pinned oauth_subscription connection is used regardless of model", async () => {
@@ -192,8 +177,7 @@ describe("auto-resolution skips oauth_subscription connections for non-Codex mod
 
     // The pinned connection bypasses the auto-resolution gate entirely.
     expect(result).not.toBeNull();
-    expect(resolveProviderCalls.length).toBe(1);
-    expect(resolveProviderCalls[0].name).toBe("openai-codex");
+    expect(result?.routeAttribution?.connectionName).toBe("openai-codex");
   });
 });
 

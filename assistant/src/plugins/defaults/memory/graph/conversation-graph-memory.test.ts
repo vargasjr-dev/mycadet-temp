@@ -1,3 +1,9 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+import { generateBm25QueryEmbedding } from "../substrate/sparse-bm25.js";
+const embedCalls = useEmbeddingRequests();
 /**
  * Tests for the v2 routing wired into `ConversationGraphMemory.prepareMemory`.
  *
@@ -72,6 +78,7 @@ const qdrantState: {
   queryResponses: { dense: [], sparse: [] },
 };
 
+const sparseQueries: unknown[] = [];
 class QdrantResponses {
   async collectionExists(_name: string) {
     return { exists: true };
@@ -84,35 +91,20 @@ class QdrantResponses {
   }
   async query(
     _name: string,
-    params: { using: string; limit: number; filter?: unknown },
+    params: { query: unknown; using: string; limit: number; filter?: unknown },
   ) {
     // The four-channel hybrid query fires body-dense, body-sparse,
     // summary-dense, summary-sparse in order; both dense channels share
     // the dense queue and both sparse channels share the sparse queue.
     const channel = params.using.endsWith("sparse") ? "sparse" : "dense";
+    if (channel === "sparse") {
+      sparseQueries.push(params.query);
+    }
     return qdrantState.queryResponses[channel].shift() ?? { points: [] };
   }
 }
 
 useQdrantRequests(new QdrantResponses());
-
-const embedWithBackendMock = mock(async (_config, texts: string[]) => ({
-  provider: "local",
-  model: "test-model",
-  vectors: texts.map(() => [0.1, 0.2, 0.3]),
-}));
-const generateSparseEmbeddingMock = mock((_text: string) => ({
-  indices: [1, 2, 3],
-  values: [0.5, 0.5, 0.5],
-}));
-const realEmbeddingBackend =
-  await import("../../../../persistence/embeddings/embedding-backend.js");
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  isEmbeddingDimensionAvailable: async () => true,
-  embedWithBackend: embedWithBackendMock,
-  generateSparseEmbedding: generateSparseEmbeddingMock,
-}));
 
 // ---------------------------------------------------------------------------
 // Workspace + DB fixtures
@@ -169,6 +161,7 @@ function makeConfig(
   // pipeline. Router-mode coverage lives in `memory/v2/__tests__/injection.test.ts`.
   return applyNestedDefaults({
     memory: {
+      ...embeddingConfig,
       enabled: memoryEnabled,
       v2: { enabled: v2Enabled, router: { enabled: false } },
       v3: { live: v3Live },
@@ -253,8 +246,8 @@ beforeEach(() => {
   qdrantState.queryResponses.sparse.length = 0;
   loadContextMemoryMock.mockClear();
   retrieveForTurnMock.mockClear();
-  embedWithBackendMock.mockClear();
-  generateSparseEmbeddingMock.mockClear();
+
+  sparseQueries.length = 0;
   _resetMemoryV2QdrantForTests();
 });
 
@@ -426,19 +419,8 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (per-turn path)",
     // embeds the combined string as the dense query vector. Assert the v2
     // path makes the exact same embed call somewhere during this turn.
     const expectedCombined = `${assistantText}\n\n${userText}`;
-    const matchingCall = embedWithBackendMock.mock.calls.find((call) => {
-      const texts = call[1];
-      return texts.length === 1 && texts[0] === expectedCombined;
-    });
-    expect(matchingCall).toBeDefined();
-
-    // Sparse embedding for the per-turn query uses userLast only.
-    expect(generateSparseEmbeddingMock.mock.calls).toContainEqual([userText]);
-    expect(
-      generateSparseEmbeddingMock.mock.calls.some((call) =>
-        call[0].includes(assistantText),
-      ),
-    ).toBe(false);
+    expect(embedCalls).toContainEqual([expectedCombined]);
+    expect(sparseQueries).toContainEqual(generateBm25QueryEmbedding(userText));
   });
 
   test("separate routing history directs v2 retrieval while injection stays on model history", async () => {
@@ -469,10 +451,12 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (per-turn path)",
       routingMessages,
     );
 
-    expect(generateSparseEmbeddingMock.mock.calls).toContainEqual([callerText]);
-    expect(generateSparseEmbeddingMock.mock.calls).not.toContainEqual([
-      continuationText,
-    ]);
+    expect(sparseQueries).toContainEqual(
+      generateBm25QueryEmbedding(callerText),
+    );
+    expect(sparseQueries).not.toContainEqual(
+      generateBm25QueryEmbedding(continuationText),
+    );
     const tail = result.runMessages[result.runMessages.length - 1];
     expect(tail?.role).toBe("user");
     expect(tail?.content).toContainEqual({
@@ -593,7 +577,7 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
     expect(retrieveForTurnMock).toHaveBeenCalled();
     // The v2 activation pipeline embeds its hybrid queries through the
     // embedding backend; zero calls proves the pipeline never started.
-    expect(embedWithBackendMock).not.toHaveBeenCalled();
+    expect(embedCalls).toHaveLength(0);
     // And it persisted no activation state for the conversation.
     expect(await hydrateActivationState("conv-test-1")).toBeNull();
   });
@@ -615,7 +599,7 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
     expect(result.mode).toBe("context-load");
     expect(result.injectedBlockText).toBeNull();
     expect(loadContextMemoryMock).toHaveBeenCalled();
-    expect(embedWithBackendMock).not.toHaveBeenCalled();
+    expect(embedCalls).toHaveLength(0);
     expect(await hydrateActivationState("conv-test-v3-cl")).toBeNull();
   });
 });

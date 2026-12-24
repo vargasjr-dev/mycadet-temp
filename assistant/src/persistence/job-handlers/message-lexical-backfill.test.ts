@@ -1,63 +1,12 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { isObjectRecord } from "../../util/object.js";
-import type { SparseEmbedding } from "../embeddings/embedding-types.js";
-import { _resetQdrantBreaker } from "../embeddings/qdrant-circuit-breaker.js";
-
-// Capture the batched upserts into the lexical index singleton.
-const upsertBatchCalls: Array<
-  Array<{
-    messageId: string;
-    sparse: SparseEmbedding;
-    conversationId: string;
-    createdAt: number;
-  }>
-> = [];
-
-const fakeIndex = {
-  upsertMessagesBatch: async (
-    points: Array<{
-      messageId: string;
-      sparse: SparseEmbedding;
-      conversationId: string;
-      createdAt: number;
-    }>,
-  ) => {
-    upsertBatchCalls.push(points);
-  },
-};
-
-// Model the process-local singleton so `resolveLexicalIndex` resolves the fake
-// index without a real Qdrant client.
-let singletonReady = true;
-
-function resetLexicalSingleton(ready: boolean): void {
-  singletonReady = ready;
-}
-
-mock.module("../embeddings/messages-lexical-index.js", () => ({
-  MESSAGES_LEXICAL_COLLECTION: "messages_lexical",
-  getMessagesLexicalIndex: () => {
-    if (!singletonReady) {
-      throw new Error("Messages lexical index not initialized.");
-    }
-    return fakeIndex;
-  },
-  initMessagesLexicalIndex: () => {
-    singletonReady = true;
-    return fakeIndex;
-  },
-}));
-
-// `generateSparseEmbedding` is a pure local TF-IDF encoder (no provider call),
-// so it runs unmocked — mocking `embedding-backend.js` wholesale would starve
-// its other named exports that the db-init import graph pulls in.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
+import { lexicalBatch } from "../../__tests__/helpers/lexical-requests.js";
+import { useMemoryCollection } from "../../__tests__/helpers/qdrant-requests.js";
 import { DEFAULT_CONFIG } from "../../config/defaults.js";
 import {
   invalidateConfigCache,
@@ -65,11 +14,13 @@ import {
   saveRawConfig,
 } from "../../config/loader.js";
 import { AssistantConfig } from "../../config/schema.js";
+import { ROUTES as MESSAGES_LEXICAL_ROUTES } from "../../runtime/routes/messages-lexical-routes.js";
 import type {
   RouteDefinition,
   RouteHandlerArgs,
 } from "../../runtime/routes/types.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { isObjectRecord } from "../../util/object.js";
 import {
   deleteMemoryCheckpoint,
   isLexicalBackfillComplete,
@@ -82,15 +33,39 @@ import {
 import { getDb, getMemoryDb } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
 import { generateSparseEmbedding } from "../embeddings/embedding-backend.js";
+import type { SparseEmbedding } from "../embeddings/embedding-types.js";
+import { _resetQdrantBreaker } from "../embeddings/qdrant-circuit-breaker.js";
 import type { MemoryJob } from "../jobs-store.js";
 import { conversations, messages } from "../schema/conversations.js";
 import { memoryJobs } from "../schema/memory-core.js";
-const MEMORY_PLUGIN_NAME = "default-memory";
-import { ROUTES as MESSAGES_LEXICAL_ROUTES } from "../../runtime/routes/messages-lexical-routes.js";
 import {
   backfillLexicalIndexJob,
   startLexicalBackfillOnUpgrade,
 } from "./message-lexical-backfill.js";
+
+// Capture the batched upserts into the lexical index singleton.
+const upsertBatchCalls: Array<
+  Array<{
+    messageId: string;
+    sparse: SparseEmbedding;
+    conversationId: string;
+    createdAt: number;
+  }>
+> = [];
+
+useMemoryCollection({
+  upsert(name, body) {
+    expect(name).toBe("messages_lexical");
+    const { points } = lexicalBatch.parse(body);
+    upsertBatchCalls.push(points);
+  },
+});
+
+// `generateSparseEmbedding` is a pure local TF-IDF encoder (no provider call),
+// so it runs unmocked — mocking `embedding-backend.js` wholesale would starve
+// its other named exports that the db-init import graph pulls in.
+
+const MEMORY_PLUGIN_NAME = "default-memory";
 
 const TEST_CONFIG: AssistantConfig = DEFAULT_CONFIG;
 
@@ -205,7 +180,6 @@ describe("backfillLexicalIndexJob", () => {
   beforeEach(async () => {
     _resetQdrantBreaker();
     upsertBatchCalls.length = 0;
-    resetLexicalSingleton(true);
     setMemoryEnabled(true);
     setMemoryPluginDisabled(false);
     resetDbForTesting();
@@ -219,6 +193,24 @@ describe("backfillLexicalIndexJob", () => {
     resetMessageCursorCheckpoint(CHECKPOINT_KEY, CHECKPOINT_ID_KEY);
     deleteMemoryCheckpoint(LEXICAL_BACKFILL_COMPLETE_KEY);
   }, 30_000);
+
+  test("lazily initializes the index when not yet initialized (worker process)", async () => {
+    // Run this before any other job has initialized the lexical index.
+
+    insertConversation("conv-w");
+    insertMessage({
+      id: "msg-w",
+      conversationId: "conv-w",
+      content: "indexed by the worker",
+      createdAt: 1_000,
+    });
+
+    await backfillLexicalIndexJob(makeJob({}), TEST_CONFIG);
+
+    // The handler initialized the index from config instead of throwing.
+    expect(upsertBatchCalls).toHaveLength(1);
+    expect(upsertBatchCalls[0].map((p) => p.messageId)).toEqual(["msg-w"]);
+  });
 
   test("indexes a batch of messages and advances the checkpoint", async () => {
     insertConversation("conv-1");
@@ -373,26 +365,6 @@ describe("backfillLexicalIndexJob", () => {
     expect(pendingBackfillJobCount()).toBe(1);
     // Marker was cleared by force and not re-set (batch was full → more remain).
     expect(isLexicalBackfillComplete()).toBe(false);
-  });
-
-  test("lazily initializes the index when not yet initialized (worker process)", async () => {
-    // Simulate the out-of-process worker, which never runs runMemoryStartup —
-    // the singleton is not initialized in this process.
-    resetLexicalSingleton(false);
-
-    insertConversation("conv-w");
-    insertMessage({
-      id: "msg-w",
-      conversationId: "conv-w",
-      content: "indexed by the worker",
-      createdAt: 1_000,
-    });
-
-    await backfillLexicalIndexJob(makeJob({}), TEST_CONFIG);
-
-    // The handler initialized the index from config instead of throwing.
-    expect(upsertBatchCalls).toHaveLength(1);
-    expect(upsertBatchCalls[0].map((p) => p.messageId)).toEqual(["msg-w"]);
   });
 
   // The one-time startup auto-enqueue. Inherits the outer beforeEach, which

@@ -1,41 +1,9 @@
-/**
- * Read-path tests for {@link searchConversations}.
- *
- * Message-content candidates come exclusively from the Qdrant lexical index
- * (mocked here), filtered by the visibility/archived SQL and merged with the
- * title `LIKE` arm. Content matching is index-only (no `messages.content`
- * scan fallback): a Qdrant lookup failure and a non-tokenizable query both
- * leave title matches as the only arm, and while content search is
- * unavailable (backfill not yet drained) the lexical index
- * is never consulted and only titles can match.
- *
- * The lexical index is mocked at the `conversation-search-lexical` seam so no
- * real Qdrant is required; a real SQLite DB backs the visibility/archived SQL.
- */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type { MessageLexicalSearchResult } from "./embeddings/messages-lexical-index.js";
-
-// The lexical candidate source is the single seam this cutover swaps in. Mock
-// it directly (returning caller-controlled candidate ids/scores) and, per test,
-// override it to throw to exercise the Qdrant-error degrade path. Spreading the
-// real module keeps its other exports intact for any test sharing the process.
-const searchMessageIdsLexicalMock = mock(
-  async (
-    _query: string,
-    _limit: number,
-    _opts?: { conversationId?: string },
-  ): Promise<MessageLexicalSearchResult[]> => [],
-);
-const actualLexical = await import("./conversation-search-lexical.js");
-mock.module("./conversation-search-lexical.js", () => ({
-  ...actualLexical,
-  searchMessageIdsLexical: searchMessageIdsLexicalMock,
-}));
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { useLexicalRequests } from "../__tests__/helpers/lexical-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   deleteMemoryCheckpoint,
@@ -58,6 +26,7 @@ import {
 import { getDb } from "./db-connection.js";
 import { getSqlite } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
+import { generateSparseEmbedding } from "./embeddings/embedding-backend.js";
 import { createGroup } from "./group-crud.js";
 import {
   appendContentDeltas,
@@ -65,6 +34,23 @@ import {
 } from "./message-content-file.js";
 import { rawRun } from "./raw-query.js";
 import { conversations } from "./schema/conversations.js";
+
+/**
+ * Read-path tests for {@link searchConversations}.
+ *
+ * Message-content candidates come exclusively from the Qdrant lexical index
+ * (mocked here), filtered by the visibility/archived SQL and merged with the
+ * title `LIKE` arm. Content matching is index-only (no `messages.content`
+ * scan fallback): a Qdrant lookup failure and a non-tokenizable query both
+ * leave title matches as the only arm, and while content search is
+ * unavailable (backfill not yet drained) the lexical index
+ * is never consulted and only titles can match.
+ *
+ * The lexical index is mocked at the `conversation-search-lexical` seam so no
+ * real Qdrant is required; a real SQLite DB backs the visibility/archived SQL.
+ */
+
+const lexical = useLexicalRequests();
 
 await initializeDb();
 
@@ -124,17 +110,12 @@ function archive(conversationId: string): void {
   );
 }
 
-/** Make the mocked lexical index return exactly these ids as candidates. */
-function lexicalReturns(ids: string[]): void {
-  searchMessageIdsLexicalMock.mockImplementation(async () =>
-    ids.map((messageId, i) => ({ messageId, score: 1 - i * 0.01 })),
-  );
+function lexicalReturns(ids: string[]) {
+  lexical.hits = ids.map((messageId, i) => ({
+    messageId,
+    score: 1 - i * 0.01,
+  }));
 }
-
-afterAll(() => {
-  mock.restore();
-});
-
 describe("searchConversations · qdrant lexical index", () => {
   beforeEach(() => {
     resetTables();
@@ -142,8 +123,6 @@ describe("searchConversations · qdrant lexical index", () => {
     // Content search is available once the index is populated: memory enabled
     // + backfill complete. These tests exercise that post-backfill path.
     markBackfillComplete();
-    searchMessageIdsLexicalMock.mockClear();
-    searchMessageIdsLexicalMock.mockImplementation(async () => []);
   });
 
   test("sources content candidates exclusively from the lexical index", async () => {
@@ -158,11 +137,9 @@ describe("searchConversations · qdrant lexical index", () => {
 
     const results = await searchConversations("flux capacitor");
 
-    expect(searchMessageIdsLexicalMock).toHaveBeenCalledTimes(1);
-    // The query text is passed through; the limit is the wide candidate
-    // over-fetch (asserted precisely in its own test below).
-    expect(searchMessageIdsLexicalMock.mock.calls[0]![0]).toBe(
-      "flux capacitor",
+    expect(lexical.queries).toHaveLength(1);
+    expect(lexical.queries[0]?.query).toEqual(
+      generateSparseEmbedding("flux capacitor"),
     );
 
     expect(results.map((r) => r.conversationId)).toEqual([conv.id]);
@@ -184,7 +161,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
     // Exactly one lexical call total — the per-conversation message rows are
     // selected from the already-fetched candidate set, not a fresh query.
-    expect(searchMessageIdsLexicalMock).toHaveBeenCalledTimes(1);
+    expect(lexical.queries).toHaveLength(1);
     expect(results.map((r) => r.conversationId).sort()).toEqual(
       [convA.id, convB.id].sort(),
     );
@@ -204,7 +181,7 @@ describe("searchConversations · qdrant lexical index", () => {
     // (default 20) so the effective cap lands on distinct visible
     // conversations after dedup, not raw messages. A single chatty
     // conversation must not be able to consume the whole candidate budget.
-    const requestedLimit = searchMessageIdsLexicalMock.mock.calls[0]![1];
+    const requestedLimit = lexical.queries[0]!.limit;
     expect(requestedLimit).toBeGreaterThanOrEqual(5000);
   });
 
@@ -229,7 +206,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
     const results = await searchConversations("flux capacitor");
 
-    expect(searchMessageIdsLexicalMock).toHaveBeenCalledTimes(1);
+    expect(lexical.queries).toHaveLength(1);
     // Both distinct visible conversations surface despite chatty dominating
     // the candidate ranking.
     expect(results.map((r) => r.conversationId).sort()).toEqual(
@@ -340,13 +317,11 @@ describe("searchConversations · qdrant lexical index", () => {
     insertMessage("c-1", contentOnly.id, "flux capacitor mentioned in content");
     const titleMatch = createConversation("Flux capacitor planning");
 
-    searchMessageIdsLexicalMock.mockImplementation(async () => {
-      throw new Error("qdrant unreachable");
-    });
+    lexical.unavailable = true;
 
     const results = await searchConversations("flux capacitor");
 
-    expect(searchMessageIdsLexicalMock).toHaveBeenCalledTimes(1);
+    expect(lexical.queries).toHaveLength(1);
     // The content-only conversation is dropped; the title-matched conversation
     // still surfaces, without content excerpts.
     expect(results.map((r) => r.conversationId)).toEqual([titleMatch.id]);
@@ -364,7 +339,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
     const results = await searchConversations("flux capacitor");
 
-    expect(searchMessageIdsLexicalMock).toHaveBeenCalledTimes(1);
+    expect(lexical.queries).toHaveLength(1);
     expect(results.map((r) => r.conversationId)).toEqual([conv.id]);
     expect(results[0]!.matchingMessages.map((m) => m.messageId)).toEqual([
       "m-1",
@@ -385,7 +360,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
     const results = await searchConversations("flux capacitor");
 
-    expect(searchMessageIdsLexicalMock).not.toHaveBeenCalled();
+    expect(lexical.queries).toHaveLength(0);
     expect(results.map((r) => r.conversationId)).toEqual([titleMatch.id]);
     expect(results[0]!.matchingMessages).toEqual([]);
   });
@@ -425,7 +400,7 @@ describe("searchConversations · qdrant lexical index", () => {
 
     const results = await searchConversations("C§");
 
-    expect(searchMessageIdsLexicalMock).not.toHaveBeenCalled();
+    expect(lexical.queries).toHaveLength(0);
     expect(results.map((r) => r.conversationId)).toEqual([titleMatch.id]);
     expect(results[0]!.matchingMessages).toEqual([]);
   });

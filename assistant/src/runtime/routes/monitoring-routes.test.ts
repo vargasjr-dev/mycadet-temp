@@ -24,7 +24,17 @@ let stopImpl: () => { status: "running" | "not_running"; pid?: number };
 let monitoringProbe: { status: "running" | "not_running"; pid?: number } = {
   status: "not_running",
 };
-let latestSample: Partial<ResourceSample> | null = null;
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { getMonitoringDataDir } from "../../util/layout.js";
+function persist(sample: Partial<ResourceSample>) {
+  mkdirSync(getMonitoringDataDir(), { recursive: true });
+  writeFileSync(
+    join(getMonitoringDataDir(), "samples.jsonl"),
+    JSON.stringify(sample) + "\n",
+  );
+}
 
 mock.module("../../monitoring/control.js", () => ({
   MonitoringWorkerSpawnError: FakeSpawnError,
@@ -36,14 +46,6 @@ mock.module("../../monitoring/control.js", () => ({
   },
   stopMonitoringWorkerProcess: () => stopImpl(),
   probeMonitoringWorker: () => monitoringProbe,
-}));
-
-mock.module("../../monitoring/sample-ring-buffer.js", () => ({
-  SampleRingBuffer: class {
-    readLast() {
-      return latestSample;
-    }
-  },
 }));
 
 const { ROUTES } = await import("./monitoring-routes.js");
@@ -61,7 +63,7 @@ beforeEach(() => {
   spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
   stopImpl = () => ({ status: "not_running" });
   monitoringProbe = { status: "not_running" };
-  latestSample = null;
+  rmSync(join(getMonitoringDataDir(), "samples.jsonl"), { force: true });
 });
 
 describe("monitoring_start", () => {
@@ -123,7 +125,7 @@ describe("monitoring_stop", () => {
 describe("monitoring_status", () => {
   test("reports a running monitor with no sample yet", async () => {
     monitoringProbe = { status: "running", pid: 321 };
-    latestSample = null;
+    rmSync(join(getMonitoringDataDir(), "samples.jsonl"), { force: true });
 
     const res = await handler("monitoring_status")();
 
@@ -136,7 +138,7 @@ describe("monitoring_status", () => {
 
   test("surfaces the most recent persisted sample", async () => {
     monitoringProbe = { status: "running", pid: 321 };
-    latestSample = {
+    persist({
       ts: 1000,
       memory: {
         currentBytes: 6 * 1024 * 1024 * 1024,
@@ -194,7 +196,7 @@ describe("monitoring_status", () => {
           processingStartedAt: 900,
         },
       ],
-    };
+    });
 
     const res = await handler("monitoring_status")();
 
@@ -206,7 +208,7 @@ describe("monitoring_status", () => {
   test("normalizes a legacy sample that predates newer fields", async () => {
     monitoringProbe = { status: "running", pid: 321 };
     // A record persisted by an older monitor: only the original fields.
-    latestSample = {
+    persist({
       ts: 500,
       memory: {
         currentBytes: 1024,
@@ -216,7 +218,7 @@ describe("monitoring_status", () => {
       },
       events: null,
       disk: null,
-    };
+    });
 
     const res = await handler("monitoring_status")();
 

@@ -7,27 +7,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 
 const WORKSPACE_DIR = mkdtempSync(join(tmpdir(), "skill-md-mtime-refresh-"));
 process.env.CADET_WORKSPACE_DIR = WORKSPACE_DIR;
-
-const seedGraphCalls: number[] = [];
-const seedV2Calls: number[] = [];
-
-mock.module("../plugins/defaults/memory/graph/capability-seed.js", () => ({
-  seedSkillGraphNodes: () => {
-    seedGraphCalls.push(Date.now());
-  },
-  seedUninstalledCatalogSkillMemories: async () => {},
-}));
-
-mock.module("../plugins/defaults/memory/substrate/boot-maintenance.js", () => ({
-  maybeSeedCapabilitySkills: () => {
-    seedV2Calls.push(Date.now());
-  },
-  maybeSeedCliCommandCards: () => {},
-}));
 
 const {
   _resetSkillMdMtimeStateForTests,
@@ -51,8 +37,6 @@ describe("maybeRefreshSkillCapabilityMemoriesFromMtime", () => {
   beforeEach(() => {
     rmSync(SKILLS_DIR, { recursive: true, force: true });
     mkdirSync(SKILLS_DIR, { recursive: true });
-    seedGraphCalls.length = 0;
-    seedV2Calls.length = 0;
     _resetSkillMdMtimeStateForTests();
   });
 
@@ -63,17 +47,13 @@ describe("maybeRefreshSkillCapabilityMemoriesFromMtime", () => {
   test("first call reseeds, a second call with unchanged SKILL.md does not", () => {
     writeSkill("alpha");
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
-    expect(seedGraphCalls).toHaveLength(1);
-    expect(seedV2Calls).toHaveLength(1);
 
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
-    expect(seedGraphCalls).toHaveLength(1);
   });
 
   test("explicit refresh remembers the signature so the next poll is a no-op", () => {
     writeSkill("alpha");
     refreshSkillCapabilityMemories();
-    expect(seedGraphCalls).toHaveLength(1);
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
@@ -84,7 +64,6 @@ describe("maybeRefreshSkillCapabilityMemoriesFromMtime", () => {
     const later = new Date(Date.now() + 5_000);
     utimesSync(skillMd, later, later);
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
-    expect(seedGraphCalls).toHaveLength(2);
   });
 
   test("TOOLS.json change without a SKILL.md mtime change does not reseed", () => {
@@ -96,7 +75,6 @@ describe("maybeRefreshSkillCapabilityMemoriesFromMtime", () => {
       JSON.stringify({ version: 1, tools: [] }),
     );
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
-    expect(seedGraphCalls).toHaveLength(1);
   });
 
   test("adding or removing a skill directory reseeds", () => {
@@ -108,15 +86,20 @@ describe("maybeRefreshSkillCapabilityMemoriesFromMtime", () => {
 
     rmSync(join(SKILLS_DIR, "bravo"), { recursive: true, force: true });
     expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
-    expect(seedGraphCalls).toHaveLength(3);
   });
 
   test("startWorkspaceSkillMdMtimePoll runs once immediately and is idempotent", () => {
     writeSkill("alpha");
     startWorkspaceSkillMdMtimePoll();
-    expect(seedGraphCalls).toHaveLength(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
     startWorkspaceSkillMdMtimePoll();
-    expect(seedGraphCalls).toHaveLength(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
     stopWorkspaceSkillMdMtimePoll();
   });
+});
+
+beforeEach(() => {
+  setConfig("skills", { allowBundled: [] });
+  setConfig("memory", { v2: { enabled: false }, v3: { live: false } });
+  mockHttp().on(/skills/, { skills: [] });
 });

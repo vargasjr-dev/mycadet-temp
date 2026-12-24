@@ -6,20 +6,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
+import { cacheProvider } from "../../__tests__/helpers/provider-connections.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { waitFor } from "../../__tests__/helpers/wait-for.js";
 import type {
   AssistantEvent,
@@ -45,6 +39,7 @@ import {
   getMemorySqlite,
 } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { selectEmbeddingBackend } from "../../persistence/embeddings/embedding-backend.js";
 import {
   conversationKeys,
   conversations,
@@ -61,10 +56,12 @@ import {
   type MemoryV2ConceptRowRecord,
   recordMemoryV2ActivationLog,
 } from "../../plugins/defaults/memory/v2/activation-log-store.js";
+import { connectionProviders } from "../../providers/connection-provider-cache.js";
 import {
   createConnection,
   getConnection,
 } from "../../providers/inference/connections.js";
+import * as allowlistModule from "../../security/secret-allowlist.js";
 import { isPlainObject } from "../../util/object.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import {
@@ -74,16 +71,20 @@ import {
 } from "./conversation-query-routes.js";
 import { BadRequestError } from "./errors.js";
 
+const localConfig = AssistantConfigSchema.parse({
+  memory: { embeddings: { provider: "local" } },
+});
+async function currentBackend() {
+  return (await selectEmbeddingBackend(localConfig)).backend;
+}
+let cachedBackend: Awaited<ReturnType<typeof currentBackend>>;
+useMemorySecureKeys();
+
 // In-memory source of truth for the workspace raw config. Tests assign or
 // mutate this, then `seedRawConfig()` mirrors it to the real config.json the
 // loader reads. Config-editing routes write back through the real
 // `saveRawConfig`, so persisted state is asserted via `loadRawConfig()`.
 let rawConfigFixture: Record<string, unknown> = {};
-// Counters so tests can assert that `commitConfigWrite` ran its post-write
-// side effects. Both downstream modules stay mocked. Each committed write
-// bumps them once; a guard-rejection leaves them at zero.
-let initializeProvidersCalls = 0;
-let clearEmbeddingBackendCacheCalls = 0;
 
 let seedMtimeSeq = 0;
 /** Write `rawConfigFixture` to the workspace config.json for the real loader. */
@@ -124,20 +125,6 @@ function fixtureProfiles(): Record<string, unknown> {
     requireFixtureObject(rawConfigFixture.llm).profiles,
   );
 }
-
-mock.module("../../providers/registry.js", () => ({
-  initializeProviders: async () => {
-    initializeProvidersCalls += 1;
-  },
-}));
-
-mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
-  clearEmbeddingBackendCache: () => {
-    clearEmbeddingBackendCacheCalls += 1;
-  },
-}));
-
-import * as allowlistModule from "../../security/secret-allowlist.js";
 
 // Local subset: this test only exercises a single concept row.
 const sampleConcepts: MemoryV2ConceptRowRecord[] = sharedSampleConcepts.slice(
@@ -849,9 +836,10 @@ describe("GET /v1/messages/:id/llm-context — synthetic call_site projection", 
 });
 
 describe("PUT /v1/config/llm/profiles/:name", () => {
-  beforeEach(() => {
-    initializeProvidersCalls = 0;
-    clearEmbeddingBackendCacheCalls = 0;
+  beforeEach(async () => {
+    cacheProvider();
+    cachedBackend = await currentBackend();
+    expect(cachedBackend).not.toBeNull();
     rawConfigFixture = {
       llm: {
         profiles: {
@@ -1156,8 +1144,8 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
       );
       // Reject path skips commitConfigWrite entirely — no provider reinit
       // or cache invalidation should fire on a guard rejection.
-      expect(initializeProvidersCalls).toBe(0);
-      expect(clearEmbeddingBackendCacheCalls).toBe(0);
+      expect(connectionProviders.has("cached")).toBe(true);
+      expect(await currentBackend()).toBe(cachedBackend);
     });
   });
 
@@ -1183,8 +1171,8 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
       });
 
       expect(result).toEqual({ ok: true });
-      expect(initializeProvidersCalls).toBe(1);
-      expect(clearEmbeddingBackendCacheCalls).toBe(1);
+      expect(connectionProviders.has("cached")).toBe(false);
+      expect(await currentBackend()).not.toBe(cachedBackend);
     });
 
     test("custom profile provider swap triggers provider reinit + cache invalidation", async () => {
@@ -1200,8 +1188,8 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
       });
 
       expect(result).toEqual({ ok: true });
-      expect(initializeProvidersCalls).toBe(1);
-      expect(clearEmbeddingBackendCacheCalls).toBe(1);
+      expect(connectionProviders.has("cached")).toBe(false);
+      expect(await currentBackend()).not.toBe(cachedBackend);
     });
   });
 });
@@ -1209,9 +1197,10 @@ describe("PUT /v1/config/llm/profiles/:name", () => {
 describe("PATCH /v1/config fallbackProfile write protection", () => {
   const patchRoute = ROUTES.find((r) => r.operationId === "config_patch")!;
 
-  beforeEach(() => {
-    initializeProvidersCalls = 0;
-    clearEmbeddingBackendCacheCalls = 0;
+  beforeEach(async () => {
+    cacheProvider();
+    cachedBackend = await currentBackend();
+    expect(cachedBackend).not.toBeNull();
     rawConfigFixture = {
       llm: {
         profiles: {
@@ -1230,7 +1219,7 @@ describe("PATCH /v1/config fallbackProfile write protection", () => {
       }),
     ).rejects.toThrow(/Automatic fallbacks are code-owned/);
     expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 
   test("rejects a custom pointer at a cloud backup name", async () => {
@@ -1244,7 +1233,7 @@ describe("PATCH /v1/config fallbackProfile write protection", () => {
       }),
     ).rejects.toThrow(/Automatic fallbacks are code-owned/);
     expect(persistedProfile("custom").fallbackProfile).toBeUndefined();
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 });
 
@@ -1847,9 +1836,10 @@ describe("persisted chat settings", () => {
   const patchRoute = ROUTES.find((r) => r.operationId === "config_patch")!;
   const setRoute = ROUTES.find((r) => r.operationId === "config_set")!;
 
-  beforeEach(() => {
-    initializeProvidersCalls = 0;
-    clearEmbeddingBackendCacheCalls = 0;
+  beforeEach(async () => {
+    cacheProvider();
+    cachedBackend = await currentBackend();
+    expect(cachedBackend).not.toBeNull();
     rawConfigFixture = {
       conversations: {
         skipAutoRetitling: true,
@@ -1902,8 +1892,8 @@ describe("persisted chat settings", () => {
         // schema-canonical saves materialize defaults around what the user
         // set (the PATCH/SET writers heal the section, canonical rides).
         expect(loadRawConfig()).toMatchObject({ maxStepsPerSession: 100 });
-        expect(initializeProvidersCalls).toBe(1);
-        expect(clearEmbeddingBackendCacheCalls).toBe(1);
+        expect(connectionProviders.has("cached")).toBe(false);
+        expect(await currentBackend()).not.toBe(cachedBackend);
       },
     );
 
@@ -1947,8 +1937,8 @@ describe("persisted chat settings", () => {
         });
 
         expect(readFileSync(configPath, "utf-8")).toBe(originalBytes);
-        expect(initializeProvidersCalls).toBe(0);
-        expect(clearEmbeddingBackendCacheCalls).toBe(0);
+        expect(connectionProviders.has("cached")).toBe(true);
+        expect(await currentBackend()).toBe(cachedBackend);
       },
     );
   }
@@ -2015,8 +2005,8 @@ describe("persisted chat settings", () => {
       expect(getConfig().conversations.skipAutoRetitling).toBe(true);
       expect(getConfig().notifications.newMessageEnabled).toBe(false);
       expect(await getRoute.handler({})).toEqual(result);
-      expect(initializeProvidersCalls).toBe(1);
-      expect(clearEmbeddingBackendCacheCalls).toBe(1);
+      expect(connectionProviders.has("cached")).toBe(false);
+      expect(await currentBackend()).not.toBe(cachedBackend);
       await waitFor(() =>
         received.some((event) => event.message.type === "sync_changed"),
       );
@@ -2074,8 +2064,8 @@ describe("persisted chat settings", () => {
         statusCode: 400,
       });
       expect(loadRawConfig()).toEqual(original);
-      expect(initializeProvidersCalls).toBe(0);
-      expect(clearEmbeddingBackendCacheCalls).toBe(0);
+      expect(connectionProviders.has("cached")).toBe(true);
+      expect(await currentBackend()).toBe(cachedBackend);
     },
   );
 
@@ -2151,7 +2141,7 @@ describe("persisted chat settings", () => {
       setRoute.handler({ body: { path, value } }),
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(loadRawConfig()).toEqual(original);
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 
   test("canonical config writes reject invalid settings", async () => {
@@ -2163,7 +2153,7 @@ describe("persisted chat settings", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(loadRawConfig()).toEqual(original);
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 });
 
@@ -2940,17 +2930,17 @@ describe("cloud profile guard", () => {
     getDb().delete(providerConnections).run();
     defaultRawConfig = makeDefaultRawConfig();
     seedGuardConfig(defaultRawConfig);
-    initializeProvidersCalls = 0;
+    cacheProvider();
   });
 
   function expectNothingCommitted(): void {
     expect(committedRaw()).toBeNull();
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   }
 
   function expectOneCommitCycle(): void {
     expect(committedRaw()).not.toBeNull();
-    expect(initializeProvidersCalls).toBe(1);
+    expect(connectionProviders.has("cached")).toBe(false);
   }
 
   function savedLlm() {

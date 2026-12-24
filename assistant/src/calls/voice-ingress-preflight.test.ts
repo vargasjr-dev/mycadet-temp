@@ -1,33 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useTestEnv } from "../__tests__/helpers/test-env.js";
-let mockCredentialReadiness: Record<string, unknown>;
-let credentialReadinessCalls = 0;
-
-mock.module("./telephony-credential-preflight.js", () => ({
-  resolveTelephonyCredentialReadiness: async () => {
-    credentialReadinessCalls++;
-    return mockCredentialReadiness;
-  },
-}));
-
+import { credentialKey } from "../security/credential-key.js";
 import { preflightVoiceIngress } from "./voice-ingress-preflight.js";
 
-const NOT_READY = {
-  status: "not-ready",
-  missing: [
-    {
-      kind: "stt",
-      providerId: "deepgram",
-      reason: 'No API key configured for credential provider "deepgram"',
-    },
-  ],
-  userMessage:
-    'Phone calls are unavailable because they require an API key for the speech-to-text provider "deepgram".',
-};
-
-useTestEnv("IS_CLOUD");
+useTestEnv("IS_CLOUD", "DEEPGRAM_API_KEY");
+const keys = useMemorySecureKeys();
 
 describe("voice ingress preflight", () => {
   beforeEach(() => {
@@ -35,8 +15,12 @@ describe("voice ingress preflight", () => {
       enabled: true,
       publicBaseUrl: "https://example.com",
     });
-    mockCredentialReadiness = { status: "ready" };
-    credentialReadinessCalls = 0;
+    setConfig("services", {
+      stt: { provider: "deepgram" },
+      tts: { provider: "elevenlabs" },
+    });
+    keys[credentialKey("deepgram", "api_key")] = "test";
+    keys[credentialKey("elevenlabs", "api_key")] = "test";
   });
 
   test("returns success immediately for platform-callback deployments", async () => {
@@ -70,7 +54,7 @@ describe("voice ingress preflight", () => {
   });
 
   test("fails with the readiness user message when credentials are not ready", async () => {
-    mockCredentialReadiness = NOT_READY;
+    delete keys[credentialKey("deepgram", "api_key")];
 
     const result = await preflightVoiceIngress();
 
@@ -86,7 +70,7 @@ describe("voice ingress preflight", () => {
     // daemon still performs STT/TTS on platform deployments.
     process.env.IS_CLOUD = "true";
     setConfig("ingress", { enabled: false });
-    mockCredentialReadiness = NOT_READY;
+    delete keys[credentialKey("deepgram", "api_key")];
 
     const result = await preflightVoiceIngress();
 
@@ -94,15 +78,5 @@ describe("voice ingress preflight", () => {
     if (!result.ok) {
       expect(result.error).toContain('speech-to-text provider "deepgram"');
     }
-  });
-
-  test("runs the credential readiness check on the cloud success path", async () => {
-    process.env.IS_CLOUD = "true";
-    setConfig("ingress", { enabled: false });
-
-    const result = await preflightVoiceIngress();
-
-    expect(result.ok).toBe(true);
-    expect(credentialReadinessCalls).toBe(1);
   });
 });

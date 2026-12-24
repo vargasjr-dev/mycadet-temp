@@ -1,3 +1,35 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { z } from "zod";
+
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { cacheProvider } from "../../__tests__/helpers/provider-connections.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { BACKUP_PROFILE_KEYS } from "../../config/default-profile-names.js";
+import { loadRawConfig } from "../../config/loader.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { providerConnections } from "../../persistence/schema/inference.js";
+import { connectionProviders } from "../../providers/connection-provider-cache.js";
+import { credentialKey } from "../../security/credential-key.js";
+import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
+import {
+  collectProfileReferences,
+  profileDeleteResultSchema,
+  profileDetailSchema,
+  profileListSchema,
+  profileSetActiveResultSchema,
+  profileValidationResultSchema,
+  profileWriteResultSchema,
+  ROUTES,
+} from "./inference-profiles-routes.js";
+import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
+
+useMemorySecureKeys();
+
 /**
  * Tests for the inference-profile route handlers' write-time validation.
  *
@@ -13,26 +45,9 @@
  * `commitConfigWrite` with the registry reinit stubbed); other happy-path
  * writes are covered by the config-write tests.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { z } from "zod";
-
-import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
-import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 
 // ── Module mocks (must come before imports) ──────────────────────────────────
-
-let initializeProvidersCalls = 0;
-
 // Track provider reinitialization after successful config writes.
-mock.module("../../providers/registry.js", () => ({
-  initializeProviders: async () => {
-    initializeProvidersCalls += 1;
-  },
-}));
-
-import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
-import { credentialKey } from "../../security/credential-key.js";
 
 // The REAL secure-keys module pinned to a faultable memory backend. The
 // managed cadet key is seeded so the default managed path counts as
@@ -51,25 +66,6 @@ captureSyncEvents((tags) => {
 });
 
 // ── Real imports (after mocks) ────────────────────────────────────────────────
-
-import { setConfig } from "../../__tests__/helpers/set-config.js";
-import { BACKUP_PROFILE_KEYS } from "../../config/default-profile-names.js";
-import { loadRawConfig } from "../../config/loader.js";
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { providerConnections } from "../../persistence/schema/inference.js";
-import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
-import {
-  collectProfileReferences,
-  profileDeleteResultSchema,
-  profileDetailSchema,
-  profileListSchema,
-  profileSetActiveResultSchema,
-  profileValidationResultSchema,
-  profileWriteResultSchema,
-  ROUTES,
-} from "./inference-profiles-routes.js";
-import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 await initializeDb();
 
@@ -134,7 +130,7 @@ function persistedProfiles(): Record<string, unknown> {
 beforeEach(() => {
   getDb().delete(providerConnections).run();
   setConfig("llm", {});
-  initializeProvidersCalls = 0;
+  cacheProvider();
   secureKeyResults.clear();
   setAllUnreachable(false);
   secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "test-key");
@@ -679,7 +675,7 @@ describe("DELETE inference/profiles/:name reference guard", () => {
     });
     await expect(promise).rejects.toBeInstanceOf(ConflictError);
     await expect(promise).rejects.toThrow(/llm\.activeProfile/);
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 
   test("rejects deletion referenced by a mix arm", async () => {
@@ -736,7 +732,7 @@ describe("DELETE inference/profiles/:name reference guard", () => {
     expect(result).toEqual({ ok: true, name: "my-fast" });
     expect(loadRawConfig().llm).toBeDefined();
     expect(loadRawConfig().llm).toHaveProperty("profiles", {});
-    expect(initializeProvidersCalls).toBe(1);
+    expect(connectionProviders.has("cached")).toBe(false);
   });
 });
 
@@ -1051,7 +1047,7 @@ describe("PUT inference/active-profile validation", () => {
     await expect(promise).rejects.toBeInstanceOf(BadRequestError);
     // The error names the real defaults so the user can correct the typo.
     await expect(promise).rejects.toThrow(/balanced/);
-    expect(initializeProvidersCalls).toBe(0);
+    expect(connectionProviders.has("cached")).toBe(true);
   });
 
   test("rejects a disabled profile", async () => {

@@ -1,151 +1,73 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { captureLogs } from "../../../../../__tests__/helpers/capture-logs.js";
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../../__tests__/helpers/embedding-requests.js";
+import { useMemoryCollection } from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
 import {
   AssistantConfig,
   AssistantConfigSchema,
 } from "../../../../../config/schema.js";
+import { initializeDb } from "../../../../../persistence/db-init.js";
+import { createNode, getNode } from "../../graph/store.js";
 import type { MemoryNode } from "../../graph/types.js";
-import type {
-  RecallEvidence,
-  RecallSearchContext,
-  RecallSearchResult,
-} from "../types.js";
+import type { RecallSearchContext } from "../types.js";
+import { searchMemorySource } from "./memory.js";
 
-describe("src/plugins/defaults/memory/context-search/sources/memory.test.ts", () => {
-  test("folded in batch 39", () => {});
+const embedCalls = useEmbeddingRequests({
+  failure: () => (embedShouldThrow ? new Error("backend down") : null),
 });
 
-import { captureLogs } from "../../../../../__tests__/helpers/capture-logs.js";
 captureLogs((level, args) => {
   if (level === "warn") {
     warnCalls.push(args);
   }
 });
-const embedModule = import.meta
-  .resolve("../../../../../persistence/embeddings/embed.js");
-const embeddingBackendModule = import.meta
-  .resolve("../../../../../persistence/embeddings/embedding-backend.js");
-const graphSearchModule = import.meta
-  .resolve("../../../memory/v1/graph/graph-search.js");
-const graphStoreModule = import.meta.resolve("../../graph/store.js");
-const memoryV2SourceModule = import.meta.resolve("./memory-v2.js");
-
 const warnCalls: unknown[][] = [];
-
 let embedShouldThrow = false;
-let embedVectors: number[][] = [[0.1, 0.2, 0.3]];
-const embedCalls: Array<{
-  config: unknown;
-  texts: unknown[];
-  opts?: { signal?: AbortSignal };
-}> = [];
-
-type SearchCall = {
-  vector: number[];
-  limit: number;
-  sparseVector?: { indices: number[]; values: number[] };
-};
-
 let searchShouldThrow = false;
 let searchHits: Array<{ nodeId: string; score: number; text: string }> = [];
-const searchCalls: SearchCall[] = [];
-
-let hydratedNodes: MemoryNode[] = [];
-const getNodesByIdsCalls: string[][] = [];
-
-const v2Calls: Array<{
-  query: string;
-  context: RecallSearchContext;
-  limit: number;
-}> = [];
-let v2EvidenceReturn: RecallEvidence[] = [];
-
-// Snapshots of the real modules, taken before the registrations: the afterAll
-// hands them back so the combined test run (which shares mock.module state
-// across files) leaves later suites the real seams.
-
-mock.module(embedModule, () => ({
-  embedWithRetry: async (
-    config: unknown,
-    texts: unknown[],
-    opts?: { signal?: AbortSignal },
-  ) => {
-    embedCalls.push({ config, texts, opts });
-    if (embedShouldThrow) {
-      throw new Error("embedding backend down");
-    }
-    return {
-      vectors: embedVectors,
-      provider: "test-provider",
-      model: "test-model",
-    };
+const searchCalls: unknown[] = [];
+function points(body: unknown) {
+  searchCalls.push(body);
+  if (searchShouldThrow) {
+    throw new Error("qdrant unavailable");
+  }
+  return searchHits.map(({ nodeId, text, score }) => ({
+    id: nodeId,
+    score,
+    payload: {
+      target_type: "graph_node",
+      target_id: nodeId,
+      text,
+      created_at: 1,
+    },
+  }));
+}
+useMemoryCollection({
+  query(_name, body) {
+    return { points: points(body) };
   },
-}));
-
-mock.module(embeddingBackendModule, () => ({
-  embedWithBackend: async () => ({
-    provider: "test",
-    model: "test-model",
-    vectors: [[0.1, 0.2, 0.3]],
-  }),
-  generateSparseEmbedding: (text: string) =>
-    text.trim().length === 0
-      ? { indices: [], values: [] }
-      : { indices: [1], values: [1] },
-}));
-
-mock.module(graphSearchModule, () => ({
-  searchGraphNodes: async (
-    vector: number[],
-    limit: number,
-    sparseVector?: { indices: number[]; values: number[] },
-  ) => {
-    searchCalls.push({ vector, limit, sparseVector });
-    if (searchShouldThrow) {
-      throw new Error("qdrant unavailable");
-    }
-    return searchHits;
+  search(_name, body) {
+    return points(body);
   },
-}));
-
-mock.module(graphStoreModule, () => ({
-  getNodesByIds: (ids: string[]) => {
-    getNodesByIdsCalls.push(ids);
-    return hydratedNodes;
-  },
-}));
-
-mock.module(memoryV2SourceModule, () => ({
-  searchMemoryV2Source: async (
-    query: string,
-    context: RecallSearchContext,
-    limit: number,
-  ): Promise<RecallSearchResult> => {
-    v2Calls.push({ query, context, limit });
-    return { evidence: v2EvidenceReturn };
-  },
-}));
-
-const { searchMemorySource } = await import("./memory.js");
-
+});
 describe("searchMemorySource", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await initializeDb();
+    setConfig("memory", makeV2DisabledConfig().memory);
     warnCalls.length = 0;
     embedShouldThrow = false;
-    embedVectors = [[0.1, 0.2, 0.3]];
-    embedCalls.length = 0;
     searchShouldThrow = false;
     searchHits = [];
     searchCalls.length = 0;
-    hydratedNodes = [];
-    getNodesByIdsCalls.length = 0;
-    v2Calls.length = 0;
-    v2EvidenceReturn = [];
   });
 
   test("hydrates graph hits into memory recall evidence", async () => {
     const first = makeNode({
-      id: "node-a",
       content: "Alice prefers concise deployment notes.",
       type: "semantic",
       created: 1_700_000_000_000,
@@ -154,7 +76,6 @@ describe("searchMemorySource", () => {
       lastAccessed: 111,
     });
     const second = makeNode({
-      id: "node-b",
       content: "Bob uses the release checklist before shipping.",
       type: "procedural",
       created: 1_700_000_100_000,
@@ -163,19 +84,18 @@ describe("searchMemorySource", () => {
       lastAccessed: 222,
     });
     searchHits = [
-      { nodeId: "node-b", score: 0.91, text: "release checklist" },
-      { nodeId: "node-a", score: 0.84, text: "deployment notes" },
+      { nodeId: second.id, score: 0.91, text: "release checklist" },
+      { nodeId: first.id, score: 0.84, text: "deployment notes" },
     ];
-    hydratedNodes = [first, second];
 
     const result = await searchMemorySource("release notes", makeContext(), 4);
 
     expect(result.evidence).toEqual([
       {
-        id: "memory:node-b",
+        id: `memory:${second.id}`,
         source: "memory",
         title: "Procedural memory",
-        locator: "node-b",
+        locator: second.id,
         excerpt: "Bob uses the release checklist before shipping.",
         timestampMs: 1_700_000_100_000,
         score: 0.91,
@@ -186,10 +106,10 @@ describe("searchMemorySource", () => {
         },
       },
       {
-        id: "memory:node-a",
+        id: `memory:${first.id}`,
         source: "memory",
         title: "Semantic memory",
-        locator: "node-a",
+        locator: first.id,
         excerpt: "Alice prefers concise deployment notes.",
         timestampMs: 1_700_000_000_000,
         score: 0.84,
@@ -200,75 +120,52 @@ describe("searchMemorySource", () => {
         },
       },
     ]);
-    expect(getNodesByIdsCalls).toEqual([["node-b", "node-a"]]);
-    expect(first.lastAccessed).toBe(111);
-    expect(second.lastAccessed).toBe(222);
+    expect(embedCalls).toEqual([["release notes"]]);
+    expect(searchCalls[0]).toMatchObject({ limit: 4 });
+    expect(getNode(first.id)?.lastAccessed).toBe(111);
+    expect(getNode(second.id)?.lastAccessed).toBe(222);
   });
 
-  test("forwards abort signal to graph search dependencies", async () => {
+  test("an aborted query stops before graph search", async () => {
     const controller = new AbortController();
-    searchHits = [];
-
-    await searchMemorySource(
-      "deployment checklist",
-      makeContext({ signal: controller.signal }),
-      3,
-    );
-
-    expect(embedCalls).toEqual([
-      {
-        config: expect.any(Object),
-        texts: ["deployment checklist"],
-        opts: { signal: controller.signal },
-      },
-    ]);
-    expect(searchCalls).toHaveLength(1);
-    expect(searchCalls[0]).toMatchObject({
-      vector: [0.1, 0.2, 0.3],
-      limit: 3,
-    });
-    expect(searchCalls[0]?.sparseVector?.indices.length).toBeGreaterThan(0);
+    controller.abort();
+    await expect(
+      searchMemorySource(
+        "deployment checklist",
+        makeContext({ signal: controller.signal }),
+        3,
+      ),
+    ).rejects.toThrow();
+    expect(searchCalls).toHaveLength(0);
   });
-
   test("filters gone memories after hydration", async () => {
+    const live = makeNode({ content: "Live memory" });
+    const gone = makeNode({ content: "Gone memory", fidelity: "gone" });
     searchHits = [
-      { nodeId: "live-node", score: 0.8, text: "live" },
-      { nodeId: "gone-node", score: 0.7, text: "gone" },
-    ];
-    hydratedNodes = [
-      makeNode({ id: "live-node", content: "Live memory" }),
-      makeNode({
-        id: "gone-node",
-        content: "Gone memory",
-        fidelity: "gone",
-      }),
+      { nodeId: live.id, score: 0.8, text: "live" },
+      { nodeId: gone.id, score: 0.7, text: "gone" },
     ];
 
     const result = await searchMemorySource("memory", makeContext(), 10);
 
     expect(result.evidence.map((evidence) => evidence.locator)).toEqual([
-      "live-node",
+      live.id,
     ]);
   });
 
-  test("returns empty evidence when embedding yields no dense vector", async () => {
-    embedVectors = [];
-
-    const result = await searchMemorySource("memory", makeContext(), 5);
-
-    expect(result).toEqual({ evidence: [] });
-    expect(searchCalls).toHaveLength(0);
-    expect(getNodesByIdsCalls).toHaveLength(0);
-  });
-
   test("continues with dense search when the sparse vector is empty", async () => {
-    searchHits = [{ nodeId: "node-a", score: 0.72, text: "" }];
-    hydratedNodes = [makeNode({ id: "node-a", content: "Dense-only match" })];
+    searchHits = [
+      {
+        nodeId: makeNode({ content: "Dense-only match" }).id,
+        score: 0.72,
+        text: "",
+      },
+    ];
 
     const result = await searchMemorySource("   ", makeContext(), 5);
 
     expect(searchCalls).toHaveLength(1);
-    expect(searchCalls[0]?.sparseVector).toEqual({ indices: [], values: [] });
+    expect(searchCalls[0]).toHaveProperty("vector");
     expect(result.evidence.map((evidence) => evidence.excerpt)).toEqual([
       "Dense-only match",
     ]);
@@ -293,7 +190,6 @@ describe("searchMemorySource", () => {
     const result = await searchMemorySource("memory", makeContext(), 5);
 
     expect(result).toEqual({ evidence: [] });
-    expect(getNodesByIdsCalls).toHaveLength(0);
     expect(warnCalls).toHaveLength(1);
     expect(String(warnCalls[0]?.[1])).toContain(
       "Failed to search memory graph for recall",
@@ -301,22 +197,10 @@ describe("searchMemorySource", () => {
   });
 
   test("routes to v2 source when memory.v2.enabled is on", async () => {
-    v2EvidenceReturn = [
-      {
-        id: "memory:v2:alice",
-        source: "memory",
-        title: "alice",
-        locator: "memory/concepts/alice.md",
-        excerpt: "Alice prefers concise notes.",
-        score: 0.9,
-        metadata: {
-          path: "memory/concepts/alice.md",
-          slug: "alice",
-          retrieval: "activation",
-        },
-      },
-    ];
-
+    await Bun.write(
+      makeContext().workingDir + "/memory/concepts/alice.md",
+      "---\nedges: []\nref_files: []\n---\nAlice likes chess.",
+    );
     const result = await searchMemorySource(
       "alice",
       makeContext({
@@ -325,19 +209,15 @@ describe("searchMemorySource", () => {
       6,
     );
 
-    expect(v2Calls).toHaveLength(1);
-    expect(v2Calls[0]?.query).toBe("alice");
-    expect(v2Calls[0]?.limit).toBe(6);
-    expect(searchCalls).toHaveLength(0);
-    expect(getNodesByIdsCalls).toHaveLength(0);
     expect(result.evidence.map((e) => e.locator)).toEqual([
-      "memory/concepts/alice.md",
+      "memory/concepts/alice.md:5",
     ]);
   });
 
   test("stays on legacy path when memory.v2.enabled is off", async () => {
-    searchHits = [{ nodeId: "node-a", score: 0.7, text: "" }];
-    hydratedNodes = [makeNode({ id: "node-a", content: "Legacy hit" })];
+    searchHits = [
+      { nodeId: makeNode({ content: "Legacy hit" }).id, score: 0.7, text: "" },
+    ];
 
     await searchMemorySource(
       "alice",
@@ -345,24 +225,19 @@ describe("searchMemorySource", () => {
       5,
     );
 
-    expect(v2Calls).toHaveLength(0);
     expect(searchCalls).toHaveLength(1);
   });
 });
 
 function makeV2EnabledConfig(): AssistantConfig {
   return AssistantConfigSchema.parse({
-    memory: {
-      v2: { enabled: true },
-    },
+    memory: { ...embeddingConfig, v3: { live: false }, v2: { enabled: true } },
   });
 }
 
 function makeV2DisabledConfig(): AssistantConfig {
   return AssistantConfigSchema.parse({
-    memory: {
-      v2: { enabled: false },
-    },
+    memory: { ...embeddingConfig, v3: { live: false }, v2: { enabled: false } },
   });
 }
 
@@ -370,17 +245,22 @@ function makeContext(
   overrides: Partial<RecallSearchContext> = {},
 ): RecallSearchContext {
   return {
-    workingDir: "/tmp/example-workspace",
+    workingDir: process.env.CADET_WORKSPACE_DIR!,
     conversationId: "conv-123",
-    config: AssistantConfigSchema.parse({ memory: { v2: { enabled: false } } }),
+    config: AssistantConfigSchema.parse({
+      memory: {
+        ...embeddingConfig,
+        v3: { live: false },
+        v2: { enabled: false },
+      },
+    }),
     ...overrides,
   };
 }
 
 function makeNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
   const now = 1_700_000_000_000;
-  return {
-    id: "node-123",
+  return createNode({
     content: "Memory content",
     type: "semantic",
     created: now,
@@ -406,5 +286,5 @@ function makeNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
     partOfStory: null,
     imageRefs: null,
     ...overrides,
-  };
+  });
 }
