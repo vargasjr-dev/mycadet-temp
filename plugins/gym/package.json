@@ -1,0 +1,10 @@
+{
+  "name": "gym",
+  "version": "0.1.0",
+  "description": "Save Guardian-approved corrections as local lessons.",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "@mycadet/plugin-api": "^0.14.2"
+  }
+}
