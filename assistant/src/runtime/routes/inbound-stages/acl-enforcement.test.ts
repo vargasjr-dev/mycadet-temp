@@ -16,13 +16,11 @@ import type { TrustVerdict } from "@mycadet/gateway-client";
 import { useChannelDeliveries } from "../../../__tests__/helpers/channel-deliveries.js";
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
-import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
-import { getObjectProperty } from "../../../util/object.js";
-
 // Deny copy reads the guardian name from the stamped verdict; this tracker
 // proves no per-deny guardian-delivery IPC fires.
-
 import { useTestDatabases } from "../../../__tests__/helpers/test-database.js";
+import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
+import { getObjectProperty } from "../../../util/object.js";
 // Leave the contacts tables absent so a local lookup fails instead of
 // quietly returning an empty result on a verdict-only path.
 const open = useTestDatabases();

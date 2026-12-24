@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 const ipc = useCliRequests();
 

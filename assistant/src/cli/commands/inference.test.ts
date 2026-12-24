@@ -4,6 +4,7 @@
  * A temporary socket serves daemon responses so the tests exercise the real IPC client.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
+
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 const ipc = useCliRequests();
 import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
