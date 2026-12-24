@@ -509,6 +509,17 @@
         "typescript": "5.9.3",
       },
     },
+    "evals": {
+      "name": "@mycadet/evals",
+      "version": "0.14.2",
+      "bin": {
+        "evals": "./src/cli.ts",
+      },
+      "devDependencies": {
+        "@types/bun": "1.3.14",
+        "typescript": "5.9.3",
+      },
+    },
     "gateway": {
       "name": "@mycadet/gateway",
       "version": "0.14.2",
@@ -1298,6 +1309,8 @@
     "@mycadet/egress-proxy": ["@mycadet/egress-proxy@workspace:packages/egress-proxy"],
 
     "@mycadet/electron-desktop": ["@mycadet/electron-desktop@workspace:packages/electron-desktop"],
+
+    "@mycadet/evals": ["@mycadet/evals@workspace:evals"],
 
     "@mycadet/gateway": ["@mycadet/gateway@workspace:gateway"],
 

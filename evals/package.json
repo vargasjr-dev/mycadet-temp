@@ -1,0 +1,17 @@
+{
+  "name": "@mycadet/evals",
+  "version": "0.14.2",
+  "private": true,
+  "description": "Local trials for the Cadet Personal Intelligence benchmark",
+  "bin": {
+    "evals": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "typescript": "5.9.3"
+  }
+}
