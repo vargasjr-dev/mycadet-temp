@@ -27,6 +27,7 @@ import {
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { startCliIpcServer } from "./ipc/assistant-server.js";
+import { startLiveVoiceManager } from "./live-voice/live-voice-manager.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
@@ -57,23 +58,20 @@ async function main(): Promise<void> {
   const shutdownTasks: StopTask[] = [];
   installShutdownHandlers(shutdownTasks);
 
-  let stopHttp: StopTask | void;
   const tasks: Task[] = [
     startPidFile,
     // Bind early for health probes while migrations run.
-    async () => {
-      stopHttp = await startRuntimeHttpServer();
-    },
+    startRuntimeHttpServer,
     startWorkspaceMigrations,
     startBrowserManager,
-    // Register HTTP cleanup here so it drains before the browser and SQLite.
-    () => stopHttp,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.
     startMonitoring,
     startConversationStore,
+    // Closing a voice session can save pending outcomes to its conversation.
+    startLiveVoiceManager,
     initializePlugins,
     initializeProviders,
     syncWorkspaceIdentityToPlatform,

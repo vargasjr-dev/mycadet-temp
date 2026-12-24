@@ -32,7 +32,6 @@ import {
   createLiveVoiceConnection,
   type LiveVoiceConnection,
 } from "../live-voice/live-voice-connection.js";
-import { getLiveVoiceSessionManager } from "../live-voice/live-voice-manager.js";
 import { resolveStreamingTranscriber } from "../providers/speech-to-text/resolve.js";
 import { sttCatalogKeyForRole } from "../stt/roles.js";
 import {
@@ -529,15 +528,6 @@ export class RuntimeHttpServer {
 
     // Bounded by the manager's kill grace, so shutdown never hangs on X.
     await destroyDesktopSessionManager();
-
-    const liveVoiceManager = getLiveVoiceSessionManager();
-    const liveVoiceSessionId = liveVoiceManager.activeSessionId;
-    if (liveVoiceSessionId) {
-      await liveVoiceManager.releaseSession(
-        liveVoiceSessionId,
-        "manager_shutdown",
-      );
-    }
 
     if (this.server) {
       this.server.stop(true);
