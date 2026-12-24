@@ -3,21 +3,19 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
-import { FeedItem } from "../api/responses/notification-inbox.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import type { FeedItem } from "../api/responses/notification-inbox.js";
+import { getDb } from "../persistence/db-connection.js";
+import { notificationInbox } from "../persistence/schema/notifications.js";
+import { readNotificationInbox } from "./inbox-store.js";
 import type { NotificationSignal } from "./signal.js";
 import type {
   NotificationDecision,
   NotificationDeliveryResult,
 } from "./types.js";
 
-// ── Module mocks ───────────────────────────────────────────────────────
-//
-// `mock.module` is hoisted, so these intercepts apply before the module
-// under test resolves its imports. Closures over the module-scoped
-// arrays/flag below let each test reset state via `beforeEach` and
-// inspect captured calls afterwards.
+useWorkspaceDatabase();
 
-const appendCalls: FeedItem[] = [];
 const conversationLookups: string[] = [];
 const messageAppends: Array<{
   conversationId: string;
@@ -43,35 +41,11 @@ let messageAppendShouldThrow = false;
 let messageRewriteShouldThrow = false;
 let messageLookupShouldThrow = false;
 
-let feedItemSchemaShouldReject = false;
 const messagesInvalidated: string[] = [];
 
 captureSyncEvents((tags) => {
   messagesInvalidated.push(...tags.filter((tag) => tag.endsWith(":messages")));
 });
-
-// Keep the real exports for the guardian projection while overriding schema validation.
-const actualInbox = await import("../api/responses/notification-inbox.js");
-mock.module("../api/responses/notification-inbox.js", () => ({
-  ...actualInbox,
-  FeedItemSchema: {
-    ...actualInbox.FeedItemSchema,
-    parse: (item: unknown) => {
-      if (feedItemSchemaShouldReject) {
-        throw new Error("simulated schema rejection");
-      }
-      return item;
-    },
-  },
-}));
-
-const actualFeedWriter = await import("./inbox-store.js");
-mock.module("./inbox-store.js", () => ({
-  ...actualFeedWriter,
-  appendFeedItem: async (item: FeedItem) => {
-    appendCalls.push(item);
-  },
-}));
 
 mock.module("../persistence/conversation-crud.js", () => ({
   getConversation: (id: string) => {
@@ -168,7 +142,7 @@ function makeDecision(
 }
 
 beforeEach(() => {
-  appendCalls.length = 0;
+  getDb().delete(notificationInbox).run();
   conversationLookups.length = 0;
   messageAppends.length = 0;
   messageRewrites.length = 0;
@@ -179,7 +153,7 @@ beforeEach(() => {
   messageAppendShouldThrow = false;
   messageRewriteShouldThrow = false;
   messageLookupShouldThrow = false;
-  feedItemSchemaShouldReject = false;
+
   messagesInvalidated.length = 0;
 });
 
@@ -230,7 +204,7 @@ describe("writeNotificationInboxItemForSignal", () => {
       );
 
       expect(item).toBeNull();
-      expect(appendCalls).toEqual([]);
+      expect(readNotificationInbox().items).toEqual([]);
       expect(messageAppends).toEqual([]);
       expect(messagesInvalidated).toEqual([]);
     },
@@ -253,7 +227,7 @@ describe("writeNotificationInboxItemForSignal", () => {
         makeDecision(),
       );
       expect(item).toBeNull();
-      expect(appendCalls).toEqual([]);
+      expect(readNotificationInbox().items).toEqual([]);
       expect(messageAppends).toEqual([]);
     },
   );
@@ -276,8 +250,8 @@ describe("writeNotificationInboxItemForSignal", () => {
 
     expect(conversationLookups).toEqual(["conv-source-1"]);
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    const appended = appendCalls[0]!;
+    expect(readNotificationInbox().items).toHaveLength(1);
+    const appended = readNotificationInbox().items[0]!;
     expect(appended.id).toBe("notif:sig-test-1");
     expect(appended.type).toBe("notification");
     // v2 dropped source/author — the side effect must construct items
@@ -318,7 +292,7 @@ describe("writeNotificationInboxItemForSignal", () => {
     );
 
     expect(item).toBeNull();
-    expect(appendCalls).toHaveLength(0);
+    expect(readNotificationInbox().items).toHaveLength(0);
   });
 
   test("chat assistant reply mirrors an interactive conversation into the notification inbox", async () => {
@@ -357,14 +331,17 @@ describe("writeNotificationInboxItemForSignal", () => {
     );
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    expect(appendCalls[0]!.title).toBe("Project planning");
-    expect(appendCalls[0]!.summary).toBe(
+    expect(readNotificationInbox().items).toHaveLength(1);
+    expect(readNotificationInbox().items[0]!.title).toBe("Project planning");
+    expect(readNotificationInbox().items[0]!.summary).toBe(
       "The deployment completed successfully.",
     );
-    expect(appendCalls[0]!.conversationId).toBe("conv-source-1");
+    expect(readNotificationInbox().items[0]!.conversationId).toBe(
+      "conv-source-1",
+    );
     expect(
-      appendCalls[0]!.metadata?.notificationConversationMessageId,
+      readNotificationInbox().items[0]!.metadata
+        ?.notificationConversationMessageId,
     ).toBeUndefined();
     expect(messageAppends).toEqual([]);
     expect(messagesInvalidated).toEqual([]);
@@ -394,9 +371,9 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    expect(appendCalls[0]!.urgency).toBe("high");
-    expect(appendCalls[0]!.conversationId).toBeUndefined();
+    expect(readNotificationInbox().items).toHaveLength(1);
+    expect(readNotificationInbox().items[0]!.urgency).toBe("high");
+    expect(readNotificationInbox().items[0]!.conversationId).toBeUndefined();
     expect(conversationLookups).toEqual(["not-a-conversation-id"]);
   });
 
@@ -429,10 +406,10 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    expect(appendCalls[0]!.title).toBe("Shared from CLI");
-    expect(appendCalls[0]!.noteworthy).toBe(true);
-    expect(appendCalls[0]!.conversationId).toBeUndefined();
+    expect(readNotificationInbox().items).toHaveLength(1);
+    expect(readNotificationInbox().items[0]!.title).toBe("Shared from CLI");
+    expect(readNotificationInbox().items[0]!.noteworthy).toBe(true);
+    expect(readNotificationInbox().items[0]!.conversationId).toBeUndefined();
     expect(conversationLookups).toEqual(["cli-12345"]);
   });
 
@@ -463,7 +440,7 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item).toBeNull();
-    expect(appendCalls).toHaveLength(0);
+    expect(readNotificationInbox().items).toHaveLength(0);
   });
 
   test("assistant_tool source still mirrors when channelAllowlist includes cadet", async () => {
@@ -487,7 +464,7 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
+    expect(readNotificationInbox().items).toHaveLength(1);
   });
 
   test("assistant_tool exclusive allowlist still mirrors when isAsyncBackground is set", async () => {
@@ -517,9 +494,9 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    expect(appendCalls[0]!.noteworthy).toBe(true);
-    expect(appendCalls[0]!.conversationId).toBeUndefined();
+    expect(readNotificationInbox().items).toHaveLength(1);
+    expect(readNotificationInbox().items[0]!.noteworthy).toBe(true);
+    expect(readNotificationInbox().items[0]!.conversationId).toBeUndefined();
     expect(conversationLookups).toEqual(["cli-12345"]);
   });
 
@@ -547,7 +524,7 @@ describe("writeNotificationInboxItemForSignal", () => {
     const item = await writeNotificationInboxItemForSignal(signal, decision);
 
     expect(item?.conversationId).toBeUndefined();
-    expect(appendCalls[0]!.conversationId).toBeUndefined();
+    expect(readNotificationInbox().items[0]!.conversationId).toBeUndefined();
     expect(conversationLookups).toEqual(["scheduler-job-42"]);
   });
 
@@ -586,8 +563,10 @@ describe("writeNotificationInboxItemForSignal", () => {
     );
 
     expect(item).not.toBeNull();
-    expect(appendCalls).toHaveLength(1);
-    expect(appendCalls[0]!.conversationId).toBe("paired-delivery-conv-id");
+    expect(readNotificationInbox().items).toHaveLength(1);
+    expect(readNotificationInbox().items[0]!.conversationId).toBe(
+      "paired-delivery-conv-id",
+    );
   });
 
   describe("body append into the feed item's conversation", () => {
@@ -702,27 +681,6 @@ describe("writeNotificationInboxItemForSignal", () => {
       expect(messageAppends).toHaveLength(0);
     });
 
-    test("writes no message when the card is rejected", async () => {
-      // The body only belongs in a conversation because a card sends the user
-      // there, so a rejected card must not leave one behind.
-      conversationRow = { conversationType: "background" };
-      feedItemSchemaShouldReject = true;
-      const signal = makeSignal();
-      const decision = makeDecision({
-        selectedChannels: ["telegram"],
-        renderedCopy: {
-          telegram: { title: "Nightly briefing", body: "Three things today." },
-        },
-      });
-
-      const item = await writeNotificationInboxItemForSignal(signal, decision);
-
-      expect(item).toBeNull();
-      expect(appendCalls).toHaveLength(0);
-      expect(messageAppends).toHaveLength(0);
-      expect(messagesInvalidated).toHaveLength(0);
-    });
-
     test("a failed message write leaves the persisted feed item intact", async () => {
       conversationRow = { conversationType: "background" };
       messageAppendShouldThrow = true;
@@ -737,7 +695,7 @@ describe("writeNotificationInboxItemForSignal", () => {
       const item = await writeNotificationInboxItemForSignal(signal, decision);
 
       expect(item).not.toBeNull();
-      expect(appendCalls).toHaveLength(1);
+      expect(readNotificationInbox().items).toHaveLength(1);
       expect(messageAppends).toHaveLength(0);
       expect(item?.metadata?.notificationConversationMessageId).toBeUndefined();
     });

@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type {
   TurnChannelContext,
   TurnInterfaceContext,
 } from "../channels/types.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { attachments } from "../persistence/schema/conversations.js";
 import type { Message } from "../providers/types.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { getObjectProperty } from "../util/object.js";
@@ -20,6 +23,8 @@ import {
   processMessageInBackground,
 } from "./process-message.js";
 import type { TrustContext } from "./trust-context-types.js";
+
+useWorkspaceDatabase();
 
 useCompletedMigrations();
 
@@ -74,44 +79,6 @@ let resolveSlashForTest: (
   kind: "passthrough",
   content,
 });
-
-let createInlineShouldThrow = false;
-let validateShouldFail = false;
-
-mock.module("../persistence/attachments-store.js", () => ({
-  getAttachmentsByIds: () => [],
-  resolveAttachmentsForPersist: () => [],
-  attachmentExists: () => false,
-  linkAttachmentToMessage: () => "att-stored",
-  scopeAttachmentToMessageConversation: () => null,
-  createInlineAttachment: (
-    _conversationId: string,
-    _conversationCreatedAt: number,
-    filename: string,
-    mimeType: string,
-  ) => {
-    if (createInlineShouldThrow) {
-      throw new Error("simulated attachment store failure");
-    }
-    return {
-      id: "att-stored",
-      originalFilename: filename,
-      mimeType,
-      sizeBytes: 9,
-      kind: "file",
-      thumbnailBase64: null,
-      createdAt: 0,
-      filePath: "/tmp/att-stored.pdf",
-    };
-  },
-  getAttachmentContent: () => null,
-  getFilePathForAttachment: () => "/tmp/att-stored.pdf",
-  validateAttachmentUpload: () =>
-    validateShouldFail
-      ? { ok: false, error: "unsupported type" }
-      : { ok: true },
-  AttachmentUploadError: class extends Error {},
-}));
 
 mock.module("../persistence/conversation-crud.js", () => ({
   setConversationProcessingStartedAt: () => {},
@@ -385,7 +352,7 @@ describe("processMessage displayContent", () => {
           id: "att-1",
           filename: "attachment.pdf",
           mimeType: "application/pdf",
-          data: Buffer.from("pdf bytes").toString("base64"),
+          data: Buffer.from("other pdf").toString("base64"),
         },
       ],
       requestId: "req-display-content",
@@ -394,6 +361,10 @@ describe("processMessage displayContent", () => {
 
     expect(addMessageCalls).toHaveLength(1);
     const persistedBlocks = JSON.parse(addMessageCalls[0]!.content);
+    const [stored] = getDb().select().from(attachments).all();
+    if (!stored) {
+      throw new Error("Missing stored PDF");
+    }
     // Persisted as a workspace reference (attachment id + size), not inline
     // base64, so the blob stays out of the messages.content row.
     expect(persistedBlocks).toEqual([
@@ -402,7 +373,7 @@ describe("processMessage displayContent", () => {
         source: {
           type: "workspace_ref",
           media_type: "application/pdf",
-          attachmentId: "att-stored",
+          attachmentId: stored.id,
           sizeBytes: 9,
           filename: "attachment.pdf",
         },
@@ -420,7 +391,7 @@ describe("processMessage displayContent", () => {
       source: {
         type: "workspace_ref",
         media_type: "application/pdf",
-        attachmentId: "att-stored",
+        attachmentId: stored.id,
         sizeBytes: 9,
         filename: "attachment.pdf",
       },
@@ -429,7 +400,9 @@ describe("processMessage displayContent", () => {
 
   test("falls back to inline base64 when the attachment store write fails", async () => {
     const conversation = makeTestConversation();
-    createInlineShouldThrow = true;
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER reject_attachment BEFORE INSERT ON attachments BEGIN SELECT RAISE(ABORT,'attachment storage unavailable'); END",
+    );
     try {
       await conversation.persistUserMessage({
         content: "here is a file",
@@ -437,13 +410,13 @@ describe("processMessage displayContent", () => {
           {
             filename: "attachment.pdf",
             mimeType: "application/pdf",
-            data: Buffer.from("pdf bytes").toString("base64"),
+            data: Buffer.from("other pdf").toString("base64"),
           },
         ],
         requestId: "req-store-failure",
       });
     } finally {
-      createInlineShouldThrow = false;
+      getSqlite().exec("DROP TRIGGER reject_attachment");
     }
 
     // The upload is preserved as inline base64 rather than dropped, so it
@@ -457,7 +430,7 @@ describe("processMessage displayContent", () => {
         source: {
           type: "base64",
           media_type: "application/pdf",
-          data: Buffer.from("pdf bytes").toString("base64"),
+          data: Buffer.from("other pdf").toString("base64"),
           filename: "attachment.pdf",
         },
       },
@@ -466,22 +439,18 @@ describe("processMessage displayContent", () => {
 
   test("drops a validation-rejected attachment instead of inlining it", async () => {
     const conversation = makeTestConversation();
-    validateShouldFail = true;
-    try {
-      await conversation.persistUserMessage({
-        content: "here is a file",
-        attachments: [
-          {
-            filename: "payload.exe",
-            mimeType: "application/x-msdownload",
-            data: Buffer.from("MZ...").toString("base64"),
-          },
-        ],
-        requestId: "req-rejected",
-      });
-    } finally {
-      validateShouldFail = false;
-    }
+
+    await conversation.persistUserMessage({
+      content: "here is a file",
+      attachments: [
+        {
+          filename: "payload.exe",
+          mimeType: "application/x-msdownload",
+          data: Buffer.from("MZ...").toString("base64"),
+        },
+      ],
+      requestId: "req-rejected",
+    });
 
     // A rejected attachment must NOT reach messages.content — only the text
     // block is persisted, no base64 file block.

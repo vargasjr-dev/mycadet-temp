@@ -1,20 +1,20 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
+import {
+  qdrantFilterValues,
+  useMemoryCollection,
+} from "../../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
-
-// Track calls to indexPkbFile so we can assert the handler forwards payload
-// fields correctly.
-const indexPkbFileCalls: Array<{
-  pkbRoot: string;
-  absPath: string;
-}> = [];
-
-mock.module("../pkb/pkb-index.js", () => ({
-  indexPkbFile: async (pkbRoot: string, absPath: string) => {
-    indexPkbFileCalls.push({ pkbRoot, absPath });
-  },
-}));
-
 import { DEFAULT_CONFIG } from "../../../../../config/defaults.js";
 import { AssistantConfig } from "../../../../../config/schema.js";
 import { getMemoryDb } from "../../../../../persistence/db-connection.js";
@@ -26,6 +26,18 @@ import {
 } from "../../../../../persistence/jobs-store.js";
 import { memoryJobs } from "../../../../../persistence/schema/memory-core.js";
 import { embedPkbFileJob, enqueuePkbIndexJob } from "./embed-pkb-file.js";
+
+const root = mkdtempSync(join(tmpdir(), "embed-pkb-"));
+const note = join(root, "note.md");
+writeFileSync(note, "A note");
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+const scannedPaths: string[] = [];
+useMemoryCollection({
+  scroll(_name, body) {
+    scannedPaths.push(qdrantFilterValues(body).path!);
+    return { points: [], next_page_offset: null };
+  },
+});
 
 const TEST_CONFIG: AssistantConfig = DEFAULT_CONFIG;
 
@@ -51,57 +63,53 @@ describe("embedPkbFileJob", () => {
   });
 
   beforeEach(() => {
-    indexPkbFileCalls.length = 0;
+    scannedPaths.length = 0;
+    setConfig("memory", { enabled: false });
     const db = getMemoryDb()!;
     db.delete(memoryJobs).run();
   });
 
-  test("calls indexPkbFile with payload fields", async () => {
-    await embedPkbFileJob(
-      makeJob({
-        pkbRoot: "/pkb/root",
-        absPath: "/pkb/root/note.md",
-      }),
-      TEST_CONFIG,
-    );
+  test("scans the requested file before reporting disabled embeddings", async () => {
+    await expect(
+      embedPkbFileJob(
+        makeJob({
+          pkbRoot: root,
+          absPath: note,
+        }),
+        TEST_CONFIG,
+      ),
+    ).rejects.toThrow("memory.disabled");
 
-    expect(indexPkbFileCalls).toHaveLength(1);
-    expect(indexPkbFileCalls[0]).toEqual({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
-    });
+    expect(scannedPaths).toHaveLength(1);
+    expect(scannedPaths[0]).toBe("note.md");
   });
 
   test("skips when pkbRoot is missing", async () => {
-    await embedPkbFileJob(
-      makeJob({ absPath: "/pkb/root/note.md" }),
-      TEST_CONFIG,
-    );
-    expect(indexPkbFileCalls).toHaveLength(0);
+    await embedPkbFileJob(makeJob({ absPath: note }), TEST_CONFIG);
+    expect(scannedPaths).toHaveLength(0);
   });
 
   test("skips when absPath is missing", async () => {
-    await embedPkbFileJob(makeJob({ pkbRoot: "/pkb/root" }), TEST_CONFIG);
-    expect(indexPkbFileCalls).toHaveLength(0);
+    await embedPkbFileJob(makeJob({ pkbRoot: root }), TEST_CONFIG);
+    expect(scannedPaths).toHaveLength(0);
   });
 
   test("processes a legacy payload that still carries a memoryScopeId key", async () => {
     // Rows enqueued before scope removal persist in the job queue with the
     // extra key; the handler reads only pkbRoot/absPath and must not skip.
-    await embedPkbFileJob(
-      makeJob({
-        pkbRoot: "/pkb/root",
-        absPath: "/pkb/root/note.md",
-        memoryScopeId: "legacy-scope",
-      }),
-      TEST_CONFIG,
-    );
+    await expect(
+      embedPkbFileJob(
+        makeJob({
+          pkbRoot: root,
+          absPath: note,
+          memoryScopeId: "legacy-scope",
+        }),
+        TEST_CONFIG,
+      ),
+    ).rejects.toThrow("memory.disabled");
 
-    expect(indexPkbFileCalls).toHaveLength(1);
-    expect(indexPkbFileCalls[0]).toEqual({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
-    });
+    expect(scannedPaths).toHaveLength(1);
+    expect(scannedPaths[0]).toBe("note.md");
   });
 });
 
@@ -111,7 +119,7 @@ describe("enqueuePkbIndexJob", () => {
   });
 
   beforeEach(() => {
-    indexPkbFileCalls.length = 0;
+    scannedPaths.length = 0;
     setConfig("memory", { v2: { enabled: false } });
     const db = getMemoryDb()!;
     db.delete(memoryJobs).run();
@@ -121,8 +129,8 @@ describe("enqueuePkbIndexJob", () => {
     setConfig("memory", { v2: { enabled: true } });
 
     const id = enqueuePkbIndexJob({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
+      pkbRoot: root,
+      absPath: note,
     });
 
     expect(id).toBe("");
@@ -133,8 +141,8 @@ describe("enqueuePkbIndexJob", () => {
 
   test("enqueues a pending embed_pkb_file job with payload", () => {
     const id = enqueuePkbIndexJob({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
+      pkbRoot: root,
+      absPath: note,
     });
     expect(id).toBeTruthy();
 
@@ -144,15 +152,15 @@ describe("enqueuePkbIndexJob", () => {
     const expectedType: MemoryJobType = "embed_pkb_file";
     expect(job.type).toBe(expectedType);
     expect(job.payload).toEqual({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
+      pkbRoot: root,
+      absPath: note,
     });
   });
 
-  test("round-trip: enqueued job dispatched to handler invokes indexPkbFile", async () => {
+  test("dispatching the queued job scans its relative path", async () => {
     enqueuePkbIndexJob({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
+      pkbRoot: root,
+      absPath: note,
     });
 
     const claimed = claimMemoryJobs({ slowLlm: 10, fast: 10, embed: 10 });
@@ -160,11 +168,11 @@ describe("enqueuePkbIndexJob", () => {
     const [job] = claimed;
     expect(job.type).toBe("embed_pkb_file");
 
-    await embedPkbFileJob(job, TEST_CONFIG);
-    expect(indexPkbFileCalls).toHaveLength(1);
-    expect(indexPkbFileCalls[0]).toEqual({
-      pkbRoot: "/pkb/root",
-      absPath: "/pkb/root/note.md",
-    });
+    setConfig("memory", { enabled: false });
+    await expect(embedPkbFileJob(job, TEST_CONFIG)).rejects.toThrow(
+      "memory.disabled",
+    );
+    expect(scannedPaths).toHaveLength(1);
+    expect(scannedPaths[0]).toBe("note.md");
   });
 });

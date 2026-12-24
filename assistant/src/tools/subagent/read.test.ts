@@ -1,5 +1,6 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
 import {
   beyondCapOtherParent,
   beyondCapParent,
@@ -11,18 +12,21 @@ import {
   REHYDRATION_CAP,
   seedBeyondCap,
 } from "../../__tests__/helpers/subagent-tools.js";
-import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import { getSubagentManager } from "../../subagent/manager.js";
 import { SUBAGENT_READ_STILL_PROCESSING } from "../../subagent/types.js";
 import { executeSubagentRead } from "./read.js";
 
-// Mock conversation-crud before importing tool executors that depend on it.
-let mockGetMessages: (
-  conversationId: string,
-) => Array<{ role: string; content: unknown }> | null = () => null;
-mock.module("../../persistence/conversation-crud.js", () => ({
-  getMessages: (conversationId: string) => mockGetMessages(conversationId),
-}));
+useWorkspaceDatabase();
+function seedOutput(
+  id: string,
+  rows: Array<{ role: string; content: unknown }>,
+) {
+  seedHistory(
+    id,
+    rows.map((row, index) => ({ ...row, id: id + "-" + index })),
+  );
+}
 
 test("read tool has correct definition", () => {
   const def = findTool("subagent_read");
@@ -94,28 +98,19 @@ describe("Label-based subagent lookup", () => {
       },
     });
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${readSubId}`) {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "Research findings here" }],
-        },
-      ];
-    };
+    seedOutput(`conv-${readSubId}`, [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Research findings here" }],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { label: "Read task" },
-        makeContext(parentConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toContain("Research findings here");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { label: "Read task" },
+      makeContext(parentConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("Research findings here");
   });
 });
 
@@ -140,32 +135,23 @@ test("read rejects a non-string label but passes malformed last_n through", asyn
 describe("Subagent tools past the startup rehydration bound", () => {
   const manager = seedBeyondCap();
   test("read returns the transcript for a subagent past the bound", async () => {
-    mockGetMessages = (convId: string) => {
-      if (convId !== "conv-reused-cap-new") {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "Output from beyond the bound" }],
-        },
-      ];
-    };
+    seedOutput("conv-reused-cap-new", [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Output from beyond the bound" }],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: "reused-cap-new" },
-        makeContext(beyondCapParent),
-      );
-      expect(result.isError).toBe(false);
-      // The counters live with the in-memory entry, which the bound dropped, so
-      // the footer says unavailable rather than reporting zero tool calls.
-      expect(result.content).toBe(
-        "Output from beyond the bound\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: "reused-cap-new" },
+      makeContext(beyondCapParent),
+    );
+    expect(result.isError).toBe(false);
+    // The counters live with the in-memory entry, which the bound dropped, so
+    // the footer says unavailable rather than reporting zero tool calls.
+    expect(result.content).toBe(
+      "Output from beyond the bound\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
+    );
   });
 
   test("read reports unavailable for a subagent the rehydration DID load", async () => {
@@ -176,48 +162,35 @@ describe("Subagent tools past the startup rehydration bound", () => {
     const filler = `cap-filler-${REHYDRATION_CAP - 1}`;
     expect(manager.getState(filler)).toBeDefined();
 
-    mockGetMessages = (convId: string) =>
-      convId === `conv-${filler}`
-        ? [
-            {
-              role: "assistant",
-              content: [
-                { type: "text", text: "Output from before the restart" },
-              ],
-            },
-          ]
-        : null;
+    seedOutput(`conv-${filler}`, [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Output from before the restart" }],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: filler },
-        makeContext(beyondCapParent),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe(
-        "Output from before the restart\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: filler },
+      makeContext(beyondCapParent),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe(
+      "Output from before the restart\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
+    );
   });
 
   test("read still rejects another conversation asking for it", async () => {
-    mockGetMessages = () => [
+    seedOutput("conv-reused-cap-new", [
       { role: "assistant", content: [{ type: "text", text: "leaked" }] },
-    ];
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: "reused-cap-new" },
-        makeContext(beyondCapOtherParent),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toContain("No subagent found");
-      expect(result.content).not.toContain("leaked");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: "reused-cap-new" },
+      makeContext(beyondCapOtherParent),
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("No subagent found");
+    expect(result.content).not.toContain("leaked");
   });
 });
 
@@ -264,34 +237,25 @@ describe("Subagent read tool", () => {
     const subagentId = "read-json-array-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "user", content: "Do the thing" },
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "Here is the result" }],
-        },
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "And more details" }],
-        },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "user", content: "Do the thing" },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Here is the result" }],
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "And more details" }],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toContain("Here is the result");
-      expect(result.content).toContain("And more details");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("Here is the result");
+    expect(result.content).toContain("And more details");
   });
 
   test("read handles plain text content", async () => {
@@ -299,28 +263,19 @@ describe("Subagent read tool", () => {
     const subagentId = "read-plain-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: resolveMessageContentBlocks("Plain text response"),
-        },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      {
+        role: "assistant",
+        content: "Plain text response",
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Plain text response");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Plain text response");
   });
 
   test("read handles string JSON content", async () => {
@@ -328,30 +283,19 @@ describe("Subagent read tool", () => {
     const subagentId = "read-str-json-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: resolveMessageContentBlocks(
-            JSON.stringify("A JSON string value"),
-          ),
-        },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      {
+        role: "assistant",
+        content: JSON.stringify("A JSON string value"),
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("A JSON string value");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("A JSON string value");
   });
 
   test("read skips non-text content blocks", async () => {
@@ -359,32 +303,23 @@ describe("Subagent read tool", () => {
     const subagentId = "read-skip-blocks-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: [
-            { type: "tool_use", id: "tool-1", name: "bash", input: {} },
-            { type: "text", text: "Actual output" },
-          ],
-        },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "tool-1", name: "bash", input: {} },
+          { type: "text", text: "Actual output" },
+        ],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Actual output");
-      expect(result.content).not.toContain("tool_use");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Actual output");
+    expect(result.content).not.toContain("tool_use");
   });
 
   test("read returns no-output message when only user/tool messages exist", async () => {
@@ -392,26 +327,17 @@ describe("Subagent read tool", () => {
     const subagentId = "read-no-output-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "user", content: "Do something" },
-        { role: "tool", content: "tool result" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "user", content: "Do something" },
+      { role: "tool", content: "tool result" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toContain("no text output");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("no text output");
   });
 
   test("read returns error when no messages in DB", async () => {
@@ -419,26 +345,7 @@ describe("Subagent read tool", () => {
     const subagentId = "read-empty-db-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = () => [];
-
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toContain("No messages found");
-    } finally {
-      mockGetMessages = () => null;
-    }
-  });
-
-  test("read returns error when getMessages returns null", async () => {
-    const manager = getSubagentManager();
-    const subagentId = "read-null-db-1";
-    injectSubagent(manager, subagentId, ownerConversation, "completed");
-
-    mockGetMessages = () => null;
+    seedOutput(`conv-${subagentId}`, []);
 
     const result = await executeSubagentRead(
       { subagent_id: subagentId },
@@ -453,28 +360,19 @@ describe("Subagent read tool", () => {
     const subagentId = "read-failed-1";
     injectSubagent(manager, subagentId, ownerConversation, "failed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "Partial output before failure" }],
-        },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Partial output before failure" }],
+      },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toContain("Partial output before failure");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("Partial output before failure");
   });
 
   test("read works for aborted subagent (terminal state)", async () => {
@@ -482,23 +380,16 @@ describe("Subagent read tool", () => {
     const subagentId = "read-aborted-1";
     injectSubagent(manager, subagentId, ownerConversation, "aborted");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [{ role: "assistant", content: "Output before abort" }];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "Output before abort" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Output before abort");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Output before abort");
   });
 
   test("read with last_n: 1 returns only the last message", async () => {
@@ -506,27 +397,18 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First message" },
-        { role: "assistant", content: "Second message" },
-        { role: "assistant", content: "Third message" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First message" },
+      { role: "assistant", content: "Second message" },
+      { role: "assistant", content: "Third message" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 1 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Third message");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 1 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Third message");
   });
 
   test("read with last_n: 2 returns last 2 messages joined", async () => {
@@ -534,27 +416,18 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-2";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First message" },
-        { role: "assistant", content: "Second message" },
-        { role: "assistant", content: "Third message" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First message" },
+      { role: "assistant", content: "Second message" },
+      { role: "assistant", content: "Third message" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 2 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Second message\n\nThird message");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 2 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Second message\n\nThird message");
   });
 
   test("read with last_n omitted returns all messages", async () => {
@@ -562,29 +435,20 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-omit";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First message" },
-        { role: "assistant", content: "Second message" },
-        { role: "assistant", content: "Third message" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First message" },
+      { role: "assistant", content: "Second message" },
+      { role: "assistant", content: "Third message" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe(
-        "First message\n\nSecond message\n\nThird message",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe(
+      "First message\n\nSecond message\n\nThird message",
+    );
   });
 
   test("read with last_n larger than available returns all messages", async () => {
@@ -592,26 +456,17 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-large";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First message" },
-        { role: "assistant", content: "Second message" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First message" },
+      { role: "assistant", content: "Second message" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 100 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("First message\n\nSecond message");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 100 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("First message\n\nSecond message");
   });
 
   test("read concatenates multiple assistant messages", async () => {
@@ -619,34 +474,25 @@ describe("Subagent read tool", () => {
     const subagentId = "read-multi-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First response" },
-        { role: "user", content: "Follow up question" },
-        { role: "assistant", content: "Second response" },
-        { role: "assistant", content: "Third response" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First response" },
+      { role: "user", content: "Follow up question" },
+      { role: "assistant", content: "Second response" },
+      { role: "assistant", content: "Third response" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toContain("First response");
-      expect(result.content).toContain("Second response");
-      expect(result.content).toContain("Third response");
-      // Messages are joined with double newline
-      expect(result.content).toBe(
-        "First response\n\nSecond response\n\nThird response",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("First response");
+    expect(result.content).toContain("Second response");
+    expect(result.content).toContain("Third response");
+    // Messages are joined with double newline
+    expect(result.content).toBe(
+      "First response\n\nSecond response\n\nThird response",
+    );
   });
 
   test("read with last_n: 1 returns only the last message", async () => {
@@ -654,28 +500,19 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First response" },
-        { role: "user", content: "Follow up" },
-        { role: "assistant", content: "Second response" },
-        { role: "assistant", content: "Third response" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First response" },
+      { role: "user", content: "Follow up" },
+      { role: "assistant", content: "Second response" },
+      { role: "assistant", content: "Third response" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 1 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Third response");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 1 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Third response");
   });
 
   test("read with last_n: 2 returns last two messages", async () => {
@@ -683,28 +520,19 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-2";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First response" },
-        { role: "user", content: "Follow up" },
-        { role: "assistant", content: "Second response" },
-        { role: "assistant", content: "Third response" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First response" },
+      { role: "user", content: "Follow up" },
+      { role: "assistant", content: "Second response" },
+      { role: "assistant", content: "Third response" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 2 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("Second response\n\nThird response");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 2 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("Second response\n\nThird response");
   });
 
   test("read without last_n returns all messages", async () => {
@@ -712,29 +540,20 @@ describe("Subagent read tool", () => {
     const subagentId = "read-no-last-n-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First response" },
-        { role: "assistant", content: "Second response" },
-        { role: "assistant", content: "Third response" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First response" },
+      { role: "assistant", content: "Second response" },
+      { role: "assistant", content: "Third response" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe(
-        "First response\n\nSecond response\n\nThird response",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe(
+      "First response\n\nSecond response\n\nThird response",
+    );
   });
 
   test("read with last_n larger than available messages returns all", async () => {
@@ -742,26 +561,17 @@ describe("Subagent read tool", () => {
     const subagentId = "read-last-n-big-1";
     injectSubagent(manager, subagentId, ownerConversation, "completed");
 
-    mockGetMessages = (convId: string) => {
-      if (convId !== `conv-${subagentId}`) {
-        return null;
-      }
-      return [
-        { role: "assistant", content: "First response" },
-        { role: "assistant", content: "Second response" },
-      ];
-    };
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: "First response" },
+      { role: "assistant", content: "Second response" },
+    ]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId, last_n: 100 },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe("First response\n\nSecond response");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId, last_n: 100 },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe("First response\n\nSecond response");
   });
 });
 
@@ -770,11 +580,10 @@ describe("Subagent read tool", () => {
 describe("Subagent read stats footer", () => {
   const ownerConversation = "read-stats-owner";
 
-  function stubOutput(subagentId: string, text: string) {
-    mockGetMessages = (convId: string) =>
-      convId === `conv-${subagentId}`
-        ? [{ role: "assistant", content: [{ type: "text", text }] }]
-        : null;
+  function seedAssistantOutput(subagentId: string, text: string) {
+    seedOutput(`conv-${subagentId}`, [
+      { role: "assistant", content: [{ type: "text", text }] },
+    ]);
   }
 
   test("reports what the subagent actually ran alongside its output", async () => {
@@ -783,20 +592,16 @@ describe("Subagent read stats footer", () => {
     injectSubagent(manager, subagentId, ownerConversation, "completed", {
       stats: { calls: 5, succeeded: 4, filesWritten: 2 },
     });
-    stubOutput(subagentId, "Refactored the parser.");
+    seedAssistantOutput(subagentId, "Refactored the parser.");
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.isError).toBe(false);
-      expect(result.content).toBe(
-        "Refactored the parser.\n\n[stats: 5 tool calls, 4 succeeded, files written via file_write/file_edit: 2]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.isError).toBe(false);
+    expect(result.content).toBe(
+      "Refactored the parser.\n\n[stats: 5 tool calls, 4 succeeded, files written via file_write/file_edit: 2]",
+    );
   });
 
   test("a zero-call subagent's output carries the unverified warning", async () => {
@@ -805,20 +610,16 @@ describe("Subagent read stats footer", () => {
     injectSubagent(manager, subagentId, ownerConversation, "completed", {
       stats: { calls: 0, succeeded: 0, filesWritten: 0 },
     });
-    stubOutput(subagentId, "I ran the tests and they all passed.");
+    seedAssistantOutput(subagentId, "I ran the tests and they all passed.");
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.content).toContain("I ran the tests and they all passed.");
-      expect(result.content).toContain(
-        "[stats: no tools were used by this subagent; treat any claims of executed work as unverified]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.content).toContain("I ran the tests and they all passed.");
+    expect(result.content).toContain(
+      "[stats: no tools were used by this subagent; treat any claims of executed work as unverified]",
+    );
   });
 
   test("the footer also lands on a subagent that produced no text", async () => {
@@ -827,40 +628,32 @@ describe("Subagent read stats footer", () => {
     injectSubagent(manager, subagentId, ownerConversation, "completed", {
       stats: { calls: 3, succeeded: 3, filesWritten: 1 },
     });
-    mockGetMessages = () => [{ role: "user", content: "go" }];
+    seedOutput(`conv-${subagentId}`, [{ role: "user", content: "go" }]);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.content).toContain("no text output");
-      expect(result.content).toContain(
-        "[stats: 3 tool calls, 3 succeeded, files written via file_write/file_edit: 1]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.content).toContain("no text output");
+    expect(result.content).toContain(
+      "[stats: 3 tool calls, 3 succeeded, files written via file_write/file_edit: 1]",
+    );
   });
 
   test("a live subagent that never recorded a run claims nothing", async () => {
     const manager = getSubagentManager();
     const subagentId = "read-stats-none";
     injectSubagent(manager, subagentId, ownerConversation, "aborted");
-    stubOutput(subagentId, "Partial output.");
+    seedAssistantOutput(subagentId, "Partial output.");
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      // No harvest ever happened, so there is nothing measured to report, and
-      // nothing was lost either, so it must not claim the counters are gone.
-      expect(result.content).toBe("Partial output.");
-      expect(result.content).not.toContain("[stats:");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    // No harvest ever happened, so there is nothing measured to report, and
+    // nothing was lost either, so it must not claim the counters are gone.
+    expect(result.content).toBe("Partial output.");
+    expect(result.content).not.toContain("[stats:");
   });
 
   test("a follow-up turn's tool calls land in the footer, not just the run's", async () => {
@@ -876,19 +669,15 @@ describe("Subagent read stats footer", () => {
     live.calls += 3;
     live.succeeded += 2;
     live.filesWritten.add("/queued-turn.md");
-    stubOutput(subagentId, "Applied the follow-up guidance.");
+    seedAssistantOutput(subagentId, "Applied the follow-up guidance.");
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.content).toBe(
-        "Applied the follow-up guidance.\n\n[stats: 5 tool calls, 4 succeeded, files written via file_write/file_edit: 1]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.content).toBe(
+      "Applied the follow-up guidance.\n\n[stats: 5 tool calls, 4 succeeded, files written via file_write/file_edit: 1]",
+    );
   });
 
   test("a subagent rebuilt from its row reports its counters unavailable", async () => {
@@ -897,22 +686,18 @@ describe("Subagent read stats footer", () => {
     injectSubagent(manager, subagentId, ownerConversation, "completed", {
       rehydrated: true,
     });
-    stubOutput(subagentId, "Output from before the restart.");
+    seedAssistantOutput(subagentId, "Output from before the restart.");
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      // Being in the manager is not evidence of a live run: this entry was
-      // rebuilt from the durable row, which carries no counters at all.
-      expect(manager.getState(subagentId)).toBeDefined();
-      expect(result.content).toBe(
-        "Output from before the restart.\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    // Being in the manager is not evidence of a live run: this entry was
+    // rebuilt from the durable row, which carries no counters at all.
+    expect(manager.getState(subagentId)).toBeDefined();
+    expect(result.content).toBe(
+      "Output from before the restart.\n\n[stats: unavailable (tool counters are not retained for this subagent)]",
+    );
   });
 });
 
@@ -921,14 +706,14 @@ describe("Subagent read stats footer", () => {
 describe("Subagent read while a queued follow-up turn is still in flight", () => {
   const ownerConversation = "read-queued-owner";
 
-  function stubOutput(subagentId: string, texts: () => string[]) {
-    mockGetMessages = (convId: string) =>
-      convId === `conv-${subagentId}`
-        ? texts().map((text) => ({
-            role: "assistant",
-            content: [{ type: "text", text }],
-          }))
-        : null;
+  function seedAssistantOutput(subagentId: string, texts: string[]) {
+    seedOutput(
+      `conv-${subagentId}`,
+      texts.map((text) => ({
+        role: "assistant",
+        content: [{ type: "text", text }],
+      })),
+    );
   }
 
   test("waits for the queued turn rather than answering from the run before it", async () => {
@@ -939,13 +724,7 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
     });
     const drain = queuedFollowUpTurn(manager, subagentId);
     const live = liveToolStats(manager, subagentId);
-    let followUpLanded = false;
-    stubOutput(subagentId, () =>
-      followUpLanded
-        ? ["Initial run output.", "Applied the follow-up guidance."]
-        : ["Initial run output."],
-    );
-
+    seedAssistantOutput(subagentId, ["Initial run output."]);
     // The drain picks the message up, runs the turn, and only then does the
     // transcript and the counters cover it.
     setTimeout(() => {
@@ -956,23 +735,22 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
       live.calls += 3;
       live.succeeded += 3;
       live.filesWritten.add("/follow-up.md");
-      followUpLanded = true;
       drain.processing = false;
+      seedAssistantOutput(subagentId, [
+        "Initial run output.",
+        "Applied the follow-up guidance.",
+      ]);
     }, 30);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.content).toBe(
-        "Initial run output.\n\nApplied the follow-up guidance.\n\n" +
-          "[stats: 5 tool calls, 5 succeeded, files written via file_write/file_edit: 1]",
-      );
-      expect(result.content).not.toContain("still processing");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.content).toBe(
+      "Initial run output.\n\nApplied the follow-up guidance.\n\n" +
+        "[stats: 5 tool calls, 5 succeeded, files written via file_write/file_edit: 1]",
+    );
+    expect(result.content).not.toContain("still processing");
   });
 
   test("a queue the drain has taken but not yet started is not read as finished", async () => {
@@ -982,11 +760,7 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
       stats: { calls: 1, succeeded: 1, filesWritten: 0 },
     });
     const drain = queuedFollowUpTurn(manager, subagentId);
-    let followUpLanded = false;
-    stubOutput(subagentId, () =>
-      followUpLanded ? ["Guidance applied."] : ["Initial run output."],
-    );
-
+    seedAssistantOutput(subagentId, ["Initial run output."]);
     // The gap between the drain shifting the message off the queue and the
     // turn taking the processing lock: nothing is queued and nothing is
     // running, yet the turn is on its way.
@@ -996,20 +770,16 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
       drain.processing = true;
     }, 15);
     setTimeout(() => {
-      followUpLanded = true;
       drain.processing = false;
+      seedAssistantOutput(subagentId, ["Guidance applied."]);
     }, 40);
 
-    try {
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(result.content).toContain("Guidance applied.");
-      expect(result.content).not.toContain("Initial run output.");
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(result.content).toContain("Guidance applied.");
+    expect(result.content).not.toContain("Initial run output.");
   });
 
   test("a turn still running at the deadline is reported as unfinished, not as the result", async () => {
@@ -1022,8 +792,7 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
     // The guidance turn outlives the read's patience, as a real one does.
     drain.queueDepth = 0;
     drain.processing = true;
-    stubOutput(subagentId, () => ["Initial run output."]);
-
+    seedAssistantOutput(subagentId, ["Initial run output."]);
     try {
       const result = await executeSubagentRead(
         { subagent_id: subagentId },
@@ -1039,7 +808,6 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
       );
     } finally {
       drain.processing = false;
-      mockGetMessages = () => null;
     }
   }, 15_000);
 
@@ -1049,21 +817,17 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
     injectSubagent(manager, subagentId, ownerConversation, "completed", {
       stats: { calls: 1, succeeded: 1, filesWritten: 0 },
     });
-    stubOutput(subagentId, () => ["Ran to completion."]);
+    seedAssistantOutput(subagentId, ["Ran to completion."]);
 
-    try {
-      const startedAt = Date.now();
-      const result = await executeSubagentRead(
-        { subagent_id: subagentId },
-        makeContext(ownerConversation),
-      );
-      expect(Date.now() - startedAt).toBeLessThan(500);
-      expect(result.content).toBe(
-        "Ran to completion.\n\n[stats: 1 tool call, 1 succeeded, files written via file_write/file_edit: 0]",
-      );
-    } finally {
-      mockGetMessages = () => null;
-    }
+    const startedAt = Date.now();
+    const result = await executeSubagentRead(
+      { subagent_id: subagentId },
+      makeContext(ownerConversation),
+    );
+    expect(Date.now() - startedAt).toBeLessThan(500);
+    expect(result.content).toBe(
+      "Ran to completion.\n\n[stats: 1 tool call, 1 succeeded, files written via file_write/file_edit: 0]",
+    );
   });
 });
 

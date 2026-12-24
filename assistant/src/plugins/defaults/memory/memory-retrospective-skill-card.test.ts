@@ -4,6 +4,15 @@ import { z } from "zod";
 
 import { captureSyncEvents } from "../../../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../__tests__/helpers/memory-job-queue.js";
+
+const { openQueue } = useMemoryJobQueue();
+function pendingJobs() {
+  return queuedJobs().filter((j) => j.type === "skill_card_insert");
+}
 
 // ---------------------------------------------------------------------------
 // Mock state. Reset between tests.
@@ -112,23 +121,6 @@ captureSyncEvents((tags) => {
   messageTags.push(...tags.filter((tag) => tag.endsWith(":messages")));
 });
 
-// Deferred-insert job recorder (`upsertSkillCardInsertJob` is the coalescing
-// upsert the mid-turn branch and the handler's re-upsert both call).
-let skillCardJobUpserts: Array<{
-  payload: Record<string, unknown>;
-  runAfter: number;
-}> = [];
-mock.module("../../../persistence/jobs-store.js", () => ({
-  enqueueMemoryJob: () => "follow-up-job-id",
-  upsertMemoryRetrospectiveJob: () => {},
-  upsertSkillCardInsertJob: (
-    payload: Record<string, unknown>,
-    runAfter: number,
-  ) => {
-    skillCardJobUpserts.push({ payload, runAfter });
-  },
-}));
-
 import type { MemoryJob } from "../../../persistence/jobs-store.js";
 import {
   insertSkillCardMessage,
@@ -167,7 +159,7 @@ describe("memory-retrospective skill card", () => {
     syncedToDisk = [];
     messageTags = [];
     conversationOverrides = {};
-    skillCardJobUpserts = [];
+    openQueue();
   });
 
   // -------------------------------------------------------------------------
@@ -266,13 +258,13 @@ describe("memory-retrospective skill card", () => {
     expect(addMessageCalls).toHaveLength(0);
     expect(syncedToDisk).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    expect(skillCardJobUpserts[0]!.payload).toEqual({
+    expect(pendingJobs()).toHaveLength(1);
+    expect(pendingJobs()[0]!.payload).toEqual({
       sourceConversationId: "src-conv-9",
       runConversationId: "run-conv-1",
       skills,
     });
-    expect(skillCardJobUpserts[0]!.runAfter).toBeGreaterThanOrEqual(
+    expect(pendingJobs()[0]!.runAfter).toBeGreaterThanOrEqual(
       before + SKILL_CARD_INSERT_RETRY_DELAY_MS,
     );
   });
@@ -391,7 +383,7 @@ describe("memory-retrospective skill card", () => {
     });
     expect(syncedToDisk).toHaveLength(1);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("multi-skill run: A's job defers mid-run, B merges, the post-run attempt delivers ONE card with both skills", async () => {
@@ -424,8 +416,8 @@ describe("memory-retrospective skill card", () => {
       }),
     );
     expect(addMessageCalls).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    const deferred = skillCardJobUpserts[0]!.payload;
+    expect(pendingJobs()).toHaveLength(1);
+    const deferred = pendingJobs()[0]!.payload;
     expect(deferred.skills).toEqual([skillA]);
     const deferredSkills: unknown = deferred.skills;
     if (!Array.isArray(deferredSkills)) {
@@ -442,7 +434,7 @@ describe("memory-retrospective skill card", () => {
     processingConversationIds = [];
     await skillCardInsertJob(makeInsertJob(merged));
 
-    expect(skillCardJobUpserts).toHaveLength(1); // no further deferral
+    expect(pendingJobs()).toHaveLength(1); // no further deferral
     expect(addMessageCalls).toHaveLength(1);
     const blocks = z
       .array(
@@ -483,9 +475,9 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    expect(skillCardJobUpserts[0]!.payload).toEqual(insertJobPayload());
-    expect(skillCardJobUpserts[0]!.runAfter).toBeGreaterThanOrEqual(
+    expect(pendingJobs()).toHaveLength(1);
+    expect(pendingJobs()[0]!.payload).toEqual(insertJobPayload());
+    expect(pendingJobs()[0]!.runAfter).toBeGreaterThanOrEqual(
       before + SKILL_CARD_INSERT_RETRY_DELAY_MS,
     );
   });
@@ -503,7 +495,7 @@ describe("memory-retrospective skill card", () => {
     expect(addMessageCalls).toHaveLength(1);
     expect(syncedToDisk).toHaveLength(1);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("handler with a still-mid-turn source re-upserts itself at the same delay and inserts nothing", async () => {
@@ -514,9 +506,9 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    expect(skillCardJobUpserts[0]!.payload).toEqual(insertJobPayload());
-    expect(skillCardJobUpserts[0]!.runAfter).toBeGreaterThanOrEqual(
+    expect(pendingJobs()).toHaveLength(1);
+    expect(pendingJobs()[0]!.payload).toEqual(insertJobPayload());
+    expect(pendingJobs()[0]!.runAfter).toBeGreaterThanOrEqual(
       before + SKILL_CARD_INSERT_RETRY_DELAY_MS,
     );
   });
@@ -533,7 +525,7 @@ describe("memory-retrospective skill card", () => {
 
     expect(addMessageCalls).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("handler retried after a successful insert is deduped by clientMessageId", async () => {
@@ -554,7 +546,7 @@ describe("memory-retrospective skill card", () => {
     );
 
     expect(addMessageCalls).toHaveLength(0);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("handler propagates persistence failures so the jobs worker retries", async () => {

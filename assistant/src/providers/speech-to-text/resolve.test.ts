@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import { getConfig } from "../../config/loader.js";
+import { credentialKey } from "../../security/credential-key.js";
 import { SttError } from "../../stt/types.js";
-import type { DeepgramProvider } from "./deepgram.js";
-import type { DeepgramRealtimeTranscriber } from "./deepgram-realtime.js";
-import type { GoogleGeminiLiveStreamingTranscriber } from "./google-gemini-live-stream.js";
-import type { OpenAIWhisperStreamingTranscriber } from "./openai-whisper-stream.js";
-import type { XAIRealtimeTranscriber } from "./xai-realtime.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before any subject imports
-// ---------------------------------------------------------------------------
 
 /**
  * Captured log messages from the resolver. Tests can assert that
@@ -29,17 +23,11 @@ captureLogs((level, args) => {
   loggerWarnings.push({ data: args[0], message: String(args[1]) });
 });
 
-// -- Credential mock ------------------------------------------------------
-
-import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
-import { credentialKey } from "../../security/credential-key.js";
-
 // The REAL secure-keys module pinned to a live memory backend; per-test
 // provider keys are seeded under their real credentialKey lookups (the
 // getProviderKeyAsync primary path).
 const secureKeys = useMemorySecureKeyMap();
 
-/** Seed per-test provider keys (the old mockProviderKeys reassignments). */
 function seedProviderKeys(record: Record<string, string>): void {
   secureKeys.clear();
   for (const [provider, value] of Object.entries(record)) {
@@ -47,118 +35,18 @@ function seedProviderKeys(record: Record<string, string>): void {
   }
 }
 
-// -- Streaming adapter mocks ----------------------------------------------
-
-/**
- * Captured constructor calls for each streaming adapter. Tests assert on
- * these arrays to verify the resolver plumbs options (sampleRate, diarize)
- * correctly to each provider.
- */
-const deepgramCtorCalls: Array<{
-  apiKey: string;
-  options: ConstructorParameters<typeof DeepgramRealtimeTranscriber>[1];
-}> = [];
-const geminiCtorCalls: Array<{
-  apiKey: string;
-  options: ConstructorParameters<
-    typeof GoogleGeminiLiveStreamingTranscriber
-  >[1];
-}> = [];
-const whisperCtorCalls: Array<{
-  apiKey: string;
-  options: ConstructorParameters<typeof OpenAIWhisperStreamingTranscriber>[1];
-}> = [];
-const xaiCtorCalls: Array<{
-  apiKey: string;
-  options: ConstructorParameters<typeof XAIRealtimeTranscriber>[1];
-}> = [];
-
-mock.module("./deepgram-realtime.js", () => ({
-  DeepgramRealtimeTranscriber: class {
-    readonly providerId = "deepgram" as const;
-    readonly boundaryId = "daemon-streaming" as const;
-    constructor(
-      apiKey: string,
-      options: ConstructorParameters<typeof DeepgramRealtimeTranscriber>[1],
-    ) {
-      deepgramCtorCalls.push({ apiKey, options });
-    }
-  },
-}));
-
-mock.module("./google-gemini-live-stream.js", () => ({
-  GoogleGeminiLiveStreamingTranscriber: class {
-    readonly providerId = "google-gemini" as const;
-    readonly boundaryId = "daemon-streaming" as const;
-    constructor(
-      apiKey: string,
-      options: ConstructorParameters<
-        typeof GoogleGeminiLiveStreamingTranscriber
-      >[1],
-    ) {
-      geminiCtorCalls.push({ apiKey, options });
-    }
-  },
-}));
-
-mock.module("./openai-whisper-stream.js", () => ({
-  OpenAIWhisperStreamingTranscriber: class {
-    readonly providerId = "openai-whisper" as const;
-    readonly boundaryId = "daemon-streaming" as const;
-    constructor(
-      apiKey: string,
-      options: ConstructorParameters<
-        typeof OpenAIWhisperStreamingTranscriber
-      >[1],
-    ) {
-      whisperCtorCalls.push({ apiKey, options });
-    }
-  },
-}));
-
-/**
- * Captured constructor calls for the Deepgram BATCH provider, used to verify
- * that `resolveBatchTranscriber` threads `services.stt.language` through the
- * batch factory to the provider.
- */
-const deepgramBatchCtorCalls: Array<{
-  apiKey: string;
-  options: ConstructorParameters<typeof DeepgramProvider>[1];
-}> = [];
-
-// Real module captured before the mock replaces it, so pure exports
-// (deepgramLanguageOptions) stay real while the provider class
-// alone is stubbed.
-const actualDeepgram = await import("./deepgram.js");
-
-mock.module("./deepgram.js", () => ({
-  ...actualDeepgram,
-  DeepgramProvider: class {
-    constructor(
-      apiKey: string,
-      options: ConstructorParameters<typeof DeepgramProvider>[1],
-    ) {
-      deepgramBatchCtorCalls.push({ apiKey, options });
-    }
-    async transcribe() {
-      return { text: "" };
-    }
-  },
-}));
-
-mock.module("./xai-realtime.js", () => ({
-  XAIRealtimeTranscriber: class {
-    readonly providerId = "xai" as const;
-    readonly boundaryId = "daemon-streaming" as const;
-    constructor(
-      apiKey: string,
-      options: ConstructorParameters<typeof XAIRealtimeTranscriber>[1],
-    ) {
-      xaiCtorCalls.push({ apiKey, options });
-    }
-  },
-}));
-
+function serveDeepgram() {
+  mockHttp().on("api.deepgram.com", {
+    results: { channels: [{ alternatives: [{ transcript: "Hello" }] }] },
+  });
+}
+function deepgramOptions() {
+  const calls = mockHttp()
+    .calls()
+    .filter((c) => c.url.includes("api.deepgram.com"));
+  expect(calls).toHaveLength(1);
+  return Object.fromEntries(new URL(calls[0]!.url).searchParams);
+}
 const {
   effectiveSttLanguage,
   resolveBatchTranscriber,
@@ -801,10 +689,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
   beforeEach(() => {
     secureKeys.clear();
     applyConfig({});
-    deepgramCtorCalls.length = 0;
-    geminiCtorCalls.length = 0;
-    whisperCtorCalls.length = 0;
-    xaiCtorCalls.length = 0;
     loggerWarnings.length = 0;
   });
 
@@ -815,9 +699,7 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     const transcriber = await resolveStreamingTranscriber();
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options).not.toHaveProperty("diarize");
+    expect(transcriber).toMatchObject({ diarize: false });
   });
 
   test("diarize: 'off' constructs Deepgram without the diarize flag", async () => {
@@ -827,9 +709,7 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     const transcriber = await resolveStreamingTranscriber({ diarize: "off" });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options).not.toHaveProperty("diarize");
+    expect(transcriber).toMatchObject({ diarize: false });
   });
 
   test("diarize: 'preferred' with Deepgram constructs the transcriber with diarize: true", async () => {
@@ -841,9 +721,7 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options.diarize).toBe(true);
+    expect(transcriber).toMatchObject({ diarize: true });
   });
 
   test("diarize: 'preferred' with Gemini silently skips diarization (no error, no diarize arg)", async () => {
@@ -855,10 +733,8 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(geminiCtorCalls).toHaveLength(1);
-    const options = geminiCtorCalls[0]!.options!;
     // Gemini never receives a diarize option — the resolver silently skips.
-    expect(options).not.toHaveProperty("diarize");
+    expect(transcriber).not.toHaveProperty("diarize");
     // No warning is logged for the silent-skip path.
     expect(loggerWarnings).toHaveLength(0);
   });
@@ -873,9 +749,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
 
     expect(transcriber).toBeNull();
     // No provider constructor was invoked.
-    expect(geminiCtorCalls).toHaveLength(0);
-    expect(deepgramCtorCalls).toHaveLength(0);
-    expect(whisperCtorCalls).toHaveLength(0);
     // A warning was logged that identifies the configured provider so
     // operators can debug mis-configured diarization requirements.
     expect(loggerWarnings).toHaveLength(1);
@@ -893,9 +766,7 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options.diarize).toBe(true);
+    expect(transcriber).toMatchObject({ diarize: true });
     // No warning logged on the happy path.
     expect(loggerWarnings).toHaveLength(0);
   });
@@ -904,15 +775,13 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     secureKeys.set(credentialKey("deepgram", "api_key"), "dg-key");
     applyConfig({ provider: "deepgram" });
 
-    await resolveStreamingTranscriber({
+    const transcriber = await resolveStreamingTranscriber({
       diarize: "preferred",
       sampleRate: 48000,
     });
 
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options.sampleRate).toBe(48000);
-    expect(options.diarize).toBe(true);
+    expect(transcriber).toMatchObject({ sampleRate: 48000 });
+    expect(transcriber).toMatchObject({ diarize: true });
   });
 
   // -------------------------------------------------------------------------
@@ -928,7 +797,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     expect(transcriber).not.toBeNull();
     expect(transcriber!.providerId).toBe("xai");
     expect(transcriber!.boundaryId).toBe("daemon-streaming");
-    expect(xaiCtorCalls).toHaveLength(1);
   });
 
   test("diarize: 'required' with xai constructs the transcriber (does not reject)", async () => {
@@ -940,9 +808,7 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(xaiCtorCalls).toHaveLength(1);
-    const options = xaiCtorCalls[0]!.options!;
-    expect(options.diarize).toBe(true);
+    expect(transcriber).toMatchObject({ diarize: true });
     // No warning logged — xai supports diarization per the catalog.
     expect(loggerWarnings).toHaveLength(0);
   });
@@ -953,7 +819,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     const transcriber = await resolveStreamingTranscriber();
 
     expect(transcriber).toBeNull();
-    expect(xaiCtorCalls).toHaveLength(0);
   });
 
   // -------------------------------------------------------------------------
@@ -969,7 +834,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).toBeNull();
-    expect(xaiCtorCalls).toHaveLength(0);
     expect(loggerWarnings).toHaveLength(1);
     expect(loggerWarnings[0]!.message).toContain("falling back to batch");
     expect(loggerWarnings[0]!.data).toHaveProperty("providerId", "xai");
@@ -984,10 +848,8 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options.utteranceBoundaryFinals).toBe(true);
-    expect(options.utteranceEndMs).toBe(1000);
+    expect(transcriber).toMatchObject({ utteranceBoundaryFinals: true });
+    expect(transcriber).toMatchObject({ utteranceEndMs: 1000 });
   });
 
   test("utteranceBoundaryFinals with Deepgram forwards a caller-supplied utteranceEndMs", async () => {
@@ -1000,10 +862,8 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options.utteranceBoundaryFinals).toBe(true);
-    expect(options.utteranceEndMs).toBe(2500);
+    expect(transcriber).toMatchObject({ utteranceBoundaryFinals: true });
+    expect(transcriber).toMatchObject({ utteranceEndMs: 2500 });
   });
 
   test("utteranceEndMs without utteranceBoundaryFinals does not reach the Deepgram constructor", async () => {
@@ -1015,10 +875,8 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).not.toBeNull();
-    expect(deepgramCtorCalls).toHaveLength(1);
-    const options = deepgramCtorCalls[0]!.options!;
-    expect(options).not.toHaveProperty("utteranceEndMs");
-    expect(options).not.toHaveProperty("utteranceBoundaryFinals");
+    expect(transcriber).toHaveProperty("utteranceEndMs", undefined);
+    expect(transcriber).toMatchObject({ utteranceBoundaryFinals: false });
   });
 
   test("utteranceBoundaryFinals with google-gemini returns null (catalog telephonyMode is batch-only)", async () => {
@@ -1030,7 +888,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).toBeNull();
-    expect(geminiCtorCalls).toHaveLength(0);
     expect(loggerWarnings).toHaveLength(1);
     expect(loggerWarnings[0]!.data).toHaveProperty(
       "providerId",
@@ -1047,7 +904,6 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     });
 
     expect(transcriber).toBeNull();
-    expect(whisperCtorCalls).toHaveLength(0);
     expect(loggerWarnings).toHaveLength(1);
     expect(loggerWarnings[0]!.message).toContain("falling back to batch");
     expect(loggerWarnings[0]!.data).toHaveProperty(
@@ -1063,27 +919,20 @@ describe("resolveStreamingTranscriber diarize preference", () => {
     const transcriber = await resolveStreamingTranscriber();
 
     expect(transcriber).not.toBeNull();
-    expect(whisperCtorCalls).toHaveLength(1);
   });
 });
 
 describe("resolveStreamingTranscriber language plumbing", () => {
-  beforeEach(() => {
-    deepgramCtorCalls.length = 0;
-    geminiCtorCalls.length = 0;
-    whisperCtorCalls.length = 0;
-    xaiCtorCalls.length = 0;
-  });
-
   test("BYOK Deepgram sessions with 'multi' pin nova-3 alongside the language", async () => {
     // multi is a nova-3-only feature; the adapter default (nova-2) rejects it.
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "multi" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(deepgramCtorCalls).toHaveLength(1);
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({
+    expect(transcriber).toMatchObject({
       language: "multi",
       model: "nova-3",
     });
@@ -1095,10 +944,11 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "hi" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(deepgramCtorCalls).toHaveLength(1);
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({
+    expect(transcriber).toMatchObject({
       language: "hi",
       model: "nova-3",
     });
@@ -1108,29 +958,34 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ xai: "xai-key" });
     applyConfig({ provider: "xai", language: "multi" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(xaiCtorCalls).toHaveLength(1);
-    expect(xaiCtorCalls[0]?.options).not.toHaveProperty("language");
+    expect(transcriber).toHaveProperty("language", undefined);
   });
 
   test("xAI sessions forward the configured language", async () => {
     seedProviderKeys({ xai: "xai-key" });
     applyConfig({ provider: "xai", language: "hi" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(xaiCtorCalls).toHaveLength(1);
-    expect(xaiCtorCalls[0]?.options).toMatchObject({ language: "hi" });
+    expect(transcriber).toMatchObject({ language: "hi" });
   });
 
   test("an explicit option overrides the configured language", async () => {
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "multi" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000, language: "hi" });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+      language: "hi",
+    });
 
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({ language: "hi" });
+    expect(transcriber).toMatchObject({ language: "hi" });
   });
 
   test("no configured language falls to multilingual on BYOK Deepgram", async () => {
@@ -1141,10 +996,11 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(deepgramCtorCalls).toHaveLength(1);
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({
+    expect(transcriber).toMatchObject({
       language: "multi",
       model: "nova-3",
     });
@@ -1156,9 +1012,11 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "ta" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({ language: "ta" });
+    expect(transcriber).toMatchObject({ language: "ta" });
   });
 
   test("an explicit English pin is honored rather than treated as unset", async () => {
@@ -1167,9 +1025,11 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "en" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(deepgramCtorCalls[0]?.options).toMatchObject({ language: "en" });
+    expect(transcriber).toMatchObject({ language: "en" });
   });
 
   test("providers that detect natively keep receiving no language when unset", async () => {
@@ -1178,10 +1038,11 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     seedProviderKeys({ xai: "xai-key" });
     applyConfig({ provider: "xai" });
 
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const transcriber = await resolveStreamingTranscriber({
+      sampleRate: 16000,
+    });
 
-    expect(xaiCtorCalls).toHaveLength(1);
-    expect(xaiCtorCalls[0]?.options).not.toHaveProperty("language");
+    expect(transcriber).toHaveProperty("language", undefined);
   });
 
   test("providers that auto-detect natively never receive a language", async () => {
@@ -1193,19 +1054,17 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     });
 
     applyConfig({ provider: "google-gemini", language: "multi" });
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const gemini = await resolveStreamingTranscriber({ sampleRate: 16000 });
 
     applyConfig({ provider: "openai-whisper", language: "multi" });
-    await resolveStreamingTranscriber({ sampleRate: 16000 });
+    const whisper = await resolveStreamingTranscriber({ sampleRate: 16000 });
 
-    expect(geminiCtorCalls).toHaveLength(1);
-    expect(whisperCtorCalls).toHaveLength(1);
-    expect(geminiCtorCalls[0]?.options).not.toHaveProperty("language");
-    expect(whisperCtorCalls[0]?.options).not.toHaveProperty("language");
+    expect(gemini).not.toHaveProperty("language");
+    expect(whisper).not.toHaveProperty("language");
   });
 
   test("batch resolution threads the configured language to the Deepgram provider", async () => {
-    deepgramBatchCtorCalls.length = 0;
+    serveDeepgram();
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "hi" });
 
@@ -1215,15 +1074,14 @@ describe("resolveStreamingTranscriber language plumbing", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramBatchCtorCalls).toHaveLength(1);
-    expect(deepgramBatchCtorCalls[0]?.options).toMatchObject({
+    expect(deepgramOptions()).toMatchObject({
       language: "hi",
       model: "nova-3",
     });
   });
 
   test("batch resolution with 'multi' pins nova-3 on the Deepgram provider", async () => {
-    deepgramBatchCtorCalls.length = 0;
+    serveDeepgram();
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram", language: "multi" });
 
@@ -1233,8 +1091,7 @@ describe("resolveStreamingTranscriber language plumbing", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramBatchCtorCalls).toHaveLength(1);
-    expect(deepgramBatchCtorCalls[0]?.options).toMatchObject({
+    expect(deepgramOptions()).toMatchObject({
       language: "multi",
       model: "nova-3",
     });
@@ -1244,7 +1101,7 @@ describe("resolveStreamingTranscriber language plumbing", () => {
     // Dictation and voice notes ride the batch path, and they read the same
     // config the live session does. A user whose spoken language works in
     // voice mode must not find it broken in a voice note.
-    deepgramBatchCtorCalls.length = 0;
+    serveDeepgram();
     seedProviderKeys({ deepgram: "dg-key" });
     applyConfig({ provider: "deepgram" });
 
@@ -1254,8 +1111,7 @@ describe("resolveStreamingTranscriber language plumbing", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramBatchCtorCalls).toHaveLength(1);
-    expect(deepgramBatchCtorCalls[0]?.options).toMatchObject({
+    expect(deepgramOptions()).toMatchObject({
       language: "multi",
       model: "nova-3",
     });
@@ -1284,9 +1140,6 @@ describe("streaming capability matches the streaming factory", () => {
    * path, and the error message it lands on names the very provider that
    * just failed as a supported alternative. This suite is the guard: every
    * advertised provider must build.
-   *
-   * `deepgram-flux-realtime.js` is deliberately NOT mocked in this file, so
-   * the Flux case constructs the real adapter.
    */
   const STREAMING_CREDENTIAL: Record<string, string> = {
     deepgram: "deepgram",
@@ -1536,8 +1389,6 @@ describe("the multilingual default reaches configs with no stt block", () => {
 describe("services.stt.roles selection", () => {
   beforeEach(() => {
     seedProviderKeys({ deepgram: "dg-key", openai: "oai-key" });
-    deepgramCtorCalls.length = 0;
-    whisperCtorCalls.length = 0;
   });
 
   test("a role override wins over the global provider", async () => {
@@ -1552,7 +1403,6 @@ describe("services.stt.roles selection", () => {
     });
 
     expect(transcriber?.providerId).toBe("deepgram");
-    expect(whisperCtorCalls).toHaveLength(0);
   });
 
   test("a role with no override falls back to the global provider", async () => {

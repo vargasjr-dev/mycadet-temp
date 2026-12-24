@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { llmUsageEvents } from "../persistence/schema/infrastructure.js";
 import { getWorkspaceDir } from "../util/layout.js";
 
 await initializeDb();
@@ -1394,13 +1396,6 @@ let turnCommitHangForever = false;
 // ---------------------------------------------------------------------------
 // Usage event capture for request-ID correlation tests.
 // ---------------------------------------------------------------------------
-
-interface CapturedUsageEvent {
-  requestId: string | null;
-  actor: string;
-}
-
-let capturedUsageEvents: CapturedUsageEvent[] = [];
 
 // ---------------------------------------------------------------------------
 // Controllable AgentLoop mock.
@@ -4098,7 +4093,7 @@ describe("Conversation queue policy helpers", () => {
 describe("Conversation usage requestId correlation", () => {
   beforeEach(() => {
     pendingRuns = [];
-    capturedUsageEvents = [];
+    getDb().delete(llmUsageEvents).run();
   });
 
   test("usage events recorded during a request carry that request ID", async () => {
@@ -4117,9 +4112,11 @@ describe("Conversation usage requestId correlation", () => {
     await p1;
 
     // The usage event should carry the request ID, not null
-    const mainAgentUsage = capturedUsageEvents.find(
-      (e) => e.actor === "main_agent",
-    );
+    const mainAgentUsage = getDb()
+      .select()
+      .from(llmUsageEvents)
+      .all()
+      .find((e) => e.actor === "main_agent");
     expect(mainAgentUsage).toBeDefined();
     expect(mainAgentUsage!.requestId).toBe("req-42");
   });
@@ -5180,17 +5177,6 @@ mock.module("../persistence/attachments-store.js", () => ({
   },
   getFilePathForAttachment: () => null,
   setAttachmentThumbnail: () => {},
-}));
-
-mock.module("../persistence/llm-usage-store.js", () => ({
-  recordUsageEvent: (input: { requestId: string | null; actor: string }) => {
-    capturedUsageEvents.push({
-      requestId: input.requestId,
-      actor: input.actor,
-    });
-    return { id: "mock-id", createdAt: Date.now(), ...input };
-  },
-  listUsageEvents: () => [],
 }));
 
 describe("per-conversation speed override", () => {

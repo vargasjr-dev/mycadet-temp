@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { useLexicalIndexQueue } from "../__tests__/helpers/lexical-index-queue.js";
+import { useMemoryJobQueue } from "../__tests__/helpers/memory-job-queue.js";
 import { useTestDatabases } from "../__tests__/helpers/test-database.js";
 import {
   finishMigrations,
@@ -20,7 +20,7 @@ import {
 } from "../daemon/daemon-readiness.js";
 import { getSqlite } from "../persistence/db-connection.js";
 
-const { openQueue, queuedMessages } = useLexicalIndexQueue();
+const { openQueue, queuedMessages } = useMemoryJobQueue();
 /**
  * Verifies the retroactive credential transcript scrub engine: stored
  * credential values are removed from recent DB message rows (text blocks,

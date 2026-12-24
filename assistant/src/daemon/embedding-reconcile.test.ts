@@ -1,55 +1,28 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../__tests__/helpers/memory-job-queue.js";
+import { useQdrantRequests } from "../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 import { AssistantConfig } from "../config/schema.js";
 import type { ReconcileAction } from "../persistence/embeddings/reconcile-decision.js";
 import {
+  _resetMemoryV2QdrantForTests,
+  MEMORY_V2_COLLECTION,
+} from "../plugins/defaults/memory/substrate/qdrant.js";
+import {
+  _resetSectionDenseStoreForTests,
+  SECTION_COLLECTION,
+} from "../plugins/defaults/memory/v3/section-dense-store.js";
+import {
+  defaultDeps,
   type ReconcileDeps,
   reconcileEmbeddingIdentity,
 } from "./embedding-reconcile.js";
 
-// Snapshot the real collaborator modules BEFORE any `mock.module` stub is
-// installed in `withDefaultDepsMocks`. `mock.module` is process-global and Bun
-// does not revert it (neither `mock.restore()` nor an `afterAll` re-mock) for
-// test files that load LATER in the same `bun test` run — notably the v3
-// `section-dense-store` suite, which imports the real module and asserts on its
-// create/index call counts. So every stub below DELEGATES to the real
-// implementation unless this file's default-deps tests are actively running
-// (`defaultDepsMockActive`, cleared in the `afterAll` below). Mirrors
-// `plugins/defaults/memory/v3/__tests__/shadow-plugin.test.ts`.
-//
-// Snapshot into plain objects NOW: a module namespace is a live view, so reading
-// a real export AFTER its stub is installed would resolve back to the stub.
-const realJobsStore = { ...(await import("../persistence/jobs-store.js")) };
-const realV2Qdrant = {
-  ...(await import("../plugins/defaults/memory/substrate/qdrant.js")),
-};
-const realSectionDenseStore = {
-  ...(await import("../plugins/defaults/memory/v3/section-dense-store.js")),
-};
-
-let defaultDepsMockActive = false;
-
-afterAll(() => {
-  // Deactivate the delegating stubs so sibling suites that load later in a
-  // shared `bun test` process (e.g. section-dense-store.test.ts) observe the
-  // real modules instead of these spies.
-  defaultDepsMockActive = false;
-});
-
-/**
- * Wrap a collaborator export so it routes to `active` while this file's
- * default-deps tests run and to the real implementation otherwise. The choice is
- * made at CALL time, so the stub keeps delegating to the real module for sibling
- * suites that captured their import bindings while it was installed.
- */
-function delegate<F extends (...args: never[]) => unknown>(
-  active: (...args: Parameters<F>) => unknown,
-  real: F,
-): (...args: Parameters<F>) => unknown {
-  return (...args) => (defaultDepsMockActive ? active(...args) : real(...args));
-}
-
+const { openQueue } = useMemoryJobQueue();
 function fakeConfig(
   provider: AssistantConfig["memory"]["embeddings"]["provider"] = "auto",
   opts: { enabled?: boolean; v2Enabled?: boolean; v3Live?: boolean } = {},
@@ -389,78 +362,6 @@ describe("reconcileEmbeddingIdentity", () => {
 // asserting the enqueue dedup and the `isMemoryV3Live` gate on the v3
 // section-collection lifecycle without touching Qdrant, a backend, or config I/O.
 
-/**
- * Install the collaborator-module stubs `defaultDeps` pulls in, then re-import
- * the module under test so its default deps close over them. Returns the spies
- * plus a `defaultDeps` factory bound to the re-imported module.
- *
- * Each stub DELEGATES to the real module unless this file's default-deps tests
- * are actively running (`defaultDepsMockActive`, set here and cleared in the
- * file-level `afterAll`), so the process-global `mock.module` overrides do not
- * leak into sibling suites that load later in the same `bun test` run. The
- * delegation is decided at CALL time, so it stays correct regardless of when a
- * later file captured its import bindings.
- */
-async function withDefaultDepsMocks(
-  opts: {
-    pendingTypes?: ReadonlyArray<string>;
-  } = {},
-) {
-  const pending = new Set(opts.pendingTypes ?? []);
-  const spies = {
-    enqueueMemoryJob: mock(() => "job-id"),
-    hasActiveJobOfType: mock((type: string) => pending.has(type)),
-    ensureSectionCollection: mock(async () => {}),
-    recreateSectionCollection: mock(async () => {}),
-    ensureConceptPageCollection: mock(async () => ({ migrated: false })),
-    recreateConceptPageCollection: mock(async () => {}),
-  };
-
-  defaultDepsMockActive = true;
-
-  mock.module("../persistence/jobs-store.js", () => ({
-    ...realJobsStore,
-    enqueueMemoryJob: delegate(
-      spies.enqueueMemoryJob,
-      realJobsStore.enqueueMemoryJob,
-    ),
-    hasActiveJobOfType: delegate(
-      spies.hasActiveJobOfType,
-      realJobsStore.hasActiveJobOfType,
-    ),
-  }));
-
-  mock.module("../plugins/defaults/memory/substrate/qdrant.js", () => ({
-    ...realV2Qdrant,
-    ensureConceptPageCollection: delegate(
-      spies.ensureConceptPageCollection,
-      realV2Qdrant.ensureConceptPageCollection,
-    ),
-    recreateConceptPageCollection: delegate(
-      spies.recreateConceptPageCollection,
-      realV2Qdrant.recreateConceptPageCollection,
-    ),
-  }));
-  mock.module("../plugins/defaults/memory/v3/section-dense-store.js", () => ({
-    ...realSectionDenseStore,
-    ensureSectionCollection: delegate(
-      spies.ensureSectionCollection,
-      realSectionDenseStore.ensureSectionCollection,
-    ),
-    recreateSectionCollection: delegate(
-      spies.recreateSectionCollection,
-      realSectionDenseStore.recreateSectionCollection,
-    ),
-  }));
-
-  const mod = await import("./embedding-reconcile.js");
-  return {
-    spies,
-    reconcile: mod.reconcileEmbeddingIdentity,
-    defaultDeps: mod.defaultDeps,
-  };
-}
-
 /** Read-primitive + decision overrides that drive a chosen branch. */
 function driveBranch(
   decision: ReconcileAction,
@@ -481,108 +382,131 @@ function driveBranch(
 }
 
 describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
+  const created: string[] = [];
+  const dropped: string[] = [];
+  let failSections = false;
+  let existingSections = false;
+  beforeEach(() => {
+    openQueue();
+    _resetMemoryV2QdrantForTests();
+    _resetSectionDenseStoreForTests();
+    created.length = 0;
+    dropped.length = 0;
+    failSections = false;
+    existingSections = false;
+  });
+  useQdrantRequests({
+    collectionExists: (name) => ({
+      exists: name === SECTION_COLLECTION && existingSections,
+    }),
+    createCollection(name) {
+      created.push(name);
+      return true;
+    },
+    deleteCollection(name) {
+      dropped.push(name);
+      if (name === SECTION_COLLECTION) {
+        if (failSections) {
+          throw new Error("v3 recreate failed");
+        }
+        existingSections = false;
+      }
+      return true;
+    },
+    createPayloadIndex: () => true,
+  });
+
   test("v2 reembed enqueue dedups against an already-pending reembed", async () => {
     const config = fakeConfig("gemini");
 
-    // No pending reembed: enqueues exactly once.
-    const first = await withDefaultDepsMocks();
-    await first.reconcile(config, {
-      ...first.defaultDeps(config),
-      ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
-    });
-    expect(first.spies.enqueueMemoryJob).toHaveBeenCalledTimes(1);
-    expect(first.spies.enqueueMemoryJob).toHaveBeenCalledWith(
-      "memory_v2_reembed",
-      {},
-    );
+    // The second reconcile must reuse the first pending job.
 
-    // A reembed is already pending: a second reconcile must not enqueue again.
-    const second = await withDefaultDepsMocks({
-      pendingTypes: ["memory_v2_reembed"],
-    });
-    await second.reconcile(config, {
-      ...second.defaultDeps(config),
+    await reconcileEmbeddingIdentity(config, {
+      ...defaultDeps(config),
       ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
     });
-    expect(second.spies.enqueueMemoryJob).toHaveBeenCalledTimes(0);
+    const initial = queuedJobs();
+    expect(initial).toMatchObject([{ type: "memory_v2_reembed", payload: {} }]);
+    await reconcileEmbeddingIdentity(config, {
+      ...defaultDeps(config),
+      ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
+    });
+    expect(queuedJobs()).toEqual(initial);
   });
 
   test("commit-fresh skips the v3 section ensure when v3 is not live", async () => {
     const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
-    await reconcile(config, {
+    await reconcileEmbeddingIdentity(config, {
       ...defaultDeps(config),
       ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
     });
 
-    expect(spies.ensureConceptPageCollection).toHaveBeenCalledTimes(1);
-    expect(spies.ensureSectionCollection).toHaveBeenCalledTimes(0);
+    expect(created.filter((c) => c === MEMORY_V2_COLLECTION)).toHaveLength(1);
+    expect(created.filter((c) => c === SECTION_COLLECTION)).toHaveLength(0);
   });
 
   test("commit-fresh ensures the v3 section collection when v3 is live", async () => {
     const config = fakeConfig("gemini", { v3Live: true });
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
-    await reconcile(config, {
+    await reconcileEmbeddingIdentity(config, {
       ...defaultDeps(config),
       ...driveBranch({ kind: "commit-fresh", dim: 3072 }, null),
     });
 
-    expect(spies.ensureConceptPageCollection).toHaveBeenCalledTimes(1);
-    expect(spies.ensureSectionCollection).toHaveBeenCalledTimes(1);
+    expect(created.filter((c) => c === MEMORY_V2_COLLECTION)).toHaveLength(1);
+    expect(created.filter((c) => c === SECTION_COLLECTION)).toHaveLength(1);
   });
 
   test("migrate skips the v3 section recreate when v3 is not live", async () => {
+    existingSections = true;
     const config = fakeConfig("gemini");
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
-    await reconcile(config, {
+    await reconcileEmbeddingIdentity(config, {
       ...defaultDeps(config),
       ...driveBranch({ kind: "migrate", fromDim: 384, toDim: 3072 }, 384),
     });
 
-    expect(spies.recreateConceptPageCollection).toHaveBeenCalledTimes(1);
-    expect(spies.recreateSectionCollection).toHaveBeenCalledTimes(0);
+    expect(dropped.filter((c) => c === MEMORY_V2_COLLECTION)).toHaveLength(1);
+    expect(dropped.filter((c) => c === SECTION_COLLECTION)).toHaveLength(0);
   });
 
   test("migrate recreates the v3 section collection when v3 is live", async () => {
+    existingSections = true;
     const config = fakeConfig("gemini", { v3Live: true });
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
 
-    await reconcile(config, {
+    await reconcileEmbeddingIdentity(config, {
       ...defaultDeps(config),
       ...driveBranch({ kind: "migrate", fromDim: 384, toDim: 3072 }, 384),
     });
 
-    expect(spies.recreateConceptPageCollection).toHaveBeenCalledTimes(1);
-    expect(spies.recreateSectionCollection).toHaveBeenCalledTimes(1);
+    expect(dropped.filter((c) => c === MEMORY_V2_COLLECTION)).toHaveLength(1);
+    expect(dropped.filter((c) => c === SECTION_COLLECTION)).toHaveLength(1);
   });
 
   test("migrate does not roll back when only the v3 recreate fails (v2 already rebuilt)", async () => {
+    existingSections = true;
     const config = fakeConfig("gemini", { v3Live: true });
-    const { spies, reconcile, defaultDeps } = await withDefaultDepsMocks();
+
     // v2 rebuilds successfully; the v3 section recreate then throws.
-    spies.recreateSectionCollection.mockImplementation(async () => {
-      throw new Error("v3 recreate failed");
-    });
+    failSections = true;
 
     // The reconcile must NOT reject: v2 is rebuilt at the new dimension, so the
     // v3 failure is swallowed (v3 self-heals via its lazy recreate + maintain)
     // rather than rolling the committed dimension back below the rebuilt v2.
-    await reconcile(config, {
+    await reconcileEmbeddingIdentity(config, {
       ...defaultDeps(config),
       ...driveBranch({ kind: "migrate", fromDim: 384, toDim: 3072 }, 384),
     });
 
-    expect(spies.recreateConceptPageCollection).toHaveBeenCalledTimes(1);
-    expect(spies.recreateSectionCollection).toHaveBeenCalledTimes(1);
+    expect(dropped.filter((c) => c === MEMORY_V2_COLLECTION)).toHaveLength(1);
+    expect(dropped.filter((c) => c === SECTION_COLLECTION)).toHaveLength(1);
     // Reaching the reembed enqueue proves the migrate completed without the
     // rollback/re-throw a propagated v3 failure would have triggered.
-    expect(spies.enqueueMemoryJob).toHaveBeenCalledWith(
-      "memory_v2_reembed",
-      {},
-    );
+    expect(queuedJobs()).toMatchObject([
+      { type: "memory_v2_reembed", payload: {} },
+      { type: "memory_v3_maintain", payload: {} },
+    ]);
   });
 });
 

@@ -1,25 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type { MessageRole } from "../../../persistence/conversation-crud.js";
-
-// Record enqueues instead of writing job rows — the trigger decision is the
-// unit under test here, not the jobs store's gating.
-let enqueueCalls: Array<{ conversationId: string; trigger: string }> = [];
-mock.module("./memory-retrospective-enqueue.js", () => ({
-  enqueueMemoryRetrospectiveIfEnabled: (args: {
-    conversationId: string;
-    trigger: string;
-  }) => {
-    enqueueCalls.push(args);
-  },
-}));
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { queuedJobs } from "../../../__tests__/helpers/memory-job-queue.js";
 import {
   type AssistantConfig,
   AssistantConfigSchema,
 } from "../../../config/schema.js";
+import type { MessageRole } from "../../../persistence/conversation-crud.js";
 import { createConversation } from "../../../persistence/conversation-crud.js";
 import { getDb, getMemorySqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
@@ -30,6 +18,12 @@ import {
   maybeEnqueueRetrospective,
   shouldEnqueueRetrospective,
 } from "./memory-retrospective-trigger-check.js";
+
+function pendingConversations() {
+  return queuedJobs()
+    .filter((job) => job.type === "memory_retrospective")
+    .map((job) => job.payload.conversationId);
+}
 
 await initializeDb();
 
@@ -216,7 +210,7 @@ function makeConfig(
 describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
   beforeEach(() => {
     resetTables();
-    enqueueCalls = [];
+    getMemorySqlite()!.exec("DELETE FROM memory_jobs");
   });
 
   test("card-only tail past the cursor: no enqueue, even when the interval threshold has long elapsed", async () => {
@@ -233,7 +227,7 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(pendingConversations()).toEqual([]);
   });
 
   test("real message past the cursor still enqueues (the exclusion is card-specific)", async () => {
@@ -248,9 +242,7 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "interval" },
-    ]);
+    expect(pendingConversations()).toEqual([conv.id]);
   });
 
   test("message_count trigger counts only real messages, not interleaved cards", async () => {
@@ -267,14 +259,12 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
 
     // Card + 1 real = raw count 2 (at threshold), kind-aware count 1 → quiet.
     maybeEnqueueRetrospective(conv.id, makeConfig({ messageThreshold: 2 }));
-    expect(enqueueCalls).toEqual([]);
+    expect(pendingConversations()).toEqual([]);
 
     // A second real message tips the kind-aware count to the threshold.
     insertMessage(conv.id, { createdAt: 4_000 });
     maybeEnqueueRetrospective(conv.id, makeConfig({ messageThreshold: 2 }));
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "message_count" },
-    ]);
+    expect(pendingConversations()).toEqual([conv.id]);
   });
 
   test("no state row: a card-only conversation stays quiet; a real message fires the first-run interval", () => {
@@ -282,13 +272,11 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
     insertSkillCardMessage(conv.id, 1_000);
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
-    expect(enqueueCalls).toEqual([]);
+    expect(pendingConversations()).toEqual([]);
 
     insertMessage(conv.id, { createdAt: 2_000 });
     maybeEnqueueRetrospective(conv.id, makeConfig());
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "interval" },
-    ]);
+    expect(pendingConversations()).toEqual([conv.id]);
   });
 
   test("'' cursor sentinel (failure-only state) counts everything except cards", async () => {
@@ -302,13 +290,11 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
     insertSkillCardMessage(conv.id, 1_000);
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
-    expect(enqueueCalls).toEqual([]);
+    expect(pendingConversations()).toEqual([]);
 
     insertMessage(conv.id, { createdAt: 2_000 });
     maybeEnqueueRetrospective(conv.id, makeConfig());
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "interval" },
-    ]);
+    expect(pendingConversations()).toEqual([conv.id]);
   });
 });
 
@@ -323,7 +309,7 @@ describe("maybeEnqueueRetrospective — kind-aware accounting", () => {
 describe("maybeEnqueueRetrospective: cursor survives a regenerated reply", () => {
   beforeEach(() => {
     resetTables();
-    enqueueCalls = [];
+    getMemorySqlite()!.exec("DELETE FROM memory_jobs");
   });
 
   test("a regenerate that deletes the cursor's row does not stall the conversation", async () => {
@@ -347,9 +333,7 @@ describe("maybeEnqueueRetrospective: cursor survives a regenerated reply", () =>
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "interval" },
-    ]);
+    expect(pendingConversations()).toEqual([conv.id]);
   });
 
   test("a cursor written without a timestamp still goes quiet once its row is gone", async () => {
@@ -369,6 +353,6 @@ describe("maybeEnqueueRetrospective: cursor survives a regenerated reply", () =>
 
     maybeEnqueueRetrospective(conv.id, makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(pendingConversations()).toEqual([]);
   });
 });

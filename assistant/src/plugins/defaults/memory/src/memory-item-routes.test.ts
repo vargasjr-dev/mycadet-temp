@@ -1,9 +1,3 @@
-/**
- * Tests for memory item CRUD HTTP endpoints.
- *
- * Covers: list with filters, get by ID, create + duplicate rejection,
- * update + fingerprint collision, delete + 404.
- */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +12,22 @@ import {
   test,
 } from "bun:test";
 
+import { useMemoryCollection } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { _resetQdrantBreaker } from "../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+
+function points() {
+  return mockHybridSearchResults.map((row) => ({
+    ...row,
+    payload: { text: "", created_at: 1, ...row.payload },
+  }));
+}
+useMemoryCollection({ query: () => ({ points: points() }), search: points });
+/**
+ * Tests for memory item CRUD HTTP endpoints.
+ *
+ * Covers: list with filters, get by ID, create + duplicate rejection,
+ * update + fingerprint collision, delete + 404.
+ */
 
 // ── Controllable mocks for semantic search ─────────────────────────────
 
@@ -47,15 +56,6 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
     indices: [0, 1, 2],
     values: [0.5, 0.3, 0.2],
   }),
-}));
-
-mock.module("../../../../persistence/embeddings/qdrant-client.js", () => ({
-  getQdrantClient: () => ({
-    hybridSearch: async () => [...mockHybridSearchResults],
-    searchWithFilter: async () => [...mockHybridSearchResults],
-  }),
-  initQdrantClient: () => {},
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
 }));
 
 // Programmable synthetic skill list for the memory-stats page-index count.

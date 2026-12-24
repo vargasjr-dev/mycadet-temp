@@ -1,18 +1,3 @@
-/**
- * Tests for `memory-v2.ts`.
- *
- * Covers the recall-side adapter the `memory` source delegates to when the
- * v2 flag is on. Two retrieval paths run in parallel:
- *   - Activation + 2-hop spreading over the v2 concept-page Qdrant collection.
- *   - Lexical file-search fallback over `<workspace>/memory/concepts/*.md`.
- *
- * The activation path is exercised by mocking `hybridQueryConceptPages`,
- * and `readPage`. The lexical fallback is exercised against
- * a real temp workspace so its directory walk and term scoring run end-to-end.
- *
- * Generic placeholders (`alice`, `bob`, etc.) per the cross-cutting safety
- * rules. Tests are hermetic — no live Qdrant, no embedding backend round-trip.
- */
 import {
   mkdirSync,
   mkdtempSync,
@@ -24,10 +9,24 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { z } from "zod";
+
+import { useQdrantRequests } from "../../../../../__tests__/helpers/qdrant-requests.js";
 import type { AssistantConfig } from "../../../../../config/schema.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
-import type { ConceptPage } from "../../substrate/types.js";
 import type { RecallSearchContext } from "../types.js";
+
+/**
+ * Tests for `memory-v2.ts`.
+ *
+ * Covers the recall-side adapter the `memory` source delegates to when the
+ * v2 flag is on. Two retrieval paths run in parallel:
+ *   - Activation + 2-hop spreading over the v2 concept-page Qdrant collection.
+ *   - Lexical file-search fallback over `<workspace>/memory/concepts/*.md`.
+ *
+ * Both paths read pages from disk. The activation path uses Qdrant HTTP fixtures.
+ */
+
 let denseEmbedReturn: number[] = [0.1, 0.2, 0.3];
 mock.module(
   "../../../../../persistence/embeddings/embedding-backend.js",
@@ -41,51 +40,31 @@ mock.module(
   }),
 );
 
-interface QdrantHit {
-  slug: string;
-  denseScore?: number;
-  sparseScore?: number;
-}
-
-let qdrantHits: QdrantHit[] = [];
+let qdrantHits: Array<{ slug: string; denseScore: number }> = [];
 let qdrantThrows: Error | null = null;
-const qdrantCalls: Array<{ limit: number }> = [];
-
-mock.module("../../substrate/qdrant.js", () => ({
-  hybridQueryConceptPages: async (
-    _dense: number[],
-    _sparse: { indices: number[]; values: number[] },
-    limit: number,
-  ): Promise<QdrantHit[]> => {
-    qdrantCalls.push({ limit });
+const qdrantCalls: string[] = [];
+useQdrantRequests({
+  collectionExists: () => ({ exists: false }),
+  createCollection: () => true,
+  createPayloadIndex: () => true,
+  query(_name, body) {
+    const { using } = z.object({ using: z.string() }).parse(body);
+    qdrantCalls.push(using);
     if (qdrantThrows) {
       throw qdrantThrows;
     }
-    return qdrantHits;
+    return {
+      points:
+        using === "dense"
+          ? qdrantHits.map(({ slug, denseScore }, id) => ({
+              id,
+              score: denseScore,
+              payload: { slug },
+            }))
+          : [],
+    };
   },
-}));
-
-const pageStore = new Map<string, ConceptPage>();
-
-mock.module("../../substrate/page-store.js", () => ({
-  getConceptsDir: (workspaceDir: string): string =>
-    join(workspaceDir, "memory", "concepts"),
-  listPages: async (): Promise<string[]> => [...pageStore.keys()],
-  readPage: async (
-    _workspaceDir: string,
-    slug: string,
-  ): Promise<ConceptPage | null> => pageStore.get(slug) ?? null,
-  writePage: async () => {},
-  deletePage: async () => {},
-  slugFromConceptPath: (conceptsRoot: string, filePath: string): string => {
-    const rel = filePath.startsWith(conceptsRoot)
-      ? filePath.slice(conceptsRoot.length).replace(/^\/+/, "")
-      : filePath;
-    return rel.endsWith(".md") ? rel.slice(0, -3) : rel;
-  },
-  validateSlug: () => {},
-}));
-
+});
 const { searchMemoryV2Source } = await import("./memory-v2.js");
 
 const testDirs: string[] = [];
@@ -150,7 +129,7 @@ beforeEach(() => {
   qdrantHits = [];
   qdrantThrows = null;
   qdrantCalls.length = 0;
-  pageStore.clear();
+
   denseEmbedReturn = [0.1, 0.2, 0.3];
 });
 
@@ -160,11 +139,6 @@ describe("searchMemoryV2Source", () => {
     writeConceptPage(root, "alice", "Alice prefers concise notes.\n");
 
     qdrantHits = [{ slug: "alice", denseScore: 0.9 }];
-    pageStore.set("alice", {
-      slug: "alice",
-      frontmatter: { edges: [], ref_files: [], ref_urls: [] },
-      body: "Alice prefers concise notes.",
-    });
 
     const result = await searchMemoryV2Source("alice", makeContext(root), 5);
 
@@ -276,11 +250,7 @@ describe("searchMemoryV2Source", () => {
 
   test("activation hits use slug as title and full body as excerpt", async () => {
     const root = makeTempDir();
-    pageStore.set("alice", {
-      slug: "alice",
-      frontmatter: { edges: [], ref_files: [], ref_urls: [] },
-      body: "Alice memory body content.",
-    });
+    writeConceptPage(root, "alice", "Alice memory body content.");
     qdrantHits = [{ slug: "alice", denseScore: 0.85 }];
 
     const result = await searchMemoryV2Source(
@@ -301,11 +271,6 @@ describe("searchMemoryV2Source", () => {
     writeConceptPage(root, "people/alice", "Alice prefers concise notes.\n");
 
     qdrantHits = [{ slug: "people/alice", denseScore: 0.92 }];
-    pageStore.set("people/alice", {
-      slug: "people/alice",
-      frontmatter: { edges: [], ref_files: [], ref_urls: [] },
-      body: "Alice prefers concise notes.",
-    });
 
     const result = await searchMemoryV2Source(
       "alice notes",

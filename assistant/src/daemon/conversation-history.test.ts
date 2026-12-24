@@ -7,65 +7,26 @@
  * block.type === "tool_result" and misses the distinct
  * "web_search_tool_result" type.
  *
- * Expected: tests 1-4 FAIL before the fix is applied (PR 2).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { anthropicStream } from "../__tests__/helpers/anthropic-stream.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
-import { _resetQdrantBreaker } from "../persistence/embeddings/qdrant-circuit-breaker.js";
-import { AnthropicProvider } from "../providers/anthropic/client.js";
-import { contentBlockArraySchema } from "../providers/content-block-schema.js";
-
+import { getMessages } from "../persistence/conversation-crud.js";
 // ── Module mocks (must precede imports of the module under test) ─────
-
-// ── DB layer mocks for session-history ───────────────────────────────
-
-/** In-memory message store for the fake DB layer. */
-let dbMessages: Array<{
-  id: string;
-  conversationId: string;
-  role: string;
-  content: ContentBlock[];
-  createdAt: number;
-  metadata: string | null;
-}> = [];
-
-let deletedMessageIds: string[] = [];
-let updatedMessages: Array<{ id: string; content: string }> = [];
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  getMessages: (conversationId: string) =>
-    dbMessages.filter((m) => m.conversationId === conversationId),
-  deleteMessageById: (messageId: string) => {
-    deletedMessageIds.push(messageId);
-    dbMessages = dbMessages.filter((m) => m.id !== messageId);
-    return { segmentIds: [], deletedSummaryIds: [] };
-  },
-  updateMessageContent: (messageId: string, content: string) => {
-    updatedMessages.push({ id: messageId, content });
-    const msg = dbMessages.find((m) => m.id === messageId);
-    if (msg) {
-      msg.content = contentBlockArraySchema.parse(JSON.parse(content));
-    }
-  },
-  relinkAttachments: () => 0,
-  deleteLastExchange: () => 0,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
 // Import after mocking
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { _resetQdrantBreaker } from "../persistence/embeddings/qdrant-circuit-breaker.js";
 import {
   conversations,
   messages,
 } from "../persistence/schema/conversations.js";
+import { AnthropicProvider } from "../providers/anthropic/client.js";
 import type { ContentBlock, Message } from "../providers/types.js";
 import {
   consolidateAssistantMessages,
@@ -81,7 +42,7 @@ function makeDbMessage(
   role: string,
   content: ContentBlock[],
   createdAt: number,
-): (typeof dbMessages)[0] {
+) {
   return {
     id,
     conversationId,
@@ -97,13 +58,7 @@ beforeEach(_resetQdrantBreaker);
 // ── Test 1: consolidateAssistantMessages preserves web_search_tool_result ─
 
 describe("consolidateAssistantMessages with web_search_tool_result", () => {
-  beforeEach(() => {
-    dbMessages = [];
-    deletedMessageIds = [];
-    updatedMessages = [];
-  });
-
-  test("preserves web_search_tool_result blocks in user messages — does not merge into consolidated assistant", () => {
+  test("preserves web_search_tool_result blocks in user messages — merges into consolidated assistant", () => {
     // Conversation:
     //   [0] user: "search for X"
     //   [1] assistant: server_tool_use (web_search)
@@ -111,7 +66,7 @@ describe("consolidateAssistantMessages with web_search_tool_result", () => {
     //   [3] assistant: "Here are the results..."
     const conversationId = "conv-ws-1";
 
-    dbMessages = [
+    const rows = [
       makeDbMessage(
         "msg-u1",
         conversationId,
@@ -163,6 +118,7 @@ describe("consolidateAssistantMessages with web_search_tool_result", () => {
     ];
 
     // Trigger consolidation starting from the first user message
+    seedHistory(conversationId, rows);
     consolidateAssistantMessages(conversationId, "msg-u1");
 
     // The web_search_tool_result message (msg-u2) should be treated as an
@@ -171,18 +127,16 @@ describe("consolidateAssistantMessages with web_search_tool_result", () => {
     //   - server_tool_use from msg-a1
     //   - web_search_tool_result from msg-u2 (merged in)
     //   - text from msg-a2
-    // BUG: Currently msg-u2 is NOT recognized as a tool-result-only message
-    // because the check only looks for block.type === "tool_result", not
-    // "web_search_tool_result". This causes consolidation to stop at msg-u2,
-    // treating it as a real user message.
-
     // After consolidation, the web_search_tool_result message should be deleted
-    expect(deletedMessageIds).toContain("msg-u2");
+    expect(getMessages(conversationId).map((row) => row.id)).not.toContain(
+      "msg-u2",
+    );
 
     // The consolidated message should contain content from both assistant
     // messages AND the web_search_tool_result blocks
-    expect(updatedMessages.length).toBeGreaterThanOrEqual(1);
-    const consolidatedContent = JSON.parse(updatedMessages[0].content);
+    const consolidatedContent = getMessages(conversationId).find(
+      (row) => row.id === "msg-a1",
+    )!.content;
 
     // Should have server_tool_use + web_search_tool_result + text
     const blockTypes = consolidatedContent.map((b: { type: string }) => b.type);
@@ -195,19 +149,13 @@ describe("consolidateAssistantMessages with web_search_tool_result", () => {
 // ── Test 2: web_search_tool_result-only messages identified as internal ──
 
 describe("consolidateAssistantMessages identifies web_search_tool_result-only messages as internal", () => {
-  beforeEach(() => {
-    dbMessages = [];
-    deletedMessageIds = [];
-    updatedMessages = [];
-  });
-
   test("web_search_tool_result-only user message is treated the same as tool_result-only", () => {
     const conversationId = "conv-ws-2";
 
     // Scenario: assistant with server_tool_use, then web_search_tool_result-only
     // user message, then another assistant message. The consolidation should
     // recognize the web_search_tool_result user message as internal (like tool_result).
-    dbMessages = [
+    const rows = [
       makeDbMessage(
         "msg-u1",
         conversationId,
@@ -251,14 +199,19 @@ describe("consolidateAssistantMessages identifies web_search_tool_result-only me
       ),
     ];
 
+    seedHistory(conversationId, rows);
     consolidateAssistantMessages(conversationId, "msg-u1");
 
     // The web_search_tool_result user message should be deleted as internal
-    expect(deletedMessageIds).toContain("msg-ws");
+    expect(getMessages(conversationId).map((row) => row.id)).not.toContain(
+      "msg-ws",
+    );
 
     // Both assistant messages should be consolidated
     // (msg-a2 should be deleted, msg-a1 updated)
-    expect(deletedMessageIds).toContain("msg-a2");
+    expect(getMessages(conversationId).map((row) => row.id)).not.toContain(
+      "msg-a2",
+    );
   });
 });
 

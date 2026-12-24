@@ -1,88 +1,53 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { MessagesAfterRef } from "../../../persistence/message-cursor.js";
+import { eq } from "drizzle-orm";
 
-// ---------------------------------------------------------------------------
-// Mock state — reset between tests.
-// ---------------------------------------------------------------------------
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
+import { queuedJobs } from "../../../__tests__/helpers/memory-job-queue.js";
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
+import {
+  getDb,
+  getMemorySqlite,
+  getSqlite,
+} from "../../../persistence/db-connection.js";
+import { initializeDb } from "../../../persistence/db-init.js";
+import { conversations } from "../../../persistence/schema/conversations.js";
+import { upsertRetrospectiveState } from "./memory-retrospective-state.js";
 
-let sourceTag: string | null = null;
-let convType = "standard";
-let convSource = "user";
-const upsertCalls: Array<{
-  payload: { conversationId: string };
-  runAfter: number;
-}> = [];
-let memoryEnabled: boolean | undefined;
-let cfgRequireUserActivity = true;
-let cfgRetrospectiveEnabled = true;
-let cfgThrows = false;
-let mockStateRow: {
-  conversationId: string;
-  lastProcessedMessageId: string;
-  lastProcessedCreatedAt: number | null;
-  lastRunAt: number;
-  rememberedLog: string[];
-} | null = null;
-let tailQualifies = true;
-let gateProbeThrows = false;
-let gateProbeCalls: Array<{
-  conversationId: string;
-  after: MessagesAfterRef;
-}> = [];
-
-mock.module("../../../persistence/conversation-crud.js", () => ({
-  getConversationSource: (_id: string) => sourceTag,
-  getConversation: (_id: string) => ({
-    conversationType: convType,
-    source: convSource,
-  }),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-mock.module("../../../persistence/jobs-store.js", () => ({
-  upsertMemoryRetrospectiveJob: (
-    payload: { conversationId: string },
-    runAfter: number,
-  ) => {
-    upsertCalls.push({ payload, runAfter });
-  },
-}));
-
-mock.module("../../../config/loader.js", () => ({
-  getConfig: () => {
-    if (cfgThrows) {
-      throw new Error("config unavailable");
-    }
-    return {
-      memory: {
-        enabled: memoryEnabled,
-        retrospective: {
-          enabled: cfgRetrospectiveEnabled,
-          requireUserActivity: cfgRequireUserActivity,
-        },
+await initializeDb();
+function pendingJobs() {
+  return queuedJobs().filter((job) => job.type === "memory_retrospective");
+}
+function source(
+  source: string,
+  conversationType: "standard" | "background" | "scheduled" = "standard",
+) {
+  getDb()
+    .update(conversations)
+    .set({ source, conversationType })
+    .where(eq(conversations.id, "c1"))
+    .run();
+}
+beforeEach(() => {
+  setConfig("memory", {
+    retrospective: { enabled: true, requireUserActivity: true },
+  });
+  getMemorySqlite()!.exec(
+    "DELETE FROM memory_jobs; DELETE FROM memory_retrospective_state",
+  );
+  for (const id of ["c1", "conv-1"]) {
+    seedHistory(id, [
+      {
+        id: "m-" + id,
+        role: "user",
+        content: [{ type: "text", text: "remember this" }],
       },
-    };
-  },
-}));
-
-mock.module("./memory-retrospective-state.js", () => ({
-  getRetrospectiveState: (_id: string) => mockStateRow,
-}));
-
-mock.module("./memory-retrospective-accounting.js", () => ({
-  hasQualifyingUserMessageAfter: (
-    conversationId: string,
-    after: MessagesAfterRef,
-  ) => {
-    gateProbeCalls.push({ conversationId, after });
-    if (gateProbeThrows) {
-      throw new Error("messages table unavailable");
-    }
-    return tailQualifies;
-  },
-}));
-
+    ]);
+  }
+});
+afterEach(() => {
+  getSqlite().exec("DROP TABLE IF EXISTS temp.messages");
+});
 import {
   enqueueMemoryRetrospectiveIfEnabled,
   enqueueMemoryRetrospectiveOnCompaction,
@@ -90,46 +55,30 @@ import {
 } from "./memory-retrospective-enqueue.js";
 
 describe("enqueueMemoryRetrospectiveIfEnabled", () => {
-  beforeEach(() => {
-    memoryEnabled = undefined;
-    sourceTag = null;
-    convType = "standard";
-    convSource = "user";
-    upsertCalls.length = 0;
-    cfgRequireUserActivity = true;
-    cfgRetrospectiveEnabled = true;
-    cfgThrows = false;
-    mockStateRow = null;
-    tailQualifies = true;
-    gateProbeThrows = false;
-    gateProbeCalls = [];
-  });
-
   test("does NOT enqueue when memory.enabled is false", () => {
-    memoryEnabled = false;
+    setConfig("memory", { enabled: false });
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "conv-1",
       trigger: "interval",
     });
-    expect(upsertCalls.length).toBe(0);
+    expect(pendingJobs().length).toBe(0);
   });
 
   test("enqueues when memory.enabled is true", () => {
-    memoryEnabled = true;
+    setConfig("memory", { enabled: true });
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "conv-1",
       trigger: "interval",
     });
-    expect(upsertCalls.length).toBeGreaterThan(0);
+    expect(pendingJobs().length).toBeGreaterThan(0);
   });
 
   test("enqueues when memory.enabled is the schema default (enabled)", () => {
-    memoryEnabled = undefined;
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "conv-1",
       trigger: "interval",
     });
-    expect(upsertCalls.length).toBeGreaterThan(0);
+    expect(pendingJobs().length).toBeGreaterThan(0);
   });
 
   test("standard source — interval trigger enqueues with runAfter ≈ now", () => {
@@ -141,15 +90,15 @@ describe("enqueueMemoryRetrospectiveIfEnabled", () => {
     const after = Date.now();
 
     expect(result).toBe(true);
-    expect(upsertCalls).toHaveLength(1);
-    const call = upsertCalls[0]!;
+    expect(pendingJobs()).toHaveLength(1);
+    const call = pendingJobs()[0]!;
     expect(call.payload).toEqual({ conversationId: "c1" });
     expect(call.runAfter).toBeGreaterThanOrEqual(before);
     expect(call.runAfter).toBeLessThanOrEqual(after);
   });
 
   test("enabled=false declines every trigger before any other gate", () => {
-    cfgRetrospectiveEnabled = false;
+    setConfig("memory", { retrospective: { enabled: false } });
 
     for (const trigger of [
       "interval",
@@ -162,74 +111,73 @@ describe("enqueueMemoryRetrospectiveIfEnabled", () => {
       ).toBe(false);
     }
 
-    expect(upsertCalls).toHaveLength(0);
-    // The kill switch short-circuits ahead of the user-activity probe, so a
-    // disabled retrospective costs no per-conversation message scan.
-    expect(gateProbeCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("unreadable config: the kill switch fails closed", () => {
-    cfgThrows = true;
-    const result = enqueueMemoryRetrospectiveIfEnabled({
-      conversationId: "c1",
-      trigger: "interval",
-    });
-
-    expect(result).toBe(false);
-    expect(upsertCalls).toHaveLength(0);
+    const old = process.env.CADET_WORKSPACE_DIR!;
+    try {
+      process.env.CADET_WORKSPACE_DIR = import.meta.path;
+      expect(
+        enqueueMemoryRetrospectiveIfEnabled({
+          conversationId: "c1",
+          trigger: "interval",
+        }),
+      ).toBe(false);
+    } finally {
+      process.env.CADET_WORKSPACE_DIR = old;
+    }
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("assistant-only tail — user-activity gate skips the enqueue", () => {
-    tailQualifies = false;
+    seedHistory("c1", [{ id: "a1", role: "assistant", content: "done" }]);
     const result = enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
 
     expect(result).toBe(false);
-    expect(upsertCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("requireUserActivity=false — assistant-only tail still enqueues", () => {
-    cfgRequireUserActivity = false;
-    tailQualifies = false;
+    setConfig("memory", { retrospective: { requireUserActivity: false } });
+    seedHistory("c1", [{ id: "a1", role: "assistant", content: "done" }]);
     const result = enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
 
     expect(result).toBe(true);
-    expect(upsertCalls).toHaveLength(1);
-    expect(gateProbeCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(1);
   });
 
-  test("gate probes the tail from the state row's cursor, timestamp included", () => {
-    mockStateRow = {
+  test("a vanished cursor uses its timestamp to exclude earlier user activity", async () => {
+    await upsertRetrospectiveState({
       conversationId: "c1",
-      lastProcessedMessageId: "m9",
-      lastProcessedCreatedAt: 9_000,
+      lastProcessedMessageId: "gone",
+      lastProcessedCreatedAt: Date.now() + 100,
       lastRunAt: 1,
-      rememberedLog: [],
-    };
-    enqueueMemoryRetrospectiveIfEnabled({
-      conversationId: "c1",
-      trigger: "sweep",
     });
-
-    expect(gateProbeCalls).toEqual([
-      { conversationId: "c1", after: { id: "m9", createdAt: 9_000 } },
-    ]);
+    expect(
+      enqueueMemoryRetrospectiveIfEnabled({
+        conversationId: "c1",
+        trigger: "sweep",
+      }),
+    ).toBe(false);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("an unevaluable gate fails open — the enqueue proceeds", () => {
-    gateProbeThrows = true;
+    getSqlite().exec("CREATE TEMP TABLE messages(unavailable TEXT)");
     const result = enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
 
     expect(result).toBe(true);
-    expect(upsertCalls).toHaveLength(1);
+    expect(pendingJobs()).toHaveLength(1);
   });
 
   test("compaction trigger applies the small debounce", () => {
@@ -239,91 +187,77 @@ describe("enqueueMemoryRetrospectiveIfEnabled", () => {
       trigger: "compaction",
     });
 
-    expect(upsertCalls).toHaveLength(1);
-    const call = upsertCalls[0]!;
+    expect(pendingJobs()).toHaveLength(1);
+    const call = pendingJobs()[0]!;
     expect(call.runAfter).toBeGreaterThan(before + 100);
   });
 
   test("recursion guard — source = 'memory-retrospective' skips enqueue", () => {
-    sourceTag = "memory-retrospective";
+    source("memory-retrospective");
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
-    expect(upsertCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("scheduled conversation — skips enqueue", () => {
-    convType = "scheduled";
+    source("user", "scheduled");
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
-    expect(upsertCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("memory_v2_consolidation source — skips enqueue", () => {
-    convType = "background";
-    convSource = "memory_v2_consolidation";
+    source("memory_v2_consolidation", "background");
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
-    expect(upsertCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("heartbeat (background) source — still enqueues", () => {
-    convType = "background";
-    convSource = "heartbeat";
+    source("heartbeat", "background");
     enqueueMemoryRetrospectiveIfEnabled({
       conversationId: "c1",
       trigger: "interval",
     });
-    expect(upsertCalls).toHaveLength(1);
+    expect(pendingJobs()).toHaveLength(1);
   });
 });
 
 describe("isMemoryRetrospectiveConversation", () => {
-  beforeEach(() => {
-    sourceTag = null;
-  });
-
   test("returns true only for the matching source tag", () => {
-    sourceTag = "memory-retrospective";
+    source("memory-retrospective");
     expect(isMemoryRetrospectiveConversation("c1")).toBe(true);
   });
 
   test("returns false for other source tags", () => {
-    sourceTag = "auto-analysis";
+    source("auto-analysis");
     expect(isMemoryRetrospectiveConversation("c1")).toBe(false);
   });
 
   test("returns false when source is null", () => {
-    sourceTag = null;
+    getDb().delete(conversations).where(eq(conversations.id, "c1")).run();
     expect(isMemoryRetrospectiveConversation("c1")).toBe(false);
   });
 });
 
 describe("enqueueMemoryRetrospectiveOnCompaction", () => {
-  beforeEach(() => {
-    sourceTag = null;
-    upsertCalls.length = 0;
-    cfgRequireUserActivity = true;
-    tailQualifies = true;
-    gateProbeThrows = false;
-  });
-
   test("untrusted trust class — no enqueue", () => {
     enqueueMemoryRetrospectiveOnCompaction("c1", "unknown");
     enqueueMemoryRetrospectiveOnCompaction("c1", "trusted_contact");
     enqueueMemoryRetrospectiveOnCompaction("c1", undefined);
-    expect(upsertCalls).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("guardian trust — enqueues with compaction debounce", () => {
     const before = Date.now();
     enqueueMemoryRetrospectiveOnCompaction("c1", "guardian");
-    expect(upsertCalls).toHaveLength(1);
-    expect(upsertCalls[0]!.runAfter).toBeGreaterThan(before + 100);
+    expect(pendingJobs()).toHaveLength(1);
+    expect(pendingJobs()[0]!.runAfter).toBeGreaterThan(before + 100);
   });
 });

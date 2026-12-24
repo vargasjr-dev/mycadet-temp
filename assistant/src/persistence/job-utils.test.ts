@@ -1,6 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+
+import { useMemoryCollection } from "../__tests__/helpers/qdrant-requests.js";
 
 /** Identity the stubbed embedding backend reports for every lookup. */
 const TEST_PROVIDER = "local";
@@ -34,18 +37,21 @@ mock.module("./embeddings/embedding-backend.js", () => ({
 // recorded so a success can be told apart from a no-op.
 let upsertShouldFail = false;
 const upsertedTargetIds: string[] = [];
-const realQdrantClient = await import("./embeddings/qdrant-client.js");
-mock.module("./embeddings/qdrant-client.js", () => ({
-  ...realQdrantClient,
-  getQdrantClient: () => ({
-    upsert: async (_targetType: string, targetId: string) => {
-      if (upsertShouldFail) {
-        throw new Error("qdrant upsert failed");
-      }
-      upsertedTargetIds.push(targetId);
-    },
-  }),
-}));
+useMemoryCollection({
+  upsert(_name, body) {
+    if (upsertShouldFail) {
+      throw new Error("qdrant upsert failed");
+    }
+    const { points } = z
+      .object({
+        points: z.array(
+          z.object({ payload: z.object({ target_id: z.string() }) }),
+        ),
+      })
+      .parse(body);
+    upsertedTargetIds.push(...points.map((p) => p.payload.target_id));
+  },
+});
 
 const { getConfig } = await import("../config/loader.js");
 const { getMemoryDb } = await import("./db-connection.js");

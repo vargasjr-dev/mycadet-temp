@@ -1,38 +1,43 @@
+import { describe, expect, mock, test } from "bun:test";
+
+import { z } from "zod";
+
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { llmUsageEvents } from "../../persistence/schema/infrastructure.js";
+
+useWorkspaceDatabase();
+function seedUsage(
+  conversationId: string,
+  usage: { inputTokens: number; outputTokens: number; estimatedCost: number },
+) {
+  getDb()
+    .insert(llmUsageEvents)
+    .values({
+      id: crypto.randomUUID(),
+      createdAt: Date.now(),
+      conversationId,
+      actor: "assistant",
+      provider: "anthropic",
+      model: "claude",
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      estimatedCostUsd: usage.estimatedCost,
+      pricingStatus: "priced",
+    })
+    .run();
+}
 /**
  * Tests for parseSubagentMessages — verifies that tool result content is
  * correctly extracted from both string and array formats, and for the
  * getSubagentDetail route handler's server-side resolution of the subagent's
  * own conversation id.
  */
-import { describe, expect, mock, test } from "bun:test";
-
-import { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // Mocks: must be registered before importing the module under test
 // ---------------------------------------------------------------------------
-
-/** conversationId → messages, so a wrong id yields a visibly wrong transcript. */
-const conversations = new Map<string, MessageRow[]>();
-
-mock.module("../../persistence/conversation-crud.js", () => ({
-  getMessages: (conversationId: string) =>
-    conversations.get(conversationId) ?? [],
-}));
-
-const usageByConversation = new Map<
-  string,
-  { inputTokens: number; outputTokens: number; estimatedCost: number }
->();
-
-mock.module("../../persistence/llm-usage-store.js", () => ({
-  getConversationUsageTotals: (conversationId: string) =>
-    usageByConversation.get(conversationId) ?? {
-      inputTokens: 0,
-      outputTokens: 0,
-      estimatedCost: 0,
-    },
-}));
 
 /** Subagents the live manager still holds, keyed by subagent id. */
 const liveSubagents = new Map<
@@ -278,7 +283,7 @@ function fetchDetail(id: string, conversationId?: string): DetailResponse {
 }
 
 function seedConversation(conversationId: string, text: string): void {
-  conversations.set(conversationId, [
+  seedHistory(conversationId, [
     msg<MessageRow["content"]>("user", [
       { type: "text", text: `objective for ${conversationId}` },
     ]),
@@ -290,12 +295,12 @@ describe("getSubagentDetail route resolution", () => {
   test("ignores a wrong conversationId param when the manager knows the subagent", () => {
     seedConversation("parent-conv", "parent transcript");
     seedConversation("child-conv", "child transcript");
-    usageByConversation.set("parent-conv", {
+    seedUsage("parent-conv", {
       inputTokens: 999,
       outputTokens: 999,
       estimatedCost: 9.99,
     });
-    usageByConversation.set("child-conv", {
+    seedUsage("child-conv", {
       inputTokens: 12,
       outputTokens: 34,
       estimatedCost: 0.5,
@@ -464,7 +469,7 @@ describe("getSubagentDetail route resolution", () => {
 
   test("reports cost-only usage that a token-count check would drop", () => {
     seedConversation("cost-only-conv", "cost only transcript");
-    usageByConversation.set("cost-only-conv", {
+    seedUsage("cost-only-conv", {
       inputTokens: 0,
       outputTokens: 0,
       estimatedCost: 0.002,

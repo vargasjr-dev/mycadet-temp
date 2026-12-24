@@ -31,6 +31,10 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { VOICE_ESCALATION_CONTINUATION_MESSAGE_KIND } from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import {
+  createJobTable,
+  queuedJobs,
+} from "../../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
@@ -83,9 +87,6 @@ const realCoreSet = { ...(await import("./core-set.js")) };
 const realHotSet = { ...(await import("./hot-set.js")) };
 const realLanesVersionStore = {
   ...(await import("./lanes-version-store.js")),
-};
-const realJobsStore = {
-  ...(await import("../../../../persistence/jobs-store.js")),
 };
 
 let shadowMockActive = false;
@@ -213,10 +214,8 @@ let ensureCollectionCalls = 0;
 let ensureCollectionThrows = false;
 // What the section store's chunker rebuild hold reports at lane init: true
 // mirrors a hold this init started, which the lane answers by enqueuing the
-// rebuild. `enqueuedJobs` records the job types the mocked store enqueued.
+// rebuild.
 let holdDenseReadsSlot = false;
-let enqueueThrows = false;
-const enqueuedJobs: string[] = [];
 
 // Stable-prefix lane inputs, driven per test: what the curated core file
 // yields and what the frecency hot set computes. `hotSetOpts` captures the
@@ -244,6 +243,7 @@ function makeDb() {
   testSqlite.exec("PRAGMA journal_mode=WAL");
 
   memorySqlite = openTestDatabase("memory");
+  createJobTable(memorySqlite);
   ensureMemoryV3SelectionsSchema(memorySqlite);
   // The live injector's net-new dedup reads/writes the everInjected store.
   ensureMemoryV3InjectedSectionsSchema(memorySqlite);
@@ -485,22 +485,6 @@ mock.module("./section-dense-store.js", () => ({
   },
 }));
 
-mock.module("../../../../persistence/jobs-store.js", () => ({
-  ...realJobsStore,
-  enqueueMemoryJob: (
-    ...args: Parameters<typeof realJobsStore.enqueueMemoryJob>
-  ) => {
-    if (!shadowMockActive) {
-      return realJobsStore.enqueueMemoryJob(...args);
-    }
-    if (enqueueThrows) {
-      throw new Error("memory_jobs unavailable");
-    }
-    enqueuedJobs.push(args[0]);
-    return `job-${enqueuedJobs.length}`;
-  },
-}));
-
 // Captured after the substrate mocks above: orchestrate reaches
 // `capabilities.ts`, whose default resolvers bind the skill and CLI stores
 // at evaluation, so an earlier import would bind the real stores.
@@ -684,8 +668,7 @@ beforeEach(() => {
   ensureCollectionCalls = 0;
   ensureCollectionThrows = false;
   holdDenseReadsSlot = false;
-  enqueueThrows = false;
-  enqueuedJobs.length = 0;
+
   capturedPageBody = null;
   coreSetSlugs = [];
   hotSetResult = [];
@@ -1814,23 +1797,25 @@ describe("memory-v3 dense read hold at lane init", () => {
 
     await observeTurn("conv-1", 0);
 
-    expect(enqueuedJobs).toEqual(["memory_v3_maintain"]);
+    expect(queuedJobs().map((j) => j.type)).toEqual(["memory_v3_maintain"]);
     expect(orchestrateSpy).toHaveBeenCalledTimes(1);
   });
 
   test("a lane init with nothing to rebuild enqueues nothing", async () => {
     await observeTurn("conv-1", 0);
 
-    expect(enqueuedJobs).toEqual([]);
+    expect(queuedJobs().map((j) => j.type)).toEqual([]);
   });
 
   test("a failed enqueue leaves the lanes up; the maintenance backstop runs the rebuild", async () => {
     holdDenseReadsSlot = true;
-    enqueueThrows = true;
+    memorySqlite.exec(
+      "CREATE TRIGGER reject_job BEFORE INSERT ON memory_jobs BEGIN SELECT RAISE(ABORT,'memory_jobs unavailable'); END",
+    );
 
     await observeTurn("conv-1", 0);
 
-    expect(enqueuedJobs).toEqual([]);
+    expect(queuedJobs().map((j) => j.type)).toEqual([]);
     expect(needleBuilds).toBe(1);
     expect(orchestrateSpy).toHaveBeenCalledTimes(1);
   });

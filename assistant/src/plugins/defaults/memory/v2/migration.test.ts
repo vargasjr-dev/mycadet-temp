@@ -1,3 +1,20 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type {
+  Message,
+  Provider,
+  SendMessageOptions,
+} from "@mycadet/plugin-api";
+
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../../__tests__/helpers/memory-job-queue.js";
+
+const { openQueue } = useMemoryJobQueue();
+function enqueuedJobs() {
+  return queuedJobs().map(({ type, payload }) => ({ type, payload }));
+}
 /**
  * Tests for `assistant/src/memory/v2/migration.ts`.
  *
@@ -22,40 +39,6 @@
  * Tests use temp workspaces (mkdtemp) and never touch `~/.cadet/`.
  * Sample content uses generic placeholders (Alice, Bob, user@example.com).
  */
-
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type {
-  Message,
-  Provider,
-  SendMessageOptions,
-} from "@mycadet/plugin-api";
-
-// -- Mocks that must be installed before importing the module under test ---
-//
-// Order matters: every `mock.module` here runs before the migration module is
-// imported below, so its top-level `getLogger`/`getConfiguredProvider`/
-// `enqueueMemoryJob` references resolve to our stubs. Reversing the order
-// lets the real implementations leak through.
-// `runMemoryV2Migration` enqueues jobs, which in turn touches the live DB.
-// We intercept the enqueue calls so the test doesn't need to wire up the
-// full migration runner / data-dir scaffolding just to count enqueues. The
-// stubs record every (type, payload) pair for assertion.
-const enqueuedJobs: Array<{ type: string; payload: Record<string, unknown> }> =
-  [];
-mock.module("../../../../persistence/jobs-store.js", () => ({
-  enqueueMemoryJob: (type: string, payload: Record<string, unknown>) => {
-    enqueuedJobs.push({ type, payload });
-    return `job-${enqueuedJobs.length}`;
-  },
-  upsertEmbedConceptPageJob: (payload: { slug: string }) => {
-    enqueuedJobs.push({
-      type: "embed_concept_page",
-      payload: { slug: payload.slug },
-    });
-    return `job-${enqueuedJobs.length}`;
-  },
-}));
 
 // `getConfiguredProvider` is invoked when the runner is called without an
 // explicit `provider` arg. Our top-level runner test always passes a stub
@@ -95,7 +78,7 @@ import { schema } from "../../../../persistence/schema/index.js";
 import type { Cluster, V1Edge, V1Item } from "./migration.js";
 
 // Dynamic import — runs *after* the mock.module calls above so the migration
-// module's transitive references to logger / jobs-store / @mycadet/plugin-api
+// module's references to @mycadet/plugin-api
 // resolve to our stubs (matches the pattern used in `qdrant.test.ts`).
 const {
   clusterByTopic,
@@ -165,7 +148,7 @@ beforeEach(() => {
     );
   `);
 
-  enqueuedJobs.length = 0;
+  openQueue();
   providerStub = null;
 });
 
@@ -633,7 +616,7 @@ describe("collapseEdges", () => {
 describe("enqueueEmbeds", () => {
   test("enqueues one embed_concept_page job per slug", () => {
     expect(enqueueEmbeds(["alice", "bob", "carol"])).toBe(3);
-    expect(enqueuedJobs).toEqual([
+    expect(enqueuedJobs()).toEqual([
       { type: "embed_concept_page", payload: { slug: "alice" } },
       { type: "embed_concept_page", payload: { slug: "bob" } },
       { type: "embed_concept_page", payload: { slug: "carol" } },
@@ -642,7 +625,7 @@ describe("enqueueEmbeds", () => {
 
   test("empty list is a no-op", () => {
     expect(enqueueEmbeds([])).toBe(0);
-    expect(enqueuedJobs).toEqual([]);
+    expect(enqueuedJobs()).toEqual([]);
   });
 });
 
@@ -713,8 +696,8 @@ describe("runMemoryV2Migration", () => {
 
     // -- Embed jobs enqueued (one per page). No rebuild-edges follow-up:
     //    the migration writes outgoing edges directly into page frontmatter. --
-    expect(enqueuedJobs.length).toBe(3);
-    const embedJobs = enqueuedJobs.filter(
+    expect(enqueuedJobs().length).toBe(3);
+    const embedJobs = enqueuedJobs().filter(
       (j) => j.type === "embed_concept_page",
     );
     expect(embedJobs.length).toBe(3);
@@ -913,7 +896,7 @@ describe("runMemoryV2Migration", () => {
     expect(result.sentinelWritten).toBe(true);
     // No rebuild-edges follow-up — outgoing edges live directly in page
     // frontmatter, so a workspace with no pages has nothing to rebuild.
-    expect(enqueuedJobs).toEqual([]);
+    expect(enqueuedJobs()).toEqual([]);
   });
 });
 
