@@ -57,18 +57,17 @@ async function main(): Promise<void> {
   const shutdownTasks: StopTask[] = [];
   installShutdownHandlers(shutdownTasks);
 
-  // HTTP must serve probes during migrations, then drain before SQLite closes.
-  // Register these stops in dependency order so PID cleanup still runs last.
-  shutdownTasks.push(startPidFile());
-  const stopBrowser = startBrowserManager();
-  const stopHttp = await startRuntimeHttpServer();
-  const stopWorkspace = await startWorkspaceMigrations();
-  shutdownTasks.push(stopWorkspace, stopBrowser);
-  if (stopHttp) {
-    shutdownTasks.push(stopHttp);
-  }
-
+  let stopHttp: StopTask | void;
   const tasks: Task[] = [
+    startPidFile,
+    // Bind early for health probes while migrations run.
+    async () => {
+      stopHttp = await startRuntimeHttpServer();
+    },
+    startWorkspaceMigrations,
+    startBrowserManager,
+    // Register HTTP cleanup here so it drains before the browser and SQLite.
+    () => stopHttp,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
