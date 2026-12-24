@@ -1,88 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import type {
-  ImageGenCredentials,
-  ImageGenerationRequest,
-  ImageGenerationResult,
-} from "./types.js";
-
-// ---------------------------------------------------------------------------
-// Mock recording state
-// ---------------------------------------------------------------------------
-
-interface GenerateCall {
-  credentials: ImageGenCredentials;
-  request: ImageGenerationRequest;
-}
-
-let geminiCalls: GenerateCall[] = [];
-let openaiCalls: GenerateCall[] = [];
-let openrouterCalls: GenerateCall[] = [];
-let geminiErrorCalls: unknown[] = [];
-let openaiErrorCalls: unknown[] = [];
-let openrouterErrorCalls: unknown[] = [];
-
-let geminiResult: ImageGenerationResult = {
-  images: [],
-  resolvedModel: "gemini-mock",
-};
-let openaiResult: ImageGenerationResult = {
-  images: [],
-  resolvedModel: "openai-mock",
-};
-let openrouterResult: ImageGenerationResult = {
-  images: [],
-  resolvedModel: "openrouter-mock",
-};
-
-// ---------------------------------------------------------------------------
-// Mock underlying services — must run before the module under test is imported
-// ---------------------------------------------------------------------------
-
-mock.module("./gemini-image-service.js", () => ({
-  generateImage: async (
-    credentials: ImageGenCredentials,
-    request: ImageGenerationRequest,
-  ): Promise<ImageGenerationResult> => {
-    geminiCalls.push({ credentials, request });
-    return geminiResult;
-  },
-  mapGeminiError: (error: unknown): string => {
-    geminiErrorCalls.push(error);
-    return "gemini-mapped";
-  },
-}));
-
-mock.module("./openai-image-service.js", () => ({
-  generateImageOpenAI: async (
-    credentials: ImageGenCredentials,
-    request: ImageGenerationRequest,
-  ): Promise<ImageGenerationResult> => {
-    openaiCalls.push({ credentials, request });
-    return openaiResult;
-  },
-  mapOpenAIError: (error: unknown): string => {
-    openaiErrorCalls.push(error);
-    return "openai-mapped";
-  },
-}));
-
-mock.module("./openrouter-image-service.js", () => ({
-  generateImageOpenRouter: async (
-    credentials: ImageGenCredentials,
-    request: ImageGenerationRequest,
-  ): Promise<ImageGenerationResult> => {
-    openrouterCalls.push({ credentials, request });
-    return openrouterResult;
-  },
-  mapOpenRouterError: (error: unknown): string => {
-    openrouterErrorCalls.push(error);
-    return "openrouter-mapped";
-  },
-}));
-
-// Import after mocking
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { generateImage, mapImageGenError } from "./image-service.js";
+import type { ImageGenCredentials, ImageGenerationRequest } from "./types.js";
 import { providerForModel } from "./types.js";
 
 // ---------------------------------------------------------------------------
@@ -104,120 +24,65 @@ const request: ImageGenerationRequest = {
 // ---------------------------------------------------------------------------
 
 describe("image-service dispatcher", () => {
-  beforeEach(() => {
-    geminiCalls = [];
-    openaiCalls = [];
-    openrouterCalls = [];
-    geminiErrorCalls = [];
-    openaiErrorCalls = [];
-    openrouterErrorCalls = [];
-    geminiResult = {
-      images: [{ mimeType: "image/png", dataBase64: "gemini-bytes" }],
-      resolvedModel: "gemini-3.1-flash-image-preview",
-    };
-    openaiResult = {
-      images: [{ mimeType: "image/png", dataBase64: "openai-bytes" }],
-      resolvedModel: "gpt-image-2",
-    };
-    openrouterResult = {
-      images: [{ mimeType: "image/png", dataBase64: "openrouter-bytes" }],
-      resolvedModel: "google/gemini-3.1-flash-image-preview",
-    };
-  });
-
-  test("generateImage('gemini', ...) delegates to the Gemini implementation", async () => {
-    const result = await generateImage("gemini", directCreds, request);
-
-    expect(geminiCalls).toHaveLength(1);
-    expect(geminiCalls[0]?.credentials).toBe(directCreds);
-    expect(geminiCalls[0]?.request).toBe(request);
-    expect(openaiCalls).toHaveLength(0);
-    expect(result).toEqual(geminiResult);
-  });
-
-  test("generateImage('openai', ...) delegates to the OpenAI implementation", async () => {
-    const result = await generateImage("openai", directCreds, request);
-
-    expect(openaiCalls).toHaveLength(1);
-    expect(openaiCalls[0]?.credentials).toBe(directCreds);
-    expect(openaiCalls[0]?.request).toBe(request);
-    expect(geminiCalls).toHaveLength(0);
-    expect(result).toEqual(openaiResult);
-  });
-
-  test("mapImageGenError('gemini', err) delegates to mapGeminiError", () => {
-    const err = new Error("boom");
-    const mapped = mapImageGenError("gemini", err);
-
-    expect(geminiErrorCalls).toEqual([err]);
-    expect(openaiErrorCalls).toEqual([]);
-    expect(mapped).toBe("gemini-mapped");
-  });
-
-  test("generateImage('openrouter', ...) delegates to the OpenRouter implementation", async () => {
-    const result = await generateImage("openrouter", directCreds, request);
-
-    expect(openrouterCalls).toHaveLength(1);
-    expect(openrouterCalls[0]?.credentials).toBe(directCreds);
-    expect(openrouterCalls[0]?.request).toBe(request);
-    expect(geminiCalls).toHaveLength(0);
-    expect(openaiCalls).toHaveLength(0);
-    expect(result).toEqual(openrouterResult);
-  });
-
-  test("mapImageGenError('openai', err) delegates to mapOpenAIError", () => {
-    const err = new Error("kapow");
-    const mapped = mapImageGenError("openai", err);
-
-    expect(openaiErrorCalls).toEqual([err]);
-    expect(geminiErrorCalls).toEqual([]);
-    expect(mapped).toBe("openai-mapped");
-  });
-
-  test("mapImageGenError('openrouter', err) delegates to mapOpenRouterError", () => {
-    const err = new Error("or-boom");
-    const mapped = mapImageGenError("openrouter", err);
-
-    expect(openrouterErrorCalls).toEqual([err]);
-    expect(mapped).toBe("openrouter-mapped");
-  });
-
-  test("generateImage('local', ...) routes to the real local backend", async () => {
-    // The local backend has no module mock: the dispatch is proven by the
-    // REAL service answering through a swapped fetch.
-    const calls: Array<{ url: string; body: string }> = [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({
-          url: typeof input === "string" ? input : input.toString(),
-          body: String(init?.body ?? ""),
-        });
-        return Response.json({
-          images: [Buffer.from("png").toString("base64")],
-        });
+  for (const { provider, endpoint, response } of [
+    {
+      provider: "gemini",
+      endpoint: "generativelanguage.googleapis.com",
+      response: {
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: "image/png", data: "cG5n" } }],
+            },
+          },
+        ],
       },
-      { preconnect: () => {} },
-    );
-    try {
-      const localCreds: ImageGenCredentials = {
-        type: "local",
-        baseUrl: "http://127.0.0.1:7860",
-      };
-      const result = await generateImage("local", localCreds, request);
-
-      expect(geminiCalls).toHaveLength(0);
-      expect(openaiCalls).toHaveLength(0);
-      expect(openrouterCalls).toHaveLength(0);
-      expect(calls[0]!.url).toBe("http://127.0.0.1:7860/sdapi/v1/txt2img");
-      expect(result.images[0]!.dataBase64).toBeTruthy();
-      expect(mapImageGenError("local", new Error("boom"))).toContain("boom");
-    } finally {
-      globalThis.fetch = originalFetch;
+    },
+    {
+      provider: "openai",
+      endpoint: "api.openai.com/v1/images/generations",
+      response: { data: [{ b64_json: "cG5n" }] },
+    },
+    {
+      provider: "openrouter",
+      endpoint: "openrouter.ai/api/v1/images",
+      response: { data: [{ b64_json: "cG5n" }] },
+    },
+    {
+      provider: "local",
+      endpoint: "127.0.0.1:7860/sdapi/v1/txt2img",
+      response: { images: ["cG5n"] },
+    },
+  ] as const) {
+    const credentials: ImageGenCredentials =
+      provider === "local"
+        ? { type: "local", baseUrl: "http://127.0.0.1:7860" }
+        : directCreds;
+    test(`dispatches generation to ${provider}`, async () => {
+      mockHttp().on(endpoint, () => Response.json(response));
+      const result = await generateImage(provider, credentials, request);
+      expect(result.images[0]?.dataBase64).toBe("cG5n");
+      expect(mockHttp().callCount()).toBe(1);
+    });
+    if (provider === "local") {
+      test("reports the local failure", () => {
+        expect(mapImageGenError(provider, new Error("boom"))).toContain("boom");
+      });
+    } else {
+      test(`maps ${provider} authentication errors`, async () => {
+        mockHttp().on(endpoint, () =>
+          Response.json({ error: { message: "denied" } }, { status: 401 }),
+        );
+        const message = await generateImage(
+          provider,
+          credentials,
+          request,
+        ).catch((error: unknown) => mapImageGenError(provider, error));
+        expect(message).toContain("Authentication failed");
+      });
     }
-  });
+  }
 });
-
 describe("providerForModel", () => {
   test("returns fallback when model is undefined", () => {
     expect(providerForModel(undefined, "gemini")).toBe("gemini");

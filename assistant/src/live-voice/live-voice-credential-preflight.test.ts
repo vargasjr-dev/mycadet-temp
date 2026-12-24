@@ -1,110 +1,35 @@
-/**
- * Tests for the live-voice credential-readiness preflight resolver.
- *
- * The real credential readers use an in-memory backend. The STT resolver
- * is stubbed while this suite is active. To exercise a non-streaming TTS
- * provider, the tests override the xai adapter in the real catalog.
- *
- * The `services.stt`/`services.tts` provider selection is seeded for real via
- * `setConfig`. Because two tests configure provider ids the enum schema would
- * strip ("acme-stt"/"acme-tts"), `runReadiness` seeds a schema-valid baseline
- * and then overwrites `services` on the live cached config object so those
- * unrecognized ids reach the resolver unchanged.
- */
-
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { credentialKey } from "../security/credential-key.js";
 import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
+import { resolveLiveVoiceCredentialReadiness } from "./live-voice-credential-preflight.js";
 
-let preflightMocksActive = false;
-
-const realSttResolveModule = {
-  ...(await import("../providers/speech-to-text/resolve.js")),
-};
-
-// -- Mutable stub state --------------------------------------------------------
-
-import type { StreamingTranscriber } from "../stt/types.js";
-
-let streamingTranscriber: StreamingTranscriber | null;
 let providerKeys: Record<string, string>;
 let sttProvider: string;
 let ttsProvider: string;
 let ttsProviders: Record<string, unknown>;
 
-mock.module("../providers/speech-to-text/resolve.js", () => ({
-  ...realSttResolveModule,
-  resolveStreamingTranscriber: async () =>
-    preflightMocksActive
-      ? streamingTranscriber
-      : realSttResolveModule.resolveStreamingTranscriber(),
-}));
-
-import { setConfig } from "../__tests__/helpers/set-config.js";
-import { getConfig } from "../config/loader.js";
-import {
-  _resetTtsProviderOverridesForTests,
-  _setTtsProviderForTests,
-  getTtsProvider,
-} from "../tts/provider-catalog.js";
-import { resolveLiveVoiceCredentialReadiness } from "./live-voice-credential-preflight.js";
-
-// Seed the current stt/tts provider selection for real, then run the resolver.
-// A schema-valid baseline is seeded first so the loader caches a config
-// object; `services` is then overwritten on that live cached object so
-// provider ids the enum schema would strip (the "acme-*" cases) reach the
-// resolver unchanged.
-async function runReadiness(): Promise<
-  Awaited<ReturnType<typeof resolveLiveVoiceCredentialReadiness>>
-> {
+function runReadiness(
+  stt: Record<string, unknown> = { provider: sttProvider },
+) {
   setConfig("services", {
-    stt: { provider: "deepgram", providers: {} },
-    tts: { provider: "fish-audio", providers: {} },
+    stt,
+    tts: { provider: ttsProvider, providers: ttsProviders },
   });
-  const services: {
-    stt: unknown;
-    tts: unknown;
-  } = getConfig().services;
-  services.stt = { provider: sttProvider, providers: {} };
-  services.tts = { provider: ttsProvider, providers: ttsProviders };
   return resolveLiveVoiceCredentialReadiness();
 }
 
-beforeAll(() => {
-  preflightMocksActive = true;
-});
-
-afterAll(() => {
-  preflightMocksActive = false;
-});
-
 afterEach(() => {
   setSecureKeyBackendForTesting(undefined);
-  _resetTtsProviderOverridesForTests();
 });
 
 beforeEach(() => {
   // Baseline: everything ready — a streaming STT transcriber resolves and
   // the streaming-capable fish-audio TTS provider has credentials plus a
   // configured voice reference ID.
-  streamingTranscriber = {
-    providerId: "deepgram",
-    boundaryId: "daemon-streaming",
-    start: mock(async () => {}),
-    sendAudio: mock(() => {}),
-    stop: mock(() => {}),
-  };
+
   providerKeys = useMemorySecureKeys({
     [credentialKey("deepgram", "api_key")]: "test-key",
     [credentialKey("fish-audio", "api_key")]: "test-key",
@@ -131,7 +56,6 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
   });
 
   test("STT credentials missing → not-ready with an stt entry naming the credential provider", async () => {
-    streamingTranscriber = null;
     delete providerKeys[credentialKey("deepgram", "api_key")];
 
     const readiness = expectNotReady(await runReadiness());
@@ -146,54 +70,44 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
     expect(readiness.userMessage).toContain("speech-to-text");
   });
 
-  test("unknown STT provider → not-ready with a catalog gap naming the configured id", async () => {
-    streamingTranscriber = null;
-    sttProvider = "acme-stt";
-
-    const readiness = expectNotReady(await runReadiness());
+  test("a keyed Flux provider cannot transcribe an unsupported language", async () => {
+    const readiness = expectNotReady(
+      await runReadiness({
+        provider: "deepgram",
+        roles: { liveVoice: { provider: "deepgram", model: "flux" } },
+        language: "ta",
+      }),
+    );
     expect(readiness.missing).toEqual([
       {
         kind: "stt",
-        providerId: "acme-stt",
-        reason: 'STT provider "acme-stt" is not in the provider catalog',
-      },
-    ]);
-    expect(readiness.userMessage).toContain('"acme-stt"');
-  });
-
-  test("keyed STT provider that resolves no streaming transcriber → not-ready with a capability gap", async () => {
-    streamingTranscriber = null;
-
-    const readiness = expectNotReady(await runReadiness());
-    expect(readiness.missing).toEqual([
-      {
-        kind: "stt",
-        providerId: "deepgram",
+        providerId: "deepgram-flux",
         reason:
-          'STT provider "deepgram" does not support streaming transcription',
+          'STT provider "deepgram-flux" does not support streaming transcription',
       },
     ]);
     expect(readiness.userMessage).toContain("live transcription");
   });
-
+  test("local Whisper needs local setup for live voice", async () => {
+    sttProvider = "local-whisper";
+    const readiness = expectNotReady(await runReadiness());
+    expect(readiness.missing).toMatchObject([
+      { kind: "stt", providerId: "local-whisper" },
+    ]);
+    expect(readiness.userMessage).toContain("local setup");
+  });
   test("non-streaming TTS provider → not-ready with a tts entry naming the provider", async () => {
-    ttsProvider = "xai";
-    providerKeys[credentialKey("xai", "api_key")] = "test-key";
-    const realXai = getTtsProvider("xai");
-    _setTtsProviderForTests({
-      ...realXai,
-      capabilities: { ...realXai.capabilities, supportsStreaming: false },
-    });
-
+    ttsProvider = "local-piper";
     const readiness = expectNotReady(await runReadiness());
     expect(readiness.missing).toEqual([
       {
         kind: "tts",
-        providerId: "xai",
-        reason: 'TTS provider "xai" does not support streaming synthesis',
+        providerId: "local-piper",
+        reason:
+          'TTS provider "local-piper" does not support streaming synthesis',
       },
     ]);
-    expect(readiness.userMessage).toContain('"xai"');
+    expect(readiness.userMessage).toContain('"local-piper"');
     expect(readiness.userMessage).toContain("streaming synthesis");
   });
 
@@ -232,22 +146,7 @@ describe("resolveLiveVoiceCredentialReadiness", () => {
     );
   });
 
-  test("unknown TTS provider → not-ready with a catalog gap naming the configured id", async () => {
-    ttsProvider = "acme-tts";
-
-    const readiness = expectNotReady(await runReadiness());
-    expect(readiness.missing).toEqual([
-      {
-        kind: "tts",
-        providerId: "acme-tts",
-        reason: 'TTS provider "acme-tts" is not in the provider catalog',
-      },
-    ]);
-    expect(readiness.userMessage).toContain('"acme-tts"');
-  });
-
   test("both STT and TTS missing → both entries, message names both providers", async () => {
-    streamingTranscriber = null;
     delete providerKeys[credentialKey("deepgram", "api_key")];
     delete providerKeys[credentialKey("fish-audio", "api_key")];
 

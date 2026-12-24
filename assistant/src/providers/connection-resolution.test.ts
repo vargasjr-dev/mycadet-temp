@@ -1,23 +1,19 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  clearProviderConnections,
+  seedConnection,
+} from "../__tests__/helpers/provider-connections.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
-import { initializeDb } from "../persistence/db-init.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { credentialKey } from "../security/credential-key.js";
-
-let connectionsByName: Record<string, unknown> = {};
-const { store: secureKeys, setAllUnreachable } = useFaultableSecureKeyMap();
-const assistantKey = credentialKey("cadet", "assistant_api_key");
-await initializeDb();
-
-mock.module("./inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) =>
-    connectionsByName[name] ?? null,
-  listConnections: () => [],
-}));
-
 import { preflightResolvedConfig } from "./connection-resolution.js";
 import { ConnectionResolutionError } from "./routing-identity.js";
+
+const { store: secureKeys, setAllUnreachable } = useFaultableSecureKeyMap();
+const assistantKey = credentialKey("cadet", "assistant_api_key");
+useWorkspaceDatabase();
 
 const resolved = (overrides: Partial<Record<string, string>> = {}) => ({
   provider: "anthropic",
@@ -40,16 +36,15 @@ async function preflightError(
 
 beforeEach(() => {
   secureKeys.clear();
-  connectionsByName = {
-    "anthropic-personal": {
-      name: "anthropic-personal",
-      provider: "anthropic",
-      auth: {
-        type: "api_key",
-        credential: "credential/anthropic/api_key",
-      },
+  clearProviderConnections();
+  seedConnection({
+    name: "anthropic-personal",
+    provider: "anthropic",
+    auth: {
+      type: "api_key",
+      credential: "credential/anthropic/api_key",
     },
-  };
+  });
   secureKeys.set("credential/anthropic/api_key", "sk-ant");
   setAllUnreachable(false);
   delete process.env.IS_CLOUD;
@@ -72,7 +67,7 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("deleted connection throws not_found naming profile and model", async () => {
-    connectionsByName = {};
+    clearProviderConnections();
     const err = await preflightError(resolved());
     expect(err?.reason).toBe("not_found");
     expect(err?.profileName).toBe("custom-fast");
@@ -94,11 +89,11 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("provider mismatch throws provider_mismatch", async () => {
-    connectionsByName["anthropic-personal"] = {
+    seedConnection({
       name: "anthropic-personal",
       provider: "openai",
       auth: { type: "api_key", credential: "credential/openai/api_key" },
-    };
+    });
     const err = await preflightError(resolved());
     expect(err?.reason).toBe("provider_mismatch");
   });
@@ -124,11 +119,11 @@ describe("preflightResolvedConfig", () => {
   test("a user-owned row claiming the cadet name preflights the cloud", async () => {
     // Dispatch ignores that row, so its credential is irrelevant to the
     // verdict: signed in passes, signed out is the cloud's own failure.
-    connectionsByName["cadet"] = {
+    seedConnection({
       name: "cadet",
       provider: "openai",
       auth: { type: "api_key", credential: "credential/openai/api_key" },
-    };
+    });
     secureKeys.set("credential/openai/api_key", "sk-openai");
     const collided = resolved({
       provider: "cadet",
@@ -158,14 +153,14 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("a chatgpt identity preflights the subscription row's credential", async () => {
-    connectionsByName["chatgpt-subscription"] = {
+    seedConnection({
       name: "chatgpt-subscription",
       provider: "openai",
       auth: {
         type: "oauth_subscription",
         credential: "credential/chatgpt/access_token",
       },
-    };
+    });
     const missing = await preflightError(
       resolved({
         provider: "chatgpt",
@@ -190,14 +185,14 @@ describe("preflightResolvedConfig", () => {
 
   test("an explicit connection outranks an entry-name provider, matching dispatch", async () => {
     // A healthy entry row must not mask the row the request actually uses.
-    connectionsByName["anthropic-work"] = {
+    seedConnection({
       name: "anthropic-work",
       provider: "anthropic",
       auth: {
         type: "api_key",
         credential: "credential/anthropic-work/api_key",
       },
-    };
+    });
     secureKeys.set("credential/anthropic-work/api_key", "healthy");
 
     const err = await preflightError(
@@ -215,14 +210,14 @@ describe("preflightResolvedConfig", () => {
     // Migration 366 stamps the row with provider "chatgpt"; preflight judges
     // its subscription credential, not a provider equality with the openai
     // upstream.
-    connectionsByName["chatgpt-subscription"] = {
+    seedConnection({
       name: "chatgpt-subscription",
       provider: "chatgpt",
       auth: {
         type: "oauth_subscription",
         credential: "credential/chatgpt/access_token",
       },
-    };
+    });
     const missing = await preflightError(
       resolved({
         provider: "chatgpt",
@@ -285,11 +280,11 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("cloud-auth connections require a cloud login", async () => {
-    connectionsByName["anthropic-personal"] = {
+    seedConnection({
       name: "anthropic-personal",
       provider: "anthropic",
       auth: { type: "platform" },
-    };
+    });
     const err = await preflightError(resolved());
     expect(err?.reason).toBe("platform_unauthenticated");
 
@@ -298,21 +293,21 @@ describe("preflightResolvedConfig", () => {
   });
 
   test("a credential-store outage on platform auth passes silently — never reported as logout", async () => {
-    connectionsByName["anthropic-personal"] = {
+    seedConnection({
       name: "anthropic-personal",
       provider: "anthropic",
       auth: { type: "platform" },
-    };
+    });
     setAllUnreachable(true);
     expect(await preflightError(resolved())).toBeUndefined();
   });
 
   test("keyless and unknown auth types pass through to dispatch", async () => {
-    connectionsByName["anthropic-personal"] = {
+    seedConnection({
       name: "anthropic-personal",
       provider: "anthropic",
       auth: { type: "none" },
-    };
+    });
     expect(await preflightError(resolved())).toBeUndefined();
   });
 });

@@ -11,6 +11,7 @@ import {
 import pino from "pino";
 import { z } from "zod";
 
+import { anthropicStream } from "../__tests__/helpers/anthropic-stream.js";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
@@ -25,6 +26,7 @@ import {
   toolResults,
 } from "../__tests__/helpers/native-web-search-harness.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import type { AgentEvent } from "../agent/loop.js";
 import type { AssistantEvent, AssistantEventEnvelope } from "../api/index.js";
 import { readSlackMetadataFromMessageMetadata } from "../messaging/providers/slack/message-metadata.js";
@@ -70,72 +72,22 @@ import type { TrustContext } from "./trust-context-types.js";
 await initializeDb();
 
 // ---------------------------------------------------------------------------
-// Mock Anthropic SDK — must be before importing the provider
+// Anthropic request and response fixtures
 // ---------------------------------------------------------------------------
 
 let lastStreamParams: Record<string, unknown> | null = null;
 
-/** Sequence of streamEvent callbacks to fire during stream processing. */
-let pendingStreamEvents: Array<Record<string, unknown>> = [];
-
-const fakeResponse = {
-  content: [{ type: "text", text: "Hello" }],
-  model: "claude-sonnet-4-6",
-  usage: {
-    input_tokens: 100,
-    output_tokens: 20,
-    cache_creation_input_tokens: 0,
-    cache_read_input_tokens: 0,
-  },
-  stop_reason: "end_turn",
-};
+const defaultContent = [{ type: "text", text: "Hello" }];
 
 /** Allow tests to override the fake response content blocks. */
-let fakeResponseContent: Array<Record<string, unknown>> = fakeResponse.content;
+let fakeResponseContent: Array<Record<string, unknown>> = defaultContent;
 
-class FakeAPIError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "APIError";
-  }
-}
-
-mock.module("@anthropic-ai/sdk", () => ({
-  default: class MockAnthropic {
-    static APIError = FakeAPIError;
-    constructor(_args: Record<string, unknown>) {}
-    beta = {
-      messages: {
-        stream: (
-          params: Record<string, unknown>,
-          _options?: Record<string, unknown>,
-        ) => {
-          lastStreamParams = JSON.parse(JSON.stringify(params));
-          const handlers: Record<string, ((...args: unknown[]) => void)[]> = {};
-          return {
-            on(event: string, cb: (...args: unknown[]) => void) {
-              (handlers[event] ??= []).push(cb);
-              return this;
-            },
-            async finalMessage() {
-              // Fire any pending stream events
-              for (const ev of pendingStreamEvents) {
-                for (const cb of handlers["streamEvent"] ?? []) {
-                  cb(ev);
-                }
-              }
-              return { ...fakeResponse, content: fakeResponseContent };
-            },
-          };
-        },
-      },
-    };
-  },
-}));
-
-// Import after mocking
+beforeEach(() => {
+  mockHttp().on("/messages", ({ body }) => {
+    lastStreamParams = jsonObjectSchema.parse(body);
+    return anthropicStream(fakeResponseContent);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -198,8 +150,8 @@ describe("Native Web Search — Round-trip", () => {
 
   beforeEach(() => {
     lastStreamParams = null;
-    pendingStreamEvents = [];
-    fakeResponseContent = fakeResponse.content;
+
+    fakeResponseContent = defaultContent;
     provider = new AnthropicProvider("sk-ant-test", "claude-sonnet-4-6", {
       useNativeWebSearch: true,
     });
@@ -379,8 +331,8 @@ describe("Native Web Search — Round-trip", () => {
 describe("Native Web Search — Tool Filtering", () => {
   beforeEach(() => {
     lastStreamParams = null;
-    pendingStreamEvents = [];
-    fakeResponseContent = fakeResponse.content;
+
+    fakeResponseContent = defaultContent;
   });
 
   test("useNativeWebSearch=true replaces custom web_search with WebSearchTool20250305", async () => {
@@ -495,8 +447,8 @@ describe("Native Web Search — Tool Filtering", () => {
 describe("Native Web Search — Streaming Events", () => {
   beforeEach(() => {
     lastStreamParams = null;
-    pendingStreamEvents = [];
-    fakeResponseContent = fakeResponse.content;
+
+    fakeResponseContent = defaultContent;
   });
 
   test("content_block_start with server_tool_use emits server_tool_start event", async () => {
@@ -504,15 +456,12 @@ describe("Native Web Search — Streaming Events", () => {
       useNativeWebSearch: true,
     });
 
-    pendingStreamEvents = [
+    fakeResponseContent = [
       {
-        type: "content_block_start",
-        index: 0,
-        content_block: {
-          type: "server_tool_use",
-          id: "stu_stream123",
-          name: "web_search",
-        },
+        type: "server_tool_use",
+        id: "stu_stream123",
+        name: "web_search",
+        input: {},
       },
     ];
 
@@ -539,15 +488,12 @@ describe("Native Web Search — Streaming Events", () => {
       useNativeWebSearch: true,
     });
 
-    pendingStreamEvents = [
+    fakeResponseContent = [
       {
-        type: "content_block_start",
-        index: 0,
-        content_block: {
-          type: "tool_use",
-          id: "tu_regular",
-          name: "file_read",
-        },
+        type: "tool_use",
+        id: "tu_regular",
+        name: "file_read",
+        input: {},
       },
     ];
 

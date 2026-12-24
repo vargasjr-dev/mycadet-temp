@@ -11,7 +11,6 @@ import type { LookupAddress, LookupAllOptions } from "node:dns";
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -52,6 +51,7 @@ import {
 } from "./browser-execution.js";
 import { CdpError } from "./cdp-client/errors.js";
 import type { GetCdpClientOptions } from "./cdp-client/factory.js";
+import * as cdpFactoryModule from "./cdp-client/factory.js";
 import type {
   AttemptDiagnostic,
   CdpClientKind,
@@ -112,15 +112,20 @@ const waitForExtensionClientMock = mock(
 // delegates to the real factory when factoryMocked is false. The real
 // function values are captured BEFORE mock.module patches the namespace
 // in place.
-import * as cdpFactoryModule from "./cdp-client/factory.js";
 const realCdpFactory = { ...cdpFactoryModule };
 let factoryMocked = true;
+let scopedClient:
+  | ((context: ToolContext, options?: GetCdpClientOptions) => unknown)
+  | undefined;
+let interceptRoutes = false;
 
 mock.module("./cdp-client/factory.js", () => ({
   getCdpClient: (context: ToolContext, options?: GetCdpClientOptions) =>
-    factoryMocked
-      ? getCdpClientMock(context, options)
-      : realCdpFactory.getCdpClient(context, options),
+    scopedClient
+      ? scopedClient(context, options)
+      : factoryMocked
+        ? getCdpClientMock(context, options)
+        : realCdpFactory.getCdpClient(context, options),
   buildCandidateList: (context: ToolContext, targetClientId?: string) =>
     factoryMocked
       ? []
@@ -176,7 +181,9 @@ mock.module("./browser-manager.js", () => ({
     closeAllPages: closeAllPagesMock,
     isInteractive: () => false,
     positionWindowSidebar: async () => {},
-    supportsRouteInterception: false,
+    get supportsRouteInterception() {
+      return interceptRoutes;
+    },
   },
 }));
 
@@ -184,43 +191,7 @@ beforeEach(() => {
   HostBrowserProxy.instance.waitForExtensionClient = waitForExtensionClientMock;
 });
 afterEach(() => HostBrowserProxy.disposeInstance());
-// Credential metadata: the attach suites run them REAL; the
-// fill-credential suites flip to the mocks. Real function values are
-// captured before mock.module patches the namespaces in place.
-import * as metadataStoreModule from "../credentials/metadata-store.js";
-const realMetadataStore = { ...metadataStoreModule };
-let metadataMocked = false;
-let mockGetCredentialMetadata: (
-  ...args: Parameters<typeof realMetadataStore.getCredentialMetadata>
-) => ReturnType<typeof realMetadataStore.getCredentialMetadata>;
-
-mock.module("../credentials/metadata-store.js", () => ({
-  getCredentialMetadata: (
-    ...args: Parameters<typeof realMetadataStore.getCredentialMetadata>
-  ) =>
-    metadataMocked
-      ? mockGetCredentialMetadata(...args)
-      : realMetadataStore.getCredentialMetadata(...args),
-  getCredentialMetadataById: (
-    ...args: Parameters<typeof realMetadataStore.getCredentialMetadataById>
-  ) =>
-    metadataMocked
-      ? undefined
-      : realMetadataStore.getCredentialMetadataById(...args),
-  upsertCredentialMetadata: (
-    ...args: Parameters<typeof realMetadataStore.upsertCredentialMetadata>
-  ) =>
-    metadataMocked
-      ? undefined
-      : realMetadataStore.upsertCredentialMetadata(...args),
-  deleteCredentialMetadata: (
-    ...args: Parameters<typeof realMetadataStore.deleteCredentialMetadata>
-  ) =>
-    metadataMocked
-      ? undefined
-      : realMetadataStore.deleteCredentialMetadata(...args),
-}));
-
+import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -414,6 +385,12 @@ const fakeCdpSession = {
 };
 
 let mockPage: {
+  url: () => string;
+  route: (
+    pattern: string,
+    handler: (route: unknown, request: unknown) => Promise<void>,
+  ) => Promise<void>;
+  unroute: () => Promise<void>;
   close: () => Promise<void>;
   isClosed: () => boolean;
   context: () => {
@@ -423,6 +400,9 @@ let mockPage: {
 
 function resetMockPage() {
   mockPage = {
+    url: () => "https://example.com/",
+    route: async () => {},
+    unroute: async () => {},
     close: async () => {},
     isClosed: () => false,
     context: () => ({
@@ -477,11 +457,12 @@ function defaultMetadata(service: string, field: string) {
 // ── browser_fill_credential ──────────────────────────────────────────
 
 describe("executeBrowserFillCredential", () => {
-  beforeEach(() => {
+  const seedRecords = useCredentialRecords();
+  beforeEach(async () => {
     factoryMocked = false;
     perConversationBackendKinds = true;
     preferredBackendKinds.clear();
-    metadataMocked = true;
+
     resetMockPage();
     resetCdpMock();
     snapshotBackendNodeMaps.clear();
@@ -489,8 +470,9 @@ describe("executeBrowserFillCredential", () => {
     secureKeys.set(credentialKey("gmail", "password"), "super-secret-password");
     secureKeys.set(credentialKey("github", "token"), "super-secret-password");
     getSpy.mockClear();
-    mockGetCredentialMetadata = mock((service: string, field: string) =>
-      defaultMetadata(service, field),
+    await seedRecords(
+      defaultMetadata("gmail", "password"),
+      defaultMetadata("github", "token"),
     );
   });
 
@@ -585,7 +567,6 @@ describe("executeBrowserFillCredential", () => {
   });
 
   test("returns error when credential not found", async () => {
-    mockGetCredentialMetadata = mock(() => undefined);
     snapshotBackendNodeMaps.set("test-conversation", new Map([["e1", 555]]));
     const result = await executeBrowserFillCredential(
       { service: "slack", field: "api_key", element_id: "e1" },
@@ -723,19 +704,14 @@ describe("executeBrowserFillCredential", () => {
         { service: "gmail", field: "password", element_id: "e1" },
         ctx,
       );
-      // Broker checks metadata first, then reads the value
-      expect(mockGetCredentialMetadata).toHaveBeenCalledWith(
-        "gmail",
-        "password",
-      );
       expect(getSpy).toHaveBeenCalledWith(credentialKey("gmail", "password"));
     });
 
     test("returns tool policy denial with actionable message", async () => {
-      mockGetCredentialMetadata = mock((service: string, field: string) => ({
-        ...defaultMetadata(service, field),
+      await seedRecords({
+        ...defaultMetadata("gmail", "password"),
         allowedTools: ["some_other_tool"],
-      }));
+      });
       snapshotBackendNodeMaps.set("test-conversation", new Map([["e1", 555]]));
       const result = await executeBrowserFillCredential(
         { service: "gmail", field: "password", element_id: "e1" },
@@ -751,10 +727,10 @@ describe("executeBrowserFillCredential", () => {
     });
 
     test("returns domain policy denial with actionable message", async () => {
-      mockGetCredentialMetadata = mock((service: string, field: string) => ({
-        ...defaultMetadata(service, field),
+      await seedRecords({
+        ...defaultMetadata("gmail", "password"),
         allowedDomains: ["other-site.com"],
-      }));
+      });
       snapshotBackendNodeMaps.set("test-conversation", new Map([["e1", 555]]));
       const result = await executeBrowserFillCredential(
         { service: "gmail", field: "password", element_id: "e1" },
@@ -768,10 +744,10 @@ describe("executeBrowserFillCredential", () => {
     });
 
     test("passes current page domain to broker", async () => {
-      mockGetCredentialMetadata = mock((service: string, field: string) => ({
-        ...defaultMetadata(service, field),
+      await seedRecords({
+        ...defaultMetadata("gmail", "password"),
         allowedDomains: ["example.com"],
-      }));
+      });
       snapshotBackendNodeMaps.set("test-conversation", new Map([["e1", 555]]));
       const result = await executeBrowserFillCredential(
         { service: "gmail", field: "password", element_id: "e1" },
@@ -783,10 +759,10 @@ describe("executeBrowserFillCredential", () => {
     });
 
     test("policy denial errors never contain credential values", async () => {
-      mockGetCredentialMetadata = mock((service: string, field: string) => ({
-        ...defaultMetadata(service, field),
+      await seedRecords({
+        ...defaultMetadata("gmail", "password"),
         allowedTools: ["other_tool"],
-      }));
+      });
       snapshotBackendNodeMaps.set("test-conversation", new Map([["e1", 555]]));
       const result = await executeBrowserFillCredential(
         { service: "gmail", field: "password", element_id: "e1" },
@@ -3009,65 +2985,25 @@ describe("browser mode selection", () => {
     };
   }
 
-  beforeAll(() => {
-    mock.module("./cdp-client/factory.js", () => ({
-      getCdpClient: (
-        context: { conversationId: string },
-        options?: { mode?: string },
-      ) => {
-        factoryModeCalls.push(options?.mode);
-        if (factoryThrowError) {
-          throw factoryThrowError;
-        }
-        const mode = options?.mode ?? "auto";
-        const kind =
-          mode === "extension"
-            ? "extension"
-            : mode === "cdp-inspect"
-              ? "cdp-inspect"
-              : mode === "local"
-                ? "local"
-                : "local";
-        return makeFakeCdp(kind, context.conversationId);
-      },
-    }));
+  beforeEach(() => {
+    resetMockPage();
+    perConversationBackendKinds = true;
+    preferredBackendKinds.clear();
+    scopedClient = (context, options) => {
+      factoryModeCalls.push(options?.mode);
+      if (factoryThrowError) {
+        throw factoryThrowError;
+      }
+      const mode = options?.mode;
+      return makeFakeCdp(
+        mode === "extension" || mode === "cdp-inspect" ? mode : "local",
+        context.conversationId,
+      );
+    };
   });
-
-  // ── Minimal browserManager stub ──────────────────────────────────────
-
-  /** Mutable memo shared between mock methods and tests. */
-  const fakePreferredBackend = new Map<string, string>();
-
-  beforeAll(() => {
-    mock.module("./browser-manager.js", () => {
-      return {
-        browserManager: {
-          getOrCreateSessionPage: mock(async () => ({
-            url: () => "https://example.com/",
-            route: mock(async () => {}),
-            unroute: mock(async () => {}),
-            close: async () => {},
-            isClosed: () => false,
-          })),
-          clearSnapshotBackendNodeMap: mock(() => {}),
-          storeSnapshotBackendNodeMap: mock(() => {}),
-          resolveSnapshotBackendNodeId: () => null,
-          getPreferredBackendKind: (conversationId: string) =>
-            fakePreferredBackend.get(conversationId) ?? null,
-          setPreferredBackendKind: (conversationId: string, kind: string) => {
-            fakePreferredBackend.set(conversationId, kind);
-          },
-          clearPreferredBackendKind: (conversationId: string) => {
-            fakePreferredBackend.delete(conversationId);
-          },
-          supportsRouteInterception: false,
-          isInteractive: () => false,
-          positionWindowSidebar: mock(async () => {}),
-        },
-      };
-    });
+  afterEach(() => {
+    scopedClient = undefined;
   });
-
   /**
    * Default CDP handler that returns sensible defaults for the methods
    * used by navigate and snapshot tools.
@@ -3120,7 +3056,6 @@ describe("browser mode selection", () => {
     cdpSendHandler = defaultCdpHandler;
     factoryThrowError = null;
     factoryModeCalls.length = 0;
-    fakePreferredBackend.clear();
   }
 
   // ── Tests ────────────────────────────────────────────────────────────
@@ -3671,7 +3606,7 @@ describe("browser mode selection", () => {
         { url: "https://example.com", browser_mode: "local" },
         ctx,
       );
-      expect(fakePreferredBackend.get(ctx.conversationId)).toBe("local");
+      expect(preferredBackendKinds.get(ctx.conversationId)).toBe("local");
 
       factoryModeCalls.length = 0;
       const overridden = await executeBrowserScreenshot(
@@ -3699,10 +3634,10 @@ describe("browser mode selection", () => {
         { url: "https://example.com", browser_mode: "local" },
         ctx,
       );
-      expect(fakePreferredBackend.get(ctx.conversationId)).toBe("local");
+      expect(preferredBackendKinds.get(ctx.conversationId)).toBe("local");
 
       // Simulate teardown (browser_detach / browser_close with close_all_pages).
-      fakePreferredBackend.delete(ctx.conversationId);
+      preferredBackendKinds.delete(ctx.conversationId);
 
       factoryModeCalls.length = 0;
       const result = await executeBrowserScreenshot({}, ctx);
@@ -3772,74 +3707,20 @@ describe("browser navigation", () => {
     proxy.isAvailable = () => mockExtensionAvailable;
     proxy.waitForExtensionClient = async () => mockExtensionAvailable;
   });
-  beforeAll(() => {
-    mock.module("./cdp-client/factory.js", () => ({
-      getCdpClient: (context: { conversationId: string }) =>
-        makeFakeCdp(
-          mockExtensionAvailable ? "extension" : "local",
-          context.conversationId,
-        ),
-    }));
+  beforeEach(() => {
+    perConversationBackendKinds = true;
+    preferredBackendKinds.clear();
+    interceptRoutes = true;
+    scopedClient = (context) =>
+      makeFakeCdp(
+        mockExtensionAvailable ? "extension" : "local",
+        context.conversationId,
+      );
   });
-
-  // ── Minimal browserManager stub ──────────────────────────────────────
-  //
-  // The local path still installs a Playwright route handler via
-  // browserManager.getOrCreateSessionPage() → page.route(...). We keep
-  // a tiny stub so the happy path doesn't blow up when the route handler
-  // is installed/uninstalled; the route logic itself is only exercised
-  // by the SSRF redirect test below.
-
-  let mockPage: {
-    url: () => string;
-    route: ReturnType<typeof mock>;
-    unroute: ReturnType<typeof mock>;
-    close: () => Promise<void>;
-    isClosed: () => boolean;
-  };
-
-  let getOrCreateSessionPageMock: ReturnType<typeof mock>;
-  let clearSnapshotBackendNodeMapMock: ReturnType<typeof mock>;
-  let positionWindowSidebarMock: ReturnType<typeof mock>;
-
-  const preferredBackendKinds = new Map<string, string>();
-
-  beforeAll(() => {
-    mock.module("./browser-manager.js", () => {
-      getOrCreateSessionPageMock = mock(async () => mockPage);
-      clearSnapshotBackendNodeMapMock = mock(() => {});
-      positionWindowSidebarMock = mock(async () => {});
-      preferredBackendKinds.clear();
-      return {
-        browserManager: {
-          getOrCreateSessionPage: getOrCreateSessionPageMock,
-          clearSnapshotBackendNodeMap: clearSnapshotBackendNodeMapMock,
-          supportsRouteInterception: true,
-          isInteractive: () => false,
-          positionWindowSidebar: positionWindowSidebarMock,
-          getPreferredBackendKind: (conversationId: string) =>
-            preferredBackendKinds.get(conversationId) ?? null,
-          setPreferredBackendKind: (conversationId: string, kind: string) => {
-            preferredBackendKinds.set(conversationId, kind);
-          },
-          clearPreferredBackendKind: (conversationId: string) => {
-            preferredBackendKinds.delete(conversationId);
-          },
-        },
-      };
-    });
+  afterEach(() => {
+    scopedClient = undefined;
+    interceptRoutes = false;
   });
-
-  function resetMockPage() {
-    mockPage = {
-      url: () => "https://example.com/",
-      route: mock(async () => {}),
-      unroute: mock(async () => {}),
-      close: async () => {},
-      isClosed: () => false,
-    };
-  }
-
   /**
    * Default CDP handler. Returns values in the CDP response shape
    * (`{ result: { value } }`) for `Runtime.evaluate` calls and resolves
@@ -4230,14 +4111,9 @@ describe("browser navigation", () => {
       let capturedHandler:
         | ((route: unknown, request: unknown) => Promise<void>)
         | null = null;
-      mockPage.route = mock(
-        async (
-          _pattern: string,
-          handler: (route: unknown, request: unknown) => Promise<void>,
-        ) => {
-          capturedHandler = handler;
-        },
-      );
+      mockPage.route = async (_pattern, handler) => {
+        capturedHandler = handler;
+      };
 
       // When Page.navigate is called, simulate a private redirect by
       // invoking the captured route handler, then throw to mirror how
@@ -4246,8 +4122,8 @@ describe("browser navigation", () => {
         if (method === "Page.navigate") {
           if (capturedHandler) {
             const mockRoute = {
-              abort: mock(async () => {}),
-              continue: mock(async () => {}),
+              abort: async () => {},
+              continue: async () => {},
             };
             const mockRequest = {
               url: () => "http://169.254.169.254/metadata",
@@ -4283,9 +4159,13 @@ describe("browser navigation", () => {
     test("extension path skips Playwright route interception", async () => {
       mockExtensionAvailable = true;
       const extensionCtx: ToolContext = { ...ctx };
-      // Reset page call trackers to verify they are not touched.
-      const routeCallsBefore = mockPage.route.mock.calls.length;
-      const unrouteCallsBefore = mockPage.unroute.mock.calls.length;
+      const routing: string[] = [];
+      mockPage.route = async () => {
+        routing.push("route");
+      };
+      mockPage.unroute = async () => {
+        routing.push("unroute");
+      };
 
       cdpSendHandler = (method, params) => {
         if (method === "Cadet.createTab") {
@@ -4302,8 +4182,7 @@ describe("browser navigation", () => {
       expect(result.isError).toBe(false);
       // Extension path never installs or removes a Playwright route
       // (route interception only works on the local Playwright path).
-      expect(mockPage.route.mock.calls.length).toBe(routeCallsBefore);
-      expect(mockPage.unroute.mock.calls.length).toBe(unrouteCallsBefore);
+      expect(routing).toEqual([]);
       // Page.navigate still goes through the CdpClient.
       expect(cdpSendCalls.some((c) => c.method === "Page.navigate")).toBe(true);
       expect(cdpDisposed).toBe(true);

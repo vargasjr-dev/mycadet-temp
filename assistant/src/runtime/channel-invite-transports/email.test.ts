@@ -6,26 +6,16 @@
  * inbox registrations) and falls back to `undefined` when no address is
  * registered or the cloud cannot be asked.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import type { RegisteredInboxState } from "../../email/registered-inbox.js";
-
-let mockInboxState: RegisteredInboxState;
-let mockResolveThrows: boolean;
-
-mock.module("../../email/registered-inbox.js", () => ({
-  resolveRegisteredInbox: async () => {
-    if (mockResolveThrows) {
-      throw new Error("resolver unavailable");
-    }
-    return mockInboxState;
-  },
-  invalidateRegisteredInboxCache: () => {},
-}));
-
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
 import { resolveAdapterHandle } from "../channel-invite-transport.js";
 import { emailInviteAdapter } from "./email.js";
+
+const connect = useCloudIdentity();
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -33,38 +23,49 @@ import { emailInviteAdapter } from "./email.js";
 
 describe("emailInviteAdapter", () => {
   beforeEach(() => {
-    mockInboxState = { status: "none" };
-    mockResolveThrows = false;
+    invalidateRegisteredInboxCache();
   });
 
   test("returns the registered address via resolveChannelHandleAsync", async () => {
-    mockInboxState = { status: "registered", address: "user@example.com" };
+    connect();
+    mockHttp().on("/email-addresses/", () =>
+      Response.json({
+        count: 1,
+        results: [{ id: "ea_1", address: "user@example.com" }],
+      }),
+    );
 
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBe("user@example.com");
   });
 
   test("returns undefined when no inbox is registered", async () => {
+    connect();
+    mockHttp().on("/email-addresses/", () =>
+      Response.json({ count: 0, results: [] }),
+    );
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBeUndefined();
   });
 
   test("returns undefined when the cloud is not connected", async () => {
-    mockInboxState = { status: "no_platform" };
-
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBeUndefined();
   });
 
   test("returns undefined when the cloud cannot be asked", async () => {
-    mockInboxState = { status: "unavailable", detail: "HTTP 503" };
+    connect();
+    mockHttp().on("/email-addresses/", () => new Response("", { status: 503 }));
 
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBeUndefined();
   });
 
-  test("returns undefined when the resolver throws", async () => {
-    mockResolveThrows = true;
+  test("returns undefined on a network failure", async () => {
+    connect();
+    mockHttp().on("/email-addresses/", () => {
+      throw new Error("offline");
+    });
 
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBeUndefined();
@@ -74,7 +75,10 @@ describe("emailInviteAdapter", () => {
     // Registration lives on the cloud; a stray config value (a key
     // nothing writes) must not surface as the assistant's address.
     setConfig("email", { address: "stale@example.com" });
-    mockInboxState = { status: "none" };
+    connect();
+    mockHttp().on("/email-addresses/", () =>
+      Response.json({ count: 0, results: [] }),
+    );
 
     const handle = await resolveAdapterHandle(emailInviteAdapter);
     expect(handle).toBeUndefined();

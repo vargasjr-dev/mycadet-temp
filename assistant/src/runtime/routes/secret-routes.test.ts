@@ -10,8 +10,10 @@ import {
 
 import { eq } from "drizzle-orm";
 
+import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import {
   ACP_OAUTH_EXPIRES_AT_FIELD,
   ACP_OAUTH_REFRESH_TOKEN_FIELD,
@@ -36,17 +38,27 @@ import {
   listProviders,
 } from "../../providers/registry.js";
 import { credentialKey } from "../../security/credential-key.js";
+import { listCredentialMetadata } from "../../tools/credentials/metadata-store.js";
 import { BadRequestError } from "./errors.js";
 import { notifyCesOfAssistantApiKeyUpdate, ROUTES } from "./secret-routes.js";
+
+useCredentialRecords();
+beforeEach(() => {
+  mockHttp().on("api.anthropic.com/v1/models", () =>
+    anthropicKeyValid
+      ? Response.json({ data: [], has_more: false })
+      : Response.json(
+          { error: { message: "Invalid API key" } },
+          { status: 401 },
+        ),
+  );
+});
 
 // The REAL secure-keys module pinned to a faultable memory backend — the
 // tests index the store directly and toggle write failures, same as the old
 // inline fake did.
 const { store: secureKeyStore, setWritesFail } = useFaultableSecureKeyMap();
 
-let lastGeminiConstructorOpts: Record<string, unknown> | null = null;
-const metadataUpserts: Array<{ service: string; field: string }> = [];
-const metadataDeletes: Array<{ service: string; field: string }> = [];
 let providerRefreshCalls = 0;
 let identitySyncCalls = 0;
 let avatarSyncCalls = 0;
@@ -62,39 +74,6 @@ const MANAGED_PROVIDERS = [
   "together",
   "typesafe",
 ] as const;
-
-mock.module("@google/genai", () => ({
-  GoogleGenAI: class MockGoogleGenAI {
-    constructor(opts: Record<string, unknown>) {
-      lastGeminiConstructorOpts = opts;
-    }
-    models = {
-      generateContentStream: async () => ({
-        [Symbol.asyncIterator]: async function* () {
-          /* no chunks */
-        },
-      }),
-    };
-  },
-  ApiError: class FakeApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.name = "ApiError";
-    }
-  },
-}));
-
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  assertMetadataWritable: () => {},
-  upsertCredentialMetadata: (service: string, field: string) => {
-    metadataUpserts.push({ service, field });
-  },
-  deleteCredentialMetadata: (service: string, field: string) => {
-    metadataDeletes.push({ service, field });
-  },
-}));
 
 // Live platform registration (`cadet login` against a running assistant)
 // must re-enqueue the name and avatar syncs that no-op'd at startup.
@@ -138,14 +117,6 @@ mock.module("../../daemon/credential-transcript-scrub.js", () => ({
     scrubbedValues.push(value);
     return { dbMessagesScrubbed: 0, residentMessagesScrubbed: 0 };
   }),
-}));
-
-mock.module("../../providers/anthropic/client.js", () => ({
-  validateAnthropicApiKey: mock(async () =>
-    anthropicKeyValid
-      ? { valid: true }
-      : { valid: false, reason: "Invalid API key" },
-  ),
 }));
 
 function addAcpOauthToken(value: string) {
@@ -277,9 +248,6 @@ describe("secret routes cloud proxy registry sync", () => {
   beforeEach(async () => {
     secureKeyStore.clear();
     setWritesFail(false);
-    metadataUpserts.length = 0;
-    metadataDeletes.length = 0;
-    lastGeminiConstructorOpts = null;
     setConfig("cloud", { baseUrl: CLOUD_BASE_URL });
     providerRefreshCalls = 0;
     identitySyncCalls = 0;
@@ -301,7 +269,7 @@ describe("secret routes cloud proxy registry sync", () => {
 
     expect(result).toEqual(expect.objectContaining({ success: true }));
     expect(secureKeyStore.get(ASSISTANT_API_KEY_PATH)).toBe("ast-managed-key");
-    expect(metadataUpserts).toEqual([
+    expect(listCredentialMetadata()).toMatchObject([
       { service: "cadet", field: "assistant_api_key" },
     ]);
 
@@ -311,7 +279,6 @@ describe("secret routes cloud proxy registry sync", () => {
       expect(providers).toContain(provider);
       expect(getProviderRoutingSource(provider)).toBe("cloud-proxy");
     }
-    expect(lastGeminiConstructorOpts).toBeDefined();
   });
 
   test("the CES key-update notification with no CES client logs a warning", async () => {
@@ -367,7 +334,7 @@ describe("secret routes cloud proxy registry sync", () => {
 
     expect(secureKeyStore.get(ASSISTANT_API_KEY_PATH)).toBe("ast-managed-key");
     expect(getCloudAssistantId()).toBe("asst-1");
-    expect(metadataDeletes).toEqual([]);
+    expect(listCredentialMetadata()).toEqual([]);
     expect(providerRefreshCalls).toBe(0);
   });
 
@@ -457,7 +424,7 @@ describe("secret routes cloud proxy registry sync", () => {
     expect(
       secureKeyStore.get(credentialKey("cadet", "cloud_assistant_id")),
     ).toBeUndefined();
-    expect(metadataUpserts).toEqual([]);
+    expect(listCredentialMetadata()).toMatchObject([]);
     expect(getCloudAssistantId()).toBe("existing-asst");
     expect(getCloudOrganizationId()).toBe("existing-org");
     expect(getCloudUserId()).toBe("existing-user");
@@ -476,7 +443,7 @@ describe("secret routes cloud proxy registry sync", () => {
 
     expect(secureKeyStore.get(key)).toBe("leftover-asst");
     expect(getCloudAssistantId()).toBe("asst-1");
-    expect(metadataDeletes).toEqual([]);
+    expect(listCredentialMetadata()).toEqual([]);
     expect(identitySyncCalls).toBe(0);
     expect(avatarSyncCalls).toBe(0);
   });
@@ -559,7 +526,10 @@ describe("secrets_add api_key transcript scrub", () => {
     });
 
     expect(result).toEqual(
-      expect.objectContaining({ success: false, error: "Invalid API key" }),
+      expect.objectContaining({
+        success: false,
+        error: "API key is invalid or expired.",
+      }),
     );
     expect(secureKeyStore.size).toBe(0);
     expect(scrubbedValues).toEqual([]);

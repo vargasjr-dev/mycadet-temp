@@ -1,25 +1,34 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 
-// Capture the audit rows the terminals would insert, without touching the
-// database.
-const records: Array<Record<string, unknown>> = [];
-
-mock.module("./tool-usage-store.js", () => ({
-  recordToolInvocation: (record: Record<string, unknown>) =>
-    records.push(record),
-}));
-
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   OPENAI_PROJECT_KEY_REDACTION_MARKER,
   SYNTHETIC_OPENAI_PROJECT_KEY,
 } from "../__tests__/secret-fixtures.js";
+import { createConversation } from "./conversation-crud.js";
+import { getDb } from "./db-connection.js";
+import { toolInvocations } from "./schema/conversations.js";
 import {
   recordToolDenied,
   recordToolError,
   recordToolExecuted,
 } from "./tool-audit.js";
+
+useWorkspaceDatabase();
+beforeAll(() => {
+  createConversation({ id: "conv-audit" });
+});
+function readRows() {
+  return getDb()
+    .select()
+    .from(toolInvocations)
+    .orderBy(sql`rowid`)
+    .all();
+}
 
 const ATTRIBUTION = {
   callSite: "mainAgent" as const,
@@ -35,12 +44,12 @@ const ATTRIBUTION = {
 
 describe("tool audit terminals", () => {
   beforeEach(() => {
-    records.length = 0;
+    getDb().delete(toolInvocations).run();
   });
 
   test("records executed rows with truncated output", () => {
     recordToolExecuted({
-      conversationId: "conv-1",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/a" },
       resultContent: "x".repeat(1200),
@@ -51,8 +60,9 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
-    expect(records[0].conversationId).toBe("conv-1");
+    expect(records[0].conversationId).toBe("conv-audit");
     expect(records[0].toolName).toBe("file_read");
     expect(records[0].input).toBe(JSON.stringify({ path: "/tmp/a" }));
     expect(records[0].result).toHaveLength(1000);
@@ -63,7 +73,7 @@ describe("tool audit terminals", () => {
 
   test("records denied rows with expected normalized results", () => {
     recordToolDenied({
-      conversationId: "conv-2",
+      conversationId: "conv-audit",
       toolName: "bash",
       input: { command: "rm -rf /tmp" },
       reason: "Blocked by deny rule: rm *",
@@ -71,7 +81,7 @@ describe("tool audit terminals", () => {
       durationMs: 20,
     });
     recordToolDenied({
-      conversationId: "conv-2",
+      conversationId: "conv-audit",
       toolName: "bash",
       input: { command: "sudo rm -rf /tmp" },
       reason: "Permission denied by user",
@@ -79,6 +89,7 @@ describe("tool audit terminals", () => {
       durationMs: 22,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(2);
     expect(records[0].result).toBe("denied: Blocked by deny rule: rm *");
     expect(records[0].decision).toBe("denied");
@@ -92,7 +103,7 @@ describe("tool audit terminals", () => {
       "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" +
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     recordToolExecuted({
-      conversationId: "conv-redact",
+      conversationId: "conv-audit",
       toolName: "bash",
       input: { command: "echo $ANTHROPIC_API_KEY" },
       resultContent: `key=${anthropicKey}`,
@@ -103,6 +114,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].result).not.toContain("sk-ant-api03-");
     expect(records[0].result).toContain("<redacted");
@@ -114,7 +126,7 @@ describe("tool audit terminals", () => {
     };
 
     recordToolExecuted({
-      conversationId: "conv-input-redact",
+      conversationId: "conv-audit",
       toolName: "bash",
       input,
       resultContent: "ok",
@@ -125,7 +137,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
     recordToolError({
-      conversationId: "conv-input-redact",
+      conversationId: "conv-audit",
       toolName: "bash",
       input,
       errorMessage: "boom",
@@ -135,7 +147,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
     recordToolDenied({
-      conversationId: "conv-input-redact",
+      conversationId: "conv-audit",
       toolName: "bash",
       input,
       reason: "Permission denied by user",
@@ -143,6 +155,7 @@ describe("tool audit terminals", () => {
       durationMs: 5,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(3);
     for (const record of records) {
       expect(record.input).not.toContain(SYNTHETIC_OPENAI_PROJECT_KEY);
@@ -165,7 +178,7 @@ describe("tool audit terminals", () => {
     };
 
     recordToolExecuted({
-      conversationId: "conv-benign-input",
+      conversationId: "conv-audit",
       toolName: "bash",
       input,
       resultContent: "ok",
@@ -176,6 +189,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].input).toBe(JSON.stringify(input));
   });
@@ -187,7 +201,7 @@ describe("tool audit terminals", () => {
     const input = { username: "alice", password: "hunter2", token: "abc123" };
 
     recordToolExecuted({
-      conversationId: "conv-field-redact",
+      conversationId: "conv-audit",
       toolName: "login",
       input,
       resultContent: "ok",
@@ -198,6 +212,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     const stored = z
       .looseObject({
@@ -219,7 +234,7 @@ describe("tool audit terminals", () => {
       "file id: 550e8400-e29b-41d4-a716-446655440000, sha: a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
 
     recordToolExecuted({
-      conversationId: "conv-safe",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/data" },
       resultContent: safeContent,
@@ -230,13 +245,14 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].result).toBe(safeContent);
   });
 
   test("records error rows sized from the built error string", () => {
     recordToolError({
-      conversationId: "conv-3",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/secret" },
       errorMessage: "boom",
@@ -246,6 +262,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].result).toBe("error: boom");
     expect(records[0].decision).toBe("error");
@@ -261,7 +278,7 @@ describe("tool audit terminals", () => {
     // 2 utf8 bytes, proving byte (not char) accounting.
     const rawResultBytes = Buffer.byteLength("é".repeat(1200), "utf8");
     recordToolExecuted({
-      conversationId: "conv-bytes",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/a" },
       resultContent: "é".repeat(1200),
@@ -272,6 +289,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].result).toHaveLength(1000);
     expect(records[0].argBytes).toBe(
@@ -287,7 +305,7 @@ describe("tool audit terminals", () => {
     const rawSize = 4096;
 
     recordToolExecuted({
-      conversationId: "conv-raw-result-bytes",
+      conversationId: "conv-audit",
       toolName: "create_invite",
       input: { count: 1 },
       resultContent: sanitizedContent,
@@ -298,6 +316,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(1);
     expect(records[0].resultBytes).toBe(rawSize);
     expect(records[0].resultBytes).not.toBe(
@@ -307,7 +326,7 @@ describe("tool audit terminals", () => {
 
   test("maps attribution onto executed rows and leaves denied rows null", () => {
     recordToolExecuted({
-      conversationId: "conv-attr",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/a" },
       resultContent: "ok",
@@ -318,7 +337,7 @@ describe("tool audit terminals", () => {
       attribution: ATTRIBUTION,
     });
     recordToolExecuted({
-      conversationId: "conv-attr",
+      conversationId: "conv-audit",
       toolName: "file_read",
       input: { path: "/tmp/b" },
       resultContent: "ok",
@@ -329,7 +348,7 @@ describe("tool audit terminals", () => {
       attribution: null,
     });
     recordToolDenied({
-      conversationId: "conv-attr",
+      conversationId: "conv-audit",
       toolName: "bash",
       input: { command: "rm -rf /tmp" },
       reason: "Permission denied by user",
@@ -337,6 +356,7 @@ describe("tool audit terminals", () => {
       durationMs: 1,
     });
 
+    const records = readRows();
     expect(records).toHaveLength(3);
     expect(records[0]).toMatchObject({
       provider: "anthropic",
@@ -350,8 +370,8 @@ describe("tool audit terminals", () => {
       inferenceProfile: null,
       inferenceProfileSource: null,
     });
-    expect(records[2].provider).toBeUndefined();
-    expect(records[2].argBytes).toBeUndefined();
-    expect(records[2].resultBytes).toBeUndefined();
+    expect(records[2].provider).toBeNull();
+    expect(records[2].argBytes).toBeNull();
+    expect(records[2].resultBytes).toBeNull();
   });
 });

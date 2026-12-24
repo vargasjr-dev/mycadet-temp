@@ -69,7 +69,7 @@ const IngressStatusResponseSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Short failure reason, free of the URL. Set for unreachable, and for unpairable when the edge gave one.",
+      "Short failure reason, free of the URL. Set for unreachable and unpairable results.",
     ),
   checkedAt: z
     .string()
@@ -145,7 +145,7 @@ async function handleIngressStatus(): Promise<IngressStatusResponse> {
         state: result.kind,
         ...checked,
         ...restartHint,
-        ...(result.detail ? { detail: result.detail } : {}),
+        detail: result.detail,
       };
     case "foreign":
       return {

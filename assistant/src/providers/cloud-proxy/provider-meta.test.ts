@@ -1,114 +1,15 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type {
-  GenerateContentParameters,
-  GoogleGenAIOptions,
-} from "@google/genai";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import { setCloudAssistantId } from "../../config/env.js";
+import { LLMSchema } from "../../config/schemas/llm.js";
 import type { Services } from "../../config/schemas/services.js";
 import { credentialKey } from "../../security/credential-key.js";
-import { PLATFORM_PROVIDER_META } from "./provider-meta.js";
-
-// ---------------------------------------------------------------------------
-// Mock @google/genai to capture constructor arguments for Gemini base URL
-// assertions. Must be before importing the registry.
-// ---------------------------------------------------------------------------
-let lastGeminiConstructorOpts: GoogleGenAIOptions | null = null;
-let lastGeminiGenerateContentStreamParams: GenerateContentParameters | null =
-  null;
-
-mock.module("@google/genai", () => ({
-  GoogleGenAI: class MockGoogleGenAI {
-    constructor(opts: GoogleGenAIOptions) {
-      lastGeminiConstructorOpts = opts;
-    }
-    models = {
-      generateContentStream: async (params: GenerateContentParameters) => {
-        lastGeminiGenerateContentStreamParams = params;
-        return {
-          [Symbol.asyncIterator]: async function* () {
-            /* no chunks */
-          },
-        };
-      },
-    };
-  },
-  ApiError: class FakeApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.name = "ApiError";
-    }
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Mock OpenAI SDK to capture OpenAI/Fireworks tool definitions and preserve
-// constructor baseURL assertions. Must be before importing the registry.
-// ---------------------------------------------------------------------------
-
-mock.module("openai", () => {
-  class FakeAPIError extends Error {
-    status: number;
-    headers: Record<string, string>;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.headers = {};
-      this.name = "APIError";
-    }
-  }
-
-  class MockOpenAI {
-    static APIError = FakeAPIError;
-    clientOpts: Record<string, unknown>;
-    baseURL: string;
-
-    constructor(opts: Record<string, unknown>) {
-      this.clientOpts = opts;
-      this.baseURL = String(opts.baseURL ?? "");
-    }
-
-    chat = {
-      completions: {
-        create: (_params: Record<string, unknown>) => {
-          return (async function* () {
-            yield {
-              choices: [
-                {
-                  delta: { content: "OK" },
-                  finish_reason: "stop",
-                },
-              ],
-              usage: { prompt_tokens: 10, completion_tokens: 5 },
-              model: "gpt-4o",
-            };
-          })();
-        },
-      },
-    };
-  }
-
-  return {
-    default: MockOpenAI,
-  };
-});
-
-const defaultWebSearchService: Services["web-search"] = {
-  provider: "inference-provider-native",
-};
-
-// The REAL secure-keys module pinned to a live memory backend; managed
-// credentials are seeded under their real credentialKey lookups.
-const secureKeys = useMemorySecureKeyMap();
-
-import { setConfig } from "../../__tests__/helpers/set-config.js";
-import { LLMSchema } from "../../config/schemas/llm.js";
 import type { ProvidersConfig } from "../registry.js";
 import {
   getProvider,
@@ -117,6 +18,15 @@ import {
   listProviders,
 } from "../registry.js";
 import type { Message } from "../types.js";
+import { PLATFORM_PROVIDER_META } from "./provider-meta.js";
+
+const defaultWebSearchService: Services["web-search"] = {
+  provider: "inference-provider-native",
+};
+
+// The REAL secure-keys module pinned to a live memory backend; managed
+// credentials are seeded under their real credentialKey lookups.
+const secureKeys = useMemorySecureKeyMap();
 
 /** Seed the workspace config the registry now reads itself. */
 function useProvidersConfig(config: ProvidersConfig): void {
@@ -234,8 +144,16 @@ afterEach(() => setCloudAssistantId(undefined));
 beforeEach(() => {
   disableCloudProxy();
   clearUserKeys();
-  lastGeminiConstructorOpts = null;
-  lastGeminiGenerateContentStreamParams = null;
+  mockHttp().on(
+    ":streamGenerateContent",
+    () =>
+      new Response(
+        `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}
+
+`,
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  );
   // Reset the workspace config to pure schema defaults (the default
   // web-search service — your-own / inference-provider-native — IS the
   // schema default, so only divergent tests seed `services`).
@@ -386,10 +304,11 @@ describe("cloud proxy integration — credential precedence", () => {
       useProvidersConfig(makeProvidersConfig("anthropic", "test-model"));
       await initializeProviders();
 
-      expect(lastGeminiConstructorOpts).toBeDefined();
-      const httpOptions = lastGeminiConstructorOpts?.httpOptions;
-      expect(httpOptions).toBeDefined();
-      expect(httpOptions!.baseUrl).toContain("/v1/runtime-proxy/gemini");
+      await getProvider("gemini").sendMessage(
+        [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        { config: { model: "gemini-3.1-pro" } },
+      );
+      expect(mockHttp().lastCall()?.url).toContain("/v1/runtime-proxy/gemini");
     });
 
     test("managed gemini receives attribution headers outside request JSON", async () => {
@@ -423,25 +342,16 @@ describe("cloud proxy integration — credential precedence", () => {
         },
       );
 
-      const constructorHttpOptions = lastGeminiConstructorOpts?.httpOptions;
-      expect(constructorHttpOptions?.baseUrl).toContain(
-        "/v1/runtime-proxy/gemini",
-      );
-      const sentConfig = jsonObjectSchema.parse(
-        lastGeminiGenerateContentStreamParams?.config,
-      );
-      expect(
-        sentConfig.httpOptions === undefined
-          ? undefined
-          : jsonObjectSchema.parse(sentConfig.httpOptions).headers,
-      ).toEqual({
-        "X-Cadet-LLM-Call-Site": "mainAgent",
-        "X-Cadet-Inference-Profile": "conversation-profile",
-        "X-Cadet-Inference-Profile-Source": "conversation",
-        "X-Cadet-Resolved-Provider": "gemini",
-        "X-Cadet-Resolved-Model": "gemini-3.1-flash",
+      const request = mockHttp().lastCall();
+      expect(request?.url).toContain("/v1/runtime-proxy/gemini");
+      expect(Object.fromEntries(new Headers(request?.headers))).toMatchObject({
+        "x-cadet-llm-call-site": "mainAgent",
+        "x-cadet-inference-profile": "conversation-profile",
+        "x-cadet-inference-profile-source": "conversation",
+        "x-cadet-resolved-provider": "gemini",
+        "x-cadet-resolved-model": "gemini-3.1-flash",
       });
-      expect(sentConfig.usageAttributionHeaders).toBeUndefined();
+      expect(request?.body).not.toHaveProperty("usageAttributionHeaders");
 
       const rawRequest = z
         .object({ config: jsonObjectSchema.optional() })
@@ -462,15 +372,10 @@ describe("cloud proxy integration — credential precedence", () => {
         { config: { model: "gemini-3.1-pro" } },
       );
 
-      const sentConfig = jsonObjectSchema.parse(
-        lastGeminiGenerateContentStreamParams?.config,
+      const request = mockHttp().lastCall();
+      expect(new Headers(request?.headers).has("X-Cadet-LLM-Call-Site")).toBe(
+        false,
       );
-      expect(
-        sentConfig.httpOptions === undefined
-          ? undefined
-          : jsonObjectSchema.parse(sentConfig.httpOptions).headers,
-      ).toBeUndefined();
-      expect(sentConfig.usageAttributionHeaders).toBeUndefined();
     });
   });
 

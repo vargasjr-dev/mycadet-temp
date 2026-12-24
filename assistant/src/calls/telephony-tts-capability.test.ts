@@ -17,158 +17,16 @@
  * and ingress config control which playback paths are available.
  */
 
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { getConfig } from "../config/loader.js";
 import { credentialKey } from "../security/credential-key.js";
 import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
-
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-//
-// `mock.module` is process-global in Bun and leaks into sibling files that
-// run later in the same `bun test` invocation (e.g. the real catalog tests
-// in `src/tts/__tests__/`). Each stub therefore delegates to the real
-// implementation unless this file's tests are active (`guardMocksActive`,
-// toggled in beforeAll/afterAll). The real exports are snapshotted into
-// plain objects NOW, before the stubs register — a module namespace is a
-// live view, so reading the real export after the stub installs would
-// resolve back to the stub (infinite recursion).
-
-let guardMocksActive = false;
-
-const realProviderCatalogModule = {
-  ...(await import("../tts/provider-catalog.js")),
-};
-
-const realAudioStoreModule = { ...(await import("./audio-store.js")) };
-
-// -- Fake provider catalog ---------------------------------------------------
-
-interface FakeCatalogEntry {
-  id: string;
-  displayName: string;
-  callMode: "native-twilio" | "synthesized-play";
-  allowNativeFallback: boolean;
-  capabilities: { supportsStreaming: boolean; supportedFormats: string[] };
-  mediaStreamPlayback: { outputFormat: "pcm" | "none" };
-  secretRequirements: Array<{
-    credentialStoreKey: string;
-    displayName: string;
-    setCommand: string;
-  }>;
-}
-
-function makeEntry(
-  id: string,
-  callMode: "native-twilio" | "synthesized-play",
-  outputFormat: "pcm" | "none",
-  allowNativeFallback: boolean,
-): FakeCatalogEntry {
-  return {
-    id,
-    displayName: id,
-    callMode,
-    allowNativeFallback,
-    capabilities: { supportsStreaming: false, supportedFormats: ["mp3"] },
-    mediaStreamPlayback: { outputFormat },
-    secretRequirements: [
-      {
-        credentialStoreKey: `credential/${id}/api_key`,
-        displayName: `${id} API Key`,
-        setCommand: `assistant credentials set --service ${id} --field api_key <key>`,
-      },
-    ],
-  };
-}
-
-const fakeCatalog: FakeCatalogEntry[] = [
-  makeEntry("elevenlabs", "native-twilio", "pcm", true),
-  makeEntry("fish-audio", "synthesized-play", "pcm", true),
-  makeEntry("deepgram", "synthesized-play", "pcm", false),
-  makeEntry("xai", "synthesized-play", "none", false),
-];
-
-// The catalog is also the adapter-resolution point (`getTtsProvider`), so the
-// fake registry of stub adapters is served through the same module mock.
-const registeredProviders = new Map<string, unknown>();
-
-mock.module("../tts/provider-catalog.js", () => ({
-  ...realProviderCatalogModule,
-  listCatalogProviders: () =>
-    guardMocksActive
-      ? fakeCatalog
-      : realProviderCatalogModule.listCatalogProviders(),
-  listCatalogProviderIds: () =>
-    guardMocksActive
-      ? fakeCatalog.map((e) => e.id)
-      : realProviderCatalogModule.listCatalogProviderIds(),
-  getProviderDefinition: (id: string) => {
-    if (!guardMocksActive) {
-      return realProviderCatalogModule.getProviderDefinition(id);
-    }
-    const entry = fakeCatalog.find((e) => e.id === id);
-    if (!entry) {
-      throw new Error(`Unknown TTS provider "${id}" is not in the catalog.`);
-    }
-    return entry;
-  },
-  getTtsProvider: (id: string) => {
-    if (!guardMocksActive) {
-      return realProviderCatalogModule.getTtsProvider(id);
-    }
-    const provider = registeredProviders.get(id);
-    if (!provider) {
-      throw new Error(`Unknown TTS provider "${id}".`);
-    }
-    return provider;
-  },
-}));
-
-// -- Mutable config ------------------------------------------------------------
-
-// Use the schema-valid provider key whose fake catalog entry cannot play PCM.
-const testConfig = getConfig();
-testConfig.ingress.publicBaseUrl = "https://example.test";
-
-// -- Mutable credential store --------------------------------------------------
-
-let storedKeys: Record<string, string>;
-
-// -- Audio store (used by the tts/synthesis-stream sink) ----------
-
-const finalizeCalls: string[] = [];
-let audioEntryCounter = 0;
-
-mock.module("./audio-store.js", () => ({
-  ...realAudioStoreModule,
-  createStreamingEntry: (
-    format: Parameters<typeof realAudioStoreModule.createStreamingEntry>[0],
-  ) => {
-    if (!guardMocksActive) {
-      return realAudioStoreModule.createStreamingEntry(format);
-    }
-    const audioId = `audio-${++audioEntryCounter}-${format}`;
-    return {
-      audioId,
-      push: () => {},
-      finalize: () => finalizeCalls.push(audioId),
-    };
-  },
-}));
-
-import { getConfig } from "../config/loader.js";
+import {
+  _resetTtsProviderOverridesForTests,
+  _setTtsProviderForTests,
+} from "../tts/provider-catalog.js";
 import type { TtsProvider } from "../tts/types.js";
 import { speakSystemPrompt } from "./call-speech-output.js";
 import type { CallTransport } from "./call-transport.js";
@@ -180,6 +38,13 @@ import {
   evaluateTelephonyTtsPlayability,
   resolveTelephonyTtsCapability,
 } from "./telephony-tts-capability.js";
+
+const testConfig = getConfig();
+testConfig.ingress.publicBaseUrl = "https://example.test";
+
+// -- Mutable credential store --------------------------------------------------
+
+let storedKeys: Record<string, string>;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -194,7 +59,7 @@ function registerStubProvider(
     capabilities: { supportsStreaming: false, supportedFormats: ["mp3"] },
     synthesize,
   };
-  registeredProviders.set(id, provider);
+  _setTtsProviderForTests(provider);
   return provider;
 }
 
@@ -210,7 +75,7 @@ function registerStreamingStubProvider(
     },
     synthesizeStream,
   };
-  registeredProviders.set(id, provider);
+  _setTtsProviderForTests(provider);
   return provider;
 }
 
@@ -230,22 +95,14 @@ function createRelay(requiresPcmAudio: boolean) {
   return { relay, sentTokens, sentPlayUrls };
 }
 
-beforeAll(() => {
-  guardMocksActive = true;
-});
-
-afterAll(() => {
-  guardMocksActive = false;
-});
-
 afterEach(() => {
   setSecureKeyBackendForTesting(undefined);
+  _resetTtsProviderOverridesForTests();
 });
 
 beforeEach(() => {
   storedKeys = useMemorySecureKeys();
-  registeredProviders.clear();
-  finalizeCalls.length = 0;
+
   testConfig.services.tts.provider = "elevenlabs";
   testConfig.services.tts.providers["fish-audio"].referenceId = "";
 });
@@ -288,13 +145,12 @@ describe("resolveTelephonyTtsCapability", () => {
   });
 
   test("provider with mediaStreamPlayback 'none' is not playable (unsupported-format)", async () => {
-    testConfig.services.tts.provider = "xai";
-    storedKeys[credentialKey("xai", "api_key")] = "co-key";
+    testConfig.services.tts.provider = "local-piper";
 
     const capability = await resolveTelephonyTtsCapability();
     expect(capability).toEqual({
       status: "not-playable",
-      providerId: "xai",
+      providerId: "local-piper",
       reason: "unsupported-format",
     });
   });
@@ -329,7 +185,9 @@ describe("findPlayableTelephonyTtsFallback", () => {
     storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
     storedKeys[credentialKey("deepgram", "api_key")] = "dg-key";
 
-    expect(await findPlayableTelephonyTtsFallback("xai")).toBe("elevenlabs");
+    expect(await findPlayableTelephonyTtsFallback("local-piper")).toBe(
+      "elevenlabs",
+    );
   });
 
   test("skips fish-audio without a referenceId and picks the next playable provider", async () => {
@@ -347,8 +205,6 @@ describe("findPlayableTelephonyTtsFallback", () => {
   });
 
   test("returns null when no provider is playable and credentialed", async () => {
-    storedKeys[credentialKey("xai", "api_key")] = "co-key";
-
     expect(await findPlayableTelephonyTtsFallback()).toBeNull();
   });
 });
@@ -372,10 +228,10 @@ describe("resolveCallTtsProvider with requiresPcmAudio", () => {
   });
 
   test("falls back to a playable credentialed provider when the configured provider has an unsupported format", async () => {
-    testConfig.services.tts.provider = "xai";
-    storedKeys[credentialKey("xai", "api_key")] = "co-key";
+    testConfig.services.tts.provider = "local-piper";
+
     storedKeys[credentialKey("elevenlabs", "api_key")] = "el-key";
-    registerStubProvider("xai", async () => {
+    registerStubProvider("local-piper", async () => {
       throw new Error("should not be used");
     });
     registerStubProvider("elevenlabs", async () => {

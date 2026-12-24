@@ -1,43 +1,20 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { credentialKey } from "../../security/credential-key.js";
 import { BadRequestError } from "./errors.js";
-
-let lastGenerateProvider: unknown = null;
-let lastGenerateRequest: Record<string, unknown> | null = null;
-
-mock.module("../../media/image-service.js", () => ({
-  generateImage: async (
-    provider: unknown,
-    _credentials: unknown,
-    request: Record<string, unknown>,
-  ) => {
-    lastGenerateProvider = provider;
-    lastGenerateRequest = request;
-    return {
-      images: [{ mimeType: "image/png", dataBase64: "generated" }],
-      resolvedModel: request.model,
-    };
-  },
-  mapImageGenError: () => "mapped",
-}));
-
-mock.module("../../media/image-credentials.js", () => ({
-  resolveImageGenRouting: (svc: { provider: string }, _model?: unknown) => ({
-    backendProvider: svc.provider === "openrouter" ? "openrouter" : "gemini",
-    managed: false,
-  }),
-  resolveImageGenCredentials: async () => ({
-    credentials: { type: "direct", apiKey: "test-key" },
-  }),
-}));
 
 const { ROUTES } = await import("./image-generation-routes.js");
 const route = ROUTES[0];
 
 beforeEach(() => {
-  lastGenerateProvider = null;
-  lastGenerateRequest = null;
+  useMemorySecureKeys({ [credentialKey("openrouter", "api_key")]: "test-key" });
+  mockHttp().on("openrouter.ai/api/v1/images", () =>
+    Response.json({ data: [{ b64_json: "cG5n" }] }),
+  );
   setConfig("services", {
     "image-generation": {
       provider: "openrouter",
@@ -59,8 +36,9 @@ describe("image-generation generate route", () => {
       },
     });
 
-    expect(lastGenerateProvider).toBe("openrouter");
-    expect(lastGenerateRequest?.model).toBe("black-forest-labs/flux");
+    expect(jsonObjectSchema.parse(mockHttp().lastCall()?.body).model).toBe(
+      "black-forest-labs/flux",
+    );
     expect(result).toMatchObject({
       resolvedModel: "black-forest-labs/flux",
     });
@@ -71,7 +49,7 @@ describe("image-generation generate route", () => {
       body: { prompt: "a robot", model: "fast" },
     });
 
-    expect(lastGenerateRequest?.model).toBe(
+    expect(jsonObjectSchema.parse(mockHttp().lastCall()?.body).model).toBe(
       "google/gemini-3.1-flash-image-preview",
     );
   });
@@ -89,6 +67,6 @@ describe("image-generation generate route", () => {
         body: { prompt: "a cat", model: "black-forest-labs/flux" },
       }),
     ).rejects.toThrow(BadRequestError);
-    expect(lastGenerateProvider).toBeNull();
+    expect(mockHttp().callCount()).toBe(0);
   });
 });

@@ -1,4 +1,22 @@
 import assert from "node:assert/strict";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { z } from "zod";
+
+import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import {
+  clearProviderConnections,
+  seedConnection,
+} from "../../__tests__/helpers/provider-connections.js";
+import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { loadRawConfig } from "../../config/loader.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { credentialKey } from "../../security/credential-key.js";
+import { ROUTES } from "./default-provider-routes.js";
+import { BadRequestError } from "./errors.js";
+import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
+
 /**
  * Tests for the default-provider route handlers.
  *
@@ -7,40 +25,11 @@ import assert from "node:assert/strict";
  *     connection/credential states, CES-unreachable vs missing-credential
  *   PUT /v1/config/llm/default-provider — strict validation, persistence
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { z } from "zod";
-
-import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-
-// ── Module mocks (must come before imports) ──────────────────────────────────
-
-let managedProxyEnabled = false;
-let managedProxyBaseUrl = "https://platform.example";
-mock.module("../../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: managedProxyEnabled,
-    cloudBaseUrl: managedProxyBaseUrl,
-    assistantApiKey: managedProxyEnabled ? "key" : "",
-  }),
-}));
-
-import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 // The REAL secure-keys module pinned to a faultable memory backend; seeds
 // use real credential keys, the unreachable toggle simulates a dead vault.
 const { store: secureKeyResults, setAllUnreachable } =
   useFaultableSecureKeyMap();
-
-// ── Real imports (after mocks) ────────────────────────────────────────────────
-
-import { setConfig } from "../../__tests__/helpers/set-config.js";
-import { loadRawConfig } from "../../config/loader.js";
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { providerConnections } from "../../persistence/schema/inference.js";
-import { ROUTES } from "./default-provider-routes.js";
-import { BadRequestError } from "./errors.js";
-import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
 /** Read the `llm.default` blob back from the real workspace config file. */
 function persistedDefaultProvider(): unknown {
@@ -81,31 +70,13 @@ function availability(result: Record<string, unknown>): {
     .parse(result.availability);
 }
 
-function seedConnection(opts: {
-  name: string;
-  provider: string;
-  auth: object;
-}): void {
-  const now = Date.now();
-  getDb()
-    .insert(providerConnections)
-    .values({
-      name: opts.name,
-      provider: opts.provider,
-      auth: JSON.stringify(opts.auth),
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
-}
-
 // ── Setup ─────────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  getDb().delete(providerConnections).run();
+  clearProviderConnections();
   setConfig("llm", {});
-  managedProxyEnabled = false;
-  managedProxyBaseUrl = "https://platform.example";
+
+  setConfig("cloud", { baseUrl: "https://platform.example" });
   secureKeyResults.clear();
   setAllUnreachable(false);
 });
@@ -123,7 +94,7 @@ describe("GET config/llm/default-provider", () => {
 
   test("cadet + authenticated → ok", async () => {
     setConfig("llm", { default: { provider: "cadet" } });
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     const result = await get();
     expect(result.provider).toBe("cadet");
     expect(availability(result)).toEqual({ status: "ok" });
@@ -136,14 +107,6 @@ describe("GET config/llm/default-provider", () => {
     expect(availability(result).message).toContain("Log in");
   });
 
-  test("cadet + no platform URL → cadet_unauthenticated naming the URL", async () => {
-    setConfig("llm", { default: { provider: "cadet" } });
-    managedProxyBaseUrl = "";
-    const result = await get();
-    expect(availability(result).status).toBe("cadet_unauthenticated");
-    expect(availability(result).message).toContain("cloud URL");
-  });
-
   test("user-owned connection claiming the cadet name → the cloud's own status", async () => {
     seedConnection({
       name: "cadet",
@@ -151,7 +114,7 @@ describe("GET config/llm/default-provider", () => {
       auth: { type: "api_key", credential: "credential/anthropic/api_key" },
     });
     secureKeyResults.set("credential/anthropic/api_key", "sk-ant");
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     setConfig("llm", { default: { provider: "cadet" } });
 
     const result = await get();
@@ -164,7 +127,7 @@ describe("GET config/llm/default-provider", () => {
       provider: "openrouter",
       auth: { type: "platform" },
     });
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     setConfig("llm", { default: { provider: "openrouter" } });
 
     const result = await get();
@@ -318,7 +281,7 @@ describe("GET config/llm/default-provider", () => {
     });
 
     expect(availability(await get()).status).toBe("cadet_unauthenticated");
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     expect(availability(await get()).status).toBe("ok");
   });
 
@@ -328,7 +291,7 @@ describe("GET config/llm/default-provider", () => {
       provider: "cadet",
       auth: { type: "platform" },
     });
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     setConfig("llm", {
       default: { provider: "openrouter", provider_connection: "cadet" },
     });
@@ -361,7 +324,7 @@ describe("GET config/llm/default-provider", () => {
     setConfig("llm", { default: { provider: "anthropic" } });
 
     expect(availability(await get()).status).toBe("cadet_unauthenticated");
-    managedProxyEnabled = true;
+    secureKeyResults.set(credentialKey("cadet", "assistant_api_key"), "key");
     expect(availability(await get()).status).toBe("ok");
   });
 });

@@ -1,13 +1,4 @@
 import { beforeAll } from "bun:test";
-
-import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
-import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
-import { getConnectionByProvider } from "../../oauth/oauth-store.js";
-import { startOAuthProviders } from "../../oauth/start.js";
-useWorkspaceDatabase();
-beforeAll(() => {
-  startOAuthProviders();
-});
 import {
   afterEach,
   beforeEach,
@@ -19,30 +10,44 @@ import {
 } from "bun:test";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import {
   dropAcpConnectCardRaised,
   markAcpConnectCardRaised,
 } from "../../acp/acp-connect-card-state.js";
 import { resolveChannelCapabilities } from "../../daemon/conversation-runtime-assembly.js";
 import type { SlackChannelConfigResult } from "../../daemon/handlers/config-slack-channel.js";
+import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
+import { getConnectionByProvider } from "../../oauth/oauth-store.js";
+import { startOAuthProviders } from "../../oauth/start.js";
 import type { SecretPromptResult } from "../../permissions/secret-prompt-types.js";
+import * as secureKeysModule from "../../security/secure-keys.js";
 import { credentialBroker } from "../../tools/credentials/broker.js";
+import {
+  listCredentialMetadata,
+  upsertCredentialMetadata,
+} from "../../tools/credentials/metadata-store.js";
+
+useCredentialRecords();
+
+useWorkspaceDatabase();
+beforeAll(() => {
+  startOAuthProviders();
+});
 
 // ---------------------------------------------------------------------------
 // Mutable mock state (closed over by the mock factories below)
 // ---------------------------------------------------------------------------
 
 let capturedSecretParams: Record<string, unknown> | undefined;
-let capturedMetadata: Record<string, unknown> | undefined;
 let secretResult: SecretPromptResult = {
   value: "secret-value",
   delivery: "store",
 };
-let existingMetadata: Record<string, unknown> | undefined;
 let slackConfigResult: SlackChannelConfigResult;
 let slackConfigArgs: Array<(string | undefined)[]>;
-import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
-import * as secureKeysModule from "../../security/secure-keys.js";
 
 let transientInjections: Array<{
   service: string;
@@ -59,16 +64,6 @@ mock.module("../../daemon/handlers/shared.js", () => ({
     async (params: Record<string, unknown>): Promise<SecretPromptResult> => {
       capturedSecretParams = params;
       return secretResult;
-    },
-  ),
-}));
-
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  assertMetadataWritable: () => {},
-  getCredentialMetadata: mock(() => existingMetadata),
-  upsertCredentialMetadata: mock(
-    (service: string, field: string, meta: Record<string, unknown>) => {
-      capturedMetadata = { service, field, ...meta };
     },
   ),
 }));
@@ -138,10 +133,8 @@ function slackResult(
 describe("credentials/prompt route", () => {
   beforeEach(() => {
     capturedSecretParams = undefined;
-    capturedMetadata = undefined;
     secretResult = { value: "secret-value", delivery: "store" };
     setAllowOneTimeSend(true);
-    existingMetadata = undefined;
     slackConfigResult = slackResult({});
     slackConfigArgs = [];
     setSpy.mockClear();
@@ -175,7 +168,9 @@ describe("credentials/prompt route", () => {
     expect(capturedSecretParams?.purpose).toBe("Needed to read issues");
 
     // AND the credential metadata records the usageDescription
-    expect(capturedMetadata?.usageDescription).toBe("Needed to read issues");
+    expect(listCredentialMetadata()[0]?.usageDescription).toBe(
+      "Needed to read issues",
+    );
   });
 
   test("omits purpose when usageDescription is not provided", async () => {
@@ -200,7 +195,7 @@ describe("credentials/prompt route", () => {
     expect(capturedSecretParams?.purpose).toBeUndefined();
 
     // AND no usageDescription is written to metadata
-    expect(capturedMetadata?.usageDescription).toBeUndefined();
+    expect(listCredentialMetadata()[0]?.usageDescription).toBeUndefined();
   });
 
   test("stores a non-slack credential to secure storage and reports the value as received", async () => {
@@ -456,12 +451,10 @@ describe("credentials/prompt route", () => {
      * existing policy untouched.
      */
     // GIVEN a credential already exists with an allowed-tools policy
-    existingMetadata = {
-      service: "github",
-      field: "pat",
+    await upsertCredentialMetadata("github", "pat", {
       allowedTools: ["bash"],
       allowedDomains: ["github.com"],
-    };
+    });
 
     // WHEN it is re-prompted without allowed-tools or allowed-domains
     const result = credentialPromptResponseSchema.parse(
@@ -470,11 +463,11 @@ describe("credentials/prompt route", () => {
       }),
     );
 
-    // THEN the metadata upsert receives undefined for both lists
+    // THEN both policy lists are preserved
     expect(result.ok).toBe(true);
-    expect(capturedMetadata).toBeDefined();
-    expect(capturedMetadata!.allowedTools).toBeUndefined();
-    expect(capturedMetadata!.allowedDomains).toBeUndefined();
+    expect(listCredentialMetadata()[0]).toBeDefined();
+    expect(listCredentialMetadata()[0]!.allowedTools).toEqual(["bash"]);
+    expect(listCredentialMetadata()[0]!.allowedDomains).toEqual(["github.com"]);
   });
 
   test("flags an explicit user cancel distinctly from a failure", async () => {
@@ -636,7 +629,7 @@ describe("credentials/prompt route", () => {
     expect(capturedSecretParams?.injectionTemplates).toEqual([
       { hostPattern: "api.stripe.com", injectionType: "header" },
     ]);
-    expect(capturedMetadata).toBeUndefined();
+    expect(listCredentialMetadata()[0]).toBeUndefined();
 
     // AND nothing was written to secure storage yet
     expect(setSpy).not.toHaveBeenCalled();
@@ -689,10 +682,10 @@ describe("credentials/prompt route", () => {
 
     // THEN the metadata upsert receives the supplied lists verbatim
     expect(result.ok).toBe(true);
-    expect(capturedMetadata!.allowedTools).toEqual([
+    expect(listCredentialMetadata()[0]!.allowedTools).toEqual([
       "make_authenticated_request",
     ]);
-    expect(capturedMetadata!.allowedDomains).toEqual([]);
+    expect(listCredentialMetadata()[0]!.allowedDomains).toEqual([]);
   });
 
   test("redirects the ACP Claude OAuth token to the inline Connect card when the conversation can render it", async () => {

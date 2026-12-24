@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -33,10 +34,21 @@ mock.module("../notifications/guardian-delivery-recorder.js", () => ({
   recordApprovalCardDelivery: recordCardDeliveryMock,
   recordGuardianRequestDeliveries: recordDeliveriesMock,
 }));
-mock.module("./channel-verification-service.js", () => ({
-  getGuardianBinding: () => Promise.resolve(binding),
-}));
 
+useGuardianDeliveryRequests(() =>
+  binding
+    ? [
+        {
+          channelType: "telegram",
+          contactId: "binding-1",
+          address: binding.guardianExternalUserId,
+          externalChatId: "guardian-chat-1",
+          principalId: "prin-guardian",
+          status: "active",
+        },
+      ]
+    : [],
+);
 // No matching conversation, so the card falls back to the user source.
 await initializeDb();
 
