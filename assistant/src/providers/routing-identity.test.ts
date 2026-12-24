@@ -1,4 +1,13 @@
 import assert from "node:assert/strict";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import {
+  clearProviderConnections,
+  seedConnection,
+} from "../__tests__/helpers/provider-connections.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { AssistantConfigSchema } from "../config/schema.js";
+
 /**
  * Guards that a `cadet` provider_connection only takes the provider-agnostic
  * routing path when the resolving profile declares a cloud-routable upstream.
@@ -6,28 +15,14 @@ import assert from "node:assert/strict";
  * is a misconfiguration and must use the normal mismatch recovery/error path,
  * not route as platform auth and silently fall back.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { AssistantConfigSchema } from "../config/schema.js";
-import { initializeDb } from "../persistence/db-init.js";
-
-await initializeDb();
+useWorkspaceDatabase();
 
 type Connection = {
   name: string;
   provider: string;
   auth: { type: string; credential?: string };
 };
-
-const fakeConnections = new Map<string, Connection>();
-let listResult: Connection[] = [];
-mock.module("./inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) =>
-    fakeConnections.get(name) ?? null,
-  listConnections: (_db: unknown, _filter?: { provider?: string }) =>
-    listResult,
-  canonicalCadetConnection: () => ({ ...cadetConn }),
-}));
 
 const resolveCalls: Array<{
   connection: Connection;
@@ -62,8 +57,8 @@ const cadetConn: Connection = {
 
 function reset(): void {
   resolveCalls.length = 0;
-  fakeConnections.clear();
-  listResult = [];
+  clearProviderConnections();
+
   resolveResult = undefined;
 }
 
@@ -71,7 +66,7 @@ describe("cadet connection mismatch handling", () => {
   beforeEach(reset);
 
   test("managed-routable provider routes with providerOverride", async () => {
-    fakeConnections.set("cadet", cadetConn);
+    seedConnection(cadetConn);
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,
@@ -89,8 +84,8 @@ describe("cadet connection mismatch handling", () => {
   });
 
   test("non-cloud provider with no recovery throws provider_mismatch", async () => {
-    fakeConnections.set("cadet", cadetConn);
-    listResult = []; // no openrouter connection to recover to
+    seedConnection(cadetConn);
+    // no openrouter connection to recover to
     let caught: unknown;
     try {
       await tryResolveProviderForConnectionName(
@@ -112,14 +107,12 @@ describe("cadet connection mismatch handling", () => {
   });
 
   test("non-cloud provider auto-recovers to a real connection (no override)", async () => {
-    fakeConnections.set("cadet", cadetConn);
-    listResult = [
-      {
-        name: "openrouter-personal",
-        provider: "openrouter",
-        auth: { type: "api_key", credential: "credential/openrouter/api_key" },
-      },
-    ];
+    seedConnection(cadetConn);
+    seedConnection({
+      name: "openrouter-personal",
+      provider: "openrouter",
+      auth: { type: "api_key", credential: "credential/openrouter/api_key" },
+    });
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,
@@ -149,7 +142,7 @@ describe("user-owned connection claiming the cadet name", () => {
   test("routes through platform auth, not the claiming row", async () => {
     // The row's provider equals the model's upstream, so plain provider
     // equality would have accepted it and billed the user's own key.
-    fakeConnections.set("cadet", userOwnedOpenai);
+    seedConnection(userOwnedOpenai);
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,
@@ -163,18 +156,16 @@ describe("user-owned connection claiming the cadet name", () => {
   });
 
   test("does not reroute onto another BYOK row for the upstream", async () => {
-    fakeConnections.set("cadet", {
+    seedConnection({
       name: "cadet",
       provider: "anthropic",
       auth: { type: "api_key", credential: "credential/anthropic/api_key" },
     });
-    listResult = [
-      {
-        name: "openai-personal",
-        provider: "openai",
-        auth: { type: "api_key", credential: "credential/openai/api_key" },
-      },
-    ];
+    seedConnection({
+      name: "openai-personal",
+      provider: "openai",
+      auth: { type: "api_key", credential: "credential/openai/api_key" },
+    });
     await tryResolveProviderForConnectionName(
       "cadet",
       config,
@@ -186,7 +177,7 @@ describe("user-owned connection claiming the cadet name", () => {
   });
 
   test("an unavailable platform is a soft miss, not a fall-through", async () => {
-    fakeConnections.set("cadet", userOwnedOpenai);
+    seedConnection(userOwnedOpenai);
     resolveResult = null; // not signed in to the cloud
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
@@ -204,7 +195,7 @@ describe("user-owned connection claiming the cadet name", () => {
     // concrete upstream over a cloud profile: provider is the upstream, the
     // cloud connection survives. The legacy config of the same shape (a BYOK
     // profile pointing at a row named `cadet`) resolves the same way.
-    fakeConnections.set("cadet", userOwnedOpenai);
+    seedConnection(userOwnedOpenai);
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,

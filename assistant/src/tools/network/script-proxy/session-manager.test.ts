@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import * as http from "node:http";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { useCredentialRecords } from "../../../__tests__/helpers/credential-records.js";
 import { useMemorySecureKeyMap } from "../../../__tests__/helpers/secure-keys.js";
 import {
   createSafeLogEntry,
@@ -8,8 +13,9 @@ import {
 } from "../../../outbound-proxy/index.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import type { CredentialMetadata } from "../../credentials/metadata-store.js";
+import { deleteCredentialMetadata } from "../../credentials/metadata-store.js";
 import type { CredentialInjectionTemplate } from "../../credentials/policy-types.js";
-import type { ResolvedCredential } from "../../credentials/resolve.js";
+import { resolveById } from "../../credentials/resolve.js";
 import {
   createSession,
   getActiveSession,
@@ -20,69 +26,33 @@ import {
   stopSession,
 } from "./session-manager.js";
 
-// ── Mocks ────────────────────────────────────────────────────────────
-
-// Stub ensureLocalCA so tests never run openssl
-mock.module("../../../outbound-proxy/certs.js", () => ({
-  ensureLocalCA: async () => {},
-  ensureCombinedCABundle: async () => null,
-  issueLeafCert: async () => ({ cert: "", key: "" }),
-  getCAPath: (dataDir: string) => `${dataDir}/proxy-ca/ca.pem`,
-  getCombinedCAPath: (dataDir: string) =>
-    `${dataDir}/proxy-ca/combined-ca-bundle.pem`,
-}));
-
-// Track resolveById return values per credential ID
-let resolveByIdResults = new Map<string, ResolvedCredential | undefined>();
-let resolveByServiceFieldResults = new Map<
-  string,
-  ResolvedCredential | undefined
->();
-let credentialMetadataList: CredentialMetadata[] = [];
-
-mock.module("../../credentials/resolve.js", () => ({
-  resolveById: (credentialId: string) => resolveByIdResults.get(credentialId),
-  resolveByServiceField: (service: string, field: string) =>
-    resolveByServiceFieldResults.get(`${service}:${field}`),
-  resolveForDomain: () => [],
-}));
-
-mock.module("../../credentials/metadata-store.js", () => ({
-  listCredentialMetadata: () => credentialMetadataList,
-}));
+const DATA_DIR = mkdtempSync(join(tmpdir(), "cadet-session-"));
+afterAll(() => rmSync(DATA_DIR, { recursive: true, force: true }));
+const seedRecords = useCredentialRecords();
 
 const secureKeyValues = useMemorySecureKeyMap();
 
 afterEach(async () => {
   await stopAllSessions();
-  resolveByIdResults = new Map();
-  resolveByServiceFieldResults = new Map();
+
   secureKeyValues.clear();
-  credentialMetadataList = [];
 });
 
-function makeResolved(
+function credentialRecord(
   credentialId: string,
   templates: CredentialInjectionTemplate[],
   service = "test-service",
   field = "api-key",
-): ResolvedCredential {
+): CredentialMetadata {
   return {
     credentialId,
     service,
     field,
-    storageKey: credentialKey(service, field),
+    allowedTools: [],
+    allowedDomains: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     injectionTemplates: templates,
-    metadata: {
-      credentialId,
-      service,
-      field,
-      allowedTools: [],
-      allowedDomains: [],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      injectionTemplates: templates,
-    },
   };
 }
 
@@ -285,8 +255,6 @@ describe("session-manager", () => {
   // ── MITM handler wiring tests ──────────────────────────────────────
 
   describe("MITM handler wiring", () => {
-    const DATA_DIR = "/tmp/cadet-test-mitm";
-
     test("session without credential IDs creates proxy without MITM handler", async () => {
       // No credential IDs and no dataDir — plain tunnel proxy
       const session = createSession(CONV_ID, []);
@@ -297,9 +265,8 @@ describe("session-manager", () => {
 
     test("session with credential IDs but no dataDir creates proxy without MITM handler", async () => {
       // Credential IDs present but no dataDir — MITM path is skipped
-      resolveByIdResults.set(
-        "cred-fal",
-        makeResolved("cred-fal", [makeTemplate("*.fal.ai")]),
+      await seedRecords(
+        credentialRecord("cred-fal", [makeTemplate("*.fal.ai")]),
       );
 
       const session = createSession(CONV_ID, ["cred-fal"]);
@@ -309,9 +276,8 @@ describe("session-manager", () => {
     });
 
     test("session with credential IDs and dataDir creates proxy with MITM handler", async () => {
-      resolveByIdResults.set(
-        "cred-fal",
-        makeResolved("cred-fal", [makeTemplate("*.fal.ai")]),
+      await seedRecords(
+        credentialRecord("cred-fal", [makeTemplate("*.fal.ai")]),
       );
 
       const session = createSession(CONV_ID, ["cred-fal"], undefined, DATA_DIR);
@@ -322,7 +288,7 @@ describe("session-manager", () => {
 
     test("session with credential IDs that have no templates creates proxy without MITM", async () => {
       // resolveById returns a credential with no injection templates
-      resolveByIdResults.set("cred-empty", makeResolved("cred-empty", []));
+      await seedRecords(credentialRecord("cred-empty", []));
 
       const session = createSession(
         CONV_ID,
@@ -590,7 +556,6 @@ function proxyRequest(
 
 describe("policyCallback credential injection", () => {
   const CONV_ID = "conv-injection-test";
-  const DATA_DIR = "/tmp/cadet-injection-test";
 
   test("matched credential injects Authorization header via policyCallback", async () => {
     // Set up a local echo server so we can inspect what headers the proxy
@@ -606,9 +571,9 @@ describe("policyCallback credential injection", () => {
 
     try {
       const tpl = makeTemplate("127.0.0.1", "Authorization", "Key ");
-      const resolved = makeResolved("cred-local", [tpl]);
-      resolveByIdResults.set("cred-local", resolved);
-      credentialMetadataList.push(resolved.metadata);
+      const resolved = credentialRecord("cred-local", [tpl]);
+
+      await seedRecords(resolved);
       secureKeyValues.set(
         credentialKey("test-service", "api-key"),
         "fal_secretvalue123",
@@ -647,9 +612,9 @@ describe("policyCallback credential injection", () => {
 
     try {
       const tpl = makeTemplate("127.0.0.1", "Authorization", "Bearer ");
-      const resolved = makeResolved("cred-bearer", [tpl]);
-      resolveByIdResults.set("cred-bearer", resolved);
-      credentialMetadataList.push(resolved.metadata);
+      const resolved = credentialRecord("cred-bearer", [tpl]);
+
+      await seedRecords(resolved);
       secureKeyValues.set(
         credentialKey("test-service", "api-key"),
         "tok_abc123",
@@ -687,9 +652,9 @@ describe("policyCallback credential injection", () => {
 
     try {
       const tpl = makeTemplate("127.0.0.1");
-      const resolved = makeResolved("cred-missing", [tpl]);
-      resolveByIdResults.set("cred-missing", resolved);
-      credentialMetadataList.push(resolved.metadata);
+      const resolved = credentialRecord("cred-missing", [tpl]);
+
+      await seedRecords(resolved);
       // Do NOT set secureKeyValues — simulates missing secret
 
       const session = createSession(
@@ -715,7 +680,7 @@ describe("policyCallback credential injection", () => {
     }
   });
 
-  test("unresolvable credential ID is blocked", async () => {
+  test("a session with a deleted credential cannot use another credential for the same host", async () => {
     const echo = http.createServer((_req, res) => {
       res.writeHead(200);
       res.end("ok");
@@ -725,10 +690,10 @@ describe("policyCallback credential injection", () => {
 
     try {
       const tpl = makeTemplate("127.0.0.1");
-      const resolved = makeResolved("cred-vanish", [tpl]);
+      const resolved = credentialRecord("cred-vanish", [tpl]);
       // Register the credential so the session builds templates during startSession
-      resolveByIdResults.set("cred-vanish", resolved);
-      credentialMetadataList.push(resolved.metadata);
+
+      await seedRecords(resolved);
 
       const session = createSession(
         CONV_ID,
@@ -737,8 +702,9 @@ describe("policyCallback credential injection", () => {
         DATA_DIR,
       );
 
-      // Remove the resolution so the policyCallback's resolveById fails at request time
-      resolveByIdResults.delete("cred-vanish");
+      // The host still requires credentials, but the only remaining one is outside the session.
+      await deleteCredentialMetadata(resolved.service, resolved.field);
+      await seedRecords(credentialRecord("other", [tpl], "other-service"));
 
       const started = await startSession(session.id);
 
@@ -747,7 +713,6 @@ describe("policyCallback credential injection", () => {
         `http://127.0.0.1:${echoPort}/test`,
       );
 
-      // Unresolvable credentials are blocked (fail-closed)
       expect(status).toBe(403);
     } finally {
       echo.close();
@@ -768,8 +733,8 @@ describe("MITM rewriteCallback credential injection", () => {
     const { minimatch } = await import("minimatch");
 
     const tpl = makeTemplate("*.fal.ai", "authorization", "Key ");
-    const resolved = makeResolved("cred-fal", [tpl]);
-    resolveByIdResults.set("cred-fal", resolved);
+    const resolved = credentialRecord("cred-fal", [tpl]);
+    await seedRecords(resolved);
     secureKeyValues.set(credentialKey("test-service", "api-key"), "fal_secret");
 
     const templates = new Map([["cred-fal", [tpl]]]);
@@ -787,7 +752,7 @@ describe("MITM rewriteCallback credential injection", () => {
           continue;
         }
 
-        const res = resolveByIdResults.get(credId);
+        const res = resolveById(credId);
         if (!res) {
           continue;
         }
@@ -816,7 +781,7 @@ describe("MITM rewriteCallback credential injection", () => {
     const { minimatch } = await import("minimatch");
 
     const tpl = makeTemplate("*.fal.ai", "authorization", "Key ");
-    resolveByIdResults.set("cred-fal", makeResolved("cred-fal", [tpl]));
+    await seedRecords(credentialRecord("cred-fal", [tpl]));
     secureKeyValues.set(credentialKey("test-service", "api-key"), "fal_secret");
 
     const templates = new Map([["cred-fal", [tpl]]]);
@@ -908,7 +873,6 @@ describe("injected header values never appear in sanitized log entries", () => {
 
 describe("composeWith injection", () => {
   const CONV_ID = "conv-compose-test";
-  const DATA_DIR = "/tmp/cadet-compose-test";
 
   test("composes two credential values with separator via policyCallback", async () => {
     let receivedHeaders: http.IncomingHttpHeaders = {};
@@ -930,22 +894,22 @@ describe("composeWith injection", () => {
         composeWith: { service: "twilio", field: "auth_token", separator: ":" },
       };
 
-      const primaryResolved = makeResolved(
+      const primaryResolved = credentialRecord(
         "cred-primary",
         [tpl],
         "twilio",
         "account_sid",
       );
-      resolveByIdResults.set("cred-primary", primaryResolved);
-      credentialMetadataList.push(primaryResolved.metadata);
 
-      const composedResolved = makeResolved(
+      await seedRecords(primaryResolved);
+
+      const composedResolved = credentialRecord(
         "cred-composed",
         [],
         "twilio",
         "auth_token",
       );
-      resolveByServiceFieldResults.set("twilio:auth_token", composedResolved);
+      await seedRecords(composedResolved);
 
       secureKeyValues.set(credentialKey("twilio", "account_sid"), "ACtest123");
       secureKeyValues.set(credentialKey("twilio", "auth_token"), "secret456");
@@ -991,17 +955,17 @@ describe("composeWith injection", () => {
         composeWith: { service: "twilio", field: "auth_token", separator: ":" },
       };
 
-      const primaryResolved = makeResolved(
+      const primaryResolved = credentialRecord(
         "cred-primary",
         [tpl],
         "twilio",
         "account_sid",
       );
-      resolveByIdResults.set("cred-primary", primaryResolved);
-      credentialMetadataList.push(primaryResolved.metadata);
+
+      await seedRecords(primaryResolved);
       secureKeyValues.set(credentialKey("twilio", "account_sid"), "ACtest123");
 
-      // Do NOT register the composed credential in resolveByServiceFieldResults
+      // Do NOT register the composed credential in CES
 
       const session = createSession(
         CONV_ID,
@@ -1043,9 +1007,9 @@ describe("composeWith injection", () => {
         valueTransform: "base64",
       };
 
-      const resolved = makeResolved("cred-b64", [tpl]);
-      resolveByIdResults.set("cred-b64", resolved);
-      credentialMetadataList.push(resolved.metadata);
+      const resolved = credentialRecord("cred-b64", [tpl]);
+
+      await seedRecords(resolved);
       secureKeyValues.set(
         credentialKey("test-service", "api-key"),
         "plaintext",
@@ -1087,24 +1051,24 @@ describe("composeWith injection", () => {
         composeWith: { service: "twilio", field: "auth_token", separator: ":" },
       };
 
-      const primaryResolved = makeResolved(
+      const primaryResolved = credentialRecord(
         "cred-primary",
         [tpl],
         "twilio",
         "account_sid",
       );
-      resolveByIdResults.set("cred-primary", primaryResolved);
-      credentialMetadataList.push(primaryResolved.metadata);
+
+      await seedRecords(primaryResolved);
       secureKeyValues.set(credentialKey("twilio", "account_sid"), "ACtest123");
 
       // Composed credential metadata resolves, but no secret value stored
-      const composedResolved = makeResolved(
+      const composedResolved = credentialRecord(
         "cred-composed",
         [],
         "twilio",
         "auth_token",
       );
-      resolveByServiceFieldResults.set("twilio:auth_token", composedResolved);
+      await seedRecords(composedResolved);
       // Do NOT set secureKeyValues for credentialKey("twilio", "auth_token")
 
       const session = createSession(
@@ -1151,25 +1115,22 @@ describe("composeWith injection", () => {
         },
       };
 
-      const primaryResolved = makeResolved(
+      const primaryResolved = credentialRecord(
         "cred-raw-primary",
         [tpl],
         "my-service",
         "primary-key",
       );
-      resolveByIdResults.set("cred-raw-primary", primaryResolved);
-      credentialMetadataList.push(primaryResolved.metadata);
 
-      const composedResolved = makeResolved(
+      await seedRecords(primaryResolved);
+
+      const composedResolved = credentialRecord(
         "cred-raw-composed",
         [],
         "my-service",
         "secondary-key",
       );
-      resolveByServiceFieldResults.set(
-        "my-service:secondary-key",
-        composedResolved,
-      );
+      await seedRecords(composedResolved);
 
       secureKeyValues.set(credentialKey("my-service", "primary-key"), "value1");
       secureKeyValues.set(

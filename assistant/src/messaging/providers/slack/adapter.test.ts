@@ -1,50 +1,42 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { seedSlackOAuth } from "../../../__tests__/helpers/slack-oauth.js";
+import {
+  deleteContact,
+  upsertContact,
+} from "../../../contacts/contact-store.js";
 import type { OAuthConnection } from "../../../oauth/connection.js";
 import {
   ensureManualTokenConnection,
   removeManualTokenConnection,
 } from "../../../oauth/manual-token-connection.js";
+import {
+  deleteConnection,
+  getActiveConnections,
+} from "../../../oauth/oauth-store.js";
 import { startOAuthProviders } from "../../../oauth/start.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import { setSecureKeyBackendForTesting } from "../../../security/secure-keys.js";
-
-await initializeDb();
-startOAuthProviders();
-
-afterEach(() => {
-  setSecureKeyBackendForTesting(undefined);
-});
-
-const BOT_TOKEN = "xoxb-BOT";
-
-const OAUTH_FALLBACK_SENTINEL = "OAUTH_FALLBACK_NOT_STUBBED";
-const resolveOAuthConnectionMock = mock(
-  async (
-    _provider: string,
-    _opts?: { account?: string },
-  ): Promise<OAuthConnection> => {
-    throw new Error(OAUTH_FALLBACK_SENTINEL);
-  },
-);
-mock.module("../../../oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: resolveOAuthConnectionMock,
-}));
-
-const findContactChannelMock = mock((): unknown => undefined);
-
-mock.module("../../../contacts/contact-store.js", () => ({
-  findContactChannel: findContactChannelMock,
-}));
-
 import {
   __resetSlackMentionCachesForTests,
   resolveSlackBotUserId,
   slackProvider,
   withSlackBotToken,
 } from "./adapter.js";
+
+await initializeDb();
+startOAuthProviders();
+
+afterEach(() => {
+  for (const connection of getActiveConnections("slack")) {
+    deleteConnection(connection.id);
+  }
+  setSecureKeyBackendForTesting(undefined);
+});
+
+const BOT_TOKEN = "xoxb-BOT";
 
 const originalFetch = globalThis.fetch;
 let userInfoCalls: string[] = [];
@@ -451,7 +443,7 @@ describe("Slack adapter mention rendering", () => {
     useMemorySecureKeys({
       [credentialKey("slack_channel", "bot_token")]: BOT_TOKEN,
     });
-    findContactChannelMock.mockClear();
+    deleteContact("saved-sender");
 
     installFetchStub();
     await slackProvider.resolveConnection!();
@@ -559,9 +551,11 @@ describe("Slack adapter mention rendering", () => {
   });
 
   test("getHistory prefers contact display names while still fetching Slack timezone facts", async () => {
-    findContactChannelMock.mockImplementationOnce(() => ({
-      contact: { displayName: "Saved Sender" },
-    }));
+    upsertContact({
+      id: "saved-sender",
+      displayName: "Saved Sender",
+      channels: [{ type: "slack", address: "USENDER" }],
+    });
 
     const messages = await slackProvider.getHistory(
       undefined,
@@ -828,24 +822,10 @@ function tokenRoutingResponse(url: string): Record<string, unknown> {
 
 const USER_TOKEN = "xoxp-USER";
 
-function makeTokenConnection(account: string, token: string): OAuthConnection {
-  return {
-    id: `conn-${account}`,
-    provider: "slack",
-    accountInfo: account,
-    request: async () => ({ status: 200, headers: {}, body: { ok: true } }),
-    withToken: async <T>(fn: (rawToken: string) => Promise<T>) => fn(token),
-  };
-}
-
 describe("Slack adapter token routing", () => {
   beforeEach(async () => {
     await ensureManualTokenConnection("slack");
     captured.length = 0;
-    resolveOAuthConnectionMock.mockReset();
-    resolveOAuthConnectionMock.mockImplementation(async () => {
-      throw new Error(OAUTH_FALLBACK_SENTINEL);
-    });
 
     useMemorySecureKeys({
       [credentialKey("slack_channel", "bot_token")]: BOT_TOKEN,
@@ -987,28 +967,21 @@ describe("Slack adapter token routing", () => {
   });
 
   test("user-token only (no bot token): falls through to the OAuth path", async () => {
-    // Edge case: if only a user token is stored with no bot token, we do NOT
-    // have Socket Mode credentials, so resolveConnection() falls through to
-    // the legacy OAuth path. The mocked resolveOAuthConnection throws, which
-    // documents current behavior — user-token-only without an OAuth
-    // connection is not a supported install configuration.
+    removeManualTokenConnection("slack");
     useMemorySecureKeys({
       [credentialKey("slack_channel", "user_token")]: USER_TOKEN,
     });
 
     await expect(slackProvider.resolveConnection!()).rejects.toThrow(
-      OAUTH_FALLBACK_SENTINEL,
+      "No OAuth connection found",
     );
   });
 
   test("raw bot token helper resolves the requested OAuth account even when cache is warm", async () => {
     useMemorySecureKeys();
-    resolveOAuthConnectionMock.mockImplementation(
-      async (_provider: string, opts?: { account?: string }) => {
-        const account = opts?.account ?? "default";
-        return makeTokenConnection(account, `token-${account}`);
-      },
-    );
+    removeManualTokenConnection("slack");
+    await seedSlackOAuth("workspace-a", "token-workspace-a");
+    await seedSlackOAuth("workspace-b", "token-workspace-b");
 
     await slackProvider.resolveConnection!("workspace-a");
 
@@ -1017,9 +990,6 @@ describe("Slack adapter token routing", () => {
     });
 
     expect(result).toBe("token-workspace-b");
-    expect(resolveOAuthConnectionMock).toHaveBeenCalledWith("slack", {
-      account: "workspace-b",
-    });
   });
 
   test("bot id resolver maps Slack bot ids through the bot token", async () => {

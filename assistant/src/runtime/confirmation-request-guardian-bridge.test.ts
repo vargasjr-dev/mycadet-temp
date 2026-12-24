@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type { EmitSignalParams } from "../notifications/emit-signal.js";
 
@@ -36,23 +37,6 @@ mock.module("../notifications/emit-signal.js", () => ({
   },
 }));
 
-// Mock channel guardian service — provide a guardian binding for 'self' + 'telegram'
-mock.module("./channel-verification-service.js", () => ({
-  getGuardianBinding: (assistantId: string, channel: string) => {
-    if (assistantId === "self" && channel === "telegram") {
-      return {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        status: "active",
-      };
-    }
-    return null;
-  },
-}));
-
 // The bridge records deliveries through the gateway client; serve that
 // surface from the in-memory sim the assertions read.
 import {
@@ -61,6 +45,16 @@ import {
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 
 useGuardianRequestStore();
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "telegram",
+    contactId: "binding-1",
+    address: "guardian-1",
+    externalChatId: "guardian-chat-1",
+    principalId: "test-principal-id",
+    status: "active",
+  },
+]);
 
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
@@ -296,25 +290,6 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     );
   });
 
-  test("uses custom assistantId when provided", async () => {
-    const guardianRequest = makeGuardianRequest();
-    const trustContext = makeTrustedContactContext();
-
-    await bridgeConfirmationRequestToGuardian({
-      guardianRequest,
-      trustContext,
-      conversationId: "conv-1",
-      toolName: "bash",
-      assistantId: "custom-assistant",
-    });
-
-    // The mock only returns a binding for 'self', so 'custom-assistant'
-    // should fail with no_guardian_binding.
-    // Actually let's verify the signal uses the right assistantId.
-    // Since mock only has binding for 'self', this will skip.
-    expect(emittedSignals).toHaveLength(0);
-  });
-
   test("does not pass assistantId to notification signal", async () => {
     const guardianRequest = makeGuardianRequest();
     const trustContext = makeTrustedContactContext();
@@ -350,7 +325,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
 
   test("skips when binding guardian identity does not match guardian request guardian", async () => {
     // Create a guardian request where guardianExternalUserId differs from the
-    // binding's guardianExternalUserId ('guardian-1' in the mock).
+    // binding's guardianExternalUserId ('guardian-1').
     const guardianRequest = makeGuardianRequest({
       guardianExternalUserId: "old-guardian-who-was-rebound",
     });

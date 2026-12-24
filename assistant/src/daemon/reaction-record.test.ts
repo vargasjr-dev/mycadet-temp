@@ -1,36 +1,29 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll } from "bun:test";
 
 import { z } from "zod";
 
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { providerMessageMetadataSchema } from "../messaging/provider-message-metadata.js";
 import { readSlackMetadataFromMessageMetadata } from "../messaging/providers/slack/message-metadata.js";
+import {
+  createConversation,
+  getMessages,
+} from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
 import type { QueuedReactionRecord } from "./reaction-record.js";
 
-let persisted: Array<{
-  conversationId: string;
-  role: string;
-  content: string;
-  metadata: Record<string, unknown> | undefined;
-}> = [];
-let failNext = false;
-const actualCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...actualCrud,
-  addMessage: async (
-    conversationId: string,
-    role: string,
-    content: string,
-    opts?: { metadata?: Record<string, unknown> },
-  ) => {
-    if (failNext) {
-      failNext = false;
-      throw new Error("db closed");
-    }
-    persisted.push({ conversationId, role, content, metadata: opts?.metadata });
-    return { id: `row-${persisted.length}` };
-  },
-}));
-
+useWorkspaceDatabase();
+beforeAll(() => {
+  createConversation({ id: "conv-1" });
+});
+function persisted() {
+  return getMessages("conv-1").map((row) => ({
+    ...row,
+    metadata: jsonObjectSchema.parse(JSON.parse(row.metadata ?? "{}")),
+  }));
+}
 const { persistReactionRecords } = await import("./reaction-record.js");
 const { drainQueuedReactionRecords } =
   await import("./conversation-agent-loop.js");
@@ -51,18 +44,22 @@ function record(
   };
 }
 
+afterEach(() => {
+  getSqlite().exec("DROP TRIGGER IF EXISTS temp.fail_first");
+});
 describe("persistReactionRecords", () => {
   beforeEach(() => {
-    persisted = [];
-    failNext = false;
+    getSqlite().exec("DELETE FROM messages WHERE conversation_id='conv-1'");
   });
 
   test("a neutral-channel record writes the providerMeta envelope", async () => {
     await persistReactionRecords("conv-1", [record()]);
-    expect(persisted).toHaveLength(1);
-    const row = persisted[0]!;
+    expect(persisted()).toHaveLength(1);
+    const row = persisted()[0]!;
     expect(row.role).toBe("assistant");
-    expect(row.content).toBe("[reaction]");
+    expect(row.content).toMatchObject([
+      { type: "reaction", reaction: { emoji: "🎉", selfAuthored: true } },
+    ]);
     expect(row.metadata?.messageKind).toBe("reaction");
     expect(row.metadata?.provenanceTrustClass).toBe("guardian");
     expect(row.metadata?.provenanceSourceChannel).toBe("discord");
@@ -85,7 +82,7 @@ describe("persistReactionRecords", () => {
     await persistReactionRecords("conv-1", [
       record({ channel: "slack", chatId: "C1", messageId: "1700.1" }),
     ]);
-    const row = persisted[0]!;
+    const row = persisted()[0]!;
     expect(row.metadata?.slackMeta).toBeUndefined();
     const envelope = providerMessageMetadataSchema.parse(
       JSON.parse(String(row.metadata?.providerMeta)),
@@ -122,7 +119,7 @@ describe("persistReactionRecords", () => {
     // reaches it: a delivered reaction's record must not depend on the turn
     // finishing cleanly.
     let staleMarked = 0;
-    const owned = [record(), record({ emoji: "👍" })];
+    const owned = [record(), record({ emoji: "👍", emojiName: "👍" })];
     await drainQueuedReactionRecords(
       {
         conversationId: "conv-1",
@@ -132,7 +129,7 @@ describe("persistReactionRecords", () => {
       },
       owned,
     );
-    expect(persisted).toHaveLength(2);
+    expect(persisted()).toHaveLength(2);
     expect(owned).toHaveLength(0);
     expect(staleMarked).toBe(1);
   });
@@ -149,7 +146,7 @@ describe("persistReactionRecords", () => {
       markHistoryStale: () => {},
     };
     await drainQueuedReactionRecords(ctx, []);
-    expect(persisted).toHaveLength(0);
+    expect(persisted()).toHaveLength(0);
     expect(followingTurnQueue).toHaveLength(1);
   });
 
@@ -164,17 +161,22 @@ describe("persistReactionRecords", () => {
       },
       undefined,
     );
-    expect(persisted).toHaveLength(0);
+    expect(persisted()).toHaveLength(0);
     expect(staleMarked).toBe(0);
   });
 
   test("a failed write is logged, not thrown, and later records still persist", async () => {
-    failNext = true;
-    await persistReactionRecords("conv-1", [record(), record({ emoji: "👍" })]);
-    expect(persisted).toHaveLength(1);
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_first BEFORE INSERT ON messages WHEN instr(NEW.metadata,'🎉')>0 BEGIN SELECT RAISE(ABORT,'write failed'); END",
+    );
+    await persistReactionRecords("conv-1", [
+      record(),
+      record({ emoji: "👍", emojiName: "👍" }),
+    ]);
+    expect(persisted()).toHaveLength(1);
     const envelope = z
       .looseObject({ reaction: z.looseObject({ emoji: z.string() }) })
-      .parse(JSON.parse(String(persisted[0]?.metadata?.providerMeta)));
+      .parse(JSON.parse(String(persisted()[0]?.metadata?.providerMeta)));
     expect(envelope.reaction.emoji).toBe("👍");
   });
 });

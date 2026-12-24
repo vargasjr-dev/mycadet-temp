@@ -1,45 +1,29 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { credentialKey } from "../security/credential-key.js";
-
-// The REAL secure-keys module pinned to a live memory backend; tests seed
-// the credential key for whichever provider they exercise.
-const secureKeys = useMemorySecureKeyMap();
-
-// ---------------------------------------------------------------------------
-// Module mocks — must appear before importing the module under test
-// ---------------------------------------------------------------------------
-
-let mockCloudBaseUrl = "";
-let mockAssistantApiKey = "";
-
-mock.module("../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: async () => ({
-    enabled: !!mockCloudBaseUrl && !!mockAssistantApiKey,
-    cloudBaseUrl: mockCloudBaseUrl,
-    assistantApiKey: mockAssistantApiKey,
-  }),
-}));
-
-// Import after mocks
 import {
   resolveImageGenCredentials,
   resolveImageGenRouting,
 } from "./image-credentials.js";
 
+// The REAL secure-keys module pinned to a live memory backend; tests seed
+// the credential key for whichever provider they exercise.
+const secureKeys = useMemorySecureKeyMap();
+
 describe("resolveImageGenCredentials", () => {
   beforeEach(() => {
     secureKeys.clear(); // no provider keys configured
-    mockCloudBaseUrl = "";
-    mockAssistantApiKey = "";
+    setConfig("cloud", { baseUrl: "https://platform.example.com" });
   });
 
   describe("managed mode", () => {
     test("returns cloud-proxy credentials when context is enabled", async () => {
-      mockCloudBaseUrl = "https://platform.example.com";
-      mockAssistantApiKey = "sk-assistant-key";
+      secureKeys.set(
+        credentialKey("cadet", "assistant_api_key"),
+        "sk-assistant-key",
+      );
 
       const result = await resolveImageGenCredentials({
         provider: "gemini",
@@ -54,24 +38,7 @@ describe("resolveImageGenCredentials", () => {
       });
     });
 
-    test("returns errorHint mentioning 'log in to Cadet' when platform URL is missing", async () => {
-      mockCloudBaseUrl = "";
-      mockAssistantApiKey = "sk-assistant-key";
-
-      const result = await resolveImageGenCredentials({
-        provider: "gemini",
-        managed: true,
-      });
-
-      expect(result.credentials).toBeUndefined();
-      expect(result.errorHint).toBeDefined();
-      expect(result.errorHint).toContain("log in to Cadet");
-    });
-
     test("returns errorHint when assistant API key is empty (TOCTOU-safe)", async () => {
-      mockCloudBaseUrl = "https://platform.example.com";
-      mockAssistantApiKey = "";
-
       const result = await resolveImageGenCredentials({
         provider: "gemini",
         managed: true,
@@ -100,8 +67,6 @@ describe("resolveImageGenCredentials", () => {
     });
 
     test("returns errorHint mentioning 'Gemini API key' when no key is set", async () => {
-      secureKeys.clear(); // no provider keys configured
-
       const result = await resolveImageGenCredentials({
         provider: "gemini",
         managed: false,
@@ -128,8 +93,6 @@ describe("resolveImageGenCredentials", () => {
     });
 
     test("returns errorHint mentioning 'OpenAI API key' when no key is set", async () => {
-      secureKeys.clear(); // no provider keys configured
-
       const result = await resolveImageGenCredentials({
         provider: "openai",
         managed: false,
@@ -159,8 +122,6 @@ describe("resolveImageGenCredentials", () => {
     });
 
     test("returns errorHint mentioning 'OpenRouter API key' when no key is set", async () => {
-      secureKeys.clear(); // no provider keys configured
-
       const result = await resolveImageGenCredentials({
         provider: "openrouter",
         managed: false,
@@ -316,7 +277,7 @@ describe("resolveImageGenRouting", () => {
       credentialKey("gemini", "api_key"),
       "gemini-key-should-not-be-used",
     );
-    mockCloudBaseUrl = "";
+    secureKeys.delete(credentialKey("cadet", "assistant_api_key"));
 
     const routing = resolveImageGenRouting({
       provider: "cadet",

@@ -65,7 +65,7 @@ import { truncate } from "../util/truncate.js";
 export type TunnelProbeResult =
   | { kind: "healthy"; assistantId?: string; assistantName?: string }
   | { kind: "unreachable"; detail: string }
-  | { kind: "unpairable"; detail?: string }
+  | { kind: "unpairable"; detail: string }
   | { kind: "foreign"; assistantId?: string; assistantName?: string };
 
 const DEFAULT_TIMEOUT_MS = 4_000;

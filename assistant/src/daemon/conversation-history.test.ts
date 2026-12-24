@@ -13,7 +13,11 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { anthropicStream } from "../__tests__/helpers/anthropic-stream.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { _resetQdrantBreaker } from "../persistence/embeddings/qdrant-circuit-breaker.js";
+import { AnthropicProvider } from "../providers/anthropic/client.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 
 // ── Module mocks (must precede imports of the module under test) ─────
@@ -340,60 +344,12 @@ describe("ensureToolPairing with server_tool_use / web_search_tool_result", () =
 
   let lastStreamParams: Record<string, unknown> | null = null;
 
-  const fakeResponse = {
-    content: [{ type: "text", text: "Done" }],
-    model: "claude-sonnet-4-6",
-    usage: {
-      input_tokens: 100,
-      output_tokens: 20,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
-    },
-    stop_reason: "end_turn",
-  };
-
-  class FakeAPIError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.name = "APIError";
-    }
-  }
-
-  // We need to mock the Anthropic SDK for this test
-  mock.module("@anthropic-ai/sdk", () => ({
-    default: class MockAnthropic {
-      static APIError = FakeAPIError;
-      constructor(_args: Record<string, unknown>) {}
-      beta = {
-        messages: {
-          stream: (
-            params: Record<string, unknown>,
-            _options?: Record<string, unknown>,
-          ) => {
-            lastStreamParams = JSON.parse(JSON.stringify(params));
-            const handlers: Record<string, ((...args: unknown[]) => void)[]> =
-              {};
-            return {
-              on(event: string, cb: (...args: unknown[]) => void) {
-                (handlers[event] ??= []).push(cb);
-                return this;
-              },
-              async finalMessage() {
-                return fakeResponse;
-              },
-            };
-          },
-        },
-      };
-    },
-  }));
-
-  // Import after mocking
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { AnthropicProvider } = require("../providers/anthropic/client.js");
-
+  beforeEach(() => {
+    mockHttp().on("/messages", ({ body }) => {
+      lastStreamParams = jsonObjectSchema.parse(body);
+      return anthropicStream([{ type: "text", text: "Done" }]);
+    });
+  });
   test("matched server_tool_use + web_search_tool_result pairs pass through ensureToolPairing", async () => {
     const provider = new AnthropicProvider("sk-ant-test", "claude-sonnet-4-6");
 

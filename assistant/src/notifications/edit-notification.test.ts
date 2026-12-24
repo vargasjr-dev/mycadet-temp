@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useLexicalIndexQueue } from "../__tests__/helpers/lexical-index-queue.js";
 import { FeedItem } from "../api/responses/notification-inbox.js";
 import { getDb, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
@@ -12,6 +13,8 @@ import {
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
 import type { NotificationDeliveryRow } from "./deliveries-store.js";
+
+const { openQueue, queuedMessages } = useLexicalIndexQueue();
 
 // ── Module mocks ───────────────────────────────────────────────────────
 //
@@ -74,13 +77,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   // owned-message rewrite. The write paths never run under an edit.
   addMessage: async () => ({ id: "msg-unused" }),
   getConversation: () => null,
-}));
-
-const reindexedMessageIds: string[] = [];
-mock.module("../persistence/job-handlers/message-lexical.js", () => ({
-  enqueueLexicalIndexForMessage: (messageId: string) => {
-    reindexedMessageIds.push(messageId);
-  },
 }));
 
 const staleMarkedConversations: string[] = [];
@@ -179,7 +175,7 @@ beforeEach(() => {
   renderedCopyPatches.length = 0;
   adapterUpdates.length = 0;
   messageRewrites.length = 0;
-  reindexedMessageIds.length = 0;
+  openQueue();
   staleMarkedConversations.length = 0;
   for (const id of ["conv-chat-home", "conv-source-1"]) {
     registry.register(id, {
@@ -361,7 +357,7 @@ describe("editNotification", () => {
       messageId: "row-42",
       content: "Done in 4 minutes",
     });
-    expect(reindexedMessageIds).toEqual(["row-42"]);
+    expect(queuedMessages()).toEqual(["row-42"]);
     expect(staleMarkedConversations).toEqual(["conv-chat-home"]);
   });
 
@@ -381,7 +377,7 @@ describe("editNotification", () => {
     });
 
     expect(messageRewrites.some((r) => r.messageId === "row-42")).toBe(false);
-    expect(reindexedMessageIds).toEqual([]);
+    expect(queuedMessages()).toEqual([]);
     expect(staleMarkedConversations).toEqual([]);
   });
 

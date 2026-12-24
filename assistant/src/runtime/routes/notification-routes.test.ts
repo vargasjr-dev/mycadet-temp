@@ -1,11 +1,4 @@
 import assert from "node:assert/strict";
-/**
- * Unit tests for the `/v1/notifications/inbox` HTTP route handlers.
- *
- * These tests drive the handler functions directly (bypassing the
- * router) so they exercise the handler logic — validation, filtering,
- * and 404 vs 500 distinction — without needing a live HTTP server.
- */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,11 +12,24 @@ import {
   NotificationInboxResponseSchema,
 } from "../../api/responses/notification-inbox.js";
 import { getDb, getSqlite, resetDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { migrateNotificationInbox } from "../../persistence/migrations/392-notification-inbox.js";
+import {
+  conversations,
+  messages,
+} from "../../persistence/schema/conversations.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../assistant-event-hub.js";
+
+/**
+ * Unit tests for the `/v1/notifications/inbox` HTTP route handlers.
+ *
+ * These tests drive the handler functions directly (bypassing the
+ * router) so they exercise the handler logic — validation, filtering,
+ * and 404 vs 500 distinction — without needing a live HTTP server.
+ */
 
 // ─── Module mocks ──────────────────────────────────────────────────────────
 // Stub the assistantEventHub so the feed writer's SSE publish does not
@@ -33,50 +39,6 @@ const publishSpy = mock<(event: unknown) => Promise<void>>(async () => {});
 setBroadcastOverrideForTesting(() => {});
 setHubPublishOverrideForTesting(publishSpy);
 
-// Stub conversation CRUD so we don't spin up a real sqlite DB.
-const createdConversations: Array<{ id: string; title?: string | null }> = [];
-const addedMessages: Array<{
-  conversationId: string;
-  role: string;
-  content: string;
-}> = [];
-let createConversationShouldThrow = false;
-
-const realConversationCrud =
-  await import("../../persistence/conversation-crud.js");
-mock.module("../../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  createConversation: (opts: unknown) => {
-    if (createConversationShouldThrow) {
-      throw new Error("synthetic createConversation failure");
-    }
-    const title =
-      typeof opts === "string"
-        ? opts
-        : (z
-            .looseObject({ title: z.string().optional() })
-            .optional()
-            .parse(opts)?.title ?? null);
-    const id = `conv-${createdConversations.length + 1}`;
-    const conv = { id, title };
-    createdConversations.push(conv);
-    return conv;
-  },
-  addMessage: async (conversationId: string, role: string, content: string) => {
-    addedMessages.push({ conversationId, role, content });
-    return { id: `msg-${addedMessages.length}` };
-  },
-  // Stub the message reader surface transitively required by other
-  // modules that route through conversation-crud. The notification-inbox route
-  // paths don't consult it directly, but Bun's ESM mock needs the named
-  // export to exist so transitive `import { getMessages }` resolves.
-  getMessages: () => [],
-  getMessagesPaginated: () => ({ messages: [], hasMore: false }),
-  getMessageById: () => null,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-// Dynamic imports so module mocks are wired before evaluation.
 const {
   handleBulkSetFeedItemStatus: _handleBulkSetFeedItemStatus,
   handleGetNotificationInbox,
@@ -172,9 +134,6 @@ beforeEach(() => {
   resetDb();
   migrateNotificationInbox(getDb());
   publishSpy.mockClear();
-  createdConversations.length = 0;
-  addedMessages.length = 0;
-  createConversationShouldThrow = false;
 });
 
 afterEach(() => {
@@ -306,6 +265,9 @@ describe("handlePatchFeedItem", () => {
 // ─── handlePostFeedAction ──────────────────────────────────────────────────
 
 describe("handlePostFeedAction", () => {
+  beforeEach(async () => {
+    await initializeDb();
+  });
   test("creates a conversation pre-seeded with the action prompt", async () => {
     await seedInbox([
       makeItem({
@@ -334,14 +296,16 @@ describe("handlePostFeedAction", () => {
     const body = z
       .looseObject({ conversationId: z.string() })
       .parse(await res.json());
-    expect(body.conversationId).toBe("conv-1");
+    const createdConversations = getDb().select().from(conversations).all();
+    const addedMessages = getDb().select().from(messages).all();
+    expect(body.conversationId).toBe(createdConversations[0]?.id);
 
     expect(createdConversations).toHaveLength(1);
     expect(createdConversations[0]!.title).toBe("Reply");
 
     expect(addedMessages).toHaveLength(1);
     expect(addedMessages[0]!.role).toBe("user");
-    expect(addedMessages[0]!.conversationId).toBe("conv-1");
+    expect(addedMessages[0]!.conversationId).toBe(body.conversationId);
     const content = z
       .array(z.looseObject({ type: z.string(), text: z.string() }))
       .parse(JSON.parse(addedMessages[0]!.content));
@@ -360,7 +324,7 @@ describe("handlePostFeedAction", () => {
       "reply",
     );
     expect(res.status).toBe(404);
-    expect(createdConversations).toHaveLength(0);
+    expect(getDb().select().from(conversations).all()).toHaveLength(0);
   });
 
   test("404 when the action id is unknown on a real item", async () => {
@@ -382,7 +346,7 @@ describe("handlePostFeedAction", () => {
       "archive",
     );
     expect(res.status).toBe(404);
-    expect(createdConversations).toHaveLength(0);
+    expect(getDb().select().from(conversations).all()).toHaveLength(0);
   });
 
   test("500 when createConversation throws", async () => {
@@ -392,7 +356,9 @@ describe("handlePostFeedAction", () => {
         actions: [{ id: "reply", label: "Reply", prompt: "hi" }],
       }),
     ]);
-    createConversationShouldThrow = true;
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_create BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'conversation write failed'); END",
+    );
 
     const res = await handlePostFeedAction(
       new Request(

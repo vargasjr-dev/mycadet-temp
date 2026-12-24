@@ -1,10 +1,3 @@
-/**
- * Verifies the retroactive credential transcript scrub engine: stored
- * credential values are removed from recent DB message rows (text blocks,
- * tool_use inputs, tool_result content, legacy plain-string rows) and from
- * resident in-memory conversation histories, with lexical reindex and
- * disk-view rebuild side effects — and the function never throws.
- */
 import {
   afterAll,
   beforeAll,
@@ -19,12 +12,22 @@ import { z } from "zod";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useLexicalIndexQueue } from "../__tests__/helpers/lexical-index-queue.js";
 import { useTestDatabases } from "../__tests__/helpers/test-database.js";
 import {
   finishMigrations,
   resetReadinessForTest,
 } from "../daemon/daemon-readiness.js";
 import { getSqlite } from "../persistence/db-connection.js";
+
+const { openQueue, queuedMessages } = useLexicalIndexQueue();
+/**
+ * Verifies the retroactive credential transcript scrub engine: stored
+ * credential values are removed from recent DB message rows (text blocks,
+ * tool_use inputs, tool_result content, legacy plain-string rows) and from
+ * resident in-memory conversation histories, with lexical reindex and
+ * disk-view rebuild side effects — and the function never throws.
+ */
 
 // ── Shared mock plumbing (must precede module-under-test imports) ──────────
 //
@@ -40,9 +43,7 @@ let scrubMocksActive = false;
 const realDiskView = {
   ...(await import("../persistence/conversation-disk-view.js")),
 };
-const realMessageLexical = {
-  ...(await import("../persistence/job-handlers/message-lexical.js")),
-};
+
 interface FakeDbRow {
   id: string;
   conversationId: string;
@@ -76,17 +77,6 @@ mock.module("../persistence/conversation-disk-view.js", () => ({
       );
     }
     rebuildCalls.push(conversationId);
-  },
-}));
-
-const lexicalCalls: string[] = [];
-mock.module("../persistence/job-handlers/message-lexical.js", () => ({
-  ...realMessageLexical,
-  enqueueLexicalIndexForMessage: (messageId: string) => {
-    if (!scrubMocksActive) {
-      return realMessageLexical.enqueueLexicalIndexForMessage(messageId);
-    }
-    lexicalCalls.push(messageId);
   },
 }));
 
@@ -172,7 +162,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       "CREATE TABLE updates(messageId TEXT,content TEXT); CREATE TRIGGER record_write AFTER UPDATE OF content ON messages BEGIN INSERT INTO updates VALUES(NEW.id,NEW.content); END",
     );
     rebuildCalls.length = 0;
-    lexicalCalls.length = 0;
+    openQueue();
   });
 
   test("scrubs a user text message and stamps _redactionVersion", async () => {
@@ -186,7 +176,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       .parse(JSON.parse(updatedContentFor("msg-1")));
     expect(blocks[0].text).toBe(`here is my key: ${MARKER}`);
     expect(blocks[0]._redactionVersion).toBe(2);
-    expect(lexicalCalls).toEqual(["msg-1"]);
+    expect(queuedMessages()).toEqual(["msg-1"]);
     expect(rebuildCalls).toEqual(["conv-1"]);
   });
 
@@ -402,7 +392,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       expect(updatedContentFor(id)).not.toContain(VALUE);
       expect(updatedContentFor(id)).toContain(escapedMarker);
     }
-    expect(lexicalCalls.sort()).toEqual(["msg-a", "msg-b", "msg-c"]);
+    expect(queuedMessages().sort()).toEqual(["msg-a", "msg-b", "msg-c"]);
     // One disk-view rebuild per touched conversation.
     expect(rebuildCalls.sort()).toEqual(["conv-x", "conv-y"]);
   });
@@ -466,7 +456,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       residentMessagesScrubbed: 0,
     });
     expect(updates()).toEqual([]);
-    expect(lexicalCalls).toEqual([]);
+    expect(queuedMessages()).toEqual([]);
     expect(rebuildCalls).toEqual([]);
   });
 
@@ -486,7 +476,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       residentMessagesScrubbed: 0,
     });
     expect(updates()).toEqual([]);
-    expect(lexicalCalls).toEqual([]);
+    expect(queuedMessages()).toEqual([]);
     expect(rebuildCalls).toEqual([]);
   });
 
@@ -500,7 +490,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
 
     expect(result.dbMessagesScrubbed).toBe(1);
     expect(updates().map((c) => c.messageId)).toEqual(["msg-6"]);
-    expect(lexicalCalls).toEqual(["msg-6"]);
+    expect(queuedMessages()).toEqual(["msg-6"]);
   });
 
   test("resolves with partial counts when updateMessageContent throws", async () => {
@@ -517,7 +507,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     expect(result.dbMessagesScrubbed).toBe(1);
     expect(updates().map((c) => c.messageId)).toEqual(["msg-9"]);
     // Side effects only fire for rows that were actually rewritten.
-    expect(lexicalCalls).toEqual(["msg-9"]);
+    expect(queuedMessages()).toEqual(["msg-9"]);
     expect(rebuildCalls).toEqual(["conv-9"]);
   });
 });

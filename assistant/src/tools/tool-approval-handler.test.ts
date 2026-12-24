@@ -21,6 +21,7 @@ import {
 } from "../__tests__/gateway-threshold-reader-mock.js";
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { seedContactChannel } from "../__tests__/helpers/seed-contact-channel.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -1571,46 +1572,24 @@ describe("Guardian approval integration", () => {
         };
       },
     }));
-    mock.module("../runtime/channel-verification-service.js", () => ({
-      getGuardianBinding: (assistantId: string, channel: string) => {
-        if (
-          assistantId === "self" &&
-          channel === "telegram" &&
-          mockGuardianBinding
-        ) {
-          return mockGuardianBinding;
-        }
-        return null;
-      },
-      createOutboundSession: () => ({
-        sessionId: "test-session",
-        secret: "123456",
-      }),
-      bindSessionIdentity: () => {},
-      findActiveSession: () => null,
-      getPendingSession: () => null,
-      isGuardian: () => false,
-      resolveBootstrapToken: () => null,
-      updateSessionDelivery: () => {},
-      updateSessionStatus: () => {},
-      validateAndConsumeVerification: () => ({
-        success: false,
-        reason: "no_challenge",
-      }),
-    }));
   });
   const emittedSignals: Array<Record<string, unknown>> = [];
 
-  // Mock channel guardian service — configurable per test
-  let mockGuardianBinding: Record<string, unknown> | null = {
-    id: "binding-1",
-    assistantId: "self",
-    channel: "telegram",
-    guardianExternalUserId: "guardian-1",
-    guardianDeliveryChatId: "guardian-chat-1",
-    guardianPrincipalId: "test-principal-id",
-    status: "active",
-  };
+  let hasGuardian = true;
+  useGuardianDeliveryRequests(() =>
+    hasGuardian
+      ? [
+          {
+            channelType: "telegram",
+            contactId: "binding-1",
+            address: "guardian-1",
+            externalChatId: "guardian-chat-1",
+            principalId: "test-principal-id",
+            status: "active",
+          },
+        ]
+      : [],
+  );
 
   // Capture channel deliveries. `failDeliveryWhen` lets a test
   // simulate a delivery failure for a specific payload (e.g. a DM that can't be
@@ -2268,15 +2247,7 @@ describe("Guardian approval integration", () => {
       resetTables();
       emittedSignals.length = 0;
       deliveredReplies.length = 0;
-      mockGuardianBinding = {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        guardianPrincipalId: "test-principal-id",
-        status: "active",
-      };
+      hasGuardian = true;
     });
 
     test("complete flow: routing state allows interactive + inline grant wait works via waitForInlineGrant", async () => {
@@ -2351,15 +2322,7 @@ describe("Guardian approval integration", () => {
     beforeEach(() => {
       resetTables();
       emittedSignals.length = 0;
-      mockGuardianBinding = {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        guardianPrincipalId: "test-principal-id",
-        status: "active",
-      };
+      hasGuardian = true;
     });
 
     test("trusted-contact confirmation_request emits guardian.question and creates delivery records", async () => {
@@ -2442,7 +2405,7 @@ describe("Guardian approval integration", () => {
       resetTables();
       emittedSignals.length = 0;
       deliveredReplies.length = 0;
-      mockGuardianBinding = null; // No guardian binding
+      hasGuardian = false; // No guardian binding
     });
 
     test("routing state blocks prompt waiting when no guardian binding exists", () => {
@@ -2502,15 +2465,7 @@ describe("Guardian approval integration", () => {
     beforeEach(() => {
       resetTables();
       emittedSignals.length = 0;
-      mockGuardianBinding = {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        guardianPrincipalId: "test-principal-id",
-        status: "active",
-      };
+      hasGuardian = true;
     });
 
     test("unknown actors get immediate denial with no escalation or wait", async () => {
@@ -2692,15 +2647,7 @@ describe("Guardian approval integration", () => {
       resetTables();
       emittedSignals.length = 0;
       deliveredReplies.length = 0;
-      mockGuardianBinding = {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        guardianPrincipalId: "test-principal-id",
-        status: "active",
-      };
+      hasGuardian = true;
     });
 
     test("inline wait timeout clears followupState so later approval sends retry notification", async () => {
@@ -3016,15 +2963,7 @@ describe("Guardian approval integration", () => {
       resetTables();
       emittedSignals.length = 0;
       deliveredReplies.length = 0;
-      mockGuardianBinding = {
-        id: "binding-1",
-        assistantId: "self",
-        channel: "telegram",
-        guardianExternalUserId: "guardian-1",
-        guardianDeliveryChatId: "guardian-chat-1",
-        guardianPrincipalId: "test-principal-id",
-        status: "active",
-      };
+      hasGuardian = true;
     });
 
     test("M1+M4: routing state interactivity drives inline wait eligibility", async () => {

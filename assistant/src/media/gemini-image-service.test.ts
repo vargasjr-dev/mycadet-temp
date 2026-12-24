@@ -1,12 +1,11 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { ApiError } from "@google/genai";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-
-// ---------------------------------------------------------------------------
-// Mock @google/genai module — must be before importing the service
-// ---------------------------------------------------------------------------
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { generateImage, mapGeminiError } from "./gemini-image-service.js";
 
 interface FakeResponse {
   candidates?: Array<{
@@ -21,37 +20,9 @@ interface FakeResponse {
 
 let lastGenerateParams: Record<string, unknown> | null = null;
 let fakeResponse: FakeResponse = {};
-let shouldThrow: Error | null = null;
+
+let lastModel: string | undefined;
 let generateCallCount = 0;
-
-class FakeApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "ApiError";
-  }
-}
-
-mock.module("@google/genai", () => ({
-  GoogleGenAI: class MockGoogleGenAI {
-    constructor(_opts: Record<string, unknown>) {}
-    models = {
-      generateContent: async (params: Record<string, unknown>) => {
-        lastGenerateParams = params;
-        generateCallCount++;
-        if (shouldThrow) {
-          throw shouldThrow;
-        }
-        return fakeResponse;
-      },
-    };
-  },
-  ApiError: FakeApiError,
-}));
-
-// Import after mocking
-import { generateImage, mapGeminiError } from "./gemini-image-service.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -95,7 +66,12 @@ function imageWithTextResponse(
 beforeEach(() => {
   lastGenerateParams = null;
   fakeResponse = imageResponse();
-  shouldThrow = null;
+  mockHttp().on(":generateContent", ({ url, body }) => {
+    lastGenerateParams = jsonObjectSchema.parse(body);
+    lastModel = new URL(url).pathname.split("/").at(-1)?.split(":")[0];
+    generateCallCount++;
+    return Response.json(fakeResponse);
+  });
   generateCallCount = 0;
 });
 
@@ -173,9 +149,7 @@ describe("generateImage", () => {
     );
 
     expect(lastGenerateParams).not.toBeNull();
-    expect(jsonObjectSchema.parse(lastGenerateParams).model).toBe(
-      "gemini-3.1-flash-image-preview",
-    );
+    expect(lastModel).toBe("gemini-3.1-flash-image-preview");
   });
 
   test("model validation accepts allowed models", async () => {
@@ -190,9 +164,7 @@ describe("generateImage", () => {
       },
     );
 
-    expect(jsonObjectSchema.parse(lastGenerateParams).model).toBe(
-      "gemini-3-pro-image-preview",
-    );
+    expect(lastModel).toBe("gemini-3-pro-image-preview");
   });
 
   test("variants makes parallel calls", async () => {
@@ -267,7 +239,7 @@ describe("generateImage", () => {
     );
 
     const config = jsonObjectSchema.parse(
-      jsonObjectSchema.parse(lastGenerateParams).config,
+      jsonObjectSchema.parse(lastGenerateParams).generationConfig,
     );
     expect(config.responseModalities).toEqual(["TEXT", "IMAGE"]);
   });
@@ -275,27 +247,33 @@ describe("generateImage", () => {
 
 describe("mapGeminiError", () => {
   test("maps 400 status to bad request message", () => {
-    const msg = mapGeminiError(new FakeApiError(400, "bad"));
+    const msg = mapGeminiError(new ApiError({ status: 400, message: "bad" }));
     expect(msg).toContain("invalid");
   });
 
   test("maps 401 status to auth message", () => {
-    const msg = mapGeminiError(new FakeApiError(401, "unauth"));
+    const msg = mapGeminiError(
+      new ApiError({ status: 401, message: "unauth" }),
+    );
     expect(msg).toContain("Authentication");
   });
 
   test("maps 403 status to auth message", () => {
-    const msg = mapGeminiError(new FakeApiError(403, "forbidden"));
+    const msg = mapGeminiError(
+      new ApiError({ status: 403, message: "forbidden" }),
+    );
     expect(msg).toContain("Authentication");
   });
 
   test("maps 429 status to rate limit message", () => {
-    const msg = mapGeminiError(new FakeApiError(429, "limit"));
+    const msg = mapGeminiError(new ApiError({ status: 429, message: "limit" }));
     expect(msg).toContain("Rate limit");
   });
 
   test("maps 402 status to a non-retryable out-of-credits message", () => {
-    const msg = mapGeminiError(new FakeApiError(402, "payment required"));
+    const msg = mapGeminiError(
+      new ApiError({ status: 402, message: "payment required" }),
+    );
     expect(msg).toContain("out of credits");
     expect(msg).not.toContain("Please try again");
   });
@@ -308,7 +286,9 @@ describe("mapGeminiError", () => {
   });
 
   test("maps 500 status to server error message", () => {
-    const msg = mapGeminiError(new FakeApiError(500, "internal"));
+    const msg = mapGeminiError(
+      new ApiError({ status: 500, message: "internal" }),
+    );
     expect(msg).toContain("temporarily unavailable");
   });
 

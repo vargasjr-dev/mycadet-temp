@@ -5,38 +5,36 @@
  * POST /v1/calls/:id/cancel, and POST /v1/calls/:id/answer
  * through RuntimeHttpServer.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import {
+  createCallSession,
+  createPendingQuestion,
+  updateCallSession,
+} from "../../calls/call-store.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import { conversations } from "../../persistence/schema/conversations.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
+import { RuntimeHttpServer } from "../http-server.js";
 import {
   cancelCallResponseSchema,
   startCallResponseSchema,
 } from "./call-routes.js";
 
-// Mock Twilio provider to avoid real API calls
-class MockTwilioVoiceProvider {
-  static getAuthToken() {
-    return "mock-auth-token";
-  }
-  static verifyWebhookSignature() {
-    return true;
-  }
-  async initiateCall() {
-    return { callSid: "CA_mock_sid_123" };
-  }
-  async endCall() {
-    return;
-  }
-}
-mock.module("../../calls/twilio-provider.js", () => ({
-  TwilioVoiceProvider: MockTwilioVoiceProvider,
-}));
-
+const requestRoute = globalThis.fetch;
+beforeEach(() => {
+  mockHttp().on("api.twilio.com/", () =>
+    Response.json({ sid: "CA_mock_sid_123", status: "queued" }),
+  );
+});
 useMemorySecureKeys({
   [credentialKey("twilio", "auth_token")]: "test_token",
   [credentialKey("deepgram", "api_key")]: "dg-key",
@@ -46,17 +44,6 @@ setConfig("services", {
   stt: { provider: "deepgram" },
   tts: { provider: "deepgram" },
 });
-
-import { setConfig } from "../../__tests__/helpers/set-config.js";
-import {
-  createCallSession,
-  createPendingQuestion,
-  updateCallSession,
-} from "../../calls/call-store.js";
-import { getDb } from "../../persistence/db-connection.js";
-import { initializeDb } from "../../persistence/db-init.js";
-import { conversations } from "../../persistence/schema/conversations.js";
-import { RuntimeHttpServer } from "../http-server.js";
 
 import "../../calls/call-state.js";
 
@@ -156,7 +143,7 @@ describe("runtime call routes — HTTP layer", () => {
     await startServer();
     ensureConversation("conv-start-1");
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -182,7 +169,7 @@ describe("runtime call routes — HTTP layer", () => {
   test("POST /v1/calls/start returns 400 when conversationId missing", async () => {
     await startServer();
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -202,7 +189,7 @@ describe("runtime call routes — HTTP layer", () => {
     await startServer();
     ensureConversation("conv-start-2");
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -222,7 +209,7 @@ describe("runtime call routes — HTTP layer", () => {
   test("POST /v1/calls/start returns 400 for malformed JSON", async () => {
     await startServer();
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
@@ -237,7 +224,7 @@ describe("runtime call routes — HTTP layer", () => {
     await startServer();
     ensureConversation("conv-start-identity-1");
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -261,7 +248,7 @@ describe("runtime call routes — HTTP layer", () => {
     await startServer();
     ensureConversation("conv-start-identity-2");
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -287,7 +274,7 @@ describe("runtime call routes — HTTP layer", () => {
     await startServer();
     ensureConversation("conv-start-identity-bogus");
 
-    const res = await fetch(callsUrl("/start"), {
+    const res = await requestRoute(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -322,7 +309,7 @@ describe("runtime call routes — HTTP layer", () => {
       task: "Test task",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}`), {
+    const res = await requestRoute(callsUrl(`/${session.id}`), {
       headers: AUTH_HEADERS,
     });
 
@@ -343,7 +330,7 @@ describe("runtime call routes — HTTP layer", () => {
   test("GET /v1/calls/:id returns 404 for unknown session", async () => {
     await startServer();
 
-    const res = await fetch(callsUrl("/nonexistent-id"), {
+    const res = await requestRoute(callsUrl("/nonexistent-id"), {
       headers: AUTH_HEADERS,
     });
 
@@ -365,7 +352,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/cancel`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/cancel`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ reason: "User requested" }),
@@ -393,7 +380,7 @@ describe("runtime call routes — HTTP layer", () => {
 
     updateCallSession(session.id, { status: "completed", endedAt: Date.now() });
 
-    const res = await fetch(callsUrl(`/${session.id}/cancel`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/cancel`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
@@ -407,7 +394,7 @@ describe("runtime call routes — HTTP layer", () => {
   test("POST /v1/calls/:id/cancel returns 404 for unknown session", async () => {
     await startServer();
 
-    const res = await fetch(callsUrl("/nonexistent-id/cancel"), {
+    const res = await requestRoute(callsUrl("/nonexistent-id/cancel"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
@@ -431,7 +418,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
@@ -453,7 +440,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "Yes, please" }),
@@ -477,7 +464,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "" }),
@@ -502,7 +489,7 @@ describe("runtime call routes — HTTP layer", () => {
     // Create a pending question but no orchestrator
     createPendingQuestion(session.id, "What date do you prefer?");
 
-    const res = await fetch(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "Tomorrow" }),
@@ -528,7 +515,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
@@ -550,7 +537,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "" }),
@@ -574,7 +561,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
@@ -590,7 +577,7 @@ describe("runtime call routes — HTTP layer", () => {
   test("POST /v1/calls/:id/instruction returns 404 for unknown session", async () => {
     await startServer();
 
-    const res = await fetch(callsUrl("/nonexistent-id/instruction"), {
+    const res = await requestRoute(callsUrl("/nonexistent-id/instruction"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),
@@ -616,7 +603,7 @@ describe("runtime call routes — HTTP layer", () => {
 
     updateCallSession(session.id, { status: "completed", endedAt: Date.now() });
 
-    const res = await fetch(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),
@@ -640,7 +627,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await fetch(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),

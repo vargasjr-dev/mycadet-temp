@@ -1,6 +1,5 @@
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -13,6 +12,7 @@ import {
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 import { LLMSchema } from "../config/schemas/llm.js";
 import { credentialKey } from "../security/credential-key.js";
@@ -30,6 +30,8 @@ import {
   resolveProviderFromConnection,
 } from "./registry.js";
 import { ConnectionResolutionError } from "./routing-identity.js";
+
+useWorkspaceDatabase();
 
 const mockVault = useMemorySecureKeys();
 
@@ -104,45 +106,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
    */
 
   // ---------------------------------------------------------------------------
-  const mockGetConnection: Record<string, unknown> = {};
-  beforeAll(() => {
-    mock.module("./inference/connections.js", () => ({
-      getConnection: (_db: unknown, name: string) =>
-        mockGetConnection[name] ?? null,
-      listConnections: () => [],
-      createConnection: () => ({ ok: true, value: {} }),
-    }));
-
-    // Anthropic SDK mock — returns a canned response.
-    mock.module("@anthropic-ai/sdk", () => ({
-      default: class MockAnthropic {
-        messages = {
-          stream: () => ({
-            [Symbol.asyncIterator]: async function* () {
-              yield {
-                type: "content_block_delta",
-                delta: { type: "text_delta", text: "ok" },
-              };
-              yield {
-                type: "message_delta",
-                usage: { output_tokens: 1 },
-                delta: { stop_reason: "end_turn" },
-              };
-            },
-            finalMessage: async () => ({
-              content: [{ type: "text", text: "ok" }],
-              model: "claude-opus-4-7",
-              usage: { input_tokens: 10, output_tokens: 1 },
-              stop_reason: "end_turn",
-            }),
-          }),
-        };
-        constructor(_opts: unknown) {}
-      },
-    }));
-  });
-
-  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
@@ -185,9 +148,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
     // Clear vault and connection registry between tests.
     for (const k of Object.keys(mockVault)) {
       delete mockVault[k];
-    }
-    for (const k of Object.keys(mockGetConnection)) {
-      delete mockGetConnection[k];
     }
   });
 
@@ -286,7 +246,6 @@ describe("inference-no-mode-boot-e2e: config without services.inference.mode", (
   });
 
   test("tryResolveProviderForConnectionName throws not_found for an unseed cloud connection", async () => {
-    // anthropic-managed is not in mockGetConnection (simulates PR-D not yet run).
     const { tryResolveProviderForConnectionName } =
       await import("./connection-resolution.js");
 

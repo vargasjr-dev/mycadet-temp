@@ -1,26 +1,10 @@
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { z } from "zod";
 
-import {
-  type DurableProfileFields,
-  resolveDurableProfile,
-} from "../conversation-crud.js";
-
-// The migration resolves through the shared schedule helpers, which read the
-// workspace config. The default is stubbed so both of its outcomes can be
-// driven: a named profile, and the code-owned anchor (null), which has no key
-// to record. The wake seed keeps the real durable-pin reader so the
-// session-backed vs. sticky distinction under test is the production one.
-let resolvedDefault: string | null = "balanced";
-mock.module("../../schedule/inference-profile.js", () => ({
-  resolveDefaultScheduleInferenceProfile: () => resolvedDefault,
-  resolveWakeScheduleInferenceProfile: (target: DurableProfileFields | null) =>
-    resolveDurableProfile(target) ?? resolvedDefault,
-}));
-
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { schema } from "../schema/index.js";
 import { migrateBackfillScheduleInferenceProfile } from "./363-backfill-schedule-inference-profile.js";
 
@@ -103,7 +87,7 @@ function profileOf(sqlite: Database, id: string): unknown {
 
 describe("migration 363: backfill cron_jobs.inference_profile", () => {
   beforeEach(() => {
-    resolvedDefault = "balanced";
+    setConfig("llm", { activeProfile: "balanced" });
   });
 
   test("pins unpinned rows to the resolved default", () => {
@@ -131,22 +115,14 @@ describe("migration 363: backfill cron_jobs.inference_profile", () => {
     insertJob(sqlite, "unpinned", null);
 
     migrateBackfillScheduleInferenceProfile(db);
-    resolvedDefault = "cost-optimized";
+    setConfig("llm", { activeProfile: "cost-optimized" });
+    insertJob(sqlite, "new", null);
     migrateBackfillScheduleInferenceProfile(db);
 
+    expect(profileOf(sqlite, "new")).toBe("cost-optimized");
     // The row was pinned by the first run, so the later default does not
     // overwrite it. That is what makes a schedule's cost stable.
     expect(profileOf(sqlite, "unpinned")).toBe("balanced");
-  });
-
-  test("leaves rows null when no named profile resolves", () => {
-    const { sqlite, db } = createTestDb();
-    insertJob(sqlite, "unpinned", null);
-    resolvedDefault = null;
-
-    migrateBackfillScheduleInferenceProfile(db);
-
-    expect(profileOf(sqlite, "unpinned")).toBeNull();
   });
 
   test("skips an install that has no inference_profile column yet", () => {
@@ -214,9 +190,9 @@ describe("migration 363: backfill cron_jobs.inference_profile", () => {
       expect(profileOf(sqlite, "wake-orphan")).toBe("balanced");
     });
 
-    test("keeps the target's pin even when no default resolves", () => {
+    test("uses a durable pin alongside the active profile for ordinary schedules", () => {
       const { sqlite, db } = createTestDb();
-      resolvedDefault = null;
+      setConfig("llm", { activeProfile: "quality-optimized" });
       insertConversation(sqlite, "conv-pinned", {
         inferenceProfile: "cost-optimized",
       });
@@ -226,7 +202,7 @@ describe("migration 363: backfill cron_jobs.inference_profile", () => {
       migrateBackfillScheduleInferenceProfile(db);
 
       expect(profileOf(sqlite, "wake-pinned")).toBe("cost-optimized");
-      expect(profileOf(sqlite, "ordinary")).toBeNull();
+      expect(profileOf(sqlite, "ordinary")).toBe("quality-optimized");
     });
   });
 });

@@ -1,39 +1,24 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 import type { ProxyApprovalCallback } from "../../outbound-proxy/index.js";
-import type { CredentialMetadata } from "./metadata-store.js";
-import type { CredentialInjectionTemplate } from "./policy-types.js";
-import type { ResolvedCredential } from "./resolve.js";
-
-// ── Mocks ────────────────────────────────────────────────────────────
-
-let resolveByIdResults = new Map<string, ResolvedCredential | undefined>();
-let credentialMetadataList: CredentialMetadata[] = [];
-
-mock.module("./resolve.js", () => ({
-  resolveById: (credentialId: string) => resolveByIdResults.get(credentialId),
-  resolveByServiceField: () => undefined,
-  resolveForDomain: () => [],
-}));
-
-mock.module("./metadata-store.js", () => ({
-  listCredentialMetadata: () => credentialMetadataList,
-}));
-
 import {
   createSession,
   startSession,
   stopAllSessions,
   stopSession,
 } from "../network/script-proxy/session-manager.js";
+import type { CredentialMetadata } from "./metadata-store.js";
+import type { CredentialInjectionTemplate } from "./policy-types.js";
+
+const seedRecords = useCredentialRecords();
 
 let upstreamServer: Server | null = null;
 
 afterEach(async () => {
   await stopAllSessions();
-  resolveByIdResults = new Map();
-  credentialMetadataList = [];
+
   if (upstreamServer) {
     await new Promise<void>((resolve) => {
       upstreamServer!.close(() => resolve());
@@ -50,26 +35,19 @@ function makeTemplate(
   return { hostPattern, injectionType: "header", headerName, valuePrefix };
 }
 
-function makeResolved(
+function credentialRecord(
   credentialId: string,
   templates: CredentialInjectionTemplate[],
-): ResolvedCredential {
+): CredentialMetadata {
   return {
     credentialId,
-    service: "test-service",
+    service: credentialId,
     field: "api-key",
-    storageKey: `credential/test-service/api-key`,
+    allowedTools: [],
+    allowedDomains: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     injectionTemplates: templates,
-    metadata: {
-      credentialId,
-      service: "test-service",
-      field: "api-key",
-      allowedTools: [],
-      allowedDomains: [],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      injectionTemplates: templates,
-    },
   };
 }
 
@@ -129,9 +107,9 @@ describe("policy runtime enforcement", () => {
     const upstream = await startUpstream("ok");
     upstreamServer = upstream.server;
 
-    const resolved = makeResolved("cred-a", [makeTemplate("127.0.0.1")]);
-    resolveByIdResults.set("cred-a", resolved);
-    credentialMetadataList.push(resolved.metadata);
+    const resolved = credentialRecord("cred-a", [makeTemplate("127.0.0.1")]);
+
+    await seedRecords(resolved);
 
     const session = createSession(CONV_ID, ["cred-a"]);
     const started = await startSession(session.id);
@@ -154,9 +132,9 @@ describe("policy runtime enforcement", () => {
     // The full registry also only has *.fal.ai, so no allKnown match for 127.0.0.1.
     // evaluateRequest => 'missing', allKnown check => no match => ask_unauthenticated.
     // Without approval callback, ask_unauthenticated => allow.
-    const resolved = makeResolved("cred-a", [makeTemplate("*.fal.ai")]);
-    resolveByIdResults.set("cred-a", resolved);
-    credentialMetadataList.push(resolved.metadata);
+    const resolved = credentialRecord("cred-a", [makeTemplate("*.fal.ai")]);
+
+    await seedRecords(resolved);
 
     const session = createSession(CONV_ID, ["cred-a"]);
     const started = await startSession(session.id);
@@ -175,11 +153,10 @@ describe("policy runtime enforcement", () => {
     upstreamServer = upstream.server;
 
     // Two credentials both match 127.0.0.1 — ambiguous decision
-    const resolvedA = makeResolved("cred-a", [makeTemplate("127.0.0.1")]);
-    const resolvedB = makeResolved("cred-b", [makeTemplate("127.0.0.1")]);
-    resolveByIdResults.set("cred-a", resolvedA);
-    resolveByIdResults.set("cred-b", resolvedB);
-    credentialMetadataList.push(resolvedA.metadata, resolvedB.metadata);
+    const resolvedA = credentialRecord("cred-a", [makeTemplate("127.0.0.1")]);
+    const resolvedB = credentialRecord("cred-b", [makeTemplate("127.0.0.1")]);
+
+    await seedRecords(resolvedA, resolvedB);
 
     const session = createSession(CONV_ID, ["cred-a", "cred-b"]);
     const started = await startSession(session.id);
@@ -220,13 +197,13 @@ describe("policy runtime enforcement", () => {
     // evaluateRequest => 'missing' (session cred doesn't match 127.0.0.1).
     // allKnown includes 127.0.0.1 from cred-b => ask_missing_credential.
     // Approval callback returns true => allow.
-    const resolvedA = makeResolved("cred-a", [makeTemplate("*.fal.ai")]);
-    resolveByIdResults.set("cred-a", resolvedA);
-    credentialMetadataList.push(resolvedA.metadata);
+    const resolvedA = credentialRecord("cred-a", [makeTemplate("*.fal.ai")]);
+
+    await seedRecords(resolvedA);
 
     // Add a credential to the global registry that matches 127.0.0.1 but is NOT in session
-    const resolvedB = makeResolved("cred-b", [makeTemplate("127.0.0.1")]);
-    credentialMetadataList.push(resolvedB.metadata);
+    const resolvedB = credentialRecord("cred-b", [makeTemplate("127.0.0.1")]);
+    await seedRecords(resolvedB);
 
     const approvalCallback: ProxyApprovalCallback = async () => true;
     const session = createSession(
@@ -256,9 +233,9 @@ describe("policy runtime enforcement", () => {
     // Session has cred-a for *.fal.ai, request goes to 127.0.0.1.
     // Global registry has no template matching 127.0.0.1 => ask_unauthenticated.
     // Approval callback returns false => block.
-    const resolvedA = makeResolved("cred-a", [makeTemplate("*.fal.ai")]);
-    resolveByIdResults.set("cred-a", resolvedA);
-    credentialMetadataList.push(resolvedA.metadata);
+    const resolvedA = credentialRecord("cred-a", [makeTemplate("*.fal.ai")]);
+
+    await seedRecords(resolvedA);
 
     const approvalCallback: ProxyApprovalCallback = async () => false;
     const session = createSession(
@@ -304,9 +281,9 @@ describe("policy runtime enforcement", () => {
 
     // Has credential IDs but no matching templates for the request host.
     // No approval callback — ask_unauthenticated defaults to allow.
-    const resolved = makeResolved("cred-a", [makeTemplate("*.fal.ai")]);
-    resolveByIdResults.set("cred-a", resolved);
-    credentialMetadataList.push(resolved.metadata);
+    const resolved = credentialRecord("cred-a", [makeTemplate("*.fal.ai")]);
+
+    await seedRecords(resolved);
 
     const session = createSession(CONV_ID, ["cred-a"]);
     const started = await startSession(session.id);

@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
+import { invalidateRegisteredInboxCache } from "./registered-inbox.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -30,8 +31,6 @@ let registeredInbox:
   | { status: "registered"; address: string; id: string }
   | { status: "unregistered" }
   | { status: "unavailable" };
-
-let lastResolveOpts: { fresh?: boolean };
 
 const seedCloud = useCloudIdentity();
 let storedKeys: Record<string, string>;
@@ -51,15 +50,6 @@ let invalidatedChannels: string[];
 // ---------------------------------------------------------------------------
 // Mocks — must be declared before importing the modules under test
 // ---------------------------------------------------------------------------
-
-mock.module("./registered-inbox.js", () => ({
-  resolveRegisteredInbox: async (opts?: { fresh?: boolean }) => {
-    lastResolveOpts = opts ?? {};
-    return registeredInbox;
-  },
-  listEmailAddresses: async () => emailAddressListResult,
-  invalidateRegisteredInboxCache: () => {},
-}));
 
 mock.module("../daemon/handlers/config-channels.js", () => ({
   getReadinessService: () => ({
@@ -96,9 +86,31 @@ afterEach(() => {
 
 beforeEach(() => {
   registeredInbox = { status: "unregistered" };
-  lastResolveOpts = {};
+  invalidateRegisteredInboxCache();
+  let listings = 0;
   storedKeys = seedCloud("asst_1");
   mockHttp().on("https://platform.a/", ({ url }) => {
+    if (url.endsWith("/email-addresses/")) {
+      if (listings++ === 0) {
+        if (registeredInbox.status === "unavailable") {
+          return new Response("", { status: 503 });
+        }
+        const results =
+          registeredInbox.status === "registered"
+            ? [{ id: registeredInbox.id, address: registeredInbox.address }]
+            : [];
+        return Response.json({ count: results.length, results });
+      }
+      return emailAddressListResult.ok
+        ? Response.json({
+            count: emailAddressListResult.addresses.length,
+            results: emailAddressListResult.addresses,
+          })
+        : Response.json(
+            { detail: emailAddressListResult.detail },
+            { status: emailAddressListResult.status },
+          );
+    }
     cloudFetchCalls.push(url.slice("https://platform.a".length));
     return cloudStatusResponse;
   });
@@ -141,9 +153,8 @@ describe("resolveConfiguredEmailService", () => {
   });
 
   test("forwards fresh to the registered-inbox resolver", async () => {
-    await resolveConfiguredEmailService({ fresh: true });
-
-    expect(lastResolveOpts.fresh).toBe(true);
+    expect(await resolveConfiguredEmailService()).toBeUndefined();
+    expect(await resolveConfiguredEmailService({ fresh: true })).toBe("cadet");
   });
 });
 
@@ -166,7 +177,7 @@ describe("getEmailStatus", () => {
     ]);
   });
 
-  test("reports a credential-backed provider with the same shape, never querying the cloud", async () => {
+  test("reports a credential-backed provider with the same shape, without querying cloud status", async () => {
     storedKeys[credentialKey("resend", "api_key")] = "sk-value";
 
     const result = await getEmailStatus();

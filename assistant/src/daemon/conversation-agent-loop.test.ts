@@ -11,12 +11,14 @@ import {
 
 import { z } from "zod";
 
+import { anthropicStream } from "../__tests__/helpers/anthropic-stream.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import {
   createMockProvider,
   type RecordedProviderCall,
   textResponse,
 } from "../__tests__/helpers/mock-provider.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { AgentLoop } from "../agent/loop.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { mergeMessageMetadata } from "../persistence/message-metadata.js";
@@ -77,68 +79,33 @@ interface OpenAIWireParams {
 
 let lastAnthropicParams: AnthropicWireParams | null = null;
 
-mock.module("@anthropic-ai/sdk", () => {
-  const streamImpl = (params: AnthropicWireParams) => {
-    lastAnthropicParams = JSON.parse(JSON.stringify(params));
-    return {
-      on() {
-        return this;
-      },
-      async finalMessage() {
-        return {
-          content: [{ type: "text", text: "ok" }],
-          model: "claude-sonnet-4-6",
-          usage: { input_tokens: 100, output_tokens: 20 },
-          stop_reason: "end_turn",
-        };
-      },
-    };
-  };
-  return {
-    default: class MockAnthropic {
-      static APIError = class extends Error {};
-      messages = { stream: streamImpl };
-      beta = { messages: { stream: streamImpl } };
-    },
-  };
-});
-
-interface FakeStreamEvent {
-  type: string;
-  [key: string]: unknown;
-}
-
 let lastOpenAIParams: OpenAIWireParams | null = null;
-
-mock.module("openai", () => ({
-  default: class MockOpenAI {
-    responses = {
-      create: async (params: OpenAIWireParams) => {
-        lastOpenAIParams = JSON.parse(JSON.stringify(params));
-        const events: FakeStreamEvent[] = [
-          { type: "response.output_text.delta", delta: "ok" },
-          {
-            type: "response.completed",
-            response: {
-              model: "gpt-5.6-sol",
-              status: "completed",
-              output: [],
-              usage: { input_tokens: 10, output_tokens: 5 },
-            },
-          },
-        ];
-        return {
-          [Symbol.asyncIterator]: async function* () {
-            for (const event of events) {
-              yield event;
-            }
-          },
-        };
+function serveProviders() {
+  mockHttp().on("/messages", ({ body }) => {
+    lastAnthropicParams = JSON.parse(JSON.stringify(body));
+    return anthropicStream([{ type: "text", text: "ok" }]);
+  });
+  mockHttp().on("/responses", ({ body }) => {
+    lastOpenAIParams = JSON.parse(JSON.stringify(body));
+    const events = [
+      { type: "response.output_text.delta", delta: "ok" },
+      {
+        type: "response.completed",
+        response: {
+          model: "gpt-5.6-sol",
+          status: "completed",
+          output: [],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
       },
-    };
-  },
-}));
-
+    ];
+    return new Response(
+      events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  });
+}
+beforeEach(serveProviders);
 // ---------------------------------------------------------------------------
 // Daemon-surface mocks: keep a real turn hermetic and fast. The agent loop is
 // deliberately NOT mocked: it is part of what this test exercises.
@@ -462,6 +429,7 @@ describe("prompt cache cross-turn stability: OpenAI Responses wire", () => {
   let turn2Params: OpenAIWireParams | null = null;
 
   beforeAll(async () => {
+    serveProviders();
     const provider = new OpenAIResponsesProvider(
       "sk-test",
       EXPLICIT_CACHE_MODEL,
@@ -511,6 +479,7 @@ describe("prompt cache cross-turn stability: Anthropic wire", () => {
   let turn2Params: AnthropicWireParams | null = null;
 
   beforeAll(async () => {
+    serveProviders();
     const provider = new AnthropicProvider("sk-ant-test", "claude-sonnet-4-6");
     await provider.sendMessage(calls[0].messages, {
       systemPrompt: "system prompt",
@@ -680,6 +649,7 @@ describe("prompt cache stability across daemon restart", () => {
   let reloadedWire: AnthropicWireMessage[] = [];
 
   beforeAll(async () => {
+    serveProviders();
     registerPluginInjectors("test-restart-wrappers", [
       {
         name: "test-restart-prepend",

@@ -11,11 +11,15 @@ import {
   test,
 } from "bun:test";
 
+import { eq } from "drizzle-orm";
+
 import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
 import { CompactionCircuit } from "../agent/compaction-circuit.js";
 import type { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
 import { getConversationDirName } from "../persistence/conversation-directories.js";
+import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { conversations } from "../persistence/schema/conversations.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
 import { getWorkspaceDir } from "../util/layout.js";
@@ -33,6 +37,14 @@ import {
 } from "./conversation-workspace.js";
 
 await initializeDb();
+const createdAt = Date.parse("2026-03-19T12:00:00.000Z");
+beforeEach(() => {
+  getDb().delete(conversations).where(eq(conversations.id, "conv-1")).run();
+  getDb()
+    .insert(conversations)
+    .values({ id: "conv-1", createdAt, updatedAt: createdAt })
+    .run();
+});
 
 let runCalls: Message[][] = [];
 let agentLoopScript: (onEvent: (event: AgentEvent) => void) => void = () => {};
@@ -41,43 +53,6 @@ let scanCallCount = 0;
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationHistoryStrippedAt: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => [],
-  getConversation: () => ({
-    id: "conv-1",
-    createdAt: Date.parse("2026-03-19T12:00:00.000Z"),
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    contextCompactedAt: null,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  }),
-  addMessage: () => ({ id: "msg-1" }),
-  updateConversationUsage: () => {},
-  updateConversationTitle: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => ({ segmentIds: [], deletedSummaryIds: [] }),
-  deleteLastExchange: () => 0,
-  getMessageById: () => null,
-  getLastUserTimestampBefore: () => 0,
-  setLastNotifiedInferenceProfile: () => {},
-  resolveOverrideProfile: () => undefined,
-  updateMessageMetadata: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-  updateMessageContent: mock(() => {}),
-}));
 
 mock.module("../agent/loop.js", () => ({
   AgentLoop: class {
