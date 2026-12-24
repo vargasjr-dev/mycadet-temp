@@ -10,7 +10,6 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
-import type { TunnelProbeResult } from "../../inbound/tunnel-probe.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 
 let ingressConfig = {
@@ -25,7 +24,9 @@ let tunnelManaged = false;
 let lastTunnel: TunnelRecord | null = null;
 let pairingTunnel: TunnelRecord | null = null;
 let recordedAssistantId: string | null = null;
-let probeResult: TunnelProbeResult = { kind: "healthy" };
+let healthStatus: number;
+let configStatus: number;
+let edgeIdentity: { assistantId?: string; assistantName?: string };
 
 function probes() {
   return mockHttp()
@@ -65,18 +66,18 @@ describe("integrations_ingress_status route", () => {
     lastTunnel = null;
     pairingTunnel = null;
     recordedAssistantId = null;
-    probeResult = { kind: "healthy" };
+    healthStatus = 200;
+    configStatus = 200;
+    edgeIdentity = { assistantId: "assistant-1" };
     mockHttp().on(
       "/healthz",
-      () =>
-        new Response("ok", {
-          status: probeResult.kind === "unreachable" ? 502 : 200,
-        }),
+      () => new Response("ok", { status: healthStatus }),
     );
     mockHttp().on("/assistant/__config", () =>
-      probeResult.kind === "unpairable"
-        ? new Response("", { status: 404 })
-        : Response.json({ remote: "self-hosted", ...probeResult }),
+      Response.json(
+        { remote: "docker", ...edgeIdentity },
+        { status: configStatus },
+      ),
     );
   });
 
@@ -179,17 +180,16 @@ describe("integrations_ingress_status route", () => {
     expect(probes()).toEqual([TUNNEL_URL + "/healthz"]);
   });
 
-  test("omits expectedAssistantId when no id was recorded", async () => {
+  test("an edge identity alone cannot establish a mismatch", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
-
-    await route.handler({});
-
+    edgeIdentity = { assistantId: "assistant-2" };
+    expect(await route.handler({})).toMatchObject({ state: "healthy" });
     expect(probes()).toEqual([TUNNEL_URL + "/healthz"]);
   });
 
   test("reports unreachable with the probe's detail", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -201,7 +201,7 @@ describe("integrations_ingress_status route", () => {
 
   test("reports unpairable with the probe's detail", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
-    probeResult = { kind: "unpairable", detail: "HTTP 404" };
+    configStatus = 404;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -216,7 +216,7 @@ describe("integrations_ingress_status route", () => {
     // web app in front of this assistant.
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "tailscale", publicBaseUrl: TUNNEL_URL };
-    probeResult = { kind: "unpairable", detail: "HTTP 404" };
+    configStatus = 404;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -230,8 +230,7 @@ describe("integrations_ingress_status route", () => {
   test("reports foreign with the name the edge serves under", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     recordedAssistantId = "assistant-1";
-    probeResult = {
-      kind: "foreign",
+    edgeIdentity = {
       assistantId: "assistant-2",
       assistantName: "Other Assistant",
     };
@@ -246,7 +245,7 @@ describe("integrations_ingress_status route", () => {
   test("omits servingAssistantName when the edge reports no name", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     recordedAssistantId = "assistant-1";
-    probeResult = { kind: "foreign", assistantId: "assistant-2" };
+    edgeIdentity = { assistantId: "assistant-2" };
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -257,7 +256,7 @@ describe("integrations_ingress_status route", () => {
   test("names the tunnel to restart when the URL is unreachable", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -272,7 +271,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
     recordedAssistantId = "assistant-1";
-    probeResult = { kind: "foreign", assistantId: "assistant-2" };
+    edgeIdentity = { assistantId: "assistant-2" };
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -286,7 +285,7 @@ describe("integrations_ingress_status route", () => {
   test("ignores trailing slashes when matching the recorded tunnel", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: `${TUNNEL_URL}/` };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -302,7 +301,7 @@ describe("integrations_ingress_status route", () => {
     // it would not bring the configured URL back.
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: "https://old.ngrok.app" };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -314,7 +313,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: "https://old.ngrok.app" };
     recordedAssistantId = "assistant-1";
-    probeResult = { kind: "foreign", assistantId: "assistant-2" };
+    edgeIdentity = { assistantId: "assistant-2" };
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -387,7 +386,7 @@ describe("integrations_ingress_status route", () => {
       provider: "ngrok",
       publicBaseUrl: "https://webhooks.ngrok.app",
     };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 
@@ -464,7 +463,7 @@ describe("integrations_ingress_status route", () => {
     tunnelManaged = true;
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
-    probeResult = { kind: "unreachable", detail: "HTTP 502" };
+    healthStatus = 502;
 
     const result = jsonObjectSchema.parse(await route.handler({}));
 

@@ -386,8 +386,11 @@ const fakeCdpSession = {
 
 let mockPage: {
   url: () => string;
-  route: ReturnType<typeof mock>;
-  unroute: ReturnType<typeof mock>;
+  route: (
+    pattern: string,
+    handler: (route: unknown, request: unknown) => Promise<void>,
+  ) => Promise<void>;
+  unroute: () => Promise<void>;
   close: () => Promise<void>;
   isClosed: () => boolean;
   context: () => {
@@ -398,8 +401,8 @@ let mockPage: {
 function resetMockPage() {
   mockPage = {
     url: () => "https://example.com/",
-    route: mock(async () => {}),
-    unroute: mock(async () => {}),
+    route: async () => {},
+    unroute: async () => {},
     close: async () => {},
     isClosed: () => false,
     context: () => ({
@@ -2984,6 +2987,7 @@ describe("browser mode selection", () => {
 
   beforeEach(() => {
     resetMockPage();
+    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     scopedClient = (context, options) => {
       factoryModeCalls.push(options?.mode);
@@ -3704,6 +3708,7 @@ describe("browser navigation", () => {
     proxy.waitForExtensionClient = async () => mockExtensionAvailable;
   });
   beforeEach(() => {
+    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     interceptRoutes = true;
     scopedClient = (context) =>
@@ -4106,14 +4111,9 @@ describe("browser navigation", () => {
       let capturedHandler:
         | ((route: unknown, request: unknown) => Promise<void>)
         | null = null;
-      mockPage.route = mock(
-        async (
-          _pattern: string,
-          handler: (route: unknown, request: unknown) => Promise<void>,
-        ) => {
-          capturedHandler = handler;
-        },
-      );
+      mockPage.route = async (_pattern, handler) => {
+        capturedHandler = handler;
+      };
 
       // When Page.navigate is called, simulate a private redirect by
       // invoking the captured route handler, then throw to mirror how
@@ -4122,8 +4122,8 @@ describe("browser navigation", () => {
         if (method === "Page.navigate") {
           if (capturedHandler) {
             const mockRoute = {
-              abort: mock(async () => {}),
-              continue: mock(async () => {}),
+              abort: async () => {},
+              continue: async () => {},
             };
             const mockRequest = {
               url: () => "http://169.254.169.254/metadata",
@@ -4159,9 +4159,13 @@ describe("browser navigation", () => {
     test("extension path skips Playwright route interception", async () => {
       mockExtensionAvailable = true;
       const extensionCtx: ToolContext = { ...ctx };
-      // Reset page call trackers to verify they are not touched.
-      const routeCallsBefore = mockPage.route.mock.calls.length;
-      const unrouteCallsBefore = mockPage.unroute.mock.calls.length;
+      const routing: string[] = [];
+      mockPage.route = async () => {
+        routing.push("route");
+      };
+      mockPage.unroute = async () => {
+        routing.push("unroute");
+      };
 
       cdpSendHandler = (method, params) => {
         if (method === "Cadet.createTab") {
@@ -4178,8 +4182,7 @@ describe("browser navigation", () => {
       expect(result.isError).toBe(false);
       // Extension path never installs or removes a Playwright route
       // (route interception only works on the local Playwright path).
-      expect(mockPage.route.mock.calls.length).toBe(routeCallsBefore);
-      expect(mockPage.unroute.mock.calls.length).toBe(unrouteCallsBefore);
+      expect(routing).toEqual([]);
       // Page.navigate still goes through the CdpClient.
       expect(cdpSendCalls.some((c) => c.method === "Page.navigate")).toBe(true);
       expect(cdpDisposed).toBe(true);
