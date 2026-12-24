@@ -26,7 +26,13 @@ import assert from "node:assert/strict";
  * page content uses generic placeholders (Alice, Bob, etc.) per the cross-
  * cutting safety rules.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -42,7 +48,6 @@ import {
 } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
-import { z } from "zod";
 
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import {
@@ -201,36 +206,6 @@ mock.module("./activation-log-store.js", () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Page-store mock — pass-through with optional per-slug failure injection
-// ---------------------------------------------------------------------------
-//
-// Most tests want the real `readPage` (it walks the temp workspace seeded in
-// `beforeAll`). The error-isolation tests stage a slug whose `readPage` call
-// must throw — typically a Zod validation error mimicking the real-world
-// "unrecognized frontmatter key" failure that motivated this work. Tests
-// stage entries via `pageStoreState.failingSlugs` and reset in `resetState`.
-//
-// Bun's `mock.module` mutates the module's exports object in place, so
-// `realPageStore.readPage` AFTER the mock applies would resolve to the mock
-// itself — calling it would recurse. We capture the original function value
-// (not a property lookup) before installing the mock so the pass-through
-// path has a real reference to the underlying implementation.
-
-const realPageStoreModule = await import("../substrate/page-store.js");
-const realReadPage = realPageStoreModule.readPage;
-const pageStoreState = {
-  failingSlugs: new Map<string, Error>(),
-};
-mock.module("../substrate/page-store.js", () => ({
-  ...realPageStoreModule,
-  readPage: async (workspaceDir: string, slug: string) => {
-    const err = pageStoreState.failingSlugs.get(slug);
-    if (err) {
-      throw err;
-    }
-    return realReadPage(workspaceDir, slug);
-  },
-}));
 
 // ---------------------------------------------------------------------------
 // Router mock — programmable per-call result
@@ -526,7 +501,7 @@ function resetState(): void {
   cliCommandState.entries.clear();
   telemetryState.recordCalls.length = 0;
   telemetryState.recordShouldThrow = false;
-  pageStoreState.failingSlugs.clear();
+
   activationStoreState.saveShouldThrow = false;
   routerState.nextResult = null;
   routerState.callCount = 0;
@@ -1574,59 +1549,59 @@ describe("injectMemoryV2Block", () => {
   // ---------------------------------------------------------------------------
 
   test("one slug's page-read failing isolates the error — other slugs still render and the corrupt slug records `status: corrupt`", async () => {
-    // Two slugs rank into top-K together. Carol's page reads cleanly; alice's
-    // `readPage` throws a ZodError mimicking the real "unrecognized
-    // frontmatter key" failure that motivated this work. Before the fix, the
-    // bare `Promise.all` rejected and the entire turn lost its block AND its
-    // activation log row. With per-page isolation, carol still renders and
-    // the activation log row marks alice as `corrupt` (telemetry remains
-    // observable for triage).
-    const zodErr = z.object({ x: z.string() }).safeParse({ x: 1 }).error!;
-    pageStoreState.failingSlugs.set("alice-vscode", zodErr);
-    stageTurn([
-      { slug: "alice-vscode", denseScore: 0.95 },
-      { slug: "carol-jazz", denseScore: 0.9 },
-    ]);
+    // Make one file unreadable even as root. Other pages should still render.
+    const file = join(tmpWorkspace, "memory", "concepts", "alice-vscode.md");
+    renameSync(file, file + ".bak");
+    try {
+      mkdirSync(file);
+      stageTurn([
+        { slug: "alice-vscode", denseScore: 0.95 },
+        { slug: "carol-jazz", denseScore: 0.9 },
+      ]);
 
-    const result = await injectMemoryV2Block({
-      conversationId: "conv-1",
-      currentTurn: 1,
-      recentTurnPairs: [
-        { assistantMessage: "", userMessage: "music and editors" },
-      ],
-      nowText: "Now",
-      messageId: "msg-1",
-      config: makeConfig(),
-    });
+      const result = await injectMemoryV2Block({
+        conversationId: "conv-1",
+        currentTurn: 1,
+        recentTurnPairs: [
+          { assistantMessage: "", userMessage: "music and editors" },
+        ],
+        nowText: "Now",
+        messageId: "msg-1",
+        config: makeConfig(),
+      });
 
-    // (a) Block is non-null and contains content from the OTHER slug; alice
-    // is dropped from the rendered block but does not poison the batch.
-    expect(result.block).not.toBeNull();
-    expect(result.block).toContain("# memory/concepts/carol-jazz.md");
-    expect(result.block).not.toContain("# memory/concepts/alice-vscode.md");
+      // (a) Block is non-null and contains content from the OTHER slug; alice
+      // is dropped from the rendered block but does not poison the batch.
+      expect(result.block).not.toBeNull();
+      expect(result.block).toContain("# memory/concepts/carol-jazz.md");
+      expect(result.block).not.toContain("# memory/concepts/alice-vscode.md");
 
-    // (b) Activation log row exists with carol `injected` and alice
-    // `corrupt`. Status `corrupt` is reserved for read-time throws and is
-    // distinct from `page_missing` (which is null-return / file vanished).
-    expect(telemetryState.recordCalls.length).toBe(1);
-    const row = telemetryState.recordCalls[0];
-    expect(row.mode).toBe("per-turn");
-    const byslug = new Map(row.concepts.map((c) => [c.slug, c]));
-    expect(byslug.get("alice-vscode")!.status).toBe("corrupt");
-    expect(byslug.get("carol-jazz")!.status).toBe("injected");
+      // (b) Activation log row exists with carol `injected` and alice
+      // `corrupt`. Status `corrupt` is reserved for read-time throws and is
+      // distinct from `page_missing` (which is null-return / file vanished).
+      expect(telemetryState.recordCalls.length).toBe(1);
+      const row = telemetryState.recordCalls[0];
+      expect(row.mode).toBe("per-turn");
+      const byslug = new Map(row.concepts.map((c) => [c.slug, c]));
+      expect(byslug.get("alice-vscode")!.status).toBe("corrupt");
+      expect(byslug.get("carol-jazz")!.status).toBe("injected");
 
-    // (c) Both slugs land in `toInject` and `everInjected` — same handling
-    // as `page_missing` (see the phantom-slug test): the slug was attempted
-    // this turn, telemetry records the outcome, and we don't keep re-trying
-    // a stale Qdrant / edge-index entry on every subsequent turn.
-    expect(new Set(result.toInject)).toEqual(
-      new Set(["alice-vscode", "carol-jazz"]),
-    );
-    const persisted = await hydrate("conv-1");
-    const everInjectedSlugs = persisted!.everInjected.map((e) => e.slug);
-    expect(new Set(everInjectedSlugs)).toEqual(
-      new Set(["alice-vscode", "carol-jazz"]),
-    );
+      // (c) Both slugs land in `toInject` and `everInjected` — same handling
+      // as `page_missing` (see the phantom-slug test): the slug was attempted
+      // this turn, telemetry records the outcome, and we don't keep re-trying
+      // a stale Qdrant / edge-index entry on every subsequent turn.
+      expect(new Set(result.toInject)).toEqual(
+        new Set(["alice-vscode", "carol-jazz"]),
+      );
+      const persisted = await hydrate("conv-1");
+      const everInjectedSlugs = persisted!.everInjected.map((e) => e.slug);
+      expect(new Set(everInjectedSlugs)).toEqual(
+        new Set(["alice-vscode", "carol-jazz"]),
+      );
+    } finally {
+      rmSync(file, { recursive: true, force: true });
+      renameSync(file + ".bak", file);
+    }
   });
 
   test("a throw before renderInjectionBlock still flushes telemetry as `mode: errored` and re-throws", async () => {

@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -15,6 +14,8 @@ import {
   useMemorySecureKeys,
 } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { setCloudAssistantId } from "../../config/env.js";
 import {
   invalidateConfigCache,
   loadRawConfig,
@@ -34,30 +35,15 @@ startOAuthProviders();
 
 const secureKeyStore = useMemorySecureKeys();
 
-let cloudContextEnabled = false;
-
-const registerCallbackRouteMock = mock(
-  async (callbackPath: string, _type: string) =>
-    `https://tunnel.mycadet.ai/assistant-123/${callbackPath}`,
-);
-
-// Spread the real module: it is a shared barrel and replacing it wholesale
-// breaks unrelated importers pulled in by the module under test.
-const actualPlatformCallbackRegistration =
-  await import("../../inbound/cloud-callback-registration.js");
-mock.module("../../inbound/cloud-callback-registration.js", () => ({
-  ...actualPlatformCallbackRegistration,
-  registerCallbackRoute: registerCallbackRouteMock,
-  resolveCloudCallbackRegistrationContext: async () => ({
-    isPlatform: false,
-    cloudBaseUrl: "",
-    assistantId: cloudContextEnabled ? "assistant-123" : "",
-    hasAssistantApiKey: cloudContextEnabled,
-    authHeader: cloudContextEnabled ? "Api-Key secret" : null,
-    enabled: cloudContextEnabled,
-  }),
-}));
-
+function connectCloud() {
+  setCloudAssistantId("assistant-123");
+  secureKeyStore[credentialKey("cadet", "assistant_api_key")] = "secret";
+}
+function registrations() {
+  return mockHttp()
+    .calls()
+    .filter((r) => r.url.endsWith("/callback-routes/register/"));
+}
 const cesSession = startTestCesRecordServer();
 
 afterAll(async () => {
@@ -65,26 +51,8 @@ afterAll(async () => {
   await cesSession.stop();
 });
 
-const originalFetch = globalThis.fetch;
-
 const { getTelegramConfig, setTelegramConfig } =
   await import("./config-telegram.js");
-
-function mockTelegramApi(): typeof fetch {
-  return Object.assign(
-    async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/getMe")) {
-        return new Response(
-          JSON.stringify({ ok: true, result: { id: 42, username: "testbot" } }),
-          { status: 200 },
-        );
-      }
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    },
-    { preconnect: fetch.preconnect },
-  );
-}
 
 function setIngressPublicBaseUrl(url: string): void {
   const raw = loadRawConfig();
@@ -100,14 +68,25 @@ describe("Telegram config handler", () => {
     _resetCredentialMetadataCacheForTests();
     reseedMemorySecureKeys(secureKeyStore);
     removeManualTokenConnection("telegram");
-    cloudContextEnabled = false;
-    registerCallbackRouteMock.mockClear();
+
     setIngressPublicBaseUrl("");
-    globalThis.fetch = originalFetch;
+    mockHttp().on("api.telegram.org", ({ url }) =>
+      Response.json(
+        url.includes("/getMe")
+          ? { ok: true, result: { id: 42, username: "testbot" } }
+          : { ok: true },
+      ),
+    );
+    mockHttp().on("/callback-routes/register/", () =>
+      Response.json({
+        callback_url:
+          "https://tunnel.mycadet.ai/assistant-123/webhooks/telegram",
+      }),
+    );
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
+    setCloudAssistantId(undefined);
   });
 
   test("GET backfills telegram connection metadata with @botUsername", async () => {
@@ -128,43 +107,44 @@ describe("Telegram config handler", () => {
   // managed platform callbacks, so saving the bot token must register the
   // route.
   test("set registers the cloud callback route for a cloud-connected local assistant", async () => {
-    cloudContextEnabled = true;
-    globalThis.fetch = mockTelegramApi();
+    connectCloud();
 
     const result = await setTelegramConfig(
       "123456789:AAtesttoken_testtoken_testtoken_test",
     );
 
     expect(result.success).toBe(true);
-    expect(registerCallbackRouteMock).toHaveBeenCalledWith(
-      "webhooks/telegram",
-      "telegram",
-    );
+    await Bun.sleep(0);
+    expect(registrations().map((r) => r.body)).toEqual([
+      expect.objectContaining({
+        callback_path: "webhooks/telegram",
+        type: "telegram",
+      }),
+    ]);
   });
 
   test("set does not register a cloud callback route when not platform-connected", async () => {
-    globalThis.fetch = mockTelegramApi();
-
     const result = await setTelegramConfig(
       "123456789:AAtesttoken_testtoken_testtoken_test",
     );
 
     expect(result.success).toBe(true);
-    expect(registerCallbackRouteMock).not.toHaveBeenCalled();
+    await Bun.sleep(0);
+    expect(registrations()).toHaveLength(0);
   });
 
   // A logged-in local assistant holds cloud credentials for the LLM proxy,
   // so credential presence must not override an explicitly configured ingress.
   test("set does not register a cloud callback route when a public ingress is configured", async () => {
-    cloudContextEnabled = true;
+    connectCloud();
     setIngressPublicBaseUrl("https://abc.ngrok.io");
-    globalThis.fetch = mockTelegramApi();
 
     const result = await setTelegramConfig(
       "123456789:AAtesttoken_testtoken_testtoken_test",
     );
 
     expect(result.success).toBe(true);
-    expect(registerCallbackRouteMock).not.toHaveBeenCalled();
+    await Bun.sleep(0);
+    expect(registrations()).toHaveLength(0);
   });
 });

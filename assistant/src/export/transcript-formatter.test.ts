@@ -1,8 +1,12 @@
-import { describe, expect, mock, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
-import { z } from "zod";
-
-import type { MessageRole } from "../persistence/conversation-crud.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import {
+  createConversation,
+  type MessageRole,
+} from "../persistence/conversation-crud.js";
+import { getDb } from "../persistence/db-connection.js";
+import { messages } from "../persistence/schema/conversations.js";
 import type { ContentBlock } from "../providers/types.js";
 
 type TestMessage = {
@@ -71,39 +75,16 @@ const childMessages: TestMessage[] = [
   },
 ];
 
-const messageMetadataSchema = z.object({
-  subagentNotification: z
-    .object({
-      subagentId: z.string(),
-      label: z.string(),
-      status: z.enum(["running", "completed", "failed", "aborted"]),
-      conversationId: z.string().optional(),
-    })
-    .optional(),
+useWorkspaceDatabase();
+beforeAll(() => {
+  createConversation({ id: "child-conv-1" });
+  getDb()
+    .insert(messages)
+    .values(
+      childMessages.map((m) => ({ ...m, content: JSON.stringify(m.content) })),
+    )
+    .run();
 });
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  getConversation: (_id: string) => null,
-  getMessages: (id: string) =>
-    id === "child-conv-1" ? childMessages : parentMessages,
-  messageMetadataSchema,
-  parseMessageMetadata: (json: string | null) => {
-    if (!json) {
-      return undefined;
-    }
-    try {
-      const parsed = messageMetadataSchema.safeParse(JSON.parse(json));
-      return parsed.success ? parsed.data : undefined;
-    } catch {
-      return undefined;
-    }
-  },
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-mock.module("../daemon/date-context.js", () => ({
-  formatLocalTimestamp: (_ts: number, _tz?: string) => "TIME",
-}));
 
 const { formatMessageSliceForTranscript } =
   await import("./transcript-formatter.js");
@@ -116,15 +97,15 @@ describe("formatMessageSliceForTranscript subagent labels", () => {
     });
 
     // Parent messages use the provided display names.
-    expect(out).toContain("## Alice (TIME)");
-    expect(out).toContain("## Bob (TIME)");
+    expect(out).toContain("## Alice (2023-11-14 22:13:20)");
+    expect(out).toContain("## Bob (2023-11-14 22:13:21)");
 
     // Subagent block headers must use generic labels — the child "user" message
     // is actually the parent assistant's objective, so labeling it "Alice"
     // would misattribute the assistant's tasking text to the human user.
     expect(out).toContain("### Subagent: research-foo (completed)");
-    expect(out).toContain("> **User** (TIME)");
-    expect(out).toContain("> **Assistant** (TIME)");
+    expect(out).toContain("> **User** (2023-11-14 22:13:22)");
+    expect(out).toContain("> **Assistant** (2023-11-14 22:13:23)");
     expect(out).not.toContain("> **Alice**");
     expect(out).not.toContain("> **Bob**");
   });
@@ -132,9 +113,9 @@ describe("formatMessageSliceForTranscript subagent labels", () => {
   test("without display-name options, parent and subagent both use generic labels", () => {
     const out = formatMessageSliceForTranscript(parentMessages);
 
-    expect(out).toContain("## User (TIME)");
-    expect(out).toContain("## Assistant (TIME)");
-    expect(out).toContain("> **User** (TIME)");
-    expect(out).toContain("> **Assistant** (TIME)");
+    expect(out).toContain("## User (2023-11-14 22:13:20)");
+    expect(out).toContain("## Assistant (2023-11-14 22:13:21)");
+    expect(out).toContain("> **User** (2023-11-14 22:13:22)");
+    expect(out).toContain("> **Assistant** (2023-11-14 22:13:23)");
   });
 });

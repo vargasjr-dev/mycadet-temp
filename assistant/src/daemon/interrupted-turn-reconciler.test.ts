@@ -22,8 +22,12 @@ import { INTERNAL_GUARDIAN_TRUST_CONTEXT } from "./trust-context.js";
 
 await initializeDb();
 
-const actualConversationCrud =
-  await import("../persistence/conversation-crud.js");
+let wake: (
+  opts: Record<string, unknown>,
+) => Promise<{ invoked: boolean; producedToolCalls: boolean }>;
+mock.module("../runtime/agent-wake.js", () => ({
+  wakeAgentForOpportunity: (opts: Record<string, unknown>) => wake(opts),
+}));
 
 function readRow(id: string): {
   processing_started_at: number | null;
@@ -197,7 +201,7 @@ describe("resumeInterruptedConversations", () => {
     // charged yet — a crash mid-resume must not burn its budget.
     const attemptsWhenWoken: Record<string, { a: number; b: number }> = {};
     const wakeCalls: Array<Record<string, unknown>> = [];
-    const wakeMock = mock(async (opts: Record<string, unknown>) => {
+    wake = async (opts: Record<string, unknown>) => {
       const conversationId = z.string().parse(opts.conversationId);
       attemptsWhenWoken[conversationId] = {
         a: readRow("conv-a").processing_resume_attempts,
@@ -205,10 +209,7 @@ describe("resumeInterruptedConversations", () => {
       };
       wakeCalls.push(opts);
       return { invoked: true, producedToolCalls: false };
-    });
-    mock.module("../runtime/agent-wake.js", () => ({
-      wakeAgentForOpportunity: wakeMock,
-    }));
+    };
 
     await resumeInterruptedConversations([
       guardianTarget("conv-a"),
@@ -237,17 +238,14 @@ describe("resumeInterruptedConversations", () => {
     createConversation({ id: "conv-good" });
 
     const wakeCalls: string[] = [];
-    const wakeMock = mock(async (opts: Record<string, unknown>) => {
+    wake = async (opts: Record<string, unknown>) => {
       const conversationId = z.string().parse(opts.conversationId);
       wakeCalls.push(conversationId);
       if (conversationId === "conv-bad") {
         throw new Error("wake blew up");
       }
       return { invoked: true, producedToolCalls: false };
-    });
-    mock.module("../runtime/agent-wake.js", () => ({
-      wakeAgentForOpportunity: wakeMock,
-    }));
+    };
 
     await resumeInterruptedConversations([
       guardianTarget("conv-bad"),
@@ -269,36 +267,28 @@ describe("resumeInterruptedConversations", () => {
     // startup) must be logged and skipped for that conversation, exactly like a
     // failing wake — never rejected out of the loop, which would strand every
     // conversation queued behind it.
-    // Captured before mock.module: the namespace binding is live post-mock, so
-    // delegating through it would recurse into this override.
-    const realIncrement =
-      actualConversationCrud.incrementProcessingResumeAttempts;
-    mock.module("../persistence/conversation-crud.js", () => ({
-      ...actualConversationCrud,
-      incrementProcessingResumeAttempts: (id: string) => {
-        if (id === "conv-bad") {
-          throw new Error("counter write failed");
-        }
-        return realIncrement(id);
-      },
-    }));
+    const sqlite = getSqliteFrom(getDb());
+    sqlite.exec(
+      "CREATE TEMP TRIGGER fail_counter BEFORE UPDATE OF processing_resume_attempts ON conversations WHEN OLD.id='conv-bad' BEGIN SELECT RAISE(ABORT, 'counter write failed'); END",
+    );
 
     const wakeCalls: string[] = [];
-    const wakeMock = mock(async (opts: Record<string, unknown>) => {
+    wake = async (opts: Record<string, unknown>) => {
       if (typeof opts.conversationId !== "string") {
         throw new Error("Expected the conversation id passed to wake");
       }
       wakeCalls.push(opts.conversationId);
       return { invoked: true, producedToolCalls: false };
-    });
-    mock.module("../runtime/agent-wake.js", () => ({
-      wakeAgentForOpportunity: wakeMock,
-    }));
+    };
 
-    await resumeInterruptedConversations([
-      guardianTarget("conv-bad"),
-      guardianTarget("conv-good"),
-    ]);
+    try {
+      await resumeInterruptedConversations([
+        guardianTarget("conv-bad"),
+        guardianTarget("conv-good"),
+      ]);
+    } finally {
+      sqlite.exec("DROP TRIGGER fail_counter");
+    }
 
     // conv-bad's counter threw before its wake ran, so it was skipped and never
     // charged; conv-good still resumed and charged its own attempt.

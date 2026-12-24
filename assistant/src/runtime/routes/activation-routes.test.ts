@@ -9,12 +9,16 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import type { ActivationProgress } from "../../api/responses/activation.js";
 import { ActivationProgressSchema } from "../../api/responses/activation.js";
-import type { ConversationRow } from "../../persistence/conversation-crud.js";
+import {
+  createConversation,
+  deleteConversation,
+} from "../../persistence/conversation-crud.js";
 import { RouteError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -28,56 +32,7 @@ captureSyncEvents((tags, originClientId) => {
   }
 });
 
-/** The conversations the daemon can resolve, as the start route sees them. */
-const existingConversationIds = new Set<string>();
-
-function conversationRow(id: string): ConversationRow {
-  return {
-    id,
-    title: null,
-    createdAt: 1700000000000,
-    updatedAt: 1700000000000,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    contextCompactedAt: null,
-    historyStrippedAt: null,
-    slackContextCompactionWatermarkTs: null,
-    slackContextCompactionWatermarkAt: null,
-    conversationType: "standard",
-    source: "user",
-    originChannel: null,
-    originInterface: null,
-    forkParentConversationId: null,
-    forkParentMessageId: null,
-    forkStrategy: null,
-    isAutoTitle: 0,
-    scheduleJobId: null,
-    lastMessageAt: null,
-    archivedAt: null,
-    surfacedAt: null,
-    inferenceProfile: null,
-    enabledPlugins: null,
-    inferenceProfileSessionId: null,
-    inferenceProfileExpiresAt: null,
-    lastNotifiedInferenceProfile: null,
-    processingStartedAt: null,
-  };
-}
-
-// The start route resolves the conversation the way `POST /v1/messages` does.
-// Stubbed against a set the tests own, so a route test states which
-// conversations exist without standing up a database.
-const realConversationCrud =
-  await import("../../persistence/conversation-crud.js");
-mock.module("../../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  getConversation: (id: string): ConversationRow | null =>
-    existingConversationIds.has(id) ? conversationRow(id) : null,
-}));
-
+useWorkspaceDatabase();
 const { ROUTES: ACTIVATION_ROUTES } = await import("./activation-routes.js");
 const { ROUTES: ALL_ROUTES } = await import("./index.js");
 const { getActivationProgressLockPath, setActivationLockTimingForTesting } =
@@ -110,8 +65,8 @@ beforeEach(() => {
   origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
   publishedOrigins.length = 0;
-  existingConversationIds.clear();
-  existingConversationIds.add("conv-1");
+  deleteConversation("conv-1");
+  createConversation({ id: "conv-1" });
 });
 
 afterEach(() => {
@@ -339,7 +294,7 @@ describe("activation routes", () => {
     // Deleted while the mutation waits, the way a delete request landing on
     // another connection would.
     await Bun.sleep(50);
-    existingConversationIds.delete("conv-1");
+    deleteConversation("conv-1");
     rmSync(lockPath);
 
     const err = await pending;

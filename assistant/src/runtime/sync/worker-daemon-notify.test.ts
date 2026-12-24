@@ -5,32 +5,9 @@
  * mocked — no daemon process is spawned.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-interface CapturedCall {
-  method: string;
-  params?: Record<string, unknown>;
-  options?: unknown;
-}
-
-const calls: CapturedCall[] = [];
-let nextResult: { ok: boolean; error?: string } = { ok: true };
-let shouldThrow = false;
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (
-    method: string,
-    params?: Record<string, unknown>,
-    options?: unknown,
-  ) => {
-    calls.push({ method, params, options });
-    if (shouldThrow) {
-      throw new Error("connection refused");
-    }
-    return nextResult;
-  },
-}));
-
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import {
   NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
   NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
@@ -41,20 +18,36 @@ import {
   notifyDaemonConversationPersisted,
   notifyDaemonDocumentsChanged,
 } from "./worker-daemon-notify.js";
+const ipc = useCliRequests();
+let nextResult: { ok: boolean; error?: string };
+let shouldThrow: boolean;
+beforeEach(() => {
+  nextResult = { ok: true };
+  shouldThrow = false;
+  for (const method of [
+    NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
+    NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
+    NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
+    NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
+  ]) {
+    ipc.on(method, () => {
+      if (shouldThrow) {
+        throw new Error("connection refused");
+      }
+      return nextResult;
+    });
+  }
+});
 
 describe("notifyDaemonConversationListChanged", () => {
-  beforeEach(() => {
-    calls.length = 0;
-    nextResult = { ok: true };
-    shouldThrow = false;
-  });
-
   test("hands the reason and ids to the daemon over the shared IPC method", async () => {
     await notifyDaemonConversationListChanged("reordered", ["conv-1"]);
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.method).toBe(NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD);
-    expect(calls[0]!.params).toEqual({
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe(
+      NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
+    );
+    expect(ipc.calls()[0]!.params).toEqual({
       body: { reason: "reordered", conversationIds: ["conv-1"] },
     });
   });
@@ -66,23 +59,21 @@ describe("notifyDaemonConversationListChanged", () => {
       "conv-1",
     ]);
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 });
 
 describe("notifyDaemonConversationPersisted", () => {
-  beforeEach(() => {
-    calls.length = 0;
-    nextResult = { ok: true };
-    shouldThrow = false;
-  });
-
   test("hands the conversation id to the daemon over the shared IPC method", async () => {
     await notifyDaemonConversationPersisted("conv-1");
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.method).toBe(NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD);
-    expect(calls[0]!.params).toEqual({ body: { conversationId: "conv-1" } });
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe(
+      NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
+    );
+    expect(ipc.calls()[0]!.params).toEqual({
+      body: { conversationId: "conv-1" },
+    });
   });
 
   test("swallows a failed IPC result (best-effort, no throw)", async () => {
@@ -90,7 +81,7 @@ describe("notifyDaemonConversationPersisted", () => {
 
     const result = await notifyDaemonConversationPersisted("conv-1");
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 
   test("swallows a thrown IPC error (best-effort, no throw)", async () => {
@@ -98,23 +89,17 @@ describe("notifyDaemonConversationPersisted", () => {
 
     const result = await notifyDaemonConversationPersisted("conv-1");
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 });
 
 describe("notifyDaemonDocumentsChanged", () => {
-  beforeEach(() => {
-    calls.length = 0;
-    nextResult = { ok: true };
-    shouldThrow = false;
-  });
-
   test("asks the daemon to republish over the shared IPC method", async () => {
     await notifyDaemonDocumentsChanged();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.method).toBe(NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD);
-    expect(calls[0]!.params).toEqual({ body: {} });
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe(NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD);
+    expect(ipc.calls()[0]!.params).toEqual({ body: {} });
   });
 
   test("swallows a failed IPC result (best-effort, no throw)", async () => {
@@ -122,7 +107,7 @@ describe("notifyDaemonDocumentsChanged", () => {
 
     const result = await notifyDaemonDocumentsChanged();
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 
   test("swallows a thrown IPC error (best-effort, no throw)", async () => {
@@ -130,25 +115,19 @@ describe("notifyDaemonDocumentsChanged", () => {
 
     const result = await notifyDaemonDocumentsChanged();
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 });
 
 describe("notifyDaemonActivationProgressChanged", () => {
-  beforeEach(() => {
-    calls.length = 0;
-    nextResult = { ok: true };
-    shouldThrow = false;
-  });
-
   test("asks the daemon to republish over the shared IPC method", async () => {
     await notifyDaemonActivationProgressChanged();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.method).toBe(
+    expect(ipc.calls()).toHaveLength(1);
+    expect(ipc.calls()[0]!.method).toBe(
       NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
     );
-    expect(calls[0]!.params).toEqual({ body: {} });
+    expect(ipc.calls()[0]!.params).toEqual({ body: {} });
   });
 
   test("swallows a failed IPC result (best-effort, no throw)", async () => {
@@ -156,7 +135,7 @@ describe("notifyDaemonActivationProgressChanged", () => {
 
     const result = await notifyDaemonActivationProgressChanged();
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 
   test("swallows a thrown IPC error (best-effort, no throw)", async () => {
@@ -164,6 +143,6 @@ describe("notifyDaemonActivationProgressChanged", () => {
 
     const result = await notifyDaemonActivationProgressChanged();
     expect(result).toBeUndefined();
-    expect(calls).toHaveLength(1);
+    expect(ipc.calls()).toHaveLength(1);
   });
 });

@@ -21,6 +21,8 @@
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
@@ -31,6 +33,7 @@ interface StoredSurface {
   data: Record<string, unknown>;
 }
 
+const registry = useConversationRegistry();
 interface StubConversation {
   id: string;
   surfaceState: Map<string, StoredSurface>;
@@ -43,27 +46,13 @@ interface StubConversation {
   }>;
 }
 
-let memoryById: StubConversation | null = null;
 let rehydrated: StubConversation | null = null;
 let rawGetReturn: { conversation_id: string } | null = null;
 let rawAllReturn: Array<{ content: string; metadata?: string | null }> = [];
 
-const findConvCalls: string[] = [];
-const findBySurfaceCalls: string[] = [];
 const getOrCreateCalls: string[] = [];
 const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 const rawAllCalls: Array<{ sql: string; params: unknown[] }> = [];
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => {
-    findConvCalls.push(id);
-    return memoryById ?? undefined;
-  },
-  findConversationBySurfaceId: (surfaceId: string) => {
-    findBySurfaceCalls.push(surfaceId);
-    return undefined;
-  },
-}));
 
 mock.module("../../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async (id: string) => {
@@ -136,12 +125,9 @@ function makeStub(id: string): StubConversation {
 
 beforeEach(() => {
   requesterTrustClass = "guardian";
-  memoryById = null;
   rehydrated = null;
   rawGetReturn = null;
   rawAllReturn = [];
-  findConvCalls.length = 0;
-  findBySurfaceCalls.length = 0;
   getOrCreateCalls.length = 0;
   rawGetCalls.length = 0;
   rawAllCalls.length = 0;
@@ -159,7 +145,7 @@ describe("surfaces_get_content handler", () => {
       title: "T",
       data: { foo: "bar" },
     });
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
 
     const handler = findHandler("surfaces_get_content");
     const result = await handler({
@@ -173,7 +159,6 @@ describe("surfaces_get_content handler", () => {
       title: "T",
       data: { foo: "bar" },
     });
-    expect(findConvCalls).toEqual(["conv-active"]);
     // Fast path — never touched the DB or rehydration helpers.
     expect(rawGetCalls).toEqual([]);
     expect(getOrCreateCalls).toEqual([]);
@@ -189,7 +174,7 @@ describe("surfaces_get_content handler", () => {
         data: { items: [] },
       },
     ];
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
 
     const handler = findHandler("surfaces_get_content");
     const result = await handler({
@@ -212,7 +197,6 @@ describe("surfaces_get_content handler", () => {
     // Simulate post-restart or post-eviction: nothing in memory, but the
     // surface exists in the messages table and rehydration restores the
     // conversation with its surfaceState repopulated from history.
-    memoryById = null;
     rawGetReturn = { conversation_id: "conv-evicted" };
     const restored = makeStub("conv-evicted");
     restored.surfaceState.set("surf-restored", {
@@ -236,7 +220,6 @@ describe("surfaces_get_content handler", () => {
     });
     // Hit the in-memory map first, missed, fell through to the DB scan,
     // then rehydrated. The DB scan keyed on the surfaceId.
-    expect(findConvCalls).toEqual(["conv-evicted"]);
     expect(rawGetCalls).toHaveLength(1);
     expect(rawGetCalls[0]!.params[0]).toBe(`%"surfaceId":"surf-restored"%`);
     expect(getOrCreateCalls).toEqual(["conv-evicted"]);
@@ -249,7 +232,7 @@ describe("surfaces_get_content handler", () => {
   // -------------------------------------------------------------------------
   test("serves an out-of-band surface from persisted history without memoizing", async () => {
     const conv = makeStub("conv-live"); // loaded, but surfaceState predates the insert
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -306,7 +289,7 @@ describe("surfaces_get_content handler", () => {
     // later surface-action routing operate on state compaction dropped.
     const conv = makeStub("conv-compacted");
     conv.contextCompactedMessageCount = 42;
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [];
 
     const handler = findHandler("surfaces_get_content");
@@ -345,7 +328,7 @@ describe("surfaces_get_content handler", () => {
     // hidden surface id must 404, not expose (and memoize) the payload.
     const conv = makeStub("conv-actor"); // loaded under guardian view
     requesterTrustClass = "unknown";
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -396,7 +379,7 @@ describe("surfaces_get_content handler", () => {
   test("actor-scoped view still serves actor-visible provenance rows", async () => {
     const conv = makeStub("conv-actor-ok");
     requesterTrustClass = "unknown";
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -437,7 +420,7 @@ describe("surfaces_get_content handler", () => {
     // guardian-provenance surface must be scoped to the untrusted filter,
     // not defaulted to guardian.
     const conv = makeStub("conv-svc");
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -475,7 +458,7 @@ describe("surfaces_get_content handler", () => {
     // id — they ARE the guardian and must not be fail-closed like service
     // tokens.
     const conv = makeStub("conv-local");
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -511,7 +494,7 @@ describe("surfaces_get_content handler", () => {
     // TEXT quotes the surfaceId (e.g. a tool_result echoing JSON) parses to
     // no ui_surface block and the scan moves to the next candidate row.
     const conv = makeStub("conv-live");
-    memoryById = conv;
+    Object.assign(registry.register(conv.id), conv);
     rawAllReturn = [
       {
         content: JSON.stringify([
@@ -549,7 +532,7 @@ describe("surfaces_get_content handler", () => {
   test("404s when the conversation is live and no persisted block matches", async () => {
     // Live conversation, empty surfaceState, no ui_surface row in history:
     // the fallback must not invent a surface (nor rehydrate).
-    memoryById = makeStub("conv-live");
+    Object.assign(registry.register("conv-live"), makeStub("conv-live"));
     rawAllReturn = [];
 
     const handler = findHandler("surfaces_get_content");
@@ -584,14 +567,12 @@ describe("surfaces_get_content handler", () => {
     }
 
     expect(caught).toBeInstanceOf(BadRequestError);
-    expect(findConvCalls).toEqual([]);
   });
 
   test("404s when no row in the DB matches the surfaceId (truly unknown surface)", async () => {
     // Cold-cache miss with no DB row — the surfaceId is bogus or has
     // never been persisted. We must 404, not rehydrate a phantom
     // conversation for the caller-supplied conversationId.
-    memoryById = null;
     rawGetReturn = null;
 
     const handler = findHandler("surfaces_get_content");
@@ -616,7 +597,6 @@ describe("surfaces_get_content handler", () => {
     // The surface lives on a different conversation than the caller
     // claims. Refusing to rehydrate prevents cross-conversation
     // information leakage via guessable surfaceIds.
-    memoryById = null;
     rawGetReturn = { conversation_id: "conv-actual-owner" };
 
     const handler = findHandler("surfaces_get_content");
@@ -640,7 +620,6 @@ describe("surfaces_get_content handler", () => {
     // conversation, but after rehydration the surface neither lives in
     // surfaceState nor in currentTurnSurfaces. (Shouldn't really
     // happen given the scan keyed on the surfaceId — defensive.)
-    memoryById = null;
     rawGetReturn = { conversation_id: "conv-evicted" };
     rehydrated = makeStub("conv-evicted"); // empty surfaceState
 

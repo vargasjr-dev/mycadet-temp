@@ -18,7 +18,7 @@ process.env.CADET_CLOUD_URL = "https://platform.example.com";
 
 import { copyFileSync, mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
-import { beforeEach, mock } from "bun:test";
+import { beforeEach } from "bun:test";
 
 import { makeTar } from "../__tests__/helpers/tar-fixtures.js";
 import { fetchCatalog, readLocalCatalog } from "./catalog-install.js";
@@ -172,14 +172,6 @@ const SKILL_SRC_DIR = join(
 
 // ── Mocks (must be declared before any imports from the project) ──────────
 
-// Mock autoInstallFromCatalog — partial: spread the real module so sibling
-// test files in the same process still see the real exports (getRepoSkillsDir
-// etc.) no matter which file loads first.
-const actualCatalogInstall = await import("./catalog-install.js");
-const mockAutoInstall = mock((_skillId: string) => Promise.resolve(false));
-
-// ── Imports (after mocks) ────────────────────────────────────────────────
-
 const { skillLoadTool } = await import("../tools/skills/load.js");
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -210,8 +202,6 @@ async function executeSkillLoad(
 describe("cadet-self-knowledge skill", () => {
   beforeEach(() => {
     mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
-    mockAutoInstall.mockReset();
-    mockAutoInstall.mockImplementation(() => Promise.resolve(false));
     installSelfKnowledgeSkill();
   });
 
@@ -291,12 +281,6 @@ describe("cadet-self-knowledge skill", () => {
     expect(result.content).toContain("Source code last");
   });
 });
-
-mock.module("./catalog-install.js", () => ({
-  ...actualCatalogInstall,
-  autoInstallFromCatalog: mockAutoInstall,
-  resolveCatalog: (_skillId?: string) => Promise.resolve([]),
-}));
 
 let tempDir: string;
 

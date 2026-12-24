@@ -22,29 +22,9 @@ import type { ConceptPage, SkillEntry } from "./types.js";
 // ---------------------------------------------------------------------------
 
 const skillState: { entries: SkillEntry[] } = { entries: [] };
-const failingSlugs = new Set<string>();
 
 mock.module("./skill-store.js", () => ({
   listSkillEntries: () => skillState.entries,
-}));
-
-// Wrap page-store so we can simulate read failures via `failingSlugs`.
-// Re-export every other binding identity-style so writes still work.
-//
-// Capture each real export into a local const BEFORE installing the mock —
-// module namespaces hold live bindings, so a post-mock dereference of
-// `realPageStore.readPage` would resolve to the mocked function and recurse
-// infinitely.
-const realPageStore = await import("./page-store.js");
-const realReadPage = realPageStore.readPage;
-mock.module("./page-store.js", () => ({
-  ...realPageStore,
-  readPage: async (workspaceDir: string, slug: string) => {
-    if (failingSlugs.has(slug)) {
-      throw new Error(`simulated read failure for ${slug}`);
-    }
-    return realReadPage(workspaceDir, slug);
-  },
 }));
 
 const {
@@ -62,7 +42,6 @@ let workspaceDir: string;
 beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "cadet-memory-v2-page-index-"));
   skillState.entries = [];
-  failingSlugs.clear();
 });
 
 afterEach(() => {
@@ -197,10 +176,11 @@ describe("getPageIndex", () => {
 
   test("drops pages whose read fails and continues the build", async () => {
     await writePage(workspaceDir, makePage("alice", { summary: "Alice" }));
-    await writePage(workspaceDir, makePage("bob", { summary: "Bob" }));
+    writeFileSync(
+      join(workspaceDir, "memory", "concepts", "bad slug.md"),
+      "invalid slug",
+    );
     await writePage(workspaceDir, makePage("carol", { summary: "Carol" }));
-
-    failingSlugs.add("bob");
 
     const idx = await getPageIndex(workspaceDir);
     expect(idx.entries.map((e) => e.slug)).toEqual(["alice", "carol"]);
@@ -210,7 +190,10 @@ describe("getPageIndex", () => {
 
   test("records parse failures: dropped reads and degraded fenceless pages", async () => {
     await writePage(workspaceDir, makePage("alice", { summary: "Alice" }));
-    await writePage(workspaceDir, makePage("bob", { summary: "Bob" }));
+    writeFileSync(
+      join(workspaceDir, "memory", "concepts", "bad slug.md"),
+      "invalid slug",
+    );
     // A page whose frontmatter fence opens but never closes: indexed
     // (body-only) but reported for repair.
     writeFileSync(
@@ -218,14 +201,12 @@ describe("getPageIndex", () => {
       "---\ntitle: Fenceless\nslug: fenceless\n\n# Fenceless\n\nBody.\n",
     );
 
-    failingSlugs.add("bob");
-
     const idx = await getPageIndex(workspaceDir);
     expect(idx.entries.map((e) => e.slug)).toEqual(["alice", "fenceless"]);
     expect(idx.parseFailures).toEqual([
       {
-        slug: "bob",
-        error: "simulated read failure for bob",
+        slug: "bad slug",
+        error: expect.stringContaining("whitespace not allowed"),
         dropped: true,
       },
       {

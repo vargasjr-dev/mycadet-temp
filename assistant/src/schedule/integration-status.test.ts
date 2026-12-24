@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { resolveAccessTokenKey } from "../oauth/credential-token-resolver.js";
+import { createConnection, upsertApp } from "../oauth/oauth-store.js";
+import { startOAuthProviders } from "../oauth/start.js";
+import { getDb } from "../persistence/db-connection.js";
+import { oauthConnections } from "../persistence/schema/oauth.js";
 import { credentialKey } from "../security/credential-key.js";
 
 const secureKeyValues = useMemorySecureKeyMap();
@@ -11,21 +17,19 @@ function seedTwilioAccountSid(accountSid: string): void {
   setConfig("twilio", { accountSid });
 }
 
-const connectedProviders = new Set<string>();
-
-const oauthStore = await import("../oauth/oauth-store.js");
-mock.module("../oauth/oauth-store.js", () => ({
-  ...oauthStore,
-  isProviderConnected: (provider: string) =>
-    Promise.resolve(connectedProviders.has(provider)),
-  getConnectionByProvider: (provider: string) =>
-    connectedProviders.has(provider)
-      ? { id: `conn-${provider}`, status: "active" }
-      : undefined,
-}));
-
-function setOAuthConnected(provider: string): void {
-  connectedProviders.add(provider);
+useWorkspaceDatabase();
+beforeAll(() => {
+  startOAuthProviders();
+});
+async function setOAuthConnected(provider: string) {
+  const app = await upsertApp(provider, "test-client");
+  const row = createConnection({
+    oauthAppId: app.id,
+    provider,
+    grantedScopes: [],
+    hasRefreshToken: false,
+  });
+  secureKeyValues.set(resolveAccessTokenKey(provider, row.id), "test-token");
   if (provider === "telegram") {
     secureKeyValues.set(credentialKey(provider, "bot_token"), "token");
     secureKeyValues.set(credentialKey(provider, "webhook_secret"), "secret");
@@ -38,7 +42,7 @@ const { getIntegrationSummary, formatIntegrationSummary, hasCapability } =
 describe("integration-status", () => {
   beforeEach(() => {
     secureKeyValues.clear();
-    connectedProviders.clear();
+    getDb().delete(oauthConnections).run();
     // The schema default ("") reads as "not configured" on the Twilio path.
     seedTwilioAccountSid("");
   });
@@ -55,11 +59,11 @@ describe("integration-status", () => {
     });
 
     test("returns all connected when all keys are set", async () => {
-      setOAuthConnected("google");
-      setOAuthConnected("slack");
+      await setOAuthConnected("google");
+      await setOAuthConnected("slack");
       seedTwilioAccountSid("sid");
       secureKeyValues.set(credentialKey("twilio", "auth_token"), "auth");
-      setOAuthConnected("telegram");
+      await setOAuthConnected("telegram");
 
       const summary = await getIntegrationSummary();
       expect(summary.every((s: { connected: boolean }) => s.connected)).toBe(
@@ -70,7 +74,7 @@ describe("integration-status", () => {
     test("returns mixed status", async () => {
       seedTwilioAccountSid("sid");
       secureKeyValues.set(credentialKey("twilio", "auth_token"), "auth");
-      setOAuthConnected("telegram");
+      await setOAuthConnected("telegram");
 
       const summary = await getIntegrationSummary();
       const connected = summary.filter(
@@ -111,7 +115,7 @@ describe("integration-status", () => {
     test("shows checkmarks and crosses", async () => {
       seedTwilioAccountSid("sid");
       secureKeyValues.set(credentialKey("twilio", "auth_token"), "auth");
-      setOAuthConnected("telegram");
+      await setOAuthConnected("telegram");
 
       const result = await formatIntegrationSummary();
       expect(result).toBe(
@@ -127,11 +131,11 @@ describe("integration-status", () => {
     });
 
     test("all connected", async () => {
-      setOAuthConnected("google");
-      setOAuthConnected("slack");
+      await setOAuthConnected("google");
+      await setOAuthConnected("slack");
       seedTwilioAccountSid("sid");
       secureKeyValues.set(credentialKey("twilio", "auth_token"), "auth");
-      setOAuthConnected("telegram");
+      await setOAuthConnected("telegram");
 
       const result = await formatIntegrationSummary();
       expect(result).toBe(
@@ -147,7 +151,7 @@ describe("integration-status", () => {
     });
 
     test("returns true when any integration in category is connected", async () => {
-      setOAuthConnected("telegram");
+      await setOAuthConnected("telegram");
       expect(await hasCapability("messaging")).toBe(true);
     });
 
@@ -160,7 +164,7 @@ describe("integration-status", () => {
     });
 
     test("email category checks Gmail", async () => {
-      setOAuthConnected("google");
+      await setOAuthConnected("google");
       expect(await hasCapability("email")).toBe(true);
     });
   });

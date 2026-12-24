@@ -1,13 +1,21 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-let listPagesImpl: (workspaceDir: string) => Promise<string[]> = async () => [];
+import { getWorkspaceDir } from "../../../../util/layout.js";
+import { getConceptsDir } from "../substrate/page-store.js";
 
-mock.module("../substrate/page-store.js", () => ({
-  listPages: (workspaceDir: string) => listPagesImpl(workspaceDir),
-}));
+function seedPages(slugs: string[]) {
+  const root = getConceptsDir(WORKSPACE);
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  for (const slug of slugs) {
+    writeFileSync(join(root, slug + ".md"), slug);
+  }
+}
 
 import {
   clearStoredDb,
@@ -27,7 +35,7 @@ import { getConceptFrequencySummary } from "./concept-frequency.js";
 // relocated table's schema.
 let memorySqlite: Database;
 
-const WORKSPACE = "/tmp/memory-v2-concept-frequency-test";
+const WORKSPACE = getWorkspaceDir();
 
 function makeConcept(
   slug: string,
@@ -57,7 +65,7 @@ describe("memory-v2-concept-frequency", () => {
     setStoredDb("memory", drizzle(memorySqlite, { schema }), () =>
       memorySqlite.close(),
     );
-    listPagesImpl = async () => [];
+    seedPages([]);
   });
 
   afterEach(() => {
@@ -97,7 +105,7 @@ describe("memory-v2-concept-frequency", () => {
       config: sampleConfig,
     });
 
-    listPagesImpl = async () => ["alice", "bob", "delta"];
+    seedPages(["alice", "bob", "delta"]);
 
     const result = await getConceptFrequencySummary(WORKSPACE, {});
 
@@ -168,7 +176,7 @@ describe("memory-v2-concept-frequency", () => {
       config: sampleConfig,
     });
 
-    listPagesImpl = async () => ["alice"];
+    seedPages(["alice"]);
 
     const all = await getConceptFrequencySummary(WORKSPACE, {});
     expect(all.totals.logCount).toBe(2);
@@ -208,7 +216,7 @@ describe("memory-v2-concept-frequency", () => {
       config: sampleConfig,
     });
 
-    listPagesImpl = async () => ["alice"];
+    seedPages(["alice"]);
 
     const all = await getConceptFrequencySummary(WORKSPACE, {});
     expect(all.totals.logCount).toBe(2);
@@ -235,7 +243,7 @@ describe("memory-v2-concept-frequency", () => {
       config: sampleConfig,
     });
 
-    listPagesImpl = async () => ["alice", "bob", "delta", "echo"];
+    seedPages(["alice", "bob", "delta", "echo"]);
 
     const result = await getConceptFrequencySummary(WORKSPACE, {});
     // bob was scored but rejected — still excluded from neverEvaluated.
@@ -243,7 +251,7 @@ describe("memory-v2-concept-frequency", () => {
   });
 
   test("returns empty result when no logs exist", async () => {
-    listPagesImpl = async () => ["alice", "bob"];
+    seedPages(["alice", "bob"]);
 
     const result = await getConceptFrequencySummary(WORKSPACE, {});
     expect(result.totals).toEqual({ logCount: 0, conceptOccurrences: 0 });
@@ -260,7 +268,7 @@ describe("memory-v2-concept-frequency", () => {
       config: sampleConfig,
     });
 
-    listPagesImpl = async () => ["alice"];
+    seedPages(["alice"]);
 
     const result = await getConceptFrequencySummary(WORKSPACE, {});
     const ghost = result.concepts.find((c) => c.slug === "ghost")!;

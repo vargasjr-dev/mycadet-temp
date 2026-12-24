@@ -4,6 +4,8 @@
  * (real `resolveSkillStates`) + install-meta folding,
  * and the remote-catalog projection.
  */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -12,7 +14,8 @@ import {
   SKILL_PLATFORM_VALUES,
   skillPlatformForNodePlatform,
 } from "./cloud-compatibility.js";
-import type { SkillInstallMeta } from "./install-meta.js";
+import { getCloudSkillDir } from "./cloud-store.js";
+import { type SkillInstallMeta, writeInstallMeta } from "./install-meta.js";
 
 function makeSummary(overrides: Partial<SkillSummary> = {}): SkillSummary {
   return {
@@ -20,8 +23,8 @@ function makeSummary(overrides: Partial<SkillSummary> = {}): SkillSummary {
     name: "example-skill",
     displayName: "Example Skill",
     description: "Does an example thing",
-    directoryPath: "/skills/example-skill",
-    skillFilePath: "/skills/example-skill/SKILL.md",
+    directoryPath: getCloudSkillDir("example-skill"),
+    skillFilePath: join(getCloudSkillDir("example-skill"), "SKILL.md"),
     source: "bundled",
     ...overrides,
   };
@@ -30,18 +33,9 @@ function makeSummary(overrides: Partial<SkillSummary> = {}): SkillSummary {
 let catalogFixture: SkillSummary[] = [];
 let remoteFixture: unknown[] = [];
 let remoteError: Error | null = null;
-let installMetaByDir: Record<string, SkillInstallMeta | null> = {};
-let readInstallMetaCalls: string[] = [];
 
 mock.module("../config/skills.js", () => ({
   loadSkillCatalog: () => catalogFixture,
-}));
-
-mock.module("./install-meta.js", () => ({
-  readInstallMeta: (dir: string) => {
-    readInstallMetaCalls.push(dir);
-    return installMetaByDir[dir] ?? null;
-  },
 }));
 
 mock.module("./catalog-cache.js", () => ({
@@ -58,8 +52,7 @@ beforeEach(() => {
   catalogFixture = [];
   remoteFixture = [];
   remoteError = null;
-  installMetaByDir = {};
-  readInstallMetaCalls = [];
+
   setConfig("skills", { entries: {}, allowBundled: null });
 });
 
@@ -75,7 +68,7 @@ describe("listInstalledSkills", () => {
       makeSummary({
         id: "workspace-off",
         source: "workspace",
-        directoryPath: "/skills/workspace-off",
+        directoryPath: getCloudSkillDir("workspace-off"),
       }),
     ];
     setConfig("skills", {
@@ -147,17 +140,27 @@ describe("listInstalledSkills", () => {
       makeSummary({
         id: "workspace-skill",
         source: "workspace",
-        directoryPath: "/skills/workspace-skill",
+        directoryPath: getCloudSkillDir("workspace-skill"),
       }),
       makeSummary({
         id: "untagged-workspace-skill",
         source: "workspace",
-        directoryPath: "/skills/untagged-workspace-skill",
+        directoryPath: getCloudSkillDir("untagged-workspace-skill"),
       }),
-      makeSummary({ id: "bundled-skill", source: "bundled" }),
-      makeSummary({ id: "plugin-skill", source: "plugin" }),
+      makeSummary({
+        id: "bundled-skill",
+        source: "bundled",
+        directoryPath: getCloudSkillDir("workspace-skill"),
+      }),
+      makeSummary({
+        id: "plugin-skill",
+        source: "plugin",
+        directoryPath: getCloudSkillDir("workspace-skill"),
+      }),
     ];
-    installMetaByDir = { "/skills/workspace-skill": meta };
+    const dir = getCloudSkillDir("workspace-skill");
+    mkdirSync(dir, { recursive: true });
+    writeInstallMeta(dir, meta);
 
     const { listInstalledSkills } = await import("./available-skills.js");
     const entries = await listInstalledSkills();
@@ -169,10 +172,6 @@ describe("listInstalledSkills", () => {
     // Never read for sources that don't carry install-meta.
     expect(byId.get("bundled-skill")!.installMeta).toBeUndefined();
     expect(byId.get("plugin-skill")!.installMeta).toBeUndefined();
-    expect(readInstallMetaCalls.sort()).toEqual([
-      "/skills/untagged-workspace-skill",
-      "/skills/workspace-skill",
-    ]);
   });
 });
 

@@ -15,12 +15,14 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
 // ---------------------------------------------------------------------------
 
+const registry = useConversationRegistry();
 interface StubConversation {
   id: string;
   handleSurfaceActionResult?:
@@ -42,30 +44,15 @@ interface StubConversation {
   }>;
 }
 
-let memoryById: StubConversation | null = null;
-let memoryBySurface: StubConversation | null = null;
 let rehydrated: StubConversation | null = null;
 let rawGetReturn: { conversation_id: string } | null = null;
 
-const findConvCalls: string[] = [];
-const findBySurfaceCalls: string[] = [];
 const getOrCreateCalls: string[] = [];
 const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 
 let mockGuardianList: GuardianDelivery[] | null = [];
 
 useGuardianDeliveryRequests(() => mockGuardianList);
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => {
-    findConvCalls.push(id);
-    return memoryById ?? undefined;
-  },
-  findConversationBySurfaceId: (surfaceId: string) => {
-    findBySurfaceCalls.push(surfaceId);
-    return memoryBySurface ?? undefined;
-  },
-}));
 
 mock.module("../../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async (id: string) => {
@@ -157,12 +144,8 @@ function makeStub(id: string): StubConversation {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  memoryById = null;
-  memoryBySurface = null;
   rehydrated = null;
   rawGetReturn = null;
-  findConvCalls.length = 0;
-  findBySurfaceCalls.length = 0;
   getOrCreateCalls.length = 0;
   rawGetCalls.length = 0;
   mockGuardianList = [];
@@ -175,7 +158,9 @@ beforeEach(() => {
 describe("triggerSurfaceAction handler", () => {
   test("dispatches against live in-memory conversation when found by surfaceId", async () => {
     const live = makeStub("conv-live");
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-1", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     const result = await handler({
@@ -183,8 +168,6 @@ describe("triggerSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(findBySurfaceCalls).toEqual(["surf-1"]);
-    expect(findConvCalls).toEqual([]);
     expect(rawGetCalls).toEqual([]);
     expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
@@ -194,7 +177,7 @@ describe("triggerSurfaceAction handler", () => {
 
   test("uses caller-supplied conversationId for in-memory hit", async () => {
     const live = makeStub("conv-explicit");
-    memoryById = live;
+    Object.assign(registry.register(live.id), live);
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -206,8 +189,6 @@ describe("triggerSurfaceAction handler", () => {
       },
     });
 
-    expect(findConvCalls).toEqual(["conv-explicit"]);
-    expect(findBySurfaceCalls).toEqual([]);
     expect(rawGetCalls).toEqual([]);
     expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
@@ -225,8 +206,6 @@ describe("triggerSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(findBySurfaceCalls).toEqual(["surf-evicted"]);
-    expect(findConvCalls).toEqual([]);
     expect(rawGetCalls).toHaveLength(1);
     // SQL must filter the messages table by ui_surface payload pattern.
     expect(rawGetCalls[0]!.sql).toContain("FROM messages");
@@ -251,8 +230,6 @@ describe("triggerSurfaceAction handler", () => {
       },
     });
 
-    expect(findConvCalls).toEqual(["conv-caller"]);
-    expect(findBySurfaceCalls).toEqual([]);
     // DB scan validates the surface actually exists before rehydrating.
     expect(rawGetCalls).toHaveLength(1);
     expect(getOrCreateCalls).toEqual(["conv-caller"]);
@@ -346,7 +323,9 @@ describe("triggerSurfaceAction handler", () => {
 
   test("threads x-cadet-actor-principal-id into handleSurfaceAction", async () => {
     const live = makeStub("conv-principal");
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-p", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -370,7 +349,9 @@ describe("triggerSurfaceAction handler", () => {
       accepted: false,
       error: "surface already completed",
     };
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-done", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
 
@@ -415,7 +396,9 @@ describe("triggerSurfaceAction trust context", () => {
   test("guardian principal → guardian from the gateway binding", async () => {
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-guardian");
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-g", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -430,7 +413,9 @@ describe("triggerSurfaceAction trust context", () => {
   test("unknown principal: stale JWT principal stays unknown after the gateway rebinds", async () => {
     mockGuardianList = [guardianDelivery(CADET_PRINCIPAL_NEW)];
     const live = makeStub("conv-unknown");
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-u", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -445,7 +430,9 @@ describe("triggerSurfaceAction trust context", () => {
     mockGuardianList = [guardianDelivery(GUARDIAN_PRINCIPAL)];
     const live = makeStub("conv-idle");
     live.processing = false;
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-idle", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -470,7 +457,9 @@ describe("triggerSurfaceAction trust context", () => {
     };
     live.trustContext = runningTurnActor;
     live.processing = true;
-    memoryBySurface = live;
+    Object.assign(registry.register(live.id), live, {
+      surfaceState: new Map([["surf-busy", {}]]),
+    });
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -491,7 +480,7 @@ describe("triggerSurfaceAction trust context", () => {
 describe("undoSurfaceAction handler", () => {
   test("dispatches against live in-memory conversation", async () => {
     const live = makeStub("conv-undo-live");
-    memoryById = live;
+    Object.assign(registry.register(live.id), live);
 
     const handler = findHandler("undoSurfaceAction");
     const result = await handler({
@@ -500,7 +489,6 @@ describe("undoSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(findConvCalls).toEqual(["conv-undo-live"]);
     expect(rawGetCalls).toEqual([]);
     expect(getOrCreateCalls).toEqual([]);
     expect(live.handleSurfaceUndoCalled).toBe(true);
@@ -517,7 +505,6 @@ describe("undoSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(findBySurfaceCalls).toEqual(["surf-undo-evicted"]);
     expect(rawGetCalls).toHaveLength(1);
     expect(rawGetCalls[0]!.params).toEqual([
       `%"surfaceId":"surf-undo-evicted"%`,

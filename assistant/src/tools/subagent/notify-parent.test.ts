@@ -1,12 +1,15 @@
-import { describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import {
+  deleteAllSubagentRecords,
+  upsertSubagentRecord,
+} from "../../persistence/subagent-store.js";
 
-// ── Module mocks (must come before any imports that transitively load these) ──
-
-// Mock conversation-crud before importing tool executors that depend on it.
 /**
  * Captured messages from injectMessageIntoParent → findConversation → enqueueMessage.
  * Each test can read this after triggering a notification.
@@ -24,54 +27,42 @@ const capturedQueueOptions: {
 const drainedParents: string[] = [];
 let parentAcceptsEnqueue = true;
 
-// Live subagent conversations, keyed by conversationId. notifyParentFromChild
-// routes to the parent recorded here (the non-writable in-process source), so
-// tests register a child before expecting a notification to route.
-const liveSubagents = new Map<
-  string,
-  {
-    parentConversationId: string;
-    subagentSuppressParentNotifications?: boolean;
+useWorkspaceDatabase();
+const registry = useConversationRegistry();
+function seedParent(id: string) {
+  registry.register(id, {
+    isStale: () => false,
+    hasInFlightWork: () => false,
+    enqueueMessage: (options) => {
+      capturedParentIds.push(id);
+      capturedMessages.push(options.content);
+      capturedQueueOptions.push({
+        queueWhenIdle: options.queueWhenIdle === true,
+        metadata: options.metadata,
+      });
+      capturedEnqueueCronRunIds.push(options.cronRunId);
+      return { queued: parentAcceptsEnqueue, requestId: "test" };
+    },
+    kickDrainQueue: async () => {
+      drainedParents.push(id);
+    },
+  });
+}
+beforeEach(() => {
+  deleteAllSubagentRecords();
+  clearCaptured();
+  capturedParentIds.length = 0;
+  for (const id of [
+    "parent-voice",
+    "parent-other",
+    "parent-cron",
+    "parent-handoff",
+    "parent-full",
+    "parent-plain",
+  ]) {
+    seedParent(id);
   }
->();
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (id: string) => {
-    capturedParentIds.push(id);
-    return {
-      isStale: () => false,
-      hasInFlightWork: () => false,
-      enqueueMessage: (options: {
-        content: string;
-        queueWhenIdle: boolean;
-        metadata?: Record<string, unknown>;
-        cronRunId?: string | null;
-      }) => {
-        capturedMessages.push(options.content);
-        capturedQueueOptions.push(options);
-        capturedEnqueueCronRunIds.push(options.cronRunId);
-        return { queued: parentAcceptsEnqueue };
-      },
-      kickDrainQueue: async () => {
-        drainedParents.push(id);
-      },
-    };
-  },
-  findConversationOrSubagent: (id: string) => {
-    const live = liveSubagents.get(id);
-    return live ? { ...live } : undefined;
-  },
-}));
-
-// notifyParentFromChild reads cosmetic label/fork/objective from the durable
-// record. Routing does NOT come from here (see liveSubagents above), so a
-// tampered record can only mislabel, never redirect.
-const records = new Map<string, SubagentRecord>();
-mock.module("../../persistence/subagent-store.js", () => ({
-  getSubagentRecordByConversationId: (conversationId: string) =>
-    records.get(conversationId),
-}));
-
+});
 setBroadcastOverrideForTesting(() => {});
 
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
@@ -105,7 +96,7 @@ function seedSubagent(
   conversationId: string,
   overrides: Partial<SubagentRecord> = {},
   liveParentConversationId?: string,
-): void {
+) {
   const record: SubagentRecord = {
     id: `sub-${conversationId}`,
     parentConversationId: `parent-${conversationId}`,
@@ -126,11 +117,14 @@ function seedSubagent(
     estimatedCost: 0,
     ...overrides,
   };
-  records.set(conversationId, record);
-  liveSubagents.set(conversationId, {
-    parentConversationId:
-      liveParentConversationId ?? record.parentConversationId,
-  });
+  upsertSubagentRecord(record);
+  const parentConversationId =
+    liveParentConversationId ?? record.parentConversationId;
+  seedParent(parentConversationId);
+  if (liveParentConversationId) {
+    seedParent(record.parentConversationId);
+  }
+  return registry.registerSubagent(conversationId, { parentConversationId });
 }
 
 function makeContext(
@@ -427,13 +421,10 @@ describe("notifyParentFromChild", () => {
   test("returns false for a synchronous child that suppresses parent notifications", () => {
     clearCaptured();
     const conversationId = "conv-suppressed-1";
-    seedSubagent(conversationId);
+    const live = seedSubagent(conversationId);
     // spawnAndAwait children carry this flag: the awaiting caller is their
     // only parent channel, so a mid-run injection must not reach the parent.
-    const live = liveSubagents.get(conversationId);
-    if (live) {
-      live.subagentSuppressParentNotifications = true;
-    }
+    live.subagentSuppressParentNotifications = true;
 
     expect(
       notifyParentFromChild(conversationId, "Should not arrive", "info"),

@@ -1,10 +1,13 @@
+import { rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { deleteContact, upsertContact } from "../contacts/contact-store.js";
 import { initializeDb } from "../persistence/db-init.js";
 import type { Provider } from "../providers/types.js";
+import { getWorkspacePromptPath } from "../util/layout.js";
 import type {
   ConversationCandidate,
   ConversationCandidateSet,
@@ -40,15 +43,18 @@ mock.module("./decisions-store.js", () => ({
   },
 }));
 
-let mockIdentityContext: string | null = null;
-mock.module("../prompts/system-prompt.js", () => ({
-  buildCoreIdentityContext: () => mockIdentityContext,
-}));
+function seedIdentity(text: string | null) {
+  const file = getWorkspacePromptPath("SOUL.md");
+  if (text === null) {
+    rmSync(file, { force: true });
+  } else {
+    writeFileSync(file, text);
+  }
+}
 
 // Guardian binding (ACL) is resolved via the gateway pull; notes (INFO) are
 // joined locally by contactId. Tests drive both via mutable slots.
 let guardianDeliveryFixture: Array<{ contactId: string }> = [];
-let contactInfoFixture: Record<string, { notes: string | null } | null> = {};
 
 useGuardianDeliveryRequests(() =>
   guardianDeliveryFixture.map(({ contactId }) => ({
@@ -58,11 +64,6 @@ useGuardianDeliveryRequests(() =>
     status: "active",
   })),
 );
-
-mock.module("../contacts/contact-store.js", () => ({
-  findContactInfoById: (contactId: string) =>
-    contactInfoFixture[contactId] ?? null,
-}));
 
 // Provider mock. By default `sendMessage` throws so the pass-through paths
 // (which must skip the LLM) fail loudly if they reach the provider. LLM-path
@@ -612,7 +613,11 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
 describe("recipient notes injection (ACL from gateway, notes joined locally)", () => {
   test("injects the guardian's local notes, resolved via the gateway contactId", async () => {
     guardianDeliveryFixture = [{ contactId: "contact-42" }];
-    contactInfoFixture = { "contact-42": { notes: "Prefers terse updates." } };
+    upsertContact({
+      id: "contact-42",
+      displayName: "Alex",
+      notes: "Prefers terse updates.",
+    });
 
     let capturedSystemPrompt: string | undefined;
     providerSendMessage = async (_messages, opts) => {
@@ -628,7 +633,8 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
 
   test("omits recipient context when no guardian is bound", async () => {
     guardianDeliveryFixture = [];
-    contactInfoFixture = {};
+    deleteContact("contact-42");
+    deleteContact(GUARDIAN_CONTACT_ID);
 
     let capturedSystemPrompt: string | undefined;
     providerSendMessage = async (_messages, opts) => {
@@ -645,7 +651,8 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
 describe("decision tool title field specification", () => {
   test("pins the length, form, and no-echo constraints in the tool schema", async () => {
     guardianDeliveryFixture = [];
-    contactInfoFixture = {};
+    deleteContact("contact-42");
+    deleteContact(GUARDIAN_CONTACT_ID);
 
     let capturedTools: unknown[] | undefined;
     providerSendMessage = async (_messages, opts) => {
@@ -697,7 +704,8 @@ describe("title normalization", () => {
     body: string,
   ): Promise<string | undefined> {
     guardianDeliveryFixture = [];
-    contactInfoFixture = {};
+    deleteContact("contact-42");
+    deleteContact(GUARDIAN_CONTACT_ID);
     const previousSendMessage = providerSendMessage;
     providerSendMessage = async () => ({});
     toolUseBlock = {
@@ -1220,7 +1228,7 @@ describe("conversation candidate validation", () => {
 
 afterEach(() => {
   configuredProvider = undefined;
-  mockIdentityContext = null;
+  seedIdentity(null);
   toolUseBlock = null;
   setGuardian(undefined);
 });
@@ -2020,12 +2028,12 @@ describe("identity context in notification decision engine", () => {
   beforeEach(() => {
     configuredProvider = null;
     toolUseBlock = null;
-    mockIdentityContext = null;
+    seedIdentity(null);
     capturedSystemPrompt = undefined;
   });
 
   test("identity context appears in system prompt when available", async () => {
-    mockIdentityContext = "I am Jarvis, a helpful assistant";
+    seedIdentity("I am Jarvis, a helpful assistant");
 
     configuredProvider = {
       sendMessage: async (_messages, options) => {
@@ -2060,7 +2068,7 @@ describe("identity context in notification decision engine", () => {
   });
 
   test("identity context is omitted when buildCoreIdentityContext returns null", async () => {
-    mockIdentityContext = null;
+    seedIdentity(null);
 
     configuredProvider = {
       sendMessage: async (_messages, options) => {
@@ -2095,7 +2103,7 @@ describe("identity context in notification decision engine", () => {
 
   test("large identity context is truncated in system prompt", async () => {
     // Create an identity context that exceeds the 2000-char budget
-    mockIdentityContext = "A".repeat(3000);
+    seedIdentity("A".repeat(3000));
 
     configuredProvider = {
       sendMessage: async (_messages, options) => {
@@ -2142,7 +2150,7 @@ describe("identity context in notification decision engine", () => {
   });
 
   test("fallback path does not include identity context", async () => {
-    mockIdentityContext = "I am Jarvis, a helpful assistant";
+    seedIdentity("I am Jarvis, a helpful assistant");
 
     // configuredProvider = null forces the fallback path
     configuredProvider = null;
@@ -2167,11 +2175,12 @@ const GUARDIAN_CONTACT_ID = "guardian-contact-1";
 function setGuardian(notes: string | null | undefined): void {
   if (notes === undefined) {
     guardianDeliveryFixture = [];
-    contactInfoFixture = {};
+    deleteContact("contact-42");
+    deleteContact(GUARDIAN_CONTACT_ID);
     return;
   }
   guardianDeliveryFixture = [{ contactId: GUARDIAN_CONTACT_ID }];
-  contactInfoFixture = { [GUARDIAN_CONTACT_ID]: { notes } };
+  upsertContact({ id: GUARDIAN_CONTACT_ID, displayName: "Guardian", notes });
 }
 
 function setupLLMProvider() {

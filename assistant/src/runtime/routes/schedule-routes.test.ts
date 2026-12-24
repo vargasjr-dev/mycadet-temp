@@ -95,17 +95,10 @@ mock.module("../../daemon/conversation-store.js", () => ({
   },
 }));
 
-/**
- * Whether the daemon activated the fixture plugin. Run-now answers only for
- * plugins this process brought up, and no route test runs the plugin loader,
- * so the double says "activated" unless a case turns it off.
- */
-let pluginActivated = true;
-const realMtimeCache = await import("../../plugins/mtime-cache.js");
-mock.module("../../plugins/mtime-cache.js", () => ({
-  ...realMtimeCache,
-  isPluginDirActivated: () => pluginActivated,
-}));
+import {
+  populateCacheAtBoot,
+  resetPluginCacheForTests,
+} from "../../plugins/mtime-cache.js";
 
 await initializeDb();
 
@@ -1663,9 +1656,10 @@ describe("plugin-sourced schedules over routes", () => {
   describe("run now", () => {
     const RUN_MARKER = join(getWorkspacePluginsDir(), "run-now-marker.txt");
 
-    beforeEach(() => {
+    beforeEach(async () => {
       rmSync(RUN_MARKER, { force: true });
-      pluginActivated = true;
+      resetPluginCacheForTests();
+      await populateCacheAtBoot();
     });
 
     function seedSourcedScript() {
@@ -1714,7 +1708,7 @@ describe("plugin-sourced schedules over routes", () => {
       const sourced = await seedSourcedScript();
       // The declaration is intact on disk, but nothing ran the plugin's
       // `init`, so run-now must not execute its script.
-      pluginActivated = false;
+      resetPluginCacheForTests();
 
       await expect(runNow(sourced.id)).rejects.toThrow(BadRequestError);
       expect(existsSync(RUN_MARKER)).toBe(false);

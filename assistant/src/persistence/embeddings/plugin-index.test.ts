@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { AssistantConfigSchema } from "../../config/schema.js";
 import type { SparseEmbedding } from "./embedding-types.js";
 import { _resetQdrantBreaker } from "./qdrant-circuit-breaker.js";
@@ -178,10 +179,6 @@ const baseConfig = AssistantConfigSchema.parse({
   },
 });
 
-mock.module("../../config/loader.js", () => ({
-  getConfig: () => liveConfig,
-}));
-
 let liveConfig = baseConfig;
 const initCalls: InitCall[] = [];
 mock.module("./embed.js", () => ({
@@ -233,6 +230,7 @@ beforeEach(() => {
   instance = null;
   initCalls.length = 0;
   liveConfig = baseConfig;
+  setConfig("memory", liveConfig.memory);
   calls.upserts.length = 0;
   calls.hybrid.length = 0;
   calls.search.length = 0;
@@ -414,6 +412,7 @@ describe("plugin index without a pre-initialized Qdrant client", () => {
         },
       },
     };
+    setConfig("memory", liveConfig.memory);
     await indexDocument(liveConfig, "ledger", "after");
 
     expect(initCalls).toEqual([
@@ -438,6 +437,7 @@ describe("plugin index without a pre-initialized Qdrant client", () => {
         qdrant: { ...liveConfig.memory.qdrant, vectorSize: 1536 },
       },
     };
+    setConfig("memory", liveConfig.memory);
     await indexDocument(liveConfig, "ledger", "resized");
 
     expect(initCalls).toHaveLength(1);

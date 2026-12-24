@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 /**
  * Tests for the `browser_execute` route.
  *
- * Mocks executeBrowserOperation and findConversation at the module boundary
- * so the route handler can be exercised without spinning up real browser
- * state or the daemon conversation store.
+ * Seed live conversations in the registry and intercept browser operations.
  */
 import {
   afterAll,
@@ -18,6 +16,7 @@ import {
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { desktopDependencies } from "../../desktop/desktop-dependencies.js";
 import * as desktopFeature from "../../desktop/virtual-desktop-feature.js";
 import { browserManager } from "../../tools/browser/browser-manager.js";
@@ -40,18 +39,7 @@ let mockOperationCalls: Array<{
   sourceActorPrincipalId?: string;
 }> = [];
 
-/** When set, findConversation returns a fake conversation object. */
-let mockConversation: {
-  trustContext?: { trustClass: string };
-  transportInterface?: string;
-  currentTurnClientOs?: string;
-  clientOs?: string;
-  getTurnActorPrincipalId?: () => string | undefined;
-  abortController?: AbortController;
-  currentRequestId?: string;
-} | null = null;
-
-let mockFindConversationCalls: string[] = [];
+const registry = useConversationRegistry();
 
 mock.module("../../browser/operations.js", () => ({
   executeBrowserOperation: async (
@@ -74,14 +62,6 @@ mock.module("../../browser/operations.js", () => ({
     });
     return mockOperationResult;
   },
-}));
-
-mock.module("../../daemon/conversation-registry.js", () => ({
-  findConversation: (conversationId: string) => {
-    mockFindConversationCalls.push(conversationId);
-    return mockConversation ?? undefined;
-  },
-  findConversationOrSubagent: () => mockConversation ?? undefined,
 }));
 
 let desktopEnabled = false;
@@ -157,8 +137,6 @@ afterEach(() => {
   browserManager.clearPreferredBackendKind("conv-default-browser");
   mockOperationResult = { content: "ok", isError: false };
   mockOperationCalls = [];
-  mockConversation = null;
-  mockFindConversationCalls = [];
 });
 
 // ---------------------------------------------------------------------------
@@ -233,6 +211,9 @@ describe("browser_execute route", () => {
   });
 
   test("looks up conversation when conversationId is provided", async () => {
+    registry.register("conv-live-123", {
+      getTurnActorPrincipalId: () => undefined,
+    });
     await callHandler({
       operation: "status",
       input: {},
@@ -240,12 +221,10 @@ describe("browser_execute route", () => {
       conversationId: "conv-live-123",
     });
 
-    expect(mockFindConversationCalls).toEqual(["conv-live-123"]);
+    expect(mockOperationCalls[0].conversationId).toBe("conv-live-123");
   });
 
   test("falls back to session key when conversation not found", async () => {
-    mockConversation = null;
-
     await callHandler({
       operation: "status",
       input: {},
@@ -259,11 +238,11 @@ describe("browser_execute route", () => {
   });
 
   test("uses live conversation context fields when found", async () => {
-    mockConversation = {
-      trustContext: { trustClass: "trusted" },
+    registry.register("conv-live-456", {
+      trustContext: { sourceChannel: "cadet", trustClass: "trusted_contact" },
       transportInterface: "chrome-extension",
       getTurnActorPrincipalId: () => undefined,
-    };
+    });
 
     await callHandler({
       operation: "status",
@@ -275,7 +254,7 @@ describe("browser_execute route", () => {
     expect(mockOperationCalls).toHaveLength(1);
     expect(mockOperationCalls[0]).toMatchObject({
       conversationId: "conv-live-456",
-      trustClass: "trusted",
+      trustClass: "trusted_contact",
       transportInterface: "chrome-extension",
     });
   });
@@ -295,11 +274,11 @@ describe("browser_execute route", () => {
   });
 
   test("falls back to live conversation actor when no actor header exists", async () => {
-    mockConversation = {
-      trustContext: { trustClass: "trusted" },
+    registry.register("conv-live-actor", {
+      trustContext: { sourceChannel: "cadet", trustClass: "trusted_contact" },
       transportInterface: "macos",
       getTurnActorPrincipalId: () => "conversation-actor",
-    };
+    });
 
     await callHandler({
       operation: "status",
@@ -316,11 +295,11 @@ describe("browser_execute route", () => {
   });
 
   test("prefers live conversation actor over the request header", async () => {
-    mockConversation = {
-      trustContext: { trustClass: "trusted" },
+    registry.register("conv-live-actor", {
+      trustContext: { sourceChannel: "cadet", trustClass: "trusted_contact" },
       transportInterface: "macos",
       getTurnActorPrincipalId: () => "conversation-actor",
-    };
+    });
 
     await callHandler(
       {
@@ -338,14 +317,14 @@ describe("browser_execute route", () => {
     );
   });
 
-  test("does not call findConversation when no conversationId provided", async () => {
+  test("uses the session key when no conversationId is provided", async () => {
     await callHandler({
       operation: "snapshot",
       input: {},
       sessionId: "s1",
     });
 
-    expect(mockFindConversationCalls).toHaveLength(0);
+    expect(mockOperationCalls[0].conversationId).toBe("browser-cli:s1");
   });
 
   test("same sessionId produces same conversation key", () => {
@@ -503,11 +482,11 @@ describe("browser_execute route", () => {
 
 test("desktop route preserves guardian ownership and live-turn cancellation", async () => {
   const abortController = new AbortController();
-  mockConversation = {
-    trustContext: { trustClass: "guardian" },
+  registry.register("conv-desktop", {
+    trustContext: { sourceChannel: "cadet", trustClass: "guardian" },
     getTurnActorPrincipalId: () => "user-123",
     abortController,
-  };
+  });
   const result = await callHandler(
     { operation: "snapshot", desktop: true, conversationId: "conv-desktop" },
     { "x-cadet-actor-principal-id": "user-other" },
@@ -527,12 +506,12 @@ test("desktop route preserves guardian ownership and live-turn cancellation", as
 function webConversation(clientOs = "web") {
   desktopEnabled = true;
   desktopReady = true;
-  mockConversation = {
-    trustContext: { trustClass: "guardian" },
+  return registry.register("conv-default-browser", {
+    trustContext: { sourceChannel: "cadet", trustClass: "guardian" },
     transportInterface: "web",
     currentTurnClientOs: clientOs,
     getTurnActorPrincipalId: () => "user-123",
-  };
+  });
 }
 
 test("web browser commands default to the installed streamed Chrome", async () => {
@@ -561,8 +540,7 @@ test.each(["macos", "windows"])(
 );
 
 test("browser selection uses the active turn rather than a queued message's OS", async () => {
-  webConversation("macos");
-  mockConversation!.clientOs = "web";
+  webConversation("macos").clientOs = "web";
   await callHandler({
     operation: "snapshot",
     conversationId: "conv-default-browser",
@@ -574,15 +552,18 @@ test("browser selection uses the active turn rather than a queued message's OS",
 test.each(["flag", "guardian", "actor"])(
   "web preserves the existing browser when %s is unavailable",
   async (missing) => {
-    webConversation();
+    const conversation = webConversation();
     if (missing === "flag") {
       desktopEnabled = false;
     }
     if (missing === "guardian") {
-      mockConversation!.trustContext = { trustClass: "unknown" };
+      conversation.trustContext = {
+        sourceChannel: "cadet",
+        trustClass: "unknown",
+      };
     }
     if (missing === "actor") {
-      mockConversation!.getTurnActorPrincipalId = () => undefined;
+      conversation.getTurnActorPrincipalId = () => undefined;
     }
     await callHandler({
       operation: "snapshot",

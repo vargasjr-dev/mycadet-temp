@@ -12,7 +12,6 @@ import {
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { initializeDb } from "../persistence/db-init.js";
-import type { Message } from "../providers/types.js";
 import { getSubagentManager } from "../subagent/manager.js";
 import { Conversation } from "./conversation.js";
 import {
@@ -159,24 +158,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   },
   setConversationProcessingStartedAt: () => {},
   isConversationProcessing: () => false,
-}));
-
-mock.module("../agent/loop.js", () => ({
-  AgentLoop: class {
-    constructor() {}
-    getToolTokenBudget() {
-      return 0;
-    }
-    getResolvedTools() {
-      return [];
-    }
-    async run(options: { messages: Message[] }): Promise<Message[]> {
-      return [
-        ...options.messages,
-        { role: "assistant", content: [{ type: "text", text: "ok" }] },
-      ];
-    }
-  },
 }));
 
 function resetAcquireState(): void {

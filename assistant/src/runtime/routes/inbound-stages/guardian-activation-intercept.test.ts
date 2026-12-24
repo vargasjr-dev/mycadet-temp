@@ -30,10 +30,6 @@ const gatewaySessions = createGatewayVerificationSessionsStub({
     ttlSeconds: 600,
   }),
 });
-mock.module(
-  "../../../channels/gateway-verification-sessions.js",
-  () => gatewaySessions.module,
-);
 
 mock.module("../../../notifications/emit-signal.js", () => ({
   emitNotificationSignal: (params: unknown) => {

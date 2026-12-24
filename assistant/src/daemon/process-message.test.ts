@@ -151,17 +151,6 @@ mock.module("./conversation-store.js", () => ({
   mergeConversationOptions: () => {},
 }));
 
-mock.module("./conversation-runtime-assembly.js", () => ({
-  resolveChannelCapabilities: () => ({
-    channel: "slack",
-    dashboardCapable: false,
-    supportsDynamicUi: false,
-    supportsVoiceInput: false,
-    clientOS: "slack",
-    chatType: "channel",
-  }),
-}));
-
 mock.module("./conversation-slash.js", () => ({
   buildSlashContextForContent: () => undefined,
   resolveSlash: async (content: string) => resolveSlashForTest(content),

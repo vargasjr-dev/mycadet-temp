@@ -28,10 +28,6 @@ const gatewaySessions = createGatewayVerificationSessionsStub({
     ttlSeconds: 600,
   }),
 });
-mock.module(
-  "../../../channels/gateway-verification-sessions.js",
-  () => gatewaySessions.module,
-);
 
 const telegramReplies: Array<{ chatId: string; text: string }> = [];
 const { acknowledgedSend } =

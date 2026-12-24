@@ -37,9 +37,6 @@ import { getSqlite } from "../persistence/db-connection.js";
 
 let scrubMocksActive = false;
 
-const realConversationCrud = {
-  ...(await import("../persistence/conversation-crud.js")),
-};
 const realDiskView = {
   ...(await import("../persistence/conversation-disk-view.js")),
 };
@@ -60,20 +57,14 @@ function seedRows(...rows: FakeDbRow[]) {
     insert.run(row.id, row.conversationId, row.content, Date.now());
   }
 }
-const updateCalls: Array<{ messageId: string; content: string }> = [];
-const updateThrowsFor = new Set<string>();
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  updateMessageContent: (messageId: string, content: string) => {
-    if (!scrubMocksActive) {
-      return realConversationCrud.updateMessageContent(messageId, content);
-    }
-    if (updateThrowsFor.has(messageId)) {
-      throw new Error("simulated write failure");
-    }
-    updateCalls.push({ messageId, content });
-  },
-}));
+function updates() {
+  return getSqlite()
+    .query<
+      { messageId: string; content: string },
+      []
+    >("SELECT messageId,content FROM updates")
+    .all();
+}
 
 const rebuildCalls: string[] = [];
 mock.module("../persistence/conversation-disk-view.js", () => ({
@@ -134,7 +125,7 @@ function textRow(id: string, conversationId: string, text: string): FakeDbRow {
 }
 
 function updatedContentFor(messageId: string): string {
-  const call = updateCalls.find((c) => c.messageId === messageId);
+  const call = updates().find((c) => c.messageId === messageId);
   if (!call) {
     throw new Error(`No updateMessageContent call for ${messageId}`);
   }
@@ -177,8 +168,9 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       "CREATE TABLE messages(id TEXT PRIMARY KEY,conversation_id TEXT,content TEXT,created_at INTEGER,finalized INTEGER)",
     );
     finishMigrations();
-    updateCalls.length = 0;
-    updateThrowsFor.clear();
+    getSqlite().exec(
+      "CREATE TABLE updates(messageId TEXT,content TEXT); CREATE TRIGGER record_write AFTER UPDATE OF content ON messages BEGIN INSERT INTO updates VALUES(NEW.id,NEW.content); END",
+    );
     rebuildCalls.length = 0;
     lexicalCalls.length = 0;
   });
@@ -352,7 +344,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     const result = await scrubStoredCredentialFromTranscripts(VALUE);
 
     expect(result.dbMessagesScrubbed).toBe(0);
-    expect(updateCalls).toHaveLength(0);
+    expect(updates()).toHaveLength(0);
   });
 
   test("scrubs legacy plain-string content rows with a plain replace", async () => {
@@ -454,7 +446,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       .parse(subagent.messages[0].content[0].input);
     expect(input.command).toBe(`echo ${MARKER}`);
     // In-memory sweep has no persistence side effects.
-    expect(updateCalls).toEqual([]);
+    expect(updates()).toEqual([]);
   });
 
   test("values shorter than 8 chars are a no-op", async () => {
@@ -473,7 +465,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       dbMessagesScrubbed: 0,
       residentMessagesScrubbed: 0,
     });
-    expect(updateCalls).toEqual([]);
+    expect(updates()).toEqual([]);
     expect(lexicalCalls).toEqual([]);
     expect(rebuildCalls).toEqual([]);
   });
@@ -493,7 +485,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       dbMessagesScrubbed: 0,
       residentMessagesScrubbed: 0,
     });
-    expect(updateCalls).toEqual([]);
+    expect(updates()).toEqual([]);
     expect(lexicalCalls).toEqual([]);
     expect(rebuildCalls).toEqual([]);
   });
@@ -507,7 +499,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     const result = await scrubStoredCredentialFromTranscripts(VALUE);
 
     expect(result.dbMessagesScrubbed).toBe(1);
-    expect(updateCalls.map((c) => c.messageId)).toEqual(["msg-6"]);
+    expect(updates().map((c) => c.messageId)).toEqual(["msg-6"]);
     expect(lexicalCalls).toEqual(["msg-6"]);
   });
 
@@ -516,12 +508,14 @@ describe("scrubStoredCredentialFromTranscripts", () => {
       textRow("msg-8", "conv-8", `first: ${VALUE}`),
       textRow("msg-9", "conv-9", `second: ${VALUE}`),
     );
-    updateThrowsFor.add("msg-8");
+    getSqlite().exec(
+      "CREATE TRIGGER fail_write BEFORE UPDATE OF content ON messages WHEN OLD.id='msg-8' BEGIN SELECT RAISE(ABORT,'simulated write failure'); END",
+    );
 
     const result = await scrubStoredCredentialFromTranscripts(VALUE);
 
     expect(result.dbMessagesScrubbed).toBe(1);
-    expect(updateCalls.map((c) => c.messageId)).toEqual(["msg-9"]);
+    expect(updates().map((c) => c.messageId)).toEqual(["msg-9"]);
     // Side effects only fire for rows that were actually rewritten.
     expect(lexicalCalls).toEqual(["msg-9"]);
     expect(rebuildCalls).toEqual(["conv-9"]);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeAll, describe, expect, mock, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -14,6 +14,10 @@ import {
   clearConversations,
   setConversation,
 } from "../../daemon/conversation-registry.js";
+import {
+  createConversation,
+  setConversationInferenceProfile,
+} from "../../persistence/conversation-crud.js";
 import { ensureConversationExists } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import {
@@ -558,14 +562,8 @@ const BASE_LLM_CONFIG = {
 setConfig("llm", BASE_LLM_CONFIG);
 
 beforeAll(() => {
-  mock.module("../../persistence/conversation-crud.js", () => ({
-    getConversationOverrideProfile: () => mockConversationOverrideProfile,
-  }));
+  createConversation({ id: "sess-isolation" });
 });
-
-// The profile pinned on the parent conversation, as the spawn tool's
-// inheritance rung reads it.
-let mockConversationOverrideProfile: string | undefined = undefined;
 
 test("spawn tool has correct definition", () => {
   const def = findTool("subagent_spawn");
@@ -1054,13 +1052,13 @@ describe("Subagent spawn profile isolation", () => {
       );
       return { result, config: capturedConfig };
     } finally {
-      mockConversationOverrideProfile = undefined;
+      setConversationInferenceProfile("sess-isolation", null);
       manager.spawn = originalSpawn;
     }
   }
 
   test("keeps the conversation-pinned profile away from the child", async () => {
-    mockConversationOverrideProfile = "quality-optimized";
+    setConversationInferenceProfile("sess-isolation", "quality-optimized");
     const { config } = await spawnCapturingConfig({
       label: "Pinned parent",
       objective: "Do it",
@@ -1081,7 +1079,7 @@ describe("Subagent spawn profile isolation", () => {
   });
 
   test("still honors an explicit inference_profile", async () => {
-    mockConversationOverrideProfile = "cost-optimized";
+    setConversationInferenceProfile("sess-isolation", "cost-optimized");
     const { result, config } = await spawnCapturingConfig({
       label: "Explicit",
       objective: "Do it",

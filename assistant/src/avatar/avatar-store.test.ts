@@ -7,18 +7,9 @@
  *   - setImage      → PNG on disk, character sidecars removed, `image` manifest
  *   - clearAvatar   → everything removed, manifest deleted
  *
- * Every successful mutation also leaves a `## Avatar` note in IDENTITY.md,
- * hands the change to the client/platform fan-out, and records an
- * `avatar_changed` telemetry event unless the avatar came out identical; the
- * fan-out and outbox modules are mocked so the origin ids and event payloads
- * they receive can be asserted.
- *
- * The avatar directory is controlled per-test via CADET_WORKSPACE_DIR, which
- * `getAvatarDir()` resolves live. Per the test-isolation rule in
- * assistant/AGENTS.md, this file imports ONLY the modules under test
- * (`avatar-store` and the accent repair it shares with the read routes); state
- * is asserted by reading `avatar.json`, the artifact files, and IDENTITY.md
- * directly off the per-test workspace dir via `node:fs`.
+ * Every successful mutation also leaves a `## Avatar` note in IDENTITY.md
+ * and broadcasts the change. Capture the sync event to check its origin
+ * and read the manifest, artifacts and identity file from the test workspace.
  *
  * `setCharacter` routes through the native @resvg/resvg-js renderer. Rather than
  * stub that native path (which would require importing production machinery), we
@@ -38,17 +29,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
+import { SYNC_TAGS } from "../daemon/message-types/sync.js";
+
 /** The origin id handed to the fan-out, one entry per announced change. */
 const publishedOrigins: Array<string | undefined> = [];
-mock.module("../runtime/sync/resource-sync-events.js", () => ({
-  publishAvatarChanged: (originClientId?: string) => {
-    publishedOrigins.push(originClientId);
-  },
-}));
+captureSyncEvents((tags, origin) => {
+  if (tags.includes(SYNC_TAGS.assistantAvatar)) {
+    publishedOrigins.push(origin);
+  }
+});
 
 import { backfillAccent } from "./accent-backfill.js";
 import {

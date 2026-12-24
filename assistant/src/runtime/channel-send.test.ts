@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
+import { SYNC_TAGS } from "../daemon/message-types/sync.js";
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
 
@@ -96,28 +98,21 @@ mock.module("../notifications/delivered-post-record.js", () => ({
 }));
 let bindCreates = true;
 let bindThrows = false;
+const keyStore = await import("../persistence/conversation-key-store.js");
 mock.module("../persistence/conversation-key-store.js", () => ({
+  ...keyStore,
   getOrCreateConversation: (key: string) => {
     getOrCreateCalls.push(key);
     return { conversationId: `conv-for-${key}`, created: bindCreates };
   },
 }));
-const listChangedMock = mock((_reason: string) => {});
-const actualSync = await import("./sync/resource-sync-events.js");
-mock.module("./sync/resource-sync-events.js", () => ({
-  ...actualSync,
-  publishConversationListChanged: listChangedMock,
-}));
-mock.module("../persistence/delivery-crud.js", () => ({
-  buildScopedConversationKey: (
-    channel: string,
-    chatId: string,
-    threadId?: string | null,
-  ) =>
-    threadId
-      ? `asst:self:${channel}:${chatId}:thread:${threadId}`
-      : `asst:self:${channel}:${chatId}`,
-}));
+let listChanges = 0;
+captureSyncEvents((tags) => {
+  if (tags.includes(SYNC_TAGS.conversationsList)) {
+    listChanges++;
+  }
+});
+
 mock.module("../persistence/external-conversation-store.js", () => ({
   normalizeExternalThreadId: (value: string | null | undefined) => {
     const trimmed = value?.trim();
@@ -144,7 +139,7 @@ beforeEach(() => {
   getOrCreateCalls.length = 0;
   bindCreates = true;
   bindThrows = false;
-  listChangedMock.mockClear();
+  listChanges = 0;
   resolveHomeMock.mockClear();
   recordMock.mockClear();
   deliverResult = {
@@ -290,17 +285,17 @@ describe("delivery through the transport", () => {
       target: { kind: "chat", chatId: "123456789", threadId: "42" },
       text: "hello",
     });
-    expect(listChangedMock).toHaveBeenCalledTimes(1);
-    expect(listChangedMock).toHaveBeenCalledWith("created");
 
-    listChangedMock.mockClear();
+    expect(listChanges).toBe(1);
+
+    listChanges = 0;
     bindCreates = false;
     await sendChannelText({
       channel: "telegram",
       target: { kind: "chat", chatId: "123456789", threadId: "42" },
       text: "again",
     });
-    expect(listChangedMock).not.toHaveBeenCalled();
+    expect(listChanges).toBe(0);
   });
 
   test("a binding that throws still leaves its minted conversation in the list", async () => {
@@ -311,7 +306,7 @@ describe("delivery through the transport", () => {
       text: "hello",
     });
     expect(bindCalls).toEqual([]);
-    expect(listChangedMock).toHaveBeenCalledWith("created");
+    expect(listChanges).toBe(1);
     expect(result.messageIds).toEqual(["1700000000.000100"]);
   });
 

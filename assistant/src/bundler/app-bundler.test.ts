@@ -16,9 +16,6 @@ import JSZip from "jszip";
 let testAppsDir: string;
 
 // Mock content-id to avoid pulling in crypto internals
-mock.module("../util/content-id.js", () => ({
-  computeContentId: () => "abcd1234abcd1234",
-}));
 
 let compileAppOverride:
   | ((appDir: string) => Promise<{

@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { normalizeSubagentLabel } from "../subagent/types.js";
+import {
+  createConversation,
+  deleteConversation,
+  deleteConversationGently,
+  getConversation,
+} from "./conversation-crud.js";
 import { getDb, getSqlite } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
 import { migrateCreateSubagentsTable } from "./migrations/311-create-subagents-table.js";
@@ -27,31 +33,10 @@ import {
 
 await initializeDb();
 
-// Captured before the mock replaces the export, so the happy path still runs
-// the real delete.
-const crud = await import("./conversation-crud.js");
-const createConversation = crud.createConversation;
-const getConversation = crud.getConversation;
-const realDeleteConversation = crud.deleteConversation;
-const realDeleteConversationGently = crud.deleteConversationGently;
-
-let failNextDelete = false;
-mock.module("./conversation-crud.js", () => ({
-  ...crud,
-  deleteConversation: (id: string) => {
-    if (failNextDelete) {
-      throw new Error("simulated delete failure");
-    }
-    return realDeleteConversation(id);
-  },
-}));
-
 const { ROUTES } =
   await import("../runtime/routes/conversation-management-routes.js");
 const deleteRoute = ROUTES.find((r) => r.operationId === "deleteConversation")!;
 
-// Deferred until after the mocks so the manager and its transitive deps load
-// against the same module registry the routes above use.
 const { SubagentManager } = await import("../subagent/manager.js");
 
 function seedRow(id: string, parentConversationId: string): void {
@@ -91,7 +76,6 @@ describe("DELETE /conversations/:id - subagent row purge order", () => {
     migrateAddSubagentParentToolUseId(getDb());
     migrateAddSubagentBudgetStopReason(getDb());
     resetTestTables("subagents");
-    failNextDelete = false;
   });
 
   test("purges the parent's rows once the delete commits", async () => {
@@ -112,11 +96,16 @@ describe("DELETE /conversations/:id - subagent row purge order", () => {
   test("keeps the rows when the conversation delete throws", async () => {
     const conv = createConversation("failing-parent");
     seedRow("child-kept", conv.id);
-    failNextDelete = true;
-
-    await expect(deleteConversationViaRoute(conv.id)).rejects.toThrow(
-      "simulated delete failure",
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON conversations BEGIN SELECT RAISE(ABORT, 'simulated delete failure'); END",
     );
+    try {
+      await expect(deleteConversationViaRoute(conv.id)).rejects.toThrow(
+        "simulated delete failure",
+      );
+    } finally {
+      getSqlite().exec("DROP TRIGGER fail_delete");
+    }
 
     // The conversation is still there for a retried delete, so its children's
     // only durable metadata has to still be there too.
@@ -131,7 +120,6 @@ describe("deleteConversation purges subagent rows transactionally", () => {
     migrateAddSubagentParentToolUseId(getDb());
     migrateAddSubagentBudgetStopReason(getDb());
     resetTestTables("subagents");
-    failNextDelete = false;
   });
 
   test("the persistence primitive purges the parent's rows on its own", () => {
@@ -140,7 +128,7 @@ describe("deleteConversation purges subagent rows transactionally", () => {
     seedRow("child-primitive", conv.id);
     seedRow("child-primitive-other", other.id);
 
-    realDeleteConversation(conv.id);
+    deleteConversation(conv.id);
 
     expect(getConversation(conv.id)).toBeNull();
     expect(getSubagentRecordById("child-primitive")).toBeUndefined();
@@ -157,7 +145,7 @@ describe("deleteConversation purges subagent rows transactionally", () => {
       "CREATE TRIGGER t_fail BEFORE DELETE ON conversations BEGIN SELECT RAISE(ABORT, 'boom'); END",
     );
     try {
-      expect(() => realDeleteConversation(conv.id)).toThrow();
+      expect(() => deleteConversation(conv.id)).toThrow();
     } finally {
       getSqlite().exec("DROP TRIGGER t_fail");
     }
@@ -167,7 +155,7 @@ describe("deleteConversation purges subagent rows transactionally", () => {
     expect(getConversation(conv.id)).not.toBeNull();
     expect(getSubagentRecordById("child-rollback")).toBeDefined();
 
-    realDeleteConversation(conv.id);
+    deleteConversation(conv.id);
 
     expect(getConversation(conv.id)).toBeNull();
     expect(getSubagentRecordById("child-rollback")).toBeUndefined();
@@ -183,7 +171,7 @@ describe("deleteConversation purges subagent rows transactionally", () => {
       "CREATE TRIGGER t_purge_fail BEFORE DELETE ON subagents BEGIN SELECT RAISE(ABORT, 'boom'); END",
     );
     try {
-      expect(() => realDeleteConversation(conv.id)).toThrow();
+      expect(() => deleteConversation(conv.id)).toThrow();
     } finally {
       getSqlite().exec("DROP TRIGGER t_purge_fail");
     }
@@ -210,7 +198,7 @@ describe("deleteConversationGently purges subagent rows too", () => {
     seedRow("child-gentle", conv.id);
     seedRow("child-gentle-other", other.id);
 
-    await realDeleteConversationGently(conv.id);
+    await deleteConversationGently(conv.id);
 
     expect(getConversation(conv.id)).toBeNull();
     expect(getSubagentRecordById("child-gentle")).toBeUndefined();
@@ -224,7 +212,6 @@ describe("route delete leaves the rows to the conversation transaction", () => {
     migrateAddSubagentParentToolUseId(getDb());
     migrateAddSubagentBudgetStopReason(getDb());
     resetTestTables("subagents");
-    failNextDelete = false;
   });
 
   test("a failed delete keeps the conversation and its rows for a retry", async () => {

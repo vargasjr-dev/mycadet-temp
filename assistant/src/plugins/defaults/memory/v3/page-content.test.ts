@@ -8,25 +8,10 @@
  *   - a matched heading section never carries the annotation; a matched lead
  *     does; a missing page renders nothing.
  *
- * Pages are written to a temp workspace. `getWorkspaceDir` is stubbed with
- * the usual delegating mock (`mock.module` is process-global) so sibling
- * files in a directory run keep the real resolver.
  */
+import { beforeAll, describe, expect, test } from "bun:test";
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-
-const realPaths = { ...(await import("../../../../util/layout.js")) };
-let pageContentMockActive = false;
-let workspaceDir = "";
-mock.module("../../../../util/layout.js", () => ({
-  ...realPaths,
-  getWorkspaceDir: () =>
-    pageContentMockActive ? workspaceDir : realPaths.getWorkspaceDir(),
-}));
-
+import { getWorkspaceDir } from "../../../../util/layout.js";
 const { parsePageContent, writePage } =
   await import("../substrate/page-store.js");
 const { renderV3InjectionEntry, renderV3SectionInjection } =
@@ -41,8 +26,7 @@ const {
 const PAGE_A_BODY = "# Page A\nlead prose\n\n## Notes\nnote body";
 
 beforeAll(async () => {
-  workspaceDir = mkdtempSync(join(tmpdir(), "page-content-"));
-  pageContentMockActive = true;
+  const workspaceDir = getWorkspaceDir();
   await writePage(
     workspaceDir,
     parsePageContent(
@@ -54,11 +38,6 @@ beforeAll(async () => {
     workspaceDir,
     parsePageContent("page-b", "---\ntitle: Page B\n---\n# Page B\nlead b"),
   );
-});
-
-afterAll(() => {
-  pageContentMockActive = false;
-  rmSync(workspaceDir, { recursive: true, force: true });
 });
 
 describe("renderV3InjectionEntry", () => {
