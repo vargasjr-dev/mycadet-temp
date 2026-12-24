@@ -7,10 +7,11 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
 let dir: string;
@@ -26,6 +27,11 @@ beforeEach(() => {
   // Capture the proposal at the public plugin API boundary.
   const api = join(dir, "node_modules", "@mycadet", "plugin-api");
   mkdirSync(api, { recursive: true });
+  // Mirror the workspace's shared Zod link when running from a checkout.
+  const zod = require.resolve("zod/package.json", {
+    paths: [import.meta.dir, join(import.meta.dir, "../../../assistant")],
+  });
+  symlinkSync(dirname(zod), join(dir, "node_modules", "zod"), "dir");
   writeFileSync(
     join(api, "index.js"),
     "export const requestInteraction = async request => request;",
@@ -82,16 +88,39 @@ test("proposals leave no lesson on dismissal and save the first accepted wording
   expect(readdirSync(lessons)).toEqual([file]);
 });
 
-test("rejects blank proposals and unsafe callback IDs", () => {
+test("rejects blank proposals and invalid callbacks", () => {
   expect(gym(["lessons", "propose", "--feedback", " "]).status).toBe(1);
-  const result = gym(["lessons", "accept"], {
+  const valid = {
     accepted: true,
-    requestId: "../outside",
+    requestId: crypto.randomUUID(),
     messageId: crypto.randomUUID(),
     conversationId,
-    values: { feedback: "Invalid request" },
-  });
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain("Invalid lesson acceptance");
+    values: { feedback: "Valid feedback" },
+  };
+  for (const override of [
+    { requestId: "../outside" },
+    { messageId: "bad-id" },
+    { conversationId: "other" },
+    { accepted: false },
+    { values: { feedback: "  " } },
+    { values: { feedback: "x".repeat(4097) } },
+  ]) {
+    const result = gym(["lessons", "accept"], { ...valid, ...override });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Invalid lesson acceptance");
+  }
   expect(existsSync(join(dir, "data"))).toBe(false);
+});
+
+test("help leads Cadet from Gym to a proposal without submitting one", () => {
+  for (const [args, hint] of [
+    [["--help"], "gym lessons --help"],
+    [["lessons", "--help"], "gym lessons propose --help"],
+    [["lessons", "propose", "--help"], "--feedback 'Default lunch"],
+  ] as const) {
+    const result = gym([...args]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(hint);
+    expect(result.stdout).not.toContain("lessons accept");
+  }
 });
