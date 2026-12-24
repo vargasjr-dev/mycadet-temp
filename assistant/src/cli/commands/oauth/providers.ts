@@ -245,8 +245,12 @@ function formatProviderDetail(p: SerializedProvider): string {
   if (p.logoUrl) {
     lines.push(`  Logo: ${p.logoUrl}`);
   }
-  lines.push(`  Created: ${p.createdAt}`);
-  lines.push(`  Updated: ${p.updatedAt}`);
+  if (p.createdAt) {
+    lines.push(`  Created: ${p.createdAt}`);
+  }
+  if (p.updatedAt) {
+    lines.push(`  Updated: ${p.updatedAt}`);
+  }
   return lines.join("\n");
 }
 

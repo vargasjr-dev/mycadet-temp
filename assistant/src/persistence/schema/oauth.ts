@@ -55,9 +55,7 @@ export const oauthApps = sqliteTable(
   "oauth_apps",
   {
     id: text("id").primaryKey(),
-    provider: text("provider_key")
-      .notNull()
-      .references(() => oauthProviders.provider),
+    provider: text("provider_key").notNull(),
     clientId: text("client_id").notNull(),
     clientSecretCredentialPath: text("client_secret_credential_path").notNull(),
     createdAt: integer("created_at").notNull(),

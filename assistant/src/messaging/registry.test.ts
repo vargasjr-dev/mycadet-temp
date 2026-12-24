@@ -1,17 +1,13 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { seedSlackOAuth } from "../__tests__/helpers/slack-oauth.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { removeManualTokenConnection } from "../oauth/manual-token-connection.js";
-import { startOAuthProviders } from "../oauth/start.js";
 import { slackProvider } from "./providers/slack/adapter.js";
 import { getConnectedProviders } from "./registry.js";
 
 useWorkspaceDatabase();
-beforeAll(() => {
-  startOAuthProviders();
-});
 const secureKeys = useMemorySecureKeyMap();
 describe("Slack messaging token resolution", () => {
   beforeEach(() => {

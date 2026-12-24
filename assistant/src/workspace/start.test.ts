@@ -95,6 +95,9 @@ test(
     const stopWorkspace = await startup;
     expect(existsSync(getWorkspacePromptPath("IDENTITY.md"))).toBe(true);
     expect(getProvider("google")).toBeDefined();
+    expect(
+      getSqliteFrom(getDb()).query("SELECT 1 FROM oauth_providers").get(),
+    ).toBeNull();
     expect(loadCheckpoints(workspace).isNewWorkspace).toBe(false);
     expect(getDbMigrationReadiness().state).toBe("ready");
     const errors: unknown[] = [];
@@ -134,6 +137,9 @@ test(
     try {
       const stop = await startWorkspaceMigrations();
       expect(getProvider("google")).toBeDefined();
+      expect(
+        getSqliteFrom(getDb()).query("SELECT 1 FROM oauth_providers").get(),
+      ).toBeNull();
       expect(loadCheckpoints(workspace).isNewWorkspace).toBe(false);
       expect(getDbMigrationReadiness()).toMatchObject({
         state: "failed",

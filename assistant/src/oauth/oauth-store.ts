@@ -35,6 +35,10 @@ import { parseJsonRecord } from "../util/json.js";
 import { getLogger } from "../util/logger.js";
 import type { AvailableScopes } from "./connect-types.js";
 import { getConnectionAccessTokenResult } from "./credential-token-resolver.js";
+import {
+  BUILTIN_PROVIDERS,
+  type ProviderDefinition,
+} from "./provider-catalog.js";
 import { tryRevokeOAuthToken } from "./revoke.js";
 
 const log = getLogger("oauth-store");
@@ -51,78 +55,11 @@ export type OAuthConnectionRow = typeof oauthConnections.$inferSelect;
 // Provider operations
 // ---------------------------------------------------------------------------
 
-/** Look up a provider by its primary key. */
-export function getProvider(provider: string): OAuthProviderRow | undefined {
-  const db = getDb();
-  return db
-    .select()
-    .from(oauthProviders)
-    .where(eq(oauthProviders.provider, provider))
-    .get();
-}
-
-/** Return all registered providers. */
-export function listProviders(): OAuthProviderRow[] {
-  const db = getDb();
-  return db.select().from(oauthProviders).all();
-}
-
-/**
- * Register a new provider (for dynamic registration). Throws if the
- * provider_key already exists.
- */
-export function registerProvider(params: {
-  provider: string;
-  authorizeUrl: string;
-  tokenExchangeUrl: string;
-  refreshUrl?: string;
-  tokenEndpointAuthMethod?: string;
-  tokenExchangeBodyFormat?: string;
-  userinfoUrl?: string;
-  pingUrl?: string;
-  pingMethod?: string;
-  pingHeaders?: Record<string, string>;
-  pingBody?: unknown;
-  revokeUrl?: string;
-  revokeBodyTemplate?: Record<string, string>;
-  baseUrl?: string;
-  defaultScopes: string[];
-  availableScopes?: AvailableScopes;
-  scopeSeparator?: string;
-  authorizeParams?: Record<string, string>;
-  displayLabel?: string;
-  description?: string;
-  dashboardUrl?: string;
-  clientIdPlaceholder?: string;
-  logoUrl?: string | null;
-  requiresClientSecret?: number;
-  loopbackPort?: number;
-  injectionTemplates?: Array<{
-    hostPattern: string;
-    injectionType: string;
-    headerName: string;
-    valuePrefix: string;
-  }>;
-  appType?: string;
-  setupNotes?: string[];
-  identityUrl?: string;
-  identityMethod?: string;
-  identityHeaders?: Record<string, string>;
-  identityBody?: unknown;
-  identityResponsePaths?: string[];
-  identityFormat?: string;
-  identityOkField?: string;
-  responseOkField?: string;
-}): OAuthProviderRow {
-  const db = getDb();
-  const now = Date.now();
-
-  const existing = getProvider(params.provider);
-  if (existing) {
-    throw new Error(`OAuth provider already exists: ${params.provider}`);
-  }
-
-  const row = {
+function providerRow(
+  params: ProviderDefinition,
+  now: number,
+): OAuthProviderRow {
+  return {
     provider: params.provider,
     authorizeUrl: params.authorizeUrl,
     tokenExchangeUrl: params.tokenExchangeUrl,
@@ -155,7 +92,7 @@ export function registerProvider(params: {
     dashboardUrl: params.dashboardUrl ?? null,
     clientIdPlaceholder: params.clientIdPlaceholder ?? null,
     logoUrl: params.logoUrl ?? null,
-    requiresClientSecret: params.requiresClientSecret ?? 1,
+    requiresClientSecret: params.requiresClientSecret === false ? 0 : 1,
     loopbackPort: params.loopbackPort ?? null,
     injectionTemplates: params.injectionTemplates
       ? JSON.stringify(params.injectionTemplates)
@@ -180,7 +117,62 @@ export function registerProvider(params: {
     createdAt: now,
     updatedAt: now,
   };
+}
 
+// Match the store's serialized shape once. Built-ins have no database timestamps.
+const builtins = new Map(
+  Object.values(BUILTIN_PROVIDERS).map((definition) => [
+    definition.provider,
+    providerRow(definition, 0),
+  ]),
+);
+
+// A legacy row can override a built-in base URL, never the protocol or
+// credential injection settings.
+function withBaseUrl(
+  builtin: OAuthProviderRow,
+  stored?: Pick<OAuthProviderRow, "baseUrl">,
+): OAuthProviderRow {
+  return { ...builtin, baseUrl: stored?.baseUrl ?? builtin.baseUrl };
+}
+
+export function getProvider(provider: string): OAuthProviderRow | undefined {
+  const builtin = builtins.get(provider);
+  const match = eq(oauthProviders.provider, provider);
+  const db = getDb();
+  if (builtin) {
+    const override = db
+      .select({ baseUrl: oauthProviders.baseUrl })
+      .from(oauthProviders)
+      .where(match)
+      .get();
+    return withBaseUrl(builtin, override);
+  }
+  return db.select().from(oauthProviders).where(match).get();
+}
+
+export function listProviders(): OAuthProviderRow[] {
+  const stored = new Map(
+    getDb()
+      .select()
+      .from(oauthProviders)
+      .all()
+      .map((row) => [row.provider, row]),
+  );
+  const providers: OAuthProviderRow[] = [];
+  for (const [key, builtin] of builtins) {
+    providers.push(withBaseUrl(builtin, stored.get(key)));
+    stored.delete(key);
+  }
+  return [...providers, ...stored.values()];
+}
+
+export function registerProvider(params: ProviderDefinition): OAuthProviderRow {
+  if (getProvider(params.provider)) {
+    throw new Error(`OAuth provider already exists: ${params.provider}`);
+  }
+  const db = getDb();
+  const row = providerRow(params, Date.now());
   db.insert(oauthProviders).values(row).run();
 
   return row;
@@ -240,8 +232,7 @@ export function updateProvider(
     responseOkField: string;
   }>,
 ): OAuthProviderRow | undefined {
-  const existing = getProvider(provider);
-  if (!existing) {
+  if (builtins.has(provider) || !getProvider(provider)) {
     return undefined;
   }
 
@@ -375,17 +366,16 @@ export function updateProvider(
 /**
  * Delete a provider by its key. Returns `true` if a row was deleted,
  * `false` if no provider with that key existed.
- *
- * Note: SQLite enforces the foreign-key constraint from `oauth_apps.provider_key`,
- * so deleting a provider that has existing apps will throw.
  */
 export function deleteProvider(provider: string): boolean {
-  const existing = getProvider(provider);
-  if (!existing) {
+  if (builtins.has(provider) || !getProvider(provider)) {
     return false;
   }
 
   const db = getDb();
+  if (getMostRecentAppByProvider(provider)) {
+    throw new Error(`OAuth provider still has apps: ${provider}`);
+  }
   db.delete(oauthProviders).where(eq(oauthProviders.provider, provider)).run();
   return rawChanges() > 0;
 }
@@ -413,6 +403,10 @@ export async function upsertApp(
     throw new Error(
       "Cannot provide both clientSecretValue and clientSecretCredentialPath",
     );
+  }
+
+  if (!builtins.has(provider) && !getProvider(provider)) {
+    throw new Error(`Unknown OAuth provider: ${provider}`);
   }
 
   // Verify the credential path points to an existing secret.

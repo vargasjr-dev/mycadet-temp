@@ -9,7 +9,6 @@ import {
   removeManualTokenConnection,
 } from "../../oauth/manual-token-connection.js";
 import { getConnectionByProvider } from "../../oauth/oauth-store.js";
-import { startOAuthProviders } from "../../oauth/start.js";
 import type { CredentialMetadata } from "../../tools/credentials/metadata-store.js";
 import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
 
@@ -119,7 +118,6 @@ import {
 // created here: the refusal is covered by
 // runtime/routes/__tests__/credential-delete-in-use.test.ts.
 await initializeDb();
-startOAuthProviders();
 
 const setRoute = ROUTES.find((r) => r.operationId === "credentials_set");
 const listRoute = ROUTES.find((r) => r.operationId === "credentials_list");

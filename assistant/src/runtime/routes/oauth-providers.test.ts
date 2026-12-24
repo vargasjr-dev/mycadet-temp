@@ -16,20 +16,7 @@ getDb()
   .insert(oauthProviders)
   .values([
     {
-      provider: "google",
-      displayLabel: "Google",
-      description: "Google OAuth provider",
-      dashboardUrl: "https://console.cloud.google.com/apis/credentials",
-      logoUrl: "https://cdn.simpleicons.org/google",
-      requiresClientSecret: 1,
-      authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-      tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-
-      createdAt: 1735689500000,
-      updatedAt: 1735689550000,
-    },
-    {
-      provider: "github",
+      provider: "custom",
       displayLabel: "GitHub",
       description: "GitHub OAuth provider",
       dashboardUrl: "https://github.com/settings/developers",
@@ -95,9 +82,9 @@ describe("GET /v1/oauth/providers", () => {
       })
       .parse(body);
 
-    expect(providers).toHaveLength(2);
-    expect(providers[0]!.provider_key).toBe("google");
-    expect(providers[1]!.provider_key).toBe("github");
+    expect(providers.map((p) => p.provider_key)).toEqual(
+      expect.arrayContaining(["google", "github", "custom"]),
+    );
   });
 
   test("response shape matches serializeProviderSummary output (snake_case keys)", async () => {
@@ -145,8 +132,12 @@ describe("GET /v1/oauth/providers", () => {
       })
       .parse(body);
 
-    expect(providers[0]!.logo_url).toBe("https://cdn.simpleicons.org/google");
-    expect(providers[1]!.logo_url).toBeNull();
+    expect(providers.find((p) => p.provider_key === "google")?.logo_url).toBe(
+      "https://cdn.simpleicons.org/google",
+    );
+    expect(
+      providers.find((p) => p.provider_key === "custom")?.logo_url,
+    ).toBeNull();
   });
 });
 
@@ -192,4 +183,13 @@ describe("GET /v1/oauth/providers/:providerKey", () => {
       .parse(body);
     expect(error.code).toBe("NOT_FOUND");
   });
+});
+
+test("force deletion cannot cascade through a built-in provider", async () => {
+  await expect(
+    callRoute(getRoute("DELETE", "oauth/providers/:providerKey"), {
+      pathParams: { providerKey: "google" },
+      body: { force: true },
+    }),
+  ).rejects.toThrow(/Cannot delete built-in/);
 });

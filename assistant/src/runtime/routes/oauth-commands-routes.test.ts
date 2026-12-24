@@ -131,7 +131,7 @@ mock.module("../../oauth/oauth-store.js", () => ({
   listActiveConnectionsByProvider: (provider: string) =>
     mockActiveConnectionsByProvider[provider] ?? [],
   listConnections: (provider: string) => mockAllConnections[provider] ?? [],
-  // Imported by seed-providers.js at module load; the seed data is read here,
+  // Imported by provider-catalog.js at module load; the seed data is read here,
   // never written.
 }));
 
@@ -166,7 +166,7 @@ mock.module("../../security/token-manager.js", () => ({
 }));
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
-import { PROVIDER_SEED_DATA } from "../../oauth/seed-providers.js";
+import { BUILTIN_PROVIDERS } from "../../oauth/provider-catalog.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import { ROUTES } from "./oauth-commands-routes.js";
 import type { RouteHandlerArgs } from "./types.js";
@@ -449,7 +449,7 @@ describe("POST oauth/ping", () => {
   // Slack's auth.test refuses a revoked token inside an HTTP 200, so a ping
   // that read only the status would report a dead bot credential as healthy.
   test("a 2xx ping whose body reports failure in the declared ok field is not ok", async () => {
-    const seed = PROVIDER_SEED_DATA.slack_channel;
+    const seed = BUILTIN_PROVIDERS.slack_channel;
     mockProviders.slack_channel = {
       ...baseProvider,
       provider: "slack_channel",
@@ -783,8 +783,8 @@ describe("POST oauth/request", () => {
   });
 
   /** The provider row exactly as seeding writes it, so the seed data is what the guard reads. */
-  function seededProvider(provider: keyof typeof PROVIDER_SEED_DATA) {
-    const seed = PROVIDER_SEED_DATA[provider];
+  function seededProvider(provider: keyof typeof BUILTIN_PROVIDERS) {
+    const seed = BUILTIN_PROVIDERS[provider];
     return {
       ...baseProvider,
       provider,
@@ -845,7 +845,7 @@ describe("POST oauth/request", () => {
     // A connection made before a scope was required keeps working for every
     // call that does not need it, so the caller must be told on the request,
     // not only by the next health check.
-    const seed = PROVIDER_SEED_DATA.slack;
+    const seed = BUILTIN_PROVIDERS.slack;
     mockProviders.slack = {
       ...seededProvider("slack"),
       defaultScopes: JSON.stringify(seed.defaultScopes),

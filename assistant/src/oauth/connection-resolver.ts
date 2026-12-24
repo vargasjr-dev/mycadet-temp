@@ -61,7 +61,7 @@ export interface OAuthConnectionResolution {
  * only need the connection and not the resolution metadata.
  *
  * @param provider - Provider identifier (e.g. "google").
- *   Maps to the `provider_key` primary key in the `oauth_providers` table.
+ *   Identifies a built-in or custom OAuth provider.
  * @param options.clientId - Optional OAuth app client ID. When multiple
  *   apps exist for the same provider, narrows the connection lookup to the
  *   app matching this client ID.

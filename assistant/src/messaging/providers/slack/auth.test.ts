@@ -6,11 +6,9 @@ import {
   ensureManualTokenConnection,
   removeManualTokenConnection,
 } from "../../../oauth/manual-token-connection.js";
-import { startOAuthProviders } from "../../../oauth/start.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 
 await initializeDb();
-startOAuthProviders();
 
 const secureKeys = useMemorySecureKeyMap();
 const { resolveSlackAuth } = await import("./auth.js");

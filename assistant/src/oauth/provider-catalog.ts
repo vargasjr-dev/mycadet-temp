@@ -10,7 +10,7 @@ import type { AvailableScopes } from "./connect-types.js";
  * Bearer token as the Web API. Slack documents that one file host by name.
  */
 const SLACK_PROVIDER_INJECTION_TEMPLATES: NonNullable<
-  (typeof PROVIDER_SEED_DATA)[string]["injectionTemplates"]
+  ProviderDefinition["injectionTemplates"]
 > = [
   {
     hostPattern: "slack.com",
@@ -26,73 +26,73 @@ const SLACK_PROVIDER_INJECTION_TEMPLATES: NonNullable<
   },
 ];
 
-/**
- * Protocol-level seed data for each well-known OAuth provider.
- *
- * Startup syncs missing or changed rows. The store preserves custom base URLs.
- */
-export const PROVIDER_SEED_DATA: Record<
-  string,
-  {
-    provider: string;
-    authorizeUrl: string;
-    tokenExchangeUrl: string;
-    refreshUrl?: string;
-    tokenEndpointAuthMethod?: string;
-    tokenExchangeBodyFormat?: string;
-    userinfoUrl?: string;
-    pingUrl?: string;
-    pingMethod?: string;
-    pingHeaders?: Record<string, string>;
-    pingBody?: unknown;
-    revokeUrl?: string;
-    revokeBodyTemplate?: Record<string, string | number>;
-    baseUrl?: string;
-    defaultScopes: string[];
-    availableScopes?: AvailableScopes;
-    scopeSeparator?: string;
-    authorizeParams?: Record<string, string>;
-    displayLabel: string;
-    description: string;
-    /** Where the integrations catalog files this provider. */
-    category: IntegrationCategory;
-    dashboardUrl: string | null;
-    clientIdPlaceholder: string | null;
-    requiresClientSecret?: boolean;
-    loopbackPort?: number;
-    injectionTemplates?: Array<{
-      hostPattern: string;
-      injectionType: string;
-      headerName: string;
-      valuePrefix: string;
-    }>;
-    appType?: string;
-    setupNotes?: string[];
-    /**
-     * Per-tenant providers only: the host the user supplies at connect time,
-     * which the cloud substitutes into `{tenant_host}` URL placeholders.
-     * `pattern` mirrors the cloud registry's validation so clients can
-     * reject a malformed host before the request leaves the browser.
-     */
-    tenantHost?: { pattern: string; label: string; placeholder: string };
-    identityUrl?: string;
-    identityMethod?: string;
-    identityHeaders?: Record<string, string>;
-    identityBody?: unknown;
-    identityResponsePaths?: string[];
-    identityFormat?: string;
-    identityOkField?: string;
-    /**
-     * Dot path of the boolean the provider's API puts in every response body
-     * to report success (Slack: `ok`). Ping and the authenticated-request
-     * doors read an explicit `false` under a 2xx as a failed call, since such
-     * a provider hides refusals behind a successful status. Distinct from
-     * `identityOkField`, which governs only the identity call.
-     */
-    responseOkField?: string;
-    logoUrl?: string;
-  }
-> = {
+export type ProviderDefinition = {
+  provider: string;
+  authorizeUrl: string;
+  tokenExchangeUrl: string;
+  refreshUrl?: string;
+  tokenEndpointAuthMethod?: string;
+  tokenExchangeBodyFormat?: string;
+  userinfoUrl?: string;
+  pingUrl?: string;
+  pingMethod?: string;
+  pingHeaders?: Record<string, string>;
+  pingBody?: unknown;
+  revokeUrl?: string;
+  revokeBodyTemplate?: Record<string, string | number>;
+  baseUrl?: string;
+  defaultScopes: string[];
+  availableScopes?: AvailableScopes;
+  scopeSeparator?: string;
+  authorizeParams?: Record<string, string>;
+  displayLabel?: string;
+  description?: string;
+  dashboardUrl?: string | null;
+  clientIdPlaceholder?: string | null;
+  requiresClientSecret?: boolean;
+  loopbackPort?: number;
+  injectionTemplates?: Array<{
+    hostPattern: string;
+    injectionType: string;
+    headerName: string;
+    valuePrefix: string;
+  }>;
+  appType?: string;
+  setupNotes?: string[];
+  identityUrl?: string;
+  identityMethod?: string;
+  identityHeaders?: Record<string, string>;
+  identityBody?: unknown;
+  identityResponsePaths?: string[];
+  identityFormat?: string;
+  identityOkField?: string;
+  /**
+   * Dot path of the boolean the provider's API puts in every response body
+   * to report success (Slack: `ok`). Ping and the authenticated-request
+   * doors read an explicit `false` under a 2xx as a failed call, since such
+   * a provider hides refusals behind a successful status. Distinct from
+   * `identityOkField`, which governs only the identity call.
+   */
+  responseOkField?: string;
+  logoUrl?: string | null;
+};
+
+type BuiltinProvider = ProviderDefinition & {
+  displayLabel: string;
+  description: string;
+  category: IntegrationCategory;
+  dashboardUrl: string | null;
+  clientIdPlaceholder: string | null;
+  /**
+   * Per-tenant providers only: the host the user supplies at connect time,
+   * which the cloud substitutes into `{tenant_host}` URL placeholders.
+   * `pattern` mirrors the cloud registry's validation so clients can
+   * reject a malformed host before the request leaves the browser.
+   */
+  tenantHost?: { pattern: string; label: string; placeholder: string };
+};
+
+export const BUILTIN_PROVIDERS: Record<string, BuiltinProvider> = {
   google: {
     provider: "google",
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -1591,4 +1591,4 @@ export const PROVIDER_SEED_DATA: Record<
   },
 };
 
-export const SEEDED_PROVIDER_KEYS = new Set(Object.keys(PROVIDER_SEED_DATA));
+export const BUILTIN_PROVIDER_KEYS = new Set(Object.keys(BUILTIN_PROVIDERS));

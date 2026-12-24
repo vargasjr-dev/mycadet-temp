@@ -32,8 +32,7 @@ Examples:
 Providers define the protocol-level configuration for an OAuth integration:
 authorization URL, token URL, default scopes, and other endpoint details.
 
-They are seeded on startup for built-in integrations (e.g. Google, Slack,
-GitHub) but can also be registered dynamically via the "register" subcommand.
+Google, Slack and GitHub are built in. Use "register" to add custom providers.
 
 Each provider is identified by a provider key (e.g. "google").`,
       subcommands: [
@@ -48,8 +47,7 @@ Each provider is identified by a provider key (e.g. "google").`,
             },
           ],
           helpText: `
-Returns registered OAuth providers, including both built-in providers
-seeded at startup and any dynamically registered via "providers register".
+Returns built-in providers and custom providers added with "providers register".
 
 When --provider-key is specified, only providers whose key contains the
 given substring (case-insensitive) are returned. Multiple substrings can
@@ -74,7 +72,7 @@ Examples:
           helpText: `
 Arguments:
   provider-key   Provider key (e.g. "google").
-                 Must match the key used during registration or seeding.
+                 Use the key shown by "providers list".
 
 Returns the full provider configuration including auth URL, token URL,
 default scopes, available scopes, and extra parameters. Exits with code 1
@@ -261,7 +259,7 @@ Examples:
           ],
           helpText: `
 Registers a new OAuth provider configuration in the local store for custom
-integrations not covered by the built-in provider seeds. The provider key
+integrations not covered by the built-in catalog. The provider key
 must be unique — if it collides with an existing key, the command fails.
 Run 'assistant oauth providers list' to see existing keys.
 
@@ -440,8 +438,7 @@ Arguments:
                  Run 'assistant oauth providers list' to see all registered providers.
 
 Only the fields you specify are updated — all other fields remain unchanged.
-Built-in providers (e.g. "google", "slack") cannot be updated; they are
-managed by the system and reset on startup.
+Built-in providers are read-only.
 
 Examples:
   $ assistant oauth providers update custom-api --display-name "My Custom API"
@@ -471,9 +468,7 @@ this provider are deleted before the provider itself is removed. Without
 --force, the command refuses to delete a provider that has dependents and
 exits with an error listing the counts.
 
-Built-in providers (e.g. "google", "slack") can be deleted, but a warning
-is emitted because they will be re-created automatically on the next
-assistant startup.
+Built-in providers cannot be deleted, even with --force.
 
 Examples:
   $ assistant oauth providers delete custom-api
