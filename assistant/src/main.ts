@@ -31,7 +31,6 @@ import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
-import { ensurePromptFiles } from "./prompts/system-prompt.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
 import { startChannelRetrySweep } from "./runtime/channel-retry-sweep.js";
@@ -47,8 +46,7 @@ import { getLogger } from "./util/logger.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
-import { startWorkspaceMigrations } from "./workspace/migrations/start.js";
-import { startWorkspace } from "./workspace/start.js";
+import { startWorkspaceMigrations } from "./workspace/start.js";
 
 const log = getLogger("main");
 
@@ -59,15 +57,18 @@ async function main(): Promise<void> {
   const shutdownTasks: StopTask[] = [];
   installShutdownHandlers(shutdownTasks);
 
-  // The PID stays published until all other tasks have drained.
+  // HTTP must serve probes during migrations, then drain before SQLite closes.
+  // Register these stops in dependency order so PID cleanup still runs last.
+  shutdownTasks.push(startPidFile());
+  const stopBrowser = startBrowserManager();
+  const stopHttp = await startRuntimeHttpServer();
+  const stopWorkspace = await startWorkspaceMigrations();
+  shutdownTasks.push(stopWorkspace, stopBrowser);
+  if (stopHttp) {
+    shutdownTasks.push(stopHttp);
+  }
+
   const tasks: Task[] = [
-    startPidFile,
-    startWorkspace,
-    startBrowserManager,
-    // Serve health probes while migrations run. Drain HTTP before SQLite.
-    startRuntimeHttpServer,
-    ensurePromptFiles,
-    startWorkspaceMigrations,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,

@@ -1,12 +1,25 @@
 import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import {
+  finishMigrations,
+  setDbMigrating,
+  setDbMigrationFailed,
+} from "../daemon/daemon-readiness.js";
+import { startOAuthProviders } from "../oauth/start.js";
+import { getMaxPersistedConversationSeq } from "../persistence/conversation-crud.js";
+import {
   runAsyncSqlite,
   spawnDetachedWalCheckpoint,
 } from "../persistence/db-async-query.js";
 import { getSqlite, isDbOpen, resetDb } from "../persistence/db-connection.js";
-import { ensureDataDir } from "../util/layout.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { clearLifecycleQuiesce } from "../persistence/lifecycle-quiesce.js";
+import { ensurePromptFiles } from "../prompts/system-prompt.js";
+import { floorSeqAbove } from "../runtime/assistant-stream-state.js";
+import { ensureDataDir, getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
+import { WORKSPACE_MIGRATIONS } from "./migrations/registry.js";
+import { applyWorkspaceMigrations } from "./migrations/runner.js";
 
 const log = getLogger("workspace");
 let forcingExit = false;
@@ -19,10 +32,51 @@ export function checkpointDatabaseBeforeExit(): void {
   }
 }
 
-// Own SQLite teardown before any service can open it. Migrations run later
-// so HTTP can serve health probes and will drain before SQLite closes.
-export function startWorkspace(): StopTask {
+export async function startWorkspaceMigrations(): Promise<StopTask> {
   ensureDataDir();
+  ensurePromptFiles();
+  setDbMigrating();
+  try {
+    const initResult = await initializeDb();
+    // Clear the previous boot's lease before yielding to HTTP.
+    clearLifecycleQuiesce();
+    // Never reuse a sequence number already served to a client. The anchor
+    // column may be unavailable after a failed migration.
+    try {
+      floorSeqAbove(getMaxPersistedConversationSeq());
+    } catch (err) {
+      log.warn(
+        { err },
+        "stream seq floor from persisted anchors failed — continuing startup",
+      );
+    }
+    if (initResult.migrationsOk) {
+      log.info("Assistant startup: DB initialized");
+    } else {
+      setDbMigrationFailed(undefined, initResult);
+      log.error(initResult, "Assistant startup: DB migrations failed");
+    }
+  } catch (err) {
+    setDbMigrationFailed(err);
+    log.error(
+      { err },
+      "DB initialization failed — continuing startup in degraded mode",
+    );
+    return stopDatabase;
+  }
+  // Historical workspace migrations 041 and 042 read the Google provider.
+  try {
+    startOAuthProviders();
+  } catch (err) {
+    log.warn({ err }, "OAuth provider seeding failed. Continuing startup.");
+  }
+
+  const summary = await applyWorkspaceMigrations(
+    getWorkspaceDir(),
+    WORKSPACE_MIGRATIONS,
+  );
+  log.info(summary, "Assistant startup: workspace migrations complete");
+  finishMigrations();
   return stopDatabase;
 }
 
