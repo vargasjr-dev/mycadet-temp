@@ -9,7 +9,10 @@ import { getSqlite } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
 import {
   getRecentInvocations,
+  listInvokedToolNames,
+  listToolInvocations,
   rotateToolInvocations,
+  toolInvocationOutcome,
 } from "./tool-usage-store.js";
 
 // ---------------------------------------------------------------------------
@@ -181,4 +184,117 @@ describe("audit log rotation", () => {
     const deleted = await purgePromise;
     expect(deleted).toBe(ROW_COUNT);
   }, 60_000);
+});
+
+describe("listing tool invocations", () => {
+  const NOW = 1_800_000_000_000;
+
+  function add(row: {
+    id: string;
+    createdAt: number;
+    conversationId?: string;
+    toolName?: string;
+    decision?: string;
+  }): void {
+    getSqlite()
+      .prepare(
+        `INSERT INTO tool_invocations (id, conversation_id, tool_name, input, result, decision, risk_level, duration_ms, created_at)
+         VALUES (?, ?, ?, '{}', 'ok', ?, 'Low', 5, ?)`,
+      )
+      .run(
+        row.id,
+        row.conversationId ?? "conv-1",
+        row.toolName ?? "bash",
+        row.decision ?? "allow",
+        row.createdAt,
+      );
+  }
+
+  beforeAll(async () => {
+    resetDbForTesting();
+    await initializeDb();
+    getSqlite().run(
+      `INSERT OR REPLACE INTO conversations (id, title, created_at, updated_at) VALUES ('conv-1', 'Plan the trip', ${NOW}, ${NOW}), ('conv-2', NULL, ${NOW}, ${NOW})`,
+    );
+  }, 30_000);
+
+  beforeEach(() => {
+    clearTable();
+  });
+
+  test("newest first, with the conversation's title and the outcome", () => {
+    add({ id: "a", createdAt: NOW - 2000 });
+    add({ id: "b", createdAt: NOW - 1000, decision: "error" });
+    add({
+      id: "c",
+      createdAt: NOW,
+      conversationId: "conv-2",
+      decision: "denied",
+    });
+
+    const rows = listToolInvocations({ limit: 10 });
+    expect(rows.map((r) => [r.id, r.conversationTitle, r.outcome])).toEqual([
+      ["c", null, "blocked"],
+      ["b", "Plan the trip", "failed"],
+      ["a", "Plan the trip", "ran"],
+    ]);
+  });
+
+  test("pages by cursor without repeating or dropping rows that share a time", () => {
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      add({ id, createdAt: NOW });
+    }
+    add({ id: "z", createdAt: NOW - 1 });
+
+    const seen: string[] = [];
+    let before: { createdAt: number; id: string } | undefined;
+    for (;;) {
+      const page = listToolInvocations({ limit: 2, before });
+      if (page.length === 0) {
+        break;
+      }
+      seen.push(...page.map((r) => r.id));
+      const last = page[page.length - 1];
+      before = { createdAt: last.createdAt, id: last.id };
+    }
+    expect(seen).toEqual(["e", "d", "c", "b", "a", "z"]);
+  });
+
+  test("filters by conversation, tool and outcome", () => {
+    add({ id: "a", createdAt: NOW, toolName: "web_fetch" });
+    add({ id: "b", createdAt: NOW + 1, decision: "prompt" });
+    add({ id: "c", createdAt: NOW + 2, decision: "error" });
+    add({
+      id: "d",
+      createdAt: NOW + 3,
+      decision: "denied",
+      conversationId: "conv-2",
+    });
+
+    const ids = (filter: Parameters<typeof listToolInvocations>[0]) =>
+      listToolInvocations(filter).map((r) => r.id);
+    expect(ids({ limit: 10, outcome: "ran" })).toEqual(["b", "a"]);
+    expect(ids({ limit: 10, outcome: "failed" })).toEqual(["c"]);
+    expect(ids({ limit: 10, outcome: "blocked" })).toEqual(["d"]);
+    expect(ids({ limit: 10, toolName: "web_fetch" })).toEqual(["a"]);
+    expect(ids({ limit: 10, conversationId: "conv-2" })).toEqual(["d"]);
+  });
+
+  test("tool names are listed once each, sorted", () => {
+    add({ id: "a", createdAt: NOW, toolName: "web_fetch" });
+    add({ id: "b", createdAt: NOW, toolName: "bash" });
+    add({ id: "c", createdAt: NOW, toolName: "bash" });
+    expect(listInvokedToolNames()).toEqual(["bash", "web_fetch"]);
+  });
+
+  test("every way a call is allowed counts as ran", () => {
+    for (const decision of [
+      "allow",
+      "prompt",
+      "guardian_auto_approve",
+      "platform_auto_approve",
+    ]) {
+      expect(toolInvocationOutcome(decision)).toBe("ran");
+    }
+  });
 });

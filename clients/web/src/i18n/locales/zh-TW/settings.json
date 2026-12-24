@@ -1128,6 +1128,7 @@
     "sounds": "聲音",
     "privacy": "權限與隱私",
     "usage": "用量",
+    "activity": "活動",
     "community": "社群",
     "debug": "偵錯",
     "title": "設定"
@@ -1321,5 +1322,28 @@
     "checkingDescription": "正在檢查通知權限…",
     "openTabDescription": "請保持 Cadet 分頁開啟以接收提醒。關閉或暫停分頁以及離線會暫停通知傳送。",
     "enable": "啟用通知"
+  },
+  "activity": {
+    "description": "你的助理使用過的所有工具，最新的在前。輸入和結果已移除機密資訊。較舊的記錄會在一段時間後清除。",
+    "allOutcomes": "所有結果",
+    "allTools": "所有工具",
+    "outcomeFilterAria": "依結果篩選",
+    "toolFilterAria": "依工具篩選",
+    "outcome": {
+      "ran": "已執行",
+      "failed": "失敗",
+      "blocked": "已封鎖"
+    },
+    "loadFailed": "無法載入活動。你的助理可能需要更新。",
+    "retry": "重試",
+    "empty": "你的助理還沒有使用過任何工具。",
+    "noMatches": "沒有符合這些篩選條件的工具呼叫。",
+    "loadMore": "載入更多",
+    "untitledConversation": "未命名的對話",
+    "input": "輸入",
+    "result": "結果",
+    "noResult": "沒有結果",
+    "risk": "風險：{level}",
+    "openConversation": "開啟對話"
   }
 }
