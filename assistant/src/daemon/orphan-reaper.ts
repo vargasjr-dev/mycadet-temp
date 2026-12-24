@@ -50,8 +50,6 @@ const WNOHANG = 1;
 
 const SCAN_INTERVAL_MS = 60_000;
 
-let scanTimer: ReturnType<typeof setInterval> | null = null;
-
 /** Zombie child PIDs observed on the previous scan (the grace set). */
 let seenLastScan: Set<number> = new Set();
 
@@ -210,10 +208,7 @@ function reapScan(): void {
  * Start the periodic orphan reaper. No-op unless the daemon is PID 1 on Linux
  * (otherwise reparented orphans are reaped by the real init).
  */
-export function startOrphanReaper(): void {
-  if (scanTimer) {
-    return;
-  }
+export function startOrphanReaper(): (() => void) | void {
   if (process.platform !== "linux" || process.pid !== 1) {
     log.info(
       { platform: process.platform, pid: process.pid },
@@ -225,15 +220,11 @@ export function startOrphanReaper(): void {
     return;
   }
   seenLastScan = new Set();
-  scanTimer = setInterval(reapScan, SCAN_INTERVAL_MS);
+  const scanTimer = setInterval(reapScan, SCAN_INTERVAL_MS);
   scanTimer.unref?.();
   log.info({ intervalMs: SCAN_INTERVAL_MS }, "Orphan reaper started");
-}
-
-export function stopOrphanReaper(): void {
-  if (scanTimer) {
+  return () => {
     clearInterval(scanTimer);
-    scanTimer = null;
-  }
-  seenLastScan = new Set();
+    seenLastScan.clear();
+  };
 }

@@ -15,11 +15,7 @@ import {
 
 const log = getLogger("resource-pressure-guard-lifecycle");
 
-let resourcePressureStartupSampleTimer: ReturnType<typeof setTimeout> | null =
-  null;
-
 function runDeferredResourcePressureStartupSample(): void {
-  resourcePressureStartupSampleTimer = null;
   try {
     const status = evaluateResourcePressureNow();
     if (status.error) {
@@ -36,18 +32,12 @@ function runDeferredResourcePressureStartupSample(): void {
   }
 }
 
-export function startResourcePressureGuardForLifecycle(): void {
+export function startResourcePressureGuardForLifecycle(): () => void {
+  let sample: ReturnType<typeof setTimeout> | undefined;
   try {
-    const startedStatus = startResourcePressureGuard();
-    if (!startedStatus.enabled) {
-      return;
-    }
-    if (!resourcePressureStartupSampleTimer) {
-      resourcePressureStartupSampleTimer = setTimeout(
-        runDeferredResourcePressureStartupSample,
-        0,
-      );
-      resourcePressureStartupSampleTimer.unref?.();
+    if (startResourcePressureGuard().enabled) {
+      sample = setTimeout(runDeferredResourcePressureStartupSample, 0);
+      sample.unref();
     }
   } catch (err) {
     log.warn(
@@ -55,12 +45,10 @@ export function startResourcePressureGuardForLifecycle(): void {
       "Resource pressure guard failed during startup, continuing",
     );
   }
-}
-
-export function stopResourcePressureGuardForLifecycle(): void {
-  if (resourcePressureStartupSampleTimer) {
-    clearTimeout(resourcePressureStartupSampleTimer);
-    resourcePressureStartupSampleTimer = null;
-  }
-  stopResourcePressureGuard();
+  return () => {
+    if (sample) {
+      clearTimeout(sample);
+    }
+    stopResourcePressureGuard();
+  };
 }

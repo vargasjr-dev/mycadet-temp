@@ -5,7 +5,7 @@
  * instead of reading process.env directly. This provides:
  * - Single source of truth for env var names and defaults
  * - Type-safe accessors (string, number, boolean)
- * - Fail-fast validation via validateEnv() at startup
+ * - Fail-fast validation via loadEnv() at startup
  * - Shared derived values (e.g. gateway base URL) instead of duplicated logic
  *
  * Bootstrap-level env vars (IS_CONTAINERIZED, DEBUG_STDOUT_LOGS) are defined
@@ -14,7 +14,9 @@
  */
 
 import { getCloudBaseUrl } from "@mycadet/shared";
+import { config as dotenvConfig } from "dotenv";
 
+import { getDotEnvPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { checkUnrecognizedEnvVars } from "./env-registry.js";
 import { getConfig } from "./loader.js";
@@ -208,12 +210,9 @@ export function getCloudUserId(): string {
 
 // ── Startup validation ──────────────────────────────────────────────────────
 
-/**
- * Validate environment at startup. Call early in daemon lifecycle
- * (after dotenv loads). Throws on invalid required values; warns on
- * deprecated vars.
- */
-export function validateEnv(): void {
+/** Load before the first log call so the logger sees the final workspace path. */
+export function loadEnv(): void {
+  dotenvConfig({ path: getDotEnvPath(), quiet: true });
   const gatewayPort = getGatewayPort();
   if (gatewayPort < 1 || gatewayPort > 65535) {
     throw new Error(`Invalid GATEWAY_PORT: ${gatewayPort} (must be 1-65535)`);

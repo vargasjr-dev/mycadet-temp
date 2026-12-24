@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import {
   closeSync,
   existsSync,
+  mkdirSync,
   openSync,
   readFileSync,
   unlinkSync,
@@ -11,6 +12,8 @@ import { resolve } from "node:path";
 
 import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
 import { getIsContainerized } from "../config/env-registry.js";
+import { recordDaemonBootTime } from "../monitoring/daemon-boot-time.js";
+import { markCurrentProcessAsMain } from "../runtime/process-role.js";
 import { ensureBun } from "../util/bun-runtime.js";
 import { getErrorCode } from "../util/error-details.js";
 import { DaemonError } from "../util/errors.js";
@@ -21,10 +24,12 @@ import {
   getDataDir,
   getPidPath,
   getWorkspaceConfigPath,
+  getWorkspaceDir,
 } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { readRawProcessCommand } from "../util/process-table.js";
 import { isDaemonCommand } from "../util/worker-ownership.js";
+import { APP_VERSION } from "../version.js";
 import { makeAddrInUseError } from "./startup-error.js";
 
 const log = getLogger("lifecycle");
@@ -176,7 +181,13 @@ function readPid(): number | null {
 }
 
 export function startPidFile(): () => void {
+  // Only the owner may advance the monitor's recovery cutoff. A competing
+  // launch must leave the live daemon's boot time untouched.
+  mkdirSync(getWorkspaceDir(), { recursive: true });
   writePid(process.pid);
+  markCurrentProcessAsMain();
+  recordDaemonBootTime(Date.now());
+  log.info({ version: APP_VERSION }, "Assistant starting");
   return () => cleanupPidFileIfOwner(process.pid);
 }
 

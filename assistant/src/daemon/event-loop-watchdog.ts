@@ -88,10 +88,6 @@ const REPORT_COOLDOWN_MS = 30_000;
  */
 const STALL_CAPTURE_MATCH_GRACE_MS = 5_000;
 
-let tickTimer: ReturnType<typeof setInterval> | null = null;
-let lastTickAt = 0;
-let lastReportAt = Number.NEGATIVE_INFINITY;
-
 /**
  * Given the wall-clock elapsed since the previous tick and the scheduled tick
  * interval, the loop was blocked for the excess over the interval. Pure so the
@@ -161,18 +157,15 @@ async function reportBlock(
 }
 
 /**
- * Start the event-loop block watchdog. Idempotent. The timer is `unref`'d so it
+ * Start the event-loop block watchdog. The timer is `unref`'d so it
  * never keeps the process alive on its own.
  */
 export function startEventLoopWatchdog(
   thresholdMs: number = DEFAULT_BLOCK_THRESHOLD_MS,
-): void {
-  if (tickTimer) {
-    return;
-  }
-  lastTickAt = performance.now();
-  lastReportAt = Number.NEGATIVE_INFINITY;
-  tickTimer = setInterval(() => {
+): () => void {
+  let lastTickAt = performance.now();
+  let lastReportAt = Number.NEGATIVE_INFINITY;
+  const tickTimer = setInterval(() => {
     const now = performance.now();
     const { blockedMs, exceeded } = evaluateTick(
       now - lastTickAt,
@@ -195,11 +188,5 @@ export function startEventLoopWatchdog(
     { tickIntervalMs: TICK_INTERVAL_MS, thresholdMs },
     "Event-loop watchdog started",
   );
-}
-
-export function stopEventLoopWatchdog(): void {
-  if (tickTimer) {
-    clearInterval(tickTimer);
-    tickTimer = null;
-  }
+  return () => clearInterval(tickTimer);
 }

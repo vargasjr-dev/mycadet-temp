@@ -15,10 +15,8 @@ import * as guard from "./disk-pressure-guard.js";
 
 const lifecycleLogger = pino({ enabled: false });
 const loggerSpy = spyOn(logger, "getLogger").mockReturnValue(lifecycleLogger);
-const {
-  startDiskPressureGuardForLifecycle,
-  stopDiskPressureGuardForLifecycle,
-} = await import("./disk-pressure-guard-lifecycle.js");
+const { startDiskPressureGuardForLifecycle } =
+  await import("./disk-pressure-guard-lifecycle.js");
 loggerSpy.mockRestore();
 const start = spyOn(guard, "startDiskPressureGuard");
 const stop = spyOn(guard, "stopDiskPressureGuard");
@@ -40,8 +38,10 @@ beforeEach(() => {
   warn.mockClear();
 });
 
+let cleanup: (() => void) | undefined;
 afterEach(() => {
-  stopDiskPressureGuardForLifecycle();
+  cleanup?.();
+  cleanup = undefined;
 });
 
 afterAll(() => {
@@ -53,13 +53,9 @@ afterAll(() => {
 
 describe("disk pressure guard lifecycle", () => {
   test("starts once and evaluates off the startup path when enabled", async () => {
-    startDiskPressureGuardForLifecycle();
+    cleanup = startDiskPressureGuardForLifecycle();
 
     expect(start).toHaveBeenCalledTimes(1);
-    expect(evaluate).toHaveBeenCalledTimes(0);
-
-    startDiskPressureGuardForLifecycle();
-    expect(start).toHaveBeenCalledTimes(2);
     expect(evaluate).toHaveBeenCalledTimes(0);
 
     await flushStartupSample();
@@ -70,7 +66,7 @@ describe("disk pressure guard lifecycle", () => {
   test("stays inert when the feature flag is disabled", async () => {
     start.mockReturnValue({ ...guard.getDiskPressureStatus(), enabled: false });
 
-    startDiskPressureGuardForLifecycle();
+    cleanup = startDiskPressureGuardForLifecycle();
     await flushStartupSample();
 
     expect(start).toHaveBeenCalledTimes(1);
@@ -83,7 +79,7 @@ describe("disk pressure guard lifecycle", () => {
       error: "sample failed",
     });
 
-    expect(() => startDiskPressureGuardForLifecycle()).not.toThrow();
+    cleanup = startDiskPressureGuardForLifecycle();
     expect(evaluate).toHaveBeenCalledTimes(0);
 
     await flushStartupSample();
@@ -93,9 +89,10 @@ describe("disk pressure guard lifecycle", () => {
   });
 
   test("stop clears pending startup sample and stops the guard", async () => {
-    startDiskPressureGuardForLifecycle();
+    cleanup = startDiskPressureGuardForLifecycle();
 
-    stopDiskPressureGuardForLifecycle();
+    cleanup();
+    cleanup = undefined;
     await flushStartupSample();
 
     expect(evaluate).toHaveBeenCalledTimes(0);

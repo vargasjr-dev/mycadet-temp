@@ -14,10 +14,7 @@ import {
 
 const log = getLogger("disk-pressure-guard-lifecycle");
 
-let diskPressureStartupSampleTimer: ReturnType<typeof setTimeout> | null = null;
-
 async function runDeferredDiskPressureStartupSample(): Promise<void> {
-  diskPressureStartupSampleTimer = null;
   try {
     const status = await evaluateDiskPressureNow();
     if (status.error) {
@@ -34,18 +31,12 @@ async function runDeferredDiskPressureStartupSample(): Promise<void> {
   }
 }
 
-export function startDiskPressureGuardForLifecycle(): void {
+export function startDiskPressureGuardForLifecycle(): () => void {
+  let sample: ReturnType<typeof setTimeout> | undefined;
   try {
-    const startedStatus = startDiskPressureGuard();
-    if (!startedStatus.enabled) {
-      return;
-    }
-    if (!diskPressureStartupSampleTimer) {
-      diskPressureStartupSampleTimer = setTimeout(
-        runDeferredDiskPressureStartupSample,
-        0,
-      );
-      diskPressureStartupSampleTimer.unref?.();
+    if (startDiskPressureGuard().enabled) {
+      sample = setTimeout(runDeferredDiskPressureStartupSample, 0);
+      sample.unref();
     }
   } catch (err) {
     log.warn(
@@ -53,12 +44,10 @@ export function startDiskPressureGuardForLifecycle(): void {
       "Disk pressure guard failed during startup — continuing unlocked",
     );
   }
-}
-
-export function stopDiskPressureGuardForLifecycle(): void {
-  if (diskPressureStartupSampleTimer) {
-    clearTimeout(diskPressureStartupSampleTimer);
-    diskPressureStartupSampleTimer = null;
-  }
-  stopDiskPressureGuard();
+  return () => {
+    if (sample) {
+      clearTimeout(sample);
+    }
+    stopDiskPressureGuard();
+  };
 }
