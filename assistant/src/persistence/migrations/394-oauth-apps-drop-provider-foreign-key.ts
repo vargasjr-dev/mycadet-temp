@@ -41,7 +41,7 @@ export function migrateOAuthAppsDropProviderForeignKey(
 
       // Drop redundant copies so a future catalog URL change takes effect.
       // Keep workspace overrides and providers outside the catalog.
-      const removeDefault = raw.prepare(`
+      const removeDefault = raw.query(`
         DELETE FROM oauth_providers
         WHERE provider_key = ? AND (base_url IS NULL OR base_url = ?)
       `);
