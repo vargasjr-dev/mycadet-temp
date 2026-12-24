@@ -20,7 +20,7 @@ interface InvokeCall {
   body: Uint8Array | null;
 }
 
-let hostEnabled = false;
+import { setConfig } from "../__tests__/helpers/set-config.js";
 let invokeImpl: (call: InvokeCall) => Promise<RouteInvokeResponse>;
 const invokeCalls: InvokeCall[] = [];
 const ctorOptions: ({ invokeTimeoutMs?: number } | undefined)[] = [];
@@ -32,9 +32,6 @@ class FakeTimeoutError extends Error {
 }
 class FakeUnavailableError extends Error {}
 
-mock.module("./control.js", () => ({
-  isRouteHostEnabled: () => hostEnabled,
-}));
 mock.module("./route-host-client.js", () => ({
   RouteHostClient: class {
     constructor(options?: { invokeTimeoutMs?: number }) {
@@ -81,7 +78,7 @@ function jsonResponse(status: number, value: unknown): RouteInvokeResponse {
 }
 
 beforeEach(() => {
-  hostEnabled = false;
+  setConfig("userRoutes", { host: { enabled: false } });
   invokeImpl = async () => jsonResponse(200, { via: "host" });
   invokeCalls.length = 0;
   ctorOptions.length = 0;
@@ -100,7 +97,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
       "foo.ts",
       `export function GET() { return Response.json({ via: "in-band" }); }`,
     );
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     const dispatcher = makeDispatcher();
 
     const res = await dispatcher.dispatch(
@@ -124,7 +121,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
       "status.ts",
       `export function GET() { return new Response(); }`,
     );
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     const dispatcher = makeDispatcher();
 
     await dispatcher.dispatch(
@@ -142,7 +139,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
       "plain.ts",
       `export function GET() { return new Response(); }`,
     );
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     const dispatcher = makeDispatcher();
 
     await dispatcher.dispatch(
@@ -158,7 +155,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
       "bar.ts",
       `export function GET() { return Response.json({ via: "in-band" }); }`,
     );
-    hostEnabled = false;
+    setConfig("userRoutes", { host: { enabled: false } });
     const dispatcher = makeDispatcher();
 
     const res = await dispatcher.dispatch(
@@ -176,7 +173,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
       "echo.ts",
       `export function POST() { return new Response(); }`,
     );
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     invokeImpl = async (call) =>
       jsonResponse(201, {
         received: new TextDecoder().decode(call.body ?? new Uint8Array()),
@@ -200,7 +197,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
 
   test("maps a host timeout to 504", async () => {
     writeHandler("slow.ts", `export function GET() { return new Response(); }`);
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     invokeImpl = async () => {
       throw new FakeTimeoutError(1000);
     };
@@ -215,7 +212,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
 
   test("maps host unavailable (incl. failed startup) to 503", async () => {
     writeHandler("down.ts", `export function GET() { return new Response(); }`);
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     invokeImpl = async () => {
       throw new FakeUnavailableError("route host failed to start");
     };
@@ -240,7 +237,7 @@ describe("UserRouteDispatcher — route host delegation", () => {
   });
 
   test("unknown route 404s without touching the host", async () => {
-    hostEnabled = true;
+    setConfig("userRoutes", { host: { enabled: true } });
     const dispatcher = makeDispatcher();
 
     const res = await dispatcher.dispatch(

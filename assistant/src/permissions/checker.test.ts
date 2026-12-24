@@ -24,11 +24,7 @@ import {
 import type { ClassifyRiskIpcResponse } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-import {
-  installIpcMock,
-  lastIpcParams,
-  mockIpcResponse,
-} from "../__tests__/helpers/gateway-classify-mock.js";
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { COMPUTER_USE_TOOL_NAMES } from "../__tests__/test-support/computer-use-skill-harness.js";
 import * as envRegistry from "../config/env-registry.js";
 import * as gates from "../config/memory-v3-gate.js";
@@ -58,7 +54,7 @@ const checkerTestDir = process.env.CADET_WORKSPACE_DIR!;
 // Point the file-based trust backend at the test temp dir.
 process.env.GATEWAY_SECURITY_DIR = join(checkerTestDir, "protected");
 
-installIpcMock();
+const requests = useGatewayRequests();
 
 // ── Per-test IPC mock helper ────────────────────────────────────────────────
 // Classification logic is tested in gateway/. Here we only care about what
@@ -67,7 +63,7 @@ function mockRisk(
   risk: "low" | "medium" | "high",
   extras?: Record<string, unknown>,
 ): void {
-  mockIpcResponse("classify_risk", {
+  requests.on("classify_risk", {
     risk,
     reason: "test fixture",
     matchType: "registry",
@@ -207,7 +203,7 @@ describe("Permission Checker", () => {
     // Reset IPC mock to low risk (tests override as needed)
     mockRisk("low");
     // Default gateway threshold (interactive: low, autonomous: medium, headless: none)
-    mockIpcResponse("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
+    requests.on("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
     // Clear the gateway threshold cache so each test gets a fresh threshold read
     thresholds._clearGlobalCacheForTesting();
     // Reset guardian persona mock so each test opts in explicitly
@@ -378,7 +374,7 @@ describe("Permission Checker", () => {
 
   describe("skill tool default-ask policy", () => {
     test("skill tool with Low risk and no matching rule → prompts when threshold is strict", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check("skill_test_tool", {}, "/tmp");
       expect(result.decision).toBe("prompt");
@@ -637,7 +633,7 @@ describe("Permission Checker", () => {
 
   describe("strict mode — no implicit allow (PR 21)", () => {
     test("bash prompts in strict mode (no default allow rule outside container)", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check("bash", { command: "ls" }, "/tmp");
       expect(result.decision).toBe("prompt");
@@ -645,7 +641,7 @@ describe("Permission Checker", () => {
     });
 
     test("host_bash prompts low risk in strict mode (no matching rule)", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check("host_bash", { command: "ls" }, "/tmp");
       expect(result.decision).toBe("prompt");
@@ -653,7 +649,7 @@ describe("Permission Checker", () => {
     });
 
     test("high-risk host_bash (rm) with no matching rule returns prompt in strict mode", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check(
         "host_bash",
@@ -664,7 +660,7 @@ describe("Permission Checker", () => {
     });
 
     test("high-risk host_bash with no matching rule returns prompt in strict mode", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check(
         "host_bash",
@@ -675,7 +671,7 @@ describe("Permission Checker", () => {
     });
 
     test("file_read (low risk) prompts in strict mode with no rule", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check(
         "file_read",
@@ -687,7 +683,7 @@ describe("Permission Checker", () => {
     });
 
     test("web_search (low risk) prompts in strict mode with no rule", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check("web_search", { query: "test" }, "/tmp");
       expect(result.decision).toBe("prompt");
@@ -931,7 +927,7 @@ describe("Permission Checker", () => {
 
   describe("strict mode + high-risk integration (PR 25)", () => {
     test("strict mode: low-risk with no rule prompts (baseline)", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check(
         "file_read",
@@ -956,7 +952,7 @@ describe("Permission Checker", () => {
 
     describe("strict mode: skill source writes prompt with high risk", () => {
       test("strict mode: file_write to skill source prompts (no implicit allow)", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         ensureSkillsDir();
         const skillPath = join(
@@ -972,7 +968,7 @@ describe("Permission Checker", () => {
 
       test("strict mode: file_edit of skill source prompts (no implicit allow)", async () => {
         mockRisk("high");
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         ensureSkillsDir();
         const skillPath = join(
@@ -986,7 +982,7 @@ describe("Permission Checker", () => {
       });
 
       test("strict mode: file_write to non-skill path prompts as Strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const normalPath = "/tmp/some-file.txt";
         const result = await check("file_write", { path: normalPath }, "/tmp");
@@ -1009,7 +1005,7 @@ describe("Permission Checker", () => {
       });
 
       test("strict mode: host_file_write to skill source prompts (high risk overrides host ask)", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         ensureSkillsDir();
         const skillPath = join(
@@ -1027,7 +1023,7 @@ describe("Permission Checker", () => {
       });
 
       test("strict mode: host_file_edit of skill source prompts", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         ensureSkillsDir();
         const skillPath = join(
@@ -1072,7 +1068,7 @@ describe("Permission Checker", () => {
       const metadata = z
         .looseObject({ skillId: z.string(), versionHash: z.string() })
         .optional()
-        .parse(lastIpcParams("classify_risk")?.skillMetadata);
+        .parse(requests.lastCall("classify_risk")?.params?.skillMetadata);
       expect(metadata?.skillId).toBe("test-opts-explicit");
       expect(metadata?.versionHash).toMatch(/^v1:/);
       expect(metadata?.versionHash).not.toBe("v1:customhash123");
@@ -1083,7 +1079,7 @@ describe("Permission Checker", () => {
 
       await classifyRisk("skill_load", { skill: "no-such-skill" });
 
-      const params = lastIpcParams("classify_risk");
+      const params = requests.lastCall("classify_risk")?.params;
       expect(params?.skill).toBe("no-such-skill");
       expect(params?.skillMetadata).toBeUndefined();
     });
@@ -1093,7 +1089,7 @@ describe("Permission Checker", () => {
 
   describe("strict mode — skill_load behavior (PR 34)", () => {
     test("skill_load prompts in strict mode without an explicit user rule", async () => {
-      mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+      requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
       thresholds._clearGlobalCacheForTesting();
       const result = await check("skill_load", { skill: "some-skill" }, "/tmp");
       expect(result.decision).toBe("prompt");
@@ -1119,7 +1115,7 @@ describe("Permission Checker", () => {
 
     describe("Invariant 1: strict mode requires explicit matching rule for every tool", () => {
       test("bash prompts in strict mode (no default allow rule outside container)", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check("bash", { command: "echo hello" }, "/tmp");
         expect(result.decision).toBe("prompt");
@@ -1127,7 +1123,7 @@ describe("Permission Checker", () => {
       });
 
       test("low-risk host_bash prompts in strict mode (no matching rule)", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "host_bash",
@@ -1139,7 +1135,7 @@ describe("Permission Checker", () => {
       });
 
       test("low-risk file_read with no rule prompts in strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "file_read",
@@ -1151,7 +1147,7 @@ describe("Permission Checker", () => {
       });
 
       test("low-risk skill_load prompts in strict mode without an explicit rule", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "skill_load",
@@ -1163,7 +1159,7 @@ describe("Permission Checker", () => {
       });
 
       test("low-risk file_write with no rule prompts in strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "file_write",
@@ -1176,7 +1172,7 @@ describe("Permission Checker", () => {
 
       test("high-risk bash prompts in strict mode (no default allow rule outside container)", async () => {
         mockRisk("high");
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "bash",
@@ -1187,7 +1183,7 @@ describe("Permission Checker", () => {
       });
 
       test("high-risk host_bash command with no user rule prompts in strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check(
           "host_bash",
@@ -1198,14 +1194,14 @@ describe("Permission Checker", () => {
       });
 
       test("skill-origin tool with no rule prompts in strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check("skill_test_tool", {}, "/tmp");
         expect(result.decision).toBe("prompt");
       });
 
       test("bundled skill-origin tool with no rule prompts in strict mode", async () => {
-        mockIpcResponse("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
+        requests.on("get_global_thresholds", STRICT_GATEWAY_THRESHOLDS);
         thresholds._clearGlobalCacheForTesting();
         const result = await check("skill_bundled_test_tool", {}, "/tmp");
         expect(result.decision).toBe("prompt");
@@ -1252,7 +1248,7 @@ describe("Permission Checker", () => {
 describe("bash network_mode=proxied — risk capped at medium", () => {
   beforeEach(() => {
     mockRisk("low");
-    mockIpcResponse("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
+    requests.on("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
     thresholds._clearGlobalCacheForTesting();
   });
 
@@ -1299,7 +1295,7 @@ describe("bash network_mode=proxied — risk capped at medium", () => {
 describe("credentialed proxied bash — high risk escalation", () => {
   beforeEach(() => {
     mockRisk("low");
-    mockIpcResponse("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
+    requests.on("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
     thresholds._clearGlobalCacheForTesting();
   });
 
@@ -1388,7 +1384,7 @@ describe("workspace mode — auto-allow workspace-scoped operations", () => {
 
   beforeEach(() => {
     mockRisk("low");
-    mockIpcResponse("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
+    requests.on("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
     thresholds._clearGlobalCacheForTesting();
     try {
       rmSync(join(checkerTestDir, "protected", "trust.json"));
@@ -1531,7 +1527,7 @@ describe("workspace mode — auto-allow workspace-scoped operations", () => {
 describe("integration regressions (PR 11)", () => {
   beforeEach(() => {
     mockRisk("low");
-    mockIpcResponse("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
+    requests.on("get_global_thresholds", DEFAULT_GATEWAY_THRESHOLDS);
     thresholds._clearGlobalCacheForTesting();
     // Delete the trust file to prevent stale default rules from prior tests
     try {

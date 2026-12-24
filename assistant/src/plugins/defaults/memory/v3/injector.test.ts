@@ -60,6 +60,7 @@ import type {
 } from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
@@ -80,7 +81,6 @@ import {
 } from "../memory-marker.js";
 import { renderedBytes } from "../substrate/injected-block-slugs.js";
 import type { PageIndexEntry } from "../substrate/page-index.js";
-import { parsePageContent } from "../substrate/page-store.js";
 import { renderCard } from "./card.js";
 import { loadCoreSet } from "./core-set.js";
 import type { EdgeGraph } from "./edge.js";
@@ -112,8 +112,6 @@ import {
 let carryMockActive = false;
 
 const realPluginApi = await import("@mycadet/plugin-api");
-
-const realPageContent = { ...(await import("./page-content.js")) };
 
 let providerStub: Provider | null = null;
 mock.module("@mycadet/plugin-api", () => ({
@@ -160,17 +158,6 @@ function configurePruning(prune?: {
 }) {
   setConfig("memory", { v3: { live: true, prune } });
 }
-// Pages resolve from the in-memory fixture corpus (the disk read is the only
-// stubbed step), so leads split by the same rules as the lanes' section index
-// and injected bytes are exactly what `renderV3SectionInjection` produces
-// for these pages.
-mock.module("./page-content.js", () => ({
-  ...realPageContent,
-  readConceptPage: async (slug: Slug) =>
-    carryMockActive
-      ? parsePageContent(slug, RAW[slug] ?? "")
-      : realPageContent.readConceptPage(slug),
-}));
 
 // The prune valve resolves the live conversation through the daemon registry.
 // The fixture and the registered conversation share the same message array.
@@ -1113,6 +1100,9 @@ const SCRIPT: Array<{ query: string; keep: Slug[]; expectNetNew: string[] }> = [
 
 beforeAll(async () => {
   carryMockActive = true;
+  for (const [slug, raw] of Object.entries(RAW)) {
+    seedConceptPage(slug, raw);
+  }
   // The injector gates on `memory.v3.live` (read via real `getConfig()`),
   // which defaults false — seed it true so the live path runs.
   setConfig("memory", { v3: { live: true } });

@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -30,6 +31,7 @@ import {
   KEEP_LATEST_SIGHT_FRAMES,
   MAX_SIGHT_KEEP_LATEST_FRAMES,
 } from "../config/schemas/sight.js";
+import { deleteContact, upsertContact } from "../contacts/contact-store.js";
 import { REFUSAL_FALLBACK_TEXT } from "../context/refusal-quarantine.js";
 import { stripInjectionsForCompaction } from "../context/strip-injections.js";
 import {
@@ -127,6 +129,7 @@ import {
   stripNowScratchpad,
 } from "./conversation-runtime-assembly.js";
 import type { SurfaceStateEntry } from "./conversation-surface-state.js";
+import { formatTurnTimestamp } from "./date-context.js";
 import { buildPkbReminder } from "./pkb-reminder-builder.js";
 import type { TrustContext } from "./trust-context-types.js";
 
@@ -146,19 +149,6 @@ function seedUiTimezones(ui: {
 }): void {
   setConfig("ui", ui);
 }
-
-// `resolveTurnInboundActorContext` reads the INFO `notes` field via a local
-// contactId join (interaction count now comes from the gateway verdict). Stub
-// the join so the actor-context tests can stage it without standing up the
-// contacts schema.
-const realContactStoreForAssemblyTest =
-  await import("../contacts/contact-store.js");
-let contactInfoById: Record<string, { notes: string | null }> = {};
-mock.module("../contacts/contact-store.js", () => ({
-  ...realContactStoreForAssemblyTest,
-  findContactInfoById: (contactId: string) =>
-    contactInfoById[contactId] ?? null,
-}));
 
 // PKB search is mocked so the reminder-hints tests can assert behavior
 // without standing up Qdrant. The mock returns whatever is staged in
@@ -182,16 +172,15 @@ mock.module("../plugins/defaults/memory/v1/pkb/pkb-search.js", () => ({
 // `formatTurnTimestamp`; pin it so the rendered block matches the deterministic
 // `buildUnifiedTurnContextBlock` expectations below. The rest of the module
 // (timezone canonicalization/resolution) keeps its real behavior.
-const FIXED_TURN_TIMESTAMP = "2026-04-02T12:00:00Z";
+
+const fixedNow = new Date("2026-04-02T12:00:00Z");
+const FIXED_TURN_TIMESTAMP = formatTurnTimestamp({ nowMs: fixedNow.getTime() });
+beforeEach(() => setSystemTime(fixedNow));
+afterEach(() => setSystemTime());
 // Conversation id the runtime-injection tests register their live conversation
 // under; passed explicitly now that `applyRuntimeInjections` requires the
 // caller to name the conversation it resolves through.
 const FALLBACK_CONVERSATION_ID = "runtime-assembly-fallback";
-const realDateContextForAssemblyTest = await import("./date-context.js");
-mock.module("./date-context.js", () => ({
-  ...realDateContextForAssemblyTest,
-  formatTurnTimestamp: () => FIXED_TURN_TIMESTAMP,
-}));
 
 import postCompact from "../plugins/defaults/memory/hooks/post-compact.js";
 
@@ -1759,7 +1748,8 @@ describe("applyRuntimeInjections with nowScratchpad", () => {
 
 describe("resolveTurnInboundActorContext", () => {
   beforeEach(() => {
-    contactInfoById = {};
+    deleteContact("contact-42");
+    deleteContact("contact-99");
   });
 
   /**
@@ -1838,7 +1828,11 @@ describe("resolveTurnInboundActorContext", () => {
    */
   test("notes come from the local join; interaction count from the verdict", () => {
     // GIVEN a contact whose notes are available by id
-    contactInfoById["contact-42"] = { notes: "prefers async updates" };
+    upsertContact({
+      id: "contact-42",
+      displayName: "contact-42",
+      notes: "prefers async updates",
+    });
     const trustContext: TrustContext = {
       sourceChannel: "telegram",
       trustClass: "trusted_contact",
@@ -1866,7 +1860,11 @@ describe("resolveTurnInboundActorContext", () => {
    * count undefined rather than reviving a local assistant-DB read.
    */
   test("interaction count is undefined when the verdict carries none", () => {
-    contactInfoById["contact-99"] = { notes: "some note" };
+    upsertContact({
+      id: "contact-99",
+      displayName: "contact-99",
+      notes: "some note",
+    });
     const trustContext: TrustContext = {
       sourceChannel: "telegram",
       trustClass: "trusted_contact",

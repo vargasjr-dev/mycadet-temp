@@ -262,16 +262,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
   finalizeMessageContent: writeStoredContent,
 }));
 
-mock.module("../workspace/top-level-scanner.js", () => ({
-  MAX_TOP_LEVEL_ENTRIES: 120,
-  scanTopLevelDirectories: (rootPath: string) => ({
-    rootPath,
-    directories: ["src", "tests", "docs"],
-    files: ["README.md", "package.json"],
-    truncated: false,
-  }),
-}));
-
 // A GPT-5.6 model id from `PROMPT_CACHE_BREAKPOINT_MODEL_IDS`: explicit
 // prompt-cache mode only engages for those.
 const EXPLICIT_CACHE_MODEL = "gpt-5.6-sol";

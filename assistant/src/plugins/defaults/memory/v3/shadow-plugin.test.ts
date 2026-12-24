@@ -71,9 +71,7 @@ const realSectionDenseStore = {
   ...(await import("./section-dense-store.js")),
 };
 const realLearnedEdges = { ...(await import("./learned-edges.js")) };
-const realPageStore = {
-  ...(await import("../substrate/page-store.js")),
-};
+import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
 const realConversationCrud = {
   ...(await import("../../../../persistence/conversation-crud.js")),
 };
@@ -389,16 +387,6 @@ mock.module("../substrate/page-index.js", () => ({
 }));
 
 // `pageContent` (live mode) reads the full page via `readPage`/`renderPageContent`.
-mock.module("../substrate/page-store.js", () => ({
-  ...realPageStore,
-  readPage: async (workspaceDir: string, slug: string) =>
-    shadowMockActive
-      ? { slug, frontmatter: {}, body: `body for ${slug}` }
-      : realPageStore.readPage(workspaceDir, slug),
-  renderPageContent: (
-    page: Parameters<typeof realPageStore.renderPageContent>[0],
-  ) => (shadowMockActive ? page.body : realPageStore.renderPageContent(page)),
-}));
 
 // Capability stores: `renderCapabilityBody` (reached from `initLanes`' pageBody)
 // and `renderCapabilityContent` (the live injector's short form) resolve
@@ -666,6 +654,18 @@ beforeEach(() => {
 
   learnedEdgesCap = 0;
   extraRealConceptPages = 0;
+  for (const slug of [
+    "page-1",
+    "page-2",
+    "page-3",
+    "page-4",
+    "page-5",
+    "page-core",
+    "page-hot",
+    "page-fresh",
+  ]) {
+    seedConceptPage(slug, "body for " + slug);
+  }
   selectorEnabledCfg = false;
   gateEnabledCfg = true;
   rareTermEnabledCfg = true;

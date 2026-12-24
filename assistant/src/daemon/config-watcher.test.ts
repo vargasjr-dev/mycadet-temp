@@ -15,6 +15,10 @@ import { setConfig } from "../__tests__/helpers/set-config.js";
 import { getConfig } from "../config/loader.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 import type { MemoryCleanupConfig } from "../config/schemas/memory-lifecycle.js";
+import {
+  getLastScheduledCleanupEnqueueMs,
+  markScheduledCleanupEnqueued,
+} from "../persistence/cleanup-schedule-state.js";
 import { cleanupSettingsChanged } from "./config-watcher.js";
 
 // ---------------------------------------------------------------------------
@@ -583,9 +587,6 @@ describe("cleanupSettingsChanged", () => {
 // 2. Integration test — ConfigWatcher calls resetCleanupScheduleThrottle
 // ---------------------------------------------------------------------------
 
-// Track calls from config-watcher into the (mocked) cleanup-schedule-state.
-let resetCleanupScheduleThrottleCalls = 0;
-
 // Seed `memory.cleanup` in the real workspace config.json. Each call replaces
 // the whole `memory` key, so tests simulate a user writing a new config.json
 // by re-seeding with different cleanup values; the real loader cache picks the
@@ -616,7 +617,7 @@ const { ConfigWatcher: ThrottleResetConfigWatcher } =
 
 describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle reset", () => {
   beforeEach(() => {
-    resetCleanupScheduleThrottleCalls = 0;
+    markScheduledCleanupEnqueued("conversations", 123);
     seedCleanup();
   });
 
@@ -634,7 +635,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
 
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(true);
-    expect(resetCleanupScheduleThrottleCalls).toBe(1);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
   });
 
   test("resets throttle when the loader cache has already observed the disk change", async () => {
@@ -650,7 +651,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
 
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(true);
-    expect(resetCleanupScheduleThrottleCalls).toBe(1);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
   });
 
   test("does NOT reset throttle when config is identical (no fingerprint change)", async () => {
@@ -660,7 +661,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
     // No change: config.json keeps the same value.
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(false);
-    expect(resetCleanupScheduleThrottleCalls).toBe(0);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(123);
   });
 
   test("does NOT reset throttle when an unrelated cleanup field changes", async () => {
@@ -674,7 +675,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
 
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(true);
-    expect(resetCleanupScheduleThrottleCalls).toBe(0);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(123);
   });
 
   test("resets throttle when conversationRetentionDays changes", async () => {
@@ -685,7 +686,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
 
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(true);
-    expect(resetCleanupScheduleThrottleCalls).toBe(1);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
   });
 
   test("resets throttle when llmRequestLogRetentionMs changes from number to null", async () => {
@@ -696,7 +697,7 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
 
     const changed = await watcher.refreshConfigFromSources();
     expect(changed).toBe(true);
-    expect(resetCleanupScheduleThrottleCalls).toBe(1);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
   });
 
   test("end-to-end: retention change via watcher triggers repeated resets", async () => {
@@ -705,35 +706,25 @@ describe("ThrottleResetConfigWatcher.refreshConfigFromSources cleanup throttle r
     // cleanup-schedule-state throttle reset so the next scheduler tick
     // re-evaluates without waiting out the retention-derived window.
     //
-    // Because cleanup-schedule-state is mocked here, we verify the
-    // CONTRACT (resetCleanupScheduleThrottle is called) rather than the
-    // internal state. memory-jobs-worker-backoff tests cover the
-    // jobs-worker throttle semantics independently.
+
     const watcher = new ThrottleResetConfigWatcher();
     watcher.initFingerprint(getConfig());
 
-    expect(resetCleanupScheduleThrottleCalls).toBe(0);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(123);
 
     seedCleanup({
       llmRequestLogRetentionMs: 3 * 24 * 60 * 60 * 1000,
     });
     await watcher.refreshConfigFromSources();
-    expect(resetCleanupScheduleThrottleCalls).toBe(1);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
 
+    markScheduledCleanupEnqueued("conversations", 456);
     // Changing retention again should trigger another reset, confirming
     // the wiring holds up for repeated edits.
     seedCleanup({
       llmRequestLogRetentionMs: 14 * 24 * 60 * 60 * 1000,
     });
     await watcher.refreshConfigFromSources();
-    expect(resetCleanupScheduleThrottleCalls).toBe(2);
+    expect(getLastScheduledCleanupEnqueueMs("conversations")).toBe(0);
   });
 });
-
-mock.module("../persistence/cleanup-schedule-state.js", () => ({
-  resetCleanupScheduleThrottle: () => {
-    resetCleanupScheduleThrottleCalls++;
-  },
-  getLastScheduledCleanupEnqueueMs: () => 0,
-  markScheduledCleanupEnqueued: () => {},
-}));

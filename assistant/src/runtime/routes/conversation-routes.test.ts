@@ -3179,12 +3179,6 @@ describe("handleSendMessage", () => {
    * - omitting the field leaves the stored value untouched (no persist call).
    */
 
-  const routeGuardianReplyMock = mock(async () => ({
-    consumed: false,
-    decisionApplied: false,
-    type: "not_consumed" as const,
-  }));
-
   const addMessageMock = mock(
     async (
       _conversationId: string,
@@ -3230,10 +3224,6 @@ describe("handleSendMessage", () => {
   useGuardianRequests();
   // Install send-only doubles after the list tests have exercised real storage.
   beforeAll(async () => {
-    mock.module("../guardian-reply-router.js", () => ({
-      routeGuardianReply: routeGuardianReplyMock,
-    }));
-
     mock.module("../../daemon/host-proxy-preactivation.js", () => ({
       shouldAttachHostProxyForCapability: (
         capability: string,
@@ -3689,7 +3679,6 @@ describe("handleSendMessage", () => {
   // ============================================================================
   describe("HTTP POST /v1/messages does not intercept recording intents (by design)", () => {
     beforeEach(() => {
-      routeGuardianReplyMock.mockClear();
       addMessageMock.mockClear();
     });
 
@@ -3764,7 +3753,6 @@ describe("handleSendMessage", () => {
   // ============================================================================
   describe("HTTP POST /v1/messages clientTimezone transport metadata", () => {
     beforeEach(() => {
-      routeGuardianReplyMock.mockClear();
       addMessageMock.mockClear();
     });
 
@@ -3871,7 +3859,6 @@ describe("handleSendMessage", () => {
 
   describe("HTTP POST /v1/messages visibleAppId transport metadata", () => {
     beforeEach(() => {
-      routeGuardianReplyMock.mockClear();
       addMessageMock.mockClear();
     });
 
@@ -3943,7 +3930,6 @@ describe("handleSendMessage", () => {
   // ============================================================================
   describe("HTTP POST /v1/messages client metadata headers", () => {
     beforeEach(() => {
-      routeGuardianReplyMock.mockClear();
       addMessageMock.mockClear();
     });
 

@@ -1,11 +1,20 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-let mockDeviceId: string | null = null;
-mock.module("../../util/device-id.js", () => ({
-  getExistingDeviceId: () => mockDeviceId,
-}));
+import { resetDeviceIdCache } from "../../util/device-id.js";
+
+function seedDevice(deviceId: string | null) {
+  resetDeviceIdCache();
+  const file = join(process.env.CADET_WORKSPACE_DIR!, "device.json");
+  if (deviceId === null) {
+    rmSync(file, { force: true });
+  } else {
+    writeFileSync(file, JSON.stringify({ deviceId }));
+  }
+}
 
 import {
   EMPTY_ASSISTANT_TURN_PLACEHOLDER,
@@ -146,12 +155,12 @@ describe("buildOpenCodeRequestHeaders", () => {
 
 describe("resolveOpenCodeRequestHeaders", () => {
   beforeEach(() => {
-    mockDeviceId = null;
+    seedDevice(null);
     resetOpenCodeFallbackSessionForTests();
   });
 
   test("uses the conversation id over the device id", () => {
-    mockDeviceId = "dev-123";
+    seedDevice("dev-123");
     const headers = resolveOpenCodeRequestHeaders("conv-xyz");
     expect(headers[OPENCODE_SESSION_HEADER]).toBe("conv-xyz");
     expect(headers[OPENCODE_REQUEST_HEADER]).toMatch(/\S/);
@@ -166,7 +175,7 @@ describe("resolveOpenCodeRequestHeaders", () => {
     expect(first).not.toHaveProperty("session_id");
     // Pinned: a device.json created later in the process does not move
     // background traffic onto a second session.
-    mockDeviceId = "dev-123";
+    seedDevice("dev-123");
     expect(resolveOpenCodeRequestHeaders()[OPENCODE_SESSION_HEADER]).toBe(
       first[OPENCODE_SESSION_HEADER]!,
     );
@@ -304,7 +313,7 @@ describe("OpenCodeResponsesProvider", () => {
 
 describe("OpenCodeProvider transport selection", () => {
   beforeEach(() => {
-    mockDeviceId = null;
+    seedDevice(null);
     resetOpenCodeFallbackSessionForTests();
   });
 
@@ -337,7 +346,7 @@ describe("OpenCodeProvider transport selection", () => {
   });
 
   test("stamps the session backstop on a configless Responses call", async () => {
-    mockDeviceId = "device-abc";
+    seedDevice("device-abc");
     const provider = new OpenCodeProvider(
       "sk-test",
       "muse-spark-1.2-contributor-free",

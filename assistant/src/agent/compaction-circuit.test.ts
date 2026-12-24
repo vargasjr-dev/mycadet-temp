@@ -35,7 +35,7 @@ import { computeSummaryQualitySignals } from "../daemon/conversation-agent-loop.
 import { initializeDb } from "../persistence/db-init.js";
 import type { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
 import type { CompactionCircuitEvent } from "../plugins/types.js";
-import type { Message, ProviderResponse } from "../providers/types.js";
+import type { ProviderResponse } from "../providers/types.js";
 import type { ConfirmationDetails } from "../runtime/pending-interactions.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import {
@@ -43,7 +43,6 @@ import {
   COMPACTION_CIRCUIT_FAILURE_THRESHOLD,
   CompactionCircuit,
 } from "./compaction-circuit.js";
-import type { AgentEvent } from "./loop.js";
 
 await initializeDb();
 
@@ -876,27 +875,6 @@ mock.module("../persistence/llm-usage-store.js", () => ({
       : realRecordUsageEvent(...args),
   listUsageEvents: (...args: Parameters<typeof realListUsageEvents>) =>
     persistenceMocksActive ? [] : realListUsageEvents(...args),
-}));
-mock.module("./loop.js", () => ({
-  AgentLoop: class {
-    compactionCircuit = new CompactionCircuit("test-conv");
-    constructor() {}
-    getToolTokenBudget() {
-      return 0;
-    }
-    getResolvedTools() {
-      return [];
-    }
-    getActiveModel() {
-      return undefined;
-    }
-    async run(_options: {
-      messages: Message[];
-      onEvent: (event: AgentEvent) => void;
-    }): Promise<Message[]> {
-      return [];
-    }
-  },
 }));
 
 /**

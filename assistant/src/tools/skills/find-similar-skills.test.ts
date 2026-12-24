@@ -10,29 +10,28 @@
  *   - Passes `limit` through to the shortlist (and defaults when omitted).
  *   - Rejects a missing/blank goal and a non-positive-integer limit.
  *
- * Author resolution reads install-meta off the filesystem, so the
- * `readInstallMeta` seam is mocked to key off the skill id (its dir basename).
+ * Author resolution reads install metadata from the test workspace.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import type { SkillSource } from "../../config/skills.js";
 import type { StoredCloudSkill } from "../../skills/cloud-store.js";
+import { getCloudSkillDir } from "../../skills/cloud-store.js";
+import { writeInstallMeta } from "../../skills/install-meta.js";
 import type { OwnerInfo } from "../types.js";
-
-// Map catalog-installed skill id → recorded author, consulted by the mocked
-// `readInstallMeta` below. Tests set entries to drive the author join.
-const installMetaAuthors: Record<string, "assistant" | "user" | undefined> = {};
-
-mock.module("../../skills/install-meta.js", () => ({
-  readInstallMeta: (skillDir: string) => {
-    const author = installMetaAuthors[basename(skillDir)];
-    return author ? { origin: "managed", installedAt: "", author } : null;
-  },
-}));
+function seedAuthor(id: string, author: "assistant" | "user") {
+  const dir = getCloudSkillDir(id);
+  mkdirSync(dir, { recursive: true });
+  writeInstallMeta(dir, {
+    origin: "cadet",
+    author,
+    installedAt: "2026-01-01T00:00:00Z",
+  });
+}
 
 import { createAbortReason } from "../../util/abort-reasons.js";
 import type { ToolContext } from "../types.js";
@@ -112,8 +111,8 @@ describe("find_similar_skills — enrichment", () => {
   });
 
   test("joins install-meta author onto catalog-installed hits, omits it elsewhere", async () => {
-    installMetaAuthors["mine"] = "assistant";
-    installMetaAuthors["theirs"] = "user";
+    seedAuthor("mine", "assistant");
+    seedAuthor("theirs", "user");
     // `untagged` and `bundled-hit` intentionally have no install-meta entry.
 
     try {
@@ -177,8 +176,8 @@ describe("find_similar_skills — enrichment", () => {
       // Bundled/plugin source → author never read.
       expect("author" in byId["bundled-hit"]).toBe(false);
     } finally {
-      delete installMetaAuthors["mine"];
-      delete installMetaAuthors["theirs"];
+      rmSync(getCloudSkillDir("mine"), { recursive: true, force: true });
+      rmSync(getCloudSkillDir("theirs"), { recursive: true, force: true });
     }
   });
 
@@ -295,8 +294,8 @@ describe("find_similar_skills: current skill for a refinable hit", () => {
   ];
 
   test("the retrospective gets the skill as it is, in scaffold argument names, only for its own catalog-installed hits", async () => {
-    installMetaAuthors["weekly-export"] = "assistant";
-    installMetaAuthors["user-skill"] = "user";
+    seedAuthor("weekly-export", "assistant");
+    seedAuthor("user-skill", "user");
 
     const result = await executeFindSimilarSkills(
       { goal: "export the weekly report" },
@@ -326,7 +325,7 @@ describe("find_similar_skills: current skill for a refinable hit", () => {
   });
 
   test("absent frontmatter fields are omitted rather than sent as null", async () => {
-    installMetaAuthors["user-skill"] = "assistant";
+    seedAuthor("user-skill", "assistant");
 
     const result = await executeFindSimilarSkills(
       { goal: "the user's thing" },
@@ -349,7 +348,7 @@ describe("find_similar_skills: current skill for a refinable hit", () => {
   });
 
   test("an interactive caller never receives skill bodies, and no body is read", async () => {
-    installMetaAuthors["weekly-export"] = "assistant";
+    seedAuthor("weekly-export", "assistant");
     reads.length = 0;
 
     const result = await executeFindSimilarSkills(
@@ -389,7 +388,7 @@ describe("find_similar_skills: current skill for a refinable hit", () => {
         "",
       ].join("\n"),
     );
-    installMetaAuthors["indented"] = "assistant";
+    seedAuthor("indented", "assistant");
 
     const result = await executeFindSimilarSkills(
       { goal: "fetch the report" },
@@ -413,7 +412,7 @@ describe("find_similar_skills: current skill for a refinable hit", () => {
   });
 
   test("a skill that cannot be read drops current, not the hit", async () => {
-    installMetaAuthors["weekly-export"] = "assistant";
+    seedAuthor("weekly-export", "assistant");
 
     const result = await executeFindSimilarSkills(
       { goal: "export the weekly report" },

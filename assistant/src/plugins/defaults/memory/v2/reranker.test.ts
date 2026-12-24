@@ -1,17 +1,21 @@
 /**
  * Tests for `memory/v2/reranker.ts` — public `rerankCandidates` function.
  *
- * Mocks the underlying `LocalRerankBackend` and the `readPage` page reader so
- * the test is hermetic (no subprocess, no filesystem). Verifies the public
+ * The local reranking backend receives passages from real workspace files.
+ * Verifies the public
  * contract: scores keyed by slug, fail-open on backend failure, page-read
  * failures drop slugs silently, LRU cache hits skip the backend.
  */
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
   type AssistantConfig,
   AssistantConfigSchema,
 } from "../../../../config/schema.js";
+import { getWorkspaceDir } from "../../../../util/layout.js";
+import { getConceptsDir } from "../substrate/page-store.js";
 
 // Spread the real module: the reranker reaches the plugin API, whose import
 const backendState: {
@@ -23,39 +27,35 @@ const backendState: {
   shouldThrow: false,
   calls: [],
 };
+const dtypes: string[] = [];
 mock.module("./rerank-local.js", () => ({
-  getOrCreateRerankBackend: (_model: string, _dtype: string) => ({
-    score: async (queries: string[], passages: string[]): Promise<number[]> => {
-      backendState.calls.push({
-        queries: [...queries],
-        passages: [...passages],
-      });
-      if (backendState.shouldThrow) {
-        throw new Error("backend down");
-      }
-      return backendState.scores.slice(0, passages.length);
-    },
-  }),
-}));
-
-const pageState = {
-  pages: new Map<string, { body: string } | null>(),
-  failingSlugs: new Set<string>(),
-};
-// Partial mock — Bun's `mock.module` is process-wide, so we re-export every
-// real symbol and override only `readPage`. Without this, sibling test files
-// that import `listPages` etc. would crash with "Export not found".
-const realPageStore = await import("../substrate/page-store.js");
-mock.module("../substrate/page-store.js", () => ({
-  ...realPageStore,
-  readPage: async (_dir: string, slug: string) => {
-    if (pageState.failingSlugs.has(slug)) {
-      throw new Error("read failure");
-    }
-    return pageState.pages.get(slug) ?? null;
+  getOrCreateRerankBackend: (_model: string, dtype: string) => {
+    dtypes.push(dtype);
+    return {
+      score: async (
+        queries: string[],
+        passages: string[],
+      ): Promise<number[]> => {
+        backendState.calls.push({
+          queries: [...queries],
+          passages: [...passages],
+        });
+        if (backendState.shouldThrow) {
+          throw new Error("backend down");
+        }
+        return backendState.scores.slice(0, passages.length);
+      },
+    };
   },
 }));
 
+const root = getConceptsDir(getWorkspaceDir());
+function seedPage(slug: string, body: string) {
+  writeFileSync(join(root, slug + ".md"), body);
+}
+function unreadablePage(slug: string) {
+  mkdirSync(join(root, slug + ".md"));
+}
 const { rerankCandidates, _resetRerankCacheForTests } =
   await import("./reranker.js");
 
@@ -79,8 +79,9 @@ function resetState() {
   backendState.scores = [];
   backendState.shouldThrow = false;
   backendState.calls.length = 0;
-  pageState.pages.clear();
-  pageState.failingSlugs.clear();
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(root, { recursive: true });
+  dtypes.length = 0;
   _resetRerankCacheForTests();
 }
 
@@ -116,15 +117,15 @@ describe("rerankCandidates", () => {
   });
 
   test("returns empty map for whitespace-only query", async () => {
-    pageState.pages.set("a", { body: "content" });
+    seedPage("a", "content");
     const out = await rerankSingle("   ", ["a"], configWithModel());
     expect(out.size).toBe(0);
     expect(backendState.calls).toHaveLength(0);
   });
 
   test("scores returned keyed by slug, in [0, 1]", async () => {
-    pageState.pages.set("a", { body: "first paragraph of a" });
-    pageState.pages.set("b", { body: "first paragraph of b" });
+    seedPage("a", "first paragraph of a");
+    seedPage("b", "first paragraph of b");
     backendState.scores = [0.9, 0.1];
 
     const out = await rerankSingle("query", ["a", "b"], configWithModel());
@@ -134,8 +135,8 @@ describe("rerankCandidates", () => {
   });
 
   test("clamps scores to [0, 1]", async () => {
-    pageState.pages.set("a", { body: "x" });
-    pageState.pages.set("b", { body: "x" });
+    seedPage("a", "x");
+    seedPage("b", "x");
     backendState.scores = [1.5, -0.2];
 
     const out = await rerankSingle("query", ["a", "b"], configWithModel());
@@ -145,9 +146,9 @@ describe("rerankCandidates", () => {
   });
 
   test("drops slugs whose page failed to read; others present", async () => {
-    pageState.pages.set("a", { body: "x" });
-    pageState.failingSlugs.add("b");
-    pageState.pages.set("c", { body: "y" });
+    seedPage("a", "x");
+    unreadablePage("b");
+    seedPage("c", "y");
     backendState.scores = [0.5, 0.7];
 
     const out = await rerankSingle("query", ["a", "b", "c"], configWithModel());
@@ -158,8 +159,7 @@ describe("rerankCandidates", () => {
   });
 
   test("drops slugs whose page is null (missing on disk)", async () => {
-    pageState.pages.set("a", { body: "x" });
-    pageState.pages.set("missing", null);
+    seedPage("a", "x");
     backendState.scores = [0.5];
 
     const out = await rerankSingle(
@@ -174,7 +174,7 @@ describe("rerankCandidates", () => {
   });
 
   test("returns empty map when backend throws (fail-open)", async () => {
-    pageState.pages.set("a", { body: "x" });
+    seedPage("a", "x");
     backendState.shouldThrow = true;
 
     const out = await rerankSingle("query", ["a"], configWithModel());
@@ -183,7 +183,7 @@ describe("rerankCandidates", () => {
   });
 
   test("returns empty map when no pages load (no backend call)", async () => {
-    pageState.failingSlugs.add("a");
+    unreadablePage("a");
 
     const out = await rerankSingle("query", ["a"], configWithModel());
 
@@ -192,7 +192,7 @@ describe("rerankCandidates", () => {
   });
 
   test("LRU cache hit skips the backend on identical inputs", async () => {
-    pageState.pages.set("a", { body: "x" });
+    seedPage("a", "x");
     backendState.scores = [0.7];
 
     const first = await rerankSingle("query", ["a"], configWithModel());
@@ -205,8 +205,8 @@ describe("rerankCandidates", () => {
   });
 
   test("cache key insensitive to candidate order", async () => {
-    pageState.pages.set("a", { body: "x" });
-    pageState.pages.set("b", { body: "y" });
+    seedPage("a", "x");
+    seedPage("b", "y");
     backendState.scores = [0.5, 0.6];
 
     await rerankSingle("query", ["a", "b"], configWithModel());
@@ -218,7 +218,7 @@ describe("rerankCandidates", () => {
 
   test("passage construction caps at 1500 chars after slug newline", async () => {
     const longBody = "a".repeat(2000);
-    pageState.pages.set("slug", { body: longBody });
+    seedPage("slug", longBody);
     backendState.scores = [0.5];
 
     await rerankSingle("q", ["slug"], configWithModel());
@@ -231,9 +231,7 @@ describe("rerankCandidates", () => {
   });
 
   test("first paragraph is taken (body truncated at blank line)", async () => {
-    pageState.pages.set("slug", {
-      body: "first para line\n\nsecond para should not appear",
-    });
+    seedPage("slug", "first para line\n\nsecond para should not appear");
     backendState.scores = [0.5];
 
     await rerankSingle("q", ["slug"], configWithModel());
@@ -244,8 +242,8 @@ describe("rerankCandidates", () => {
   });
 
   test("multiple queries are batched into one backend call", async () => {
-    pageState.pages.set("a", { body: "x" });
-    pageState.pages.set("b", { body: "y" });
+    seedPage("a", "x");
+    seedPage("b", "y");
     // Two queries × two passages = four scores, query-major:
     //   q1×a, q1×b, q2×a, q2×b
     backendState.scores = [0.9, 0.1, 0.2, 0.8];
@@ -274,7 +272,7 @@ describe("rerankCandidates", () => {
   });
 
   test("partial cache hit skips the backend for the cached query", async () => {
-    pageState.pages.set("a", { body: "x" });
+    seedPage("a", "x");
     // Prime the cache with q1.
     backendState.scores = [0.7];
     await rerankCandidates(["q1"], ["a"], configWithModel());
@@ -292,31 +290,8 @@ describe("rerankCandidates", () => {
   });
 
   test("forwards configured dtype to the backend factory", async () => {
-    pageState.pages.set("a", { body: "x" });
+    seedPage("a", "x");
     backendState.scores = [0.5];
-    const dtypes: string[] = [];
-
-    // Re-mock the factory just for this test to capture the dtype arg.
-    mock.module("./rerank-local.js", () => ({
-      getOrCreateRerankBackend: (_model: string, dtype: string) => {
-        dtypes.push(dtype);
-        return {
-          score: async (
-            queries: string[],
-            passages: string[],
-          ): Promise<number[]> => {
-            backendState.calls.push({
-              queries: [...queries],
-              passages: [...passages],
-            });
-            return backendState.scores.slice(0, passages.length);
-          },
-        };
-      },
-    }));
-    const { rerankCandidates: freshRerank, _resetRerankCacheForTests: reset } =
-      await import("./reranker.js");
-    reset();
 
     const config = AssistantConfigSchema.parse({
       memory: {
@@ -332,7 +307,7 @@ describe("rerankCandidates", () => {
       },
     });
 
-    await freshRerank(["q"], ["a"], config);
+    await rerankCandidates(["q"], ["a"], config);
 
     expect(dtypes).toContain("fp32");
   });

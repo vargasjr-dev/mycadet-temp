@@ -4,7 +4,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -28,7 +27,7 @@ import { z } from "zod";
 
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
-import * as realAvatarManifest from "./avatar-manifest.js";
+import { readManifest, writeManifest } from "./avatar-manifest.js";
 import * as realEnsureRaster from "./ensure-raster.js";
 import * as realResvgLazy from "./resvg-lazy.js";
 
@@ -38,17 +37,15 @@ import * as realResvgLazy from "./resvg-lazy.js";
 // them; without that, the render cases in `../avatar/notification-avatar.test`
 // would exercise these fakes instead of the native rasterizer. The captures
 // also give the sync the real, fd-validated raster read.
-const REAL_AVATAR_MANIFEST = { ...realAvatarManifest };
+
 const REAL_ENSURE_RASTER = { ...realEnsureRaster };
 const REAL_RESVG_LAZY = { ...realResvgLazy };
 const realReadContainedAvatarRaster =
   REAL_ENSURE_RASTER.readContainedAvatarRaster;
 
-let mockState: AvatarState;
 let mockRasterPath: string | null;
 const seedCloud = useCloudIdentity();
-/** Manifest states the accent backfill persisted during a test. */
-let manifestWrites: AvatarState[] = [];
+
 let mockResvgAvailable = false;
 let mockRenderThrows = false;
 let mockRenderedPng = Buffer.from("small");
@@ -56,17 +53,6 @@ let lastResvgSvg = "";
 let rasterCalls = 0;
 
 function installMocks(): void {
-  mock.module("./avatar-manifest.js", () => ({
-    readAvatarState: () => mockState,
-    computeImageMeta: (path: string) => {
-      const stats = statSync(path);
-      return { updatedAt: "", etag: `${stats.size}:${stats.mtimeMs}` };
-    },
-    writeManifest: (state: AvatarState) => {
-      manifestWrites.push(state);
-    },
-  }));
-
   // Both entry points bump the same counter, so `rasterCalls` measures every
   // avatar-raster resolution a sync does, not just the one it goes through.
   mock.module("./ensure-raster.js", () => ({
@@ -103,7 +89,6 @@ function installMocks(): void {
 }
 
 function restoreRealModules(): void {
-  mock.module("./avatar-manifest.js", () => REAL_AVATAR_MANIFEST);
   mock.module("./ensure-raster.js", () => REAL_ENSURE_RASTER);
   mock.module("./resvg-lazy.js", () => REAL_RESVG_LAZY);
 }
@@ -243,7 +228,7 @@ describe("syncAvatarToCloud", () => {
     mkdirSync(avatarDir, { recursive: true });
     _resetSyncAvatarStateForTests();
     patches = [];
-    manifestWrites = [];
+
     rasterCalls = 0;
     respond = () => new Response("{}", { status: 200 });
     seedCloud();
@@ -251,7 +236,7 @@ describe("syncAvatarToCloud", () => {
     mockResvgAvailable = false;
     mockRenderThrows = false;
     mockRenderedPng = Buffer.from("small");
-    mockState = imageState("etag-a");
+    writeManifest(imageState("etag-a"));
     mockRasterPath = writeRaster("a.png", png("a"));
   });
 
@@ -271,7 +256,7 @@ describe("syncAvatarToCloud", () => {
   test("a changed etag re-sends", async () => {
     syncAvatarToCloud();
     await settle();
-    mockState = imageState("etag-b");
+    writeManifest(imageState("etag-b"));
     mockRasterPath = writeRaster("b.png", png("bb"));
     syncAvatarToCloud();
     await settle();
@@ -314,7 +299,7 @@ describe("syncAvatarToCloud", () => {
   test("rapid changes collapse into one PATCH carrying the newest raster", async () => {
     syncAvatarToCloud();
     syncAvatarToCloud();
-    mockState = imageState("etag-c");
+    writeManifest(imageState("etag-c"));
     mockRasterPath = writeRaster("c.png", png("c"));
     syncAvatarToCloud();
     await settle();
@@ -327,7 +312,7 @@ describe("syncAvatarToCloud", () => {
   test("removing the avatar nulls both images", async () => {
     syncAvatarToCloud();
     await settle();
-    mockState = NONE;
+    writeManifest(NONE);
     mockRasterPath = null;
     syncAvatarToCloud();
     await settle();
@@ -340,7 +325,7 @@ describe("syncAvatarToCloud", () => {
   });
 
   test("a 400 naming the notification avatar still clears the avatar", async () => {
-    mockState = NONE;
+    writeManifest(NONE);
     mockRasterPath = null;
     respond = () =>
       patches.length === 1
@@ -369,7 +354,7 @@ describe("syncAvatarToCloud", () => {
   });
 
   test("a removal key recorded before the notification field re-sends once", async () => {
-    mockState = NONE;
+    writeManifest(NONE);
     mockRasterPath = null;
     mkdirSync(dirname(syncStatePath), { recursive: true });
     writeFileSync(
@@ -408,7 +393,7 @@ describe("syncAvatarToCloud", () => {
   test("a character whose re-render failed is skipped, not cleared", async () => {
     syncAvatarToCloud();
     await settle();
-    mockState = { ...characterState(), source: null };
+    writeManifest({ ...characterState(), source: null });
     mockRasterPath = null;
     syncAvatarToCloud();
     await settle();
@@ -552,10 +537,10 @@ describe("syncAvatarToCloud", () => {
     mockRenderedPng = Buffer.from("disc-a");
     syncAvatarToCloud();
     await settle();
-    mockState = {
+    writeManifest({
       ...imageState("etag-a"),
       accent: { hex: "#E9642F", source: "custom" },
-    };
+    });
     mockRenderedPng = Buffer.from("disc-b");
     syncAvatarToCloud();
     await settle();
@@ -571,7 +556,7 @@ describe("syncAvatarToCloud", () => {
   test("a character with no stored accent wears its palette disc", async () => {
     mockResvgAvailable = true;
     mockRenderedPng = Buffer.from("disc-green");
-    mockState = characterState();
+    writeManifest(characterState());
     syncAvatarToCloud();
     await settle();
 
@@ -585,7 +570,7 @@ describe("syncAvatarToCloud", () => {
   test("derives and persists an accent the manifest predates, then draws it", async () => {
     mockResvgAvailable = true;
     mockRenderedPng = Buffer.from("disc-red");
-    mockState = imageState("etag-legacy");
+    writeManifest(imageState("etag-legacy"));
     mockRasterPath = writeRaster("avatar-image.png", RED_PNG);
 
     syncAvatarToCloud();
@@ -596,11 +581,10 @@ describe("syncAvatarToCloud", () => {
       Buffer.from("disc-red").toString("base64"),
     );
     expect(lastResvgSvg).toContain(`fill="${RED_DISC_HEX}"`);
-    expect(manifestWrites).toEqual([
-      expect.objectContaining({
-        accent: { hex: "#c81e1e", source: "derived" },
-      }),
-    ]);
+    expect(readManifest()?.accent).toEqual({
+      hex: "#c81e1e",
+      source: "derived",
+    });
   });
 
   test("a render that failed after the key promised a disc re-uploads next sync", async () => {

@@ -1,28 +1,37 @@
-import { getObjectProperty } from "../../util/object.js";
-/**
- * Configurable stub factory for `channels/gateway-verification-sessions.js`.
- *
- * For unit tests that mock the gateway-backed session client module directly:
- *
- *   const stub = createGatewayVerificationSessionsStub({
- *     mintResult: () => ({ sessionId: "sess-1", ... }),
- *   });
- *   mock.module("../../../channels/gateway-verification-sessions.js", () => stub.module);
- *   beforeEach(() => stub.reset());
- *
- * Handles: per-method (or global) "gateway unreachable" throw toggles,
- * call recorders, conflict injection for the conditional create, and
- * settable session/mint results. Session reads (`findActiveSession` /
- * `getPendingSession`) record before the unreachable check — the read
- * IPC attempt itself is what some tests count; all other methods throw
- * before recording, so an unreachable call never counts as made.
- *
- * Stateful integration suites should use `verification-sessions-ipc-sim.ts`
- * instead — this factory complements the sim, it does not replace it.
- *
- * Self-contained by design (assistant/AGENTS.md — test machinery isolation):
- * no production `src/` imports.
- */
+import { VERIFICATION_SESSIONS_IPC_METHODS as methods } from "@mycadet/gateway-client";
+
+import { useGatewayRequests } from "../requests-mock.js";
+
+/** Supply a complete wire record so the real gateway client validates each lookup. */
+function session(record: SessionRecord) {
+  if (!record) {
+    return null;
+  }
+  return {
+    channel: "telegram",
+    challengeHash: "test",
+    expiresAt: Date.now() + 60000,
+    status: "pending",
+    sourceConversationId: null,
+    consumedByExternalUserId: null,
+    consumedByChatId: null,
+    expectedExternalUserId: null,
+    expectedChatId: null,
+    expectedPhoneE164: null,
+    identityBindingStatus: null,
+    destinationAddress: null,
+    lastSentAt: null,
+    sendCount: 0,
+    nextResendAt: null,
+    codeDigits: 6,
+    maxAttempts: 3,
+    verificationPurpose: "guardian",
+    bootstrapTokenHash: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...record,
+  };
+}
 
 export interface GatewaySessionMintResult {
   sessionId: string;
@@ -36,7 +45,6 @@ type StubMethod =
   | "resolveBootstrapToken"
   | "bindSessionIdentity"
   | "updateSessionStatus"
-  | "createOutboundSession"
   | "createOutboundSessionConditional"
   | "updateSessionDelivery"
   | "findActiveSession"
@@ -45,8 +53,6 @@ type StubMethod =
 type SessionRecord = Record<string, unknown> | null;
 
 export interface GatewayVerificationSessionsStub {
-  /** Module-shaped object: `mock.module(path, () => stub.module)`. */
-  module: Record<StubMethod, (...args: unknown[]) => Promise<unknown>>;
   /** Throw toggles: `unreachable.all` or a single method by name. */
   unreachable: { all: boolean } & Record<StubMethod, boolean>;
   calls: {
@@ -79,7 +85,7 @@ export function createGatewayVerificationSessionsStub(options: {
     resolveBootstrapToken: false,
     bindSessionIdentity: false,
     updateSessionStatus: false,
-    createOutboundSession: false,
+
     createOutboundSessionConditional: false,
     updateSessionDelivery: false,
     findActiveSession: false,
@@ -111,61 +117,57 @@ export function createGatewayVerificationSessionsStub(options: {
     }
   }
 
-  const module: GatewayVerificationSessionsStub["module"] = {
-    resolveBootstrapToken: async (...args: unknown[]) => {
+  const gateway = useGatewayRequests();
+  function reset(): void {
+    gateway.on(methods.resolveBootstrap, ({ params: p = {} }) => {
       throwIfUnreachable("resolveBootstrapToken");
-      calls.resolveBootstrapToken.push(args);
-      return state.bootstrapSession;
-    },
-    bindSessionIdentity: async (...args: unknown[]) => {
+      calls.resolveBootstrapToken.push([p.channel, p.token]);
+      return session(state.bootstrapSession);
+    });
+    gateway.on(methods.bindIdentity, ({ params: p = {} }) => {
       throwIfUnreachable("bindSessionIdentity");
-      calls.bindSessionIdentity.push(args);
-    },
-    updateSessionStatus: async (...args: unknown[]) => {
+      calls.bindSessionIdentity.push([p.sessionId, p.externalUserId, p.chatId]);
+      return { ok: true };
+    });
+    gateway.on(methods.updateStatus, ({ params: p = {} }) => {
       throwIfUnreachable("updateSessionStatus");
-      calls.updateSessionStatus.push(args);
-    },
-    createOutboundSession: async (params: unknown) => {
-      throwIfUnreachable("createOutboundSession");
-      calls.create.push(params);
-      return state.mintResult;
-    },
-    createOutboundSessionConditional: async (params: unknown) => {
+      calls.updateSessionStatus.push([p.sessionId, p.status]);
+      return { ok: true };
+    });
+    gateway.on(methods.createOutbound, ({ params }) => {
       throwIfUnreachable("createOutboundSessionConditional");
       calls.create.push(params);
-      if (state.conflictReason !== null) {
-        return { conflict: true, reason: state.conflictReason };
-      }
-      return state.mintResult;
-    },
-    updateSessionDelivery: async (...args: unknown[]) => {
+      return state.conflictReason === null
+        ? state.mintResult
+        : { conflict: true, reason: state.conflictReason };
+    });
+    gateway.on(methods.updateDelivery, ({ params: p = {} }) => {
       throwIfUnreachable("updateSessionDelivery");
-      calls.updateSessionDelivery.push(args);
-    },
-    // Honours the caller's `expectedExternalUserId` filter the way the
-    // gateway does. Returning the session for every filter would make a
-    // "someone else is verifying" test pass against a lookup that, against
-    // the real gateway, would have found nothing.
-    findActiveSession: async (...args: unknown[]) => {
+      calls.updateSessionDelivery.push([
+        p.sessionId,
+        p.lastSentAt,
+        p.sendCount,
+        p.nextResendAt,
+      ]);
+      return { ok: true };
+    });
+    gateway.on(methods.findActive, ({ params: p = {} }) => {
       calls.sessionReads.push("findActiveSession");
       throwIfUnreachable("findActiveSession");
-      const wantedActor = getObjectProperty(args[1], "expectedExternalUserId");
       if (
-        wantedActor !== undefined &&
-        state.activeSession?.expectedExternalUserId !== wantedActor
+        p.expectedExternalUserId !== undefined &&
+        p.expectedExternalUserId !== state.activeSession?.expectedExternalUserId
       ) {
         return null;
       }
-      return state.activeSession;
-    },
-    getPendingSession: async () => {
+      return session(state.activeSession);
+    });
+    gateway.on(methods.getPending, () => {
       calls.sessionReads.push("getPendingSession");
       throwIfUnreachable("getPendingSession");
-      return state.pendingSession;
-    },
-  };
+      return session(state.pendingSession);
+    });
 
-  function reset(): void {
     Object.assign(unreachable, reachableDefaults);
     for (const recorder of Object.values(calls)) {
       recorder.length = 0;
@@ -177,5 +179,5 @@ export function createGatewayVerificationSessionsStub(options: {
     state.conflictReason = null;
   }
 
-  return { module, unreachable, calls, state, reset };
+  return { unreachable, calls, state, reset };
 }

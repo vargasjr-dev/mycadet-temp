@@ -9,20 +9,20 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import * as realSyncEvents from "../sync/resource-sync-events.js";
+import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
+import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
 
 /** The origin id handed to the fan-out, one entry per announced change. */
 const publishedOrigins: Array<string | undefined> = [];
-mock.module("../sync/resource-sync-events.js", () => ({
-  getOriginClientId: realSyncEvents.getOriginClientId,
-  publishAvatarChanged: (originClientId?: string) => {
-    publishedOrigins.push(originClientId);
-  },
-}));
+captureSyncEvents((tags, origin) => {
+  if (tags.includes(SYNC_TAGS.assistantAvatar)) {
+    publishedOrigins.push(origin);
+  }
+});
 
 import { AvatarState } from "@mycadet/avatar-manifest";
 

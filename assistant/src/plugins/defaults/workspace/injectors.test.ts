@@ -1,18 +1,17 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+
+import { formatTurnTimestamp } from "../../../daemon/date-context.js";
+beforeEach(() => setSystemTime(new Date("2026-04-02T12:00:00Z")));
+afterEach(() => setSystemTime());
 
 import { eq } from "drizzle-orm";
-
-import * as dateContext from "../../../daemon/date-context.js";
-
-// `applyRuntimeInjections` computes the `<turn_context>` `current_time` live via
-// `formatTurnTimestamp`; pin it so the rendered block matches the deterministic
-// `buildUnifiedTurnContextBlock` expectation below. The rest of the module
-// (timezone canonicalization/resolution) keeps its real behavior.
-const FIXED_TURN_TIMESTAMP = "2026-04-02T12:00:00Z";
-mock.module("../../../daemon/date-context.js", () => ({
-  ...dateContext,
-  formatTurnTimestamp: () => FIXED_TURN_TIMESTAMP,
-}));
 
 import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
 import { stripInjectionsForCompaction } from "../../../context/strip-injections.js";
@@ -262,7 +261,7 @@ If \`data/db/assistant.db\` dominates disk usage, inspect it only through read-o
     ];
     const workspace = "<workspace>\nRoot: /workspace\n</workspace>";
     const turnContext = buildUnifiedTurnContextBlock({
-      timestamp: "2026-04-02T12:00:00Z",
+      timestamp: formatTurnTimestamp(),
       interfaceName: "macos",
     });
 
@@ -288,7 +287,7 @@ If \`data/db/assistant.db\` dominates disk usage, inspect it only through read-o
 
   test("survives minimal mode as safety-critical context", async () => {
     const turnContext = buildUnifiedTurnContextBlock({
-      timestamp: "2026-04-02T12:00:00Z",
+      timestamp: formatTurnTimestamp(),
       interfaceName: "macos",
     });
     seedDiskPressure(true);

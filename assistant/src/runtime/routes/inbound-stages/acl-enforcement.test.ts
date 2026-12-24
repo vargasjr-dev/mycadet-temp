@@ -78,10 +78,6 @@ const gatewaySessions = createGatewayVerificationSessionsStub({
     ttlSeconds: 600,
   }),
 });
-mock.module(
-  "../../../channels/gateway-verification-sessions.js",
-  () => gatewaySessions.module,
-);
 
 import type { UncheckedTrustVerdict } from "../../trust-verdict-consumer.js";
 import type { AclEnforcementParams } from "./acl-enforcement.js";
