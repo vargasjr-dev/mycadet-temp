@@ -1,124 +1,54 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { batchBoundaryGapReason } from "../providers/speech-to-text/provider-catalog.js";
+import {
+  createDaemonBatchTranscriber,
+  normalizeSttError,
+} from "./daemon-batch-transcriber.js";
 import { SttError } from "./types.js";
 
-// ---------------------------------------------------------------------------
-// Module mocks — must precede dynamic imports
-// ---------------------------------------------------------------------------
-
-let mockWhisperTranscribeResult: { text: string } = { text: "" };
-let mockWhisperTranscribeError: Error | null = null;
-
-mock.module("../providers/speech-to-text/openai-whisper.js", () => ({
-  OpenAIWhisperProvider: class MockWhisperProvider {
-    constructor(_apiKey: string) {}
-    async transcribe(_audio: Buffer, _mimeType: string, _signal?: AbortSignal) {
-      if (mockWhisperTranscribeError) {
-        throw mockWhisperTranscribeError;
-      }
-      return mockWhisperTranscribeResult;
-    }
-  },
-}));
-
-let mockDeepgramTranscribeResult: { text: string } = { text: "" };
-let mockDeepgramTranscribeError: Error | null = null;
-
-/**
- * Captured DeepgramProvider constructor calls so tests can assert which
- * options (language, model) the batch adapter forwards.
- */
-const deepgramProviderCtorCalls: Array<{ apiKey: string; options: unknown }> =
-  [];
-
-// Real module captured before the mock replaces it, so pure exports
-// (deepgramLanguageOptions) stay real while the provider class
-// alone is stubbed.
-const actualDeepgram = await import("../providers/speech-to-text/deepgram.js");
-
-mock.module("../providers/speech-to-text/deepgram.js", () => ({
-  ...actualDeepgram,
-  DeepgramProvider: class MockDeepgramProvider {
-    constructor(apiKey: string, options?: unknown) {
-      deepgramProviderCtorCalls.push({ apiKey, options });
-    }
-    async transcribe(_audio: Buffer, _mimeType: string, _signal?: AbortSignal) {
-      if (mockDeepgramTranscribeError) {
-        throw mockDeepgramTranscribeError;
-      }
-      return mockDeepgramTranscribeResult;
-    }
-  },
-}));
-
-let mockGeminiTranscribeResult: { text: string } = { text: "" };
-let mockGeminiTranscribeError: Error | null = null;
-
-mock.module("../providers/speech-to-text/google-gemini.js", () => ({
-  GoogleGeminiProvider: class MockGoogleGeminiProvider {
-    constructor(_apiKey: string) {}
-    async transcribe(_audio: Buffer, _mimeType: string, _signal?: AbortSignal) {
-      if (mockGeminiTranscribeError) {
-        throw mockGeminiTranscribeError;
-      }
-      return mockGeminiTranscribeResult;
-    }
-  },
-}));
-
-let mockXAITranscribeResult: { text: string } = { text: "" };
-let mockXAITranscribeError: Error | null = null;
-
-/**
- * Captured XAIProvider constructor calls so tests can assert which options
- * (language) the batch adapter forwards.
- */
-const xaiProviderCtorCalls: Array<{ apiKey: string; options: unknown }> = [];
-
-// Real module captured before the mock replaces it, so pure exports
-// (xaiLanguageOptions) stay real while the provider class alone is stubbed.
-const actualXai = await import("../providers/speech-to-text/xai.js");
-
-mock.module("../providers/speech-to-text/xai.js", () => ({
-  ...actualXai,
-  XAIProvider: class MockXAIProvider {
-    constructor(apiKey: string, options?: unknown) {
-      xaiProviderCtorCalls.push({ apiKey, options });
-    }
-    async transcribe(_audio: Buffer, _mimeType: string, _signal?: AbortSignal) {
-      if (mockXAITranscribeError) {
-        throw mockXAITranscribeError;
-      }
-      return mockXAITranscribeResult;
-    }
-  },
-}));
-
-// Dynamic import so mocks are active when the module loads.
-const { createDaemonBatchTranscriber, normalizeSttError } =
-  await import("./daemon-batch-transcriber.js");
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
-
+function deepgramOptions() {
+  const calls = mockHttp()
+    .calls()
+    .filter((c) => c.url.includes("api.deepgram.com"));
+  expect(calls).toHaveLength(1);
+  return Object.fromEntries(new URL(calls[0]!.url).searchParams);
+}
+function xaiLanguage() {
+  const calls = mockHttp()
+    .calls()
+    .filter((c) => c.url.includes("api.x.ai"));
+  expect(calls).toHaveLength(1);
+  const body = calls[0]!.body;
+  assert(body instanceof FormData);
+  return body.get("language");
+}
 describe("createDaemonBatchTranscriber", () => {
   beforeEach(() => {
-    mockWhisperTranscribeResult = { text: "" };
-    mockWhisperTranscribeError = null;
-    mockDeepgramTranscribeResult = { text: "" };
-    mockDeepgramTranscribeError = null;
-    deepgramProviderCtorCalls.length = 0;
-    mockGeminiTranscribeResult = { text: "" };
-    mockGeminiTranscribeError = null;
-    mockXAITranscribeResult = { text: "" };
-    mockXAITranscribeError = null;
-    xaiProviderCtorCalls.length = 0;
+    const http = mockHttp();
+    http.on("api.openai.com", () =>
+      Response.json({ text: "Hello from Whisper" }),
+    );
+    http.on("api.deepgram.com", () =>
+      Response.json({
+        results: {
+          channels: [{ alternatives: [{ transcript: "Hello from Deepgram" }] }],
+        },
+      }),
+    );
+    http.on("api.x.ai", () => Response.json({ text: "Hello from xAI" }));
+    http.on("generativelanguage.googleapis.com", () =>
+      Response.json({
+        candidates: [
+          {
+            content: { role: "model", parts: [{ text: "Hello from Gemini" }] },
+          },
+        ],
+      }),
+    );
   });
-
-  // -------------------------------------------------------------------------
   // Credential resolution
   // -------------------------------------------------------------------------
 
@@ -162,8 +92,6 @@ describe("createDaemonBatchTranscriber", () => {
   // -------------------------------------------------------------------------
 
   test("delegates transcription to the Whisper provider", async () => {
-    mockWhisperTranscribeResult = { text: "Hello from Whisper" };
-
     const transcriber = createDaemonBatchTranscriber(
       "sk-test-key",
       "openai-whisper",
@@ -186,7 +114,9 @@ describe("createDaemonBatchTranscriber", () => {
       "The operation was aborted",
       "AbortError",
     );
-    mockWhisperTranscribeError = original;
+    mockHttp().on("api.openai.com", () => {
+      throw original;
+    });
 
     const transcriber = createDaemonBatchTranscriber(
       "sk-test-key",
@@ -207,7 +137,9 @@ describe("createDaemonBatchTranscriber", () => {
 
   test("propagates generic errors unchanged", async () => {
     const original = new Error("Something went wrong");
-    mockWhisperTranscribeError = original;
+    mockHttp().on("api.openai.com", () => {
+      throw original;
+    });
 
     const transcriber = createDaemonBatchTranscriber(
       "sk-test-key",
@@ -245,8 +177,6 @@ describe("createDaemonBatchTranscriber", () => {
   // -------------------------------------------------------------------------
 
   test("delegates transcription to the Deepgram provider", async () => {
-    mockDeepgramTranscribeResult = { text: "Hello from Deepgram" };
-
     const transcriber = createDaemonBatchTranscriber("dg-test-key", "deepgram");
     const result = await transcriber!.transcribe({
       audio: Buffer.from("fake-audio"),
@@ -262,7 +192,9 @@ describe("createDaemonBatchTranscriber", () => {
 
   test("propagates Deepgram errors unchanged", async () => {
     const original = new Error("Deepgram API error (401): Invalid credentials");
-    mockDeepgramTranscribeError = original;
+    mockHttp().on("api.deepgram.com", () => {
+      throw original;
+    });
 
     const transcriber = createDaemonBatchTranscriber("dg-test-key", "deepgram");
 
@@ -292,8 +224,7 @@ describe("createDaemonBatchTranscriber", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramProviderCtorCalls).toHaveLength(1);
-    expect(deepgramProviderCtorCalls[0]?.options).toMatchObject({
+    expect(deepgramOptions()).toMatchObject({
       language: "hi",
       // Any configured language pins nova-3, the model the roster is
       // verified for; the provider default (nova-2) covers only a subset.
@@ -314,25 +245,21 @@ describe("createDaemonBatchTranscriber", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramProviderCtorCalls).toHaveLength(1);
-    expect(deepgramProviderCtorCalls[0]?.options).toMatchObject({
+    expect(deepgramOptions()).toMatchObject({
       language: "multi",
       model: "nova-3",
     });
   });
 
-  test("passes neither language nor model to Deepgram when no language is configured", async () => {
+  test("keeps the default Deepgram model and omits language when no language is configured", async () => {
     const transcriber = createDaemonBatchTranscriber("dg-test-key", "deepgram");
     await transcriber!.transcribe({
       audio: Buffer.from("fake-audio"),
       mimeType: "audio/ogg",
     });
 
-    expect(deepgramProviderCtorCalls).toHaveLength(1);
-    expect(deepgramProviderCtorCalls[0]?.options).not.toHaveProperty(
-      "language",
-    );
-    expect(deepgramProviderCtorCalls[0]?.options).not.toHaveProperty("model");
+    expect(deepgramOptions()).not.toHaveProperty("language");
+    expect(deepgramOptions().model).toBe("nova-2");
   });
 
   // -------------------------------------------------------------------------
@@ -370,8 +297,6 @@ describe("createDaemonBatchTranscriber", () => {
   // -------------------------------------------------------------------------
 
   test("delegates transcription to the Google Gemini provider", async () => {
-    mockGeminiTranscribeResult = { text: "Hello from Gemini" };
-
     const transcriber = createDaemonBatchTranscriber(
       "gemini-test-key",
       "google-gemini",
@@ -388,26 +313,29 @@ describe("createDaemonBatchTranscriber", () => {
   // Error propagation — Google Gemini
   // -------------------------------------------------------------------------
 
-  test("propagates Google Gemini errors unchanged", async () => {
-    const original = new Error(
-      "Google Gemini API error (401): Invalid credentials",
+  test("surfaces a Gemini credential rejection", async () => {
+    mockHttp().on("generativelanguage.googleapis.com", () =>
+      Response.json(
+        {
+          error: {
+            message: "Invalid credentials",
+            code: 401,
+            status: "UNAUTHENTICATED",
+          },
+        },
+        { status: 401 },
+      ),
     );
-    mockGeminiTranscribeError = original;
-
     const transcriber = createDaemonBatchTranscriber(
       "gemini-test-key",
       "google-gemini",
     );
-
-    try {
-      await transcriber!.transcribe({
+    await expect(
+      transcriber!.transcribe({
         audio: Buffer.from("audio"),
         mimeType: "audio/wav",
-      });
-      expect.unreachable("should have thrown");
-    } catch (err) {
-      expect(err).toBe(original);
-    }
+      }),
+    ).rejects.toThrow(/401|Invalid credentials/);
   });
 
   // -------------------------------------------------------------------------
@@ -439,8 +367,6 @@ describe("createDaemonBatchTranscriber", () => {
   // -------------------------------------------------------------------------
 
   test("delegates transcription to the xAI provider", async () => {
-    mockXAITranscribeResult = { text: "Hello from xAI" };
-
     const transcriber = createDaemonBatchTranscriber("xai-test-key", "xai");
     const result = await transcriber!.transcribe({
       audio: Buffer.from("fake-audio"),
@@ -456,7 +382,9 @@ describe("createDaemonBatchTranscriber", () => {
 
   test("propagates xAI errors unchanged", async () => {
     const original = new Error("xAI API error (401): Invalid credentials");
-    mockXAITranscribeError = original;
+    mockHttp().on("api.x.ai", () => {
+      throw original;
+    });
 
     const transcriber = createDaemonBatchTranscriber("xai-test-key", "xai");
 
@@ -486,8 +414,7 @@ describe("createDaemonBatchTranscriber", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(xaiProviderCtorCalls).toHaveLength(1);
-    expect(xaiProviderCtorCalls[0]?.options).toMatchObject({ language: "hi" });
+    expect(xaiLanguage()).toBe("hi");
   });
 
   test("never passes 'multi' to the xAI provider (a Deepgram-specific value, not a language code)", async () => {
@@ -501,8 +428,7 @@ describe("createDaemonBatchTranscriber", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(xaiProviderCtorCalls).toHaveLength(1);
-    expect(xaiProviderCtorCalls[0]?.options).not.toHaveProperty("language");
+    expect(xaiLanguage()).toBeNull();
   });
 
   test("passes no language to the xAI provider when none is configured", async () => {
@@ -512,8 +438,7 @@ describe("createDaemonBatchTranscriber", () => {
       mimeType: "audio/ogg",
     });
 
-    expect(xaiProviderCtorCalls).toHaveLength(1);
-    expect(xaiProviderCtorCalls[0]?.options).not.toHaveProperty("language");
+    expect(xaiLanguage()).toBeNull();
   });
 
   // -------------------------------------------------------------------------

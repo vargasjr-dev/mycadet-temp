@@ -13,7 +13,9 @@
  * 1.3.11), so this is the general mechanism for tests that would otherwise
  * wait out production pacing.
  */
-export function installFastTimers(): () => void {
+export function installFastTimers(
+  onSchedule?: (delay: number) => void,
+): () => void {
   const realSetTimeout = globalThis.setTimeout;
   const realSetInterval = globalThis.setInterval;
 
@@ -24,8 +26,9 @@ export function installFastTimers(): () => void {
   const runOnNextMicrotask = (
     _target: typeof realSetTimeout | typeof realSetInterval,
     _receiver: unknown,
-    [handler, , ...args]: Parameters<typeof realSetTimeout>,
+    [handler, delay, ...args]: Parameters<typeof realSetTimeout>,
   ) => {
+    onSchedule?.(delay ?? 0);
     if (typeof handler === "function") {
       void Promise.resolve().then(() => handler(...args));
     }

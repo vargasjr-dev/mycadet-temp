@@ -18,7 +18,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { initializeDb } from "../persistence/db-init.js";
 import { isConnectionCompatibleWithModel } from "./connection-model-compat.js";
 import { describeSubscriptionModelIncompatibility } from "./connection-model-compat.js";
 import type { Auth } from "./inference/auth.js";
@@ -74,32 +73,15 @@ describe("isConnectionCompatibleWithModel", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Integration tests through `getConfiguredProvider` — module mocks below must
-// be declared before the import-under-test.
-// ---------------------------------------------------------------------------
-
-await initializeDb();
-
-type Connection = {
-  name: string;
-  provider: string;
-  auth: { type: string; credential?: string };
-};
-
-// Ordered list the mocked `listConnections` returns. `.find()` walks it in
-// order, so insertion order is meaningful for these tests.
-let fakeConnectionList: Connection[] = [];
-const fakeConnectionsByName = new Map<string, Connection>();
-
-mock.module("./inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) =>
-    fakeConnectionsByName.get(name) ?? null,
-  listConnections: (_db: unknown, filter?: { provider?: string }) =>
-    filter?.provider
-      ? fakeConnectionList.filter((c) => c.provider === filter.provider)
-      : fakeConnectionList,
-}));
-
+// Integration tests through the real connection store.
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { getDb } from "../persistence/db-connection.js";
+import {
+  createConnection,
+  type CreateConnectionInput as Connection,
+  deleteConnection,
+} from "./inference/connections.js";
+useWorkspaceDatabase();
 // Records the connection name handed to the resolver so tests can assert
 // which connection auto-resolution selected.
 const resolveProviderCalls: Connection[] = [];
@@ -119,16 +101,15 @@ mock.module("./registry.js", () => ({
 import { getConfiguredProvider } from "./provider-send-message.js";
 
 function registerConnections(connections: Connection[]): void {
-  fakeConnectionList = connections;
   for (const c of connections) {
-    fakeConnectionsByName.set(c.name, c);
+    expect(createConnection(getDb(), c).ok).toBe(true);
   }
 }
-
 function reset(): void {
   resolveProviderCalls.length = 0;
-  fakeConnectionList = [];
-  fakeConnectionsByName.clear();
+  for (const c of [OPENAI_KEY, OPENAI_CODEX]) {
+    deleteConnection(getDb(), c.name, { force: true });
+  }
   setConfig("llm", {});
 }
 

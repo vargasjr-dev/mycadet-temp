@@ -1,26 +1,22 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll } from "bun:test";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type { SecureKeyResult } from "../security/secure-keys.js";
-
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-let connectionStore: Record<
-  string,
-  { id: string; provider: string; accountInfo?: string | null }
-> = {};
-let deletedConnectionIds: string[] = [];
-let createdConnections: Array<{ provider: string; accountInfo?: string }> = [];
-let updatedConnections: Array<{ id: string; accountInfo?: string | null }> = [];
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "./manual-token-connection.js";
+import { getConnectionByProvider } from "./oauth-store.js";
+import { startOAuthProviders } from "./start.js";
+useWorkspaceDatabase();
+beforeAll(() => {
+  startOAuthProviders();
+});
 const warnings: string[] = [];
-
-// ---------------------------------------------------------------------------
-// Module mocks — must be registered before importing the module under test
-// ---------------------------------------------------------------------------
 
 captureLogs((level, args) => {
   if (level !== "warn") {
@@ -36,56 +32,6 @@ const {
   setUnreachableKey,
   clearUnreachableKey,
 } = useFaultableSecureKeyMap();
-
-mock.module("./oauth-store.js", () => ({
-  getConnectionByProvider: (provider: string) =>
-    connectionStore[provider] ?? undefined,
-  deleteConnection: (id: string) => {
-    deletedConnectionIds.push(id);
-    // Remove from store
-    for (const [key, val] of Object.entries(connectionStore)) {
-      if (val.id === id) {
-        delete connectionStore[key];
-        break;
-      }
-    }
-  },
-  createConnection: (params: {
-    oauthAppId: string;
-    provider: string;
-    accountInfo?: string;
-    grantedScopes: string[];
-    hasRefreshToken: boolean;
-  }) => {
-    createdConnections.push({
-      provider: params.provider,
-      accountInfo: params.accountInfo,
-    });
-    connectionStore[params.provider] = {
-      id: `conn-${params.provider}`,
-      provider: params.provider,
-      accountInfo: params.accountInfo ?? null,
-    };
-    return { id: `conn-${params.provider}` };
-  },
-  updateConnection: (id: string, updates: { accountInfo?: string | null }) => {
-    updatedConnections.push({ id, accountInfo: updates.accountInfo });
-    for (const conn of Object.values(connectionStore)) {
-      if (conn.id === id) {
-        conn.accountInfo = updates.accountInfo;
-        return true;
-      }
-    }
-    return false;
-  },
-  upsertApp: async (_provider: string, _clientId: string) => ({
-    id: "app-1",
-  }),
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks are registered)
-// ---------------------------------------------------------------------------
 
 const { syncManualTokenConnection } =
   await import("./manual-token-connection.js");
@@ -112,15 +58,11 @@ function setCredentialResult(
   }
 }
 
-function seedConnection(
-  provider: string,
-  opts?: { accountInfo?: string },
-): void {
-  connectionStore[provider] = {
-    id: `conn-${provider}`,
-    provider,
-    accountInfo: opts?.accountInfo ?? null,
-  };
+async function seedConnection(provider: string, accountInfo?: string) {
+  await ensureManualTokenConnection(provider, accountInfo);
+  const existing = getConnectionByProvider(provider);
+  expect(existing).toBeDefined();
+  return existing!.id;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,10 +73,9 @@ describe("syncManualTokenConnection", () => {
   beforeEach(() => {
     secureKeyValues.clear();
     setUnreachableKey(undefined);
-    connectionStore = {};
-    deletedConnectionIds = [];
-    createdConnections = [];
-    updatedConnections = [];
+    for (const provider of ["slack_channel", "discord_channel", "telegram"]) {
+      removeManualTokenConnection(provider);
+    }
     setConfig("telegram", {});
     warnings.length = 0;
   });
@@ -152,13 +93,11 @@ describe("syncManualTokenConnection", () => {
 
     expect(await syncManualTokenConnection("discord_channel")).toBe(true);
 
-    expect(createdConnections.map((c) => c.provider)).toContain(
-      "discord_channel",
-    );
+    expect(getConnectionByProvider("discord_channel")).toBeDefined();
   });
 
   test("removes the discord_channel connection when the bot token is gone", async () => {
-    seedConnection("discord_channel");
+    await seedConnection("discord_channel");
     setCredentialResult("discord_channel", "bot_token", {
       value: undefined,
       unreachable: false,
@@ -166,13 +105,13 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("discord_channel");
 
-    expect(deletedConnectionIds).toContain("conn-discord_channel");
+    expect(getConnectionByProvider("discord_channel")).toBeUndefined();
   });
 
   test("leaves the discord_channel row alone when the backend is unreachable", async () => {
     // An unreachable credential store is not evidence the token is gone, so
     // reconciliation must not read it as a disconnection.
-    seedConnection("discord_channel");
+    const originalId = await seedConnection("discord_channel");
     setCredentialResult("discord_channel", "bot_token", {
       value: undefined,
       unreachable: true,
@@ -180,14 +119,13 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("discord_channel");
 
-    expect(deletedConnectionIds).not.toContain("conn-discord_channel");
-    expect(connectionStore["discord_channel"]).toBeDefined();
+    expect(getConnectionByProvider("discord_channel")?.id).toBe(originalId);
   });
 
   // ---- Slack: reachable backend, missing tokens -> removes row ----
 
   test("removes slack_channel connection when bot token is missing and backend is reachable", async () => {
-    seedConnection("slack_channel");
+    await seedConnection("slack_channel");
     setCredentialResult("slack_channel", "bot_token", {
       value: undefined,
       unreachable: false,
@@ -199,12 +137,11 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("slack_channel");
 
-    expect(deletedConnectionIds).toContain("conn-slack_channel");
-    expect(connectionStore["slack_channel"]).toBeUndefined();
+    expect(getConnectionByProvider("slack_channel")).toBeUndefined();
   });
 
   test("removes slack_channel connection when app token is missing and backend is reachable", async () => {
-    seedConnection("slack_channel");
+    await seedConnection("slack_channel");
     setCredentialResult("slack_channel", "bot_token", {
       value: "xoxb-valid",
       unreachable: false,
@@ -216,14 +153,13 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("slack_channel");
 
-    expect(deletedConnectionIds).toContain("conn-slack_channel");
-    expect(connectionStore["slack_channel"]).toBeUndefined();
+    expect(getConnectionByProvider("slack_channel")).toBeUndefined();
   });
 
   // ---- Telegram: reachable backend, missing tokens -> removes row ----
 
   test("removes telegram connection when bot token is missing and backend is reachable", async () => {
-    seedConnection("telegram");
+    await seedConnection("telegram");
     setCredentialResult("telegram", "bot_token", {
       value: undefined,
       unreachable: false,
@@ -235,12 +171,11 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(deletedConnectionIds).toContain("conn-telegram");
-    expect(connectionStore["telegram"]).toBeUndefined();
+    expect(getConnectionByProvider("telegram")).toBeUndefined();
   });
 
   test("removes telegram connection when webhook secret is missing and backend is reachable", async () => {
-    seedConnection("telegram");
+    await seedConnection("telegram");
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token-valid",
       unreachable: false,
@@ -252,14 +187,13 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(deletedConnectionIds).toContain("conn-telegram");
-    expect(connectionStore["telegram"]).toBeUndefined();
+    expect(getConnectionByProvider("telegram")).toBeUndefined();
   });
 
   // ---- Unreachable backend -> leaves rows untouched ----
 
   test("leaves slack_channel connection untouched when backend is unreachable", async () => {
-    seedConnection("slack_channel");
+    const originalId = await seedConnection("slack_channel");
     setCredentialResult("slack_channel", "bot_token", {
       value: undefined,
       unreachable: true,
@@ -271,16 +205,14 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("slack_channel");
 
-    expect(deletedConnectionIds).toEqual([]);
-    expect(createdConnections).toEqual([]);
-    expect(connectionStore["slack_channel"]).toBeDefined();
+    expect(getConnectionByProvider("slack_channel")?.id).toBe(originalId);
     expect(warnings.length).toBeGreaterThan(0);
     expect(warnings[0]).toContain("slack_channel");
     expect(warnings[0]).toContain("unreachable");
   });
 
   test("leaves telegram connection untouched when backend is unreachable", async () => {
-    seedConnection("telegram");
+    const originalId = await seedConnection("telegram");
     setCredentialResult("telegram", "bot_token", {
       value: undefined,
       unreachable: true,
@@ -292,16 +224,14 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(deletedConnectionIds).toEqual([]);
-    expect(createdConnections).toEqual([]);
-    expect(connectionStore["telegram"]).toBeDefined();
+    expect(getConnectionByProvider("telegram")?.id).toBe(originalId);
     expect(warnings.length).toBeGreaterThan(0);
     expect(warnings[0]).toContain("telegram");
     expect(warnings[0]).toContain("unreachable");
   });
 
   test("leaves slack_channel connection untouched when only one credential read is unreachable", async () => {
-    seedConnection("slack_channel");
+    const originalId = await seedConnection("slack_channel");
     // bot_token is readable but app_token backend is unreachable
     setCredentialResult("slack_channel", "bot_token", {
       value: "xoxb-valid",
@@ -314,8 +244,7 @@ describe("syncManualTokenConnection", () => {
 
     expect(await syncManualTokenConnection("slack_channel")).toBe(false);
 
-    expect(deletedConnectionIds).toEqual([]);
-    expect(connectionStore["slack_channel"]).toBeDefined();
+    expect(getConnectionByProvider("slack_channel")?.id).toBe(originalId);
   });
 
   // ---- Reachable backend, all tokens present -> ensures connection ----
@@ -332,9 +261,10 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("slack_channel");
 
-    expect(createdConnections).toEqual([
-      { provider: "slack_channel", accountInfo: undefined },
-    ]);
+    expect(getConnectionByProvider("slack_channel")).toMatchObject({
+      provider: "slack_channel",
+      accountInfo: null,
+    });
   });
 
   test("creates telegram connection when all tokens are present", async () => {
@@ -349,9 +279,10 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(createdConnections).toEqual([
-      { provider: "telegram", accountInfo: undefined },
-    ]);
+    expect(getConnectionByProvider("telegram")).toMatchObject({
+      provider: "telegram",
+      accountInfo: null,
+    });
   });
 
   test("creates telegram connection with configured bot username when account is omitted", async () => {
@@ -367,14 +298,15 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(createdConnections).toEqual([
-      { provider: "telegram", accountInfo: "@example_bot" },
-    ]);
+    expect(getConnectionByProvider("telegram")).toMatchObject({
+      provider: "telegram",
+      accountInfo: "@example_bot",
+    });
   });
 
   test("updates existing telegram connection with configured bot username when account is omitted", async () => {
     setConfig("telegram", { botUsername: "@example_bot" });
-    seedConnection("telegram");
+    const originalId = await seedConnection("telegram");
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token",
       unreachable: false,
@@ -386,15 +318,15 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(updatedConnections).toEqual([
-      { id: "conn-telegram", accountInfo: "@example_bot" },
-    ]);
-    expect(connectionStore["telegram"]?.accountInfo).toBe("@example_bot");
+    expect(getConnectionByProvider("telegram")?.id).toBe(originalId);
+    expect(getConnectionByProvider("telegram")?.accountInfo).toBe(
+      "@example_bot",
+    );
   });
 
   test("preserves existing telegram account label when deriving bot username lazily", async () => {
     setConfig("telegram", { botUsername: "@example_bot" });
-    seedConnection("telegram", { accountInfo: "@existing_bot" });
+    const originalId = await seedConnection("telegram", "@existing_bot");
     setCredentialResult("telegram", "bot_token", {
       value: "bot-token",
       unreachable: false,
@@ -406,7 +338,9 @@ describe("syncManualTokenConnection", () => {
 
     await syncManualTokenConnection("telegram");
 
-    expect(updatedConnections).toEqual([]);
-    expect(connectionStore["telegram"]?.accountInfo).toBe("@existing_bot");
+    expect(getConnectionByProvider("telegram")?.id).toBe(originalId);
+    expect(getConnectionByProvider("telegram")?.accountInfo).toBe(
+      "@existing_bot",
+    );
   });
 });

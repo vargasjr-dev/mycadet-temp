@@ -1,3 +1,38 @@
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../../__tests__/requests-mock.js";
+import { credentialKey } from "../../../security/credential-key.js";
+useWorkspaceDatabase();
+beforeEach(() => {
+  useMemorySecureKeys({
+    [credentialKey("slack_channel", "bot_token")]: "xoxb-test",
+  });
+  mockHttp().on("slack.com/api/", async ({ url, body }) => {
+    const request = new URL(url);
+    const method = request.pathname.split("/").at(-1)!;
+    try {
+      if (method === "conversations.history") {
+        const ts = request.searchParams.get("latest")!;
+        const blocks = await getSlackMessageBlocks(
+          request.searchParams.get("channel")!,
+          ts,
+        );
+        return Response.json({
+          ok: true,
+          messages: blocks ? [{ ts, blocks }] : [],
+        });
+      }
+      return Response.json(
+        await callSlackApi(method, jsonObjectSchema.parse(body)),
+      );
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+      return Response.json({ ok: false, error: error.message });
+    }
+  });
+});
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
@@ -13,7 +48,6 @@ const callSlackApi = mock(
     ts: "1.0",
   }),
 );
-mock.module("./api.js", () => ({ getSlackMessageBlocks, callSlackApi }));
 
 import {
   APPROVAL_INSTRUCTION_BLOCK_ID_PREFIX,

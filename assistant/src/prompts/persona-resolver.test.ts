@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { deleteContact, upsertContact } from "../contacts/contact-store.js";
@@ -29,21 +29,17 @@ import {
  */
 
 // Captured at module scope: the preload cleans up its env var between suites.
-const PRELOAD_WS = process.env.CADET_WORKSPACE_DIR!;
+const mockWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
 
-// ── Mock state ────────────────────────────────────────────────────
+// ── Guardian fixtures ────────────────────────────────────────────────────
 
-interface GuardianDeliveryStub {
-  channelType: string;
-  address: string;
-  status: string;
-}
+import type { GuardianDelivery } from "@mycadet/gateway-client";
 
-let mockWorkspaceDir: string = "";
-// Gateway guardian delivery cache, keyed by the same source the production
-// peek reads; the guardian's userFile (local INFO) is joined separately via
-// findContactByAddress on the delivery's address.
-let mockGuardianDeliveries: GuardianDeliveryStub[] = [];
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { warmGuardianBindings } from "../contacts/guardian-delivery-reader.js";
+
+let deliveries: GuardianDelivery[] = [];
+useGuardianDeliveryRequests(() => deliveries);
 useWorkspaceDatabase();
 function seedContact(type: string, address: string, userFile: string | null) {
   upsertContact({
@@ -58,61 +54,34 @@ function clearContacts() {
     deleteContact(id);
   }
 }
-// Simulates a cold sync cache: the sync `peek` returns nothing until the async
-// `getGuardianDelivery` warm runs and populates `mockGuardianDeliveries`. The
-// pending list is what the warm reveals.
-let pendingWarmDeliveries: GuardianDeliveryStub[] | null = null;
 
 /**
  * Seed a cadet guardian: a gateway delivery for the cadet channel plus the
  * local contact (by address) carrying its userFile.
  */
-function seedCadetGuardian(userFile: string | null): void {
-  mockGuardianDeliveries = [
-    { channelType: "cadet", address: "cadet:self", status: "active" },
+async function seedCadetGuardian(userFile: string | null) {
+  deliveries = [
+    {
+      channelType: "cadet",
+      contactId: "cadet:self",
+      principalId: "principal-123",
+      address: "cadet:self",
+      status: "active",
+    },
   ];
   seedContact("cadet", "cadet:self", userFile);
+  await warmGuardianBindings();
 }
-
-// ── Mock modules (must precede imports from the module under test) ──
-
-mock.module("../contacts/guardian-delivery-reader.js", () => ({
-  peekCachedGuardianDelivery: (input?: { channelTypes?: string[] }) => {
-    if (!input?.channelTypes) {
-      return mockGuardianDeliveries;
-    }
-    return mockGuardianDeliveries.filter((g) =>
-      input.channelTypes!.includes(g.channelType),
-    );
-  },
-  // Warming the cache: reveals the pending guardian to the sync peek above,
-  // mirroring how the production single-flight read populates the cache key.
-  getGuardianDelivery: async (_input?: { channelTypes?: string[] }) => {
-    if (pendingWarmDeliveries) {
-      mockGuardianDeliveries = pendingWarmDeliveries;
-      pendingWarmDeliveries = null;
-    }
-    return mockGuardianDeliveries;
-  },
-  guardianForChannel: (list: GuardianDeliveryStub[], channelType: string) =>
-    list.find((g) => g.channelType === channelType && g.status === "active"),
-  anyGuardian: (list: GuardianDeliveryStub[]) => list[0],
-}));
-
-// Import AFTER mocks so the module under test binds to the stubbed
-// implementations.
 
 // ── Temp workspace scaffold ───────────────────────────────────────
 
 beforeEach(() => {
-  // The preload owns CADET_WORKSPACE_DIR (a real temp workspace); give this
-  // test a clean one by wiping its contents.
-  mockWorkspaceDir = PRELOAD_WS;
-  rmSync(mockWorkspaceDir, { recursive: true, force: true });
-  mkdirSync(mockWorkspaceDir, { recursive: true });
-  mockGuardianDeliveries = [];
+  // Preserve the migrated databases in the preloaded workspace.
+
+  rmSync(join(mockWorkspaceDir, "users"), { recursive: true, force: true });
+  rmSync(join(mockWorkspaceDir, "USER.md"), { force: true });
+  deliveries = [];
   clearContacts();
-  pendingWarmDeliveries = null;
 });
 
 // ── resolveGuardianPersonaPath ─────────────────────────────────────
@@ -122,8 +91,8 @@ describe("resolveGuardianPersonaPath", () => {
     expect(resolveGuardianPersonaPath()).toBeNull();
   });
 
-  test("returns absolute path when guardian has userFile set", () => {
-    seedCadetGuardian("alice.md");
+  test("returns absolute path when guardian has userFile set", async () => {
+    await seedCadetGuardian("alice.md");
 
     const result = resolveGuardianPersonaPath();
     expect(result).toBe(join(mockWorkspaceDir, "users", "alice.md"));
@@ -132,8 +101,14 @@ describe("resolveGuardianPersonaPath", () => {
   test("falls back to default (null path) on a cold cache, but resolves the guardian after a warm", async () => {
     // Cold start: the guardian binding exists upstream but the sync cache is
     // empty, so a bare sync resolution misses it and falls back to default.
-    pendingWarmDeliveries = [
-      { channelType: "cadet", address: "cadet:self", status: "active" },
+    deliveries = [
+      {
+        channelType: "cadet",
+        contactId: "cadet:self",
+        principalId: "principal-123",
+        address: "cadet:self",
+        status: "active",
+      },
     ];
     seedContact("cadet", "cadet:self", "alice.md");
 
@@ -195,8 +170,8 @@ describe("resolveGuardianPersonaStrict", () => {
     expect(resolveGuardianPersonaStrict()).toBeNull();
   });
 
-  test("returns null when the guardian's own file is missing, even if default.md exists", () => {
-    seedCadetGuardian("alice.md");
+  test("returns null when the guardian's own file is missing, even if default.md exists", async () => {
+    await seedCadetGuardian("alice.md");
 
     // default.md is populated but alice.md is not on disk.
     const usersDir = join(mockWorkspaceDir, "users");
@@ -214,8 +189,8 @@ describe("resolveGuardianPersonaStrict", () => {
     expect(resolveGuardianPersona()).toContain("DefaultName");
   });
 
-  test("returns guardian file content when present", () => {
-    seedCadetGuardian("alice.md");
+  test("returns guardian file content when present", async () => {
+    await seedCadetGuardian("alice.md");
 
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
@@ -236,8 +211,8 @@ describe("resolveGuardianPersonaStrict", () => {
 // (parity with foreground guardian turns), not fall through to default.
 
 describe("resolveUserSlug (guardian trust, no requester identity)", () => {
-  test("guardian trust context without requesterExternalUserId resolves the guardian user file", () => {
-    seedCadetGuardian("alice.md");
+  test("guardian trust context without requesterExternalUserId resolves the guardian user file", async () => {
+    await seedCadetGuardian("alice.md");
 
     const trustContext: TrustContext = {
       sourceChannel: "cadet",
@@ -247,8 +222,8 @@ describe("resolveUserSlug (guardian trust, no requester identity)", () => {
     expect(resolveUserSlug(trustContext)).toBe("alice");
   });
 
-  test("non-guardian trust context without requesterExternalUserId does not borrow the guardian persona", () => {
-    seedCadetGuardian("alice.md");
+  test("non-guardian trust context without requesterExternalUserId does not borrow the guardian persona", async () => {
+    await seedCadetGuardian("alice.md");
 
     const trustContext: TrustContext = {
       sourceChannel: "cadet",
@@ -258,12 +233,13 @@ describe("resolveUserSlug (guardian trust, no requester identity)", () => {
     expect(resolveUserSlug(trustContext)).toBeNull();
   });
 
-  test("guardian identity from the verdict keys the guardian user-file info read", () => {
+  test("guardian identity from the verdict keys the guardian user-file info read", async () => {
     // The verdict-bound guardian is looked up by its address, not by the
     // most-recently-verified channel guardian, so a different channel guardian
     // does not shadow the verdict's binding.
-    seedCadetGuardian("wrong-guardian.md");
+    await seedCadetGuardian("wrong-guardian.md");
     seedContact("telegram", "guardian-tg", "alice.md");
+    await warmGuardianBindings();
 
     const trustContext: TrustContext = {
       sourceChannel: "telegram",
@@ -274,8 +250,8 @@ describe("resolveUserSlug (guardian trust, no requester identity)", () => {
     expect(resolveUserSlug(trustContext)).toBe("alice");
   });
 
-  test("falls back to the channel guardian when the verdict carries no guardian identity", () => {
-    seedCadetGuardian("alice.md");
+  test("falls back to the channel guardian when the verdict carries no guardian identity", async () => {
+    await seedCadetGuardian("alice.md");
 
     const trustContext: TrustContext = {
       sourceChannel: "cadet",
@@ -297,9 +273,9 @@ describe("resolveUserSlug (guardian trust, no requester identity)", () => {
 // through to the guardian file the onboarding profile was written to.
 
 describe("resolveUserSlug (guardian trust WITH requester identity)", () => {
-  test("null-userFile guardian contact falls through to the guardian file, not default", () => {
+  test("null-userFile guardian contact falls through to the guardian file, not default", async () => {
     // Guardian contact exists but has no explicit userFile (post-hatch state).
-    seedCadetGuardian(null);
+    await seedCadetGuardian(null);
     // The requester principal id resolves to that same null-userFile contact.
     seedContact("cadet", "principal-123", null);
 
@@ -313,8 +289,8 @@ describe("resolveUserSlug (guardian trust WITH requester identity)", () => {
     expect(resolveUserSlug(trustContext)).toBe("guardian");
   });
 
-  test("an explicit requester userFile still wins over the guardian fallback", () => {
-    seedCadetGuardian(null);
+  test("an explicit requester userFile still wins over the guardian fallback", async () => {
+    await seedCadetGuardian(null);
     seedContact("cadet", "principal-123", "alice.md");
 
     const trustContext: TrustContext = {
@@ -327,8 +303,8 @@ describe("resolveUserSlug (guardian trust WITH requester identity)", () => {
     expect(resolveUserSlug(trustContext)).toBe("alice");
   });
 
-  test("non-guardian turn with a null-userFile contact does not borrow the guardian persona", () => {
-    seedCadetGuardian(null);
+  test("non-guardian turn with a null-userFile contact does not borrow the guardian persona", async () => {
+    await seedCadetGuardian(null);
     seedContact("cadet", "principal-123", null);
 
     const trustContext: TrustContext = {
@@ -350,11 +326,18 @@ describe("resolveUserSlug (guardian trust WITH requester identity)", () => {
 // guardian instead of silently landing on users/default.md.
 
 describe("resolveUserSlug (guardian bound on a non-cadet channel)", () => {
-  test("falls back to the any-channel guardian when the source channel has none", () => {
-    mockGuardianDeliveries = [
-      { channelType: "telegram", address: "guardian-tg", status: "active" },
+  test("falls back to the any-channel guardian when the source channel has none", async () => {
+    deliveries = [
+      {
+        channelType: "telegram",
+        contactId: "guardian-tg",
+        principalId: "principal-123",
+        address: "guardian-tg",
+        status: "active",
+      },
     ];
     seedContact("telegram", "guardian-tg", "alice.md");
+    await warmGuardianBindings();
 
     const trustContext: TrustContext = {
       sourceChannel: "cadet",
@@ -364,11 +347,18 @@ describe("resolveUserSlug (guardian bound on a non-cadet channel)", () => {
     expect(resolveUserSlug(trustContext)).toBe("alice");
   });
 
-  test("any-channel guardian with no userFile resolves the guardian.md fallback", () => {
-    mockGuardianDeliveries = [
-      { channelType: "telegram", address: "guardian-tg", status: "active" },
+  test("any-channel guardian with no userFile resolves the guardian.md fallback", async () => {
+    deliveries = [
+      {
+        channelType: "telegram",
+        contactId: "guardian-tg",
+        principalId: "principal-123",
+        address: "guardian-tg",
+        status: "active",
+      },
     ];
     seedContact("telegram", "guardian-tg", null);
+    await warmGuardianBindings();
 
     const trustContext: TrustContext = {
       sourceChannel: "cadet",
@@ -387,8 +377,14 @@ describe("resolveUserSlug (guardian bound on a non-cadet channel)", () => {
 
 describe("resolveUserSlug (cold cache, background shape)", () => {
   test("misses on a cold cache, resolves the guardian after the construction-time warm", async () => {
-    pendingWarmDeliveries = [
-      { channelType: "cadet", address: "cadet:self", status: "active" },
+    deliveries = [
+      {
+        channelType: "cadet",
+        contactId: "cadet:self",
+        principalId: "principal-123",
+        address: "cadet:self",
+        status: "active",
+      },
     ];
     seedContact("cadet", "cadet:self", "alice.md");
 
@@ -415,8 +411,8 @@ describe("resolveUserSlug (cold cache, background shape)", () => {
 // falling back to users/default.md.
 
 describe("resolveUserName", () => {
-  test("prefers the Name label from the guardian's own persona file over default.md", () => {
-    seedCadetGuardian("alice.md");
+  test("prefers the Name label from the guardian's own persona file over default.md", async () => {
+    await seedCadetGuardian("alice.md");
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
     writeFileSync(join(usersDir, "alice.md"), "**Name:** Alice\n", "utf-8");
@@ -429,8 +425,8 @@ describe("resolveUserName", () => {
     expect(resolveUserName(mockWorkspaceDir)).toBe("Alice");
   });
 
-  test("reads the onboarding-written Preferred name bullet", () => {
-    seedCadetGuardian("alice.md");
+  test("reads the onboarding-written Preferred name bullet", async () => {
+    await seedCadetGuardian("alice.md");
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
     writeFileSync(
@@ -442,8 +438,8 @@ describe("resolveUserName", () => {
     expect(resolveUserName(mockWorkspaceDir)).toBe("Ali");
   });
 
-  test("reads the scaffold's filled Preferred name/reference line", () => {
-    seedCadetGuardian("alice.md");
+  test("reads the scaffold's filled Preferred name/reference line", async () => {
+    await seedCadetGuardian("alice.md");
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
     writeFileSync(
@@ -455,8 +451,8 @@ describe("resolveUserName", () => {
     expect(resolveUserName(mockWorkspaceDir)).toBe("Alice");
   });
 
-  test("an unfilled scaffold does not swallow the next line and falls back to default.md", () => {
-    seedCadetGuardian("alice.md");
+  test("an unfilled scaffold does not swallow the next line and falls back to default.md", async () => {
+    await seedCadetGuardian("alice.md");
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
     // The bare scaffold: every label present, every value unfilled.
@@ -466,8 +462,8 @@ describe("resolveUserName", () => {
     expect(resolveUserName(mockWorkspaceDir)).toBe("Bob");
   });
 
-  test("a declined_by_user sentinel is not used as a name", () => {
-    seedCadetGuardian("alice.md");
+  test("a declined_by_user sentinel is not used as a name", async () => {
+    await seedCadetGuardian("alice.md");
     const usersDir = join(mockWorkspaceDir, "users");
     mkdirSync(usersDir, { recursive: true });
     writeFileSync(
@@ -498,8 +494,8 @@ function workspacePath(file: string): string {
 }
 
 describe("writeOnboardingSection", () => {
-  test("writes section to guardian persona file when it exists", () => {
-    seedCadetGuardian("alice.md");
+  test("writes section to guardian persona file when it exists", async () => {
+    await seedCadetGuardian("alice.md");
     const guardianPath = workspacePath("users/alice.md");
     mkdirSync(workspacePath("users"), { recursive: true });
     writeFileSync(guardianPath, "# User Profile\n\n- **Name:** Alice\n");
@@ -520,8 +516,8 @@ describe("writeOnboardingSection", () => {
     expect(content).toContain("- **Daily tools:** GitHub, Linear, Slack");
   });
 
-  test("renders user-confirmed research findings as nested bullets", () => {
-    seedCadetGuardian("alice.md");
+  test("renders user-confirmed research findings as nested bullets", async () => {
+    await seedCadetGuardian("alice.md");
     const guardianPath = workspacePath("users/alice.md");
     mkdirSync(workspacePath("users"), { recursive: true });
     writeFileSync(guardianPath, "# User Profile\n\n- **Name:** Alice\n");
@@ -547,7 +543,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("falls back to users/default.md when guardian path is null", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
     mkdirSync(workspacePath("users"), { recursive: true });
     writeFileSync(
@@ -572,7 +568,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("falls back to USER.md when no users/ files exist", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
 
     writeOnboardingSection({
@@ -588,7 +584,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("creates file with header + section when target doesn't exist", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
 
     writeOnboardingSection({
@@ -606,7 +602,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("idempotent: calling twice produces the same file content", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
     const normalized = {
       preferredName: "Alice",
@@ -624,7 +620,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("replaces existing onboarding section with updated data", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
 
     writeOnboardingSection({
@@ -651,7 +647,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("preserves content outside the cloud section", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
     writeFileSync(
       workspacePath("USER.md"),
@@ -672,7 +668,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("omits empty fields", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
 
     writeOnboardingSection({
@@ -688,7 +684,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("omits preferredName when undefined", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
 
     writeOnboardingSection({
@@ -704,7 +700,7 @@ describe("writeOnboardingSection", () => {
   });
 
   test("preserves content after onboarding section when followed by another heading", () => {
-    mockGuardianDeliveries = [];
+    deliveries = [];
     clearContacts();
     writeFileSync(
       workspacePath("USER.md"),

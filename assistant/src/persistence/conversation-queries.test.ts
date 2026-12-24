@@ -6,7 +6,7 @@
  * title `LIKE` arm. Content matching is index-only (no `messages.content`
  * scan fallback): a Qdrant lookup failure and a non-tokenizable query both
  * leave title matches as the only arm, and while content search is
- * unavailable (memory disabled / backfill not yet drained) the lexical index
+ * unavailable (backfill not yet drained) the lexical index
  * is never consulted and only titles can match.
  *
  * The lexical index is mocked at the `conversation-search-lexical` seam so no
@@ -33,20 +33,10 @@ mock.module("./conversation-search-lexical.js", () => ({
   searchMessageIdsLexical: searchMessageIdsLexicalMock,
 }));
 
-// Message-content search is host infrastructure, independent of the memory
-// feature. Control `isMemoryEnabled` so one test can flip it `false` and
-// prove reads ignore it. Spread the real module to preserve its other exports
-// (many modules import from `jobs-store`).
-let memoryEnabled = true;
-const actualJobsStore = await import("./jobs-store.js");
-mock.module("./jobs-store.js", () => ({
-  ...actualJobsStore,
-  isMemoryEnabled: () => memoryEnabled,
-}));
-
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   deleteMemoryCheckpoint,
   LEXICAL_BACKFILL_COMPLETE_KEY,
@@ -148,7 +138,7 @@ afterAll(() => {
 describe("searchConversations · qdrant lexical index", () => {
   beforeEach(() => {
     resetTables();
-    memoryEnabled = true;
+    setConfig("memory", { enabled: true });
     // Content search is available once the index is populated: memory enabled
     // + backfill complete. These tests exercise that post-backfill path.
     markBackfillComplete();
@@ -367,7 +357,7 @@ describe("searchConversations · qdrant lexical index", () => {
     // Message-content search is host infrastructure: indexing runs and reads
     // serve regardless of the memory feature's state, so disabling memory
     // must not degrade search to title-only.
-    memoryEnabled = false;
+    setConfig("memory", { enabled: false });
     const conv = createConversation("Notes");
     insertMessage("m-1", conv.id, "flux capacitor in content only");
     lexicalReturns(["m-1"]);

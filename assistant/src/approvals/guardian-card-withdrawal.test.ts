@@ -9,45 +9,40 @@ import {
 } from "bun:test";
 
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
+import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
 import {
   bridgeState,
   useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type { AssistantEvent } from "../api/index.js";
 import * as surfaces from "../daemon/conversation-surfaces.js";
 import {
   recordApprovalCardDelivery,
   recordGuardianRequestDeliveries,
 } from "../notifications/guardian-delivery-recorder.js";
-import { initializeDb } from "../persistence/db-init.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { withdrawGuardianRequestCards } from "./guardian-card-withdrawal.js";
+const requests = useApprovalCardRequests();
 
-const withdrawSlackApprovalCard = mock(
-  async (_params: Record<string, unknown>) => {},
-);
-mock.module("../messaging/providers/slack/withdraw.js", () => ({
-  withdrawSlackApprovalCard,
-}));
-
-const withdrawDiscordApprovalCard = mock(async (_params: unknown) => undefined);
-mock.module("../messaging/providers/discord/withdraw.js", () => ({
-  withdrawDiscordApprovalCard,
-}));
-
-const withdrawTelegramApprovalCard = mock(
-  async (_params: Record<string, unknown>) => ({ complete: true }),
-);
-mock.module("../messaging/providers/telegram-bot/withdraw.js", () => ({
-  withdrawTelegramApprovalCard,
-}));
-
+import { mockHttp } from "../__tests__/requests-mock.js";
+function rejectKeyboardEdit() {
+  let attempts = 0;
+  mockHttp().on("/editMessageReplyMarkup", () =>
+    ++attempts <= 2
+      ? Response.json(
+          { ok: false, description: "Bad Request: edit rejected" },
+          { status: 400 },
+        )
+      : Response.json({ ok: true, result: true }),
+  );
+}
 // The recorder writes through the gateway client; serve that surface from
 // the in-memory sim the assertions read.
 
 useGuardianRequestStore();
 
-await initializeDb();
+useWorkspaceDatabase();
 
 const PRINCIPAL_ID = "withdrawal-test-principal";
 
@@ -84,9 +79,6 @@ describe("withdrawGuardianRequestCards", () => {
     bridgeState.reset();
     completeSurfaceAndNotify.mockClear();
     markSurfaceCompleted.mockClear();
-    withdrawSlackApprovalCard.mockClear();
-    withdrawTelegramApprovalCard.mockClear();
-    withdrawDiscordApprovalCard.mockClear();
   });
 
   test("withdraws + broadcasts the in-app card when the decision came from another surface", async () => {
@@ -176,15 +168,12 @@ describe("withdrawGuardianRequestCards", () => {
       originChannel: "cadet",
     });
 
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
-    const [params] = withdrawSlackApprovalCard.mock.calls[0];
-    expect(params).toMatchObject({
+    expect(requests("/chat.update")).toHaveLength(1);
+    expect(requests("/chat.update")[0]?.body).toMatchObject({
       channel: "C123",
-      messageTs: "1700000000.0001",
-      status: "denied",
-      decidedByExternalUserId: "U-guardian",
+      ts: "1700000000.0001",
+      text: expect.stringMatching(/Denied.*<@U-guardian>.*<!date/),
     });
-    expect(params).toMatchObject({ decidedAtMs: expect.any(Number) });
   });
 
   test("skips the Slack edit when no channel message id was captured", async () => {
@@ -197,7 +186,7 @@ describe("withdrawGuardianRequestCards", () => {
 
     await withdrawGuardianRequestCards({ request: req, status: "approved" });
 
-    expect(withdrawSlackApprovalCard).not.toHaveBeenCalled();
+    expect(requests("/chat.update")).toHaveLength(0);
   });
 
   test("withdraws every surface (including in-app broadcast) when no origin channel", async () => {
@@ -221,7 +210,7 @@ describe("withdrawGuardianRequestCards", () => {
       `access-request-${req.id}`,
       "Expired",
     );
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
+    expect(requests("/chat.update")).toHaveLength(1);
   });
 
   test("withdraws the Telegram card with a status reply when resolved from another surface", async () => {
@@ -239,13 +228,15 @@ describe("withdrawGuardianRequestCards", () => {
       originChannel: "cadet",
     });
 
-    expect(withdrawSlackApprovalCard).not.toHaveBeenCalled();
-    expect(withdrawTelegramApprovalCard).toHaveBeenCalledTimes(1);
-    expect(withdrawTelegramApprovalCard).toHaveBeenCalledWith({
-      chatId: "T1",
-      messageId: "9",
-      status: "approved",
-      postStatusReply: true,
+    expect(requests("/chat.update")).toHaveLength(0);
+    expect(requests("/editMessageReplyMarkup")).toHaveLength(1);
+    expect(requests("/editMessageReplyMarkup")[0]?.body).toMatchObject({
+      chat_id: "T1",
+      message_id: 9,
+    });
+    expect(requests("/sendMessage")[0]?.body).toMatchObject({
+      chat_id: "T1",
+      text: expect.stringContaining("Approved"),
     });
   });
 
@@ -264,12 +255,15 @@ describe("withdrawGuardianRequestCards", () => {
       originChannel: "cadet",
     });
 
-    expect(withdrawTelegramApprovalCard).not.toHaveBeenCalled();
-    expect(withdrawDiscordApprovalCard).toHaveBeenCalledTimes(1);
-    expect(withdrawDiscordApprovalCard).toHaveBeenCalledWith({
-      guardianUserId: "111222333444555666",
-      messageId: "2001",
-      status: "approved",
+    expect(requests("/editMessageReplyMarkup")).toHaveLength(0);
+    expect(requests("/users/@me/channels")[0]?.body).toMatchObject({
+      recipient_id: "111222333444555666",
+    });
+    expect(
+      requests("/channels/123456789012345678/messages/2001")[0],
+    ).toMatchObject({
+      method: "PATCH",
+      body: { content: expect.stringContaining("Approved"), components: [] },
     });
   });
 
@@ -292,13 +286,11 @@ describe("withdrawGuardianRequestCards", () => {
 
     // The resolver's guardian-facing reply is being delivered in that chat;
     // withdrawal only drops the keyboard.
-    expect(withdrawTelegramApprovalCard).toHaveBeenCalledWith({
-      chatId: "T1",
-      messageId: "9",
-      status: "denied",
-      decidedAction: "reject",
-      postStatusReply: false,
+    expect(requests("/editMessageReplyMarkup")[0]?.body).toMatchObject({
+      chat_id: "T1",
+      message_id: 9,
     });
+    expect(requests("/sendMessage")).toHaveLength(0);
   });
 
   test("posts the Telegram status reply for origin decisions without a guardian-facing resolver reply", async () => {
@@ -321,12 +313,13 @@ describe("withdrawGuardianRequestCards", () => {
       hasOriginGuardianReply: false,
     });
 
-    expect(withdrawTelegramApprovalCard).toHaveBeenCalledWith({
-      chatId: "T1",
-      messageId: "9",
-      status: "approved",
-      decidedAction: "approve_once",
-      postStatusReply: true,
+    expect(requests("/editMessageReplyMarkup")[0]?.body).toMatchObject({
+      chat_id: "T1",
+      message_id: 9,
+    });
+    expect(requests("/sendMessage")[0]?.body).toMatchObject({
+      chat_id: "T1",
+      text: expect.stringContaining("Approved"),
     });
   });
 
@@ -340,13 +333,13 @@ describe("withdrawGuardianRequestCards", () => {
 
     await withdrawGuardianRequestCards({ request: req, status: "approved" });
 
-    expect(withdrawTelegramApprovalCard).not.toHaveBeenCalled();
+    expect(requests("/editMessageReplyMarkup")).toHaveLength(0);
   });
 
   test("is best-effort: a failing surface never blocks the others or throws", async () => {
-    withdrawSlackApprovalCard.mockImplementationOnce(async () => {
-      throw new Error("slack unavailable");
-    });
+    mockHttp().on("chat.update", () =>
+      Response.json({ ok: false, error: "channel_not_found" }),
+    );
     const req = makeRequest();
     bridgeState.seedDelivery({
       requestId: req.id,
@@ -391,7 +384,7 @@ describe("withdrawGuardianRequestCards", () => {
       originChannel: "slack",
     });
 
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
+    expect(requests("/chat.update")).toHaveLength(1);
     expect(completeSurfaceAndNotify).toHaveBeenCalledWith(
       "conv-dm",
       `tool-approval-${req.id}`,
@@ -513,10 +506,8 @@ describe("withdrawGuardianRequestCards", () => {
       "Left unverified",
     );
     // The park action is forwarded so the Slack surface renders it neutrally too.
-    const [params] = withdrawSlackApprovalCard.mock.calls[0];
-    expect(params).toMatchObject({
-      status: "denied",
-      decidedAction: "leave_unverified",
+    expect(requests("/chat.update")[0]?.body).toMatchObject({
+      text: expect.stringContaining("Left unverified"),
     });
   });
 
@@ -553,7 +544,7 @@ describe("withdrawGuardianRequestCards", () => {
       destinationChatId: "T1",
       destinationMessageId: "9",
     });
-    withdrawTelegramApprovalCard.mockResolvedValueOnce({ complete: false });
+    rejectKeyboardEdit();
 
     const result = await withdrawGuardianRequestCards({
       request: req,
@@ -643,7 +634,7 @@ describe("withdrawGuardianRequestCards", () => {
       destinationChatId: "T1",
       destinationMessageId: "9",
     });
-    withdrawTelegramApprovalCard.mockResolvedValueOnce({ complete: false });
+    rejectKeyboardEdit();
 
     const first = await withdrawGuardianRequestCards({
       request: req,
@@ -662,8 +653,8 @@ describe("withdrawGuardianRequestCards", () => {
     byId = new Map(deliveriesFor(req.id).map((d) => [d.id, d.status]));
     expect(byId.get(telegram.id)).toBe("withdrawn");
     // The already-receipted Slack surface was not re-edited.
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
-    expect(withdrawTelegramApprovalCard).toHaveBeenCalledTimes(2);
+    expect(requests("/chat.update")).toHaveLength(1);
+    expect(requests("/editMessageReplyMarkup")).toHaveLength(3);
   });
 });
 describe("recordApprovalCardDelivery", () => {
@@ -702,7 +693,6 @@ describe("recordApprovalCardDelivery", () => {
 describe("recordGuardianRequestDeliveries", () => {
   beforeEach(() => {
     bridgeState.reset();
-    withdrawSlackApprovalCard.mockClear();
   });
 
   test("records each delivery with addressing + status and returns the cadet id", async () => {
@@ -810,7 +800,7 @@ describe("recordGuardianRequestDeliveries", () => {
       ],
     });
 
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
+    expect(requests("/chat.update")).toHaveLength(1);
     const [delivery] = deliveriesFor(req.id);
     expect(delivery.status).toBe("withdrawn");
   });
@@ -829,7 +819,7 @@ describe("recordGuardianRequestDeliveries", () => {
       ],
     });
 
-    expect(withdrawSlackApprovalCard).not.toHaveBeenCalled();
+    expect(requests("/chat.update")).toHaveLength(0);
     const [delivery] = deliveriesFor(req.id);
     expect(delivery.status).toBe("sent");
   });
@@ -884,8 +874,8 @@ describe("recordGuardianRequestDeliveries", () => {
       status: "approved",
       originChannel: "cadet",
     });
-    const [params] = withdrawSlackApprovalCard.mock.calls[0];
-    expect(params).toHaveProperty("messageTs", "1700000000.1234");
+    const params = requests("/chat.update")[0]?.body;
+    expect(params).toHaveProperty("ts", "1700000000.1234");
   });
 });
 

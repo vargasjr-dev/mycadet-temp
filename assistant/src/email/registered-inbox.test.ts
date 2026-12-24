@@ -3,48 +3,28 @@
  * this assistant have a cloud inbox?", read from the cloud
  * email-addresses API (the only writer of managed registrations).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-// ---------------------------------------------------------------------------
-// Mocks, set up before importing the module under test
-// ---------------------------------------------------------------------------
-
-let mockCloudAssistantId: string | null;
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { memorySecureKeyBackend } from "../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
+const connect = useCloudIdentity();
 let mockResponse: { ok: boolean; status: number; body: unknown };
 let mockFetchThrows: boolean;
-let mockCreateThrows: boolean;
+
 let fetchCallCount: number;
 
-mock.module("../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => {
-      if (mockCreateThrows) {
-        throw new Error("credential store unavailable");
-      }
-      return clientStub();
-    },
-  },
-}));
-
-const clientStub = () => ({
-  cloudAssistantId: mockCloudAssistantId,
-  fetch: async (_path: string) => {
-    fetchCallCount += 1;
+beforeEach(() => {
+  connect("assistant-test-id");
+  mockHttp().on("/email-addresses/", () => {
+    fetchCallCount++;
     if (mockFetchThrows) {
       throw new Error("platform unreachable");
     }
-    return {
-      ok: mockResponse.ok,
-      status: mockResponse.status,
-      json: async () => mockResponse.body,
-    };
-  },
+    return Response.json(mockResponse.body, { status: mockResponse.status });
+  });
 });
-
-// ---------------------------------------------------------------------------
-// Import after mocks
-// ---------------------------------------------------------------------------
-
 import { CadetCloudClient } from "../cloud/client.js";
 import {
   invalidateRegisteredInboxCache,
@@ -66,16 +46,20 @@ async function testClient(): Promise<CadetCloudClient> {
 
 describe("resolveRegisteredInbox", () => {
   beforeEach(() => {
-    mockCloudAssistantId = "assistant-test-id";
     mockResponse = { ok: true, status: 200, body: { count: 0, results: [] } };
     mockFetchThrows = false;
-    mockCreateThrows = false;
+
     fetchCallCount = 0;
     invalidateRegisteredInboxCache();
   });
 
   test("unavailable when client creation itself throws", async () => {
-    mockCreateThrows = true;
+    setSecureKeyBackendForTesting({
+      ...memorySecureKeyBackend({}),
+      async get() {
+        throw new Error("credential store unavailable");
+      },
+    });
 
     const state = await resolveRegisteredInbox();
 
@@ -110,7 +94,7 @@ describe("resolveRegisteredInbox", () => {
   });
 
   test("no_platform when platform credentials are missing", async () => {
-    mockCloudAssistantId = null;
+    connect(null);
 
     const state = await resolveRegisteredInbox();
 
@@ -205,10 +189,9 @@ describe("resolveRegisteredInbox", () => {
 
 describe("listEmailAddresses", () => {
   beforeEach(() => {
-    mockCloudAssistantId = "assistant-test-id";
     mockResponse = { ok: true, status: 200, body: { count: 0, results: [] } };
     mockFetchThrows = false;
-    mockCreateThrows = false;
+
     fetchCallCount = 0;
   });
 

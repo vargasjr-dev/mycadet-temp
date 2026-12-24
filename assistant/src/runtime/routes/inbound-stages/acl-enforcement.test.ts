@@ -2,7 +2,7 @@
  * Unit tests for `enforceIngressAcl` consuming the gateway trust verdict.
  *
  * Drives the stage directly with a `sourceMetadata.trustVerdict` and mocks the
- * leaf I/O (contact store, gateway delivery, guardian notification) so the
+ * leaf I/O (gateway delivery, guardian notification) so the
  * ACL decision logic is exercised in isolation.
  *
  * Covers: verdict-sourced member resolution, fail-closed deny on an ABSENT
@@ -19,27 +19,17 @@ import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.
 import { useGatewayRequests } from "../../../__tests__/requests-mock.js";
 import { getObjectProperty } from "../../../util/object.js";
 
-// Track contact-store reads to prove findContactChannel is NOT used on the
-// verdict path.
-const findContactChannelCalls: unknown[] = [];
-mock.module("../../../contacts/contact-store.js", () => ({
-  findContactChannel: (params: unknown) => {
-    findContactChannelCalls.push(params);
-    return null;
-  },
-}));
-
 // Deny copy reads the guardian name from the stamped verdict; this tracker
 // proves no per-deny guardian-delivery IPC fires.
 
+import { useTestDatabases } from "../../../__tests__/helpers/test-database.js";
+// Leave the contacts tables absent so a local lookup fails instead of
+// quietly returning an empty result on a verdict-only path.
+const open = useTestDatabases();
+beforeEach(() => {
+  open("main");
+});
 const gateway = useGatewayRequests();
-
-mock.module("../../../prompts/user-reference.js", () => ({
-  resolveGuardianName: (displayName?: string | null) =>
-    displayName && displayName.trim().length > 0
-      ? displayName.trim()
-      : "my human",
-}));
 
 const deliverReplyCalls: Array<{ url: string; payload: unknown }> = [];
 useChannelDeliveries(async (url: string, payload: unknown) => {
@@ -126,7 +116,6 @@ function withVerdict(
 
 beforeEach(() => {
   gatewaySessions.reset();
-  findContactChannelCalls.length = 0;
   deliverReplyCalls.length = 0;
   accessRequestCalls.length = 0;
   approvalHandshakeForTest = false;
@@ -144,8 +133,6 @@ describe("enforceIngressAcl — verdict-sourced member resolution", () => {
     expect(result.resolvedMember).not.toBeNull();
     expect(result.resolvedMember!.status).toBe("active");
     expect(result.resolvedMember!.policy).toBe("allow");
-    // Member came from the verdict, never the local contact store.
-    expect(findContactChannelCalls.length).toBe(0);
   });
 
   test("guardian verdict is admitted purely from the verdict (empty contact store)", async () => {
@@ -160,7 +147,6 @@ describe("enforceIngressAcl — verdict-sourced member resolution", () => {
     expect(result.earlyResponse).toBeUndefined();
     expect(result.resolvedMember).not.toBeNull();
     expect(result.resolvedMember!.status).toBe("active");
-    expect(findContactChannelCalls.length).toBe(0);
   });
 
   test("member-less guardian verdict fails safe: denied with no stranger-lane side effects", async () => {
@@ -407,7 +393,6 @@ describe("enforceIngressAcl — fail-closed on absent verdict", () => {
     // Fail-closed deny short-circuits BEFORE any intercept or onboarding.
     expect(deliverReplyCalls.length).toBe(0);
     expect(accessRequestCalls.length).toBe(0);
-    expect(findContactChannelCalls.length).toBe(0);
   });
 
   test("no sourceMetadata at all → not_a_member deny", async () => {
@@ -439,7 +424,6 @@ describe("enforceIngressAcl — fail-closed on resolutionFailed verdict", () => 
     // Distinct from a stranger: no onboarding or guardian notification fires.
     expect(deliverReplyCalls.length).toBe(0);
     expect(accessRequestCalls.length).toBe(0);
-    expect(findContactChannelCalls.length).toBe(0);
   });
 
   test("real unknown stranger (no resolutionFailed) still enters the stranger lane", async () => {

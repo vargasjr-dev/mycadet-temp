@@ -1,4 +1,15 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+import { runCliCommand } from "../__tests__/cli-test-harness.js";
+const ipc = useCliRequests();
+import { captureTimeoutDelays } from "../../../__tests__/helpers/timeout-delays.js";
+import { exitCodeFromIpcResult } from "../../../ipc/cli-client.js";
+let expire: (() => void) | undefined;
+const delays = captureTimeoutDelays((ms, fire) => {
+  if (ms === 120_000) {
+    expire = fire;
+  }
+});
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 
@@ -10,7 +21,6 @@ import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.
 const ipcCalls: Array<{
   method: string;
   params: Record<string, unknown>;
-  opts?: Record<string, unknown>;
 }> = [];
 let ipcResult: Record<string, unknown> = {
   ok: true,
@@ -23,26 +33,15 @@ let ipcResult: Record<string, unknown> = {
   },
 };
 
-const actualCliClient = await import("../../../ipc/cli-client.js");
-mock.module("../../../ipc/cli-client.js", () => ({
-  ...actualCliClient,
-  cliIpcCall: async (
-    method: string,
-    params: Record<string, unknown>,
-    opts?: Record<string, unknown>,
-  ) => {
-    ipcCalls.push({ method, params, ...(opts ? { opts } : {}) });
-    return ipcResult;
-  },
-}));
-
-// Imported after the mock is installed, so the command module under test
-// binds the stubbed IPC call rather than the real one.
-const { runCliCommand } = await import("../__tests__/cli-test-harness.js");
 const { registerChannelsCommand } = await import("./index.js");
 
 beforeEach(() => {
+  expire = undefined;
   ipcCalls.length = 0;
+  ipc.on("channels_send_post", ({ method, params }) => {
+    ipcCalls.push({ method, params: jsonObjectSchema.parse(params) });
+    return ipcResult;
+  });
   ipcResult = {
     ok: true,
     result: {
@@ -121,7 +120,7 @@ describe("the request the command makes", () => {
 
   test("waits longer than the IPC default, since the send itself retries", async () => {
     await runSend(["slack", "C0123456789", "--text", "hi"]);
-    expect(ipcCalls[0]!.opts).toMatchObject({ timeoutMs: 120_000 });
+    expect(delays).toContain(120_000);
   });
 
   test("refuses an empty text before it sends anything", async () => {
@@ -184,14 +183,16 @@ describe("what the command reports", () => {
       statusCode: 400,
     };
     const r = await runSend(["email", "someone", "--text", "hello"]);
-    expect(r.exitCode).toBe(
-      actualCliClient.exitCodeFromIpcResult({ statusCode: 400 }),
-    );
+    expect(r.exitCode).toBe(exitCodeFromIpcResult({ statusCode: 400 }));
     expect(r.stderr).toContain("not addressable");
   });
 
   test("a timeout is reported as an unknown outcome, not a failure to retry", async () => {
-    ipcResult = { ok: false, error: "Request timed out", timedOut: true };
+    ipc.on("channels_send_post", () => {
+      expect(expire).toBeDefined();
+      expire?.();
+      return {};
+    });
     const r = await runSend(["slack", "C0123456789", "--text", "hello"]);
     expect(r.stderr).toContain("may still be in flight");
     expect(r.stderr).toContain("before sending again");

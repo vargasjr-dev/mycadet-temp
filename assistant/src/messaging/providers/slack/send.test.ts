@@ -1,3 +1,27 @@
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../../__tests__/requests-mock.js";
+import { credentialKey } from "../../../security/credential-key.js";
+useWorkspaceDatabase();
+beforeEach(() => {
+  useMemorySecureKeys({
+    [credentialKey("slack_channel", "bot_token")]: "xoxb-test",
+  });
+  mockHttp().on("slack.com/api/", async ({ url, body }) => {
+    const request = new URL(url);
+    const method = request.pathname.split("/").at(-1)!;
+    try {
+      return Response.json(
+        await callSlackApiMock(method, jsonObjectSchema.parse(body)),
+      );
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+      return Response.json({ ok: false, error: error.message });
+    }
+  });
+});
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { KnownBlock } from "@slack/types";
@@ -11,29 +35,7 @@ type CallSlackApi = typeof import("./api.js").callSlackApi;
 
 const callSlackApiMock = mock<CallSlackApi>(async () => ({ ok: true }));
 
-// Spread the real module so a factory listing only what today's tests touch
-// cannot break the next import send.ts adds; the stubs below then override
-// exactly the calls this suite asserts on.
-const actualSlackApi = await import("./api.js");
-
-mock.module("./api.js", () => ({
-  ...actualSlackApi,
-  callSlackApi: callSlackApiMock,
-  callSlackApiForm: async () => ({}),
-  completeSlackUpload: async () => {},
-  uploadToSlackUrl: async () => {},
-  startSlackStream: (params: { markdownText?: string }) =>
-    callSlackApiMock("chat.startStream", { ...params }),
-  appendSlackStream: (params: { markdownText?: string }) =>
-    callSlackApiMock("chat.appendStream", { ...params }),
-  stopSlackStream: (params: { markdownText?: string }) =>
-    callSlackApiMock("chat.stopStream", { ...params }),
-}));
-
-// The real error class: send.ts branches on `instanceof SlackApiError` from
-// the (unmocked) shared transport, so thrown test errors must be real
-// instances or every branch under test would silently take the generic path.
-const { SlackApiError } = await import("./web-api-transport.js");
+import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 const {
   sendSlackAgentSessionStatus,
   describeSlackReactionEmoji,
@@ -195,7 +197,7 @@ describe("sendSlackReaction", () => {
 
   test("already_reacted reads as success: the end state holds", async () => {
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("already_reacted");
+      throw new Error("already_reacted");
     });
     const result = await sendSlackReaction("C1", "tada", "123.456", "add");
     expect(result).toEqual({ ok: true });
@@ -203,7 +205,7 @@ describe("sendSlackReaction", () => {
 
   test("any other failure reports ok false without throwing", async () => {
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("channel_not_found");
+      throw new Error("channel_not_found");
     });
     const result = await sendSlackReaction("C1", "tada", "123.456", "add");
     expect(result).toEqual({ ok: false });
@@ -229,7 +231,7 @@ describe("updateSlackMessage", () => {
   test("retries chat.update without blocks on invalid_blocks instead of posting a duplicate", async () => {
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("invalid_blocks");
+        throw new Error("invalid_blocks");
       })
       .mockImplementationOnce(async () => ({ ok: true, ts: messageTs }));
 
@@ -258,10 +260,10 @@ describe("updateSlackMessage", () => {
   test("throws when the no-block update retry also fails, never posting a duplicate", async () => {
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("invalid_blocks");
+        throw new Error("invalid_blocks");
       })
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("message_not_found");
+        throw new Error("message_not_found");
       });
 
     await expect(
@@ -278,7 +280,7 @@ describe("updateSlackMessage", () => {
 
   test("throws on a transient chat.update failure instead of posting a duplicate", async () => {
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("internal_error");
+      throw new Error("internal_error");
     });
 
     await expect(
@@ -298,7 +300,7 @@ describe("updateSlackMessage", () => {
     // post a fresh one — re-delivery is owned by the delivery layer, which
     // would otherwise double-post.
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("message_not_found");
+      throw new Error("message_not_found");
     });
 
     await expect(
@@ -325,7 +327,7 @@ describe("sendSlackReply post path", () => {
   test("retries chat.postMessage without blocks on invalid_blocks", async () => {
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("invalid_blocks");
+        throw new Error("invalid_blocks");
       })
       .mockImplementationOnce(async () => ({
         ok: true,
@@ -361,7 +363,7 @@ describe("sendSlackReply post path", () => {
     // `msg_blocks_too_long`, not `invalid_blocks`; it must still degrade to text.
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("msg_blocks_too_long");
+        throw new Error("msg_blocks_too_long");
       })
       .mockImplementationOnce(async () => ({
         ok: true,
@@ -386,7 +388,7 @@ describe("sendSlackReply post path", () => {
     // Errors unrelated to the Block Kit payload (here `channel_not_found`) must
     // propagate, not trigger a wasteful block-free retry.
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("channel_not_found");
+      throw new Error("channel_not_found");
     });
 
     await expect(
@@ -419,7 +421,7 @@ describe("sendSlackReply approval fallback", () => {
     // carry the reply instructions so the recipient can still act.
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("invalid_blocks");
+        throw new Error("invalid_blocks");
       })
       .mockImplementationOnce(async () => ({
         ok: true,
@@ -442,7 +444,7 @@ describe("sendSlackReply approval fallback", () => {
   test("retry text is unchanged when it already contains the instructions", async () => {
     callSlackApiMock
       .mockImplementationOnce(async () => {
-        throw new SlackApiError("msg_blocks_too_long");
+        throw new Error("msg_blocks_too_long");
       })
       .mockImplementationOnce(async () => ({
         ok: true,
@@ -462,7 +464,7 @@ describe("sendSlackReply approval fallback", () => {
     // A block-free approval with no reply instructions gives the recipient no
     // way to respond — fail the delivery instead so it surfaces as an error.
     callSlackApiMock.mockImplementationOnce(async () => {
-      throw new SlackApiError("invalid_blocks");
+      throw new Error("invalid_blocks");
     });
 
     await expect(
@@ -499,7 +501,7 @@ describe("sendSlackStreamOp", () => {
       (call) => call[0] === "chat.appendStream",
     );
     expect(calls).toHaveLength(1);
-    expect(calls[0]![1]).toHaveProperty("markdownText", appended);
+    expect(calls[0]![1]).toHaveProperty("markdown_text", appended);
   });
 
   test("a plan that moved with no new words still reaches the message", async () => {
@@ -519,11 +521,11 @@ describe("sendSlackStreamOp", () => {
     expect(calls).toHaveLength(1);
     const body = z
       .looseObject({
-        markdownText: z.string().optional(),
-        tasks: z.unknown().optional(),
+        markdown_text: z.string().optional(),
+        chunks: z.array(z.unknown()).optional(),
       })
       .parse(calls[0]![1]);
-    expect(body.markdownText).toBeUndefined();
-    expect(body.tasks).toBeDefined();
+    expect(body.markdown_text).toBeUndefined();
+    expect(body.chunks?.length).toBeGreaterThan(0);
   });
 });

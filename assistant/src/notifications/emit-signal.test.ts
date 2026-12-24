@@ -22,7 +22,8 @@ const createEventMock = mock();
 const setEventDedupeKeyMock = mock();
 type DispatchDecision = typeof import("./runtime-dispatch.js").dispatchDecision;
 const dispatchDecisionMock = mock<DispatchDecision>();
-const isCloudClientConfiguredMock = mock();
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+const connectCloud = useCloudIdentity();
 const writeNotificationInboxItemForSignalMock = mock(
   async (..._args: unknown[]) => null,
 );
@@ -99,17 +100,6 @@ mock.module("./runtime-dispatch.js", () => ({
     dispatchDecisionMock(...args),
 }));
 
-mock.module("../cloud/client.js", () => ({
-  // The adapter import graph needs the class symbol; nothing in these tests
-  // dispatches through it.
-  CadetCloudClient: class {
-    static async create(): Promise<null> {
-      return null;
-    }
-  },
-  isCloudClientConfigured: isCloudClientConfiguredMock,
-}));
-
 import {
   classifyNotificationReceipt,
   emitNotificationSignal,
@@ -128,7 +118,6 @@ beforeEach(() => {
   createEventMock.mockReset();
   setEventDedupeKeyMock.mockReset();
   dispatchDecisionMock.mockReset();
-  isCloudClientConfiguredMock.mockReset();
 
   createEventMock.mockReturnValue({ id: "evt-1" });
   runDeterministicChecksMock.mockResolvedValue({ passed: true });
@@ -137,7 +126,7 @@ beforeEach(() => {
     reason: "ok",
     deliveryResults: [],
   });
-  isCloudClientConfiguredMock.mockResolvedValue(true);
+  connectCloud();
   enforceRoutingIntentMock.mockImplementation((decision) => decision);
 });
 
@@ -772,7 +761,7 @@ describe("high/critical urgency channel force", () => {
   });
 
   test("forces only cadet when the cloud client is not configured", async () => {
-    isCloudClientConfiguredMock.mockResolvedValue(false);
+    connectCloud(null);
     evaluateSignalMock.mockResolvedValue(makeDecision({}));
 
     await emitWithUrgency("high");
@@ -1094,7 +1083,7 @@ describe("emitNotificationSignal dedupe claim on failure", () => {
 
   beforeEach(() => {
     deliverableChannels = ["cadet"];
-    isCloudClientConfiguredMock.mockResolvedValue(false);
+    connectCloud(null);
     createEventMock.mockImplementation(createEvent);
     setEventDedupeKeyMock.mockImplementation(setEventDedupeKey);
     runDeterministicChecksMock.mockImplementation(runDeterministicChecks);

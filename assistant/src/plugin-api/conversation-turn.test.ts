@@ -6,15 +6,7 @@
  * message and the metadata stamped on it, the channel binding) is what
  * production wrote, not a stub mirroring what production is believed to do.
  */
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
   createMockProvider,
@@ -75,20 +67,14 @@ createConnection(getDb(), {
   auth: { type: "api_key", credential: "credential/test/api_key" },
 });
 
-// The SSE fan-out is the one collaborator with nowhere to write in a test —
-// every publish the turn makes (including the list invalidations asserted
-// below, which reach clients through the real `resource-sync-events`) funnels
-// through here.
+import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 const broadcasts: AssistantEvent[] = [];
-mock.module(
-  "../runtime/assistant-event-hub.js",
-  (): Partial<typeof import("../runtime/assistant-event-hub.js")> => ({
-    broadcastMessage: (msg: AssistantEvent) => {
-      broadcasts.push(msg);
-    },
+beforeEach(() =>
+  setBroadcastOverrideForTesting((msg) => {
+    broadcasts.push(msg);
   }),
 );
-
+afterEach(() => setBroadcastOverrideForTesting());
 let inboundTrustResult: InboundTrustReadResult = {
   ok: true,
   verdict: {

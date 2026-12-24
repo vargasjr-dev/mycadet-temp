@@ -1,35 +1,16 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { installFastTimers } from "../../__tests__/fast-timers.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { saveRawConfig } from "../../config/loader.js";
-
-// ── Mock logger ──────────────────────────────────────────────────────────────
-
-// ── Mock sleep so retry tests don't slow down the suite ──────────────────────
-
-let onRetrySleep: () => Promise<void> = async () => {};
-mock.module("../../util/retry.js", () => ({
-  sleep: async (_ms: number): Promise<void> => onRetrySleep(),
-  isRetryableStatus: (status: number): boolean =>
-    status === 429 || status >= 500,
-  isRetryableNetworkError: (error: unknown): boolean => {
-    if (!(error instanceof Error)) {
-      return false;
-    }
-    const codes = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE"]);
-    const code = "code" in error ? error.code : undefined;
-    if (typeof code === "string" && codes.has(code)) {
-      return true;
-    }
-    if (error.cause instanceof Error) {
-      const causeCode = "code" in error.cause ? error.cause.code : undefined;
-      if (typeof causeCode === "string" && codes.has(causeCode)) {
-        return true;
-      }
-    }
-    return false;
-  },
-}));
+let restoreTimers: () => void;
+beforeEach(() => {
+  restoreTimers = installFastTimers(() => {
+    onRetrySleep();
+  });
+});
+afterEach(() => restoreTimers());
+let onRetrySleep: () => void = () => {};
 
 // ── CadetCloudClient mock state ──────────────────────────────────────────
 
@@ -129,7 +110,7 @@ describe("CloudPushAdapter", () => {
     fetchResponses.length = 0;
     fetchErrors.length = 0;
     clientAvailable = true;
-    onRetrySleep = async () => {};
+    onRetrySleep = () => {};
     onClientCreation = async () => {};
   });
 
@@ -171,7 +152,7 @@ describe("CloudPushAdapter", () => {
         status: 503,
         body: accepted ? '{"accepted_platforms":["ios"]}' : "{}",
       });
-      onRetrySleep = async () => {
+      onRetrySleep = () => {
         saveRawConfig({ notifications: { newMessageEnabled: false } });
       };
       const result = await new CloudPushAdapter().send(

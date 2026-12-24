@@ -1,13 +1,74 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { ApprovalUIMetadata } from "@mycadet/gateway-client";
+import { z } from "zod";
 
 import { useAttachments } from "../../../__tests__/helpers/attachments.js";
-import { initializeDb } from "../../../persistence/db-init.js";
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../../__tests__/requests-mock.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
+import { credentialKey } from "../../../security/credential-key.js";
 import type { CallbackContext } from "../channel-transport.js";
 
-await initializeDb();
+useWorkspaceDatabase();
+beforeEach(() => {
+  useMemorySecureKeys({
+    [credentialKey("whatsapp", "phone_number_id")]: "test-id",
+    [credentialKey("whatsapp", "access_token")]: "test-token",
+  });
+  const http = mockHttp();
+  http.on("/test-id/media", ({ body }) => {
+    if (!(body instanceof FormData)) {
+      throw new Error("Expected multipart upload");
+    }
+    const blob = body.get("file");
+    if (!(blob instanceof File)) {
+      throw new Error("Expected file");
+    }
+    uploads.push({
+      blob,
+      filename: blob.name,
+      mimeType: String(body.get("type")),
+    });
+    if (rejectUploadOf.has(blob.name)) {
+      return Response.json(
+        { error: { message: "invalid file" } },
+        { status: 400 },
+      );
+    }
+    return Response.json({ id: "media-" + uploads.length });
+  });
+  http.on("/test-id/messages", ({ body }) => {
+    const message = z
+      .looseObject({ type: z.string(), to: z.string() })
+      .parse(body);
+    const data = message[message.type];
+    if (message.type === "text") {
+      sent.push({
+        kind: "text",
+        body: z.object({ body: z.string() }).parse(data).body,
+      });
+    } else if (message.type === "interactive") {
+      sent.push({
+        kind: "interactive",
+        body: z.object({ body: z.object({ text: z.string() }) }).parse(data)
+          .body.text,
+      });
+    } else {
+      const { id, filename } = z
+        .object({ id: z.string(), filename: z.string().optional() })
+        .parse(data);
+      mediaMessages.push({
+        to: message.to,
+        mediaType: message.type,
+        mediaId: id,
+        filename,
+      });
+    }
+    return Response.json(apiResult());
+  });
+});
 const { storeHolds, watchReads } = useAttachments();
 
 // The Cloud API answers every accepted send with the id it assigned. The stubs
@@ -37,37 +98,6 @@ function apiResult() {
     messages: [{ id: `wamid.${nextId++}` }],
   };
 }
-
-mock.module("./api.js", () => ({
-  sendWhatsAppTextMessage: async (_to: string, text: string) => {
-    sent.push({ kind: "text", body: text });
-    return apiResult();
-  },
-  sendWhatsAppInteractiveMessage: async (_to: string, body: string) => {
-    sent.push({ kind: "interactive", body });
-    return apiResult();
-  },
-  sendWhatsAppMediaMessage: async (
-    to: string,
-    mediaType: string,
-    mediaId: string,
-    filename?: string,
-  ) => {
-    mediaMessages.push({ to, mediaType, mediaId, filename });
-    return apiResult();
-  },
-  uploadWhatsAppMedia: async (
-    blob: Blob,
-    filename: string,
-    mimeType: string,
-  ) => {
-    uploads.push({ blob, filename, mimeType });
-    if (rejectUploadOf.has(filename)) {
-      throw new Error("WhatsApp API error (400): invalid media");
-    }
-    return { id: `media-${uploads.length}` };
-  },
-}));
 
 const { sendWhatsAppAttachments, sendWhatsAppReply } =
   await import("./send.js");
@@ -206,8 +236,8 @@ describe("sendWhatsAppAttachments", () => {
     expect(await uploads[0]?.blob.text()).toBe("jpg");
     // Each message references the id its own upload returned.
     expect(mediaMessages).toEqual([
-      { to: TO, mediaType: "image", mediaId: "media-1", filename: "photo.jpg" },
-      { to: TO, mediaType: "video", mediaId: "media-2", filename: "clip.mp4" },
+      { to: TO, mediaType: "image", mediaId: "media-1" },
+      { to: TO, mediaType: "video", mediaId: "media-2" },
       {
         to: TO,
         mediaType: "document",

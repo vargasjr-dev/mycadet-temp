@@ -12,53 +12,19 @@
  *   - delete forwards the caller's force choice to the daemon client
  *   - an in-use refusal points at the --force escape hatch
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
-import type {
-  deleteSecureKeyViaDaemon,
-  setSecureKeyViaDaemon,
-} from "../lib/daemon-credential-client.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
-
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
-
-interface DeleteResultStub {
-  result: "deleted" | "not-found" | "error";
-  error?: string;
-  code?: string;
-}
-
-const mockSetSecureKeyViaDaemon = mock<typeof setSecureKeyViaDaemon>(() =>
-  Promise.resolve({ ok: true }),
-);
-const mockDeleteSecureKeyViaDaemon = mock<typeof deleteSecureKeyViaDaemon>(
-  (): Promise<DeleteResultStub> => Promise.resolve({ result: "deleted" }),
-);
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-mock.module("../lib/daemon-credential-client.js", () => ({
-  setSecureKeyViaDaemon: mockSetSecureKeyViaDaemon,
-  deleteSecureKeyViaDaemon: mockDeleteSecureKeyViaDaemon,
-}));
-
-// ---------------------------------------------------------------------------
-// Setup
-// ---------------------------------------------------------------------------
-
+const ipc = useCliRequests();
 let savedConversationId: string | undefined;
 let savedSkillContextJson: string | undefined;
 
 beforeEach(() => {
   // Any stray direct secure-keys write lands in memory, not the vault.
   useMemorySecureKeys();
-  mockSetSecureKeyViaDaemon.mockClear();
-  mockDeleteSecureKeyViaDaemon.mockClear();
+  ipc.on(/^secrets_(add|delete)$/, { ok: true, result: { success: true } });
   savedConversationId = process.env.__CONVERSATION_ID;
   savedSkillContextJson = process.env.__SKILL_CONTEXT_JSON;
   delete process.env.__CONVERSATION_ID;
@@ -105,7 +71,7 @@ describe("assistant keys set (agent-shell guard)", () => {
       "sk-inline-secret",
     );
 
-    expect(mockSetSecureKeyViaDaemon).not.toHaveBeenCalled();
+    expect(ipc.calls()).toEqual([]);
     expect(exitCode).toBe(1);
     expect(stderr).toContain("own terminal");
     expect(stderr).toContain("--generated");
@@ -123,7 +89,7 @@ describe("assistant keys set (agent-shell guard)", () => {
       "sk-inline-secret",
     );
 
-    expect(mockSetSecureKeyViaDaemon).not.toHaveBeenCalled();
+    expect(ipc.calls()).toEqual([]);
     expect(exitCode).toBe(1);
     expect(stderr).toContain("own terminal");
   });
@@ -139,11 +105,18 @@ describe("assistant keys set (agent-shell guard)", () => {
       "--generated",
     );
 
-    expect(mockSetSecureKeyViaDaemon).toHaveBeenCalledTimes(1);
-    const [type, provider, value] = mockSetSecureKeyViaDaemon.mock.calls[0];
-    expect(type).toBe("api_key");
-    expect(provider).toBe("acme");
-    expect(value).toBe("machine-obtained-value");
+    expect(ipc.calls()).toEqual([
+      {
+        method: "secrets_add",
+        params: {
+          body: {
+            type: "api_key",
+            name: "acme",
+            value: "machine-obtained-value",
+          },
+        },
+      },
+    ]);
     expect(exitCode).toBe(0);
   });
 
@@ -155,11 +128,14 @@ describe("assistant keys set (agent-shell guard)", () => {
       "user-terminal-value",
     );
 
-    expect(mockSetSecureKeyViaDaemon).toHaveBeenCalledTimes(1);
-    const [type, provider, value] = mockSetSecureKeyViaDaemon.mock.calls[0];
-    expect(type).toBe("api_key");
-    expect(provider).toBe("acme");
-    expect(value).toBe("user-terminal-value");
+    expect(ipc.calls()).toEqual([
+      {
+        method: "secrets_add",
+        params: {
+          body: { type: "api_key", name: "acme", value: "user-terminal-value" },
+        },
+      },
+    ]);
     expect(exitCode).toBe(0);
   });
 });
@@ -175,11 +151,12 @@ describe("assistant keys delete (in-use guard)", () => {
     const { exitCode } = await runKeysCommand("keys", "delete", "acme");
 
     // THEN the daemon is asked for a non-forced delete
-    expect(mockDeleteSecureKeyViaDaemon).toHaveBeenCalledTimes(1);
-    const [type, provider, force] = mockDeleteSecureKeyViaDaemon.mock.calls[0];
-    expect(type).toBe("api_key");
-    expect(provider).toBe("acme");
-    expect(force).toBe(false);
+    expect(ipc.calls()).toEqual([
+      {
+        method: "secrets_delete",
+        params: { body: { type: "api_key", name: "acme" } },
+      },
+    ]);
     expect(exitCode).toBe(0);
   });
 
@@ -195,21 +172,19 @@ describe("assistant keys delete (in-use guard)", () => {
 
     expect(exitCode).toBe(0);
     // THEN the daemon receives the force flag
-    const [, , force] = mockDeleteSecureKeyViaDaemon.mock.calls[0];
-    expect(force).toBe(true);
+    expect(ipc.lastCall("secrets_delete")?.params).toEqual({
+      body: { type: "api_key", name: "acme", force: true },
+    });
   });
 
   test("names dependent connections and points at --force when refused", async () => {
     // GIVEN a key an LLM provider connection resolves its auth through
-    mockDeleteSecureKeyViaDaemon.mockImplementationOnce(
-      (): Promise<DeleteResultStub> =>
-        Promise.resolve({
-          result: "error",
-          code: "CREDENTIAL_IN_USE",
-          error:
-            'Credential credential/acme/api_key is in use by connection "acme-router".',
-        }),
-    );
+    ipc.on("secrets_delete", {
+      ok: false,
+      errorCode: "CREDENTIAL_IN_USE",
+      error:
+        'Credential credential/acme/api_key is in use by connection "acme-router".',
+    });
     const exitCalls: number[] = [];
     const origExit = process.exit;
     process.exit = (code?: number | string | null): never => {

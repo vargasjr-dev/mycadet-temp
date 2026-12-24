@@ -1,126 +1,16 @@
 import assert from "node:assert/strict";
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-// Only mock sleep so retries complete instantly; keep real retry logic.
-// NOTE: We must NOT use `await import()` inside mock.module — it deadlocks
-// bun's module resolver. Instead, inline the real exports and only replace sleep.
-const sleepSpy = mock((_ms: number) => Promise.resolve());
-
-mock.module("./retry.js", () => {
-  const DEFAULT_MAX_RETRIES = 3;
-  const DEFAULT_BASE_DELAY_MS = 1000;
-
-  function computeRetryDelay(
-    attempt: number,
-    baseDelayMs = DEFAULT_BASE_DELAY_MS,
-  ): number {
-    const cap = baseDelayMs * Math.pow(2, attempt);
-    const half = cap / 2;
-    return half + Math.random() * half;
-  }
-
-  function parseRetryAfterMs(value: string): number | undefined {
-    const seconds = Number(value);
-    if (!isNaN(seconds)) {
-      return seconds * 1000;
-    }
-    const dateMs = Date.parse(value);
-    if (!isNaN(dateMs)) {
-      return Math.max(0, dateMs - Date.now());
-    }
-    return undefined;
-  }
-
-  function getHttpRetryDelay(
-    response: Response,
-    attempt: number,
-    baseDelayMs = DEFAULT_BASE_DELAY_MS,
-  ): number {
-    const retryAfter = response.headers.get("retry-after");
-    if (retryAfter) {
-      const parsed = parseRetryAfterMs(retryAfter);
-      if (parsed !== undefined) {
-        return parsed;
-      }
-    }
-    const effectiveBase = attempt === 0 ? baseDelayMs * 2 : baseDelayMs;
-    return Math.max(baseDelayMs, computeRetryDelay(attempt, effectiveBase));
-  }
-
-  function isRetryableStatus(status: number): boolean {
-    return status === 429 || status >= 500;
-  }
-
-  const RETRYABLE_NETWORK_MESSAGE_PATTERNS = [
-    /socket.*closed unexpectedly/i,
-    /socket hang up/i,
-  ];
-
-  function isRetryableNetworkError(error: unknown): boolean {
-    if (!(error instanceof Error)) {
-      return false;
-    }
-    const retryableCodes = new Set([
-      "ECONNRESET",
-      "ECONNREFUSED",
-      "ETIMEDOUT",
-      "EPIPE",
-    ]);
-    const code = "code" in error ? error.code : undefined;
-    if (typeof code === "string" && retryableCodes.has(code)) {
-      return true;
-    }
-    if (error.cause instanceof Error) {
-      const causeCode = "code" in error.cause ? error.cause.code : undefined;
-      if (typeof causeCode === "string" && retryableCodes.has(causeCode)) {
-        return true;
-      }
-    }
-    if (RETRYABLE_NETWORK_MESSAGE_PATTERNS.some((p) => p.test(error.message))) {
-      return true;
-    }
-    const cause = error.cause;
-    if (
-      cause instanceof Error &&
-      RETRYABLE_NETWORK_MESSAGE_PATTERNS.some((p) => p.test(cause.message))
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  function extractRetryAfterMs(headers: unknown): number | undefined {
-    if (!headers) {
-      return undefined;
-    }
-    let raw: unknown;
-    if (typeof headers === "object") {
-      if ("get" in headers && typeof headers.get === "function") {
-        raw = headers.get("retry-after");
-      } else if ("retry-after" in headers) {
-        raw = headers["retry-after"];
-      }
-    }
-    if (typeof raw === "string") {
-      return parseRetryAfterMs(raw);
-    }
-    return undefined;
-  }
-
-  return {
-    DEFAULT_MAX_RETRIES,
-    DEFAULT_BASE_DELAY_MS,
-    computeRetryDelay,
-    parseRetryAfterMs,
-    getHttpRetryDelay,
-    isRetryableStatus,
-    isRetryableNetworkError,
-    extractRetryAfterMs,
-    sleep: sleepSpy,
-    abortableSleep: () => Promise.resolve(),
-  };
-});
-
+import { installFastTimers } from "../__tests__/fast-timers.js";
+const delays: number[] = [];
+function useFastRetries() {
+  let restore: () => void;
+  beforeEach(() => {
+    delays.length = 0;
+    restore = installFastTimers((ms) => delays.push(ms));
+  });
+  afterEach(() => restore());
+}
 import { malformedToolCallError } from "../providers/malformed-tool-call.js";
 import { RetryProvider } from "../providers/retry.js";
 import { createStreamTimeout } from "../providers/stream-timeout.js";
@@ -196,6 +86,7 @@ function makeFailing(
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — rate limit backoff", () => {
+  useFastRetries();
   test("retries on 429 and succeeds after transient rate limit", async () => {
     const inner = makeFlaky(2, new ProviderError("rate limited", "test", 429));
     const provider = new RetryProvider(inner);
@@ -341,7 +232,6 @@ describe("RetryProvider — rate limit backoff", () => {
   });
 
   test("caps retryAfterMs at MAX_RETRY_DELAY_MS", async () => {
-    sleepSpy.mockClear();
     const error = new ProviderError("rate limited", "anthropic", 429, {
       retryAfterMs: 3_600_000, // 1 hour - way too long
     });
@@ -353,15 +243,15 @@ describe("RetryProvider — rate limit backoff", () => {
     expect(inner.calls).toBe(2);
 
     // Verify sleep was called with the capped delay, not the original 3,600,000ms
-    const sleepCalls = sleepSpy.mock.calls;
-    const lastDelay = sleepCalls[sleepCalls.length - 1][0];
+
+    const lastDelay = delays.at(-1);
     expect(lastDelay).toBe(60_000);
   });
 });
 
 describe("RetryProvider cloud credential refresh", () => {
+  useFastRetries();
   test("reloads cloud credentials once and keeps the refreshed provider", async () => {
-    sleepSpy.mockClear();
     const initial = makeFailing(
       new ProviderError("assistant key expired", "anthropic", 403, {
         reason: "invalid_credentials",
@@ -393,7 +283,7 @@ describe("RetryProvider cloud credential refresh", () => {
     expect(initial.calls).toBe(1);
     expect(refreshed.calls).toBe(2);
     expect(refreshCalls).toBe(1);
-    expect(sleepSpy).not.toHaveBeenCalled();
+    expect(delays).toEqual([]);
   });
 
   test("surfaces a cloud auth failure when refreshed credentials are also rejected", async () => {
@@ -482,6 +372,7 @@ describe("RetryProvider cloud credential refresh", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — ContextOverflowError short-circuit", () => {
+  useFastRetries();
   test("does NOT retry ContextOverflowError even when statusCode is 429", async () => {
     // Gemini/Vertex can surface context overflow as a 429 RESOURCE_EXHAUSTED.
     // Retrying is deterministic waste — the oversized prompt won't shrink.
@@ -534,6 +425,7 @@ describe("RetryProvider — ContextOverflowError short-circuit", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — server error retries", () => {
+  useFastRetries();
   test("retries on 500 Internal Server Error", async () => {
     const inner = makeFlaky(
       1,
@@ -606,6 +498,7 @@ describe("RetryProvider — server error retries", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — reason-driven retryability", () => {
+  useFastRetries();
   for (const reason of [
     "rate_limited",
     "overloaded",
@@ -659,6 +552,7 @@ describe("RetryProvider — reason-driven retryability", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — network error retries", () => {
+  useFastRetries();
   test("retries on ECONNRESET", async () => {
     const err = Object.assign(new Error("connection reset"), {
       code: "ECONNRESET",
@@ -796,6 +690,7 @@ describe("RetryProvider — network error retries", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — streaming corruption retries", () => {
+  useFastRetries();
   test("retries on 'Unexpected event order' (message_start before message_stop)", async () => {
     const inner = makeFlaky(
       1,
@@ -1046,6 +941,7 @@ describe("RetryProvider — streaming corruption retries", () => {
 // ---------------------------------------------------------------------------
 
 describe("RetryProvider — streaming response handling", () => {
+  useFastRetries();
   test("passes onEvent callback through to inner provider", async () => {
     const events: ProviderEvent[] = [];
     const inner: Provider = {

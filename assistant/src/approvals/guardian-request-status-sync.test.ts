@@ -7,12 +7,8 @@ mock.module("../daemon/conversation-surfaces.js", () => ({
   markSurfaceCompleted,
 }));
 
-const withdrawSlackApprovalCard = mock(
-  async (_params: Record<string, unknown>) => {},
-);
-mock.module("../messaging/providers/slack/withdraw.js", () => ({
-  withdrawSlackApprovalCard,
-}));
+import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
+const requests = useApprovalCardRequests();
 
 import {
   bridgeState,
@@ -21,10 +17,10 @@ import {
 
 useGuardianRequestStore();
 
-import { initializeDb } from "../persistence/db-init.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { syncTerminalGuardianRequestStatus } from "./guardian-request-status-sync.js";
 
-await initializeDb();
+useWorkspaceDatabase();
 
 const PRINCIPAL_ID = "status-sync-test-principal";
 
@@ -48,7 +44,6 @@ describe("syncTerminalGuardianRequestStatus", () => {
     bridgeState.reset();
     completeSurfaceAndNotify.mockClear();
     markSurfaceCompleted.mockClear();
-    withdrawSlackApprovalCard.mockClear();
   });
 
   test("a landed CAS withdraws every delivered projection", async () => {
@@ -85,7 +80,7 @@ describe("syncTerminalGuardianRequestStatus", () => {
       `tool-approval-${req.id}`,
       "Approved",
     );
-    expect(withdrawSlackApprovalCard).toHaveBeenCalledTimes(1);
+    expect(requests("/chat.update")).toHaveLength(1);
     const byId = new Map(deliveriesFor(req.id).map((d) => [d.id, d.status]));
     expect(byId.get(cadet.id)).toBe("withdrawn");
     expect(byId.get(slack.id)).toBe("withdrawn");
@@ -128,7 +123,7 @@ describe("syncTerminalGuardianRequestStatus", () => {
     });
 
     expect(completeSurfaceAndNotify).not.toHaveBeenCalled();
-    expect(withdrawSlackApprovalCard).not.toHaveBeenCalled();
+    expect(requests("/chat.update")).toHaveLength(0);
   });
 
   test("never throws when the gateway is unreachable", async () => {

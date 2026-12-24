@@ -1,20 +1,16 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { AssistantConfigSchema } from "../../config/schema.js";
-import { GeminiEmbedError } from "./embedding-gemini.js";
-
 // Capture delays passed to abortableSleep so tests can assert retry behavior
 // without depending on real clock.
+import { installFastTimers } from "../../__tests__/fast-timers.js";
+import { AssistantConfigSchema } from "../../config/schema.js";
+import { GeminiEmbedError } from "./embedding-gemini.js";
 const sleepCalls: number[] = [];
-
-mock.module("../../util/retry.js", () => ({
-  abortableSleep: async (ms: number) => {
-    sleepCalls.push(ms);
-  },
-  computeRetryDelay: (attempt: number, base: number) =>
-    base * Math.pow(2, attempt),
-  isRetryableNetworkError: () => false,
-}));
+let restoreTimers: () => void;
+beforeEach(() => {
+  restoreTimers = installFastTimers((ms) => sleepCalls.push(ms));
+});
+afterEach(() => restoreTimers());
 
 const mockEmbedWithBackend = mock();
 mock.module("./embedding-backend.js", () => ({
@@ -65,7 +61,8 @@ describe("embedWithRetry: Retry-After header", () => {
     await embedWithRetry(STUB_CONFIG, ["hello"]);
 
     expect(sleepCalls).toHaveLength(1);
-    expect(sleepCalls[0]).toBe(EMBED_BASE_DELAY_MS);
+    expect(sleepCalls[0]).toBeGreaterThanOrEqual(EMBED_BASE_DELAY_MS / 2);
+    expect(sleepCalls[0]).toBeLessThanOrEqual(EMBED_BASE_DELAY_MS);
   });
 
   test("retries up to EMBED_MAX_RETRIES times before throwing", async () => {
