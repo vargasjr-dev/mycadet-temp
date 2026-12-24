@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import {
-  queuedJobs,
-  useMemoryJobQueue,
-} from "../__tests__/helpers/memory-job-queue.js";
+import { queuedJobs } from "../__tests__/helpers/memory-job-queue.js";
 import { useQdrantRequests } from "../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 import { AssistantConfig } from "../config/schema.js";
+import { getMemorySqlite } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { ReconcileAction } from "../persistence/embeddings/reconcile-decision.js";
 import {
   _resetMemoryV2QdrantForTests,
@@ -22,7 +21,7 @@ import {
   reconcileEmbeddingIdentity,
 } from "./embedding-reconcile.js";
 
-const { openQueue } = useMemoryJobQueue();
+await initializeDb();
 function fakeConfig(
   provider: AssistantConfig["memory"]["embeddings"]["provider"] = "auto",
   opts: { enabled?: boolean; v2Enabled?: boolean; v3Live?: boolean } = {},
@@ -387,7 +386,7 @@ describe("reconcileEmbeddingIdentity default side-effecting deps", () => {
   let failSections = false;
   let existingSections = false;
   beforeEach(() => {
-    openQueue();
+    getMemorySqlite()!.exec("DELETE FROM memory_jobs");
     _resetMemoryV2QdrantForTests();
     _resetSectionDenseStoreForTests();
     created.length = 0;

@@ -47,7 +47,9 @@ captureSyncEvents((tags) => {
   messagesInvalidated.push(...tags.filter((tag) => tag.endsWith(":messages")));
 });
 
+const conversationCrud = await import("../persistence/conversation-crud.js");
 mock.module("../persistence/conversation-crud.js", () => ({
+  ...conversationCrud,
   getConversation: (id: string) => {
     conversationLookups.push(id);
     if (conversationLookupShouldThrow) {
