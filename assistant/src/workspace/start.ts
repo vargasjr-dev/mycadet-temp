@@ -5,7 +5,6 @@ import {
   setDbMigrating,
   setDbMigrationFailed,
 } from "../daemon/daemon-readiness.js";
-import { startOAuthProviders } from "../oauth/start.js";
 import { getMaxPersistedConversationSeq } from "../persistence/conversation-crud.js";
 import {
   runAsyncSqlite,
@@ -64,13 +63,6 @@ export async function startWorkspaceMigrations(): Promise<StopTask> {
     );
     return stopDatabase;
   }
-  // Historical workspace migrations 041 and 042 read the Google provider.
-  try {
-    startOAuthProviders();
-  } catch (err) {
-    log.warn({ err }, "OAuth provider seeding failed. Continuing startup.");
-  }
-
   const summary = await applyWorkspaceMigrations(
     getWorkspaceDir(),
     WORKSPACE_MIGRATIONS,

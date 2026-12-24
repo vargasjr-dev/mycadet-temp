@@ -14,11 +14,9 @@ import {
   ensureManualTokenConnection,
   removeManualTokenConnection,
 } from "../oauth/manual-token-connection.js";
-import { startOAuthProviders } from "../oauth/start.js";
 import { initializeDb } from "../persistence/db-init.js";
 
 await initializeDb();
-startOAuthProviders();
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 

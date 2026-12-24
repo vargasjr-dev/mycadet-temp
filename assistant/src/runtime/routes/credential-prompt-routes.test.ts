@@ -1,4 +1,3 @@
-import { beforeAll } from "bun:test";
 import {
   afterEach,
   beforeEach,
@@ -21,7 +20,6 @@ import { resolveChannelCapabilities } from "../../daemon/conversation-runtime-as
 import type { SlackChannelConfigResult } from "../../daemon/handlers/config-slack-channel.js";
 import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
 import { getConnectionByProvider } from "../../oauth/oauth-store.js";
-import { startOAuthProviders } from "../../oauth/start.js";
 import type { SecretPromptResult } from "../../permissions/secret-prompt-types.js";
 import * as secureKeysModule from "../../security/secure-keys.js";
 import { credentialBroker } from "../../tools/credentials/broker.js";
@@ -33,9 +31,6 @@ import {
 useCredentialRecords();
 
 useWorkspaceDatabase();
-beforeAll(() => {
-  startOAuthProviders();
-});
 
 // ---------------------------------------------------------------------------
 // Mutable mock state (closed over by the mock factories below)

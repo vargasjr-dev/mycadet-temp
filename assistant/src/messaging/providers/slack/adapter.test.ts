@@ -15,7 +15,6 @@ import {
   deleteConnection,
   getActiveConnections,
 } from "../../../oauth/oauth-store.js";
-import { startOAuthProviders } from "../../../oauth/start.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import { setSecureKeyBackendForTesting } from "../../../security/secure-keys.js";
@@ -27,7 +26,6 @@ import {
 } from "./adapter.js";
 
 await initializeDb();
-startOAuthProviders();
 
 afterEach(() => {
   for (const connection of getActiveConnections("slack")) {

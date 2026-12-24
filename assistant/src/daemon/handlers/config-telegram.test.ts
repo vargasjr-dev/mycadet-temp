@@ -24,14 +24,12 @@ import {
 } from "../../config/loader.js";
 import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
 import { getConnectionByProvider } from "../../oauth/oauth-store.js";
-import { startOAuthProviders } from "../../oauth/start.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { _resetCredentialMetadataCacheForTests } from "../../tools/credentials/metadata-store.js";
 
 await initializeDb();
-startOAuthProviders();
 
 const secureKeyStore = useMemorySecureKeys();
 

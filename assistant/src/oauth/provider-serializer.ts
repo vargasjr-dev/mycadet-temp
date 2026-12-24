@@ -2,15 +2,14 @@
  * Shared serialization utilities for OAuth provider rows.
  *
  * Used by both the CLI (providers commands) and runtime API endpoints to
- * produce consistent, parsed representations of provider rows stored in
- * the database.
+ * produce consistent, parsed representations of built-in and custom providers.
  */
 
 import { isChannelBotProvider } from "@mycadet/service-contracts/channels";
 import type { IntegrationCategory } from "@mycadet/service-contracts/integration-categories";
 
 import type { OAuthProviderRow } from "./oauth-store.js";
-import { PROVIDER_SEED_DATA } from "./seed-providers.js";
+import { BUILTIN_PROVIDERS } from "./provider-catalog.js";
 
 /**
  * Lightweight summary projection of an OAuth provider, suitable for API
@@ -27,7 +26,7 @@ export interface SerializedProviderSummary {
   logo_url: string | null;
   /**
    * Where the integrations catalog files the provider. `null` for a row with
-   * no seed entry, such as a provider a user registered by hand.
+   * no catalog entry, such as a provider a user registered by hand.
    */
   category: IntegrationCategory | null;
   /**
@@ -134,8 +133,12 @@ function _serializeProvider(
     responseOkField: row.responseOkField ?? null,
     redirectUri:
       options?.redirectUri !== undefined ? options.redirectUri : null,
-    createdAt: new Date(row.createdAt).toISOString(),
-    updatedAt: new Date(row.updatedAt).toISOString(),
+    createdAt: row.createdAt
+      ? new Date(row.createdAt).toISOString()
+      : undefined,
+    updatedAt: row.updatedAt
+      ? new Date(row.updatedAt).toISOString()
+      : undefined,
   };
 }
 
@@ -159,8 +162,8 @@ export function serializeProviderSummary(
     client_id_placeholder: row.clientIdPlaceholder ?? null,
     requires_client_secret: !!(row.requiresClientSecret ?? 1),
     logo_url: row.logoUrl ?? null,
-    category: PROVIDER_SEED_DATA[row.provider]?.category ?? null,
-    tenant_host: PROVIDER_SEED_DATA[row.provider]?.tenantHost ?? null,
+    category: BUILTIN_PROVIDERS[row.provider]?.category ?? null,
+    tenant_host: BUILTIN_PROVIDERS[row.provider]?.tenantHost ?? null,
     acts_as: isChannelBotProvider(row.provider) ? "assistant" : "user",
   };
 }

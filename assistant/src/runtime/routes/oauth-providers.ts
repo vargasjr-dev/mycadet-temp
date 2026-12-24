@@ -23,11 +23,11 @@ import {
   registerProvider,
   updateProvider,
 } from "../../oauth/oauth-store.js";
+import { BUILTIN_PROVIDER_KEYS } from "../../oauth/provider-catalog.js";
 import {
   serializeProvider,
   serializeProviderSummary,
 } from "../../oauth/provider-serializer.js";
-import { SEEDED_PROVIDER_KEYS } from "../../oauth/seed-providers.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import {
   BadRequestError,
@@ -188,12 +188,7 @@ function handleRegisterProvider({ body = {} }: RouteHandlerArgs) {
       dashboardUrl: b.dashboard_url,
       logoUrl: b.logo_url,
       clientIdPlaceholder: b.client_id_placeholder,
-      requiresClientSecret:
-        b.requires_client_secret === undefined
-          ? undefined
-          : b.requires_client_secret
-            ? 1
-            : 0,
+      requiresClientSecret: b.requires_client_secret,
       loopbackPort: b.loopback_port,
       injectionTemplates: b.injection_templates,
       appType: b.app_type,
@@ -230,7 +225,7 @@ function handleUpdateProvider({
     );
   }
 
-  if (SEEDED_PROVIDER_KEYS.has(providerKey)) {
+  if (BUILTIN_PROVIDER_KEYS.has(providerKey)) {
     throw new BadRequestError(
       `Cannot update built-in provider "${providerKey}". Built-in providers are managed by the system.`,
     );
@@ -359,6 +354,12 @@ async function handleDeleteProvider({
   if (!existing) {
     throw new NotFoundError(
       `No OAuth provider registered for "${providerKey}"`,
+    );
+  }
+
+  if (BUILTIN_PROVIDER_KEYS.has(providerKey)) {
+    throw new BadRequestError(
+      `Cannot delete built-in provider "${providerKey}".`,
     );
   }
 

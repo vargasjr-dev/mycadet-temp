@@ -1,11 +1,10 @@
-import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { resolveAccessTokenKey } from "../oauth/credential-token-resolver.js";
 import { createConnection, upsertApp } from "../oauth/oauth-store.js";
-import { startOAuthProviders } from "../oauth/start.js";
 import { getDb } from "../persistence/db-connection.js";
 import { oauthConnections } from "../persistence/schema/oauth.js";
 import { credentialKey } from "../security/credential-key.js";
@@ -18,9 +17,6 @@ function seedTwilioAccountSid(accountSid: string): void {
 }
 
 useWorkspaceDatabase();
-beforeAll(() => {
-  startOAuthProviders();
-});
 async function setOAuthConnected(provider: string) {
   const app = await upsertApp(provider, "test-client");
   const row = createConnection({

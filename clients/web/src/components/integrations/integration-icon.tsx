@@ -6,7 +6,7 @@ import { publicAsset } from "@/utils/public-asset";
 /**
  * Logos we ship in `public/`, keyed by canonical provider key.
  *
- * Covers every provider in `PROVIDER_SEED_DATA` (Google is handled separately
+ * Covers every provider in `BUILTIN_PROVIDERS` (Google is handled separately
  * below, as its mark is multi-colour and ships as a component), so no
  * first-class integration hits the network to draw its icon.
  *

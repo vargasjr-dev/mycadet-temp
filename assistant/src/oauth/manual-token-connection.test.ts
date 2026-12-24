@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { beforeAll } from "bun:test";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
@@ -11,11 +10,7 @@ import {
   removeManualTokenConnection,
 } from "./manual-token-connection.js";
 import { getConnectionByProvider } from "./oauth-store.js";
-import { startOAuthProviders } from "./start.js";
 useWorkspaceDatabase();
-beforeAll(() => {
-  startOAuthProviders();
-});
 const warnings: string[] = [];
 
 captureLogs((level, args) => {

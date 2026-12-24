@@ -7,7 +7,7 @@ import { isObjectRecord } from "../util/object.js";
  *
  * Replaces per-provider hand-coded `identityVerifier` functions with a
  * single function that interprets the declarative identity configuration
- * stored in the `oauth_providers` DB table (identityUrl, identityMethod,
+ * from the provider definition (identityUrl, identityMethod,
  * identityHeaders, identityBody, identityResponsePaths, identityFormat,
  * identityOkField).
  */

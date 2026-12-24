@@ -8,13 +8,12 @@ import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { ServicesSchema } from "../config/schemas/services.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { getProvider } from "./oauth-store.js";
+import { BUILTIN_PROVIDERS } from "./provider-catalog.js";
 import { expectedScopesForStoredToken } from "./scope-utils.js";
-import { PROVIDER_SEED_DATA } from "./seed-providers.js";
-import { startOAuthProviders } from "./start.js";
 
-describe("PROVIDER_SEED_DATA managed mode wiring", () => {
+describe("BUILTIN_PROVIDERS managed mode wiring", () => {
   test("monday only exposes scopes supported by its OAuth API", () => {
-    const monday = PROVIDER_SEED_DATA.monday;
+    const monday = BUILTIN_PROVIDERS.monday;
     expect(monday).toBeDefined();
     expect(monday.defaultScopes).not.toContain("items:read");
     expect(monday.defaultScopes).not.toContain("items:write");
@@ -32,7 +31,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
   });
 
   test("figma requests only scopes an app on any plan can grant", () => {
-    const figma = PROVIDER_SEED_DATA.figma;
+    const figma = BUILTIN_PROVIDERS.figma;
     expect(figma).toBeDefined();
     expect("figma-oauth" in ServicesSchema.shape).toBe(true);
 
@@ -89,7 +88,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // A default scope absent from availableScopes is a typo the provider only
     // reports at authorization time, by rejecting the request.
     const offenders: Array<{ provider: string; missing: string[] }> = [];
-    for (const [provider, seed] of Object.entries(PROVIDER_SEED_DATA)) {
+    for (const [provider, seed] of Object.entries(BUILTIN_PROVIDERS)) {
       const available = seed.availableScopes;
       if (!Array.isArray(available)) {
         continue;
@@ -108,9 +107,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // the Google product — Gmail (/gmail/v1/...), Calendar (/calendar/v3/...),
     // Drive (/drive/v3/...) — instead of pinning every relative request to one
     // product's path prefix.
-    expect(PROVIDER_SEED_DATA.google.baseUrl).toBe(
-      "https://www.googleapis.com",
-    );
+    expect(BUILTIN_PROVIDERS.google.baseUrl).toBe("https://www.googleapis.com");
   });
 
   test("shopify keeps its per-tenant URL templates", () => {
@@ -118,7 +115,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // merchant's own domain. Hardcoding any host here would send every
     // merchant's authorization to the wrong store, so the {tenant_host}
     // placeholder the cloud substitutes must survive.
-    const shopify = PROVIDER_SEED_DATA.shopify;
+    const shopify = BUILTIN_PROVIDERS.shopify;
     expect(shopify).toBeDefined();
     for (const url of [
       shopify.authorizeUrl,
@@ -135,7 +132,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // Shopify parses `scope` as a comma-separated list; the OAuth2 default
     // space separator is read as one malformed scope and the whole
     // authorization request is rejected.
-    expect(PROVIDER_SEED_DATA.shopify.scopeSeparator).toBe(",");
+    expect(BUILTIN_PROVIDERS.shopify.scopeSeparator).toBe(",");
   });
 
   test("shopify does not request approval-gated scopes", () => {
@@ -151,7 +148,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
       "write_shopify_payments_dispute_evidences",
     ];
     for (const scope of gated) {
-      expect(PROVIDER_SEED_DATA.shopify.defaultScopes).not.toContain(scope);
+      expect(BUILTIN_PROVIDERS.shopify.defaultScopes).not.toContain(scope);
     }
   });
 
@@ -159,7 +156,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // The Admin API reads X-Shopify-Access-Token and ignores an
     // Authorization: Bearer header entirely, so a Bearer template here would
     // make every proxied request unauthenticated.
-    const templates = PROVIDER_SEED_DATA.shopify.injectionTemplates;
+    const templates = BUILTIN_PROVIDERS.shopify.injectionTemplates;
     expect(templates).toBeDefined();
     const [template] = templates ?? [];
     expect(template?.headerName).toBe("X-Shopify-Access-Token");
@@ -168,7 +165,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
   });
 
   test("quickbooks uses Intuit's OAuth endpoints with HTTP Basic", () => {
-    const quickbooks = PROVIDER_SEED_DATA.quickbooks;
+    const quickbooks = BUILTIN_PROVIDERS.quickbooks;
     expect(quickbooks.authorizeUrl).toBe(
       "https://appcenter.intuit.com/connect/oauth2",
     );
@@ -184,7 +181,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // Intuit's consent screen. The cloud fills {realm_id} from the
     // connection; a hardcoded realm here would send every company's calls
     // to the wrong books.
-    const quickbooks = PROVIDER_SEED_DATA.quickbooks;
+    const quickbooks = BUILTIN_PROVIDERS.quickbooks;
     for (const url of [quickbooks.baseUrl, quickbooks.identityUrl]) {
       expect(url).toContain("/v3/company/{realm_id}");
     }
@@ -195,7 +192,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // fill {realm_id}; the daemon's revoke helper posts an unauthenticated
     // form body that Intuit's JSON + Basic-auth endpoint rejects. Either
     // would fail silently on every your-own connection.
-    const quickbooks = PROVIDER_SEED_DATA.quickbooks;
+    const quickbooks = BUILTIN_PROVIDERS.quickbooks;
     expect(quickbooks.pingUrl).toBeUndefined();
     expect(quickbooks.revokeUrl).toBeUndefined();
   });
@@ -204,7 +201,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // Payments needs a Payments-enabled app and the OpenID scopes only add
     // the user's profile; requesting either widens the consent screen for
     // nothing the Accounting API needs.
-    const quickbooks = PROVIDER_SEED_DATA.quickbooks;
+    const quickbooks = BUILTIN_PROVIDERS.quickbooks;
     expect(quickbooks.defaultScopes).toEqual([
       "com.intuit.quickbooks.accounting",
     ]);
@@ -221,7 +218,7 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
     // Development keys only work against sandbox companies, which live on
     // the sandbox host. Both hosts belong to Intuit and take the same
     // bearer token.
-    const templates = PROVIDER_SEED_DATA.quickbooks.injectionTemplates ?? [];
+    const templates = BUILTIN_PROVIDERS.quickbooks.injectionTemplates ?? [];
     expect(templates.map((t) => t.hostPattern).sort()).toEqual([
       "quickbooks.api.intuit.com",
       "sandbox-quickbooks.api.intuit.com",
@@ -243,9 +240,8 @@ describe("PROVIDER_SEED_DATA managed mode wiring", () => {
 useMemorySecureKeyMap();
 
 await initializeDb();
-startOAuthProviders();
 
-describe("oauth provider profiles (DB-seeded)", () => {
+describe("oauth provider profiles (built-in)", () => {
   test("google provider row includes Drive, Sheets, and Slides in default scopes", () => {
     const provider = getProvider("google");
 
@@ -351,8 +347,8 @@ function readBundledLogoMap(): Map<string, string> {
 }
 
 /**
- * Allowed CDN prefixes for the ``logoUrl`` field on ``PROVIDER_SEED_DATA``
- * (``assistant/src/oauth/seed-providers.ts``):
+ * Allowed CDN prefixes for the ``logoUrl`` field on ``BUILTIN_PROVIDERS``
+ * (``assistant/src/oauth/provider-catalog.ts``):
  *
  * - Simple Icons (CC0) is the default for most providers.
  * - thesvg via jsDelivr is the documented fallback for brands Simple Icons
@@ -366,12 +362,12 @@ const ALLOWED_LOGO_URL_PREFIXES = [
   "https://cdn.jsdelivr.net/gh/glincker/thesvg@",
 ];
 
-describe("PROVIDER_SEED_DATA logo URLs", () => {
+describe("BUILTIN_PROVIDERS logo URLs", () => {
   test("every well-known provider has a recognised CDN logoUrl", () => {
     const missing: string[] = [];
     const invalid: Array<{ provider: string; logoUrl: string }> = [];
 
-    for (const [key, seed] of Object.entries(PROVIDER_SEED_DATA)) {
+    for (const [key, seed] of Object.entries(BUILTIN_PROVIDERS)) {
       if (!seed.logoUrl) {
         missing.push(key);
         continue;
@@ -398,10 +394,10 @@ describe("PROVIDER_SEED_DATA logo URLs", () => {
  * happily for a URL that 404s. Simple Icons hosts no Microsoft mark and no
  * Slack mark, so the seeded URLs for those brands do not resolve there.
  */
-describe("PROVIDER_SEED_DATA bundled logo coverage", () => {
+describe("BUILTIN_PROVIDERS bundled logo coverage", () => {
   test("every seeded provider renders from a bundled asset", () => {
     const bundled = readBundledLogoMap();
-    const uncovered = Object.keys(PROVIDER_SEED_DATA).filter(
+    const uncovered = Object.keys(BUILTIN_PROVIDERS).filter(
       (provider) =>
         !bundled.has(provider) && !COMPONENT_RENDERED_PROVIDERS.has(provider),
     );

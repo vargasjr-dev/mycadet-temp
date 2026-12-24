@@ -118,7 +118,7 @@ export async function orchestrateOAuthConnect(
   if (!providerRow) {
     return {
       success: false,
-      error: `No OAuth provider registered for "${options.service}". Ensure the provider is seeded in the database.`,
+      error: `No OAuth provider registered for "${options.service}".`,
       safeError: true,
     };
   }

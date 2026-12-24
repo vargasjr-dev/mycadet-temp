@@ -15,7 +15,6 @@ import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
-import { startOAuthProviders } from "../../oauth/start.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
@@ -31,7 +30,6 @@ import {
 } from "./config-discord-channel.js";
 
 await initializeDb();
-startOAuthProviders();
 
 const originalFetch = globalThis.fetch;
 

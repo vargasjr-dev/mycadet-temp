@@ -151,7 +151,7 @@ sequenceDiagram
 | `assistant/src/watcher/providers/gmail.ts`       | Gmail watcher using History API                                                                        |
 | `assistant/src/watcher/providers/github.ts`      | GitHub watcher for PRs, issues, review requests, and mentions                                          |
 | `assistant/src/watcher/providers/linear.ts`      | Linear watcher for assigned issues, status changes, and @mentions                                      |
-| `assistant/src/oauth/seed-providers.ts`          | Provider seed data: injection templates, identity config, setup metadata (seeded to DB on startup)     |
+| `assistant/src/oauth/provider-catalog.ts`          | Built-in injection templates, identity configuration and setup metadata     |
 | `assistant/src/oauth/connect-orchestrator.ts`    | Shared OAuth connect orchestrator: profile resolution, scope resolution, flow execution, token storage |
 | `assistant/src/oauth/connect-types.ts`           | Shared types: `AvailableScopes`, `OAuthConnectResult`                                                  |
 | `assistant/src/oauth/token-persistence.ts`       | Token storage helper: persists tokens, metadata, and runs post-connect hooks                           |
@@ -159,13 +159,11 @@ sequenceDiagram
 
 ---
 
-## OAuth Extensibility — DB-Driven Provider Config, Scope Policy, and Connect Orchestrator
+## OAuth provider configuration and connection flow
 
-The OAuth extensibility layer makes adding a new OAuth provider a fully declarative operation. All provider configuration — protocol fields (auth URLs, token URLs, scopes), behavioral fields (identity verification, injection templates, setup metadata), and display metadata — is stored in the `oauth_providers` SQLite table and seeded on startup via `seed-providers.ts`. The shared **connect orchestrator** handles the full flow from provider resolution through token storage.
+The Assistant reads built-in providers from `BUILTIN_PROVIDERS` in `assistant/src/oauth/provider-catalog.ts`. Register custom providers with `assistant oauth providers register`. They live in `oauth_providers` in SQLite. When a workspace has a legacy row for a built-in provider, only its base URL can override the catalog.
 
-### Provider Configuration (DB-Driven)
-
-All provider config lives in the `oauth_providers` table. Built-in providers are seeded on every startup by `assistant/src/oauth/seed-providers.ts`, which upserts rows from the `PROVIDER_SEED_DATA` constant. Custom providers can be registered via the CLI (`assistant oauth providers register`).
+An OAuth app identifies a client registration by provider key and client ID. Apps can use built-in providers without a corresponding SQLite provider row. Each connection still references its app through `oauth_connections.oauth_app_id`.
 
 Each provider row includes:
 
@@ -191,7 +189,7 @@ Scope resolution is simple — no validation layer:
 `assistant/src/oauth/connect-orchestrator.ts` exports `orchestrateOAuthConnect(options)`, which runs the full OAuth2 flow:
 
 1. **Receive canonical provider name** — the orchestrator receives the canonical provider name directly (e.g. `google`, `slack`).
-2. **Load provider row** — reads all config from the `oauth_providers` DB table.
+2. **Load provider row** — resolves a built-in or custom provider by key.
 3. **Compute scopes** — uses requested scopes directly, or falls back to `defaultScopes`.
 4. **Build OAuth config** — assemble protocol-level config from the DB provider row.
 5. **Run flow** — interactive (opens browser, blocks until completion) or deferred (returns auth URL for the caller to deliver).
@@ -213,7 +211,7 @@ This replaces provider-specific handlers — any provider in the registry can be
 
 ### Adding a New OAuth Provider
 
-1. **Add seed data** to `PROVIDER_SEED_DATA` in `assistant/src/oauth/seed-providers.ts`:
+1. **Add a definition** to `BUILTIN_PROVIDERS` in `assistant/src/oauth/provider-catalog.ts`:
    - Set protocol fields: `authUrl`, `tokenUrl`, `defaultScopes`, `availableScopes`, `loopbackPort`.
    - Set identity verification: `identityUrl`, `identityMethod`, `identityHeaders`, `identityResponsePaths`, `identityFormat`.
    - Set injection templates: `injectionTemplates` for providers whose tokens should be auto-injected by the script proxy.
@@ -226,7 +224,7 @@ This replaces provider-specific handlers — any provider in the registry can be
 
 | File                                             | Role                                                                        |
 | ------------------------------------------------ | --------------------------------------------------------------------------- |
-| `assistant/src/oauth/seed-providers.ts`          | Provider seed data and startup seeding                                      |
+| `assistant/src/oauth/provider-catalog.ts`          | Built-in OAuth provider definitions                                      |
 | `assistant/src/oauth/connect-orchestrator.ts`    | Shared connect orchestrator (profile → scopes → flow → tokens)              |
 | `assistant/src/oauth/connect-types.ts`           | Shared types (`AvailableScopes`, `OAuthConnectResult`)                      |
 | `assistant/src/oauth/token-persistence.ts`       | Token storage: credential store writes, metadata upsert, post-connect hooks |

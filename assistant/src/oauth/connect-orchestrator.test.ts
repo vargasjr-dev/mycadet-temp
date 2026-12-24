@@ -143,24 +143,6 @@ function makeProviderRow(
 }
 
 // Shared provider definitions used across tests
-const GOOGLE_PROVIDER = makeProviderRow({
-  provider: "google",
-  authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-  tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-  loopbackPort: 17332,
-  displayLabel: "Google",
-});
-
-const OUTLOOK_PROVIDER = makeProviderRow({
-  provider: "outlook",
-  authorizeUrl:
-    "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
-  tokenExchangeUrl:
-    "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-  loopbackPort: 17334,
-  displayLabel: "Outlook",
-});
-
 // ---------------------------------------------------------------------------
 // Reset state between tests
 // ---------------------------------------------------------------------------
@@ -195,8 +177,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("deferred (non-interactive) flow", () => {
     test('callbackTransport: "loopback" → passes loopback options to prepareOAuth2Flow', async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -214,12 +194,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(lastPrepareArgs).not.toBeNull();
       expect(lastPrepareArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test('callbackTransport: "gateway" → passes gateway options to prepareOAuth2Flow', async () => {
-      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       const result = await orchestrateOAuthConnect({
@@ -242,8 +221,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("callbackTransport omitted → defaults to loopback", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -260,12 +237,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(lastPrepareArgs).not.toBeNull();
       expect(lastPrepareArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test("gateway without ingress configured → returns error", async () => {
-      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl(""); // no ingress
 
       const result = await orchestrateOAuthConnect({
@@ -283,7 +259,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("loopback without ingress configured → succeeds", async () => {
-      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl(""); // no ingress
 
       const result = await orchestrateOAuthConnect({
@@ -307,8 +282,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("interactive flow", () => {
     test('callbackTransport: "loopback" → passes loopback options to startOAuth2Flow', async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -326,13 +299,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(lastStartArgs).not.toBeNull();
       expect(lastStartArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test('callbackTransport: "gateway" → passes gateway options to startOAuth2Flow', async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -354,8 +325,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("callbackTransport omitted → defaults to loopback", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -373,7 +342,7 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(lastStartArgs).not.toBeNull();
       expect(lastStartArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
   });
@@ -384,8 +353,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("provider x transport matrix", () => {
     test("Google + loopback → loopback transport with Google loopbackPort", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -395,12 +362,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
       expect(lastPrepareArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test("Google + gateway → gateway transport", async () => {
-      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       await orchestrateOAuthConnect({
@@ -416,8 +382,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + loopback → loopback transport with Outlook loopbackPort", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "outlook",
         clientId: "client-id",
@@ -432,7 +396,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + gateway → gateway transport", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
       setPublicBaseUrl("https://gw.example.com");
 
       await orchestrateOAuthConnect({
@@ -448,8 +411,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Google + loopback (interactive) → loopback transport", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -460,13 +421,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
       expect(lastStartArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test("Google + gateway (interactive) → gateway transport", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -481,8 +440,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + loopback (interactive) → loopback transport with Outlook loopbackPort", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "outlook",
         clientId: "client-id",
@@ -498,8 +455,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("Outlook + gateway (interactive) → gateway transport", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "outlook",
         clientId: "client-id",
@@ -520,8 +475,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("backward compatibility", () => {
     test("missing callbackTransport defaults to loopback (deferred, Google)", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -531,13 +484,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(result.success).toBe(true);
       expect(lastPrepareArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test("missing callbackTransport defaults to loopback (deferred, Outlook)", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "outlook",
         clientId: "client-id",
@@ -552,8 +503,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("missing callbackTransport defaults to loopback (interactive, Google)", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -564,13 +513,11 @@ describe("orchestrateOAuthConnect — transport selection", () => {
       expect(result.success).toBe(true);
       expect(lastStartArgs!.options).toEqual({
         callbackTransport: "loopback",
-        loopbackPort: 17332,
+        loopbackPort: 17321,
       });
     });
 
     test("missing callbackTransport defaults to loopback (interactive, Outlook)", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
-
       const result = await orchestrateOAuthConnect({
         service: "outlook",
         clientId: "client-id",
@@ -592,7 +539,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
 
   describe("error cases", () => {
     test("gateway without ingress (deferred, Google) → returns error", async () => {
-      seedProvider(GOOGLE_PROVIDER);
       setPublicBaseUrl("");
 
       const result = await orchestrateOAuthConnect({
@@ -612,7 +558,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("gateway without ingress (deferred, Outlook) → returns error", async () => {
-      seedProvider(OUTLOOK_PROVIDER);
       setPublicBaseUrl("");
 
       const result = await orchestrateOAuthConnect({
@@ -684,13 +629,13 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     test("comma separator from providerRow propagates to oauthConfig (deferred)", async () => {
       seedProvider(
         makeProviderRow({
-          provider: "linear",
+          provider: "custom-linear",
           scopeSeparator: ",",
         }),
       );
 
       await orchestrateOAuthConnect({
-        service: "linear",
+        service: "custom-linear",
         clientId: "client-id",
         isInteractive: false,
         callbackTransport: "loopback",
@@ -704,8 +649,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("space separator (default) from providerRow propagates to oauthConfig (deferred)", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
@@ -723,13 +666,13 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     test("comma separator from providerRow propagates to oauthConfig (interactive)", async () => {
       seedProvider(
         makeProviderRow({
-          provider: "linear",
+          provider: "custom-linear",
           scopeSeparator: ",",
         }),
       );
 
       await orchestrateOAuthConnect({
-        service: "linear",
+        service: "custom-linear",
         clientId: "client-id",
         isInteractive: true,
         callbackTransport: "loopback",
@@ -744,8 +687,6 @@ describe("orchestrateOAuthConnect — transport selection", () => {
     });
 
     test("space separator from providerRow propagates to oauthConfig (interactive)", async () => {
-      seedProvider(GOOGLE_PROVIDER);
-
       await orchestrateOAuthConnect({
         service: "google",
         clientId: "client-id",
