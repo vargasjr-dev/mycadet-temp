@@ -24,43 +24,19 @@ mock.module("../../mcp/mcp-auth-orchestrator.js", () => ({
   orchestrateMcpOAuthConnect: mockOrchestrateConnect,
 }));
 
-const mockGetMcpAuthState = mock((_serverId: string): unknown => null);
-
-mock.module("../../mcp/mcp-auth-state.js", () => ({
-  getMcpAuthState: mockGetMcpAuthState,
-}));
-
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { mcpOAuthCredentialKey } from "../../mcp/credential-target.js";
+import {
+  setMcpAuthComplete,
+  setMcpAuthError,
+  setMcpAuthPending,
+} from "../../mcp/mcp-auth-state.js";
+import { setMcpHeaders } from "../../mcp/mcp-header-store.js";
+const credentials = useMemorySecureKeyMap();
+beforeEach(() => credentials.clear());
 const getServerState = jest.fn();
-const hasMcpOAuthTokens = jest.fn(
-  async (target: { source?: string; url?: string }) => {
-    if (target.source === "plugin" && target.url === "not a url") {
-      throw new TypeError("invalid URL");
-    }
-    return true;
-  },
-);
-
-mock.module("../../mcp/client.js", () => ({
-  McpClient: class {
-    constructor() {
-      throw new Error("list route must not construct an MCP client");
-    }
-  },
-}));
-
 mock.module("../../mcp/manager.js", () => ({
   getMcpServerManager: () => ({ getServerState }),
-}));
-
-mock.module("../../mcp/mcp-oauth-provider.js", () => ({
-  hasMcpOAuthTokens,
-  deleteMcpOAuthCredentials: async () => ({ ok: true, failedKeys: [] }),
-}));
-
-mock.module("../../mcp/mcp-header-store.js", () => ({
-  getMcpHeaders: async () => ({ Authorization: "Bearer workspace-secret" }),
-  setMcpHeaders: async () => {},
-  deleteMcpHeaders: async () => true,
 }));
 
 const { getWorkspacePluginsDir } = await import("../../util/layout.js");
@@ -261,7 +237,7 @@ describe("internal_mcp_list, plugin-declared servers", () => {
       },
     });
     getServerState.mockReset();
-    hasMcpOAuthTokens.mockClear();
+
     resetPlugins();
   });
 
@@ -333,20 +309,32 @@ describe("internal_mcp_list, plugin-declared servers", () => {
     writePlugin("unabyss", unabyssManifest());
 
     const plugin = (await listServers()).find((s) => s.id === "unabyss")!;
-    expect(plugin.hasOAuth).toBe(true);
+    expect(plugin.hasOAuth).toBe(false);
     expect(plugin.hasStaticAuth).toBe(false);
     expect(plugin.authType).toEqual("none");
-    expect(hasMcpOAuthTokens).toHaveBeenCalledWith(
-      expect.objectContaining({
-        source: "plugin",
-        pluginName: "unabyss",
-        serverKey: "unabyss",
-        url: "https://mcp.unabyss.com",
-      }),
+    credentials.set(
+      mcpOAuthCredentialKey(
+        {
+          source: "plugin",
+          pluginName: "unabyss",
+          serverKey: "unabyss",
+          transportType: "streamable-http",
+          url: "https://mcp.unabyss.com",
+        },
+        "tokens",
+      ),
+      "tokens",
     );
+    expect(
+      (await listServers()).find((s) => s.id === "unabyss")?.hasOAuth,
+    ).toBe(true);
   });
 
   test("workspace servers keep reporting their auth state", async () => {
+    await setMcpHeaders("from-workspace", {
+      Authorization: "Bearer workspace-secret",
+    });
+    credentials.set("mcp:from-workspace:tokens", "tokens");
     const workspace = (await listServers()).find(
       (s) => s.id === "from-workspace",
     )!;
@@ -412,8 +400,6 @@ describe("mcp-auth-routes", () => {
       },
     });
     mockOrchestrateConnect.mockClear();
-    mockGetMcpAuthState.mockClear();
-    mockGetMcpAuthState.mockImplementation(() => null);
     mockReloadMcpServers.mockClear();
     resetPlugins();
   });
@@ -524,11 +510,12 @@ describe("mcp-auth-routes", () => {
 
   describe("GET internal/mcp/auth/status/:serverId", () => {
     test("returns pending state", async () => {
-      mockGetMcpAuthState.mockImplementation(() => ({
-        status: "pending",
-        authUrl: "https://auth.example.com",
-        expiresAt: Date.now() + 300_000,
-      }));
+      setMcpAuthPending(
+        "my-server",
+        "https://auth.example.com",
+        "attempt",
+        "mcp:my-server:tokens",
+      );
 
       const statusRoute = routeFor("internal_mcp_auth_status");
       const result = await statusRoute.handler({
@@ -542,11 +529,13 @@ describe("mcp-auth-routes", () => {
     });
 
     test("returns complete state", async () => {
-      mockGetMcpAuthState.mockImplementation(() => ({
-        status: "complete",
-        serverId: "my-server",
-        completedAt: Date.now(),
-      }));
+      setMcpAuthPending(
+        "my-server",
+        "https://auth.example.com",
+        "attempt",
+        "mcp:my-server:tokens",
+      );
+      setMcpAuthComplete("my-server", "attempt", "mcp:my-server:tokens");
 
       const statusRoute = routeFor("internal_mcp_auth_status");
       const result = await statusRoute.handler({
@@ -557,11 +546,18 @@ describe("mcp-auth-routes", () => {
     });
 
     test("returns error state", async () => {
-      mockGetMcpAuthState.mockImplementation(() => ({
-        status: "error",
-        error: "access_denied",
-        failedAt: Date.now(),
-      }));
+      setMcpAuthPending(
+        "my-server",
+        "https://auth.example.com",
+        "attempt",
+        "mcp:my-server:tokens",
+      );
+      setMcpAuthError(
+        "my-server",
+        "access_denied",
+        "attempt",
+        "mcp:my-server:tokens",
+      );
 
       const statusRoute = routeFor("internal_mcp_auth_status");
       const result = await statusRoute.handler({

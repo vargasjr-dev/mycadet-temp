@@ -6,17 +6,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
-const mockRefreshSkillCapabilityMemories = mock(() => {});
-
-mock.module("../../daemon/skill-memory-refresh.js", () => ({
-  refreshSkillCapabilityMemories: mockRefreshSkillCapabilityMemories,
-}));
-
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import {
+  _resetSkillMdMtimeStateForTests,
+  maybeRefreshSkillCapabilityMemoriesFromMtime,
+} from "../../daemon/skill-memory-refresh.js";
 import type { ToolContext } from "../types.js";
 import { executeDeleteCloudSkill } from "./delete-cloud.js";
+
+const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
 function makeContext(): ToolContext {
   return {
@@ -37,7 +38,7 @@ function createSkill(id: string): void {
 
 beforeEach(() => {
   mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
-  mockRefreshSkillCapabilityMemories.mockClear();
+  _resetSkillMdMtimeStateForTests();
 });
 
 afterEach(() => {
@@ -91,7 +92,7 @@ describe("delete_cloud_skill tool", () => {
 
     expect(existsSync(indexPath)).toBe(true);
     expect(readFileSync(indexPath, "utf-8")).toBe(staleIndex);
-    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
   test("accepts legacy remove_from_index input without returning index metadata", async () => {
@@ -110,7 +111,7 @@ describe("delete_cloud_skill tool", () => {
     expect(parsed.deleted).toBe(true);
     expect(parsed).not.toHaveProperty("index_updated");
     expect(existsSync(join(TEST_DIR, "skills", "legacy-delete"))).toBe(false);
-    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
   test("returns error for non-existent skill", async () => {
@@ -123,7 +124,7 @@ describe("delete_cloud_skill tool", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("not found");
-    expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
   });
 
   test("rejects missing skill_id", async () => {
@@ -142,4 +143,10 @@ describe("delete_cloud_skill tool", () => {
     expect(result.isError).toBe(true);
     expect(result.content).toContain("traversal");
   });
+});
+
+beforeEach(() => {
+  setConfig("skills", { allowBundled: [] });
+  setConfig("memory", { v2: { enabled: false }, v3: { live: false } });
+  mockHttp().on(/skills/, { skills: [] });
 });

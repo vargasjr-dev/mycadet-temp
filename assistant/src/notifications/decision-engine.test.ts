@@ -486,8 +486,6 @@ describe("background completion pass-through in notification decision engine", (
 });
 
 describe("chat.assistant_reply pass-through in notification decision engine", () => {
-  beforeEach(() => {});
-
   test("uses producer-supplied title and body verbatim, no LLM call", async () => {
     const signal = makeAssistantReplySignal();
     const decision = await evaluateStoredSignal(signal, ["cadet", "platform"]);
@@ -819,8 +817,6 @@ function makeScheduleResultSignal(
 }
 
 describe("schedule.result pass-through in notification decision engine", () => {
-  beforeEach(() => {});
-
   test("carries the run's own output verbatim rather than rewriting it", async () => {
     // The whole value of this notification is the digest itself. The
     // classifier compresses a signal into a short alert, which would throw
@@ -904,8 +900,6 @@ function makeSchedulerShareSignal(
 }
 
 describe("scheduler requested-message pass-through in notification decision engine", () => {
-  beforeEach(() => {});
-
   test("keeps a scheduler-owned report verbatim on every urgency-selected channel", async () => {
     const available: NotificationChannel[] = ["cadet", "telegram", "platform"];
     const decision = await evaluateStoredSignal(

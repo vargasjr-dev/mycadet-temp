@@ -1,3 +1,10 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+const embedCalls = useEmbeddingRequests({
+  dimension: () => (state.dimensionAvailable ? 3 : 1),
+});
 /**
  * Tests for `memory/v2/activation.ts` — per-turn activation update.
  *
@@ -10,8 +17,7 @@
  *   - `selectInjections`: top-K rank, deterministic tie-break, delta against
  *      `everInjected`.
  *
- * Hermetic by design: the embedding backend, qdrant client, and `getConfig`
- * are mocked at the module level so the suite never starts a real backend.
+ * Embedding and Qdrant requests use HTTP fixtures.
  */
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -27,8 +33,6 @@ import {
 // ---------------------------------------------------------------------------
 
 const state: {
-  embedCalls: Array<{ inputs: unknown[] }>;
-  embedReturn: number[][];
   dimensionAvailable: boolean;
   queryResponses: {
     dense: Array<{
@@ -45,8 +49,6 @@ const state: {
     filter: unknown;
   }>;
 } = {
-  embedCalls: [],
-  embedReturn: [[0.1, 0.2, 0.3]],
   dimensionAvailable: true,
   /**
    * Programmable Qdrant query response queues — one per channel. Each test
@@ -59,21 +61,6 @@ const state: {
   },
   queryCalls: [],
 };
-
-const realEmbeddingBackend =
-  await import("../../../../persistence/embeddings/embedding-backend.js");
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  isEmbeddingDimensionAvailable: async () => state.dimensionAvailable,
-  embedWithBackend: async (_config: AssistantConfig, inputs: unknown[]) => {
-    state.embedCalls.push({ inputs });
-    return {
-      provider: "local",
-      model: "test-model",
-      vectors: state.embedReturn,
-    };
-  },
-}));
 
 class QdrantResponses {
   async collectionExists(_name: string) {
@@ -156,8 +143,6 @@ const { _resetMemoryV2QdrantForTests } = await import("../substrate/qdrant.js");
 // ---------------------------------------------------------------------------
 
 function resetState(): void {
-  state.embedCalls.length = 0;
-  state.embedReturn = [[0.1, 0.2, 0.3]];
   state.dimensionAvailable = true;
   state.queryResponses.dense.length = 0;
   state.queryResponses.sparse.length = 0;
@@ -170,7 +155,7 @@ function resetState(): void {
 /**
  * Build a minimal AssistantConfig with the v2 weights `simBatch` and the
  * activation pipeline reach for. All non-v2 fields are irrelevant — the
- * embedding backend and Qdrant HTTP responses are stubbed.
+ * embedding and Qdrant endpoints return HTTP fixtures.
  */
 function makeConfig(
   overrides: Partial<{
@@ -186,6 +171,7 @@ function makeConfig(
 ): AssistantConfig {
   const config = AssistantConfigSchema.parse({
     memory: {
+      ...embeddingConfig,
       v2: {
         d: 0.3,
         c_user: 0.3,
@@ -266,7 +252,7 @@ describe("selectCandidates", () => {
     expect(out.fromPrior.size).toBe(0);
     expect(out.fromAnn.size).toBe(0);
     // No turn text → no embedding call, no Qdrant call.
-    expect(state.embedCalls).toHaveLength(0);
+    expect(embedCalls).toHaveLength(0);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -386,7 +372,7 @@ describe("selectCandidates", () => {
     });
 
     // No dense embed round-trip was paid.
-    expect(state.embedCalls).toHaveLength(0);
+    expect(embedCalls).toHaveLength(0);
     // Only the two sparse channels hit Qdrant; the dense channels were skipped
     // (empty dense vector → sparse-only query).
     expect(state.queryCalls.map((c) => c.using).sort()).toEqual([
@@ -454,7 +440,7 @@ describe("computeOwnActivation", () => {
     });
     expect(out.activation.size).toBe(0);
     expect(out.breakdown.size).toBe(0);
-    expect(state.embedCalls).toHaveLength(0);
+    expect(embedCalls).toHaveLength(0);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -633,6 +619,7 @@ describe("computeOwnActivation", () => {
 
     const config = AssistantConfigSchema.parse({
       memory: {
+        ...embeddingConfig,
         v2: {
           d: 0.0,
           c_user: 0.5,
@@ -703,6 +690,7 @@ describe("computeOwnActivation", () => {
 
     const config = AssistantConfigSchema.parse({
       memory: {
+        ...embeddingConfig,
         v2: {
           d: 0.0,
           c_user: 0.5,
@@ -759,6 +747,7 @@ describe("computeOwnActivation", () => {
 
     const config = AssistantConfigSchema.parse({
       memory: {
+        ...embeddingConfig,
         v2: {
           d: 0.0,
           c_user: 0.5,
@@ -829,6 +818,7 @@ describe("computeOwnActivation", () => {
 
     const config = AssistantConfigSchema.parse({
       memory: {
+        ...embeddingConfig,
         v2: {
           d: 0.0,
           c_user: 0.5,

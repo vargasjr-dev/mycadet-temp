@@ -39,34 +39,7 @@ mock.module("./mcp-oauth-provider.js", () => ({
   },
 }));
 
-const mockSetMcpAuthPending = mock(
-  (
-    _serverId: string,
-    _authUrl: string,
-    _attemptId: string,
-    _targetKey: string,
-  ) => {},
-);
-// Default behavior: pretend the attempt still owns the slot (return true),
-// so completion writes are applied unless a test overrides this.
-const mockSetMcpAuthComplete = mock(
-  (_serverId: string, _attemptId: string, _targetKey: string): boolean => true,
-);
-const mockSetMcpAuthError = mock(
-  (
-    _serverId: string,
-    _error: string,
-    _attemptId: string,
-    _targetKey: string,
-  ): boolean => true,
-);
-
-mock.module("./mcp-auth-state.js", () => ({
-  setMcpAuthPending: mockSetMcpAuthPending,
-  setMcpAuthComplete: mockSetMcpAuthComplete,
-  setMcpAuthError: mockSetMcpAuthError,
-}));
-
+import { getMcpAuthState, setMcpAuthPending } from "./mcp-auth-state.js";
 const mockReloadMcpServers = mock(async () => ({
   ok: true,
   reloaded: 0,
@@ -116,15 +89,8 @@ function resetMocks() {
   mockInvalidateCredentials.mockClear();
   mockStartCallbackServer.mockClear();
   mockStopCallbackServer.mockClear();
-  mockSetMcpAuthPending.mockClear();
-  mockSetMcpAuthComplete.mockClear();
-  mockSetMcpAuthError.mockClear();
   mockReloadMcpServers.mockClear();
   mockFinishAuth.mockClear();
-  // Reset complete/error mocks to default "applied=true" behavior; tests
-  // that exercise the superseded branch override these in-test.
-  mockSetMcpAuthComplete.mockImplementation(() => true);
-  mockSetMcpAuthError.mockImplementation(() => true);
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -151,17 +117,12 @@ describe("orchestrateMcpOAuthConnect", () => {
     });
 
     expect(result.auth_url).toBe("https://auth.example.com/oauth");
-    expect(mockSetMcpAuthPending.mock.calls[0]).toEqual([
-      "test-server",
-      "https://auth.example.com/oauth",
-      expect.any(String), // attemptId UUID
-      "mcp:test-server:tokens",
-    ]);
-    // Sanity-check the attemptId looks UUID-shaped
-    expect(mockSetMcpAuthPending.mock.calls[0][2]).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
-    expect(result).toBeDefined();
+    expect(getMcpAuthState("test-server")).toMatchObject({
+      status: "pending",
+      authUrl: result.auth_url,
+      targetKey: "mcp:test-server:tokens",
+      attemptId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
   });
 
   test("tail completion — codePromise resolves → state goes to complete", async () => {
@@ -181,11 +142,7 @@ describe("orchestrateMcpOAuthConnect", () => {
     // UnauthorizedError). It does NOT reconnect after finishAuth to avoid the
     // "already started" error thrown by SSE/StreamableHTTP transports.
     expect(mockConnectCallCount).toBe(1);
-    expect(mockSetMcpAuthComplete).toHaveBeenCalledWith(
-      "test-server",
-      expect.any(String),
-      "mcp:test-server:tokens",
-    );
+    expect(getMcpAuthState("test-server")?.status).toBe("complete");
     // Daemon-side reload should be triggered after a successful completion.
     expect(mockReloadMcpServers).toHaveBeenCalled();
   });
@@ -204,13 +161,10 @@ describe("orchestrateMcpOAuthConnect", () => {
 
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
-    expect(mockSetMcpAuthError).toHaveBeenCalledWith(
-      "test-server",
-      "exchange failed",
-      expect.any(String),
-      "mcp:test-server:tokens",
-    );
-    expect(mockSetMcpAuthComplete).not.toHaveBeenCalled();
+    expect(getMcpAuthState("test-server")).toMatchObject({
+      status: "error",
+      error: "exchange failed",
+    });
   });
 
   test("codePromise rejects (timeout/user deny) → state goes to error", async () => {
@@ -223,13 +177,10 @@ describe("orchestrateMcpOAuthConnect", () => {
 
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
-    expect(mockSetMcpAuthError).toHaveBeenCalledWith(
-      "test-server",
-      "MCP OAuth callback timed out",
-      expect.any(String),
-      "mcp:test-server:tokens",
-    );
-    expect(mockSetMcpAuthComplete).not.toHaveBeenCalled();
+    expect(getMcpAuthState("test-server")).toMatchObject({
+      status: "error",
+      error: "MCP OAuth callback timed out",
+    });
   });
 
   test("re-start for same serverId while previous is pending → new state overwrites with a fresh attemptId", async () => {
@@ -238,35 +189,38 @@ describe("orchestrateMcpOAuthConnect", () => {
       transport: { url: "https://example.com", type: "sse" },
     });
 
+    const firstAttemptId = getMcpAuthState("srv")?.attemptId;
+    expect(firstAttemptId).toBeDefined();
     await orchestrateMcpOAuthConnect({
       serverId: "srv",
       transport: { url: "https://example.com", type: "sse" },
     });
 
-    expect(mockSetMcpAuthPending.mock.calls).toHaveLength(2);
-    expect(mockSetMcpAuthPending.mock.calls[0][0]).toBe("srv");
-    expect(mockSetMcpAuthPending.mock.calls[1][0]).toBe("srv");
-    // Each attempt gets a distinct UUID so superseded tails can be detected.
-    const firstAttemptId = mockSetMcpAuthPending.mock.calls[0][2];
-    const secondAttemptId = mockSetMcpAuthPending.mock.calls[1][2];
+    const secondAttemptId = getMcpAuthState("srv")?.attemptId;
+    expect(secondAttemptId).toBeDefined();
     expect(firstAttemptId).not.toBe(secondAttemptId);
   });
 
   test("supersede — when setMcpAuthComplete returns false, daemon-side reload is NOT triggered", async () => {
     // Simulate a newer attempt having taken the slot: completion writes
     // for the older attempt should be skipped, and reload should not fire.
-    mockSetMcpAuthComplete.mockImplementation(() => false);
 
     await orchestrateMcpOAuthConnect({
       serverId: "test-server",
       transport: { url: "https://example.com", type: "sse" },
     });
 
+    setMcpAuthPending(
+      "test-server",
+      "https://auth.example.com",
+      "newer",
+      "mcp:test-server:tokens",
+    );
     deferredCodeResolve!("auth-code-superseded");
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
     // The set was attempted but returned false, so no reload should happen
-    expect(mockSetMcpAuthComplete).toHaveBeenCalled();
+    expect(getMcpAuthState("test-server")?.attemptId).toBe("newer");
     expect(mockReloadMcpServers).not.toHaveBeenCalled();
   });
 
@@ -285,8 +239,7 @@ describe("orchestrateMcpOAuthConnect", () => {
 
     // Completion was applied even though reload threw — the polling CLI
     // still observes status=complete.
-    expect(mockSetMcpAuthComplete).toHaveBeenCalled();
-    expect(mockSetMcpAuthError).not.toHaveBeenCalled();
+    expect(getMcpAuthState("test-server")?.status).toBe("complete");
     expect(mockReloadMcpServers).toHaveBeenCalled();
   });
 });

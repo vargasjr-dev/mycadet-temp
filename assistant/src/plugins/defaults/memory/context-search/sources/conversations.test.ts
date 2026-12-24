@@ -1,44 +1,8 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useLexicalRequests } from "../../../../../__tests__/helpers/lexical-requests.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
 import { writeSlackMetadata } from "../../../../../messaging/providers/slack/message-metadata.js";
-import type { MessageLexicalSearchResult } from "../../../../../persistence/embeddings/messages-lexical-index.js";
-
-// Mutable stand-in for the Qdrant lexical candidate helper. The source treats
-// a thrown lookup as "no candidates" (logged, empty evidence), so the throwing
-// default cannot fail a forgetful test loudly — tests that assert evidence
-// must configure an implementation, and tests that assert the helper is never
-// consulted check `lexicalCalls` instead.
-let lexicalMockImpl: (
-  query: string,
-  limit: number,
-  opts?: { conversationId?: string },
-) => Promise<MessageLexicalSearchResult[]> = () => {
-  throw new Error("searchMessageIdsLexical mock not configured for this test");
-};
-
-// Records the arguments of every mock invocation so tests can assert the
-// candidate over-fetch count and that gated paths never consult the index.
-let lexicalCalls: Array<{
-  query: string;
-  limit: number;
-  opts?: { conversationId?: string };
-}> = [];
-
-mock.module(
-  "../../../../../persistence/conversation-search-lexical.js",
-  () => ({
-    searchMessageIdsLexical: (
-      query: string,
-      limit: number,
-      opts?: { conversationId?: string },
-    ) => {
-      lexicalCalls.push({ query, limit, opts });
-      return lexicalMockImpl(query, limit, opts);
-    },
-  }),
-);
-
 import {
   deleteMemoryCheckpoint,
   LEXICAL_BACKFILL_COMPLETE_KEY,
@@ -49,6 +13,8 @@ import { initializeDb } from "../../../../../persistence/db-init.js";
 import { rawRun } from "../../../../../persistence/raw-query.js";
 import type { RecallSearchContext } from "../types.js";
 import { searchConversationSource } from "./conversations.js";
+
+const lexical = useLexicalRequests();
 await initializeDb();
 
 let seedId = 0;
@@ -57,7 +23,6 @@ describe("searchConversationSource (qdrant lexical index)", () => {
   beforeEach(() => {
     getDb().run("DELETE FROM messages");
     getDb().run("DELETE FROM conversations");
-    lexicalCalls = [];
     // Content evidence is available once the index is populated (backfill
     // complete). Most tests exercise that path, so mark the backfill
     // complete; the gate is covered by its own test.
@@ -66,11 +31,6 @@ describe("searchConversationSource (qdrant lexical index)", () => {
 
   afterEach(() => {
     deleteMemoryCheckpoint(LEXICAL_BACKFILL_COMPLETE_KEY);
-    lexicalMockImpl = () => {
-      throw new Error(
-        "searchMessageIdsLexical mock not configured for this test",
-      );
-    };
   });
 
   test("returns matching message evidence for lexical candidates", async () => {
@@ -79,7 +39,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "The alpha launch checklist includes database backups.",
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource(
       "alpha launch",
@@ -124,7 +84,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       5,
     );
 
-    expect(lexicalCalls).toHaveLength(0);
+    expect(lexical.queries).toHaveLength(0);
     expect(shortResult.evidence).toEqual([]);
     expect(unicodeResult.evidence).toEqual([]);
   });
@@ -140,11 +100,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
     // populated. Until the completion checkpoint is set, the source must
     // yield no evidence without consulting Qdrant.
     deleteMemoryCheckpoint(LEXICAL_BACKFILL_COMPLETE_KEY);
-    lexicalMockImpl = async () => {
-      throw new Error(
-        "searchMessageIdsLexical must not run before the backfill completes",
-      );
-    };
+    lexical.unavailable = true;
 
     const result = await searchConversationSource(
       "prebackfilltoken",
@@ -152,7 +108,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       5,
     );
 
-    expect(lexicalCalls).toHaveLength(0);
+    expect(lexical.queries).toHaveLength(0);
     expect(result.evidence).toEqual([]);
   });
 
@@ -162,7 +118,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "The widecandidatetoken launch checklist is recorded here.",
     });
 
-    lexicalMockImpl = async () => [{ messageId: match.message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: match.message.id, score: 0.9 }];
 
     // limit = 5 → the source over-fetches max(5 × 20, 200) = 200 candidates so
     // post-filter yield stays healthy when top lexical hits are excluded by
@@ -173,8 +129,8 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       5,
     );
 
-    expect(lexicalCalls).toHaveLength(1);
-    expect(lexicalCalls[0]?.limit).toBe(200);
+    expect(lexical.queries).toHaveLength(1);
+    expect(lexical.queries[0]?.limit).toBe(200);
     // Filtering still yields the correctly-scored surviving row.
     expect(result.evidence.map((item) => item.locator)).toEqual([
       `${match.conversation.id}#${match.message.id}`,
@@ -194,7 +150,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "Nothing salient in this conversation at all.",
     });
 
-    lexicalMockImpl = async () => [
+    lexical.hits = [
       { messageId: weak.message.id, score: 0.9 },
       { messageId: match.message.id, score: 0.1 },
     ];
@@ -273,7 +229,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
 
     // The lexical index does not filter — it hands back every candidate,
     // including the ones SQL must exclude.
-    lexicalMockImpl = async () => [
+    lexical.hits = [
       { messageId: visible.message.id, score: 0.9 },
       { messageId: subagent.message.id, score: 0.85 },
       { messageId: autoAnalysis.message.id, score: 0.8 },
@@ -321,7 +277,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "includetoken appears in background history.",
     });
 
-    lexicalMockImpl = async () => [
+    lexical.hits = [
       { messageId: archived.message.id, score: 0.9 },
       { messageId: scheduled.message.id, score: 0.85 },
       { messageId: background.message.id, score: 0.8 },
@@ -354,7 +310,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content,
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource("needle", makeContext(), 1);
 
@@ -373,7 +329,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
         '<external_content source="slack" origin="@alice">\nThe recalltoken decision came from Slack.\n</external_content>',
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource(
       "recalltoken",
@@ -399,7 +355,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       }),
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource(
       "rawrecalltoken",
@@ -426,7 +382,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       }),
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource(
       "tagmentionrecalltoken",
@@ -455,7 +411,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       }),
     });
 
-    lexicalMockImpl = async () => [{ messageId: message.id, score: 0.9 }];
+    lexical.hits = [{ messageId: message.id, score: 0.9 }];
 
     const result = await searchConversationSource(
       "guardianrecalltoken",
@@ -476,9 +432,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "The qdranterrortoken decision is recorded here.",
     });
 
-    lexicalMockImpl = async () => {
-      throw new Error("qdrant unavailable");
-    };
+    lexical.unavailable = true;
 
     const result = await searchConversationSource(
       "qdranterrortoken",
@@ -497,7 +451,7 @@ describe("searchConversationSource (qdrant lexical index)", () => {
       content: "The emptycandidatetoken decision is recorded here.",
     });
 
-    lexicalMockImpl = async () => [];
+    lexical.hits = [];
 
     const result = await searchConversationSource(
       "emptycandidatetoken",

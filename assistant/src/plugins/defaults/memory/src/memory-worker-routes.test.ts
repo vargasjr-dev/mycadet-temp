@@ -23,19 +23,13 @@ let stopImpl: () => { status: "running" | "not_running"; pid?: number };
 let workerProbe: { status: "running" | "not_running"; pid?: number } = {
   status: "not_running",
 };
-let backendStatus: {
-  enabled: boolean;
-  degraded: boolean;
-  provider: string | null;
-  model: string | null;
-  reason: string | null;
-} = {
-  enabled: true,
-  degraded: false,
-  provider: "openai",
-  model: "text-embedding-3-small",
-  reason: null,
-};
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
+import { credentialKey } from "../../../../security/credential-key.js";
+function configure(provider: string, baseUrl?: string) {
+  setConfig("memory", { embeddings: { provider, baseUrl } });
+}
 
 mock.module("../worker-control.js", () => ({
   MemoryWorkerSpawnError: FakeSpawnError,
@@ -45,10 +39,6 @@ mock.module("../worker-control.js", () => ({
   },
   stopMemoryWorkerProcess: () => stopImpl(),
   probeMemoryWorker: () => workerProbe,
-}));
-
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  getMemoryBackendStatus: async () => backendStatus,
 }));
 
 const { ROUTES, embeddingStatusSchema } =
@@ -67,13 +57,9 @@ beforeEach(() => {
   spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
   stopImpl = () => ({ status: "not_running" });
   workerProbe = { status: "not_running" };
-  backendStatus = {
-    enabled: true,
-    degraded: false,
-    provider: "openai",
-    model: "text-embedding-3-small",
-    reason: null,
-  };
+  clearEmbeddingBackendCache();
+  useMemorySecureKeys({ [credentialKey("openai", "api_key")]: "test" });
+  configure("openai");
 });
 
 describe("memory_worker_start", () => {
@@ -155,13 +141,7 @@ describe("memory_worker_status", () => {
   });
 
   test("surfaces the local embedding backend (the default non-cloud provider)", async () => {
-    backendStatus = {
-      enabled: true,
-      degraded: false,
-      provider: "local",
-      model: "Xenova/all-MiniLM-L6-v2",
-      reason: null,
-    };
+    configure("local");
 
     const res = await handler("memory_worker_status")();
 
@@ -177,13 +157,7 @@ describe("memory_worker_status", () => {
   });
 
   test("accepts custom as a documented embedding provider on the wire", async () => {
-    backendStatus = {
-      enabled: true,
-      degraded: false,
-      provider: "custom",
-      model: "text-embedding-3-small",
-      reason: null,
-    };
+    configure("custom", "https://example.test");
 
     const res = await handler("memory_worker_status")();
 
@@ -198,13 +172,7 @@ describe("memory_worker_status", () => {
   });
 
   test("surfaces a degraded embedding backend with a reason when none is configured", async () => {
-    backendStatus = {
-      enabled: true,
-      degraded: true,
-      provider: null,
-      model: null,
-      reason: "No embedding backend configured",
-    };
+    configure("custom");
 
     const res = await handler("memory_worker_status")();
 
@@ -214,7 +182,7 @@ describe("memory_worker_status", () => {
         degraded: true,
         provider: null,
         model: null,
-        reason: "No embedding backend configured",
+        reason: expect.stringContaining("baseUrl"),
       },
     });
   });

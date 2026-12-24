@@ -7,14 +7,20 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../../__tests__/helpers/embedding-requests.js";
 import { useQdrantRequests } from "../../../../../__tests__/helpers/qdrant-requests.js";
 import type { AssistantConfig } from "../../../../../config/schema.js";
 import { AssistantConfigSchema } from "../../../../../config/schema.js";
 import type { RecallSearchContext } from "../types.js";
+
+useEmbeddingRequests({ vectors: () => [denseEmbedReturn] });
 
 /**
  * Tests for `memory-v2.ts`.
@@ -28,17 +34,6 @@ import type { RecallSearchContext } from "../types.js";
  */
 
 let denseEmbedReturn: number[] = [0.1, 0.2, 0.3];
-mock.module(
-  "../../../../../persistence/embeddings/embedding-backend.js",
-  () => ({
-    isEmbeddingDimensionAvailable: async () => true,
-    embedWithBackend: async () => ({
-      provider: "test",
-      model: "test-model",
-      vectors: [denseEmbedReturn],
-    }),
-  }),
-);
 
 let qdrantHits: Array<{ slug: string; denseScore: number }> = [];
 let qdrantThrows: Error | null = null;
@@ -100,6 +95,7 @@ function writeConceptPage(root: string, slug: string, body: string): void {
 function makeConfig(): AssistantConfig {
   return AssistantConfigSchema.parse({
     memory: {
+      ...embeddingConfig,
       v2: {
         enabled: true,
         dense_weight: 0.6,

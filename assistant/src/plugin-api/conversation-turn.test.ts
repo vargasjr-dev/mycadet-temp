@@ -1,11 +1,3 @@
-/**
- * `runConversationTurn` against the real conversation store, the real agent
- * loop and the real database. The only thing stood in for is the provider's
- * HTTP boundary — `resolveProviderFromConnection` hands back a scripted mock
- * — so everything these tests read back (the `conversations` row, the user
- * message and the metadata stamped on it, the channel binding) is what
- * production wrote, not a stub mirroring what production is believed to do.
- */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
@@ -41,7 +33,18 @@ import { getBindingByConversation } from "../persistence/external-conversation-s
 import { createConnection } from "../providers/inference/connections.js";
 import * as providerRegistry from "../providers/registry.js";
 import type { Provider, ProviderResponse } from "../providers/types.js";
+import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import { buildDeprecatedRouteContext } from "../runtime/routes/deprecated-route-context.js";
 import { getObjectProperty } from "../util/object.js";
+
+/**
+ * `runConversationTurn` against the real conversation store, the real agent
+ * loop and the real database. The only thing stood in for is the provider's
+ * HTTP boundary — `resolveProviderFromConnection` hands back a scripted mock
+ * — so everything these tests read back (the `conversations` row, the user
+ * message and the metadata stamped on it, the channel binding) is what
+ * production wrote, not a stub mirroring what production is believed to do.
+ */
 
 await initializeDb();
 
@@ -67,7 +70,6 @@ createConnection(getDb(), {
   auth: { type: "api_key", credential: "credential/test/api_key" },
 });
 
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 const broadcasts: AssistantEvent[] = [];
 beforeEach(() =>
   setBroadcastOverrideForTesting((msg) => {
@@ -256,6 +258,18 @@ describe("runConversationTurn persistence", () => {
     ).toEqual([]);
   });
 
+  test("the legacy route context returns the id of the persisted user message", async () => {
+    const existing = createConversation({ title: "legacy route" });
+    const result =
+      await buildDeprecatedRouteContext().conversations.postMessage(
+        existing.id,
+        "hello there",
+      );
+    const rows = userRows(existing.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe(result.messageId);
+    expect(rows[0].content).toEqual([{ type: "text", text: "hello there" }]);
+  });
   test("adopts a caller-supplied conversation id verbatim when no row exists", async () => {
     const conversationId = "0f9c1e2a-3b4d-5e6f-7a8b-9c0d1e2f3a4b";
 

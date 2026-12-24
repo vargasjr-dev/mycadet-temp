@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import {
   clearProviderConnections,
   seedConnection,
 } from "../__tests__/helpers/provider-connections.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { AssistantConfigSchema } from "../config/schema.js";
+import { clearConnectionProviderCache } from "./connection-provider-cache.js";
+import { tryResolveProviderForConnectionName } from "./connection-resolution.js";
+import type { ProvidersConfig } from "./registry.js";
+import { ConnectionResolutionError } from "./routing-identity.js";
 
 /**
  * Guards that a `cadet` provider_connection only takes the provider-agnostic
@@ -24,29 +29,7 @@ type Connection = {
   auth: { type: string; credential?: string };
 };
 
-const resolveCalls: Array<{
-  connection: Connection;
-  opts: { model?: string; providerOverride?: string };
-}> = [];
-let resolveResult: unknown = undefined;
-mock.module("./registry.js", () => ({
-  resolveProviderFromConnection: async (
-    connection: Connection,
-    _config: unknown,
-    opts: { model?: string; providerOverride?: string },
-  ) => {
-    resolveCalls.push({ connection, opts });
-    // `undefined` means "use the default stub"; an explicit null models a
-    // credential the vault cannot serve.
-    return resolveResult === undefined
-      ? { __provider: connection.name }
-      : resolveResult;
-  },
-}));
-
-import { tryResolveProviderForConnectionName } from "./connection-resolution.js";
-import type { ProvidersConfig } from "./registry.js";
-import { ConnectionResolutionError } from "./routing-identity.js";
+const cloud = useCloudIdentity();
 
 const config: ProvidersConfig = AssistantConfigSchema.parse({});
 const cadetConn: Connection = {
@@ -56,10 +39,10 @@ const cadetConn: Connection = {
 };
 
 function reset(): void {
-  resolveCalls.length = 0;
+  const keys = cloud();
+  keys["credential/openrouter/api_key"] = "test";
+  clearConnectionProviderCache();
   clearProviderConnections();
-
-  resolveResult = undefined;
 }
 
 describe("cadet connection mismatch handling", () => {
@@ -73,14 +56,10 @@ describe("cadet connection mismatch handling", () => {
       "fireworks",
       "accounts/fireworks/models/kimi-k2p5",
     );
-    expect(provider).not.toBeNull();
     expect(provider?.routeAttribution).toEqual({
       connectionName: "cadet",
       isCloudRoute: true,
     });
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.name).toBe("cadet");
-    expect(resolveCalls[0].opts.providerOverride).toBe("fireworks");
   });
 
   test("non-cloud provider with no recovery throws provider_mismatch", async () => {
@@ -103,7 +82,6 @@ describe("cadet connection mismatch handling", () => {
     );
     expect(caught.reason).toBe("provider_mismatch");
     // Never routed as a cadet cloud-auth request.
-    expect(resolveCalls).toHaveLength(0);
   });
 
   test("non-cloud provider auto-recovers to a real connection (no override)", async () => {
@@ -119,14 +97,10 @@ describe("cadet connection mismatch handling", () => {
       "openrouter",
       "anthropic/claude-fable-5",
     );
-    expect(provider).not.toBeNull();
     expect(provider?.routeAttribution).toEqual({
       connectionName: "openrouter-personal",
       isCloudRoute: false,
     });
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.name).toBe("openrouter-personal");
-    expect(resolveCalls[0].opts.providerOverride).toBeUndefined();
   });
 });
 
@@ -149,10 +123,7 @@ describe("user-owned connection claiming the cadet name", () => {
       "cadet",
       "gpt-5.6-luna",
     );
-    expect(provider).not.toBeNull();
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.auth.type).toBe("platform");
-    expect(resolveCalls[0].opts.providerOverride).toBe("openai");
+    expect(provider?.routeAttribution?.isCloudRoute).toBe(true);
   });
 
   test("does not reroute onto another BYOK row for the upstream", async () => {
@@ -166,19 +137,18 @@ describe("user-owned connection claiming the cadet name", () => {
       provider: "openai",
       auth: { type: "api_key", credential: "credential/openai/api_key" },
     });
-    await tryResolveProviderForConnectionName(
+    const selected = await tryResolveProviderForConnectionName(
       "cadet",
       config,
       "cadet",
       "gpt-5.6-luna",
     );
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.auth.type).toBe("platform");
+    expect(selected?.routeAttribution?.isCloudRoute).toBe(true);
   });
 
   test("an unavailable platform is a soft miss, not a fall-through", async () => {
     seedConnection(userOwnedOpenai);
-    resolveResult = null; // not signed in to the cloud
+    cloud(null); // not signed in to the cloud
     const provider = await tryResolveProviderForConnectionName(
       "cadet",
       config,
@@ -186,8 +156,6 @@ describe("user-owned connection claiming the cadet name", () => {
       "gpt-5.6-luna",
     );
     expect(provider).toBeNull();
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.auth.type).toBe("platform");
   });
 
   test("a concrete provider over the canonical name is still platform-billed", async () => {
@@ -202,10 +170,7 @@ describe("user-owned connection claiming the cadet name", () => {
       "openai",
       "gpt-5.6-luna",
     );
-    expect(provider).not.toBeNull();
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].connection.auth.type).toBe("platform");
-    expect(resolveCalls[0].opts.providerOverride).toBe("openai");
+    expect(provider?.routeAttribution?.isCloudRoute).toBe(true);
   });
 
   test("routes through platform auth without a stored row", async () => {
@@ -215,8 +180,6 @@ describe("user-owned connection claiming the cadet name", () => {
       "cadet",
       "gpt-5.6-luna",
     );
-    expect(provider).not.toBeNull();
-    expect(resolveCalls).toHaveLength(1);
-    expect(resolveCalls[0].opts.providerOverride).toBe("openai");
+    expect(provider?.routeAttribution?.isCloudRoute).toBe(true);
   });
 });

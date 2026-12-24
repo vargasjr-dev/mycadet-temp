@@ -1,9 +1,12 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+useEmbeddingRequests();
 /**
  * Tests for `assistant/src/plugins/defaults/memory/v2/backfill-jobs.ts`.
  *
- * Each handler is exercised with the heavy collaborators (migration runner,
- * embedding backend, activation pipeline) and Qdrant HTTP responses
- * stubbed so the suite never starts a real Qdrant/embedding backend.
+ * The migration runner is stubbed. Activation runs against HTTP fixtures.
  *
  * Coverage matrix:
  *   - migrate: wraps `runMemoryV2Migration`; force flag propagates;
@@ -87,6 +90,7 @@ mock.module("./migration.js", () => ({
 // `memory.v2` tuning knobs. Seed the exact block below into the test workspace
 // (in `beforeAll`, after `CADET_WORKSPACE_DIR` is overridden).
 const SEEDED_MEMORY_CONFIG = {
+  ...embeddingConfig,
   qdrant: {
     url: "http://127.0.0.1:6333",
     vectorSize: 3,
@@ -108,31 +112,6 @@ const SEEDED_MEMORY_CONFIG = {
     max_page_chars: 5000,
   },
 };
-
-// Embedding backend — `activation` calls `embedWithBackend` and
-// `generateSparseEmbedding` to build the ANN candidate query. Stub both so
-// the suite runs without an embedding backend.
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  isEmbeddingDimensionAvailable: async () => true,
-  embedWithBackend: async () => ({
-    provider: "local",
-    model: "test-model",
-    vectors: [[0.1, 0.2, 0.3]],
-  }),
-  generateSparseEmbedding: () => ({
-    indices: [1, 2, 3],
-    values: [0.5, 0.5, 0.5],
-  }),
-  getMemoryBackendStatus: async () => ({
-    enabled: true,
-    degraded: false,
-    provider: "local",
-    model: "test-model",
-    reason: null,
-  }),
-  selectedBackendSupportsMultimodal: async () => false,
-  durableEmbeddingCacheExtras: () => [],
-}));
 
 // Qdrant client — `activation.selectCandidates` runs an ANN query, and
 // `simBatch` runs per-channel queries. Returning empty hit lists keeps the

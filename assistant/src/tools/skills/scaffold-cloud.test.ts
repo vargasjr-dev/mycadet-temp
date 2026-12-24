@@ -1,3 +1,13 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../__tests__/helpers/embedding-requests.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import {
+  _resetSkillMdMtimeStateForTests,
+  maybeRefreshSkillCapabilityMemoriesFromMtime,
+} from "../../daemon/skill-memory-refresh.js";
+useEmbeddingRequests();
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -44,11 +54,6 @@ import { skillLoadTool } from "./load.js";
 import { executeScaffoldCloudSkill } from "./scaffold-cloud.js";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
-const mockRefreshSkillCapabilityMemories = mock(() => {});
-
-mock.module("../../daemon/skill-memory-refresh.js", () => ({
-  refreshSkillCapabilityMemories: mockRefreshSkillCapabilityMemories,
-}));
 
 // Receipt recorder: the executor's one side effect for a background
 // overwrite, captured at the job module's boundary so the tests read what
@@ -134,7 +139,7 @@ function readScaffoldToolEntry(): {
 
 beforeEach(() => {
   mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
-  mockRefreshSkillCapabilityMemories.mockClear();
+  _resetSkillMdMtimeStateForTests();
   openQueue();
 
   recordedUpdates = [];
@@ -296,7 +301,7 @@ describe("scaffold_cloud_skill tool", () => {
     const skill = catalog.find((s) => s.id === "test-skill");
     expect(skill).toBeDefined();
     expect(skill!.name).toBe("Test Skill");
-    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
   test("accepts legacy add_to_index input without returning index metadata", async () => {
@@ -317,7 +322,7 @@ describe("scaffold_cloud_skill tool", () => {
     expect(parsed.created).toBe(true);
     expect(parsed).not.toHaveProperty("index_updated");
     expect(existsSync(join(TEST_DIR, "skills", "SKILLS.md"))).toBe(false);
-    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
   test("rejects duplicate unless overwrite=true", async () => {
@@ -822,7 +827,7 @@ describe("scaffold_cloud_skill tool", () => {
     );
     expect(existsSync(companionPath)).toBe(true);
     expect(readFileSync(companionPath, "utf-8")).toBe("# Failure modes\n");
-    expect(mockRefreshSkillCapabilityMemories).toHaveBeenCalledTimes(1);
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(false);
   });
 
   test("copies a companion file from an on-disk source via copy_from", async () => {
@@ -915,7 +920,7 @@ describe("scaffold_cloud_skill tool", () => {
       existsSync(join(TEST_DIR, "skills", "files-traversal", "SKILL.md")),
     ).toBe(false);
     expect(existsSync(join(TEST_DIR, "skills", "escape.md"))).toBe(false);
-    expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
   });
 
   test("rejects malformed files input", async () => {
@@ -1326,7 +1331,7 @@ describe("scaffold_cloud_skill tool", () => {
     expect(
       existsSync(join(TEST_DIR, "skills", "deep-research", "SKILL.md")),
     ).toBe(false);
-    expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
   });
 
   test("retrospective refuses to OVERWRITE a skill whose id is owned by a bundled skill", async () => {
@@ -1345,7 +1350,7 @@ describe("scaffold_cloud_skill tool", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("owned by a bundled skill");
-    expect(mockRefreshSkillCapabilityMemories).not.toHaveBeenCalled();
+    expect(maybeRefreshSkillCapabilityMemoriesFromMtime()).toBe(true);
   });
 
   test("retrospective refuses an id owned by a plugin skill", async () => {
@@ -2168,15 +2173,6 @@ describe("managed skill lifecycle: scaffold → catalog → prompt → delete", 
     // see the cloud skills these tests create (default `allowBundled: null`
     // would load every bundled skill).
     setConfig("skills", { allowBundled: [] });
-
-    mock.module("../../persistence/embeddings/embedding-backend.js", () => ({
-      embedWithBackend: async (_config: unknown, inputs: unknown[]) => ({
-        provider: "local",
-        model: "test-model",
-        vectors: inputs.map(() => [0.1, 0.2, 0.3]),
-      }),
-      generateSparseEmbedding: () => ({ indices: [1], values: [1] }),
-    }));
   });
   beforeEach(() => {
     seedUpsertSlugs.length = 0;
@@ -2400,4 +2396,14 @@ Run the custom lifecycle verification procedure.
     );
     expect(loadAfterDelete.isError).toBe(true);
   }, 15_000);
+});
+
+beforeEach(() => {
+  setConfig("skills", { allowBundled: [] });
+  setConfig("memory", {
+    ...embeddingConfig,
+    v2: { enabled: false },
+    v3: { live: false },
+  });
+  mockHttp().on(/skills/, { skills: [] });
 });

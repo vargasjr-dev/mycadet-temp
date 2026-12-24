@@ -1,3 +1,13 @@
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
+useEmbeddingRequests({
+  failure: () => state.embedThrows,
+  vectors: (inputs) =>
+    inputs.map((_, i) => state.embedReturn[i] ?? [0.1, 0.2, 0.3]),
+});
 /**
  * Tests for `substrate/skill-store.ts`.
  *
@@ -20,7 +30,7 @@
  *     enablement/flag filtering the seeding path does, and yields to the seeded
  *     snapshot once one lands.
  *
- * Hermetic by design: the embedding backend, Qdrant module, and feature-flag
+ * Embeddings use HTTP fixtures. Qdrant and the feature-flag
  * resolver are module-mocked so the suite never reaches a real backend. One
  * regression case uses a temp workspace to exercise disk-discovered skills.
  */
@@ -29,6 +39,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import type { ResolvedSkill } from "../../../../config/skill-state.js";
 import type { SkillSummary } from "../../../../config/skills.js";
 import type { CatalogSkill } from "../../../../skills/catalog-install.js";
@@ -65,7 +76,6 @@ interface TestState {
   fullCatalogThrows: Error | null;
   embedThrows: Error | null;
   embedReturn: number[][];
-  sparseReturn: { indices: number[]; values: number[] };
   upsertCalls: UpsertCall[];
   pruneCalls: PruneCall[];
   upsertThrows: Error | null;
@@ -84,7 +94,6 @@ const state: TestState = {
   fullCatalogThrows: null,
   embedThrows: null,
   embedReturn: [],
-  sparseReturn: { indices: [1], values: [1] },
   upsertCalls: [],
   pruneCalls: [],
   upsertThrows: null,
@@ -132,20 +141,6 @@ mock.module("../../../../config/skill-state.js", () => ({
             : "disabled",
       }));
   },
-}));
-
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  embedWithBackend: async (_config: unknown, inputs: unknown[]) => {
-    if (state.embedThrows) {
-      throw state.embedThrows;
-    }
-    // Echo the configured per-call vectors back, padded if needed.
-    const vectors = state.embedReturn.length
-      ? state.embedReturn
-      : inputs.map(() => [0.1, 0.2, 0.3]);
-    return { provider: "local", model: "test-model", vectors };
-  },
-  generateSparseEmbedding: () => state.sparseReturn,
 }));
 
 mock.module("./qdrant.js", () => ({
@@ -220,7 +215,6 @@ function resetState(): void {
   state.fullCatalogThrows = null;
   state.embedThrows = null;
   state.embedReturn = [];
-  state.sparseReturn = { indices: [1], values: [1] };
   state.upsertCalls.length = 0;
   state.pruneCalls.length = 0;
   state.upsertThrows = null;
@@ -271,7 +265,7 @@ describe("seedV2SkillEntries", () => {
       (c) => c.slug === "skills/example-skill-a",
     )!;
     expect(callA.dense).toEqual([0.1, 0.2, 0.3]);
-    expect(callA.sparse).toEqual(state.sparseReturn);
+    expect(callA.sparse.indices.length).toBeGreaterThan(0);
     expect(callA.updatedAt).toBeGreaterThan(0);
   });
 
@@ -627,6 +621,7 @@ Write a local article draft.
     // must be unchanged, and no new upsert/prune should have happened.
     state.upsertCalls.length = 0;
     state.pruneCalls.length = 0;
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error("backend exploded");
 
     await expect(seedV2SkillEntries()).resolves.toBeUndefined();
@@ -651,6 +646,7 @@ Write a local article draft.
     state.catalog = [skillA];
     state.resolved = [{ summary: skillA, state: "enabled" }];
     // No prior successful seed — the backend is unconfigured from the start.
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error(
       'Embedding backend "gemini" is not configured',
     );
@@ -678,6 +674,7 @@ Write a local article draft.
     const skillA = makeSummary({ id: "example-skill-a" });
     state.catalog = [skillA];
     state.resolved = [{ summary: skillA, state: "enabled" }];
+    clearEmbeddingBackendCache();
     state.embedThrows = new Error("backend down");
 
     await expect(seedV2SkillEntries({ throwOnError: true })).rejects.toThrow(
@@ -993,3 +990,5 @@ describe("listSkillEntries", () => {
     expect(viaLookup?.content).toBe(originalContent);
   });
 });
+
+beforeEach(() => setConfig("memory", embeddingConfig));

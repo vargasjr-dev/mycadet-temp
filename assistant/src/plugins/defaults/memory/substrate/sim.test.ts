@@ -1,8 +1,24 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
+import {
+  AssistantConfig,
+  AssistantConfigSchema,
+} from "../../../../config/schema.js";
+import { generateBm25QueryEmbedding } from "./sparse-bm25.js";
+
+const embedCalls = useEmbeddingRequests({
+  dimension: () => (state.dimensionAvailable ? 3 : 1),
+});
 /**
  * Tests for `substrate/sim.ts` — hybrid dense + sparse similarity over the
  * v2 concept-page collection.
  *
- * Stub embeddings and serve Qdrant HTTP responses while exercising the
+ * Serve embedding and Qdrant HTTP responses while exercising the
  * real SDK and hybrid query implementation.
  *
  * Coverage:
@@ -12,21 +28,8 @@
  *   - The Qdrant query is filtered to the candidate slugs.
  *   - Empty candidate list short-circuits without backend calls.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
-import {
-  AssistantConfig,
-  AssistantConfigSchema,
-} from "../../../../config/schema.js";
-
-// ---------------------------------------------------------------------------
-// Module-level mocks (registered before `await import("../sim.js")`).
-// ---------------------------------------------------------------------------
 
 const state: {
-  embedCalls: Array<{ inputs: unknown[] }>;
-  embedReturn: number[][];
   dimensionAvailable: boolean;
   queryResponses: {
     dense: Array<{
@@ -44,8 +47,6 @@ const state: {
     filter: unknown;
   }>;
 } = {
-  embedCalls: [],
-  embedReturn: [[0.1, 0.2, 0.3]],
   dimensionAvailable: true,
   // Programmable Qdrant query response — one entry per `using` channel,
   // shifted in order so each test can stage dense + sparse results.
@@ -56,26 +57,6 @@ const state: {
   queryCalls: [],
 };
 
-// Re-export every real symbol from the embedding-backend module, overriding
-// only the one we control. Bun's `mock.module` replacement is process-wide,
-// so a partial mock here would break sibling test files that import other
-// exports from the same module (`selectEmbeddingBackend`, etc.).
-const realEmbeddingBackend =
-  await import("../../../../persistence/embeddings/embedding-backend.js");
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  isEmbeddingDimensionAvailable: async () => state.dimensionAvailable,
-  embedWithBackend: async (_config: AssistantConfig, inputs: unknown[]) => {
-    state.embedCalls.push({ inputs });
-    return {
-      provider: "local",
-      model: "test-model",
-      vectors: state.embedReturn,
-    };
-  },
-}));
-
-import { generateBm25QueryEmbedding } from "./sparse-bm25.js";
 class QdrantResponses {
   async collectionExists(_name: string) {
     // The v2 qdrant module's readiness cache latches on the first call,
@@ -118,8 +99,6 @@ const { _resetMemoryV2QdrantForTests } = await import("./qdrant.js");
 // ---------------------------------------------------------------------------
 
 function resetState(): void {
-  state.embedCalls.length = 0;
-  state.embedReturn = [[0.1, 0.2, 0.3]];
   state.dimensionAvailable = true;
   state.queryResponses.dense.length = 0;
   state.queryResponses.sparse.length = 0;
@@ -131,7 +110,7 @@ function configWithWeights(
   denseWeight: number,
   sparseWeight: number,
 ): AssistantConfig {
-  const config = AssistantConfigSchema.parse({});
+  const config = AssistantConfigSchema.parse({ memory: embeddingConfig });
   // The overshoot case deliberately exercises weights a config file rejects.
   config.memory.substrate.dense_weight = denseWeight;
   config.memory.substrate.sparse_weight = sparseWeight;
@@ -200,7 +179,7 @@ describe("effectiveWeights", () => {
     min?: number,
     full?: number,
   ): AssistantConfig {
-    const config = AssistantConfigSchema.parse({});
+    const config = AssistantConfigSchema.parse({ memory: embeddingConfig });
     config.memory.substrate.min_sparse_spread = min;
     config.memory.substrate.full_sparse_spread = full;
     return config;
@@ -328,7 +307,7 @@ describe("simBatch", () => {
     const out = await simBatch("anything", [], config);
 
     expect(out.size).toBe(0);
-    expect(state.embedCalls).toHaveLength(0);
+    expect(embedCalls).toHaveLength(0);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -339,11 +318,11 @@ describe("simBatch", () => {
     const config = configWithWeights(0.7, 0.3);
 
     for (const text of ["", "   ", "\n\n"]) {
-      state.embedCalls.length = 0;
+      embedCalls.length = 0;
       state.queryCalls.length = 0;
       const out = await simBatch(text, ["alice-vscode"], config);
       expect(out.size).toBe(0);
-      expect(state.embedCalls).toHaveLength(0);
+      expect(embedCalls).toHaveLength(0);
       expect(state.queryCalls).toHaveLength(0);
     }
   });
@@ -477,7 +456,7 @@ describe("simBatch", () => {
     const out = await simBatch("query", ["sparse-only-page"], config);
 
     // No dense embed round-trip was paid.
-    expect(state.embedCalls).toHaveLength(0);
+    expect(embedCalls).toHaveLength(0);
     // Sparse channels still ran; the dense channels were skipped (empty dense
     // vector), so only the two sparse `using` channels hit Qdrant.
     expect(state.queryCalls.map((c) => c.using).sort()).toEqual([
@@ -495,8 +474,8 @@ describe("simBatch", () => {
 
     await simBatch("hello world", ["alice"], config);
 
-    expect(state.embedCalls).toHaveLength(1);
-    expect(state.embedCalls[0].inputs).toEqual(["hello world"]);
+    expect(embedCalls).toHaveLength(1);
+    expect(embedCalls[0]).toEqual(["hello world"]);
     const sparse = state.queryCalls.filter((call) =>
       call.using.endsWith("sparse"),
     );

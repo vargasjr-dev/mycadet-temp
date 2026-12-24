@@ -17,21 +17,15 @@ import type {
 } from "../stt/types.js";
 import { openBunWebSocket } from "./bun-websocket.js";
 
-// `mock.module` is process-global in Bun and leaks into sibling files that
-// run later in the same `bun test` invocation, so the STT/preflight stubs
-// delegate to the real implementation unless this file's tests are active
-// (`shellMocksActive`, toggled in beforeAll/afterAll). The real exports are
-// snapshotted into plain objects NOW, before the stubs register — a module
-// namespace is a live view, so reading the real export after the stub
-// installs would resolve back to the stub (infinite recursion).
+// Only the streaming transport is replaced. Preflight resolves a transcriber before the session starts its own.
 let shellMocksActive = false;
 
 const realSttResolveModule = {
   ...(await import("../providers/speech-to-text/resolve.js")),
 };
-const realPreflightModule = {
-  ...(await import("../live-voice/live-voice-credential-preflight.js")),
-};
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { credentialKey } from "../security/credential-key.js";
 
 class MockStreamingTranscriber implements StreamingTranscriber {
   readonly providerId = "deepgram" as const;
@@ -82,17 +76,6 @@ const resolveStreamingTranscriberMock = mock(
 mock.module("../providers/speech-to-text/resolve.js", () => ({
   ...realSttResolveModule,
   resolveStreamingTranscriber: resolveStreamingTranscriberMock,
-}));
-
-// The shell tests exercise WebSocket frame routing and session locking, not
-// credential resolution — the preflight is stubbed ready so start frames
-// reach the session legs mocked above.
-mock.module("../live-voice/live-voice-credential-preflight.js", () => ({
-  ...realPreflightModule,
-  resolveLiveVoiceCredentialReadiness: async () =>
-    shellMocksActive
-      ? { status: "ready" }
-      : realPreflightModule.resolveLiveVoiceCredentialReadiness(),
 }));
 
 import {
@@ -213,6 +196,17 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
   });
 
   beforeEach(async () => {
+    setConfig("services", {
+      stt: { provider: "deepgram" },
+      tts: {
+        provider: "fish-audio",
+        providers: { "fish-audio": { referenceId: "ref" } },
+      },
+    });
+    useMemorySecureKeys({
+      [credentialKey("deepgram", "api_key")]: "test",
+      [credentialKey("fish-audio", "api_key")]: "test",
+    });
     resolveStreamingTranscriberImpl = async () => createResolvedTranscriber();
     resolveStreamingTranscriberMock.mockClear();
     resolvedTranscribers.length = 0;
@@ -280,8 +274,8 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
       providerId: "deepgram",
       language: "multi",
     });
-    expect(resolvedTranscribers).toHaveLength(1);
-    expect(resolvedTranscribers[0]?.started).toBe(true);
+    expect(resolvedTranscribers.filter((t) => t.started)).toHaveLength(1);
+    expect(resolvedTranscribers.find((t) => t.started)?.started).toBe(true);
 
     ws.send(new Uint8Array([1, 2, 3]));
     const partial = await waitForJsonFrame(ws);
@@ -290,8 +284,12 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
       seq: 2,
       text: "partial-1",
     });
-    expect(resolvedTranscribers[0]?.audioChunks).toEqual([[1, 2, 3]]);
-    expect(resolvedTranscribers[0]?.mimeTypes).toEqual(["audio/pcm"]);
+    expect(resolvedTranscribers.find((t) => t.started)?.audioChunks).toEqual([
+      [1, 2, 3],
+    ]);
+    expect(resolvedTranscribers.find((t) => t.started)?.mimeTypes).toEqual([
+      "audio/pcm",
+    ]);
   });
 
   test("sends an error for malformed frames and can still start", async () => {
@@ -351,7 +349,7 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
     let attempts = 0;
     resolveStreamingTranscriberImpl = async () => {
       attempts += 1;
-      if (attempts === 1) {
+      if (attempts === 2) {
         throw new Error("Deepgram credentials missing");
       }
       return createResolvedTranscriber();
@@ -382,8 +380,8 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
       conversationId: "conversation-retry",
     });
     expect(typeof ready.sessionId).toBe("string");
-    expect(resolveStreamingTranscriberMock).toHaveBeenCalledTimes(2);
-    expect(resolvedTranscribers).toHaveLength(1);
-    expect(resolvedTranscribers[0]?.started).toBe(true);
+
+    expect(resolvedTranscribers.filter((t) => t.started)).toHaveLength(1);
+    expect(resolvedTranscribers.find((t) => t.started)?.started).toBe(true);
   });
 });

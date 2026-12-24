@@ -1,36 +1,19 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../__tests__/helpers/embedding-requests.js";
 import { useMemoryCollection } from "../__tests__/helpers/qdrant-requests.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 
-/** Identity the stubbed embedding backend reports for every lookup. */
-const TEST_PROVIDER = "local";
-const TEST_MODEL = "test-model";
-
-// ── Embedding backend stub ─────────────────────────────────────────
-// `embedAndUpsert` embeds through this module, so it is stubbed to run the
-// tests without a backend; the remaining exports stay real so unrelated
-// importers keep working.
-const realEmbeddingBackend = await import("./embeddings/embedding-backend.js");
-mock.module("./embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  getMemoryBackendStatus: async () => ({
-    enabled: true,
-    degraded: false,
-    provider: TEST_PROVIDER,
-    model: TEST_MODEL,
-    reason: null,
-  }),
-  embedWithBackend: async (_config: unknown, inputs: unknown[]) => ({
-    provider: TEST_PROVIDER,
-    model: TEST_MODEL,
-    vectors: inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
-  }),
-  generateSparseEmbedding: () => ({ indices: [1], values: [1] }),
-  selectedBackendSupportsMultimodal: async () => false,
-}));
+useEmbeddingRequests({
+  vectors: (inputs) => inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
+  dimension: () => 4,
+});
 
 // ── Qdrant client stub ─────────────────────────────────────────────
 // `upsertShouldFail` drives the failed-upsert case; upserted target ids are
@@ -107,3 +90,7 @@ describe("embedAndUpsert embedding-cache row", () => {
     expect(countEmbeddingRows("node-upsert-succeeds")).toBe(1);
   });
 });
+
+beforeEach(() =>
+  setConfig("memory", { ...embeddingConfig, qdrant: { vectorSize: 4 } }),
+);

@@ -14,57 +14,9 @@ import {
 import { Command } from "commander";
 import { z } from "zod";
 
-import { installFastTimers } from "../../__tests__/fast-timers.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-
-// Accelerated clocks: poll timers fire as microtasks.
-let restoreTimers: () => void;
-beforeAll(() => {
-  restoreTimers = installFastTimers();
-});
-afterAll(() => {
-  restoreTimers();
-});
-
-// ── Module mocks (must precede imports that pull them in) ──────────────
-
-type MockIpcResult = { ok: boolean; result?: unknown; error?: string };
-let mockCliIpcCallFn: ReturnType<
-  typeof mock<
-    (
-      method: string,
-      params?: Record<string, unknown>,
-      opts?: { timeoutMs?: number },
-    ) => Promise<MockIpcResult>
-  >
-> = mock(
-  (
-    _method: string,
-    _params?: Record<string, unknown>,
-    _opts?: { timeoutMs?: number },
-  ): Promise<MockIpcResult> =>
-    Promise.resolve({
-      ok: false,
-      error: "Could not connect to assistant daemon. Is it running?",
-    }),
-);
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: (
-    method: string,
-    params?: Record<string, unknown>,
-    opts?: { timeoutMs?: number },
-  ) => mockCliIpcCallFn(method, params, opts),
-  exitFromIpcResult: (r: {
-    ok: false;
-    error?: string;
-    statusCode?: number;
-  }) => {
-    process.stderr.write((r.error ?? "Unknown error") + "\n");
-    process.exitCode = 10;
-  },
-}));
-
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
 let mockOpenInHostBrowserFn = mock((_url: string) => {});
 
 mock.module("../lib/open-browser.js", () => ({
@@ -164,12 +116,10 @@ describe("assistant mcp list", () => {
   });
 
   beforeEach(() => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: { servers: [] },
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: { servers: [] },
+    }));
   });
 
   test("shows message when no MCP servers configured", async () => {
@@ -179,23 +129,21 @@ describe("assistant mcp list", () => {
   });
 
   test("lists configured servers", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          servers: [
-            {
-              id: "test-server",
-              status: "✓ Connected",
-              transport: {
-                type: "streamable-http",
-                url: "https://example.com/mcp",
-              },
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: {
+        servers: [
+          {
+            id: "test-server",
+            status: "✓ Connected",
+            transport: {
+              type: "streamable-http",
+              url: "https://example.com/mcp",
             },
-          ],
-        },
-      }),
-    );
+          },
+        ],
+      },
+    }));
 
     const { stdout, exitCode } = await runMcpList();
     expect(exitCode).toBe(0);
@@ -206,20 +154,18 @@ describe("assistant mcp list", () => {
   });
 
   test("prints the status string from the list response", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          servers: [
-            {
-              id: "error-server",
-              status: "error",
-              transport: { type: "sse", url: "https://example.com/sse" },
-            },
-          ],
-        },
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: {
+        servers: [
+          {
+            id: "error-server",
+            status: "error",
+            transport: { type: "sse", url: "https://example.com/sse" },
+          },
+        ],
+      },
+    }));
 
     const { stdout, exitCode } = await runMcpList();
     expect(exitCode).toBe(0);
@@ -227,24 +173,22 @@ describe("assistant mcp list", () => {
   });
 
   test("shows stdio command info", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          servers: [
-            {
-              id: "stdio-server",
-              status: "✓ Connected",
-              transport: {
-                type: "stdio",
-                command: "npx",
-                args: ["-y", "some-mcp-server"],
-              },
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: {
+        servers: [
+          {
+            id: "stdio-server",
+            status: "✓ Connected",
+            transport: {
+              type: "stdio",
+              command: "npx",
+              args: ["-y", "some-mcp-server"],
             },
-          ],
-        },
-      }),
-    );
+          },
+        ],
+      },
+    }));
 
     const { stdout, exitCode } = await runMcpList();
     expect(exitCode).toBe(0);
@@ -254,23 +198,21 @@ describe("assistant mcp list", () => {
   });
 
   test("--json outputs valid JSON", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: {
-          servers: [
-            {
-              id: "json-server",
-              status: "✓ Connected",
-              transport: {
-                type: "streamable-http",
-                url: "https://example.com/mcp",
-              },
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: {
+        servers: [
+          {
+            id: "json-server",
+            status: "✓ Connected",
+            transport: {
+              type: "streamable-http",
+              url: "https://example.com/mcp",
             },
-          ],
-        },
-      }),
-    );
+          },
+        ],
+      },
+    }));
 
     const { stdout, exitCode } = await runMcpList(["--json"]);
     expect(exitCode).toBe(0);
@@ -303,9 +245,7 @@ describe("assistant mcp add", () => {
   });
 
   beforeEach(() => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({ ok: true, result: { added: true } }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({ ok: true, result: { added: true } }));
   });
 
   test("adds a streamable-http server", async () => {
@@ -319,12 +259,10 @@ describe("assistant mcp add", () => {
     expect(stdout).toContain('Added MCP server "test-http"');
 
     // Verify IPC was called with correct params
-    const addCall = mockCliIpcCallFn.mock.calls.find(
-      (c) => c[0] === "internal_mcp_add",
-    );
+    const addCall = ipc.lastCall("internal_mcp_add");
     expect(addCall).toBeDefined();
     const body = jsonObjectSchema.parse(
-      jsonObjectSchema.parse(addCall![1]).body,
+      jsonObjectSchema.parse(addCall!.params).body,
     );
     expect(body.name).toBe("test-http");
     expect(body.transportType).toBe("streamable-http");
@@ -345,12 +283,10 @@ describe("assistant mcp add", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain('Added MCP server "test-stdio"');
 
-    const addCall = mockCliIpcCallFn.mock.calls.find(
-      (c) => c[0] === "internal_mcp_add",
-    );
+    const addCall = ipc.lastCall("internal_mcp_add");
     expect(addCall).toBeDefined();
     const body = jsonObjectSchema.parse(
-      jsonObjectSchema.parse(addCall![1]).body,
+      jsonObjectSchema.parse(addCall!.params).body,
     );
     expect(body.transportType).toBe("stdio");
     expect(body.command).toBe("npx");
@@ -358,13 +294,11 @@ describe("assistant mcp add", () => {
   });
 
   test("rejects duplicate server name via IPC error", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error:
-          'MCP server "existing" already exists. Remove it first with: assistant mcp remove existing',
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error:
+        'MCP server "existing" already exists. Remove it first with: assistant mcp remove existing',
+    }));
 
     const { stderr } = await runMcpAdd("existing", [
       "-t",
@@ -376,33 +310,27 @@ describe("assistant mcp add", () => {
   });
 
   test("rejects stdio without --command via IPC error", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "--command is required for stdio transport",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "--command is required for stdio transport",
+    }));
 
     const { stderr } = await runMcpAdd("bad-stdio", ["-t", "stdio"]);
     expect(stderr).toContain("--command is required");
   });
 
   test("rejects streamable-http without --url via IPC error", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "--url is required for streamable-http transport",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "--url is required for streamable-http transport",
+    }));
 
     const { stderr } = await runMcpAdd("bad-http", ["-t", "streamable-http"]);
     expect(stderr).toContain("--url is required");
   });
 
   test("calls cliIpcCall with internal_mcp_add", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({ ok: true, result: { added: true } }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({ ok: true, result: { added: true } }));
 
     await runMcpAdd("reload-test-server", [
       "-t",
@@ -411,9 +339,7 @@ describe("assistant mcp add", () => {
       "https://example.com/sse",
     ]);
 
-    const addCall = mockCliIpcCallFn.mock.calls.find(
-      (c) => c[0] === "internal_mcp_add",
-    );
+    const addCall = ipc.lastCall("internal_mcp_add");
     expect(addCall).toBeDefined();
   });
 });
@@ -434,9 +360,7 @@ describe("assistant mcp remove", () => {
   });
 
   beforeEach(() => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({ ok: true, result: { removed: true } }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({ ok: true, result: { removed: true } }));
   });
 
   test("removes an existing server", async () => {
@@ -444,23 +368,19 @@ describe("assistant mcp remove", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain('Removed MCP server "my-server"');
 
-    const removeCall = mockCliIpcCallFn.mock.calls.find(
-      (c) => c[0] === "internal_mcp_remove",
-    );
+    const removeCall = ipc.lastCall("internal_mcp_remove");
     expect(removeCall).toBeDefined();
     const body = jsonObjectSchema.parse(
-      jsonObjectSchema.parse(removeCall![1]).body,
+      jsonObjectSchema.parse(removeCall!.params).body,
     );
     expect(body.name).toBe("my-server");
   });
 
   test("errors when server does not exist", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: 'MCP server "nonexistent" not found.',
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: 'MCP server "nonexistent" not found.',
+    }));
 
     const { stderr, exitCode } = await runMcpRemove("nonexistent");
     expect(exitCode).toBe(1);
@@ -482,27 +402,23 @@ describe("assistant mcp reload", () => {
   });
 
   beforeEach(() => {
-    mockCliIpcCallFn = mock(() => Promise.resolve({ ok: true }));
+    ipc.on(/^internal_mcp_/, () => ({ ok: true }));
   });
 
   test("calls cliIpcCall with internal_mcp_reload", async () => {
     const { stdout } = await runMcp("reload");
 
-    const reloadCall = mockCliIpcCallFn.mock.calls.find(
-      (c) => c[0] === "internal_mcp_reload",
-    );
+    const reloadCall = ipc.lastCall("internal_mcp_reload");
     expect(reloadCall).toBeDefined();
-    expect(reloadCall![1]).toEqual({ body: {} });
+    expect(reloadCall!.params).toEqual({ body: {} });
     expect(stdout).toContain("MCP reload signal sent");
   });
 
   test("warns but does not fail when daemon is unreachable", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Could not connect to assistant daemon",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "Could not connect to assistant daemon",
+    }));
 
     const { exitCode, stdout, stderr } = await runMcp("reload");
 
@@ -526,38 +442,36 @@ describe("assistant mcp auth — IPC path", () => {
   });
 
   beforeEach(() => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Could not connect to assistant daemon. Is it running?",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "Could not connect to assistant daemon. Is it running?",
+    }));
     mockOpenInHostBrowserFn = mock((_url: string) => {});
     process.exitCode = 0;
   });
 
   test("mcp auth calls IPC internal_mcp_auth_start first", async () => {
     let ipcCallIndex = 0;
-    mockCliIpcCallFn = mock(() => {
+    ipc.on(/^internal_mcp_/, () => {
       ipcCallIndex++;
       if (ipcCallIndex === 1) {
         // start call
-        return Promise.resolve({
+        return {
           ok: true,
           result: { auth_url: "https://auth.example.com", state: "srv" },
-        });
+        };
       }
       // poll calls → complete
-      return Promise.resolve({
+      return {
         ok: true,
         result: { status: "complete" },
-      });
+      };
     });
 
     await runMcp("auth", ["srv"]);
 
-    expect(mockCliIpcCallFn.mock.calls[0][0]).toBe("internal_mcp_auth_start");
-    expect(mockCliIpcCallFn.mock.calls[0][1]).toEqual({
+    expect(ipc.calls()[0].method).toBe("internal_mcp_auth_start");
+    expect(ipc.calls()[0].params).toEqual({
       body: { serverId: "srv" },
     });
     expect(mockOpenInHostBrowserFn).toHaveBeenCalledWith(
@@ -566,12 +480,10 @@ describe("assistant mcp auth — IPC path", () => {
   });
 
   test("IPC start returns ok=false (daemon unavailable) → exits 1 with helpful error", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Could not connect to assistant daemon. Is it running?",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "Could not connect to assistant daemon. Is it running?",
+    }));
 
     const { exitCode, stderr } = await runMcp("auth", ["srv"]);
 
@@ -580,12 +492,10 @@ describe("assistant mcp auth — IPC path", () => {
   });
 
   test("IPC start returns ok=false (Unknown method) → exits 1 with helpful error", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "Unknown method: internal_mcp_auth_start",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "Unknown method: internal_mcp_auth_start",
+    }));
 
     const { exitCode, stderr } = await runMcp("auth", ["srv"]);
 
@@ -594,36 +504,34 @@ describe("assistant mcp auth — IPC path", () => {
   });
 
   test("IPC start returns ok=false with a real daemon error → exits 1 without opening browser", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: false,
-        error: "MCP server not configured for OAuth",
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: false,
+      error: "MCP server not configured for OAuth",
+    }));
 
     await runMcp("auth", ["srv"]);
 
     expect(process.exitCode).toBe(1);
     expect(mockOpenInHostBrowserFn).not.toHaveBeenCalled();
     // Exactly one IPC call (the start) — no polling, no retry.
-    expect(mockCliIpcCallFn.mock.calls.length).toBe(1);
-    expect(mockCliIpcCallFn.mock.calls[0][0]).toBe("internal_mcp_auth_start");
+    expect(ipc.callCount()).toBe(1);
+    expect(ipc.calls()[0].method).toBe("internal_mcp_auth_start");
   });
 
   test("polling complete → exits 0", async () => {
     let ipcCallIndex = 0;
-    mockCliIpcCallFn = mock(() => {
+    ipc.on(/^internal_mcp_/, () => {
       ipcCallIndex++;
       if (ipcCallIndex === 1) {
-        return Promise.resolve({
+        return {
           ok: true,
           result: { auth_url: "https://auth.example.com", state: "srv" },
-        });
+        };
       }
-      return Promise.resolve({
+      return {
         ok: true,
         result: { status: "complete" },
-      });
+      };
     });
 
     const { exitCode, stdout } = await runMcp("auth", ["srv"]);
@@ -634,18 +542,18 @@ describe("assistant mcp auth — IPC path", () => {
 
   test("polling error → exits 1 with error message", async () => {
     let ipcCallIndex = 0;
-    mockCliIpcCallFn = mock(() => {
+    ipc.on(/^internal_mcp_/, () => {
       ipcCallIndex++;
       if (ipcCallIndex === 1) {
-        return Promise.resolve({
+        return {
           ok: true,
           result: { auth_url: "https://auth.example.com", state: "srv" },
-        });
+        };
       }
-      return Promise.resolve({
+      return {
         ok: true,
         result: { status: "error", error: "access_denied" },
-      });
+      };
     });
 
     const { exitCode, stderr } = await runMcp("auth", ["srv"]);
@@ -656,19 +564,19 @@ describe("assistant mcp auth — IPC path", () => {
 
   test("polling gets NotFoundError (daemon restarted) → exits 1 with helpful message immediately", async () => {
     let ipcCallIndex = 0;
-    mockCliIpcCallFn = mock(() => {
+    ipc.on(/^internal_mcp_/, () => {
       ipcCallIndex++;
       if (ipcCallIndex === 1) {
-        return Promise.resolve({
+        return {
           ok: true,
           result: { auth_url: "https://auth.example.com", state: "srv" },
-        });
+        };
       }
       // Daemon restarted — state lost
-      return Promise.resolve({
+      return {
         ok: false,
         error: 'No active OAuth flow for server "srv"',
-      });
+      };
     });
 
     const { exitCode, stderr } = await runMcp("auth", ["srv"]);
@@ -678,12 +586,10 @@ describe("assistant mcp auth — IPC path", () => {
   });
 
   test("IPC start returns ok=true with already_authenticated → exits 0 without OAuth flow", async () => {
-    mockCliIpcCallFn = mock(() =>
-      Promise.resolve({
-        ok: true,
-        result: { auth_url: "", state: "srv", already_authenticated: true },
-      }),
-    );
+    ipc.on(/^internal_mcp_/, () => ({
+      ok: true,
+      result: { auth_url: "", state: "srv", already_authenticated: true },
+    }));
 
     const { exitCode, stdout } = await runMcp("auth", ["srv"]);
 
@@ -691,24 +597,24 @@ describe("assistant mcp auth — IPC path", () => {
     expect(stdout).toContain("already authenticated");
     // Should not have opened the browser or started polling
     expect(mockOpenInHostBrowserFn).not.toHaveBeenCalled();
-    expect(mockCliIpcCallFn.mock.calls.length).toBe(1);
+    expect(ipc.callCount()).toBe(1);
   });
 
   test("polling gets a non-notfound IPC error → exits 1 immediately with the error message", async () => {
     let ipcCallIndex = 0;
-    mockCliIpcCallFn = mock(() => {
+    ipc.on(/^internal_mcp_/, () => {
       ipcCallIndex++;
       if (ipcCallIndex === 1) {
-        return Promise.resolve({
+        return {
           ok: true,
           result: { auth_url: "https://auth.example.com", state: "srv" },
-        });
+        };
       }
       // Unexpected IPC error (not "No active OAuth flow")
-      return Promise.resolve({
+      return {
         ok: false,
         error: "Internal server error during polling",
-      });
+      };
     });
 
     const { exitCode, stderr } = await runMcp("auth", ["srv"]);
@@ -716,6 +622,6 @@ describe("assistant mcp auth — IPC path", () => {
     expect(exitCode).toBe(1);
     expect(stderr).toMatch(/Internal server error during polling/);
     // Should fail fast — only 1 start call + 1 poll call, not the full timeout
-    expect(mockCliIpcCallFn.mock.calls.length).toBe(2);
+    expect(ipc.callCount()).toBe(2);
   });
 });

@@ -14,23 +14,7 @@ setBroadcastOverrideForTesting((message: unknown) => {
 });
 setHubPublishOverrideForTesting(() => {});
 
-// Default readers report no container accounting, so tests that exercise the
-// default samplers see both signals unavailable. Individual tests override
-// the mutable values to exercise other default-sampler paths.
-let mockedCpuCores = 0;
-let mockedCachedCpuPercentOrNull: number | null = null;
-
-mock.module("../util/container-cpu-sampler.js", () => ({
-  getCachedContainerCpuPercent: () => mockedCachedCpuPercentOrNull ?? 0,
-  getCachedContainerCpuPercentOrNull: () => mockedCachedCpuPercentOrNull,
-  getAverageContainerCpuPercentOrNull: (_windowMs: number) =>
-    mockedCachedCpuPercentOrNull,
-}));
-
-mock.module("../util/cgroup-cpu.js", () => ({
-  getContainerCpuCores: () => mockedCpuCores,
-}));
-
+import { __resetContainerCpuSamplerForTests } from "../util/container-cpu-sampler.js";
 let mockedMemoryLimitBytes: number | null = null;
 let mockedMemoryUsageBytes: number | null = null;
 let mockedMemoryStat: {
@@ -99,8 +83,7 @@ const originalIsPlatform = process.env.IS_CLOUD;
 beforeEach(() => {
   __resetResourcePressureGuardForTests();
   broadcasts.length = 0;
-  mockedCpuCores = 0;
-  mockedCachedCpuPercentOrNull = null;
+  __resetContainerCpuSamplerForTests();
   mockedMemoryLimitBytes = null;
   mockedMemoryUsageBytes = null;
   mockedMemoryStat = null;
@@ -281,11 +264,9 @@ describe("resource pressure guard", () => {
     expect(broadcasts.length).toBe(2);
   });
 
-  test("missing memory limit and zero CPU cores yield unknown, never elevated", () => {
+  test("missing memory limit and unavailable CPU samples yield unknown, never elevated", () => {
     let status: ResourcePressureStatus | null = null;
     for (let i = 0; i < RESOURCE_PRESSURE_WINDOW_SAMPLES + 5; i += 1) {
-      // No injected samplers: the mocked default readers report zero cores
-      // and a null memory limit.
       status = evaluateResourcePressureNow();
       expect(status.state).toBe("unknown");
       expect(status.cpuElevated).toBe(false);
@@ -327,19 +308,13 @@ describe("resource pressure guard", () => {
   });
 
   test("the default CPU sampler is unavailable until the rolling sampler warms up", () => {
-    // Cores are known but the rolling sampler has not computed a delta yet:
-    // the default sampler must report the signal unavailable rather than
-    // feed a genuine-looking 0% into the window.
-    mockedCpuCores = 4;
-
     let status = evaluateResourcePressureNow();
     expect(status.state).toBe("unknown");
     expect(status.cpuPercent).toBeNull();
     expect(status.cpuElevated).toBe(false);
 
     // The first computed delta makes the signal available.
-    mockedCachedCpuPercentOrNull = 42;
-    status = evaluateResourcePressureNow();
+    status = evaluateCpu(42);
     expect(status.state).toBe("ok");
     expect(status.cpuPercent).toBe(42);
   });

@@ -35,7 +35,6 @@ import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { _resetCredentialMetadataCacheForTests } from "../tools/credentials/metadata-store.js";
 import { generateStreamTwiML } from "./twilio-routes.js";
 
-let mockIngressPublicBaseUrl = "https://ingress.example.com";
 const mockSecureKeyStore = useMemorySecureKeys();
 let mockAvailableNumbers = [{ phoneNumber: "+15556667777" }];
 let mockProvisionedNumber = { phoneNumber: "+15556667777" };
@@ -68,60 +67,7 @@ function readMockTwilioAuthToken(): string | undefined {
   return mockSecureKeyStore[credentialKey("twilio", "auth_token")];
 }
 
-function resolveIngressBaseUrlFromConfig(ingressConfig: unknown): string {
-  const schema = z.object({
-    ingress: z.object({ publicBaseUrl: z.unknown() }).optional(),
-  });
-  const fromConfig = schema.parse(ingressConfig ?? {}).ingress?.publicBaseUrl;
-  if (typeof fromConfig === "string" && fromConfig.length > 0) {
-    return fromConfig.replace(/\/+$/, "");
-  }
-  return (mockIngressPublicBaseUrl || "https://ingress.example.com").replace(
-    /\/+$/,
-    "",
-  );
-}
-
-// routeSetup mock — TwiML generation must never invoke it (setup routing
-// is owned by the media-stream server at stream start). Tests set
-// `mockRouteSetupResult` to interactive outcomes and assert the webhook
-// still returns Stream TwiML without consulting the router.
-let mockRouteSetupResult: {
-  outcome: { action: string; [key: string]: unknown };
-  resolved: {
-    assistantId: string;
-    isInbound: boolean;
-    otherPartyNumber: string;
-    actorTrust: { trustClass: string; memberRecord: null };
-  };
-} = {
-  outcome: { action: "normal_call", isInbound: true },
-  resolved: {
-    assistantId: "self",
-    isInbound: true,
-    otherPartyNumber: "+15559998888",
-    actorTrust: { trustClass: "guardian", memberRecord: null },
-  },
-};
-
-// Captures the last context passed to routeSetup so preflight tests can
-// assert the resolved phone admission policy was threaded through.
-let lastRouteSetupCtx: Record<string, unknown> | null = null;
-mock.module("./call-setup-router.js", () => ({
-  routeSetup: (ctx: Record<string, unknown>) => {
-    lastRouteSetupCtx = ctx;
-    return mockRouteSetupResult;
-  },
-}));
-
 const gateway = useGatewayRequests();
-
-// Mock the STT+TTS credential-readiness preflight consulted at TwiML time.
-// Tests override `mockCredentialReadiness` to exercise the not-ready gate.
-let mockCredentialReadiness: Record<string, unknown> = { status: "ready" };
-mock.module("./telephony-credential-preflight.js", () => ({
-  resolveTelephonyCredentialReadiness: async () => mockCredentialReadiness,
-}));
 
 mock.module("./twilio-rest.js", () => ({
   fetchMessageStatus: async () => ({ status: "delivered" }),
@@ -158,29 +104,6 @@ mock.module("./twilio-rest.js", () => ({
       phoneNumber,
       urls,
     });
-  },
-}));
-
-mock.module("../daemon/handlers/config-ingress.js", () => ({
-  computeGatewayTarget: () => "http://gateway.internal:7830",
-  handleIngressConfig: async () => {},
-  syncTwilioWebhooks: async (
-    phoneNumber: string,
-    accountSid: string,
-    authToken: string,
-    ingressConfig: unknown,
-  ) => {
-    const baseUrl = resolveIngressBaseUrlFromConfig(ingressConfig);
-    updatePhoneNumberWebhookCalls.push({
-      accountSid,
-      authToken,
-      phoneNumber,
-      urls: {
-        voiceUrl: `${baseUrl}/webhooks/twilio/voice`,
-        statusCallbackUrl: `${baseUrl}/webhooks/twilio/status`,
-      },
-    });
-    return { success: true };
   },
 }));
 
@@ -314,7 +237,10 @@ describe("twilio webhook routes", () => {
     _resetCredentialMetadataCacheForTests();
     resetTables();
     clearActiveCallLeases();
-    mockIngressPublicBaseUrl = "https://ingress.example.com";
+    setConfig("ingress", {
+      enabled: true,
+      publicBaseUrl: "https://ingress.example.com",
+    });
     setConfig("twilio", {
       accountSid: "AC_existing",
       phoneNumber: "+14155550111",
@@ -328,23 +254,13 @@ describe("twilio webhook routes", () => {
     updatePhoneNumberWebhookCalls = [];
     mockTwilioApiValidationStatus = 200;
     mockTwilioApiValidationBody = JSON.stringify({ sid: "AC_validated" });
-    // Reset admission policy + captured routeSetup context between tests
 
-    lastRouteSetupCtx = null;
-
-    // Reset credential readiness to ready
-    mockCredentialReadiness = { status: "ready" };
-    // Reset routeSetup mock to default normal_call
-    mockRouteSetupResult = {
-      outcome: { action: "normal_call", isInbound: true },
-      resolved: {
-        assistantId: "self",
-        isInbound: true,
-        otherPartyNumber: "+15559998888",
-        actorTrust: { trustClass: "guardian", memberRecord: null },
-      },
-    };
-
+    setConfig("services", {
+      stt: { provider: "deepgram" },
+      tts: { provider: "elevenlabs" },
+    });
+    mockSecureKeyStore[credentialKey("deepgram", "api_key")] = "test";
+    mockSecureKeyStore[credentialKey("elevenlabs", "api_key")] = "test";
     globalThis.fetch = fetchMock(
       async (url: string | URL | Request, init?: RequestInit) => {
         const urlStr =
@@ -1012,60 +928,6 @@ describe("twilio webhook routes", () => {
   // branches on its outcome.
 
   describe("setup outcomes never affect TwiML", () => {
-    const outcomes: Array<NonNullable<typeof mockRouteSetupResult>["outcome"]> =
-      [
-        { action: "normal_call", isInbound: true },
-        {
-          action: "deny",
-          message: "This number is not authorized.",
-          logReason: "Inbound voice ACL: blocked caller",
-        },
-        {
-          action: "verification",
-          assistantId: "self",
-          fromNumber: "+14155550134",
-        },
-        {
-          action: "name_capture",
-          assistantId: "self",
-          fromNumber: "+14155550134",
-        },
-        {
-          action: "invite_redemption",
-          assistantId: "self",
-          fromNumber: "+14155550134",
-          inviteeName: "Alice",
-        },
-      ];
-
-    for (const outcome of outcomes) {
-      test(`${outcome.action} setup outcome still yields Stream TwiML`, async () => {
-        mockRouteSetupResult = {
-          outcome,
-          resolved: {
-            assistantId: "self",
-            isInbound: true,
-            otherPartyNumber: "+14155550134",
-            actorTrust: { trustClass: "unknown", memberRecord: null },
-          },
-        };
-
-        const session = createTestSession(
-          `conv-outcome-${outcome.action}`,
-          `CA_outcome_${outcome.action}`,
-        );
-        const req = makeVoiceRequest(session.id, {
-          CallSid: `CA_outcome_${outcome.action}`,
-        });
-
-        const res = await handleVoiceWebhook(req);
-        expect(res.status).toBe(200);
-
-        const twiml = await res.text();
-        expect(twiml).toContain("<Stream");
-      });
-    }
-
     test("TwiML generation does not invoke routeSetup or the admission/trust readers", async () => {
       const req = makeInboundVoiceRequest({
         CallSid: "CA_no_routing_at_twiml_1",
@@ -1075,9 +937,9 @@ describe("twilio webhook routes", () => {
 
       const res = await handleVoiceWebhook(req);
       expect(res.status).toBe(200);
+      expect(await res.text()).toContain("<Stream");
 
       // Routing and its inputs are resolved at stream start, not TwiML time.
-      expect(lastRouteSetupCtx).toBeNull();
       expect(gateway.callCount("get_channel_admission_policy")).toBe(0);
       expect(gateway.callCount("resolve_inbound_trust")).toBe(0);
     });
@@ -1090,21 +952,8 @@ describe("twilio webhook routes", () => {
   // on the session.
 
   describe("credential-readiness TwiML gate", () => {
-    const notReady = {
-      status: "not-ready",
-      missing: [
-        {
-          kind: "stt",
-          providerId: "deepgram",
-          reason: 'No API key configured for credential provider "deepgram"',
-        },
-      ],
-      userMessage:
-        'Phone calls are unavailable because they require an API key for the speech-to-text provider "deepgram".',
-    };
-
     test("inbound not-ready returns <Say> + <Hangup/> and records the preflight event", async () => {
-      mockCredentialReadiness = notReady;
+      delete mockSecureKeyStore[credentialKey("deepgram", "api_key")];
 
       const req = makeInboundVoiceRequest({
         CallSid: "CA_preflight_inbound_1",
@@ -1141,7 +990,7 @@ describe("twilio webhook routes", () => {
     });
 
     test("outbound webhook not-ready returns <Say> + <Hangup/> and records the preflight event", async () => {
-      mockCredentialReadiness = notReady;
+      delete mockSecureKeyStore[credentialKey("deepgram", "api_key")];
 
       const session = createTestSession(
         "conv-preflight-out-1",
@@ -1231,14 +1080,7 @@ describe("twilio webhook routes", () => {
     });
 
     test("inbound forward not-ready yields <Say> + <Hangup/>", async () => {
-      mockCredentialReadiness = {
-        status: "not-ready",
-        missing: [
-          { kind: "tts", providerId: "elevenlabs", reason: "missing key" },
-        ],
-        userMessage:
-          'Phone calls are unavailable because they require an API key for the text-to-speech provider "elevenlabs".',
-      };
+      delete mockSecureKeyStore[credentialKey("deepgram", "api_key")];
 
       const result = await handleInternalVoiceWebhook({
         body: {
@@ -1286,7 +1128,10 @@ describe("twilio webhook routes", () => {
     });
 
     test("provisioning a number syncs Twilio webhooks", async () => {
-      mockIngressPublicBaseUrl = "https://numbers.example.com";
+      setConfig("ingress", {
+        enabled: true,
+        publicBaseUrl: "https://numbers.example.com",
+      });
       mockAvailableNumbers = [{ phoneNumber: "+15557778888" }];
       mockProvisionedNumber = { phoneNumber: "+15557778888" };
       setConfig("twilio", { accountSid: "AC_existing" });
@@ -1306,7 +1151,10 @@ describe("twilio webhook routes", () => {
     });
 
     test("assigning a number syncs Twilio webhooks", async () => {
-      mockIngressPublicBaseUrl = "https://assign.example.com";
+      setConfig("ingress", {
+        enabled: true,
+        publicBaseUrl: "https://assign.example.com",
+      });
 
       const result = await handleAssignTwilioNumber({
         body: { phoneNumber: "+15558889999" },

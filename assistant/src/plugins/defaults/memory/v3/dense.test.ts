@@ -1,4 +1,13 @@
 import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../__tests__/helpers/embedding-requests.js";
+const embedCalls = useEmbeddingRequests({
+  failure: (probe) => (probe ? embedState.dimensionThrows : embedState.throws),
+  vectors: (inputs) => inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
+  dimension: () => (embedState.dimensionAvailable ? 4 : 1),
+});
+import {
   afterEach,
   beforeEach,
   describe,
@@ -11,46 +20,15 @@ import {
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 
-// Stub the shared embedding backend. Records the queries it was asked to embed
-// and returns one deterministic vector so `denseLane` can issue the search.
-// Keep the real exports (e.g. generateSparseEmbedding) so this partial mock is
-// harmless when section-dense-store's transitive imports pull them in; only
-// embedWithBackend is replaced.
-const realEmbeddingBackend =
-  await import("../../../../persistence/embeddings/embedding-backend.js");
 const embedState: {
-  calls: string[][];
   throws: Error | null;
   dimensionAvailable: boolean;
   dimensionThrows: Error | null;
 } = {
-  calls: [],
   throws: null,
   dimensionAvailable: true,
   dimensionThrows: null,
 };
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  ...realEmbeddingBackend,
-  isEmbeddingDimensionAvailable: async () => {
-    // Models the availability probe rejecting — e.g. a transient
-    // credential-store error surfacing through getProviderKeyAsync.
-    if (embedState.dimensionThrows) {
-      throw embedState.dimensionThrows;
-    }
-    return embedState.dimensionAvailable;
-  },
-  embedWithBackend: async (_config: unknown, inputs: string[]) => {
-    embedState.calls.push(inputs);
-    if (embedState.throws) {
-      throw embedState.throws;
-    }
-    return {
-      provider: "local",
-      model: "test-model",
-      vectors: inputs.map(() => [0.1, 0.2, 0.3, 0.4]),
-    };
-  },
-}));
 
 // Record Qdrant HTTP requests and supply per-test responses.
 type MockPoint = {
@@ -139,7 +117,7 @@ const {
 } = await import("./section-dense-store.js");
 
 const CONFIG = AssistantConfigSchema.parse({
-  memory: { qdrant: { vectorSize: 4, onDisk: true } },
+  memory: { ...embeddingConfig, qdrant: { vectorSize: 4, onDisk: true } },
 });
 
 function point(article: string, ordinal: number, score: number): MockPoint {
@@ -147,7 +125,7 @@ function point(article: string, ordinal: number, score: number): MockPoint {
 }
 
 function resetState(): void {
-  embedState.calls.length = 0;
+  embedCalls.length = 0;
   embedState.throws = null;
   embedState.dimensionAvailable = true;
   embedState.dimensionThrows = null;
@@ -169,7 +147,7 @@ describe("memory v3 dense lane", () => {
     await denseLane(CONFIG, "some query", 5);
 
     // Embedded the query once.
-    expect(embedState.calls).toEqual([["some query"]]);
+    expect(embedCalls).toEqual([["some query"]]);
     // Oversampled the section search so dedupe still yields k articles.
     expect(state.queryCalls).toHaveLength(1);
     expect(state.queryCalls[0]!.collection).toBe(SECTION_COLLECTION);
@@ -243,20 +221,17 @@ describe("memory v3 dense lane", () => {
     const hits = await denseLane(CONFIG, "query", 5);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 
   test("a rejected availability probe degrades to [] without embedding", async () => {
-    // A transient credential-store error can reject the dimension preflight;
-    // the lane must still honor its `[]` contract so the orchestrator's
-    // unguarded Promise.all does not discard the sibling needle/reply lanes.
-    embedState.dimensionThrows = new Error("credential store unreachable");
+    embedState.dimensionThrows = new Error("probe failed");
 
     const hits = await denseLane(CONFIG, "query", 5);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -274,7 +249,7 @@ describe("memory v3 dense lane", () => {
     const hits = await denseLane(CONFIG, "query", 0);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 });
@@ -316,7 +291,7 @@ describe("denseLaneScored", () => {
     const hits = await denseLaneScored(CONFIG, "query", 0);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -326,17 +301,17 @@ describe("denseLaneScored", () => {
     const hits = await denseLaneScored(CONFIG, "query", 5);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 
   test("a rejected availability probe degrades to []", async () => {
-    embedState.dimensionThrows = new Error("credential store unreachable");
+    embedState.dimensionThrows = new Error("probe failed");
 
     const hits = await denseLaneScored(CONFIG, "query", 5);
 
     expect(hits).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -397,7 +372,7 @@ describe("memory v3 dense lane: chunker rebuild hold", () => {
 
     // Held: no hits, and no embed or search either.
     expect(await denseLane(CONFIG, "query", 5)).toEqual([]);
-    expect(embedState.calls).toEqual([]);
+    expect(embedCalls).toEqual([]);
     expect(state.queryCalls).toHaveLength(0);
 
     // The clean full pass commits its high-water: the marker clears and

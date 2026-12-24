@@ -1,13 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useTelegramRequests } from "../../__tests__/helpers/telegram-requests.js";
+import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
+import { TelegramAdapter } from "./telegram.js";
 
 const sendCalls: Array<{
   chatId: string;
   text: string;
-  approval?: {
-    requestId: string;
-    actions: Array<{ id: string; label: string }>;
-    plainTextFallback: string;
-  };
+  reply_markup?: unknown;
 }> = [];
 
 /** When true, sendTelegramReply throws if an approval argument is present. */
@@ -22,49 +22,31 @@ const editCalls: Array<{
 /** When set, editTelegramMessage rejects with this message. */
 let editFailure: string | undefined;
 
-const { acknowledgedSend } =
-  await import("../../messaging/providers/send-result.js");
-const actualTelegramSend =
-  await import("../../messaging/providers/telegram-bot/send.js");
-mock.module("../../messaging/providers/telegram-bot/send.js", () => ({
-  ...actualTelegramSend,
-  sendTelegramReply: async (
-    chatId: string,
-    text: string,
-    approval?: Parameters<typeof actualTelegramSend.sendTelegramReply>[2],
-  ) => {
-    if (rejectRichDelivery && approval) {
-      throw new Error("Telegram API error: buttons not supported");
-    }
-    sendCalls.push({
-      chatId,
-      text,
-      approval,
-    });
-    // The real send result: the id of the sent message, which the adapter
-    // surfaces so the delivery row can address the card later.
-    return acknowledgedSend([String(1000 + sendCalls.length)]);
-  },
-  sendTelegramAttachments: async () => ({
-    allFailed: false,
-    failureCount: 0,
-    totalCount: 0,
-  }),
-  sendTelegramTypingIndicator: async () => true,
-  editTelegramMessage: async (
-    chatId: string,
-    messageId: string,
-    text: string,
-  ) => {
+useTelegramRequests(async (method, body) => {
+  if (method === "editMessageText") {
     if (editFailure) {
       throw new Error(editFailure);
     }
-    editCalls.push({ chatId, messageId, text });
-  },
-}));
-
-import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
-import { TelegramAdapter } from "./telegram.js";
+    editCalls.push({
+      chatId: String(body.chat_id),
+      messageId: String(body.message_id),
+      text: String(body.text),
+    });
+    return true;
+  }
+  if (method !== "sendMessage") {
+    throw new Error("Unexpected method " + method);
+  }
+  if (rejectRichDelivery && body.reply_markup) {
+    throw new Error("Bad Request: buttons not supported");
+  }
+  sendCalls.push({
+    chatId: String(body.chat_id),
+    text: String(body.text),
+    reply_markup: body.reply_markup,
+  });
+  return { message_id: 1000 + sendCalls.length };
+});
 
 function makePayload(
   overrides?: Partial<ChannelDeliveryPayload>,
@@ -230,16 +212,17 @@ describe("TelegramAdapter", () => {
     const call = sendCalls[0]!;
     expect(call.text).toBe("Someone is requesting access to the assistant.");
 
-    const approval = call.approval;
-    expect(approval).toBeDefined();
-    expect(approval!.requestId).toBe("req-abc-123");
-    expect(approval!.actions).toHaveLength(2);
-    expect(approval!.actions[0]).toEqual({
-      id: "approve_once",
-      label: "Approve once",
+    expect(call.reply_markup).toEqual({
+      inline_keyboard: [
+        [
+          {
+            text: "Approve once",
+            callback_data: "apr:req-abc-123:approve_once",
+          },
+        ],
+        [{ text: "Reject", callback_data: "apr:req-abc-123:reject" }],
+      ],
     });
-    expect(approval!.actions[1]).toEqual({ id: "reject", label: "Reject" });
-    expect(approval!.plainTextFallback).toContain("XYZW");
   });
 
   test("sends plain text without approval when contextPayload is missing", async () => {
@@ -256,7 +239,7 @@ describe("TelegramAdapter", () => {
 
     expect(result.success).toBe(true);
     expect(sendCalls).toHaveLength(1);
-    expect(sendCalls[0]?.approval).toBeUndefined();
+    expect(sendCalls[0]?.reply_markup).toBeUndefined();
   });
 
   test("sends plain text without approval when requestId is missing from contextPayload", async () => {
@@ -278,7 +261,7 @@ describe("TelegramAdapter", () => {
 
     expect(result.success).toBe(true);
     expect(sendCalls).toHaveLength(1);
-    expect(sendCalls[0]?.approval).toBeUndefined();
+    expect(sendCalls[0]?.reply_markup).toBeUndefined();
   });
 
   test("falls back to plain text with instructions when rich delivery fails", async () => {
@@ -316,7 +299,7 @@ describe("TelegramAdapter", () => {
     expect(sendCalls).toHaveLength(1);
     const call = sendCalls[0]!;
     // No approval payload in the fallback delivery.
-    expect(call.approval).toBeUndefined();
+    expect(call.reply_markup).toBeUndefined();
     // The fallback text should include the original message AND the
     // typed-command instructions from plainTextFallback.
     expect(call.text).toContain(
@@ -355,7 +338,7 @@ describe("TelegramAdapter", () => {
     expect(sendCalls).toHaveLength(1);
     // No buttons to draw, so no keyboard is attempted and the instruction
     // joins the text: this is the only place the guardian learns the code.
-    expect(sendCalls[0]?.approval).toBeUndefined();
+    expect(sendCalls[0]?.reply_markup).toBeUndefined();
     expect(sendCalls[0]?.text).toBe(
       'What time works?\n\nReference code: DEF456. Reply "DEF456 <your answer>".',
     );
@@ -422,7 +405,7 @@ describe("TelegramAdapter", () => {
 
     test("reports a failed edit rather than posting a replacement", async () => {
       const adapter = new TelegramAdapter();
-      editFailure = "Telegram API error: message to edit not found";
+      editFailure = "Bad Request: message to edit not found";
 
       const result = await adapter.update(
         {
