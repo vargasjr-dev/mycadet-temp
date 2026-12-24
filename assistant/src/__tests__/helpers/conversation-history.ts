@@ -1,0 +1,36 @@
+import { eq, sql } from "drizzle-orm";
+
+import { getDb } from "../../persistence/db-connection.js";
+import { conversations } from "../../persistence/schema/conversations.js";
+
+export function seedHistory(
+  id: string,
+  rows: Array<{
+    id: string;
+    role: string;
+    content: unknown;
+    metadata?: string | null;
+  }>,
+  summary?: { contextSummary: string; contextCompactedMessageCount: number },
+) {
+  const db = getDb();
+  const now = Date.now();
+  db.delete(conversations).where(eq(conversations.id, id)).run();
+  db.insert(conversations)
+    .values({ id, createdAt: now, updatedAt: now, ...summary })
+    .run();
+  for (const [i, row] of rows.entries()) {
+    appendHistoryRow(id, i, row);
+  }
+}
+export function appendHistoryRow(
+  id: string,
+  i: number,
+  row: { id: string; role: string; content: unknown; metadata?: string | null },
+) {
+  const db = getDb();
+  const now = Date.now();
+  db.run(
+    sql`INSERT INTO messages (id,conversation_id,role,content,created_at,metadata) VALUES (${row.id},${id},${row.role},${typeof row.content === "string" ? row.content : JSON.stringify(row.content)},${now + i},${row.metadata ?? null})`,
+  );
+}

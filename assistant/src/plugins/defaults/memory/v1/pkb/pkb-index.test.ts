@@ -4,7 +4,36 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
+import {
+  qdrantFilterValues,
+  useMemoryCollection,
+} from "../../../../../__tests__/helpers/qdrant-requests.js";
 import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+
+useMemoryCollection({
+  scroll(_name, body) {
+    const filter = qdrantFilterValues(body);
+    qdrantScrollCalls.push({
+      targetType: filter.target_type!,
+      path: filter.path,
+    });
+    return { points: scrollReturnPoints, next_page_offset: null };
+  },
+  delete(_name, body) {
+    const filter = qdrantFilterValues(body);
+    if (filter.path) {
+      qdrantDeleteCalls.push({
+        targetType: filter.target_type!,
+        path: filter.path,
+      });
+    } else {
+      qdrantDeleteByTargetCalls.push({
+        targetType: filter.target_type!,
+        targetId: filter.target_id!,
+      });
+    }
+  },
+});
 
 // Capture calls to embedAndUpsert so we can assert on targetType + payload.
 const embedAndUpsertCalls: Array<{
@@ -45,7 +74,7 @@ const qdrantDeleteByTargetCalls: Array<{
   targetId: string;
 }> = [];
 
-// Points the mocked scroll will return on the next call. Tests mutate this
+// Points the scroll request will return on the next call. Tests mutate this
 // to simulate pre-existing PKB chunks on disk.
 let scrollReturnPoints: Array<{
   id: string;
@@ -55,31 +84,6 @@ const qdrantScrollCalls: Array<{
   targetType: string;
   path?: string;
 }> = [];
-
-mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
-  getQdrantClient: () => ({
-    deleteByTargetTypeAndPath: async (targetType: string, path: string) => {
-      qdrantDeleteCalls.push({ targetType, path });
-    },
-    deleteByTarget: async (targetType: string, targetId: string) => {
-      qdrantDeleteByTargetCalls.push({ targetType, targetId });
-    },
-    scrollByTargetType: async (
-      targetType: string,
-      options?: {
-        path?: string;
-        batchSize?: number;
-      },
-    ) => {
-      qdrantScrollCalls.push({
-        targetType,
-        path: options?.path,
-      });
-      return scrollReturnPoints;
-    },
-  }),
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
 
 import {
   chunkPkbFile,

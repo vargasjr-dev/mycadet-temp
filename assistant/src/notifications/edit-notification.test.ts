@@ -1,83 +1,34 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { ne } from "drizzle-orm";
+
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
-import { useLexicalIndexQueue } from "../__tests__/helpers/lexical-index-queue.js";
+import { useMemoryJobQueue } from "../__tests__/helpers/memory-job-queue.js";
+import { clearSignals } from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { FeedItem } from "../api/responses/notification-inbox.js";
-import { getDb, resetDb } from "../persistence/db-connection.js";
-import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { messages } from "../persistence/schema/conversations.js";
+import {
+  notificationDecisions,
+  notificationDeliveries,
+  notificationEvents,
+  notificationInbox,
+} from "../persistence/schema/notifications.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
 import type { NotificationDeliveryRow } from "./deliveries-store.js";
 
-const { openQueue, queuedMessages } = useLexicalIndexQueue();
-
-// ── Module mocks ───────────────────────────────────────────────────────
-//
-// The notification-inbox writer is deliberately NOT mocked: these tests exercise
-// the real on-disk patch semantics through a temp workspace so the
-// "an empty title never clears the field" guarantee is covered end to
-// end. Only the sqlite-backed stores, the broadcaster, and the SSE hub
-// are intercepted.
+const { openQueue, queuedMessages } = useMemoryJobQueue();
 
 setBroadcastOverrideForTesting(() => {});
 setHubPublishOverrideForTesting(() => {});
 
-let decisionRow: { id: string } | null = null;
-let deliveryRows: NotificationDeliveryRow[] = [];
-const renderedCopyPatches: Array<{
-  id: string;
-  patch: { renderedTitle?: string; renderedBody?: string };
-}> = [];
-
-mock.module("./decisions-store.js", () => ({
-  findLatestDecisionByEventId: () => decisionRow,
-}));
-
-mock.module("./deliveries-store.js", () => ({
-  findDeliveriesByDecisionId: () => deliveryRows,
-  updateDeliveryRenderedCopy: (
-    id: string,
-    patch: { renderedTitle?: string; renderedBody?: string },
-  ) => {
-    renderedCopyPatches.push({ id, patch });
-    return true;
-  },
-}));
-
 const adapterUpdates: Array<{ title?: string; body?: string }> = [];
 let adapterSupportsUpdate = true;
-
-const messageRewrites: Array<{ messageId: string; content: string }> = [];
-
-/** messageId -> the conversation it belongs to, for the scoped lookup. */
-const messageOwners = new Map<string, string>();
-
-let messageLookupShouldThrow = false;
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  getMessageById: (messageId: string, conversationId?: string) => {
-    if (messageLookupShouldThrow) {
-      throw new Error("simulated message lookup failure");
-    }
-    const owner = messageOwners.get(messageId);
-    if (!owner || (conversationId && owner !== conversationId)) {
-      return null;
-    }
-    return { id: messageId, conversationId: owner };
-  },
-  updateMessageContent: (messageId: string, content: string) => {
-    messageRewrites.push({ messageId, content });
-  },
-  // Pulled in by `inbox-projection`, which this module imports for the
-  // owned-message rewrite. The write paths never run under an edit.
-  addMessage: async () => ({ id: "msg-unused" }),
-  getConversation: () => null,
-}));
 
 const staleMarkedConversations: string[] = [];
 const registry = useConversationRegistry();
@@ -161,20 +112,59 @@ function readItem(id = FEED_ITEM_ID): FeedItem | undefined {
   return readNotificationInbox().items.find((item) => item.id === id);
 }
 
-let workspaceDir: string;
-let origWorkspaceDir: string | undefined;
-
+useWorkspaceDatabase();
+function seedDelivery(row: NotificationDeliveryRow) {
+  const db = getDb();
+  db.insert(notificationEvents)
+    .values({
+      id: SIGNAL_ID,
+      sourceEventName: "schedule.notify",
+      sourceChannel: "schedule",
+      sourceContextId: "conv-source-1",
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  db.insert(notificationDecisions)
+    .values({
+      id: "dec-1",
+      notificationEventId: SIGNAL_ID,
+      shouldNotify: 1,
+      reasoningSummary: "Backup complete",
+      confidence: 1,
+      createdAt: 1,
+    })
+    .run();
+  db.insert(notificationDeliveries).values(row).run();
+}
+function renderedCopy() {
+  return getDb()
+    .select({
+      renderedBody: notificationDeliveries.renderedBody,
+      renderedTitle: notificationDeliveries.renderedTitle,
+    })
+    .from(notificationDeliveries)
+    .get();
+}
+function changedMessages() {
+  return getDb()
+    .select({ messageId: messages.id, content: messages.content })
+    .from(messages)
+    .where(ne(messages.content, "Original"))
+    .all();
+}
 beforeEach(() => {
-  workspaceDir = mkdtempSync(join(tmpdir(), "cadet-edit-notif-"));
-  origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = workspaceDir;
-  resetDb();
-  migrateNotificationInbox(getDb());
-  decisionRow = null;
-  deliveryRows = [];
-  renderedCopyPatches.length = 0;
+  clearSignals();
+  seedHistory("conv-somebody-elses", []);
+  getDb().delete(notificationInbox).run();
+  seedHistory("conv-source-1", [
+    { id: "msg-9", role: "assistant", content: "Original" },
+  ]);
+  seedHistory("conv-chat-home", [
+    { id: "row-42", role: "assistant", content: "Original" },
+  ]);
   adapterUpdates.length = 0;
-  messageRewrites.length = 0;
+
   openQueue();
   staleMarkedConversations.length = 0;
   for (const id of ["conv-chat-home", "conv-source-1"]) {
@@ -184,26 +174,13 @@ beforeEach(() => {
       },
     });
   }
-  messageOwners.clear();
-  messageOwners.set("msg-9", "conv-source-1");
-  messageLookupShouldThrow = false;
+
   adapterSupportsUpdate = true;
 });
 
 afterEach(() => {
-  resetDb();
-  if (origWorkspaceDir === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = origWorkspaceDir;
-  }
-  try {
-    rmSync(workspaceDir, { recursive: true, force: true });
-  } catch {
-    // best-effort
-  }
+  getSqlite().exec("DROP TABLE IF EXISTS temp.messages");
 });
-
 // ── Tests ──────────────────────────────────────────────────────────────
 
 describe("normalizeFeedItemId", () => {
@@ -262,14 +239,16 @@ describe("editNotification", () => {
 
   test("an empty title edit does not push a channel update", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [makeDelivery()];
+    seedDelivery(makeDelivery());
 
     const result = await editNotification({ id: FEED_ITEM_ID, title: "" });
 
     expect(result!.channels).toEqual([]);
     expect(adapterUpdates).toHaveLength(0);
-    expect(renderedCopyPatches).toHaveLength(0);
+    expect(renderedCopy()).toEqual({
+      renderedTitle: "Backup complete",
+      renderedBody: "Nightly backup finished",
+    });
   });
 
   test("a body-only edit does not disturb the title", async () => {
@@ -289,8 +268,7 @@ describe("editNotification", () => {
 
   test("a feed-only edit skips channel updates entirely", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [makeDelivery()];
+    seedDelivery(makeDelivery());
 
     const result = await editNotification({
       id: FEED_ITEM_ID,
@@ -315,8 +293,7 @@ describe("editNotification", () => {
 
   test("pushes the new copy to update-capable channel deliveries", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [makeDelivery()];
+    seedDelivery(makeDelivery());
 
     const result = await editNotification({
       id: FEED_ITEM_ID,
@@ -327,15 +304,10 @@ describe("editNotification", () => {
     expect(adapterUpdates).toEqual([
       { title: "Backup finished early", body: "Done in 4 minutes" },
     ]);
-    expect(renderedCopyPatches).toEqual([
-      {
-        id: "del-1",
-        patch: {
-          renderedTitle: "Backup finished early",
-          renderedBody: "Done in 4 minutes",
-        },
-      },
-    ]);
+    expect(renderedCopy()).toEqual({
+      renderedTitle: "Backup finished early",
+      renderedBody: "Done in 4 minutes",
+    });
     expect(result!.channels).toEqual([
       { channel: "slack", deliveryId: "del-1", outcome: "updated" },
     ]);
@@ -343,17 +315,16 @@ describe("editNotification", () => {
 
   test("a body edit rewrites the delivery's canonical row, re-indexes it, and marks its conversation stale", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [
+    seedDelivery(
       makeDelivery({
         conversationId: "conv-chat-home",
         canonicalMessageId: "row-42",
       }),
-    ];
+    );
 
     await editNotification({ id: FEED_ITEM_ID, body: "Done in 4 minutes" });
 
-    expect(messageRewrites).toContainEqual({
+    expect(changedMessages()).toContainEqual({
       messageId: "row-42",
       content: "Done in 4 minutes",
     });
@@ -363,28 +334,26 @@ describe("editNotification", () => {
 
   test("a title-only edit leaves the canonical row alone", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [
+    seedDelivery(
       makeDelivery({
         conversationId: "conv-chat-home",
         canonicalMessageId: "row-42",
       }),
-    ];
+    );
 
     await editNotification({
       id: FEED_ITEM_ID,
       title: "Backup finished early",
     });
 
-    expect(messageRewrites.some((r) => r.messageId === "row-42")).toBe(false);
+    expect(changedMessages().some((r) => r.messageId === "row-42")).toBe(false);
     expect(queuedMessages()).toEqual([]);
     expect(staleMarkedConversations).toEqual([]);
   });
 
   test("reports channels whose adapter cannot edit in place as unsupported", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [makeDelivery()];
+    seedDelivery(makeDelivery());
     adapterSupportsUpdate = false;
 
     const result = await editNotification({
@@ -393,13 +362,15 @@ describe("editNotification", () => {
     });
 
     expect(result!.channels[0]!.outcome).toBe("unsupported");
-    expect(renderedCopyPatches).toHaveLength(0);
+    expect(renderedCopy()).toEqual({
+      renderedTitle: "Backup complete",
+      renderedBody: "Nightly backup finished",
+    });
   });
 
   test("skips deliveries that never reached sent", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = { id: "dec-1" };
-    deliveryRows = [makeDelivery({ status: "failed" })];
+    seedDelivery(makeDelivery({ status: "failed" }));
 
     const result = await editNotification({
       id: FEED_ITEM_ID,
@@ -412,7 +383,6 @@ describe("editNotification", () => {
 
   test("skips channel updates when the feed item has no persisted decision", async () => {
     await appendFeedItem(makeItem());
-    decisionRow = null;
 
     const result = await editNotification({
       id: FEED_ITEM_ID,
@@ -440,21 +410,20 @@ describe("editNotification", () => {
       });
 
       expect(result).not.toBeNull();
-      expect(messageRewrites).toEqual([
+      expect(changedMessages()).toEqual([
         { messageId: "msg-9", content: "Backup finished, 3 volumes" },
       ]);
     });
 
     test("the rewrite runs even when the signal recorded no deliveries", async () => {
       await appendFeedItem(makeItem(OWNED));
-      decisionRow = null;
 
       await editNotification({
         id: FEED_ITEM_ID,
         body: "Backup finished, 3 volumes",
       });
 
-      expect(messageRewrites).toHaveLength(1);
+      expect(changedMessages()).toHaveLength(1);
     });
 
     test("a title-only edit leaves the owned message alone", async () => {
@@ -468,78 +437,77 @@ describe("editNotification", () => {
       });
 
       expect(result!.feedItem.summary).toBe("Nightly backup finished");
-      expect(messageRewrites).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(0);
     });
 
     test("stands down when the adapter already rewrote that row", async () => {
       // The ordinary cadet case: the delivery walk rewrites the paired row,
       // so the card must not write it a second time.
       await appendFeedItem(makeItem(OWNED));
-      decisionRow = { id: "dec-1" };
-      deliveryRows = [makeDelivery({ channel: "cadet", messageId: "msg-9" })];
+      seedDelivery(makeDelivery({ channel: "cadet", messageId: "msg-9" }));
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
       expect(adapterUpdates).toHaveLength(1);
-      expect(messageRewrites).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(0);
     });
 
     test("rewrites when a sent delivery's status write was lost", async () => {
       // `sendAndRecord` swallows a failed status write after a successful
       // send, leaving a row that reads pending, which the walk skips.
       await appendFeedItem(makeItem(OWNED));
-      decisionRow = { id: "dec-1" };
-      deliveryRows = [
+      seedDelivery(
         makeDelivery({
           channel: "cadet",
           messageId: "msg-9",
           status: "pending",
         }),
-      ];
+      );
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
       expect(adapterUpdates).toHaveLength(0);
-      expect(messageRewrites).toEqual([
+      expect(changedMessages()).toEqual([
         { messageId: "msg-9", content: "New body" },
       ]);
     });
 
     test("rewrites when the adapter update failed", async () => {
       await appendFeedItem(makeItem(OWNED));
-      decisionRow = { id: "dec-1" };
-      deliveryRows = [makeDelivery({ channel: "cadet", messageId: "msg-9" })];
+      seedDelivery(makeDelivery({ channel: "cadet", messageId: "msg-9" }));
       adapterSupportsUpdate = false;
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
-      expect(messageRewrites).toHaveLength(1);
+      expect(changedMessages()).toHaveLength(1);
     });
 
     test("a title-only edit leaves the row alone even with deliveries", async () => {
       await appendFeedItem(makeItem(OWNED));
-      decisionRow = { id: "dec-1" };
-      deliveryRows = [makeDelivery({ channel: "cadet", messageId: "msg-9" })];
+      seedDelivery(makeDelivery({ channel: "cadet", messageId: "msg-9" }));
 
       await editNotification({ id: FEED_ITEM_ID, title: "Renamed" });
 
-      expect(messageRewrites).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(0);
     });
 
     test("a handle addressing another conversation is refused", async () => {
       await appendFeedItem(makeItem(OWNED));
-      messageOwners.set("msg-9", "conv-somebody-elses");
+      seedHistory("conv-source-1", []);
+      seedHistory("conv-somebody-elses", [
+        { id: "msg-9", role: "assistant", content: "Original" },
+      ]);
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
-      expect(messageRewrites).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(0);
     });
 
     test("an ownership lookup failure does not abort the edit", async () => {
       // The feed patch and any channel updates have already landed at this
       // point, so the edit must still report them rather than throwing.
       await appendFeedItem(makeItem(OWNED));
-      messageLookupShouldThrow = true;
+      getSqlite().exec("CREATE TEMP TABLE messages (unavailable TEXT)");
 
       const result = await editNotification({
         id: FEED_ITEM_ID,
@@ -549,7 +517,8 @@ describe("editNotification", () => {
       expect(result).not.toBeNull();
       expect(result!.feedItem.summary).toBe("Backup finished, 3 volumes");
       expect(readItem()!.summary).toBe("Backup finished, 3 volumes");
-      expect(messageRewrites).toHaveLength(0);
+      getSqlite().exec("DROP TABLE temp.messages");
+      expect(changedMessages()).toHaveLength(0);
     });
 
     test("a card owning no message is untouched by a body edit", async () => {
@@ -557,7 +526,7 @@ describe("editNotification", () => {
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
-      expect(messageRewrites).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(0);
     });
   });
 });

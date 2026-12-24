@@ -6,10 +6,19 @@ import { z } from "zod";
 
 import { useConversationRegistry } from "../../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../__tests__/helpers/memory-job-queue.js";
 import { AssistantConfigSchema } from "../../../config/schema.js";
 import { findConversation } from "../../../daemon/conversation-registry.js";
 import type { AgentLoopExitReason } from "../../../hooks/types.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
+
+const { openQueue } = useMemoryJobQueue();
+function pendingJobs() {
+  return queuedJobs().filter((j) => j.type === "memory_retrospective");
+}
 
 // ---------------------------------------------------------------------------
 // Mock state. Reset between tests.
@@ -302,22 +311,6 @@ mock.module("../../../runtime/agent-wake.js", () => ({
   },
 }));
 
-// Mid-turn fallback requeue recorder (`upsertMemoryRetrospectiveJob` is the
-// same coalescing upsert the enqueue helper uses).
-let retrospectiveJobUpserts: Array<{
-  payload: { conversationId: string };
-  runAfter: number;
-}> = [];
-mock.module("../../../persistence/jobs-store.js", () => ({
-  enqueueMemoryJob: () => "follow-up-job-id",
-  upsertMemoryRetrospectiveJob: (
-    payload: { conversationId: string },
-    runAfter: number,
-  ) => {
-    retrospectiveJobUpserts.push({ payload, runAfter });
-  },
-}));
-
 // Retrospective skill improvement is distinct from the v3 tier. Keep v3 live
 // while flipping the authoring gate so these tests prove the job reads the
 // dedicated predicate rather than using the broader tier predicate.
@@ -482,7 +475,7 @@ describe("memoryRetrospectiveJob", () => {
     forkedConversationId = "fork-conv-1";
     forkCalls = [];
     addMessageCalls = [];
-    retrospectiveJobUpserts = [];
+    openQueue();
     conversationOverrides = {};
     messagesByConversationId = { "fork-conv-1": defaultForkRunOutput() };
 
@@ -1491,7 +1484,7 @@ describe("memoryRetrospectiveJob", () => {
     // worker defers the SAME job row on the bounded deferral counter (see
     // `resolveRetrospectiveOutcome`), so a stranded processing flag cannot
     // produce an unbounded stream of job rows.
-    expect(retrospectiveJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
     // No fork, no instruction, no wake, no cleanup side effects.
     expect(forkCalls).toHaveLength(0);
     expect(addMessageCalls).toHaveLength(0);
@@ -1543,7 +1536,7 @@ describe("memoryRetrospectiveJob", () => {
     expect(forkCalls).toHaveLength(1);
     expect(lastRunAtBumps).toHaveLength(0);
     expect(stateUpserts).toHaveLength(1);
-    expect(retrospectiveJobUpserts).toHaveLength(0);
+    expect(pendingJobs()).toHaveLength(0);
   });
 
   test("source unloaded (not in registry) → normal run", async () => {

@@ -1,28 +1,18 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { deleteConversation } from "../daemon/conversation-registry.js";
 import { isObjectRecord } from "../util/object.js";
 import type { ConversationSurfaceSnapshot } from "./conversation-surface-snapshots.js";
 import type { TrustContext } from "./trust-context-types.js";
 
-let getMessagesImpl: (conversationId: string) => Array<{
-  id: string;
-  conversationId: string;
-  role: string;
-  content: unknown;
-  createdAt: number;
-  metadata: string | null;
-}> = () => [];
+useWorkspaceDatabase();
 
 const registry = useConversationRegistry();
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  getMessages: (conversationId: string) => getMessagesImpl(conversationId),
-}));
 
 const { listConversationSurfaceSnapshots } =
   await import("./conversation-surface-snapshots.js");
@@ -66,7 +56,8 @@ function makeConversation(opts?: {
 function seedRows(
   rows: Array<{ id: string; content: unknown[]; metadata?: string }>,
 ): void {
-  getMessagesImpl = () =>
+  seedHistory(
+    CONVERSATION_ID,
     rows.map((row) => ({
       id: row.id,
       conversationId: CONVERSATION_ID,
@@ -74,7 +65,8 @@ function seedRows(
       content: row.content,
       createdAt: 0,
       metadata: row.metadata ?? null,
-    }));
+    })),
+  );
 }
 
 function taskProgressData(
@@ -89,7 +81,7 @@ function taskProgressData(
 
 describe("listConversationSurfaceSnapshots", () => {
   beforeEach(() => {
-    getMessagesImpl = () => [];
+    seedRows([]);
     makeConversation();
   });
 

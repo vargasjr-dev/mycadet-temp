@@ -18,8 +18,6 @@ type EnforceRoutingIntent =
 const enforceRoutingIntentMock = mock<EnforceRoutingIntent>();
 const updateDecisionMock = mock();
 const runDeterministicChecksMock = mock();
-const createEventMock = mock();
-const setEventDedupeKeyMock = mock();
 type DispatchDecision = typeof import("./runtime-dispatch.js").dispatchDecision;
 const dispatchDecisionMock = mock<DispatchDecision>();
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
@@ -33,23 +31,11 @@ mock.module("./inbox-projection.js", () => ({
     writeNotificationInboxItemForSignalMock(...args),
 }));
 
-let deliverableChannels: string[] = [];
 let gatewayGuardians: GuardianDelivery[] | null = null;
-
-mock.module("../channels/config.js", () => ({
-  getDeliverableChannels: () => deliverableChannels,
-}));
 
 // Guardian connectivity is resolved from the gateway pull. No active guardian
 // binding ⇒ binding-based channels (telegram) are not reported connected.
 useGuardianDeliveryRequests(() => gatewayGuardians);
-
-mock.module("./broadcaster.js", () => ({
-  NotificationBroadcaster: class {
-    constructor(_adapters: unknown[]) {}
-    setOnConversationCreated(_fn: unknown) {}
-  },
-}));
 
 // Capture the real enforcement before the module mock below replaces it:
 // the single_channel interplay tests exercise the genuine cap logic against
@@ -68,7 +54,6 @@ mock.module("./decisions-store.js", () => ({
 }));
 
 const { runDeterministicChecks } = await import("./deterministic-checks.js");
-const { createEvent, setEventDedupeKey } = await import("./events-store.js");
 
 mock.module("./deterministic-checks.js", () => ({
   runDeterministicChecks: (...args: unknown[]) =>
@@ -90,11 +75,6 @@ mock.module("./deterministic-checks.js", () => ({
       : { passed: true },
 }));
 
-mock.module("./events-store.js", () => ({
-  createEvent: (...args: unknown[]) => createEventMock(...args),
-  setEventDedupeKey: (...args: unknown[]) => setEventDedupeKeyMock(...args),
-}));
-
 mock.module("./runtime-dispatch.js", () => ({
   dispatchDecision: (...args: Parameters<DispatchDecision>) =>
     dispatchDecisionMock(...args),
@@ -106,8 +86,11 @@ import {
   getConnectedChannels,
 } from "./emit-signal.js";
 
+beforeAll(async () => {
+  await initializeDb();
+});
 beforeEach(() => {
-  deliverableChannels = ["cadet", "telegram"];
+  getDb().delete(notificationEvents).run();
   gatewayGuardians = [];
   saveRawConfig({});
   writeNotificationInboxItemForSignalMock.mockClear();
@@ -115,11 +98,8 @@ beforeEach(() => {
   enforceRoutingIntentMock.mockReset();
   updateDecisionMock.mockReset();
   runDeterministicChecksMock.mockReset();
-  createEventMock.mockReset();
-  setEventDedupeKeyMock.mockReset();
   dispatchDecisionMock.mockReset();
 
-  createEventMock.mockReturnValue({ id: "evt-1" });
   runDeterministicChecksMock.mockResolvedValue({ passed: true });
   dispatchDecisionMock.mockResolvedValue({
     dispatched: true,
@@ -353,7 +333,7 @@ describe("emitNotificationSignal routing intent re-persistence", () => {
     expect(evaluateSignalMock).toHaveBeenCalled();
     const callArgs = evaluateSignalMock.mock.calls[0];
     expect(callArgs).toBeDefined();
-    expect(callArgs?.[1]).toEqual(["cadet"]);
+    expect(callArgs?.[1]).toEqual(["cadet", "platform"]);
   });
 });
 
@@ -374,7 +354,7 @@ describe("emitNotificationSignal source-active pre-gate", () => {
 
     // The event row is still persisted (audit trail), but the signal
     // short-circuits before the LLM-backed decision stage and never dispatches.
-    expect(createEventMock).toHaveBeenCalledTimes(1);
+    expect(getDb().select().from(notificationEvents).all()).toHaveLength(1);
     expect(evaluateSignalMock).not.toHaveBeenCalled();
     expect(runDeterministicChecksMock).not.toHaveBeenCalled();
     expect(dispatchDecisionMock).not.toHaveBeenCalled();
@@ -969,28 +949,24 @@ function gatewayBinding(
 
 describe("getConnectedChannels gateway connectivity", () => {
   test("marks telegram connected from a gateway binding", async () => {
-    deliverableChannels = ["telegram"];
     gatewayGuardians = [gatewayBinding("telegram", "123")];
 
     expect(await getConnectedChannels()).toContain("telegram");
   });
 
   test("marks telegram disconnected when the gateway is unreachable (null)", async () => {
-    deliverableChannels = ["telegram"];
     gatewayGuardians = null;
 
     expect(await getConnectedChannels()).not.toContain("telegram");
   });
 
   test("marks telegram disconnected when the gateway has no binding", async () => {
-    deliverableChannels = ["telegram"];
     gatewayGuardians = [];
 
     expect(await getConnectedChannels()).not.toContain("telegram");
   });
 
   test("only marks slack connected for D-prefixed (DM) chat IDs", async () => {
-    deliverableChannels = ["slack"];
     gatewayGuardians = [gatewayBinding("slack", "C-public")];
     expect(await getConnectedChannels()).not.toContain("slack");
 
@@ -1000,19 +976,16 @@ describe("getConnectedChannels gateway connectivity", () => {
   });
 
   test("marks discord connected from a verified guardian binding", async () => {
-    deliverableChannels = ["discord"];
     gatewayGuardians = [gatewayBinding("discord", "999888777666555444")];
     expect(await getConnectedChannels()).toContain("discord");
   });
 
   test("marks discord disconnected when the gateway has no binding", async () => {
-    deliverableChannels = ["discord"];
     gatewayGuardians = [];
     expect(await getConnectedChannels()).not.toContain("discord");
   });
 
   test("always reports cadet and platform connected", async () => {
-    deliverableChannels = ["cadet", "platform"];
     gatewayGuardians = null;
 
     const connected = await getConnectedChannels();
@@ -1040,9 +1013,6 @@ describe("getConnectedChannels gateway connectivity", () => {
  */
 
 describe("emitNotificationSignal dedupe claim on failure", () => {
-  beforeAll(async () => {
-    await initializeDb();
-  });
   const DEDUPE_KEY = "schedule-definition-error:plugin:news/digest:2026-01-01";
 
   function emit() {
@@ -1082,10 +1052,7 @@ describe("emitNotificationSignal dedupe claim on failure", () => {
   }
 
   beforeEach(() => {
-    deliverableChannels = ["cadet"];
     connectCloud(null);
-    createEventMock.mockImplementation(createEvent);
-    setEventDedupeKeyMock.mockImplementation(setEventDedupeKey);
     runDeterministicChecksMock.mockImplementation(runDeterministicChecks);
     evaluateSignalMock.mockResolvedValue({
       shouldNotify: true,
@@ -1101,7 +1068,7 @@ describe("emitNotificationSignal dedupe claim on failure", () => {
       confidence: 0.9,
       fallbackUsed: false,
     });
-    getDb().delete(notificationEvents).run();
+
     dispatchDecisionMock.mockReset();
     dispatchDecisionMock.mockResolvedValue({
       dispatched: true,

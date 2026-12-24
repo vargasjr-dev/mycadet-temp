@@ -4,8 +4,14 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { clearSignals } from "../__tests__/helpers/notifications.js";
 import { deleteContact, upsertContact } from "../contacts/contact-store.js";
+import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import {
+  notificationDecisions,
+  notificationEvents,
+} from "../persistence/schema/notifications.js";
 import type { Provider } from "../providers/types.js";
 import { getWorkspacePromptPath } from "../util/layout.js";
 import type {
@@ -32,16 +38,25 @@ import type {
  */
 
 await initializeDb();
-
-// ── Mocks (must precede imports from mocked modules) ──────────────────
-
-let persistedDecisions: Array<Record<string, unknown>> = [];
-
-mock.module("./decisions-store.js", () => ({
-  createDecision: (row: Record<string, unknown>) => {
-    persistedDecisions.push(row);
-  },
-}));
+beforeEach(clearSignals);
+function evaluateStoredSignal(...args: Parameters<typeof evaluateSignal>) {
+  const [signal] = args;
+  getDb()
+    .insert(notificationEvents)
+    .values({
+      id: signal.signalId,
+      sourceEventName: signal.sourceEventName,
+      sourceChannel: signal.sourceChannel,
+      sourceContextId: signal.sourceContextId,
+      attentionHintsJson: JSON.stringify(signal.attentionHints),
+      payloadJson: JSON.stringify(signal.contextPayload),
+      createdAt: signal.createdAt,
+      updatedAt: signal.createdAt,
+    })
+    .onConflictDoNothing()
+    .run();
+  return evaluateSignal(...args);
+}
 
 function seedIdentity(text: string | null) {
   const file = getWorkspacePromptPath("SOUL.md");
@@ -182,7 +197,7 @@ function makeLlmSignal(): NotificationSignal {
 describe("assistant_tool pass-through in notification decision engine", () => {
   test("uses producer-supplied title and body verbatim, no LLM call", async () => {
     const signal = makeAssistantToolSignal();
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.shouldNotify).toBe(true);
     expect(decision.selectedChannels).toContain("cadet");
@@ -202,7 +217,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
     const signal = makeAssistantToolSignal({
       dedupeKey: "deploy-status:prod",
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.dedupeKey).toBe("deploy-status:prod");
   });
@@ -213,7 +228,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         requestedMessage: "First sentence. Second sentence follows here.",
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.shouldNotify).toBe(true);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -233,7 +248,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
       },
     });
     const availableChannels: NotificationChannel[] = ["cadet", "telegram"];
-    const decision = await evaluateSignal(signal, availableChannels);
+    const decision = await evaluateStoredSignal(signal, availableChannels);
 
     expect(decision.shouldNotify).toBe(true);
     expect(decision.selectedChannels).toEqual(
@@ -255,7 +270,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         deepLinkMetadata: { route: "settings", anchor: "notifications" },
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.deepLinkTarget).toEqual({
       route: "settings",
@@ -270,7 +285,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         deepLinkMetadata: ["not", "a", "plain", "object"],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.deepLinkTarget).toBeUndefined();
   });
@@ -282,7 +297,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         preferredChannels: ["telegram"],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     // Cadet (canonical inbox) stays in selectedChannels; telegram is
     // added on top. `--preferred-channels` is additive push, never a
@@ -309,7 +324,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
       },
     });
     const available: NotificationChannel[] = ["cadet", "telegram", "slack"];
-    const decision = await evaluateSignal(signal, available);
+    const decision = await evaluateStoredSignal(signal, available);
 
     // Urgent broadcasts to every available channel; the additive union
     // with preferredChannels is idempotent (telegram already included).
@@ -332,7 +347,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
       routingIntent: "all_channels",
     });
     const connected: NotificationChannel[] = ["cadet", "telegram"];
-    const decision = await evaluateSignal(signal, connected);
+    const decision = await evaluateStoredSignal(signal, connected);
     const enforced = enforceRoutingIntent(
       decision,
       "all_channels",
@@ -356,7 +371,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         preferredChannels: ["disconnected_channel"],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.selectedChannels).toEqual(["cadet"]);
     expect(decision.renderedCopy.cadet?.body).toBe("fyi");
@@ -369,7 +384,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         channelAllowlist: ["telegram"],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.selectedChannels).toEqual(["telegram"]);
     expect(decision.shouldNotify).toBe(true);
@@ -384,7 +399,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         channelAllowlist: ["telegram"],
       },
     });
-    const decision = await evaluateSignal(signal, [
+    const decision = await evaluateStoredSignal(signal, [
       "cadet",
       "telegram",
       "slack",
@@ -408,7 +423,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         visibleInSourceNow: false,
       },
     });
-    const decision = await evaluateSignal(signal, [
+    const decision = await evaluateStoredSignal(signal, [
       "cadet",
       "telegram",
       "slack",
@@ -425,7 +440,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
         channelAllowlist: ["disconnected_channel"],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.selectedChannels).toEqual([]);
     expect(decision.shouldNotify).toBe(false);
@@ -434,7 +449,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
 
 describe("background completion pass-through in notification decision engine", () => {
   test("explicit user-facing completion selects local and mobile delivery", async () => {
-    const decision = await evaluateSignal(
+    const decision = await evaluateStoredSignal(
       makeAssistantToolSignal({
         sourceEventName: "activity.complete",
         contextPayload: {
@@ -458,7 +473,7 @@ describe("background completion pass-through in notification decision engine", (
   });
 
   test("ordinary maintenance completion keeps assistant-tool routing", async () => {
-    const decision = await evaluateSignal(
+    const decision = await evaluateStoredSignal(
       makeAssistantToolSignal({
         sourceEventName: "activity.complete",
       }),
@@ -471,13 +486,11 @@ describe("background completion pass-through in notification decision engine", (
 });
 
 describe("chat.assistant_reply pass-through in notification decision engine", () => {
-  beforeEach(() => {
-    persistedDecisions = [];
-  });
+  beforeEach(() => {});
 
   test("uses producer-supplied title and body verbatim, no LLM call", async () => {
     const signal = makeAssistantReplySignal();
-    const decision = await evaluateSignal(signal, ["cadet", "platform"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "platform"]);
 
     expect(decision.shouldNotify).toBe(true);
     expect(decision.renderedCopy.platform?.body).toBe("Here is your answer.");
@@ -489,7 +502,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
   });
 
   test("selects local and mobile completion delivery when both are available", async () => {
-    const decision = await evaluateSignal(makeAssistantReplySignal(), [
+    const decision = await evaluateStoredSignal(makeAssistantReplySignal(), [
       "cadet",
       "telegram",
       "platform",
@@ -500,7 +513,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
   });
 
   test("delivers locally when mobile push is unavailable", async () => {
-    const decision = await evaluateSignal(makeAssistantReplySignal(), [
+    const decision = await evaluateStoredSignal(makeAssistantReplySignal(), [
       "cadet",
       "telegram",
     ]);
@@ -510,7 +523,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
   });
 
   test("does not reroute a completion to unrelated external channels", async () => {
-    const decision = await evaluateSignal(makeAssistantReplySignal(), [
+    const decision = await evaluateStoredSignal(makeAssistantReplySignal(), [
       "telegram",
     ]);
 
@@ -522,7 +535,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
     // A channel added to COMPLETION_CHANNELS (or appended by a
     // downstream guard) inherits the verbatim copy instead of falling back.
     const available: NotificationChannel[] = ["cadet", "telegram", "platform"];
-    const decision = await evaluateSignal(
+    const decision = await evaluateStoredSignal(
       makeAssistantReplySignal(),
       available,
     );
@@ -540,7 +553,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
         requestedMessage: "First sentence. Second sentence follows here.",
       },
     });
-    const decision = await evaluateSignal(signal, ["platform"]);
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
     expect(decision.renderedCopy.platform?.title).toBe("First sentence.");
   });
@@ -549,14 +562,14 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
     const signal = makeAssistantReplySignal({
       dedupeKey: "chat.assistant_reply:conv-1:msg-1",
     });
-    const decision = await evaluateSignal(signal, ["platform"]);
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
     expect(decision.dedupeKey).toBe("chat.assistant_reply:conv-1:msg-1");
   });
 
   test("falls back to the signal id when the producer supplies no dedupeKey", async () => {
     const signal = makeAssistantReplySignal();
-    const decision = await evaluateSignal(signal, ["platform"]);
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
     expect(decision.dedupeKey).toBe(signal.signalId);
   });
@@ -568,16 +581,20 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
         deepLinkMetadata: { conversationId: "conv-1" },
       },
     });
-    const decision = await evaluateSignal(signal, ["platform"]);
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
     expect(decision.deepLinkTarget).toEqual({ conversationId: "conv-1" });
   });
 
   test("persists the decision", async () => {
     const signal = makeAssistantReplySignal();
-    const decision = await evaluateSignal(signal, ["platform"]);
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
     expect(decision.persistedDecisionId).toBeDefined();
+    const persistedDecisions = getDb()
+      .select()
+      .from(notificationDecisions)
+      .all();
     expect(persistedDecisions.length).toBe(1);
     expect(persistedDecisions[0]?.notificationEventId).toBe(signal.signalId);
     expect(persistedDecisions[0]?.reasoningSummary).toBe(
@@ -597,7 +614,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
     };
 
     try {
-      const decision = await evaluateSignal(signal, ["platform"]);
+      const decision = await evaluateStoredSignal(signal, ["platform"]);
 
       expect(providerCalled).toBe(true);
       expect(decision.verbatimCopy).toBeUndefined();
@@ -625,7 +642,7 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
       return {};
     };
 
-    await evaluateSignal(makeLlmSignal(), ["cadet"]);
+    await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
     expect(capturedSystemPrompt).toContain("<recipient-context>");
     expect(capturedSystemPrompt).toContain("Prefers terse updates.");
@@ -642,7 +659,7 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
       return {};
     };
 
-    await evaluateSignal(makeLlmSignal(), ["cadet"]);
+    await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
     expect(capturedSystemPrompt).not.toContain("<recipient-context>");
   });
@@ -660,7 +677,7 @@ describe("decision tool title field specification", () => {
       return {};
     };
 
-    await evaluateSignal(makeLlmSignal(), ["cadet"]);
+    await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
     const tool = z
       .looseObject({
@@ -719,7 +736,7 @@ describe("title normalization", () => {
     };
 
     try {
-      const decision = await evaluateSignal(makeLlmSignal(), ["cadet"]);
+      const decision = await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
       return decision.renderedCopy.cadet?.title;
     } finally {
       toolUseBlock = null;
@@ -770,7 +787,7 @@ describe("title normalization", () => {
         requestedTitle,
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.renderedCopy.cadet?.title).toBe("Backup finished.");
   });
@@ -802,15 +819,13 @@ function makeScheduleResultSignal(
 }
 
 describe("schedule.result pass-through in notification decision engine", () => {
-  beforeEach(() => {
-    persistedDecisions = [];
-  });
+  beforeEach(() => {});
 
   test("carries the run's own output verbatim rather than rewriting it", async () => {
     // The whole value of this notification is the digest itself. The
     // classifier compresses a signal into a short alert, which would throw
     // away the content the user set the schedule up to receive.
-    const decision = await evaluateSignal(makeScheduleResultSignal(), [
+    const decision = await evaluateStoredSignal(makeScheduleResultSignal(), [
       "cadet",
       "platform",
     ]);
@@ -827,7 +842,7 @@ describe("schedule.result pass-through in notification decision engine", () => {
   test("delivers to the notification center as well as push", async () => {
     // Unlike an unseen chat reply, a scheduled run's output has no
     // conversation the user is already in. `cadet` is where it persists.
-    const decision = await evaluateSignal(makeScheduleResultSignal(), [
+    const decision = await evaluateStoredSignal(makeScheduleResultSignal(), [
       "cadet",
       "telegram",
       "platform",
@@ -838,7 +853,7 @@ describe("schedule.result pass-through in notification decision engine", () => {
   });
 
   test("still reaches the inbox when push is unavailable", async () => {
-    const decision = await evaluateSignal(makeScheduleResultSignal(), [
+    const decision = await evaluateStoredSignal(makeScheduleResultSignal(), [
       "cadet",
       "telegram",
     ]);
@@ -889,13 +904,11 @@ function makeSchedulerShareSignal(
 }
 
 describe("scheduler requested-message pass-through in notification decision engine", () => {
-  beforeEach(() => {
-    persistedDecisions = [];
-  });
+  beforeEach(() => {});
 
   test("keeps a scheduler-owned report verbatim on every urgency-selected channel", async () => {
     const available: NotificationChannel[] = ["cadet", "telegram", "platform"];
-    const decision = await evaluateSignal(
+    const decision = await evaluateStoredSignal(
       makeSchedulerShareSignal(),
       available,
     );
@@ -918,7 +931,7 @@ describe("scheduler requested-message pass-through in notification decision engi
 
   test("copies the complete report onto the urgency-narrowed channel set", async () => {
     const available: NotificationChannel[] = ["cadet", "telegram", "platform"];
-    const decision = await evaluateSignal(
+    const decision = await evaluateStoredSignal(
       makeSchedulerShareSignal({
         attentionHints: {
           requiresAction: false,
@@ -952,7 +965,7 @@ describe("scheduler requested-message pass-through in notification decision engi
     };
 
     try {
-      const decision = await evaluateSignal(
+      const decision = await evaluateStoredSignal(
         makeSchedulerShareSignal({
           contextPayload: {
             requestedMessage: SCHEDULER_OWNED_REPORT,
@@ -981,7 +994,7 @@ describe("scheduler requested-message pass-through in notification decision engi
     };
 
     try {
-      const decision = await evaluateSignal(
+      const decision = await evaluateStoredSignal(
         {
           signalId: "sig-schedule-notify-test-1",
           createdAt: Date.now(),
@@ -1263,7 +1276,7 @@ describe("notification decision fallback copy", () => {
 
   test("uses human-friendly template copy for guardian.question", async () => {
     const signal = makeSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(true);
     expect(decision.renderedCopy.cadet?.title).toBe("Guardian Question");
@@ -1285,7 +1298,7 @@ describe("notification decision fallback copy", () => {
         activeGuardianRequestCount: 1,
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.fallbackUsed).toBe(true);
     // The typed-reply instruction rides in the card's plainTextFallback and
@@ -1332,7 +1345,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["telegram"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.telegram?.body).toBe("What is the gate code?");
@@ -1369,7 +1382,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["telegram"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.telegram?.body).toBe(
@@ -1408,7 +1421,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe("Allow running host_bash?");
@@ -1445,7 +1458,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     // The banner shows the title, so the code cannot survive there either.
@@ -1484,7 +1497,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["telegram"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.telegram?.body).toBe(
@@ -1503,7 +1516,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, [
+    const decision = await evaluateStoredSignal(signal, [
       "cadet",
       "telegram",
       "slack",
@@ -1550,7 +1563,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["slack"]);
+    const decision = await evaluateStoredSignal(signal, ["slack"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.slack?.deliveryText).toBe(
@@ -1573,7 +1586,7 @@ describe("notification decision fallback copy", () => {
       },
     });
 
-    const decision = await evaluateSignal(signal, ["slack"]);
+    const decision = await evaluateStoredSignal(signal, ["slack"]);
 
     expect(decision.fallbackUsed).toBe(true);
     expect(decision.renderedCopy.slack?.body).toBe("What is the gate code?");
@@ -1610,7 +1623,7 @@ describe("guardian copy carries no reply mechanics", () => {
         ],
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     const expectedQuestion =
       "When you say it feels too harsh, what is the feeling exactly?\n\n1. Lines too heavy\n2. Feels showy\n3. Both, honestly";
@@ -1662,7 +1675,7 @@ describe("guardian copy carries no reply mechanics", () => {
         toolName: "bash",
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet", "platform"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "platform"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -1711,7 +1724,7 @@ describe("access-request instruction enforcement", () => {
 
   test("fallback copy carries the requester context and no reply mechanics", async () => {
     const signal = makeAccessRequestSignal();
-    const decision = await evaluateSignal(signal, ["cadet", "telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
 
     expect(decision.fallbackUsed).toBe(true);
     for (const channel of ["cadet", "telegram"] as const) {
@@ -1745,7 +1758,7 @@ describe("access-request instruction enforcement", () => {
     };
 
     const signal = makeAccessRequestSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -1775,7 +1788,7 @@ describe("access-request instruction enforcement", () => {
     };
 
     const signal = makeAccessRequestSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -1807,7 +1820,7 @@ describe("access-request instruction enforcement", () => {
     };
 
     const signal = makeAccessRequestSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -1841,7 +1854,7 @@ describe("access-request instruction enforcement", () => {
     };
 
     const signal = makeAccessRequestSignal();
-    const decision = await evaluateSignal(signal, ["telegram"]);
+    const decision = await evaluateStoredSignal(signal, ["telegram"]);
 
     const expected =
       'Someone wants access.\nReply "open invite flow" to start Trusted Contacts invite flow.';
@@ -1874,7 +1887,7 @@ describe("access-request instruction enforcement", () => {
       },
     };
 
-    const decision = await evaluateSignal(makeAccessRequestSignal(), [
+    const decision = await evaluateStoredSignal(makeAccessRequestSignal(), [
       "telegram",
     ]);
 
@@ -1914,7 +1927,7 @@ describe("access-request instruction enforcement", () => {
         // No requestCode
       },
     });
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.cadet?.body).toBe(
@@ -1981,7 +1994,7 @@ describe("ask_question copy is pinned to the question", () => {
   });
 
   test("the composed paraphrase does not replace the question", async () => {
-    const decision = await evaluateSignal(askQuestionSignal(), ["slack"]);
+    const decision = await evaluateStoredSignal(askQuestionSignal(), ["slack"]);
 
     // Guards the fixture itself: a shape the validator rejects would fall
     // back, and the assertions below would then be testing the fallback copy
@@ -1996,7 +2009,7 @@ describe("ask_question copy is pinned to the question", () => {
   });
 
   test("the options ride along, numbered as the resolver orders them", async () => {
-    const decision = await evaluateSignal(askQuestionSignal(), ["slack"]);
+    const decision = await evaluateStoredSignal(askQuestionSignal(), ["slack"]);
 
     expect(decision.fallbackUsed).toBe(false);
     const delivered = decision.renderedCopy.slack?.deliveryText ?? "";
@@ -2015,7 +2028,7 @@ describe("ask_question copy is pinned to the question", () => {
       toolName: "bash",
       options: undefined,
     };
-    const decision = await evaluateSignal(signal, ["slack"]);
+    const decision = await evaluateStoredSignal(signal, ["slack"]);
 
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.renderedCopy.slack?.deliveryText).toBe(
@@ -2059,7 +2072,7 @@ describe("identity context in notification decision engine", () => {
     };
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).toContain("<assistant-identity>");
@@ -2094,7 +2107,7 @@ describe("identity context in notification decision engine", () => {
     };
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).not.toContain("<assistant-identity>");
@@ -2129,7 +2142,7 @@ describe("identity context in notification decision engine", () => {
     };
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).toContain("<assistant-identity>");
@@ -2156,7 +2169,7 @@ describe("identity context in notification decision engine", () => {
     configuredProvider = null;
 
     const signal = makeSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     // Fallback should produce valid copy regardless of identity context
     expect(decision.fallbackUsed).toBe(true);
@@ -2223,7 +2236,7 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).toContain("<recipient-context>");
@@ -2238,7 +2251,7 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).not.toContain("<recipient-context>");
@@ -2250,7 +2263,7 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).not.toContain("<recipient-context>");
@@ -2262,7 +2275,7 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).not.toContain("<recipient-context>");
@@ -2274,7 +2287,7 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"]);
+    await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(capturedSystemPrompt).toBeDefined();
     expect(capturedSystemPrompt).toContain("<recipient-context>");
@@ -2299,7 +2312,7 @@ describe("recipient context in notification decision engine", () => {
     configuredProvider = null;
 
     const signal = makeSignal();
-    const decision = await evaluateSignal(signal, ["cadet"]);
+    const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
     expect(decision.fallbackUsed).toBe(true);
     expect(decision.shouldNotify).toBe(true);
@@ -2314,7 +2327,11 @@ describe("recipient context in notification decision engine", () => {
     setupLLMProvider();
 
     const signal = makeSignal();
-    await evaluateSignal(signal, ["cadet"], "Notify only for urgent items");
+    await evaluateStoredSignal(
+      signal,
+      ["cadet"],
+      "Notify only for urgent items",
+    );
 
     expect(capturedSystemPrompt).toBeDefined();
     const prefsIdx = capturedSystemPrompt!.indexOf("</user-preferences>");

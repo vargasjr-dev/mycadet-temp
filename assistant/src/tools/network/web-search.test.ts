@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import pino from "pino";
 import { z } from "zod";
@@ -155,139 +147,64 @@ const sampleTools: ToolDefinition[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Mock OpenAI SDK
-// ---------------------------------------------------------------------------
-
-interface TextPart {
-  type: string;
-  text?: string;
+// Exercise the provider SDKs and inspect their serialized HTTP requests.
+function stream(...frames: unknown[]) {
+  return new Response(
+    frames.map((f) => "data: " + JSON.stringify(f) + "\n\n").join(""),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
 }
-interface CapturedResponsesParams {
-  input: Array<{ type: string; role?: string; content?: TextPart[] }>;
-  tools?: Record<string, unknown>[];
-}
-interface CapturedChatParams {
-  messages: Array<{
-    role: string;
-    content?: string | TextPart[] | null;
-    tool_calls?: unknown[];
-  }>;
-  tools?: Array<{
-    type: string;
-    function: { name: string; description?: string };
-  }>;
-}
-
-let lastOpenAIResponsesParams: CapturedResponsesParams | null = null;
-let lastOpenAIChatParams: CapturedChatParams | null = null;
-
-mock.module("openai", () => {
-  class FakeAPIError extends Error {
-    status: number;
-    headers: Record<string, string>;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.headers = {};
-      this.name = "APIError";
-    }
-  }
-
-  return {
-    default: class MockOpenAI {
-      static APIError = FakeAPIError;
-      constructor(_args: Record<string, unknown>) {}
-      chat = {
-        completions: {
-          create: (params: CapturedChatParams) => {
-            lastOpenAIChatParams = JSON.parse(JSON.stringify(params));
-            return (async function* () {
-              yield {
-                choices: [
-                  {
-                    delta: { content: "OK" },
-                    finish_reason: "stop",
-                  },
-                ],
-                usage: { prompt_tokens: 10, completion_tokens: 5 },
-                model: "gpt-4o",
-              };
-            })();
-          },
-        },
-      };
-      responses = {
-        create: async (params: CapturedResponsesParams) => {
-          lastOpenAIResponsesParams = JSON.parse(JSON.stringify(params));
-          return (async function* () {
-            yield {
-              type: "response.output_text.delta",
-              delta: "OK",
-            };
-            yield {
-              type: "response.completed",
-              response: {
-                model: "gpt-4o",
-                status: "completed",
-                usage: {
-                  input_tokens: 10,
-                  output_tokens: 5,
-                },
-              },
-            };
-          })();
-        },
-      };
-    },
-  };
+const part = z.looseObject({ type: z.string(), text: z.string().optional() });
+const responsesBody = z.object({
+  input: z.array(
+    z.looseObject({
+      type: z.string(),
+      role: z.string().optional(),
+      content: z.array(part).optional(),
+    }),
+  ),
+  tools: z.array(z.record(z.string(), z.unknown())).optional(),
 });
-
-// ---------------------------------------------------------------------------
-// Mock Gemini SDK
-// ---------------------------------------------------------------------------
-
-interface CapturedGeminiParams {
-  contents: Array<{
-    role: string;
-    parts: Array<{ text?: string; functionCall?: unknown }>;
-  }>;
-}
-
-let lastGeminiParams: CapturedGeminiParams | null = null;
-
-mock.module("@google/genai", () => {
-  class FakeApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-      this.name = "ApiError";
-    }
-  }
-
-  return {
-    ApiError: FakeApiError,
-    GoogleGenAI: class MockGoogleGenAI {
-      constructor(_args: Record<string, unknown>) {}
-      models = {
-        generateContentStream: (params: CapturedGeminiParams) => {
-          lastGeminiParams = JSON.parse(JSON.stringify(params));
-          return (async function* () {
-            yield {
-              text: "OK",
-              candidates: [{ finishReason: "STOP" }],
-              usageMetadata: {
-                promptTokenCount: 10,
-                candidatesTokenCount: 5,
-              },
-              modelVersion: "gemini-2.0-flash",
-            };
-          })();
-        },
-      };
-    },
-  };
+const chatBody = z.object({
+  messages: z.array(
+    z.looseObject({
+      role: z.string(),
+      content: z.union([z.string(), z.array(part)]).nullish(),
+      tool_calls: z.array(z.unknown()).optional(),
+    }),
+  ),
+  tools: z
+    .array(
+      z.looseObject({
+        type: z.string(),
+        function: z.looseObject({
+          name: z.string(),
+          description: z.string().optional(),
+        }),
+      }),
+    )
+    .optional(),
 });
+const geminiBody = z.object({
+  contents: z.array(
+    z.object({
+      role: z.string(),
+      parts: z.array(
+        z.looseObject({
+          text: z.string().optional(),
+          functionCall: z.unknown().optional(),
+        }),
+      ),
+    }),
+  ),
+});
+function requestBody(endpoint: string) {
+  const calls = mockHttp()
+    .calls()
+    .filter((c) => c.url.includes(endpoint));
+  expect(calls).toHaveLength(1);
+  return calls[0]!.body;
+}
 
 const capturedWarnLogs: Record<string, unknown>[] = [];
 
@@ -1710,14 +1627,28 @@ function executeWebSearchWithSignal(
 
 describe("Cross-Provider Web Search — OpenAI (Responses API)", () => {
   beforeEach(() => {
-    lastOpenAIResponsesParams = null;
+    mockHttp().on("/responses", () =>
+      stream(
+        { type: "response.output_text.delta", delta: "OK" },
+        {
+          type: "response.completed",
+          response: {
+            id: "resp-1",
+            model: "gpt-4o",
+            status: "completed",
+            output: [],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        },
+      ),
+    );
   });
 
   test("degrades server_tool_use in assistant message to text placeholder in Responses input", async () => {
     const provider = new OpenAIResponsesProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const input = lastOpenAIResponsesParams!.input;
+    const input = responsesBody.parse(requestBody("/responses")).input;
 
     const assistantItems = input.filter(
       (item) => item.type === "message" && item.role === "assistant",
@@ -1745,7 +1676,7 @@ describe("Cross-Provider Web Search — OpenAI (Responses API)", () => {
     const provider = new OpenAIResponsesProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const input = lastOpenAIResponsesParams!.input;
+    const input = responsesBody.parse(requestBody("/responses")).input;
 
     const userItems = input.filter(
       (item) => item.type === "message" && item.role === "user",
@@ -1763,7 +1694,7 @@ describe("Cross-Provider Web Search — OpenAI (Responses API)", () => {
     const provider = new OpenAIResponsesProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchResultOnlyMessage());
 
-    const input = lastOpenAIResponsesParams!.input;
+    const input = responsesBody.parse(requestBody("/responses")).input;
 
     const assistantItems = input.filter(
       (item) => item.type === "message" && item.role === "assistant",
@@ -1793,7 +1724,7 @@ describe("Cross-Provider Web Search — OpenAI (Responses API)", () => {
     const provider = new OpenAIResponsesProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const input = lastOpenAIResponsesParams!.input;
+    const input = responsesBody.parse(requestBody("/responses")).input;
 
     const functionCallItems = input.filter(
       (item) => item.type === "function_call",
@@ -1808,7 +1739,21 @@ describe("Cross-Provider Web Search — OpenAI (Responses API)", () => {
 
 describe("Cross-Provider Web Search — OpenAI (Responses API, native mode)", () => {
   beforeEach(() => {
-    lastOpenAIResponsesParams = null;
+    mockHttp().on("/responses", () =>
+      stream(
+        { type: "response.output_text.delta", delta: "OK" },
+        {
+          type: "response.completed",
+          response: {
+            id: "resp-1",
+            model: "gpt-4o",
+            status: "completed",
+            output: [],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        },
+      ),
+    );
   });
 
   test("maps web_search to native web_search_preview tool when useNativeWebSearch is enabled", async () => {
@@ -1839,7 +1784,7 @@ describe("Cross-Provider Web Search — OpenAI (Responses API, native mode)", ()
       tools,
     });
 
-    const sentTools = lastOpenAIResponsesParams!.tools!;
+    const sentTools = responsesBody.parse(requestBody("/responses")).tools!;
     expect(sentTools).toHaveLength(2);
     // Non-web-search tools stay as function tools
     expect(sentTools[0]).toMatchObject({ type: "function", name: "file_read" });
@@ -1853,7 +1798,7 @@ describe("Cross-Provider Web Search — OpenAI (Responses API, native mode)", ()
     });
     await provider.sendMessage(webSearchConversation());
 
-    const input = lastOpenAIResponsesParams!.input;
+    const input = responsesBody.parse(requestBody("/responses")).input;
 
     // server_tool_use in assistant history is still degraded to text placeholder
     const assistantItems = input.filter(
@@ -1888,14 +1833,22 @@ describe("Cross-Provider Web Search — OpenAI (Responses API, native mode)", ()
 
 describe("Cross-Provider Web Search — OpenAI Chat Completions (compatibility)", () => {
   beforeEach(() => {
-    lastOpenAIChatParams = null;
+    mockHttp().on("/chat/completions", () =>
+      stream({
+        choices: [
+          { index: 0, delta: { content: "OK" }, finish_reason: "stop" },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+        model: "gpt-4o",
+      }),
+    );
   });
 
   test("degrades server_tool_use in assistant message to text placeholder", async () => {
     const provider = new OpenAIChatCompletionsProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const messages = lastOpenAIChatParams!.messages;
+    const messages = chatBody.parse(requestBody("/chat/completions")).messages;
 
     const assistantMsg = messages.find((m) => m.role === "assistant");
     expect(assistantMsg).toBeDefined();
@@ -1907,7 +1860,7 @@ describe("Cross-Provider Web Search — OpenAI Chat Completions (compatibility)"
     const provider = new OpenAIChatCompletionsProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const messages = lastOpenAIChatParams!.messages;
+    const messages = chatBody.parse(requestBody("/chat/completions")).messages;
 
     const userMsgs = messages.filter((m) => m.role === "user");
     const hasWebSearchResult = userMsgs.some((m) => {
@@ -1929,7 +1882,7 @@ describe("Cross-Provider Web Search — OpenAI Chat Completions (compatibility)"
     const provider = new OpenAIChatCompletionsProvider("sk-test", "gpt-4o");
     await provider.sendMessage(webSearchConversation());
 
-    const messages = lastOpenAIChatParams!.messages;
+    const messages = chatBody.parse(requestBody("/chat/completions")).messages;
 
     const assistantMsg = messages.find((m) => m.role === "assistant");
     expect(assistantMsg).toBeDefined();
@@ -1943,7 +1896,15 @@ describe("Cross-Provider Web Search — OpenAI Chat Completions (compatibility)"
 
 describe("Cross-Provider Web Search — Fireworks", () => {
   beforeEach(() => {
-    lastOpenAIChatParams = null;
+    mockHttp().on("/chat/completions", () =>
+      stream({
+        choices: [
+          { index: 0, delta: { content: "OK" }, finish_reason: "stop" },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+        model: "gpt-4o",
+      }),
+    );
   });
 
   test("keeps web_search as an app-executed function tool for managed Brave fallback", async () => {
@@ -1956,7 +1917,7 @@ describe("Cross-Provider Web Search — Fireworks", () => {
       tools: sampleTools,
     });
 
-    const tools = lastOpenAIChatParams!.tools!;
+    const tools = chatBody.parse(requestBody("/chat/completions")).tools!;
 
     expect(tools).toHaveLength(2);
     expect(tools[1]).toMatchObject({
@@ -1975,14 +1936,27 @@ describe("Cross-Provider Web Search — Fireworks", () => {
 
 describe("Cross-Provider Web Search — Gemini", () => {
   beforeEach(() => {
-    lastGeminiParams = null;
+    mockHttp().on("streamGenerateContent", () =>
+      stream({
+        candidates: [
+          {
+            content: { role: "model", parts: [{ text: "OK" }] },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+        modelVersion: "gemini-2.0-flash",
+      }),
+    );
   });
 
   test("degrades server_tool_use in model message to text placeholder", async () => {
     const provider = new GeminiProvider("key-test", "gemini-2.0-flash");
     await provider.sendMessage(webSearchConversation());
 
-    const contents = lastGeminiParams!.contents;
+    const contents = geminiBody.parse(
+      requestBody("streamGenerateContent"),
+    ).contents;
 
     const modelContent = contents.find((c) => c.role === "model");
     expect(modelContent).toBeDefined();
@@ -2002,7 +1976,9 @@ describe("Cross-Provider Web Search — Gemini", () => {
     const provider = new GeminiProvider("key-test", "gemini-2.0-flash");
     await provider.sendMessage(webSearchConversation());
 
-    const contents = lastGeminiParams!.contents;
+    const contents = geminiBody.parse(
+      requestBody("streamGenerateContent"),
+    ).contents;
 
     const userContents = contents.filter((c) => c.role === "user");
     const hasWebSearchResult = userContents.some((c) =>
@@ -2015,7 +1991,9 @@ describe("Cross-Provider Web Search — Gemini", () => {
     const provider = new GeminiProvider("key-test", "gemini-2.0-flash");
     await provider.sendMessage(webSearchResultOnlyMessage());
 
-    const contents = lastGeminiParams!.contents;
+    const contents = geminiBody.parse(
+      requestBody("streamGenerateContent"),
+    ).contents;
 
     const modelContent = contents.find((c) => c.role === "model");
     expect(modelContent).toBeDefined();
@@ -2035,7 +2013,9 @@ describe("Cross-Provider Web Search — Gemini", () => {
     const provider = new GeminiProvider("key-test", "gemini-2.0-flash");
     await provider.sendMessage(webSearchConversation());
 
-    const contents = lastGeminiParams!.contents;
+    const contents = geminiBody.parse(
+      requestBody("streamGenerateContent"),
+    ).contents;
 
     const modelContent = contents.find((c) => c.role === "model");
     expect(modelContent).toBeDefined();

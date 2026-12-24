@@ -1,5 +1,8 @@
 import { beforeEach } from "bun:test";
 
+import { z } from "zod";
+
+import { initQdrantClient } from "../../persistence/embeddings/qdrant-client.js";
 import { type HttpRequestRecord, mockHttp } from "../requests-mock.js";
 
 interface QdrantResponses {
@@ -10,6 +13,7 @@ interface QdrantResponses {
   updateCollection?(name: string, body: unknown): unknown;
   createPayloadIndex?(name: string, body: unknown): unknown;
   retrieve?(name: string, body: unknown): unknown;
+  search?(name: string, body: unknown): unknown;
   query?(name: string, body: unknown): unknown;
   scroll?(name: string, body: unknown): unknown;
   upsert?(name: string, body: unknown): unknown;
@@ -24,6 +28,7 @@ const routes: Record<string, keyof QdrantResponses> = {
   "PATCH /": "updateCollection",
   "PUT /index": "createPayloadIndex",
   "POST /points": "retrieve",
+  "POST /points/search": "search",
   "POST /points/query": "query",
   "POST /points/scroll": "scroll",
   "PUT /points": "upsert",
@@ -55,4 +60,38 @@ export function useQdrantRequests(responses: QdrantResponses) {
       },
     );
   });
+}
+
+export function useMemoryCollection(responses: QdrantResponses) {
+  beforeEach(() => {
+    initQdrantClient({
+      url: "http://127.0.0.1:6333",
+      collection: "memory",
+      vectorSize: 3,
+      onDisk: false,
+      quantization: "none",
+    });
+  });
+  useQdrantRequests({
+    collectionExists: () => ({ exists: false }),
+    createCollection: () => true,
+    createPayloadIndex: () => true,
+    updateCollection: () => true,
+    ...responses,
+  });
+}
+
+export function qdrantFilterValues(body: unknown) {
+  const { filter } = z
+    .object({
+      filter: z.object({
+        must: z.array(
+          z.object({ key: z.string(), match: z.object({ value: z.string() }) }),
+        ),
+      }),
+    })
+    .parse(body);
+  return Object.fromEntries(
+    filter.must.map(({ key, match }) => [key, match.value]),
+  );
 }

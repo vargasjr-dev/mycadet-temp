@@ -14,6 +14,10 @@ import {
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { RecallMetadata } from "../../../api/events/tool-result.js";
 import type { ToolContext } from "../../../tools/types.js";
@@ -22,14 +26,7 @@ import { pageExists, writePage } from "./substrate/page-store.js";
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
 
-// Track calls to enqueuePkbIndexJob so we can assert remember wires writes
-// through to the re-index queue. Declared at module scope so the mock.module
-// factory (hoisted) can close over it.
-const enqueueCalls: Array<{
-  pkbRoot: string;
-  absPath: string;
-}> = [];
-let enqueueShouldThrow = false;
+const { openQueue } = useMemoryJobQueue();
 
 const recallCalls: Array<{
   input: Record<string, unknown>;
@@ -44,16 +41,6 @@ const recallActivity: RecallMetadata = {
   evidence: [],
   searchedSources: [{ source: "memory", status: "searched", evidenceCount: 0 }],
 };
-
-mock.module("./v1/jobs/embed-pkb-file.js", () => ({
-  enqueuePkbIndexJob: (input: { pkbRoot: string; absPath: string }) => {
-    enqueueCalls.push(input);
-    if (enqueueShouldThrow) {
-      throw new Error("simulated enqueue failure");
-    }
-    return "job-mock-id";
-  },
-}));
 
 mock.module("./context-search/agent-runner.js", () => ({
   runAgenticRecall: async (
@@ -316,8 +303,7 @@ describe("rememberTool.execute — finish_turn", () => {
 
 describe("rememberTool.execute — buffer writes", () => {
   beforeEach(() => {
-    enqueueCalls.length = 0;
-    enqueueShouldThrow = false;
+    openQueue();
   });
 
   test("writes memory/buffer.md + daily archive without any PKB re-index enqueue", async () => {
@@ -343,7 +329,9 @@ describe("rememberTool.execute — buffer writes", () => {
     );
     expect(archiveContents).toContain("index me please");
 
-    expect(enqueueCalls).toHaveLength(0);
+    expect(
+      queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+    ).toHaveLength(0);
   });
 
   test("does not write when content is empty", async () => {
@@ -352,7 +340,9 @@ describe("rememberTool.execute — buffer writes", () => {
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    expect(enqueueCalls).toHaveLength(0);
+    expect(
+      queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+    ).toHaveLength(0);
   });
 });
 
@@ -382,8 +372,7 @@ describe("rememberTool.execute — memory access", () => {
 
 describe("rememberTool.execute — batch (array) content", () => {
   beforeEach(() => {
-    enqueueCalls.length = 0;
-    enqueueShouldThrow = false;
+    openQueue();
   });
 
   test("records every fact from an array in the memory buffer", async () => {
@@ -403,7 +392,9 @@ describe("rememberTool.execute — batch (array) content", () => {
     expect(bufferContents).toContain("batch fact A");
     expect(bufferContents).toContain("batch fact B");
 
-    expect(enqueueCalls).toHaveLength(0);
+    expect(
+      queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+    ).toHaveLength(0);
   });
 
   test("refuses a non-string fact without writing any of the batch", async () => {
@@ -428,7 +419,9 @@ describe("rememberTool.execute — batch (array) content", () => {
     );
     expect(result.isError).toBe(true);
     expect(result.activityMetadata).toBeUndefined();
-    expect(enqueueCalls).toHaveLength(0);
+    expect(
+      queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+    ).toHaveLength(0);
   });
 });
 

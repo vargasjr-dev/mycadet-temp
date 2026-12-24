@@ -11,6 +11,14 @@ import {
   test,
 } from "bun:test";
 
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../../__tests__/helpers/memory-job-queue.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+
+const { openQueue } = useMemoryJobQueue();
+
 // ── Controllable store mock ────────────────────────────────────────────────────
 let mockNodes: Array<{
   id: string;
@@ -31,29 +39,8 @@ mock.module("./store.js", () => ({
   recordNodeEdit: mockRecordNodeEdit,
 }));
 
-// ── Stub jobs-store ────────────────────────────────────────────────────────────
-const mockEnqueueMemoryJob = mock(() => {});
-
-mock.module("../../../../persistence/jobs-store.js", () => ({
-  enqueueMemoryJob: mockEnqueueMemoryJob,
-}));
-
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
-
-// Shared mock state for the PKB enqueue helper. Module-scoped so the
-// hoisted mock.module factory can close over it.
-const enqueueCalls: Array<{
-  pkbRoot: string;
-  absPath: string;
-}> = [];
-
-mock.module("../v1/jobs/embed-pkb-file.js", () => ({
-  enqueuePkbIndexJob: (input: { pkbRoot: string; absPath: string }) => {
-    enqueueCalls.push(input);
-    return "job-mock-id";
-  },
-}));
 
 // ── Import handlers after mocks are set up ─────────────────────────────────────
 import { AssistantConfigSchema } from "../../../../config/schema.js";
@@ -172,7 +159,7 @@ describe("handleUpdateMemory", () => {
     mockNodes = [];
     mockUpdateNode.mockClear();
     mockRecordNodeEdit.mockClear();
-    mockEnqueueMemoryJob.mockClear();
+    openQueue();
   });
 
   test("returns error when inputs are missing", () => {
@@ -221,9 +208,12 @@ describe("handleUpdateMemory", () => {
     expect(mockUpdateNode).toHaveBeenCalledWith("1", {
       content: "User prefers TypeScript and Bun",
     });
-    expect(mockEnqueueMemoryJob).toHaveBeenCalledWith("embed_graph_node", {
-      nodeId: "1",
-    });
+    expect(queuedJobs()).toContainEqual(
+      expect.objectContaining({
+        type: "embed_graph_node",
+        payload: { nodeId: "1" },
+      }),
+    );
   });
 
   test("returns error when multiple nodes match", () => {
@@ -383,7 +373,12 @@ describe("handleRemember", () => {
   };
 
   beforeEach(() => {
-    enqueueCalls.length = 0;
+    openQueue();
+    setConfig("memory", {
+      enabled: true,
+      v2: { enabled: false },
+      v3: { live: false },
+    });
     // Reset to a clean workspace for each test so file existence assertions
     // don't depend on prior-test side effects.
     rmSync(join(tmpWorkspace, "pkb"), { recursive: true, force: true });
@@ -409,7 +404,9 @@ describe("handleRemember", () => {
       expect(result.message).toContain("Memory is disabled");
       expect(existsSync(join(tmpWorkspace, "memory", "buffer.md"))).toBe(false);
       expect(existsSync(join(tmpWorkspace, "pkb", "buffer.md"))).toBe(false);
-      expect(enqueueCalls).toEqual([]);
+      expect(
+        queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+      ).toEqual([]);
     });
 
     test("writes to memory/buffer.md and memory/archive/<today>.md", () => {
@@ -443,7 +440,9 @@ describe("handleRemember", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(enqueueCalls).toEqual([]);
+      expect(
+        queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+      ).toEqual([]);
     });
 
     test("seeds the daily archive header on first write", () => {
@@ -483,7 +482,9 @@ describe("handleRemember", () => {
 
       expect(result.success).toBe(false);
       expect(existsSync(join(tmpWorkspace, "memory", "buffer.md"))).toBe(false);
-      expect(enqueueCalls).toEqual([]);
+      expect(
+        queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+      ).toEqual([]);
     });
   });
 
@@ -508,7 +509,9 @@ describe("handleRemember", () => {
 
       // The PKB tree is never written and no PKB re-index jobs are enqueued.
       expect(existsSync(join(tmpWorkspace, "pkb"))).toBe(false);
-      expect(enqueueCalls).toEqual([]);
+      expect(
+        queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+      ).toEqual([]);
     });
   });
 
@@ -560,7 +563,9 @@ describe("handleRemember", () => {
       expect(buffer).toContain("gamma");
       expect(buffer.match(/^- /gm)?.length).toBe(3);
 
-      expect(enqueueCalls).toEqual([]);
+      expect(
+        queuedJobs().filter((job) => job.type === "embed_pkb_file"),
+      ).toEqual([]);
     });
 
     test("drops blank entries and rejects an all-empty array", () => {

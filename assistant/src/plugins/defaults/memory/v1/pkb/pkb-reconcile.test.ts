@@ -1,38 +1,36 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../../../../__tests__/helpers/memory-job-queue.js";
+import {
+  qdrantFilterValues,
+  useMemoryCollection,
+} from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
 import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+import { scanPkbFiles } from "./pkb-index.js";
+import { reconcilePkbIndex } from "./pkb-reconcile.js";
 
-// Capture enqueued PKB re-index jobs.
-const enqueuedJobs: Array<{
-  pkbRoot: string;
-  absPath: string;
-}> = [];
-
-mock.module("../jobs/embed-pkb-file.js", () => ({
-  enqueuePkbIndexJob: (input: { pkbRoot: string; absPath: string }) => {
-    enqueuedJobs.push(input);
-    return "job-id";
+const { openQueue } = useMemoryJobQueue();
+function queuedFiles() {
+  return queuedJobs()
+    .filter((j) => j.type === "embed_pkb_file")
+    .map((j) => j.payload);
+}
+useMemoryCollection({
+  scroll: () => ({ points: scrollPoints, next_page_offset: null }),
+  delete(_name, body) {
+    deleteCalls.push({ path: qdrantFilterValues(body).path! });
   },
-}));
+});
 
-// Capture calls into the fake Qdrant client.
 let scrollPoints: Array<{ id: string; payload: Record<string, unknown> }> = [];
 const deleteCalls: Array<{ path: string }> = [];
-
-mock.module("../../../../../persistence/embeddings/qdrant-client.js", () => ({
-  getQdrantClient: () => ({
-    scrollByTargetType: async (_targetType: string) => scrollPoints,
-    deleteByTargetTypeAndPath: async (_targetType: string, path: string) => {
-      deleteCalls.push({ path });
-    },
-  }),
-  resolveQdrantUrl: () => "http://127.0.0.1:6333",
-}));
-
-import { reconcilePkbIndex } from "./pkb-reconcile.js";
 
 function pkbPoint(
   path: string,
@@ -56,7 +54,6 @@ function pkbPoint(
 
 // sha256(content).slice(0, 16) — precomputing isn't necessary; reconcile only
 // compares hashes for equality, so we read the real hash after scanning.
-import { scanPkbFiles } from "./pkb-index.js";
 
 async function seedPkbAndHash(
   root: string,
@@ -76,7 +73,12 @@ async function seedPkbAndHash(
 describe("reconcilePkbIndex", () => {
   beforeEach(() => {
     _resetQdrantBreaker();
-    enqueuedJobs.length = 0;
+    openQueue();
+    setConfig("memory", {
+      enabled: true,
+      v2: { enabled: false },
+      v3: { live: false },
+    });
     deleteCalls.length = 0;
     scrollPoints = [];
   });
@@ -95,11 +97,11 @@ describe("reconcilePkbIndex", () => {
 
     expect(result.enqueued).toBe(2);
     expect(result.deleted).toBe(0);
-    expect(enqueuedJobs).toHaveLength(2);
-    const paths = new Set(enqueuedJobs.map((j) => j.absPath));
+    expect(queuedFiles()).toHaveLength(2);
+    const paths = new Set(queuedFiles().map((j) => j.absPath));
     expect(paths.has(join(root, "a.md"))).toBe(true);
     expect(paths.has(join(root, "b.md"))).toBe(true);
-    for (const job of enqueuedJobs) {
+    for (const job of queuedFiles()) {
       expect(job.pkbRoot).toBe(root);
     }
     expect(deleteCalls).toHaveLength(0);
@@ -121,7 +123,7 @@ describe("reconcilePkbIndex", () => {
 
     expect(result.enqueued).toBe(0);
     expect(result.deleted).toBe(0);
-    expect(enqueuedJobs).toHaveLength(0);
+    expect(queuedFiles()).toHaveLength(0);
     expect(deleteCalls).toHaveLength(0);
   });
 
@@ -152,7 +154,7 @@ describe("reconcilePkbIndex", () => {
     const result = await reconcilePkbIndex(root);
 
     expect(result).toEqual({ enqueued: 0, deleted: 0 });
-    expect(enqueuedJobs).toHaveLength(0);
+    expect(queuedFiles()).toHaveLength(0);
     expect(deleteCalls).toHaveLength(0);
   });
 
@@ -173,8 +175,8 @@ describe("reconcilePkbIndex", () => {
 
     expect(result.enqueued).toBe(1);
     expect(result.deleted).toBe(0);
-    expect(enqueuedJobs).toHaveLength(1);
-    expect(enqueuedJobs[0].absPath).toBe(join(root, "a.md"));
+    expect(queuedFiles()).toHaveLength(1);
+    expect(queuedFiles()[0].absPath).toBe(join(root, "a.md"));
     expect(deleteCalls).toHaveLength(0);
   });
 
@@ -195,7 +197,7 @@ describe("reconcilePkbIndex", () => {
     expect(result.enqueued).toBe(0);
     expect(result.deleted).toBe(1);
     expect(deleteCalls).toEqual([{ path: "gone.md" }]);
-    expect(enqueuedJobs).toHaveLength(0);
+    expect(queuedFiles()).toHaveLength(0);
   });
 
   test("missing pkbRoot: indexed points are preserved (no wholesale deletion)", async () => {
@@ -215,7 +217,7 @@ describe("reconcilePkbIndex", () => {
 
     expect(result.enqueued).toBe(0);
     expect(result.deleted).toBe(0);
-    expect(enqueuedJobs).toHaveLength(0);
+    expect(queuedFiles()).toHaveLength(0);
     expect(deleteCalls).toHaveLength(0);
   });
 

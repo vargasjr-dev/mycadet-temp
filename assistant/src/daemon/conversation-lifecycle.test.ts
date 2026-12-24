@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
 import { enrichMessageWithSourcePaths } from "../agent/attachments.js";
 import { createUserMessage } from "../agent/message-types.js";
@@ -10,6 +11,11 @@ import {
 import { initializeDb } from "../persistence/db-init.js";
 import { mergeMessageMetadata } from "../persistence/message-metadata.js";
 import { injectionMetadataUpdates } from "../plugins/defaults/memory/hooks/injection-metadata.js";
+import {
+  clearConversation,
+  markPruned,
+  recordInjected,
+} from "../plugins/defaults/memory/v3/ever-injected-store.js";
 import type { ContentBlock } from "../providers/types.js";
 import {
   Conversation,
@@ -17,79 +23,15 @@ import {
 } from "./conversation.js";
 import { reinjectAttachmentPathAnnotations } from "./conversation-lifecycle.js";
 
-await initializeDb();
-
-// Mutable store so each test can configure its own messages
-let mockDbMessages: Array<{
-  id: string;
-  role: string;
-  content: unknown;
-  metadata?: string | null;
-}> = [];
-let mockConversation: Record<string, unknown> | null = null;
-let nextMockMessageId = 1;
-
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => mockDbMessages,
-  getConversation: () => mockConversation,
-  createConversation: () => ({ id: "conv-1" }),
-  addMessage: async (
-    _conversationId: string,
-    role: string,
-    content: unknown,
-    options?: { metadata?: Record<string, unknown> },
-  ) => {
-    const metadata = options?.metadata;
-    const id = `persisted-${nextMockMessageId++}`;
-    mockDbMessages.push({
-      id,
-      role,
-      content,
-      metadata: metadata ? JSON.stringify(metadata) : null,
-    });
-    return { id };
-  },
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationOriginInterfaceIfUnset: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-// `loadFromDb` reads the conversation's pruned v3 sections (prune valve)
-// when a row carries a `memoryV3InjectedBlock`. Supply the per-test sections
-// while this suite runs and delegate to the real store for other suites.
-const realEverInjectedStore = {
-  ...(await import("../plugins/defaults/memory/v3/ever-injected-store.js")),
-};
-let lifecycleStoreMockActive = false;
-let mockPrunedSections = new Map<string, Set<string>>();
-mock.module("../plugins/defaults/memory/v3/ever-injected-store.js", () => ({
-  ...realEverInjectedStore,
-  getPrunedSections: (conversationId: string) =>
-    lifecycleStoreMockActive
-      ? mockPrunedSections
-      : realEverInjectedStore.getPrunedSections(conversationId),
-}));
-
 beforeEach(() => {
-  lifecycleStoreMockActive = true;
-  mockPrunedSections = new Map();
+  clearConversation("conv-1");
 });
+function prune(slug: string, key: string) {
+  recordInjected("conv-1", [{ slug, key, bytes: 1 }]);
+  markPruned("conv-1", [{ slug, key }], Date.now());
+}
 
-afterAll(() => {
-  lifecycleStoreMockActive = false;
-});
+await initializeDb();
 
 function makeConversation(
   options: ConversationConstructorOptions = { maxTokens: 4096 },
@@ -116,17 +58,6 @@ function makeConversation(
   return conv;
 }
 
-function defaultConv() {
-  return {
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  };
-}
-
 describe("Conversation — subagent identity", () => {
   test("is not a subagent by default", () => {
     const conv = makeConversation();
@@ -145,13 +76,8 @@ describe("Conversation — subagent identity", () => {
 });
 
 describe("loadFromDb metadata injection rehydration", () => {
-  beforeEach(() => {
-    nextMockMessageId = 1;
-  });
-
   test("memory-only rehydration still works (regression guard)", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -168,6 +94,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       // trailing assistant message keeps things concrete.
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -184,8 +111,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("historical user row rehydrates all three injection fields", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -209,6 +135,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -235,8 +162,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("tail user row skips turn_context and system_reminder", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -259,6 +185,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -278,8 +205,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("missing fields are no-op: empty metadata leaves content unchanged", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -299,6 +225,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -313,8 +240,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // `<memory>...</memory>`. After unifying v2's storage with v1's
     // unwrapped contract, the rehydrate path must defensively strip any
     // pre-existing wrapper so old rows don't render double-wrapped.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -330,6 +257,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -351,8 +279,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // must come back wrapped on every row — including the tail, since the next
     // turn injects only NET-NEW cards (deduped via the v3 store) and never
     // re-renders this row's cards.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -377,6 +305,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -404,10 +333,10 @@ describe("loadFromDb metadata injection rehydration", () => {
     // comes back on the same row, tail included, so the provider prefix
     // through historical turns stays byte-identical across a reload. Live
     // assembly splices it immediately after the frozen sections.
-    mockConversation = defaultConv();
+
     const pointer =
       "<memory_pointer>\nAlready in context above, relevant again this turn:\nmemory/concepts/page-a.md § Alpha\n</memory_pointer>";
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -431,6 +360,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -451,8 +381,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("untrusted-actor view does not rehydrate memoryV3PointerBlock", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -465,6 +394,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "trusted_contact",
@@ -481,12 +411,12 @@ describe("loadFromDb metadata injection rehydration", () => {
     // The pointer claims its sections are in context; once the valve removes
     // one, the rehydrated pointer must stop naming it, the same way the
     // frozen block below stops carrying it.
-    mockConversation = defaultConv();
-    mockPrunedSections = new Map([["page-a", new Set(["Alpha"])]]);
+
+    prune("page-a", "Alpha");
     const leadLine = "Already in context above, relevant again this turn:";
     const pointerAB = `<memory_pointer>\n${leadLine}\nmemory/concepts/page-a.md § Alpha\nmemory/concepts/page-b.md\n</memory_pointer>`;
     const pointerA = `<memory_pointer>\n${leadLine}\nmemory/concepts/page-a.md § Alpha\n</memory_pointer>`;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -506,6 +436,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -528,10 +459,10 @@ describe("loadFromDb metadata injection rehydration", () => {
     // exact behavior means the prompts those turns were sent with do not
     // change after the upgrade, and neither does the cached prefix through
     // them.
-    mockConversation = defaultConv();
+
     const spotlight =
       "<memory_spotlight>\n# memory/concepts/page-a.md § Alpha\nmatched section text\n</memory_spotlight>";
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -555,6 +486,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -574,8 +506,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("untrusted-actor view does not rehydrate a legacy memoryV3SpotlightBlock", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -588,6 +519,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "trusted_contact",
@@ -604,9 +536,9 @@ describe("loadFromDb metadata injection rehydration", () => {
     // The prune valve marks sections pruned in the section store instead of
     // rewriting the persisted metadata; the rehydration splice re-filters on
     // every load, which is what makes a prune survive restarts.
-    mockConversation = defaultConv();
-    mockPrunedSections = new Map([["page-a", new Set([""])]]);
-    mockDbMessages = [
+
+    prune("page-a", "");
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -624,6 +556,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -638,11 +571,10 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("a memoryV3InjectedBlock stamped with the current format is filtered by section: a pruned lead leaves", async () => {
-    mockConversation = defaultConv();
     const leadA = "# memory/concepts/page-a.md\nlead a";
     const leadB = "# memory/concepts/page-b.md\nlead b";
-    mockPrunedSections = new Map([["page-b", new Set([""])]]);
-    mockDbMessages = [
+    prune("page-b", "");
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -659,6 +591,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -669,11 +602,10 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("the same block persisted without the format stamp is a legacy card block: the card whose lead was tombstoned before the upgrade leaves and the other rehydrates byte-identical", async () => {
-    mockConversation = defaultConv();
     const leadA = "# memory/concepts/page-a.md\nlead a";
     const leadB = "# memory/concepts/page-b.md\nlead b";
-    mockPrunedSections = new Map([["page-b", new Set([""])]]);
-    mockDbMessages = [
+    prune("page-b", "");
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -689,6 +621,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -699,13 +632,12 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("a legacy card whose lead a later row re-injected under the current format is superseded by that copy; a card with no such copy stays", async () => {
-    mockConversation = defaultConv();
     const leadA = "# memory/concepts/page-a.md\nlead a";
     const leadB = "# memory/concepts/page-b.md\nlead b";
     // page-a was pruned before the upgrade and re-selected after it: the
     // re-injection cleared its tombstone, so neither lead is pruned now.
-    mockPrunedSections = new Map();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -730,6 +662,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -749,7 +682,6 @@ describe("loadFromDb metadata injection rehydration", () => {
   // `injectionMetadataUpdates` into the row through `mergeMessageMetadata`.
   // These build the row the same way and reload it.
   test("retry: a rerun that injects a section body without a pointer leaves no stale pointer for the reload to restore", async () => {
-    mockConversation = defaultConv();
     const firstRun = JSON.stringify({
       memoryV3InjectedBlock:
         "header line\n\n# memory/concepts/page-a.md\nhead a",
@@ -767,7 +699,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
       false,
     )!;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -776,6 +708,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -789,7 +722,6 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("retry: a rerun with net-new sections persists the anchor's block merged with them, so a reload rehydrates both runs' sections once", async () => {
-    mockConversation = defaultConv();
     const firstBlock = "header line\n\n# memory/concepts/page-a.md\nhead a";
     const firstRun = JSON.stringify({
       memoryV3InjectedBlock: firstBlock,
@@ -804,7 +736,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
       false,
     )!;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -813,6 +745,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -826,7 +759,6 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("retry on a spotlight-era anchor: an all-repeat rerun keeps the frozen block and drops the discarded spotlight", async () => {
-    mockConversation = defaultConv();
     const firstRun = JSON.stringify({
       memoryV3InjectedBlock:
         "header line\n\n# memory/concepts/page-a.md\nhead a",
@@ -834,7 +766,7 @@ describe("loadFromDb metadata injection rehydration", () => {
         "<memory_spotlight>\n# memory/concepts/page-a.md § Alpha\nmatched section text\n</memory_spotlight>",
     });
     const rerun = injectionMetadataUpdates({ memoryV3Active: true }, false)!;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -843,6 +775,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -856,7 +789,6 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("retry: a rerun that points again replaces the anchor's old pointer", async () => {
-    mockConversation = defaultConv();
     const block = "header line\n\n# memory/concepts/page-a.md\nhead a";
     const oldPointer =
       "<memory_pointer>\nAlready in context above, relevant again this turn:\nmemory/concepts/page-b.md\n</memory_pointer>";
@@ -871,7 +803,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       { memoryV3Active: true, memoryV3PointerBlock: newPointer },
       false,
     )!;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -880,6 +812,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -891,9 +824,8 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("a capability chunk persisted again on a later row supersedes the earlier row's copy at rehydration; the earlier row's section stays", async () => {
-    mockConversation = defaultConv();
     const cli = "# CLI command: export\nExport a conversation.";
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -919,6 +851,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -940,11 +873,10 @@ describe("loadFromDb metadata injection rehydration", () => {
     // Turn 1 injected page-a's lead, the valve pruned it, turn 8 re-injected
     // it (tombstone cleared, so the pruned set is empty). Turn 1's metadata
     // still carries the old copy; only turn 8's copy is the live one.
-    mockConversation = defaultConv();
-    mockPrunedSections = new Map();
+
     const oldCopy = "# memory/concepts/page-a.md\n# Page A\nold lead text";
     const newCopy = "# memory/concepts/page-a.md\n# Page A\nnew lead text";
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -970,6 +902,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -991,9 +924,9 @@ describe("loadFromDb metadata injection rehydration", () => {
     // The newest-copy pre-pass keys on v3 metadata rows only, so a v2
     // `memoryInjectedBlock` whose text equals a later v3 lead entry is never
     // counted as an older copy of it.
-    mockConversation = defaultConv();
+
     const entry = "# memory/concepts/page-a.md\n# Page A\nthe same lead text";
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1017,6 +950,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1036,13 +970,12 @@ describe("loadFromDb metadata injection rehydration", () => {
     // it (stripping turn 3's line live), turn 8 re-injected it (tombstone
     // cleared), turn 10 pointed at it again. After a restart, turn 3's
     // pointer must not claim a section whose only copy is further down.
-    mockConversation = defaultConv();
-    mockPrunedSections = new Map();
+
     const leadLine = "Already in context above, relevant again this turn:";
     const pointer = `<memory_pointer>\n${leadLine}\nmemory/concepts/page-a.md\n</memory_pointer>`;
     const block = (text: string) =>
       `header line\n\n# memory/concepts/page-a.md\n# Page A\n${text}`;
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1090,6 +1023,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1107,9 +1041,8 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("a fully-pruned memoryV3InjectedBlock is skipped entirely at rehydration", async () => {
-    mockConversation = defaultConv();
-    mockPrunedSections = new Map([["page-a", new Set([""])]]);
-    mockDbMessages = [
+    prune("page-a", "");
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1127,6 +1060,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1137,8 +1071,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("defensively-wrapped memoryV3InjectedBlock rehydrates singly-wrapped", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1155,6 +1088,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1171,8 +1105,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("malformed metadata is tolerated: load does not throw, content unchanged", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1186,6 +1119,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     // Should not throw
     await conversation.loadFromDb();
@@ -1196,8 +1130,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("historical user row rehydrates memoryV2StaticBlock between memory and system_reminder", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1222,6 +1155,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1247,8 +1181,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // legacy `<memory>…</memory>` wrappers depending on when the row was
     // persisted. The rehydrate path replays the stored text verbatim,
     // so both wrappers must round-trip unchanged.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1270,6 +1204,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1284,8 +1219,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("tail user row skips memoryV2StaticBlock", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1306,6 +1240,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1323,8 +1258,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // is on a remote one. Injection and rehydration share
     // `canSeePersonalMemory`, so a daemon-restart reload of the same
     // conversation produces an identical prefix.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1351,6 +1286,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "trusted_contact",
@@ -1372,8 +1308,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     //    <system_reminder>, <knowledge_base>, ...original]
     // Rehydration must reproduce this exactly so Anthropic's prefix cache
     // matches msg[0] across daemon restarts.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1400,6 +1336,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1438,8 +1375,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // busts the provider prefix cache for the whole conversation history.
     // (`memoryInjectedBlock` and the v3 key are mutually exclusive on real
     // rows; both are included here to pin the relative order of all splices.)
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1470,6 +1407,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1514,8 +1452,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     //    <non_interactive_context>]
     // Rehydration must reproduce this or a background-source fork busts the
     // message-tier prefix cache at the first divergent block.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1551,6 +1489,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1590,8 +1529,8 @@ describe("loadFromDb metadata injection rehydration", () => {
   test("tail user row skips background-turn / channel-capabilities / non-interactive-context", async () => {
     // The tail row re-injects these fresh next turn, so rehydration must skip
     // them on the tail — mirroring `<turn_context>` / `<workspace>`.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1606,6 +1545,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1619,8 +1559,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // open documents, transport hints, active workspace, subagent status,
     // voice control) between the per-key ones. The envelope records the
     // final order, referencing per-key blocks instead of repeating them.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1663,6 +1603,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -1696,8 +1637,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // A retry re-runs a turn onto its anchor row; a block the rerun no
     // longer injected keeps its stale per-key value, which the envelope
     // leaves out.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1718,6 +1659,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -1728,8 +1670,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("tail user row skips the injection envelope", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1743,6 +1684,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -1752,8 +1694,7 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("a malformed injection envelope falls back to the per-key layout", async () => {
-    mockConversation = defaultConv();
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1770,6 +1711,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -1780,10 +1722,9 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("untrusted-actor view does not rehydrate memoryV2StaticBlock", async () => {
-    mockConversation = defaultConv();
     // Rows with `trusted_contact` / `unknown` provenance survive the
     // untrusted-actor row filter, so this isolates the rehydrate gate.
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1808,6 +1749,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "trusted_contact",
@@ -1823,12 +1765,11 @@ describe("loadFromDb metadata injection rehydration", () => {
   });
 
   test("untrusted-actor view does not rehydrate memoryV3InjectedBlock (including the tail)", async () => {
-    mockConversation = defaultConv();
     // v3 cards carry personal memory and rehydrate on ALL rows including the
     // tail (see the positive test above), so the trust gate must suppress both
     // the historical and the tail block. `trusted_contact` provenance keeps the
     // rows past the untrusted-actor row filter, isolating the rehydrate gate.
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1856,6 +1797,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "trusted_contact",
@@ -1878,8 +1820,8 @@ describe("loadFromDb metadata injection rehydration", () => {
     // Driven by a trust-class change rather than a channel change: personal
     // memory is keyed on the actor, so two channels at the same class are the
     // same view and reloading between them would prove nothing.
-    mockConversation = defaultConv();
-    mockDbMessages = [
+
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -1904,6 +1846,7 @@ describe("loadFromDb metadata injection rehydration", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     // First load: guardian actor → personal memory exposed.
     conversation.setTrustContext({

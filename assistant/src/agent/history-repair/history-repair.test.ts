@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  appendHistoryRow,
+  seedHistory,
+} from "../../__tests__/helpers/conversation-history.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import {
   THRESHOLD_CHARS,
@@ -14,7 +18,6 @@ import {
   setConversation,
 } from "../../daemon/conversation-registry.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { resolveMessageContentBlocks } from "../../persistence/message-content-file.js";
 import {
   ContextWindowManager,
   createContextSummaryMessage,
@@ -2035,14 +2038,6 @@ describe("pre-run history repair", () => {
 });
 
 // Mutable store so each test can configure its own messages
-let mockDbMessages: Array<{
-  id: string;
-  role: string;
-  content: unknown;
-  metadata?: string | null;
-}> = [];
-let mockConversation: Record<string, unknown> | null = null;
-let nextMockMessageId = 1;
 
 function makeConversation(): Conversation {
   const provider = {
@@ -2069,20 +2064,8 @@ function makeConversation(): Conversation {
 }
 
 describe("loadFromDb history repair", () => {
-  beforeEach(() => {
-    nextMockMessageId = 1;
-  });
-
   test("repairs corrupt persisted history: missing tool_result inserted", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2103,6 +2086,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -2120,14 +2104,6 @@ describe("loadFromDb history repair", () => {
   });
 
   test("valid history remains unchanged", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
     const validMessages: Message[] = [
       { role: "user", content: [{ type: "text", text: "Hi" }] },
       {
@@ -2143,12 +2119,13 @@ describe("loadFromDb history repair", () => {
       { role: "assistant", content: [{ type: "text", text: "Got it" }] },
     ];
 
-    mockDbMessages = validMessages.map((m, i) => ({
+    const rows = validMessages.map((m, i) => ({
       id: `m${i}`,
       role: m.role,
       content: JSON.stringify(m.content),
     }));
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -2157,15 +2134,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("invalid JSON content does not crash load path", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       { id: "m1", role: "user", content: "this is not valid json {{{" },
       {
         id: "m2",
@@ -2174,6 +2143,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     // Should not throw
     await conversation.loadFromDb();
@@ -2188,15 +2158,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("non-array JSON content is wrapped in a text block", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       { id: "m1", role: "user", content: '"hello"' },
       { id: "m2", role: "assistant", content: "42" },
       { id: "m3", role: "user", content: "{}" },
@@ -2207,6 +2169,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -2223,15 +2186,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("assistant-role tool_result blocks are stripped during load", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2247,6 +2202,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -2256,15 +2212,11 @@ describe("loadFromDb history repair", () => {
   });
 
   test("untrusted actor load hides guardian-provenance history and context summary", async () => {
-    mockConversation = {
-      id: "conv-1",
+    const summary = {
       contextSummary: "Sensitive guardian summary",
       contextCompactedMessageCount: 3,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
     };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2303,6 +2255,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows, summary);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "unknown",
@@ -2323,15 +2276,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("ensureActorScopedHistory reloads when actor role changes", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2370,6 +2315,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
 
     conversation.setTrustContext({
@@ -2395,15 +2341,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a stored reaction row loads as rendered text, not the sentinel", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2437,6 +2375,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -2457,15 +2396,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("markHistoryStale makes the next ensureActorScopedHistory reload", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2478,6 +2409,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     conversation.setTrustContext({
       trustClass: "guardian",
@@ -2488,7 +2420,7 @@ describe("loadFromDb history repair", () => {
 
     // A channel event lands straight in the store while the conversation
     // stays resident.
-    mockDbMessages.push({
+    appendHistoryRow("conv-1", rows.length, {
       id: "m3",
       role: "user",
       content: [{ type: "text", text: "[reaction]" }],
@@ -2504,15 +2436,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a deleted row loads as the deletion marker, not its original text", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2536,6 +2460,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2549,15 +2474,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("the assistant's own deleted post keeps its content plus a visibility marker", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2579,6 +2496,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const assistantRow = conversation
@@ -2596,15 +2514,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a reaction never quotes a target that was later deleted", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2639,6 +2549,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2652,15 +2563,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a reaction naming a later post of a split reply still quotes it", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "assistant",
@@ -2695,6 +2598,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2710,14 +2614,6 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a partially deleted split reply quotes only its surviving posts", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
     const reactionRow = (target: string, emoji: string, id: string) => ({
       id,
       role: "user",
@@ -2736,7 +2632,7 @@ describe("loadFromDb history repair", () => {
         }),
       }),
     });
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "assistant",
@@ -2759,6 +2655,7 @@ describe("loadFromDb history repair", () => {
       reactionRow("555.2", "eyes", "m3"),
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2781,15 +2678,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("the assistant's own reaction row renders second-person", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2823,6 +2712,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2840,15 +2730,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a reaction row does not count as a turn on rehydration", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2878,6 +2760,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     // One real user message; the reaction row never dispatched a turn, so
@@ -2886,15 +2769,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("a slackMeta-shaped reaction row renders with its actor id as origin", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2918,6 +2793,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const allText = conversation
@@ -2931,15 +2807,7 @@ describe("loadFromDb history repair", () => {
   });
 
   test("persistUserMessage reloads actor-scoped history before persisting on role switch", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -2978,6 +2846,7 @@ describe("loadFromDb history repair", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
 
     conversation.setTrustContext({
@@ -3008,18 +2877,6 @@ describe("loadFromDb history repair", () => {
 });
 
 describe("loadFromDb turn-count rehydration", () => {
-  beforeEach(() => {
-    nextMockMessageId = 1;
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-  });
-
   const userText = (text: string) => ({
     role: "user",
     content: [{ type: "text", text }],
@@ -3042,7 +2899,7 @@ describe("loadFromDb turn-count rehydration", () => {
   test("restores turnCount from persisted history rather than resetting to 0", async () => {
     // Three completed human turns persisted before this conversation object
     // was (re)created — e.g. after an idle eviction or daemon restart.
-    mockDbMessages = withIds([
+    const rows = withIds([
       userText("Hello"),
       assistantText("Hi"),
       userText("How are you?"),
@@ -3051,6 +2908,7 @@ describe("loadFromDb turn-count rehydration", () => {
       assistantText("Later"),
     ]);
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     // Fresh object starts at 0 (the bug: it would stay 0 after reload).
     expect(conversation.turnCount).toBe(0);
@@ -3063,7 +2921,7 @@ describe("loadFromDb turn-count rehydration", () => {
   test("counts a multi-iteration tool-use turn as a single turn", async () => {
     // One real user message; the tool_result user messages are continuations
     // within the same turn, not new turns.
-    mockDbMessages = withIds([
+    const rows = withIds([
       userText("convert the voice memo"),
       assistantToolUse("tu_1"),
       toolResult("tu_1"),
@@ -3072,6 +2930,7 @@ describe("loadFromDb turn-count rehydration", () => {
       assistantText("done"),
     ]);
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -3079,7 +2938,7 @@ describe("loadFromDb turn-count rehydration", () => {
   });
 
   test("counts only real user turns when tool iterations are interleaved", async () => {
-    mockDbMessages = withIds([
+    const rows = withIds([
       userText("q1"),
       assistantToolUse("tu_1"),
       toolResult("tu_1"),
@@ -3088,6 +2947,7 @@ describe("loadFromDb turn-count rehydration", () => {
       assistantText("a2"),
     ]);
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -3095,8 +2955,7 @@ describe("loadFromDb turn-count rehydration", () => {
   });
 
   test("empty history yields turnCount 0", async () => {
-    mockDbMessages = [];
-
+    seedHistory("conv-1", []);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -3105,24 +2964,11 @@ describe("loadFromDb turn-count rehydration", () => {
 });
 
 describe("loadFromDb tool-result truncation", () => {
-  beforeEach(() => {
-    nextMockMessageId = 1;
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-      createdAt: 1700000000000,
-    };
-  });
-
   test("oversized persisted tool_result is stubbed at load; full content lands on disk", async () => {
     // Result-time-exempt tools (web_fetch, file_read) persist full content;
     // the reload must restore the post-turn stubbed view the provider last saw.
     const fullContent = "F".repeat(THRESHOLD_CHARS + 2_000);
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "user",
@@ -3154,6 +3000,7 @@ describe("loadFromDb tool-result truncation", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3179,7 +3026,7 @@ describe("loadFromDb tool-result truncation", () => {
         THRESHOLD_CHARS + 100,
         "z",
       );
-    mockDbMessages = [
+    const rows = [
       {
         id: "m1",
         role: "assistant",
@@ -3196,6 +3043,7 @@ describe("loadFromDb tool-result truncation", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3220,15 +3068,6 @@ describe("loadFromDb tool-result truncation", () => {
  * terms as new ones.
  */
 describe("guardian card rows are not replayed as conversation history", () => {
-  const baseConversation = {
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  };
-
   /** The parked turn: an approval-gated `tool_use` and the result it got. */
   const toolUseRow = {
     id: "m-use",
@@ -3279,16 +3118,11 @@ describe("guardian card rows are not replayed as conversation history", () => {
     return JSON.stringify(value);
   }
 
-  beforeEach(() => {
-    nextMockMessageId = 1;
-    mockConversation = { ...baseConversation };
-  });
-
   // Sensitivity check for the drop below: an ordinary assistant turn in the
   // same position still corrupts the pair. If the rule ever widened past
   // guardian cards, this test fails first and says so.
   test("an ordinary assistant turn between a tool_use and its result still corrupts it", async () => {
-    mockDbMessages = [
+    const rows = [
       toolUseRow,
       {
         id: "m-card",
@@ -3298,6 +3132,7 @@ describe("guardian card rows are not replayed as conversation history", () => {
       toolResultRow,
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3310,12 +3145,9 @@ describe("guardian card rows are not replayed as conversation history", () => {
   });
 
   test("a guardian card is dropped and the real tool_result survives", async () => {
-    mockDbMessages = [
-      toolUseRow,
-      cardRow("tool-approval-req-1"),
-      toolResultRow,
-    ];
+    const rows = [toolUseRow, cardRow("tool-approval-req-1"), toolResultRow];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3336,12 +3168,9 @@ describe("guardian card rows are not replayed as conversation history", () => {
   });
 
   test("an access-request card is dropped on the same terms", async () => {
-    mockDbMessages = [
-      toolUseRow,
-      cardRow("access-request-req-9"),
-      toolResultRow,
-    ];
+    const rows = [toolUseRow, cardRow("access-request-req-9"), toolResultRow];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3355,8 +3184,9 @@ describe("guardian card rows are not replayed as conversation history", () => {
     // resumed, so the card is the last row. Replayed, it makes the history
     // end on an assistant turn, which extended-thinking models reject with
     // "does not support assistant message prefill".
-    mockDbMessages = [toolUseRow, cardRow("tool-approval-req-1")];
+    const rows = [toolUseRow, cardRow("tool-approval-req-1")];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
@@ -3372,8 +3202,9 @@ describe("guardian card rows are not replayed as conversation history", () => {
     // absent from history, but its Approve/Reject buttons must keep routing
     // after a restart, which `findConversationBySurfaceId` resolves through
     // surfaceState rebuilt at load.
-    mockDbMessages = [toolUseRow, cardRow("tool-approval-req-1")];
+    const rows = [toolUseRow, cardRow("tool-approval-req-1")];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -3386,7 +3217,7 @@ describe("guardian card rows are not replayed as conversation history", () => {
   test("an assistant turn carrying a non-approval surface stays in history", async () => {
     // A wake card is unshifted onto a real turn's own content. Its surface id
     // uses a different prefix, and dropping that row would discard speech.
-    mockDbMessages = [
+    const rows = [
       { id: "m-ask", role: "user", content: [{ type: "text", text: "hi" }] },
       {
         id: "m-wake",
@@ -3405,6 +3236,7 @@ describe("guardian card rows are not replayed as conversation history", () => {
       },
     ];
 
+    seedHistory("conv-1", rows);
     const conversation = makeConversation();
     await conversation.loadFromDb();
 
@@ -3413,47 +3245,3 @@ describe("guardian card rows are not replayed as conversation history", () => {
     );
   });
 });
-
-mock.module("../../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () =>
-    mockDbMessages.map((m) => ({
-      ...m,
-      content:
-        typeof m.content === "string"
-          ? resolveMessageContentBlocks(m.content)
-          : m.content,
-    })),
-  getConversation: () => mockConversation,
-  createConversation: () => ({ id: "conv-1" }),
-  addMessage: async (
-    _conversationId: string,
-    role: string,
-    content: unknown,
-    options?: { metadata?: Record<string, unknown> },
-  ) => {
-    const metadata = options?.metadata;
-    const id = `persisted-${nextMockMessageId++}`;
-    mockDbMessages.push({
-      id,
-      role,
-      content,
-      metadata: metadata ? JSON.stringify(metadata) : null,
-    });
-    return { id };
-  },
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationOriginInterfaceIfUnset: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));

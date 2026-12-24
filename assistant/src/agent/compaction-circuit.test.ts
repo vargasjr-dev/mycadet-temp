@@ -15,18 +15,10 @@
  *   (g) open→closed transition emits `compaction_circuit_closed` exactly once
  *   (h) closed→closed transition emits nothing
  */
-
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mock } from "bun:test";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { ConfirmationStateChangedEvent } from "../api/events/confirmation-state-changed.js";
 import type { AssistantEvent } from "../api/index.js";
@@ -59,13 +51,6 @@ function collectEvents(): {
 }
 
 describe("CompactionCircuit", () => {
-  beforeAll(() => {
-    persistenceMocksActive = true;
-  });
-
-  afterAll(() => {
-    persistenceMocksActive = false;
-  });
   let originalDateNow: () => number;
 
   beforeEach(() => {
@@ -383,6 +368,7 @@ function makeConversation(
   id = "conv-compact-events",
   counts?: number[],
 ): Conversation {
+  seedHistory(id, []);
   return new Conversation(
     id,
     makeProvider(counts),
@@ -741,97 +727,6 @@ describe("computeSummaryQualitySignals", () => {
     expect(computeSummaryQualitySignals(clean).hadMemoryEcho).toBe(false);
   });
 });
-
-let persistenceMocksActive = false;
-// Capture the real functions as VALUES before mock.module swaps the module
-// records: bun rewrites already-imported namespaces in place, so a delegate
-// reading through the namespace would recurse into its own mock.
-const {
-  setConversationProcessingStartedAt: realSetProcessingStartedAt,
-  isConversationProcessing: realIsConversationProcessing,
-  setConversationOriginChannelIfUnset: realSetOriginChannelIfUnset,
-  updateConversationContextWindow: realUpdateContextWindow,
-  setConversationHistoryStrippedAt: realSetHistoryStrippedAt,
-  deleteMessageById: realDeleteMessageById,
-  provenanceFromTrustContext: realProvenanceFromTrustContext,
-  getConversationOriginInterface: realGetOriginInterface,
-  getConversationOriginChannel: realGetOriginChannel,
-  getMessages: realGetMessages,
-  getConversation: realGetConversation,
-  createConversation: realCreateConversation,
-  addMessage: realAddMessage,
-  updateConversationUsage: realUpdateUsage,
-  updateConversationTitle: realUpdateTitle,
-  reserveMessage: realReserveMessage,
-} = await import("../persistence/conversation-crud.js");
-
-// Frozen spreads for the factories: everything this suite does not stub
-// stays the real function for later files in the same process.
-const realConversationCrud = {
-  ...(await import("../persistence/conversation-crud.js")),
-};
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  setConversationProcessingStartedAt: (
-    ...args: Parameters<typeof realSetProcessingStartedAt>
-  ) => persistenceMocksActive && realSetProcessingStartedAt?.(...args),
-  isConversationProcessing: (
-    ...args: Parameters<typeof realIsConversationProcessing>
-  ) => (persistenceMocksActive ? false : realIsConversationProcessing(...args)),
-  setConversationOriginChannelIfUnset: (
-    ...args: Parameters<typeof realSetOriginChannelIfUnset>
-  ) => persistenceMocksActive && realSetOriginChannelIfUnset?.(...args),
-  updateConversationContextWindow: (
-    ...args: Parameters<typeof realUpdateContextWindow>
-  ) => persistenceMocksActive && realUpdateContextWindow?.(...args),
-  setConversationHistoryStrippedAt: (
-    ...args: Parameters<typeof realSetHistoryStrippedAt>
-  ) => persistenceMocksActive && realSetHistoryStrippedAt?.(...args),
-  deleteMessageById: (...args: Parameters<typeof realDeleteMessageById>) =>
-    persistenceMocksActive && realDeleteMessageById?.(...args),
-  provenanceFromTrustContext: (
-    ...args: Parameters<typeof realProvenanceFromTrustContext>
-  ) =>
-    persistenceMocksActive
-      ? { source: "user", trustContext: undefined }
-      : realProvenanceFromTrustContext(...args),
-  getConversationOriginInterface: (
-    ...args: Parameters<typeof realGetOriginInterface>
-  ) => (persistenceMocksActive ? null : realGetOriginInterface(...args)),
-  getConversationOriginChannel: (
-    ...args: Parameters<typeof realGetOriginChannel>
-  ) => (persistenceMocksActive ? null : realGetOriginChannel(...args)),
-  getMessages: (...args: Parameters<typeof realGetMessages>) =>
-    persistenceMocksActive ? [] : realGetMessages(...args),
-  getConversation: (...args: Parameters<typeof realGetConversation>) =>
-    persistenceMocksActive
-      ? {
-          id: "conv-1",
-          contextSummary: null,
-          contextCompactedMessageCount: 0,
-          totalInputTokens: 0,
-          totalOutputTokens: 0,
-          totalEstimatedCost: 0,
-        }
-      : realGetConversation(...args),
-  createConversation: (...args: Parameters<typeof realCreateConversation>) =>
-    persistenceMocksActive ? { id: "conv-1" } : realCreateConversation(...args),
-  addMessage: (...args: Parameters<typeof realAddMessage>) =>
-    persistenceMocksActive
-      ? { id: `msg-${Date.now()}` }
-      : realAddMessage(...args),
-  updateConversationUsage: (...args: Parameters<typeof realUpdateUsage>) =>
-    persistenceMocksActive && realUpdateUsage?.(...args),
-  updateConversationTitle: (...args: Parameters<typeof realUpdateTitle>) =>
-    persistenceMocksActive && realUpdateTitle?.(...args),
-  reserveMessage: mock(
-    async (...args: Parameters<typeof realReserveMessage>) =>
-      persistenceMocksActive
-        ? { id: "msg-reserve" }
-        : realReserveMessage(...args),
-  ),
-}));
 
 mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
   ContextWindowManager: class {

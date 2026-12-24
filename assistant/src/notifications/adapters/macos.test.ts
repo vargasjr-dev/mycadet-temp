@@ -1,27 +1,30 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import type { AssistantEvent } from "../../api/index.js";
+import { getSqlite } from "../../persistence/db-connection.js";
 import type { BroadcastMessageOptions } from "../../runtime/assistant-event-hub.js";
 import { getWorkspacePromptPath } from "../../util/layout.js";
 import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
 import { CadetAdapter } from "./macos.js";
 
-// ── Mocks: declared before imports that depend on them ──────────────
+useWorkspaceDatabase();
 
-let updateMessageContentShouldThrow = false;
-const updateMessageContentMock = mock(
-  (_messageId: string, _content: string) => {
-    if (updateMessageContentShouldThrow) {
-      throw new Error("DB write failed");
-    }
-  },
-);
-
-mock.module("../../persistence/conversation-crud.js", () => ({
-  updateMessageContent: updateMessageContentMock,
-}));
+afterEach(() => {
+  getSqlite().exec("DROP TRIGGER IF EXISTS temp.fail_update");
+});
+function messageBody() {
+  return getSqlite()
+    .query<
+      { content: string },
+      []
+    >("SELECT content FROM messages WHERE id='msg-1'")
+    .get()?.content;
+}
 
 const messagesInvalidated: string[] = [];
 
@@ -236,8 +239,9 @@ describe("CadetAdapter assistant name", () => {
 
 describe("CadetAdapter update", () => {
   beforeEach(() => {
-    updateMessageContentMock.mockClear();
-    updateMessageContentShouldThrow = false;
+    seedHistory("conv-1", [
+      { id: "msg-1", role: "assistant", content: "Original" },
+    ]);
     messagesInvalidated.length = 0;
   });
 
@@ -256,11 +260,8 @@ describe("CadetAdapter update", () => {
 
     expect(result.success).toBe(true);
     expect(result.messageId).toBe("msg-1");
-    expect(updateMessageContentMock).toHaveBeenCalledTimes(1);
-    expect(updateMessageContentMock.mock.calls[0]).toEqual([
-      "msg-1",
-      "Revised briefing text.",
-    ]);
+    expect(messageBody()).toBe("Revised briefing text.");
+
     // A client holding the conversation open refetches on this tag alone.
     expect(messagesInvalidated).toEqual(["conversation:conv-1:messages"]);
   });
@@ -276,7 +277,7 @@ describe("CadetAdapter update", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(updateMessageContentMock).toHaveBeenCalledTimes(1);
+    expect(messageBody()).toBe("Revised briefing text.");
     expect(messagesInvalidated).toHaveLength(0);
   });
 
@@ -292,7 +293,7 @@ describe("CadetAdapter update", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(updateMessageContentMock).not.toHaveBeenCalled();
+    expect(messageBody()).toBe("Original");
   });
 
   test("writes an empty body through, matching the feed summary patch", async () => {
@@ -303,7 +304,7 @@ describe("CadetAdapter update", () => {
       { title: "Daily Briefing", body: "" },
     );
 
-    expect(updateMessageContentMock.mock.calls[0]![1]).toBe("");
+    expect(messageBody()).toBe("");
   });
 
   test("skips deliveries that persisted no conversation message", async () => {
@@ -316,12 +317,14 @@ describe("CadetAdapter update", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("missing_message_id");
-    expect(updateMessageContentMock).not.toHaveBeenCalled();
+    expect(messageBody()).toBe("Original");
   });
 
   test("reports failure without throwing when the write fails", async () => {
     const { adapter } = captureBroadcast();
-    updateMessageContentShouldThrow = true;
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT,'DB write failed'); END",
+    );
 
     const result = await adapter.update!(
       { deliveryId: "delivery-1", destination: "cadet", messageId: "msg-1" },
@@ -329,7 +332,7 @@ describe("CadetAdapter update", () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe("DB write failed");
+    expect(result.error).toContain("DB write failed");
   });
 });
 

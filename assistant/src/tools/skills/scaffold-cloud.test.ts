@@ -19,9 +19,15 @@ import {
 
 import { z } from "zod";
 
+import {
+  queuedJobs,
+  useMemoryJobQueue,
+} from "../../__tests__/helpers/memory-job-queue.js";
+import { useQdrantRequests } from "../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { SkillSource } from "../../config/skills.js";
 import { loadSkillCatalog } from "../../config/skills.js";
+import { getMemorySqlite } from "../../persistence/db-connection.js";
 import {
   _resetSkillStoreForTests,
   getSkillCapability,
@@ -63,35 +69,10 @@ mock.module(
   }),
 );
 
-// Skill-card enqueue recorder. Snapshot + override (rather than a full module
-// replacement) because other modules in this import graph (e.g. the cloud
-// store's capability seeding) import sibling jobs-store exports that must
-// keep working.
-import * as realJobsStore from "../../persistence/jobs-store.js";
-
-let skillCardJobUpserts: Array<{
-  payload: {
-    sourceConversationId: string;
-    runConversationId: string;
-  } & Record<string, unknown>;
-  runAfter: number | undefined;
-}> = [];
-let skillCardUpsertThrows = false;
-mock.module("../../persistence/jobs-store.js", () => ({
-  ...realJobsStore,
-  upsertSkillCardInsertJob: (
-    payload: {
-      sourceConversationId: string;
-      runConversationId: string;
-    } & Record<string, unknown>,
-    runAfter?: number,
-  ) => {
-    if (skillCardUpsertThrows) {
-      throw new Error("jobs db unavailable");
-    }
-    skillCardJobUpserts.push({ payload, runAfter });
-  },
-}));
+const { openQueue } = useMemoryJobQueue();
+function pendingCards() {
+  return queuedJobs().filter((job) => job.type === "skill_card_insert");
+}
 
 /**
  * Build the injected catalog seam for the ownership-backstop tests. Seeds the
@@ -154,8 +135,8 @@ function readScaffoldToolEntry(): {
 beforeEach(() => {
   mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
   mockRefreshSkillCapabilityMemories.mockClear();
-  skillCardJobUpserts = [];
-  skillCardUpsertThrows = false;
+  openQueue();
+
   recordedUpdates = [];
 });
 
@@ -1530,11 +1511,11 @@ describe("scaffold_cloud_skill tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(1);
+    expect(pendingCards()).toHaveLength(1);
     // The payload carries the executor's post-normalization values — the
     // same trimmed/newline-collapsed strings persisted to the frontmatter —
     // so the card links and labels the skill exactly as it exists on disk.
-    expect(skillCardJobUpserts[0]!.payload).toEqual({
+    expect(pendingCards()[0]!.payload).toEqual({
       sourceConversationId: "source-conv",
       runConversationId: "retro-run-conv",
       skills: [
@@ -1563,8 +1544,8 @@ describe("scaffold_cloud_skill tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    const skills = skillCardJobUpserts[0]!.payload.skills;
+    expect(pendingCards()).toHaveLength(1);
+    const skills = pendingCards()[0]!.payload.skills;
     assert(Array.isArray(skills));
     const [skill] = skills;
     assert(skill && typeof skill === "object");
@@ -1610,7 +1591,7 @@ describe("scaffold_cloud_skill tool", () => {
         true,
       );
     }
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingCards()).toHaveLength(0);
   });
 
   test("retrospective overwrite of an EXISTING skill (a refinement) does not enqueue a card", async () => {
@@ -1626,8 +1607,8 @@ describe("scaffold_cloud_skill tool", () => {
       makeRetrospectiveContext({ conversationId: "retro-run-conv" }),
       lineageSeam(),
     );
-    expect(skillCardJobUpserts).toHaveLength(1);
-    skillCardJobUpserts = [];
+    expect(pendingCards()).toHaveLength(1);
+    openQueue();
 
     // Second pass: overwrite of the pre-existing skill — a refinement, no card.
     const result = await executeScaffoldCloudSkill(
@@ -1645,7 +1626,7 @@ describe("scaffold_cloud_skill tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingCards()).toHaveLength(0);
   });
 
   test("retrospective overwrite:true on a skill that did NOT previously exist is still a create and enqueues", async () => {
@@ -1663,8 +1644,8 @@ describe("scaffold_cloud_skill tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(1);
-    expect(skillCardJobUpserts[0]!.payload.skills).toEqual([
+    expect(pendingCards()).toHaveLength(1);
+    expect(pendingCards()[0]!.payload.skills).toEqual([
       {
         skillId: "overwrite-fresh",
         name: "Overwrite Fresh",
@@ -1687,11 +1668,13 @@ describe("scaffold_cloud_skill tool", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(0);
+    expect(pendingCards()).toHaveLength(0);
   });
 
   test("a throwing enqueue never fails the scaffold — the skill is already created", async () => {
-    skillCardUpsertThrows = true;
+    getMemorySqlite()!.exec(
+      "CREATE TRIGGER reject_card BEFORE INSERT ON memory_jobs BEGIN SELECT RAISE(ABORT,'memory unavailable'); END",
+    );
 
     const result = await executeScaffoldCloudSkill(
       {
@@ -1712,7 +1695,7 @@ describe("scaffold_cloud_skill tool", () => {
     expect(installMetaFor("enqueue-throws")?.author).toBe("assistant");
   });
 
-  test("two creates in the same run enqueue one upsert per skill under the same run id (merge happens in the jobs store)", async () => {
+  test("two creates in the same run coalesce into one pending card", async () => {
     for (const skillId of ["run-skill-a", "run-skill-b"]) {
       const result = await executeScaffoldCloudSkill(
         {
@@ -1728,16 +1711,13 @@ describe("scaffold_cloud_skill tool", () => {
       expect(result.isError).toBe(false);
     }
 
-    // One upsert per created skill, all keyed to the same run + source — the
-    // jobs-store upsert coalesces them into a single pending payload (covered
-    // by jobs-store-skill-card-upsert.test.ts).
-    expect(skillCardJobUpserts).toHaveLength(2);
-    for (const upsert of skillCardJobUpserts) {
+    expect(pendingCards()).toHaveLength(1);
+    for (const upsert of pendingCards()) {
       expect(upsert.payload.sourceConversationId).toBe("source-conv");
       expect(upsert.payload.runConversationId).toBe("retro-run-conv");
     }
     expect(
-      skillCardJobUpserts.flatMap((u) =>
+      pendingCards().flatMap((u) =>
         z
           .array(z.looseObject({ skillId: z.string() }))
           .parse(u.payload.skills)
@@ -1771,7 +1751,7 @@ describe("background skill update notification", () => {
       installedAt: new Date().toISOString(),
       author: "assistant",
     });
-    skillCardJobUpserts = [];
+    openQueue();
     recordedUpdates = [];
     recordUpdateFails = false;
   }
@@ -2128,7 +2108,7 @@ describe("background skill update notification", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(skillCardJobUpserts).toHaveLength(1);
+    expect(pendingCards()).toHaveLength(1);
     expect(recordedUpdates).toHaveLength(0);
   });
 
@@ -2166,6 +2146,22 @@ describe("background skill update notification", () => {
 
 describe("managed skill lifecycle: scaffold → catalog → prompt → delete", () => {
   const seedUpsertSlugs: string[] = [];
+  useQdrantRequests({
+    collectionExists: () => ({ exists: false }),
+    createCollection: () => true,
+    createPayloadIndex: () => true,
+    scroll: () => ({ points: [], next_page_offset: null }),
+    upsert(_name, body) {
+      const { points } = z
+        .object({
+          points: z.array(
+            z.object({ payload: z.object({ slug: z.string() }) }),
+          ),
+        })
+        .parse(body);
+      seedUpsertSlugs.push(...points.map((p) => p.payload.slug));
+    },
+  });
 
   beforeAll(() => {
     // Keep bundled skills out of the catalog so the lifecycle assertions only
@@ -2180,13 +2176,6 @@ describe("managed skill lifecycle: scaffold → catalog → prompt → delete", 
         vectors: inputs.map(() => [0.1, 0.2, 0.3]),
       }),
       generateSparseEmbedding: () => ({ indices: [1], values: [1] }),
-    }));
-
-    mock.module("../../plugins/defaults/memory/substrate/qdrant.js", () => ({
-      upsertConceptPageEmbedding: async (params: { slug: string }) => {
-        seedUpsertSlugs.push(params.slug);
-      },
-      pruneSlugsWithPrefixExcept: async () => {},
     }));
   });
   beforeEach(() => {

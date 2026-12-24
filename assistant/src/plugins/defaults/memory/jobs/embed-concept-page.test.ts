@@ -1,20 +1,3 @@
-/**
- * Tests for `assistant/src/memory/jobs/embed-concept-page.ts`.
- *
- * Coverage matrix (from PR 13 acceptance criteria):
- *   - Enqueue + dispatch round-trip: writing a page → enqueueing the job →
- *     dispatching it via `embedConceptPageJob` → upserts the embedding.
- *   - Delete propagation: when the page is missing on disk, the handler
- *     removes the embedding instead of upserting.
- *   - Cache hit: a second run with the same content reuses the cached dense
- *     vector and skips the embedding backend.
- *   - Skips when slug is missing from the payload (defensive).
- *
- * Mocks: the embedding backend, Qdrant client, and v2 qdrant module are
- * stubbed so the test runs without network/IO. Pages live on a temp
- * workspace under `os.tmpdir()` per the cross-cutting safety rule.
- */
-
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +11,26 @@ import {
   mock,
   test,
 } from "bun:test";
+
+import { v5 as uuidv5 } from "uuid";
+import { z } from "zod";
+
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
+
+/**
+ * Tests for `assistant/src/memory/jobs/embed-concept-page.ts`.
+ *
+ * Coverage matrix (from PR 13 acceptance criteria):
+ *   - Enqueue + dispatch round-trip: writing a page → enqueueing the job →
+ *     dispatching it via `embedConceptPageJob` → upserts the embedding.
+ *   - Delete propagation: when the page is missing on disk, the handler
+ *     removes the embedding instead of upserting.
+ *   - Cache hit: a second run with the same content reuses the cached dense
+ *     vector and skips the embedding backend.
+ *   - Skips when slug is missing from the payload (defensive).
+ *
+ * Tests embed temporary pages and inspect the resulting Qdrant requests.
+ */
 
 // ── Embedding backend stub ─────────────────────────────────────────
 // `embedConceptPageJob` calls `getMemoryBackendStatus` first to verify a
@@ -73,45 +76,37 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
 }));
 
 // ── v2 qdrant stub ─────────────────────────────────────────────────
-// `embedConceptPageJob` upserts via `upsertConceptPageEmbedding` and deletes
-// via `deleteConceptPageEmbedding`. Capture both so we can assert on them.
-
-const upsertCalls: Array<{
-  slug: string;
-  dense: number[];
-  sparse: { indices: number[]; values: number[] };
-  summary?: {
-    dense: number[];
-    sparse: { indices: number[]; values: number[] };
-  };
-  updatedAt: number;
-}> = [];
-
+const sparse = z.object({
+  indices: z.array(z.number()),
+  values: z.array(z.number()),
+});
+const vector = z.object({
+  dense: z.array(z.number()),
+  sparse,
+  summary_dense: z.array(z.number()).optional(),
+  summary_sparse: sparse.optional(),
+});
+const point = z.object({
+  payload: z.object({ slug: z.string(), updated_at: z.number() }),
+  vector,
+});
+const upsertCalls: Array<z.infer<typeof point>> = [];
 const deleteCalls: string[] = [];
-
-mock.module("../substrate/qdrant.js", () => ({
-  upsertConceptPageEmbedding: async (params: {
-    slug: string;
-    dense: number[];
-    sparse: { indices: number[]; values: number[] };
-    summary?: {
-      dense: number[];
-      sparse: { indices: number[]; values: number[] };
-    };
-    updatedAt: number;
-  }) => {
-    upsertCalls.push(params);
+useQdrantRequests({
+  collectionExists: () => ({ exists: false }),
+  createCollection: () => true,
+  createPayloadIndex: () => true,
+  upsert(_name, body) {
+    upsertCalls.push(
+      ...z.object({ points: z.array(point) }).parse(body).points,
+    );
   },
-  deleteConceptPageEmbedding: async (slug: string) => {
-    deleteCalls.push(slug);
+  delete(_name, body) {
+    deleteCalls.push(
+      ...z.object({ points: z.array(z.string()) }).parse(body).points,
+    );
   },
-  // Other exports from the real module — stubbed so transitive imports
-  // don't crash on missing names when the mock replaces the module wholesale.
-  hybridQueryConceptPages: async () => [],
-  _resetMemoryV2QdrantForTests: () => {},
-  ensureConceptPageCollection: async () => {},
-  MEMORY_V2_COLLECTION: "memory_v2_concept_pages",
-}));
+});
 
 // ── Workspace setup ────────────────────────────────────────────────
 let tmpWorkspace: string;
@@ -228,11 +223,11 @@ describe("embedConceptPageJob — happy path", () => {
     // Exactly one upsert with both vectors and the slug payload.
     expect(upsertCalls).toHaveLength(1);
     const call = upsertCalls[0];
-    expect(call.slug).toBe("alice-prefers-vs-code");
-    expect(call.dense).toEqual([0.1, 0.2, 0.3, 0.4]);
-    expect(call.sparse.indices.length).toBe(1);
-    expect(call.sparse.values).toEqual([1]);
-    expect(typeof call.updatedAt).toBe("number");
+    expect(call.payload.slug).toBe("alice-prefers-vs-code");
+    expect(call.vector.dense).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(call.vector.sparse.indices.length).toBe(1);
+    expect(call.vector.sparse.values).toEqual([1]);
+    expect(typeof call.payload.updated_at).toBe("number");
 
     // Delete path was never taken.
     expect(deleteCalls).toEqual([]);
@@ -283,11 +278,11 @@ describe("embedConceptPageJob — summary embedding", () => {
     expect(embedWithBackendCalls[0].inputs).toHaveLength(2);
     expect(upsertCalls).toHaveLength(1);
     const call = upsertCalls[0];
-    expect(call.slug).toBe("summarized-page");
-    expect(call.dense).toEqual([0.1, 0.2, 0.3, 0.4]);
-    expect(call.sparse).toBeDefined();
-    expect(call.summary?.dense).toEqual([0.1, 0.2, 0.3, 0.4]);
-    expect(call.summary?.sparse).toBeDefined();
+    expect(call.payload.slug).toBe("summarized-page");
+    expect(call.vector.dense).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(call.vector.sparse).toBeDefined();
+    expect(call.vector.summary_dense).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(call.vector.summary_sparse).toBeDefined();
   });
 
   test("skips summary embedding when the page has no summary in frontmatter", async () => {
@@ -303,7 +298,7 @@ describe("embedConceptPageJob — summary embedding", () => {
     expect(embedWithBackendCalls).toHaveLength(1);
     expect(upsertCalls).toHaveLength(1);
     const call = upsertCalls[0];
-    expect(call.summary).toBeUndefined();
+    expect(call.vector.summary_dense).toBeUndefined();
   });
 
   test("skips summary embedding when the summary is whitespace-only", async () => {
@@ -326,7 +321,7 @@ describe("embedConceptPageJob — summary embedding", () => {
     );
 
     expect(embedWithBackendCalls).toHaveLength(1);
-    expect(upsertCalls[0].summary).toBeUndefined();
+    expect(upsertCalls[0].vector.summary_dense).toBeUndefined();
   });
 
   test("body and summary cache rows are independent (summary edit doesn't invalidate body)", async () => {
@@ -425,7 +420,9 @@ describe("embedConceptPageJob — delete propagation", () => {
     // No `writePage` → page does not exist. Worker should clean up Qdrant.
     await embedConceptPageJob(makeJob({ slug: "deleted-slug" }), TEST_CONFIG);
 
-    expect(deleteCalls).toEqual(["deleted-slug"]);
+    expect(deleteCalls).toEqual([
+      uuidv5("deleted-slug", "8b9c5d4f-0e1a-4f3b-9c2d-7e8f1a2b3c4d"),
+    ]);
     expect(upsertCalls).toEqual([]);
     expect(embedWithBackendCalls).toEqual([]);
   });
@@ -511,7 +508,9 @@ describe("embedConceptPageJob — Qdrant breaker integration", () => {
       Date.now = originalNow;
     }
 
-    expect(deleteCalls).toEqual(["missing-slug"]);
+    expect(deleteCalls).toEqual([
+      uuidv5("missing-slug", "8b9c5d4f-0e1a-4f3b-9c2d-7e8f1a2b3c4d"),
+    ]);
     expect(isQdrantBreakerOpen()).toBe(false);
   });
 });
@@ -544,7 +543,7 @@ describe("enqueueEmbedConceptPageJob", () => {
 
     await embedConceptPageJob(job, TEST_CONFIG);
     expect(upsertCalls).toHaveLength(1);
-    expect(upsertCalls[0].slug).toBe("round-trip-slug");
+    expect(upsertCalls[0].payload.slug).toBe("round-trip-slug");
   });
 
   test("inserted job row carries the right type and slug payload", () => {
