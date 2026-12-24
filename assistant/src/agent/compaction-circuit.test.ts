@@ -765,17 +765,10 @@ const {
   reserveMessage: realReserveMessage,
 } = await import("../persistence/conversation-crud.js");
 
-const {
-  recordUsageEvent: realRecordUsageEvent,
-  listUsageEvents: realListUsageEvents,
-} = await import("../persistence/llm-usage-store.js");
 // Frozen spreads for the factories: everything this suite does not stub
 // stays the real function for later files in the same process.
 const realConversationCrud = {
   ...(await import("../persistence/conversation-crud.js")),
-};
-const realLlmUsageStore = {
-  ...(await import("../persistence/llm-usage-store.js")),
 };
 
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -866,15 +859,6 @@ mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
     content: [{ type: "text", text: "summary" }],
   }),
   getSummaryFromContextMessage: () => null,
-}));
-mock.module("../persistence/llm-usage-store.js", () => ({
-  ...realLlmUsageStore,
-  recordUsageEvent: (...args: Parameters<typeof realRecordUsageEvent>) =>
-    persistenceMocksActive
-      ? { id: "mock-id", createdAt: Date.now() }
-      : realRecordUsageEvent(...args),
-  listUsageEvents: (...args: Parameters<typeof realListUsageEvents>) =>
-    persistenceMocksActive ? [] : realListUsageEvents(...args),
 }));
 
 /**

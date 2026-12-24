@@ -16,14 +16,34 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
 import type {
   CliIpcCallResult,
   cliIpcCallStream,
 } from "../../ipc/cli-client.js";
-import { RouteError } from "../../runtime/routes/errors.js";
+import { credentialKey } from "../../security/credential-key.js";
 import { parseJsonRecord } from "../../util/json.js";
 
 const captured: string[] = [];
+const stdout = process.stdout.write.bind(process.stdout);
+const stderr = process.stderr.write.bind(process.stderr);
+beforeEach(() => {
+  process.stdout.write = (chunk: unknown) => {
+    captured.push(String(chunk).trimEnd());
+    return true;
+  };
+  process.stderr.write = (chunk: unknown) => {
+    captured.push(String(chunk).trimEnd());
+    return true;
+  };
+});
+afterEach(() => {
+  process.stdout.write = stdout;
+  process.stderr.write = stderr;
+});
 const mockIpcCallFn = mock<
   (
     method: string,
@@ -42,24 +62,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   cliIpcCall: mockIpcCallFn,
   cliIpcCallStream: mockIpcCallStreamFn,
   exitFromIpcResult: exitFromIpcResultMock,
-}));
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => ({
-    info: () => {},
-    warn: () => {},
-    error: () => {},
-    debug: () => {},
-  }),
-  getCliLogger: () => ({
-    info: (...args: unknown[]) => {
-      captured.push(args.join(" "));
-    },
-    warn: () => {},
-    error: (...args: unknown[]) => {
-      captured.push("[error] " + args.join(" "));
-    },
-    debug: () => {},
-  }),
 }));
 
 const { registerEmailCommand } = await import("./email.js");
@@ -369,22 +371,20 @@ describe("email list", () => {
 // ---------------------------------------------------------------------------
 
 describe("email status", () => {
-  // Mutable impl — the CLI dynamic-imports email/cloud.js at action time,
-  // so re-pointing the impl between tests is enough.
-  let emailStatusImpl: () => Promise<unknown> = () =>
-    Promise.resolve({ provider: "cadet" });
-  const mockEmailStatus = mock<() => Promise<unknown>>(() => emailStatusImpl());
-
+  const connect = useCloudIdentity();
   beforeEach(() => {
-    mock.module("../../email/cloud.js", () => ({
-      getEmailStatus: mockEmailStatus,
-    }));
+    invalidateRegisteredInboxCache();
+    connect();
+    mockHttp().on(/\/email-addresses\/$/, () =>
+      Response.json({
+        count: 1,
+        results: [{ id: "addr-1", address: "bot@mycadet.bot" }],
+      }),
+    );
   });
-
   test("invokes the email status logic directly and reports the cadet provider", async () => {
-    emailStatusImpl = () =>
-      Promise.resolve({
-        provider: "cadet",
+    mockHttp().on("/addr-1/status/", () =>
+      Response.json({
         address: "bot@mycadet.bot",
         status: "active",
         created_at: "2026-01-01T00:00:00Z",
@@ -395,7 +395,8 @@ describe("email status", () => {
           sent_this_month: 5,
           received_this_month: 2,
         },
-      });
+      }),
+    );
 
     const stdoutChunks: string[] = [];
     const origWrite = process.stdout.write.bind(process.stdout);
@@ -420,7 +421,11 @@ describe("email status", () => {
       process.stdout.write = origWrite;
     }
 
-    expect(mockEmailStatus).toHaveBeenCalledTimes(1);
+    expect(
+      mockHttp()
+        .calls()
+        .filter((c) => c.url.endsWith("/addr-1/status/")),
+    ).toHaveLength(1);
     const payload = parseJsonRecord(stdoutChunks.join(""));
     expect(payload.provider).toBe("cadet");
     expect(payload.address).toBe("bot@mycadet.bot");
@@ -434,8 +439,8 @@ describe("email status", () => {
   });
 
   test("renders the credential-backed provider when no inbox is registered", async () => {
-    emailStatusImpl = () =>
-      Promise.resolve({ provider: "resend", status: "configured" });
+    connect(null);
+    useMemorySecureKeys({ [credentialKey("resend", "api_key")]: "test-key" });
 
     const stdoutChunks: string[] = [];
     const origWrite = process.stdout.write.bind(process.stdout);
@@ -466,8 +471,9 @@ describe("email status", () => {
   });
 
   test("maps a thrown route error to the error envelope and exit code", async () => {
-    emailStatusImpl = () =>
-      Promise.reject(new RouteError("cloud unavailable", "STATUS_FAILED", 503));
+    mockHttp().on("/addr-1/status/", () =>
+      Response.json({ detail: "cloud unavailable" }, { status: 503 }),
+    );
 
     const stdoutChunks: string[] = [];
     const origWrite = process.stdout.write.bind(process.stdout);

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+
 import { Command } from "commander";
 import { z } from "zod";
 
@@ -45,24 +48,18 @@ let cliIpcResponse: {
   error?: string;
   statusCode?: number;
 } = { ok: true, result: {} };
-const { exitCodeFromIpcResult } = await import("../../ipc/cli-client.js");
+
 function lastIpcCall(): IpcCall | null {
   return cliIpcCalls.at(-1) ?? null;
 }
 const loggerCalls: { level: string; msg: string }[] = [];
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params?: Record<string, unknown>) => {
-    cliIpcCalls.push({ method, params });
-    return cliIpcResponse;
-  },
-  exitCodeFromIpcResult,
-  exitFromIpcResult: (r: { error?: string }) => {
-    process.exitCode = 1;
-    loggerCalls.push({ level: "error", msg: r.error ?? "Unknown error" });
-  },
-}));
+
 beforeEach(() => {
   cliIpcCalls.length = 0;
+  ipc.on(/.*/, ({ method, params }) => {
+    cliIpcCalls.push({ method, params });
+    return cliIpcResponse;
+  });
   loggerCalls.length = 0;
   process.exitCode = 0;
   cliIpcResponse = { ok: true, result: {} };
@@ -71,23 +68,16 @@ afterEach(() => {
   process.exitCode = 0;
 });
 
-const fakeLogger = {
-  info: (m: unknown) => loggerCalls.push({ level: "info", msg: String(m) }),
-  warn: () => {},
-  error: (m: unknown) => loggerCalls.push({ level: "error", msg: String(m) }),
-  debug: () => {},
-};
-
-mock.module("../../util/logger.js", () => ({
-  getLogger: () => fakeLogger,
-  getCliLogger: () => fakeLogger,
-  initLogger: () => {},
-  truncateForLog: (v: string) => v,
-  pruneOldLogFiles: () => 0,
-  LOG_FILE_PATTERN: /^assistant-(\d{4}-\d{2}-\d{2})\.log$/,
-  getCurrentLogFilePath: () => "/tmp/test-assistant.log",
-}));
-
+const originalWrite = process.stdout.write.bind(process.stdout);
+beforeEach(() => {
+  process.stdout.write = (chunk: unknown) => {
+    loggerCalls.push({ level: "info", msg: String(chunk).trimEnd() });
+    return true;
+  };
+});
+afterEach(() => {
+  process.stdout.write = originalWrite;
+});
 function fakeInterface() {
   let onClose = () => {};
   return {

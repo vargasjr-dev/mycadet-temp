@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { seedApp } from "../../__tests__/helpers/seed-app.js";
-import { initializeDb } from "../../persistence/db-init.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import {
   BadRequestError,
   NotFoundError,
@@ -11,38 +12,39 @@ import {
 
 // An empty OAuth store exercises the no-install fallback when the bot token is absent.
 const secureKeyValues = useMemorySecureKeyMap();
-await initializeDb();
+useWorkspaceDatabase();
+beforeEach(() => {
+  const http = mockHttp();
+  http.on("conversations.list", () => Response.json(listConversationsResult));
+  http.on("users.info", ({ url }) =>
+    Response.json(
+      userInfoResults.get(new URL(url).searchParams.get("user") ?? "") ?? {
+        ok: false,
+        error: "user_not_found",
+      },
+    ),
+  );
+  http.on("users.list", ({ url }) => {
+    listUsersCalls.push({
+      cursor: new URL(url).searchParams.get("cursor") ?? undefined,
+    });
+    return Response.json(listUsersPages[listUsersCalls.length - 1]);
+  });
+  http.on("chat.postMessage", () =>
+    Response.json({
+      ok: true,
+      ts: "1234567890.123456",
+      channel: "C123",
+      message: { ts: "1234567890.123456", text: "", type: "message" },
+    }),
+  );
+});
 
 let listConversationsResult: unknown = { ok: true, channels: [] };
 const userInfoResults = new Map<string, unknown>();
 
 let listUsersPages: unknown[] = [{ ok: true, members: [] }];
 const listUsersCalls: Array<{ cursor: string | undefined }> = [];
-mock.module("../../messaging/providers/slack/client.js", () => ({
-  listConversations: async () => listConversationsResult,
-  userInfo: async (_token: string, userId: string) => {
-    const result = userInfoResults.get(userId);
-    if (result) {
-      return result;
-    }
-    throw new Error(`User not found: ${userId}`);
-  },
-  postMessage: async (
-    _token: unknown,
-    _channel: string,
-    _text: string,
-    _opts?: unknown,
-  ) => ({
-    ok: true,
-    ts: "1234567890.123456",
-    channel: "C123",
-    message: { ts: "1234567890.123456", text: "", type: "message" },
-  }),
-  listUsers: async (_token: string, _limit: number, cursor?: string) => {
-    listUsersCalls.push({ cursor });
-    return listUsersPages[listUsersCalls.length - 1];
-  },
-}));
 
 const { handleListSlackChannels } =
   await import("./integrations/slack/channels.js");

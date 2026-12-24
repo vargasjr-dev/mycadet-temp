@@ -22,15 +22,12 @@ import type { McpOAuthCredentialTarget } from "./credential-target.js";
 const CALLBACK_URL =
   "https://test-cloud.mycadet.ai/v1/gateway/callbacks/abc/webhooks/oauth/callback/";
 const PUBLIC_BASE_URL = "https://tunnel.example/assistant-123";
-const DIRECT_CALLBACK_URL = `${PUBLIC_BASE_URL}/webhooks/oauth/callback`;
+
 const CLIENT_METADATA_URL = `${PUBLIC_BASE_URL}/oauth/client-metadata.json`;
 
-let resolvedCallbackUrl = CALLBACK_URL;
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { credentialKey } from "../security/credential-key.js";
 writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Jarvis\n");
-
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  resolveCallbackUrl: async () => resolvedCallbackUrl,
-}));
 
 /** In-memory stand-in for the credential store. */
 const { store, setAllUnreachable } = useFaultableSecureKeyMap();
@@ -87,8 +84,11 @@ async function register(issuer = "https://mcp.unabyss.com"): Promise<void> {
 beforeEach(() => {
   store.clear();
   setAllUnreachable(false);
-  resolvedCallbackUrl = CALLBACK_URL;
-  setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
+  store.set(credentialKey("cadet", "assistant_api_key"), "key");
+  setConfig("ingress", { publicBaseUrl: "" });
+  mockHttp().on("/callback-routes/register/", () =>
+    Response.json({ callback_url: CALLBACK_URL }),
+  );
 });
 
 describe("McpOAuthProvider client registration reuse", () => {
@@ -115,7 +115,7 @@ describe("McpOAuthProvider client registration reuse", () => {
 
     // The assistant moved, so its callback URL moved with it. The stored
     // client is registered for the old one and the server would reject it.
-    resolvedCallbackUrl = "https://other.example/webhooks/oauth/callback";
+    setConfig("ingress", { publicBaseUrl: "https://other.example" });
     const next = newProvider();
     await next.startCallbackServer();
     await seedDiscovery(next, "https://mcp.unabyss.com");
@@ -134,7 +134,7 @@ describe("McpOAuthProvider client registration reuse", () => {
   });
 
   test("a stored metadata client is reused while the server advertises support", async () => {
-    resolvedCallbackUrl = DIRECT_CALLBACK_URL;
+    setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
     const first = newProvider();
     await first.startCallbackServer();
     await seedDiscovery(first, "https://mcp.unabyss.com", true);
@@ -152,7 +152,7 @@ describe("McpOAuthProvider client registration reuse", () => {
   });
 
   test("a stored metadata client falls back when the server stops advertising support", async () => {
-    resolvedCallbackUrl = DIRECT_CALLBACK_URL;
+    setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
     const first = newProvider();
     await first.startCallbackServer();
     await seedDiscovery(first, "https://mcp.unabyss.com", true);
@@ -238,7 +238,7 @@ describe("McpOAuthProvider client metadata", () => {
   });
 
   test("advertises a URL-based client id for a direct HTTPS callback", async () => {
-    resolvedCallbackUrl = DIRECT_CALLBACK_URL;
+    setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
     const provider = newProvider();
 
     await provider.startCallbackServer();
@@ -257,7 +257,7 @@ describe("McpOAuthProvider client metadata", () => {
   test("preserves DCR fallback when direct ingress is not HTTPS", async () => {
     const publicBaseUrl = "http://localhost:8501/assistant-123";
     setConfig("ingress", { publicBaseUrl });
-    resolvedCallbackUrl = `${publicBaseUrl}/webhooks/oauth/callback`;
+
     const provider = newProvider();
 
     await provider.startCallbackServer();
@@ -268,7 +268,7 @@ describe("McpOAuthProvider client metadata", () => {
 
 describe("MCP SDK URL-based client selection", () => {
   test("uses the metadata URL as client_id without calling DCR", async () => {
-    resolvedCallbackUrl = DIRECT_CALLBACK_URL;
+    setConfig("ingress", { publicBaseUrl: PUBLIC_BASE_URL });
     let authorizationUrl: URL | undefined;
     const provider = new McpOAuthProvider(
       "upwork",

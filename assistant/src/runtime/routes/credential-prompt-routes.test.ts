@@ -1,3 +1,13 @@
+import { beforeAll } from "bun:test";
+
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
+import { getConnectionByProvider } from "../../oauth/oauth-store.js";
+import { startOAuthProviders } from "../../oauth/start.js";
+useWorkspaceDatabase();
+beforeAll(() => {
+  startOAuthProviders();
+});
 import {
   afterEach,
   beforeEach,
@@ -39,7 +49,7 @@ let transientInjections: Array<{
   field: string;
   value: string;
 }>;
-let syncedServices: string[];
+
 // ---------------------------------------------------------------------------
 // Mocks for the route's collaborators
 // ---------------------------------------------------------------------------
@@ -68,12 +78,6 @@ mock.module("../../tools/credentials/metadata-store.js", () => ({
 // credentialKey format: "credential/<service>/<field>").
 useMemorySecureKeyMap();
 const setSpy = spyOn(secureKeysModule, "setSecureKeyAsync");
-
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  syncManualTokenConnection: mock(async (service: string) => {
-    syncedServices.push(service);
-  }),
-}));
 
 mock.module("../../daemon/handlers/config-slack-channel.js", () => ({
   setSlackChannelConfig: mock(
@@ -142,7 +146,7 @@ describe("credentials/prompt route", () => {
     slackConfigArgs = [];
     setSpy.mockClear();
     transientInjections = [];
-    syncedServices = [];
+    removeManualTokenConnection("discord_channel");
   });
 
   test("forwards usageDescription as the prompt purpose and to metadata", async () => {
@@ -210,22 +214,26 @@ describe("credentials/prompt route", () => {
     // WHEN the route handles it
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          service: "discord_channel",
+          field: "bot_token",
+          label: "Discord Bot Token",
+        },
       }),
     );
 
     // THEN the value is written to secure storage
     expect(result.ok).toBe(true);
     expect(setSpy.mock.calls).toEqual([
-      ["credential/stripe/api_key", "secret-value"],
+      ["credential/discord_channel/bot_token", "secret-value"],
     ]);
 
     // AND the manual token connection is synced for the service
-    expect(syncedServices).toEqual(["stripe"]);
+    expect(getConnectionByProvider("discord_channel")).toBeDefined();
 
     // AND the message reports the credential as received and stored
     expect(result.message).toContain(
-      "Credential received from the user and stored as stripe/api_key.",
+      "Credential received from the user and stored as discord_channel/bot_token.",
     );
   });
 

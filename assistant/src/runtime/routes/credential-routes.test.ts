@@ -18,8 +18,8 @@ import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
 // ---------------------------------------------------------------------------
 
 let metadataStore: Map<string, CredentialMetadata>;
-let syncedServices: string[];
-let syncRejects: boolean;
+
+import { getSqlite } from "../../persistence/db-connection.js";
 
 let credentialIdCounter: number;
 let scrubbedValues: string[];
@@ -90,15 +90,6 @@ mock.module("../../tools/credentials/metadata-store.js", () => ({
   ),
 }));
 
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  syncManualTokenConnection: mock(async (service: string) => {
-    if (syncRejects) {
-      throw new Error("simulated oauth-store failure");
-    }
-    syncedServices.push(service);
-  }),
-}));
-
 mock.module("../../daemon/credential-transcript-scrub.js", () => ({
   scrubStoredCredentialFromTranscripts: mock(async (value: string) => {
     scrubbedValues.push(value);
@@ -149,8 +140,8 @@ describe("credentials routes", () => {
     secureStore.clear();
     setAllUnreachable(false);
     metadataStore = new Map();
-    syncedServices = [];
-    syncRejects = false;
+    removeManualTokenConnection("discord_channel");
+    getSqlite().run("DROP TRIGGER IF EXISTS temp.reject_sync");
     removeManualTokenConnection("slack_channel");
     credentialIdCounter = 0;
     scrubbedValues = [];
@@ -305,28 +296,28 @@ describe("credentials routes", () => {
       const result = credentialSetResponseSchema.parse(
         await setRoute!.handler({
           body: {
-            service: "vercel",
-            field: "api_token",
+            service: "discord_channel",
+            field: "bot_token",
             value: SECRET_VALUE,
-            label: "Vercel API Token",
-            description: "Used to deploy pages",
-            allowedTools: ["publish_page"],
+            label: "Discord Bot Token",
+            description: "Used to post messages",
+            allowedTools: ["send_message"],
           },
         }),
       );
 
       // THEN the response carries the credential identifiers only
-      expect(result.service).toBe("vercel");
-      expect(result.field).toBe("api_token");
+      expect(result.service).toBe("discord_channel");
+      expect(result.field).toBe("bot_token");
       expect(result.credentialId).toBe("cred-1");
 
       // AND the secret is persisted to secure storage
-      expect(secureStore.get(seedKey("vercel", "api_token"))).toBe(
+      expect(secureStore.get(seedKey("discord_channel", "bot_token"))).toBe(
         SECRET_VALUE,
       );
 
       // AND a manual-token connection sync is triggered for the service
-      expect(syncedServices).toContain("vercel");
+      expect(getConnectionByProvider("discord_channel")).toBeDefined();
 
       // AND the plaintext value never appears in the response
       expect(JSON.stringify(result)).not.toContain(SECRET_VALUE);
@@ -468,17 +459,23 @@ describe("credentials routes", () => {
        * leak this seam exists to close.
        */
       // GIVEN a connection sync that throws after the store
-      syncRejects = true;
+      getSqlite().run(
+        "CREATE TEMP TRIGGER reject_sync BEFORE INSERT ON oauth_connections BEGIN SELECT RAISE(ABORT, 'simulated oauth-store failure'); END",
+      );
 
       // WHEN the set is attempted
       await expect(
         setRoute!.handler({
-          body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
+          body: {
+            service: "discord_channel",
+            field: "bot_token",
+            value: SECRET_VALUE,
+          },
         }),
       ).rejects.toThrow("simulated oauth-store failure");
 
       // THEN the secret was stored and the scrub ran despite the failure
-      expect(secureStore.get(seedKey("vercel", "api_token"))).toBe(
+      expect(secureStore.get(seedKey("discord_channel", "bot_token"))).toBe(
         SECRET_VALUE,
       );
       expect(scrubbedValues).toEqual([SECRET_VALUE]);

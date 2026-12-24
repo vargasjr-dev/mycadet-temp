@@ -58,10 +58,9 @@ const searchContactsMock = mock(() => searchContactsResult);
 // Role + the guardian name override derive from the gateway guardian id set,
 // never the local `contacts.role` column. Drive the set deterministically.
 let guardianIds = new Set<string>();
-const getGuardianContactIdsMock = mock(async () => guardianIds);
-
-// Make the guardian display-name override observable without a persona file.
-const actualUserReference = await import("../../prompts/user-reference.js");
+import { usePersonaFile } from "../../__tests__/helpers/persona-file.js";
+import { invalidateGuardianContactCache } from "../../contacts/guardian-contact-reader.js";
+const setPersona = usePersonaFile("guardian.md");
 const contactStoreWriteGuard = mock(() => {
   throw new Error("Relayed writes must go through the gateway");
 });
@@ -74,19 +73,37 @@ const listContactsArgs: Array<{ limit?: number; contactType?: string }> = [];
 let relayGuardianIds = new Set<string>();
 let relaySearchContactsResult: unknown[] | null = null;
 
-mock.module("../../prompts/user-reference.js", () => ({
-  ...actualUserReference,
-  resolveGuardianName: (name?: string | null) =>
-    relayReadsActive ? "Your Guardian" : `guardian:${name}`,
-}));
-
-mock.module("../../contacts/guardian-contact-reader.js", () => ({
-  getGuardianContactIds: async () =>
-    relayReadsActive ? relayGuardianIds : getGuardianContactIdsMock(),
-}));
-
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { getGuardianDelivery } from "../../contacts/guardian-delivery-reader.js";
+useWorkspaceDatabase();
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "cadet",
+    contactId: "guardian",
+    principalId: "self",
+    address: "self",
+    status: "active",
+  },
+]);
 const gateway = useGatewayRequests();
-beforeEach(() => {
+function contactRequests() {
+  return gateway
+    .calls()
+    .filter(
+      (c) =>
+        c.method !== "resolve_guardian_delivery" &&
+        c.method !== "get_guardian_contact",
+    );
+}
+beforeEach(async () => {
+  await getGuardianDelivery();
+  invalidateGuardianContactCache();
+  setPersona("- Preferred name/reference: Your Guardian\n");
+  gateway.on("get_guardian_contact", () => ({
+    ok: true,
+    guardianIds: [...(relayReadsActive ? relayGuardianIds : guardianIds)],
+  }));
   gateway.on(
     /^(contacts_|invites_|merge_contacts$|update_contact_channel$)/,
     ({ method, params }) => {
@@ -281,7 +298,6 @@ describe("contacts read API relays from the gateway", () => {
     searchContactsResult = [];
     searchContactsMock.mockClear();
     guardianIds = new Set(["ct_1"]);
-    getGuardianContactIdsMock.mockClear();
   });
 
   test("list relays to contacts_list_rich and trusts the gateway-sourced role", async () => {
@@ -289,7 +305,7 @@ describe("contacts read API relays from the gateway", () => {
 
     const result = await handleListContacts({ limit: "50" });
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       { method: "contacts_list_rich", params: { limit: 50 } },
     ]);
     expect(result.ok).toBe(true);
@@ -299,8 +315,8 @@ describe("contacts read API relays from the gateway", () => {
     // Role comes straight from the relayed payload; the name override keys off
     // that role. The guardian id set is NOT consulted on relayed reads.
     expect(jsonObjectSchema.parse(contact).role).toBe("guardian");
-    expect(contact.displayName).toBe("guardian:Alice");
-    expect(getGuardianContactIdsMock).not.toHaveBeenCalled();
+    expect(contact.displayName).toBe("Your Guardian");
+    expect(gateway.callCount("get_guardian_contact")).toBe(0);
     expect(contact.interactionCount).toBe(7);
     expect(contact.lastInteraction).toBe(1900);
     const channel = jsonObjectSchema.parse(contact.channels[0]);
@@ -326,9 +342,9 @@ describe("contacts read API relays from the gateway", () => {
 
     const [contact] = result.contacts;
     expect(jsonObjectSchema.parse(contact).role).toBe("guardian");
-    expect(contact.displayName).toBe("guardian:Alice");
+    expect(contact.displayName).toBe("Your Guardian");
     // Relayed reads don't consult the guardian id set (they trust the role).
-    expect(getGuardianContactIdsMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("get_guardian_contact")).toBe(0);
     expect(contactStoreReadGuard).not.toHaveBeenCalled();
   });
 
@@ -339,8 +355,8 @@ describe("contacts read API relays from the gateway", () => {
     const result = await handleGetContact("ct_1");
 
     expect(result.contact.role).toBe("guardian");
-    expect(result.contact.displayName).toBe("guardian:Alice");
-    expect(getGuardianContactIdsMock).not.toHaveBeenCalled();
+    expect(result.contact.displayName).toBe("Your Guardian");
+    expect(gateway.callCount("get_guardian_contact")).toBe(0);
     expect(contactStoreReadGuard).not.toHaveBeenCalled();
   });
 
@@ -349,7 +365,7 @@ describe("contacts read API relays from the gateway", () => {
 
     await handleListContacts({ limit: "10", role: "guardian" });
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       {
         method: "contacts_list_rich",
         params: { limit: 10, role: "guardian" },
@@ -386,12 +402,12 @@ describe("contacts read API relays from the gateway", () => {
 
     const result = await handleGetContact("ct_1");
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       { method: "contacts_get_rich", params: { contactId: "ct_1" } },
     ]);
     expect(result.ok).toBe(true);
     expect(result.contact.role).toBe("guardian");
-    expect(result.contact.displayName).toBe("guardian:Alice");
+    expect(result.contact.displayName).toBe("Your Guardian");
     expect(result.contact.interactionCount).toBe(7);
     const channel = jsonObjectSchema.parse(result.contact.channels[0]);
     expect(channel.status).toBe("active");
@@ -437,7 +453,7 @@ describe("contacts read API relays from the gateway", () => {
       )
       .parse(await route!.handler({ body: {} }));
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       { method: "contacts_list_rich", params: { limit: 50 } },
     ]);
     expect(contacts[0].role).toBe("guardian");
@@ -504,7 +520,6 @@ describe("filtered/native contact reads: daemon filters, gateway hydrates teleme
     searchContactsResult = [];
     searchContactsMock.mockClear();
     guardianIds = new Set();
-    getGuardianContactIdsMock.mockClear();
   });
 
   test("query-filtered list hydrates telemetry from the gateway (not local aggregation)", async () => {
@@ -515,7 +530,7 @@ describe("filtered/native contact reads: daemon filters, gateway hydrates teleme
     // Filtering stays daemon-native; telemetry is hydrated via an ids-scoped
     // gateway rich read.
     expect(searchContactsMock).toHaveBeenCalled();
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       { method: "contacts_list_rich", params: { ids: ["ct_2"] } },
     ]);
 
@@ -570,8 +585,8 @@ describe("filtered/native contact reads: daemon filters, gateway hydrates teleme
     expect(searchContactsMock).toHaveBeenCalled();
     const [contact] = result.contacts;
     expect(jsonObjectSchema.parse(contact).role).toBe("guardian");
-    expect(contact.displayName).toBe("guardian:Bob");
-    expect(getGuardianContactIdsMock).toHaveBeenCalled();
+    expect(contact.displayName).toBe("Your Guardian");
+    expect(gateway.callCount("get_guardian_contact")).toBe(1);
   });
 
   test("fail-soft: an empty guardian id set yields role contact with no override", async () => {
@@ -598,7 +613,7 @@ describe("filtered/native contact reads: daemon filters, gateway hydrates teleme
       .parse(contacts);
 
     expect(searchContactsMock).toHaveBeenCalled();
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       { method: "contacts_list_rich", params: { ids: ["ct_2"] } },
     ]);
     expect(parsed[0].interactionCount).toBe(11);
@@ -669,8 +684,10 @@ beforeEach(() => {
  * exact `toEqual({ ids })` match guarantees no filter key leaked into the relay.
  */
 function expectOnlyIdsScopedTelemetryHydration(expectedIds: string[]) {
-  expect(gateway.calls().map((c) => c.method)).toEqual(["contacts_list_rich"]);
-  expect(gateway.calls()[0]?.params).toEqual({ ids: expectedIds });
+  expect(contactRequests().map((c) => c.method)).toEqual([
+    "contacts_list_rich",
+  ]);
+  expect(contactRequests()[0]?.params).toEqual({ ids: expectedIds });
 }
 
 /** Telemetry-overlay stub: gateway returns rich telemetry for the ids-scoped
@@ -704,7 +721,7 @@ describe("handleListContacts relay", () => {
 
     const result = await handleListContacts({ limit: "50" });
 
-    expect(gateway.calls().map((c) => c.method)).toEqual([
+    expect(contactRequests().map((c) => c.method)).toEqual([
       "contacts_list_rich",
     ]);
     expect(localCalls).toEqual([]);
@@ -740,7 +757,7 @@ describe("handleListContacts relay", () => {
 
     await expect(handleListContacts({})).rejects.toThrow("gateway down");
 
-    expect(gateway.calls().map((c) => c.method)).toEqual([
+    expect(contactRequests().map((c) => c.method)).toEqual([
       "contacts_list_rich",
     ]);
     expect(localCalls).toEqual([]);
@@ -946,7 +963,7 @@ describe("search_contacts route relay boundary", () => {
 
     const contacts = await searchContactsRoute({ query: "   " });
 
-    expect(gateway.calls().map((c) => c.method)).toEqual([
+    expect(contactRequests().map((c) => c.method)).toEqual([
       "contacts_list_rich",
     ]);
     expect(localCalls).toEqual([]);
@@ -964,7 +981,7 @@ describe("search_contacts route relay boundary", () => {
 
     const contacts = await searchContactsRoute({});
 
-    expect(gateway.calls().map((c) => c.method)).toEqual([
+    expect(contactRequests().map((c) => c.method)).toEqual([
       "contacts_list_rich",
     ]);
     expect(localCalls).toEqual([]);
@@ -989,7 +1006,9 @@ describe("handleGetContact relay", () => {
 
     const result = await handleGetContact("gw-1");
 
-    expect(gateway.calls().map((c) => c.method)).toEqual(["contacts_get_rich"]);
+    expect(contactRequests().map((c) => c.method)).toEqual([
+      "contacts_get_rich",
+    ]);
     expect(localCalls).toEqual([]);
     expect(result.contact.id).toBe("gw-1");
     expect(result.assistantMetadata).toBeUndefined();
@@ -1052,7 +1071,9 @@ describe("handleGetContact relay", () => {
 
     await expect(handleGetContact("gw-1")).rejects.toThrow("gateway down");
 
-    expect(gateway.calls().map((c) => c.method)).toEqual(["contacts_get_rich"]);
+    expect(contactRequests().map((c) => c.method)).toEqual([
+      "contacts_get_rich",
+    ]);
     expect(localCalls).toEqual([]);
   });
 
@@ -1062,7 +1083,9 @@ describe("handleGetContact relay", () => {
     await expect(handleGetContact("missing")).rejects.toThrow(
       'Contact "missing" not found',
     );
-    expect(gateway.calls().map((c) => c.method)).toEqual(["contacts_get_rich"]);
+    expect(contactRequests().map((c) => c.method)).toEqual([
+      "contacts_get_rich",
+    ]);
     expect(localCalls).toEqual([]);
   });
 });
@@ -1093,7 +1116,7 @@ describe("merge contacts relay", () => {
       body: { keepId: "ct_keep", mergeId: "ct_merge" },
     });
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       {
         method: "merge_contacts",
         params: { keepId: "ct_keep", mergeId: "ct_merge" },
@@ -1155,7 +1178,7 @@ describe("merge contacts relay", () => {
         expect(e.statusCode).toBe(400);
       }
     }
-    expect(gateway.calls()).toHaveLength(0);
+    expect(contactRequests()).toHaveLength(0);
     expect(contactStoreWriteGuard).not.toHaveBeenCalled();
   });
 
@@ -1199,7 +1222,7 @@ describe("merge contacts relay", () => {
     }
     // No daemon-side fallback write.
     expect(contactStoreWriteGuard).not.toHaveBeenCalled();
-    expect(gateway.calls()).toHaveLength(1);
+    expect(contactRequests()).toHaveLength(1);
   });
 
   test("the merge_contacts route is registered and wired to the relay", () => {
@@ -1230,7 +1253,7 @@ describe("update contact channel relay", () => {
       body: { status: "revoked", policy: "deny", reason: "user request" },
     });
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       {
         method: "update_contact_channel",
         params: {
@@ -1255,7 +1278,7 @@ describe("update contact channel relay", () => {
       body: { status: "active" },
     });
 
-    expect(gateway.calls()).toEqual([
+    expect(contactRequests()).toEqual([
       {
         method: "update_contact_channel",
         params: { contactChannelId: "ch_2", status: "active" },
@@ -1307,7 +1330,7 @@ describe("update contact channel relay", () => {
     }
     // No daemon-side fallback write.
     expect(contactStoreWriteGuard).not.toHaveBeenCalled();
-    expect(gateway.calls()).toHaveLength(1);
+    expect(contactRequests()).toHaveLength(1);
   });
 
   test("the updateContactChannel route is registered and wired to the relay", () => {
@@ -1338,7 +1361,7 @@ describe("invite relay routes", () => {
         queryParams: { sourceChannel: "telegram", status: "active" },
       });
 
-      expect(gateway.calls()).toEqual([
+      expect(contactRequests()).toEqual([
         {
           method: "invites_list",
           params: { sourceChannel: "telegram", status: "active" },
@@ -1356,7 +1379,7 @@ describe("invite relay routes", () => {
       ipcResult = { invites: [] };
       await handleListInvites({ queryParams: {} });
 
-      expect(gateway.calls()).toEqual([
+      expect(contactRequests()).toEqual([
         { method: "invites_list", params: {}, timeoutMs: undefined },
       ]);
     });
@@ -1382,7 +1405,7 @@ describe("invite relay routes", () => {
         },
       });
 
-      expect(gateway.calls()).toEqual([
+      expect(contactRequests()).toEqual([
         {
           method: "invites_create",
           params: {
@@ -1482,7 +1505,7 @@ describe("invite relay routes", () => {
         },
       });
 
-      expect(gateway.calls()[0].params).toMatchObject({
+      expect(contactRequests()[0].params).toMatchObject({
         contactId: "c1",
         sourceChannel: "phone",
         expectedExternalUserId: "+15551234567",
@@ -1499,7 +1522,7 @@ describe("invite relay routes", () => {
         body: { contactId: "c1", sourceChannel: "telegram" },
       });
 
-      expect("guardianName" in (gateway.calls()[0].params ?? {})).toBe(false);
+      expect("guardianName" in (contactRequests()[0].params ?? {})).toBe(false);
     });
   });
 
@@ -1510,7 +1533,7 @@ describe("invite relay routes", () => {
       };
       const result = await handleRevokeInvite({ pathParams: { id: "i3" } });
 
-      expect(gateway.calls()).toEqual([
+      expect(contactRequests()).toEqual([
         {
           method: "invites_revoke",
           params: { id: "i3" },
@@ -1544,7 +1567,7 @@ describe("invite relay routes", () => {
       });
       // Must NOT relay: relaying invites_trigger_call would loop
       // gateway→assistant→gateway (the gateway calls THIS to place the call).
-      expect(gateway.calls()).toEqual([]);
+      expect(contactRequests()).toEqual([]);
       expect(result).toEqual({ ok: true, callSid: "CA123" });
     });
 
@@ -1583,7 +1606,7 @@ describe("invite relay routes", () => {
         expect(e.message).toBe("Invite not eligible");
         expect(e.statusCode).toBe(400);
       }
-      expect(gateway.calls()).toEqual([]);
+      expect(contactRequests()).toEqual([]);
     });
   });
 
@@ -1629,7 +1652,7 @@ describe("invite relay routes", () => {
       expect(redeemRoute).toBeDefined();
       // The redeem handler is daemon-local; it must not appear in the relayed
       // operation set above. No gateway IPC call is made by registering it.
-      expect(gateway.calls()).toEqual([]);
+      expect(contactRequests()).toEqual([]);
     });
   });
 });

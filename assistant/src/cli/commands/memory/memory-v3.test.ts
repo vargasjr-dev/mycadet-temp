@@ -9,7 +9,12 @@
  *     embed easily outlasts the default 60s).
  *   - Error paths return a non-zero exit code without throwing.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+import { captureTimeoutDelays } from "../../../__tests__/helpers/timeout-delays.js";
+const delays = captureTimeoutDelays();
 
 import { Command } from "commander";
 
@@ -26,7 +31,6 @@ let lastIpcCall: {
   method: string;
 
   params?: any;
-  options?: { timeoutMs?: number; signal?: AbortSignal };
 } | null = null;
 
 /** The result that cliIpcCall will return. */
@@ -35,25 +39,6 @@ let mockIpcResult: {
   result?: unknown;
   error?: string;
 } = { ok: true, result: { articles: 3, sections: 12, failures: 0 } };
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (
-    method: string,
-    params?: any,
-    options?: { timeoutMs?: number; signal?: AbortSignal },
-  ) => {
-    lastIpcCall = { method, params, options };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import modules under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerMemoryV3Command } = await import("./memory-v3.js");
 
@@ -81,6 +66,10 @@ function runCommand(args: string[]) {
 
 beforeEach(() => {
   lastIpcCall = null;
+  ipc.on(/.*/, ({ method, params }) => {
+    lastIpcCall = { method, params };
+    return mockIpcResult;
+  });
   mockIpcResult = {
     ok: true,
     result: { articles: 3, sections: 12, failures: 0 },
@@ -123,7 +112,7 @@ describe("memory v3 rebuild-index", () => {
     expect(lastIpcCall!.method).toBe("memory_v3_rebuild_index");
     expect(lastIpcCall!.params!.body).toEqual({});
     // rebuild-index is fast; it relies on the default call timeout.
-    expect(lastIpcCall!.options).toBeUndefined();
+    expect(delays).toContain(60_000);
   });
 
   test("exits with code 1 on IPC failure", async () => {
@@ -157,7 +146,7 @@ describe("memory v3 backfill-sections", () => {
     expect(lastIpcCall!.params!.body).toEqual({});
     // The one-time full-corpus embed is long-running, so the CLI must override
     // the default 60s timeout with a generous ceiling (30 min).
-    expect(lastIpcCall!.options!.timeoutMs).toBe(30 * 60 * 1000);
+    expect(delays).toContain(30 * 60 * 1000);
   });
 
   test("summarizes embedded sections on success", async () => {

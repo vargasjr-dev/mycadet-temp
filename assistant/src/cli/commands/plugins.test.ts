@@ -31,6 +31,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import type { ConfirmPromptOptions } from "../lib/confirm-prompt.js";
 import type { PluginInspection } from "../lib/inspect-plugin.js";
 import type {
@@ -38,7 +39,7 @@ import type {
   InstallPluginOptions,
   InstallPluginResult,
 } from "../lib/install-from-github.js";
-import type { PluginSearchMatch } from "../lib/search-plugins.js";
+import { invalidatePluginCatalogCache } from "../lib/plugin-catalog-cache.js";
 import type {
   PluginUpgradeResult,
   UpgradePluginDeps,
@@ -67,22 +68,9 @@ let stageFixture: ((stagingDir: string) => void) | null = null;
 let installPluginCalls: InstallPluginOptions[] = [];
 let platformInstallCalls: Array<{ name: string; force?: boolean }> = [];
 let upgradePluginCalls: UpgradePluginOptions[] = [];
-let catalogMatches: PluginSearchMatch[] = [];
+
 let catalogError: Error | null = null;
 const CATALOG_COMMIT = "a".repeat(40);
-
-function githubCatalogMatch(name: string): PluginSearchMatch {
-  return {
-    name,
-    path: `github:example-org/${name}@${CATALOG_COMMIT}`,
-    category: null,
-    source: {
-      kind: "github",
-      repo: `example-org/${name}`,
-      ref: CATALOG_COMMIT,
-    },
-  };
-}
 
 /**
  * Queued daemon IPC responses. The default (empty queue) is a transport
@@ -171,15 +159,6 @@ mock.module("../lib/install-from-cloud.js", () => ({
   ) => {
     platformInstallCalls.push(opts);
     return runFakeInstall(opts.name, deps);
-  },
-}));
-
-mock.module("../lib/plugin-catalog-cache.js", () => ({
-  getPluginCatalog: async () => {
-    if (catalogError) {
-      throw catalogError;
-    }
-    return { ref: "main", matches: catalogMatches };
   },
 }));
 
@@ -274,10 +253,19 @@ beforeEach(() => {
   installPluginCalls = [];
   platformInstallCalls = [];
   upgradePluginCalls = [];
-  catalogMatches = [
-    githubCatalogMatch("example"),
-    githubCatalogMatch("imessage"),
-  ];
+  invalidatePluginCatalogCache();
+  mockHttp().on("/v1/plugins/", () => {
+    if (catalogError) {
+      return Response.json({ error: catalogError.message }, { status: 503 });
+    }
+    return Response.json({
+      plugins: ["example", "imessage"].map((name) => ({
+        name,
+        repo: "example-org/" + name,
+        ref: CATALOG_COMMIT,
+      })),
+    });
+  });
   catalogError = null;
   ipcResults = [];
   inspectResult = null;

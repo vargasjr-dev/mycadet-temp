@@ -36,7 +36,13 @@ const persistRefreshedAcpClaudeTokens = mock(
 );
 const clearAcpClaudeRefreshToken = mock(async () => {});
 const acpSpawnCredentialDenialReason = mock((_field: string) => spawnDenial);
-const refreshOAuth2Token = mock(async (..._args: unknown[]) => refreshImpl());
+import { mockHttp } from "../__tests__/requests-mock.js";
+const endpoint = "https://platform.claude.com/v1/oauth/token";
+function requests() {
+  return mockHttp()
+    .calls()
+    .filter((c) => c.url === endpoint);
+}
 
 mock.module("./acp-claude-oauth.js", () => ({
   CLAUDE_OAUTH_CONFIG: {
@@ -54,7 +60,6 @@ mock.module("./acp-claude-oauth.js", () => ({
 mock.module("./spawn-policy.js", () => ({
   acpSpawnCredentialDenialReason,
 }));
-mock.module("../security/oauth2.js", () => ({ refreshOAuth2Token }));
 
 const { ensureFreshAcpClaudeToken } = await import("./claude-token-refresh.js");
 
@@ -73,7 +78,14 @@ beforeEach(() => {
   persistRefreshedAcpClaudeTokens.mockClear();
   clearAcpClaudeRefreshToken.mockClear();
   acpSpawnCredentialDenialReason.mockClear();
-  refreshOAuth2Token.mockClear();
+  mockHttp().on(endpoint, async () => {
+    const t = await refreshImpl();
+    return Response.json({
+      access_token: t.accessToken,
+      refresh_token: t.refreshToken,
+      expires_in: t.expiresIn,
+    });
+  });
 });
 
 describe("ensureFreshAcpClaudeToken: skip paths", () => {
@@ -83,7 +95,7 @@ describe("ensureFreshAcpClaudeToken: skip paths", () => {
 
     await ensureFreshAcpClaudeToken();
 
-    expect(refreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
     expect(persistRefreshedAcpClaudeTokens).not.toHaveBeenCalled();
   });
 
@@ -93,7 +105,7 @@ describe("ensureFreshAcpClaudeToken: skip paths", () => {
 
     await ensureFreshAcpClaudeToken();
 
-    expect(refreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
     expect(clearAcpClaudeRefreshToken).not.toHaveBeenCalled();
   });
 
@@ -104,7 +116,7 @@ describe("ensureFreshAcpClaudeToken: skip paths", () => {
     await ensureFreshAcpClaudeToken();
 
     expect(forgetAcpClaudeRenewalStateIfUnbound).toHaveBeenCalledTimes(1);
-    expect(refreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
   });
 
   test("does not mint a new access token after the stored one was deleted", async () => {
@@ -114,7 +126,7 @@ describe("ensureFreshAcpClaudeToken: skip paths", () => {
 
     await ensureFreshAcpClaudeToken();
 
-    expect(refreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
     expect(persistRefreshedAcpClaudeTokens).not.toHaveBeenCalled();
     expect(clearAcpClaudeRefreshToken).not.toHaveBeenCalled();
   });
@@ -132,13 +144,12 @@ describe("ensureFreshAcpClaudeToken: renewal", () => {
 
     await ensureFreshAcpClaudeToken();
 
-    expect(refreshOAuth2Token).toHaveBeenCalledTimes(1);
-    const args = refreshOAuth2Token.mock.calls[0];
-    expect(args[0]).toBe("https://platform.claude.com/v1/oauth/token");
-    expect(args[1]).toBe("9d1c250a-e61b-44d9-88ed-5944d1962f5e");
-    expect(args[2]).toBe("refresh-me");
-    expect(args[3]).toBeUndefined();
-    expect(args[5]).toBe("json");
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]?.body).toEqual({
+      grant_type: "refresh_token",
+      client_id: "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+      refresh_token: "refresh-me",
+    });
 
     expect(persistRefreshedAcpClaudeTokens).toHaveBeenCalledWith(
       {
@@ -184,7 +195,7 @@ describe("ensureFreshAcpClaudeToken: renewal", () => {
     resolveRefresh({ accessToken: "sk-ant-oat-new" });
     await both;
 
-    expect(refreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
   });
 });
 
@@ -196,7 +207,7 @@ describe("ensureFreshAcpClaudeToken: policy", () => {
 
     await ensureFreshAcpClaudeToken();
 
-    expect(refreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
     expect(persistRefreshedAcpClaudeTokens).not.toHaveBeenCalled();
   });
 });
@@ -205,9 +216,9 @@ describe("ensureFreshAcpClaudeToken: failures", () => {
   test("clears refresh material when the provider rejects the refresh token", async () => {
     expiring = true;
     storedRefreshToken = "revoked";
-    refreshImpl = async () => {
-      throw new Error("OAuth2 token refresh failed (HTTP 400 invalid_grant)");
-    };
+    mockHttp().on(endpoint, () =>
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    );
 
     await ensureFreshAcpClaudeToken();
 
@@ -246,9 +257,9 @@ describe("ensureFreshAcpClaudeToken: failures", () => {
   test("never throws, so a refresh outage cannot fail the spawn", async () => {
     expiring = true;
     storedRefreshToken = "refresh-me";
-    refreshImpl = async () => {
-      throw new Error("HTTP 401 unauthorized");
-    };
+    mockHttp().on(endpoint, () =>
+      Response.json({ error: "invalid_grant" }, { status: 401 }),
+    );
 
     await expect(ensureFreshAcpClaudeToken()).resolves.toBeUndefined();
   });

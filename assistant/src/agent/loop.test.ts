@@ -6344,7 +6344,8 @@ describe("AgentLoop", () => {
   });
 });
 
-let suiteActive = false;
+import { memorySecureKeyBackend } from "../__tests__/helpers/secure-keys.js";
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
 
 // ── Store mock: reads stay pending until the test releases them ──────────
 // Only reached on the store-fallback path (a ref with no proven value); the
@@ -6353,24 +6354,21 @@ let suiteActive = false;
 type StoreRelease = (value: string | null) => void;
 const pendingStoreReads: StoreRelease[] = [];
 
-const actualSecureKeys = await import("../security/secure-keys.js");
-const realGetSecureKeyAsync = actualSecureKeys.getSecureKeyAsync;
-mock.module("../security/secure-keys.js", () => ({
-  getSecureKeyAsync: (key: string) =>
-    suiteActive
-      ? new Promise<string | null>((resolve) => {
-          pendingStoreReads.push(resolve);
-        })
-      : realGetSecureKeyAsync(key),
-}));
-
 describe("chat reveal guard priming (live reveal-guard barrier)", () => {
   beforeAll(() => {
-    suiteActive = true;
+    setSecureKeyBackendForTesting({
+      ...memorySecureKeyBackend({}),
+      async get() {
+        const value = await new Promise<string | null>((resolve) =>
+          pendingStoreReads.push(resolve),
+        );
+        return { value: value ?? undefined, unreachable: false };
+      },
+    });
   });
 
   afterAll(() => {
-    suiteActive = false;
+    setSecureKeyBackendForTesting(undefined);
   });
 
   /**

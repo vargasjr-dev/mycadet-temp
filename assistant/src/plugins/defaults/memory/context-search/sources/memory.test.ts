@@ -15,7 +15,12 @@ describe("src/plugins/defaults/memory/context-search/sources/memory.test.ts", ()
   test("folded in batch 39", () => {});
 });
 
-const loggerModule = import.meta.resolve("../../../../../util/logger.js");
+import { captureLogs } from "../../../../../__tests__/helpers/capture-logs.js";
+captureLogs((level, args) => {
+  if (level === "warn") {
+    warnCalls.push(args);
+  }
+});
 const embedModule = import.meta
   .resolve("../../../../../persistence/embeddings/embed.js");
 const embeddingBackendModule = import.meta
@@ -58,14 +63,6 @@ let v2EvidenceReturn: RecallEvidence[] = [];
 // Snapshots of the real modules, taken before the registrations: the afterAll
 // hands them back so the combined test run (which shares mock.module state
 // across files) leaves later suites the real seams.
-
-mock.module(loggerModule, () => ({
-  getLogger: () => ({
-    warn: (...args: unknown[]) => {
-      warnCalls.push(args);
-    },
-  }),
-}));
 
 mock.module(embedModule, () => ({
   embedWithRetry: async (

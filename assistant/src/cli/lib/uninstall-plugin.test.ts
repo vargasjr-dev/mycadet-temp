@@ -20,31 +20,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
 import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
-
-import type { PluginMcpOAuthCleanupResult } from "../../mcp/mcp-oauth-provider.js";
-
-const deletePluginMcpOAuthCredentials = jest.fn(
-  async (): Promise<PluginMcpOAuthCleanupResult> => ({
-    ok: true,
-    unreachable: false,
-    matchedKeys: [],
-    failedKeys: [],
-  }),
-);
-
-mock.module("../../mcp/mcp-oauth-provider.js", () => ({
-  deletePluginMcpOAuthCredentials,
-}));
-
+  memorySecureKeyBackend,
+  useFaultableSecureKeyMap,
+} from "../../__tests__/helpers/secure-keys.js";
+import { pluginMcpOAuthCredentialPrefix } from "../../mcp/credential-target.js";
+import { setSecureKeyBackendForTesting } from "../../security/secure-keys.js";
+let keys: ReturnType<typeof useFaultableSecureKeyMap>;
 import { resetHookCacheForTests } from "../../hooks/hook-loader.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { InvalidPluginNameError } from "./install-from-github.js";
@@ -59,13 +43,7 @@ beforeEach(() => {
   rmSync(pluginsDir, { recursive: true, force: true });
   mkdirSync(pluginsDir, { recursive: true });
   resetHookCacheForTests();
-  deletePluginMcpOAuthCredentials.mockReset();
-  deletePluginMcpOAuthCredentials.mockImplementation(async () => ({
-    ok: true,
-    unreachable: false,
-    matchedKeys: [],
-    failedKeys: [],
-  }));
+  keys = useFaultableSecureKeyMap();
 });
 
 afterEach(() => {
@@ -194,12 +172,13 @@ describe("uninstallPlugin", () => {
 
   test("preserves the plugin when credential deletion fails", async () => {
     const target = writePlugin("cleanup-fails");
-    deletePluginMcpOAuthCredentials.mockImplementationOnce(async () => ({
-      ok: false,
-      unreachable: false,
-      matchedKeys: ["mcp-plugin/v1/key"],
-      failedKeys: ["mcp-plugin/v1/key"],
-    }));
+    const key = pluginMcpOAuthCredentialPrefix("cleanup-fails") + "tokens";
+    setSecureKeyBackendForTesting({
+      ...memorySecureKeyBackend({ [key]: "token" }),
+      async delete() {
+        return "error";
+      },
+    });
 
     await expect(
       uninstallPlugin({
@@ -213,12 +192,7 @@ describe("uninstallPlugin", () => {
   test("preserves an MCP plugin when credential storage is unavailable", async () => {
     const target = writePlugin("offline-mcp");
     writeFileSync(join(target, "mcp.json"), JSON.stringify({ mcpServers: {} }));
-    deletePluginMcpOAuthCredentials.mockImplementationOnce(async () => ({
-      ok: false,
-      unreachable: true,
-      matchedKeys: [],
-      failedKeys: [],
-    }));
+    keys.setAllUnreachable(true);
 
     await expect(
       uninstallPlugin({
@@ -247,12 +221,7 @@ describe("uninstallPlugin", () => {
         },
       }),
     );
-    deletePluginMcpOAuthCredentials.mockImplementationOnce(async () => ({
-      ok: false,
-      unreachable: true,
-      matchedKeys: [],
-      failedKeys: [],
-    }));
+    keys.setAllUnreachable(true);
 
     await expect(
       uninstallPlugin({
@@ -265,12 +234,7 @@ describe("uninstallPlugin", () => {
 
   test("removes a non-MCP plugin offline and returns a visible warning", async () => {
     const target = writePlugin("offline-simple");
-    deletePluginMcpOAuthCredentials.mockImplementationOnce(async () => ({
-      ok: false,
-      unreachable: true,
-      matchedKeys: [],
-      failedKeys: [],
-    }));
+    keys.setAllUnreachable(true);
 
     const result = await uninstallPlugin({
       name: "offline-simple",

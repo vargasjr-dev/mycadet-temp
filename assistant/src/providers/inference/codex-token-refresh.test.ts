@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
@@ -12,22 +12,24 @@ import * as secureKeysModule from "../../security/secure-keys.js";
 const secureKeys = useMemorySecureKeyMap();
 const setSpy = spyOn(secureKeysModule, "setSecureKeyAsync");
 
-const mockRefreshOAuth2Token = mock<
-  (...args: unknown[]) => Promise<{
-    accessToken: string;
-    refreshToken?: string;
-    expiresIn?: number;
-  }>
->(async () => ({
-  accessToken: "new-access-token",
-  refreshToken: "new-refresh-token",
-  expiresIn: 3600,
-}));
-
-mock.module("../../security/oauth2.js", () => ({
-  refreshOAuth2Token: mockRefreshOAuth2Token,
-}));
-
+import { mockHttp } from "../../__tests__/requests-mock.js";
+const endpoint = "https://auth.openai.com/oauth/token";
+function requests() {
+  return mockHttp()
+    .calls()
+    .filter((c) => c.url === endpoint);
+}
+function tokens(t: {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}) {
+  return Response.json({
+    access_token: t.accessToken,
+    refresh_token: t.refreshToken,
+    expires_in: t.expiresIn,
+  });
+}
 // ---------------------------------------------------------------------------
 // Import under test (after mocks)
 // ---------------------------------------------------------------------------
@@ -65,14 +67,14 @@ describe("getValidCodexAccessToken", () => {
   beforeEach(() => {
     secureKeys.clear();
     setSpy.mockClear();
-    mockRefreshOAuth2Token.mockReset();
     _resetRefreshMutex();
-
-    mockRefreshOAuth2Token.mockImplementation(async () => ({
-      accessToken: "new-access-token",
-      refreshToken: "new-refresh-token",
-      expiresIn: 3600,
-    }));
+    mockHttp().on(endpoint, () =>
+      tokens({
+        accessToken: "new-access-token",
+        refreshToken: "new-refresh-token",
+        expiresIn: 3600,
+      }),
+    );
   });
 
   afterEach(() => {
@@ -91,7 +93,7 @@ describe("getValidCodexAccessToken", () => {
     });
     const result = await getValidCodexAccessToken(PREFIX);
     expect(result).toBe("my-token");
-    expect(mockRefreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
   });
 
   test("returns access token when not expired", async () => {
@@ -101,7 +103,7 @@ describe("getValidCodexAccessToken", () => {
     });
     const result = await getValidCodexAccessToken(PREFIX);
     expect(result).toBe("my-token");
-    expect(mockRefreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
   });
 
   test("refreshes token when expired", async () => {
@@ -115,12 +117,10 @@ describe("getValidCodexAccessToken", () => {
     const result = await getValidCodexAccessToken(PREFIX);
 
     expect(result).toBe("new-access-token");
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledWith(
-      "https://auth.openai.com/oauth/token",
-      "app_EMoamEEZ73f0CkXaXp7hrann",
-      "old-refresh",
-    );
+    expect(requests()).toHaveLength(1);
+    const body = new URLSearchParams(String(requests()[0]?.body));
+    expect(body.get("client_id")).toBe("app_EMoamEEZ73f0CkXaXp7hrann");
+    expect(body.get("refresh_token")).toBe("old-refresh");
 
     // Verify new tokens are stored
     expect(setSpy).toHaveBeenCalledWith(
@@ -153,7 +153,7 @@ describe("getValidCodexAccessToken", () => {
     const result = await getValidCodexAccessToken(PREFIX);
 
     expect(result).toBe("new-access-token");
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
   });
 
   test("concurrent refresh calls are deduplicated (mutex)", async () => {
@@ -178,7 +178,7 @@ describe("getValidCodexAccessToken", () => {
       resolveRefresh = resolve;
     });
 
-    mockRefreshOAuth2Token.mockImplementation(() => refreshPromise);
+    mockHttp().on(endpoint, async () => tokens(await refreshPromise));
 
     // Fire two concurrent refreshes
     const p1 = getValidCodexAccessToken(PREFIX);
@@ -199,7 +199,7 @@ describe("getValidCodexAccessToken", () => {
     expect(r1).toBe("shared-new-token");
     expect(r2).toBe("shared-new-token");
     // Only one refresh call should have been made
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
   });
 
   test("falls back to existing token when refresh fails", async () => {
@@ -209,15 +209,15 @@ describe("getValidCodexAccessToken", () => {
       [`${PREFIX}/expires_at`]: pastTimestamp(60),
     });
 
-    mockRefreshOAuth2Token.mockImplementation(async () => {
-      throw new Error("OAuth2 token refresh failed (HTTP 400: invalid_grant)");
-    });
+    mockHttp().on(endpoint, () =>
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    );
 
     const result = await getValidCodexAccessToken(PREFIX);
 
     // Should fall back to the existing access token
     expect(result).toBe("old-token");
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(requests()).toHaveLength(1);
   });
 
   test("falls back to existing token when no refresh token available", async () => {
@@ -232,6 +232,6 @@ describe("getValidCodexAccessToken", () => {
     // Should return the existing access token
     expect(result).toBe("old-token");
     // Should not attempt a refresh
-    expect(mockRefreshOAuth2Token).not.toHaveBeenCalled();
+    expect(requests()).toHaveLength(0);
   });
 });

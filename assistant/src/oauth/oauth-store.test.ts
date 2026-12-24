@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import * as secureKeysModule from "../security/secure-keys.js";
@@ -18,20 +10,6 @@ const realSetSecureKeyAsync = secureKeysModule.setSecureKeyAsync;
 const realDeleteSecureKeyAsync = secureKeysModule.deleteSecureKeyAsync;
 const setSecureKeyAsync = spyOn(secureKeysModule, "setSecureKeyAsync");
 const deleteSecureKeyAsync = spyOn(secureKeysModule, "deleteSecureKeyAsync");
-
-mock.module("./credential-token-resolver.js", () => ({
-  getConnectionAccessTokenResult: async (opts: {
-    provider: string;
-    connectionId: string;
-  }) => {
-    const key = `oauth_connection/${opts.connectionId}/access_token`;
-    return {
-      value: secureKeyValues.get(key),
-      unreachable: false,
-      key,
-    };
-  },
-}));
 
 import { eq } from "drizzle-orm";
 

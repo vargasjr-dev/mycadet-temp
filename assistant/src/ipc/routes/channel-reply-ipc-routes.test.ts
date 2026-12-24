@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { DELIVER_GATEWAY_REPLY_IPC_METHOD } from "@mycadet/gateway-client";
 
+import { useTelegramRequests } from "../../__tests__/helpers/telegram-requests.js";
 type CallTelegramBotApi =
   typeof import("../../messaging/providers/telegram-bot/api.js").callTelegramBotApi;
 
@@ -18,15 +19,7 @@ const callTelegramBotApiMock = mock(
   async (..._args: Parameters<CallTelegramBotApi>) => ({ message_id: 42 }),
 );
 
-// Spread the actual module so exports this suite does not touch stay
-// importable by files that share the bun process.
-const actualTelegramApi =
-  await import("../../messaging/providers/telegram-bot/api.js");
-mock.module("../../messaging/providers/telegram-bot/api.js", () => ({
-  ...actualTelegramApi,
-  callTelegramBotApi: callTelegramBotApiMock,
-}));
-
+useTelegramRequests(callTelegramBotApiMock);
 const { CHANNEL_REPLY_IPC_METHODS } =
   await import("./channel-reply-ipc-routes.js");
 const { BadGatewayError, BadRequestError } =

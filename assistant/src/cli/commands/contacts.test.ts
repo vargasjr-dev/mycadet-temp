@@ -1,31 +1,20 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { GUARDIAN_FORM_SETTLE_MS } from "../../util/guardian-form-timeouts.js";
-import { reportIpcFailureWithoutExiting } from "../__tests__/run-assistant-command.js";
+const ipc = useCliRequests();
+const delays = captureTimeoutDelays();
 
 interface IpcCall {
   operationId: string;
   options?: Record<string, unknown>;
-  /** Transport options, where the socket deadline lives. */
-  callOptions?: { timeoutMs?: number };
 }
 
 let calls: IpcCall[] = [];
-
-let handleIpc: (
-  operationId: string,
-  options?: Record<string, unknown>,
-  callOptions?: { timeoutMs?: number },
-) => Promise<unknown>;
-const actualCliClient = await import("../../ipc/cli-client.js");
-mock.module("../../ipc/cli-client.js", () => ({
-  ...actualCliClient,
-  cliIpcCall: (...args: Parameters<typeof handleIpc>) => handleIpc(...args),
-  exitFromIpcResult: reportIpcFailureWithoutExiting,
-}));
 
 const { runAssistantCommand, runAssistantCommandFull } =
   await import("../__tests__/run-assistant-command.js");
@@ -69,18 +58,11 @@ describe("address forms", () => {
     address?: string;
   }> = [];
 
-  /**
-   * The ordinary answers. Held as a named function so `beforeEach` can put it
-   * back: a test that installs its own implementation would otherwise leave it
-   * in place for everything after it, since clearing a mock keeps the last
-   * implementation.
-   */
-  const baseIpcImplementation = async (
+  const baseIpcImplementation = (
     operationId: string,
     options?: Record<string, unknown>,
-    callOptions?: { timeoutMs?: number },
   ) => {
-    calls.push({ operationId, options, callOptions });
+    calls.push({ operationId, options });
     if (operationId === "getContact") {
       if (!contactExists) {
         // 404-shaped, as the gateway-backed read reports an id it cannot see.
@@ -133,7 +115,7 @@ describe("address forms", () => {
     // asserting success would otherwise read their exit code as its own.
     // Cleared to 0 rather than undefined, which does not reset it.
     process.exitCode = 0;
-    handleIpc = baseIpcImplementation;
+    ipc.on(/.*/, ({ method, params }) => baseIpcImplementation(method, params));
   });
 
   describe("contacts address prompt", () => {
@@ -744,12 +726,6 @@ describe("record forms", () => {
   /** Make every read fail, as a transient IPC hiccup would. */
   let readFails = false;
 
-  /**
-   * The ordinary answers. Held as a named function so `beforeEach` can put it
-   * back: a test that installs its own implementation would otherwise leave it
-   * in place for everything after it, since clearing a mock keeps the last
-   * implementation.
-   */
   /** Whether the daemon reports the submitted notes as having reached storage. */
   let notesSaved: boolean | undefined;
   /** Whether the daemon reports that nothing the guardian submitted landed. */
@@ -761,12 +737,11 @@ describe("record forms", () => {
   /** Whether a merge reached the assistant's own copy of the contacts. */
   let mirrored: boolean | undefined;
 
-  const baseIpcImplementation = async (
+  const baseIpcImplementation = (
     operationId: string,
     options?: Record<string, unknown>,
-    callOptions?: { timeoutMs?: number },
   ) => {
-    calls.push({ operationId, options, callOptions });
+    calls.push({ operationId, options });
     if (operationId === "getContact") {
       const id = z
         .looseObject({
@@ -821,7 +796,9 @@ describe("record forms", () => {
       // asserting success would otherwise read their exit code as its own.
       // Cleared to 0 rather than undefined, which does not reset it.
       process.exitCode = 0;
-      handleIpc = baseIpcImplementation;
+      ipc.on(/.*/, ({ method, params }) =>
+        baseIpcImplementation(method, params),
+      );
     });
 
     test("a name-only update carries the notes the contact already has", async () => {
@@ -904,7 +881,7 @@ describe("record forms", () => {
       // The socket has to outlast an answer arriving at the deadline, which
       // starts the settle window from there. Giving up sooner would report a
       // failure while the write went on to commit.
-      expect(call!.callOptions?.timeoutMs).toBeGreaterThan(
+      expect(Math.max(...delays)).toBeGreaterThan(
         1000 + GUARDIAN_FORM_SETTLE_MS,
       );
     });

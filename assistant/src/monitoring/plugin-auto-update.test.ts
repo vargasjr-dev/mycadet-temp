@@ -1,8 +1,7 @@
 /**
  * Tests for the unattended plugin upgrade sweep, driven one pass at a time
  * (no timers) against a temp workspace: a real `config.json`, real plugin
- * directories, and a real on-disk sweep stamp. Only the two network-bound
- * seams are mocked — the marketplace drift check and the daemon IPC call.
+ * directories, and a real on-disk sweep stamp. The marketplace drift check is stubbed and a temporary socket serves the daemon replies.
  *
  * The contract under test:
  *   - a `manual` workspace (the default) never asks the daemon for anything;
@@ -50,13 +49,6 @@ afterAll(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
-// ── Mocked seams: the marketplace drift check and the daemon call ───────────
-//
-// `mock.module` replaces the module for the whole test process, so each
-// factory spreads the real module and overrides only the one export this
-// file drives. Replacing either wholesale would strip the other exports out
-// from under any test file running alongside this one.
-
 /** Drift status `inspectPlugin` reports per plugin name. */
 let inspectStatus = new Map<string, string>();
 let inspectThrowsFor = new Set<string>();
@@ -96,7 +88,38 @@ const upgradeCalls: Array<{ name: string; strategy: unknown }> = [];
 const upgradeBodies: Array<Record<string, unknown>> = [];
 
 const realInspect = await import("../cli/lib/inspect-plugin.js");
-const realIpcClient = await import("../ipc/cli-client.js");
+import { z } from "zod";
+
+import { captureTimeoutDelays } from "../__tests__/helpers/timeout-delays.js";
+import { useCliRequests } from "../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+let expire: (() => void) | undefined;
+captureTimeoutDelays((ms, fire) => {
+  if (ms === 300000) {
+    expire = fire;
+  }
+});
+beforeEach(() => {
+  expire = undefined;
+  ipc.on("plugins_upgrade", ({ params }) => {
+    const {
+      body,
+      pathParams: { name },
+    } = z
+      .object({
+        pathParams: z.object({ name: z.string() }),
+        body: z.record(z.string(), z.unknown()),
+      })
+      .parse(params);
+    upgradeCalls.push({ name, strategy: body.strategy });
+    upgradeBodies.push(body);
+    const reply = upgradeReply(name);
+    if (reply.timedOut) {
+      expire?.();
+    }
+    return reply;
+  });
+});
 
 mock.module("../cli/lib/inspect-plugin.js", () => ({
   ...realInspect,
@@ -118,24 +141,6 @@ mock.module("../cli/lib/inspect-plugin.js", () => ({
         ? { repo: marketplace.repo, path: marketplace.path ?? "" }
         : null,
     };
-  },
-}));
-
-mock.module("../ipc/cli-client.js", () => ({
-  ...realIpcClient,
-  cliIpcCall: async (
-    _method: string,
-    params: {
-      pathParams: { name: string };
-      body: Record<string, unknown>;
-    },
-  ) => {
-    upgradeCalls.push({
-      name: params.pathParams.name,
-      strategy: params.body.strategy,
-    });
-    upgradeBodies.push(params.body);
-    return upgradeReply(params.pathParams.name);
   },
 }));
 

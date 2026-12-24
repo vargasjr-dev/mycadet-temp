@@ -2,16 +2,14 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // Derive the mock signature from the real export so the test cannot drift from
 // the production call signature.
+import { useTelegramRequests } from "../../../__tests__/helpers/telegram-requests.js";
 type CallTelegramBotApi = typeof import("./api.js").callTelegramBotApi;
 
 const callTelegramBotApiMock = mock<
   (...args: Parameters<CallTelegramBotApi>) => Promise<Record<string, never>>
 >(async () => ({}));
 
-mock.module("./api.js", () => ({
-  callTelegramBotApi: callTelegramBotApiMock,
-}));
-
+useTelegramRequests(callTelegramBotApiMock);
 const { withdrawTelegramApprovalCard } = await import("./withdraw.js");
 
 const callsTo = (method: string) =>

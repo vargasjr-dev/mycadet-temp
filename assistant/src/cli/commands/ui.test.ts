@@ -10,7 +10,12 @@
  *   - JSON output shape for success and error
  *   - Exit code behavior on IPC errors
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
+const delays = captureTimeoutDelays();
 
 import { Command } from "commander";
 
@@ -25,7 +30,6 @@ import { useStdin } from "../../__tests__/helpers/stdin.js";
 let lastIpcCall: {
   method: string;
   params?: any;
-  options?: { timeoutMs?: number };
 } | null = null;
 
 /** The result that cliIpcCall will return. */
@@ -51,25 +55,6 @@ let mockStdinIsTTY: boolean = false;
 
 /** Saved env for restoration. */
 let savedEnv: Record<string, string | undefined> = {};
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (
-    method: string,
-    params?: any,
-    options?: { timeoutMs?: number },
-  ) => {
-    lastIpcCall = { method, params, options };
-    return mockIpcResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerUiCommand } = await import("./ui.js");
 
@@ -141,6 +126,10 @@ async function runCommand(
 
 beforeEach(() => {
   lastIpcCall = null;
+  ipc.on(/.*/, ({ method, params }) => {
+    lastIpcCall = { method, params };
+    return mockIpcResult;
+  });
   mockIpcResult = {
     ok: true,
     result: {
@@ -470,7 +459,7 @@ describe("ui request — IPC param mapping", () => {
       "60000",
     ]);
 
-    expect(lastIpcCall!.options!.timeoutMs).toBe(70_000);
+    expect(delays).toContain(70_000);
   });
 
   test("errors on invalid --timeout value", async () => {
@@ -1612,14 +1601,14 @@ describe("ui confirm", () => {
       ]);
 
       expect(lastIpcCall!.params.body.timeoutMs).toBe(30_000);
-      expect(lastIpcCall!.options!.timeoutMs).toBe(40_000); // +10s buffer
+      expect(delays).toContain(40_000); // +10s buffer
     });
 
     test("uses default timeout when --timeout is omitted", async () => {
       await runCommand(["ui", "confirm", "--message", "OK?"]);
 
       expect(lastIpcCall!.params.body.timeoutMs).toBe(300_000);
-      expect(lastIpcCall!.options!.timeoutMs).toBe(310_000);
+      expect(delays).toContain(310_000);
     });
 
     test("rejects --timeout with trailing non-digit characters like '30s'", async () => {

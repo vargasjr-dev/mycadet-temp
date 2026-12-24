@@ -5,33 +5,24 @@
  * copies that locator into `plugins install`. The human footer tells it to
  * install by marketplace name instead.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { invalidatePluginCatalogCache } from "../lib/plugin-catalog-cache.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 import { PLUGINS_SEARCH_INSTALL_HINT } from "./plugins.help.js";
-
-const catalog = {
-  ref: "test-ref",
-  matches: [
-    {
-      name: "imessage",
-      path: "github:vargasjr-dev/imessage@abc123",
-      category: "productivity",
-      source: {
-        kind: "github" as const,
-        repo: "vargasjr-dev/imessage",
-        ref: "abc123",
-      },
-    },
-  ],
-};
-
-mock.module("../lib/plugin-catalog-cache.js", () => ({
-  getPluginCatalog: async () => catalog,
-}));
-
+beforeEach(() => {
+  invalidatePluginCatalogCache();
+  mockHttp().on("/v1/plugins/", () =>
+    Response.json({
+      plugins: [
+        { name: "imessage", repo: "vargasjr-dev/imessage", ref: "abc123" },
+      ],
+    }),
+  );
+});
 const { registerPluginsCommand } = await import("./plugins.js");
 
 function runSearch(args: string[]): Promise<{

@@ -12,7 +12,7 @@
  * a concurrent handoff that already consumed the token conflicts instead of
  * minting a second code.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { createGatewayVerificationSessionsStub } from "../../../__tests__/helpers/gateway-verification-sessions-stub.js";
 import { seedVerificationSession } from "../../../__tests__/helpers/verification-sessions-ipc-sim.js";
@@ -30,18 +30,15 @@ const gatewaySessions = createGatewayVerificationSessionsStub({
 });
 
 const telegramReplies: Array<{ chatId: string; text: string }> = [];
-const { acknowledgedSend } =
-  await import("../../../messaging/providers/send-result.js");
-const actualTelegramSend =
-  await import("../../../messaging/providers/telegram-bot/send.js");
-mock.module("../../../messaging/providers/telegram-bot/send.js", () => ({
-  ...actualTelegramSend,
-  sendTelegramReply: async (chatId: string, text: string) => {
-    telegramReplies.push({ chatId, text });
-    return acknowledgedSend([]);
-  },
-}));
-
+import { useTelegramRequests } from "../../../__tests__/helpers/telegram-requests.js";
+useTelegramRequests(async (method, body) => {
+  expect(method).toBe("sendMessage");
+  telegramReplies.push({
+    chatId: String(body.chat_id),
+    text: String(body.text),
+  });
+  return { message_id: 42 };
+});
 import type { BootstrapInterceptParams } from "./bootstrap-intercept.js";
 import { handleBootstrapIntercept } from "./bootstrap-intercept.js";
 

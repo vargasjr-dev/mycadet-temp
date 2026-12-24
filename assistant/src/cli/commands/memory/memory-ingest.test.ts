@@ -18,7 +18,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+import { captureTimeoutDelays } from "../../../__tests__/helpers/timeout-delays.js";
+const delays = captureTimeoutDelays();
 
 import { Command } from "commander";
 import { z } from "zod";
@@ -36,7 +41,6 @@ interface CapturedIpcCall {
   method: string;
 
   params?: any;
-  options?: { timeoutMs?: number; signal?: AbortSignal };
 }
 
 /** Every `cliIpcCall` invocation, in order. */
@@ -65,43 +69,6 @@ function defaultIpcHandler(_method: string, params?: any) {
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (
-    method: string,
-
-    params?: any,
-    options?: { timeoutMs?: number; signal?: AbortSignal },
-  ) => {
-    ipcCalls.push({ method, params, options });
-    return ipcHandler(method, params);
-  },
-  exitFromIpcResult: (r: { statusCode?: number }) => {
-    process.exitCode = r.statusCode === undefined ? 10 : 1;
-  },
-  // Mirrors the real exit-code matrix (cli-client.ts): no statusCode = 10
-  // (transport), 5xx = 3, 4xx = 2, otherwise 1.
-  exitCodeFromIpcResult: (r: { statusCode?: number }) => {
-    if (r.statusCode === undefined) {
-      return 10;
-    }
-    if (r.statusCode >= 500) {
-      return 3;
-    }
-    if (r.statusCode >= 400) {
-      return 2;
-    }
-    return 1;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import modules under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { registerMemoryIngestCommand } = await import("./memory-ingest.js");
 
@@ -151,6 +118,10 @@ function writeManifest(dir: string, count: number): string {
 
 beforeEach(() => {
   ipcCalls = [];
+  ipc.on("memory_ingest", ({ method, params }) => {
+    ipcCalls.push({ method, params });
+    return ipcHandler(method, params);
+  });
   ipcHandler = defaultIpcHandler;
   process.exitCode = 0;
 });
@@ -181,7 +152,7 @@ describe("registration", () => {
       expect(exitCode).toBe(0);
       expect(ipcCalls).toHaveLength(1);
       expect(ipcCalls[0].method).toBe("memory_ingest");
-      expect(ipcCalls[0].options!.timeoutMs).toBe(5 * 60 * 1000);
+      expect(delays).toContain(5 * 60 * 1000);
     });
   });
 });

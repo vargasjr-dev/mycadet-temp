@@ -1,15 +1,14 @@
 /**
  * CLI plumbing tests for `assistant inference send` and the `llm send` alias.
  *
- * The actual `sendMessage` call runs inside the daemon; the CLI shells out
- * via `cliIpcCall(...)`. Tests here cover pure CLI surface concerns: help
- * rendering, argument validation, and the no-message guard. They run
- * entirely inside the CLI process and need no daemon stub.
- *
- * The IPC client is mocked with canned responses so tests can assert the
- * request contract without opening an assistant socket.
+ * A temporary socket serves daemon responses so the tests exercise the real IPC client.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { useCliRequests } from "../../__tests__/requests-mock.js";
+const ipc = useCliRequests();
+import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
+const delays = captureTimeoutDelays();
 
 import { Command } from "commander";
 
@@ -24,7 +23,6 @@ useStdin(() => mockStdinContent);
 let lastIpcCall: {
   method: string;
   params?: Record<string, unknown>;
-  options?: { timeoutMs?: number };
 } | null = null;
 let mockIpcResult: {
   ok: boolean;
@@ -38,17 +36,6 @@ let mockIpcResult: {
     usage: { inputTokens: 3, outputTokens: 4 },
   },
 };
-
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (
-    method: string,
-    params?: Record<string, unknown>,
-    options?: { timeoutMs?: number },
-  ) => {
-    lastIpcCall = { method, params, options };
-    return mockIpcResult;
-  },
-}));
 
 const { registerInferenceCommand } = await import("./inference.js");
 
@@ -119,6 +106,10 @@ async function runCommand(
 beforeEach(() => {
   mockStdinContent = null;
   lastIpcCall = null;
+  ipc.on(/.*/, ({ method, params }) => {
+    lastIpcCall = { method, params };
+    return mockIpcResult;
+  });
   mockIpcResult = {
     ok: true,
     result: {
@@ -294,7 +285,7 @@ describe("--timeout-seconds", () => {
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout).ok).toBe(true);
     expect(lastIpcCall!.method).toBe("inference_send");
-    expect(lastIpcCall!.options!.timeoutMs).toBe(32 * 60 * 1000);
+    expect(delays).toContain(32 * 60 * 1000);
   });
 
   test("passes custom timeout to IPC call", async () => {
@@ -308,7 +299,7 @@ describe("--timeout-seconds", () => {
 
     expect(exitCode).toBe(0);
     expect(lastIpcCall!.method).toBe("inference_send");
-    expect(lastIpcCall!.options!.timeoutMs).toBe(300_000);
+    expect(delays).toContain(300_000);
   });
 
   test("errors on invalid timeout value", async () => {

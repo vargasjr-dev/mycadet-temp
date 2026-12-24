@@ -7,63 +7,71 @@
  * target, and approval notifications carry the typed-command instructions
  * because nothing ingests component presses yet.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 const dmOpens: string[] = [];
 const sendCalls: Array<{
   channelId: string;
   text: string;
-  approval?: { requestId: string } | undefined;
+  components?: unknown;
 }> = [];
 const editCalls: Array<{ channelId: string; messageId: string; text: string }> =
   [];
 
-// Spread the actual module: the real send.js is imported below for its
-// error class and transitively needs api.js's other named exports.
-const actualApi = await import("../messaging/providers/discord/api.js");
-mock.module("../messaging/providers/discord/api.js", () => ({
-  ...actualApi,
-  openDiscordDmChannel: async (userId: string) => {
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { resetDiscordDmChannelCache } from "../messaging/providers/discord/api.js";
+import { credentialKey } from "../security/credential-key.js";
+useWorkspaceDatabase();
+beforeEach(() => {
+  resetDiscordDmChannelCache();
+  useMemorySecureKeys({
+    [credentialKey("discord_channel", "bot_token")]: "discord-test",
+    [credentialKey("slack_channel", "bot_token")]: "xoxb-test",
+  });
+  const http = mockHttp();
+  http.on("/users/@me/channels", ({ body }) => {
+    const userId = String(jsonObjectSchema.parse(body).recipient_id);
     dmOpens.push(userId);
-    return `dm-for-${userId}`;
-  },
-}));
+    return Response.json({ id: "dm-for-" + userId });
+  });
+  http.on(/discord.com.*\/messages/, ({ url, method, body }) => {
+    const { content, components } = jsonObjectSchema.parse(body);
 
-const { acknowledgedSend } =
-  await import("../messaging/providers/send-result.js");
-const actualSend = await import("../messaging/providers/discord/send.js");
-const actualDiscordSend =
-  await import("../messaging/providers/discord/send.js");
-mock.module("../messaging/providers/discord/send.js", () => ({
-  ...actualDiscordSend,
-  ...actualSend,
-  sendDiscordReply: async (
-    target: { channelId: string },
-    text: string,
-    approval?: { requestId: string },
-  ) => {
-    if (approval && failRichSends) {
-      throw failRichSends === "partial"
-        ? new actualSend.DiscordPartialSendError(
-            new Error("final chunk rejected"),
-            2,
-            "tail of the card",
-            "1500",
-          )
-        : new Error("simulated component rejection");
+    const channel = url.split("/channels/")[1]!.split("/")[0]!;
+    if (method === "PATCH") {
+      editCalls.push({
+        channelId: channel,
+        messageId: new URL(url).pathname.split("/").at(-1)!,
+        text: String(content),
+      });
+    } else {
+      if (components && failRichSends) {
+        return Response.json(
+          { message: "component rejection" },
+          { status: 400 },
+        );
+      }
+      sendCalls.push({ channelId: channel, text: String(content), components });
     }
-    sendCalls.push({ channelId: target.channelId, text, approval });
-    return acknowledgedSend([String(2000 + sendCalls.length)]);
-  },
-  editDiscordMessage: async (
-    target: { channelId: string },
-    messageId: string,
-    text: string,
-  ) => {
-    editCalls.push({ channelId: target.channelId, messageId, text });
-  },
-}));
-
+    return Response.json({ id: String(2000 + sendCalls.length) });
+  });
+  http.on("chat.postMessage", ({ body }) => {
+    const data = jsonObjectSchema.parse(body);
+    sendCallsNotificationSlackAdapter.push({
+      chatId: String(data.channel),
+      text: String(data.text),
+      options: data,
+    });
+    return Response.json({
+      ok: true,
+      ts: String(1700000000 + sendCallsNotificationSlackAdapter.length),
+      channel: data.channel,
+    });
+  });
+});
 import type { ChannelDeliveryPayload, ChannelDestination } from "./types.js";
 
 const { DiscordAdapter } = await import("./adapters/discord.js");
@@ -94,7 +102,7 @@ function makeDestination(
   };
 }
 
-let failRichSends: boolean | "partial" = false;
+let failRichSends: boolean = false;
 
 beforeEach(() => {
   dmOpens.length = 0;
@@ -131,16 +139,20 @@ describe("DiscordAdapter.send", () => {
 
     expect(result.success).toBe(true);
     expect(sendCalls).toHaveLength(1);
-    expect(sendCalls[0].approval?.requestId).toBe("req-1");
+    expect(JSON.stringify(sendCalls[0].components)).toContain("req-1");
     // The rich card carries no typed-command tail; buttons are the controls.
     expect(sendCalls[0].text).not.toContain("Reply");
   });
 
   test("a mid-card failure completes the card instead of replaying it", async () => {
-    failRichSends = "partial";
+    failRichSends = true;
     const adapter = new DiscordAdapter();
     const result = await adapter.send(
       makePayload({
+        copy: {
+          title: "Heads up",
+          body: "a".repeat(2100) + "tail of the card",
+        },
         approvalContext: {
           requestId: "req-1",
           actions: [{ id: "approve_once", label: "Approve once" }],
@@ -151,12 +163,13 @@ describe("DiscordAdapter.send", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls).toHaveLength(2);
+    expect(sendCalls[0].text).not.toContain("tail of the card");
     // Only the undelivered remainder goes out, with the typed instructions;
     // the delivered chunks are never sent twice.
-    expect(sendCalls[0].approval).toBeUndefined();
-    expect(sendCalls[0].text).toContain("tail of the card");
-    expect(sendCalls[0].text).toContain('Reply "approve" or "reject"');
+    expect(sendCalls[1].components).toBeUndefined();
+    expect(sendCalls[1].text).toContain("tail of the card");
+    expect(sendCalls[1].text).toContain('Reply "approve" or "reject"');
   });
 
   test("a failed rich delivery falls back to the typed-command card", async () => {
@@ -175,7 +188,7 @@ describe("DiscordAdapter.send", () => {
 
     expect(result.success).toBe(true);
     expect(sendCalls).toHaveLength(1);
-    expect(sendCalls[0].approval).toBeUndefined();
+    expect(sendCalls[0].components).toBeUndefined();
     expect(sendCalls[0].text).toContain(
       'Reply "approve" or "reject" to decide.',
     );
@@ -200,7 +213,7 @@ describe("DiscordAdapter.send", () => {
     expect(sendCalls).toHaveLength(1);
     // No buttons to draw, so no components are attempted and the
     // instruction joins the text.
-    expect(sendCalls[0].approval).toBeUndefined();
+    expect(sendCalls[0].components).toBeUndefined();
     expect(sendCalls[0].text).toEndWith(
       'Reference code: DEF456. Reply "DEF456 <your answer>".',
     );
@@ -272,10 +285,6 @@ const sendCallsNotificationSlackAdapter: Array<{
   options: Record<string, unknown> | undefined;
 }> = [];
 
-const actualSendNotificationSlackAdapter =
-  await import("../messaging/providers/slack/send.js");
-const actualSlackSend = await import("../messaging/providers/slack/send.js");
-
 const { SlackAdapter } = await import("./adapters/slack.js");
 
 function makePayloadNotificationSlackAdapter(
@@ -326,9 +335,9 @@ describe("SlackAdapter.send", () => {
     expect(result.success).toBe(true);
     expect(sendCallsNotificationSlackAdapter).toHaveLength(1);
     // No buttons to draw, so no card: text, with the instruction appended.
-    expect(
-      sendCallsNotificationSlackAdapter[0]?.options?.blocks,
-    ).toBeUndefined();
+    expect(sendCallsNotificationSlackAdapter[0]?.options?.blocks).toMatchObject(
+      [{ type: "markdown" }],
+    );
     expect(sendCallsNotificationSlackAdapter[0]?.text).toBe(
       'What time works?\n\nReference code: DEF456. Reply "DEF456 <your answer>".',
     );
@@ -371,26 +380,8 @@ describe("SlackAdapter.send", () => {
     expect(sendCallsNotificationSlackAdapter).toHaveLength(1);
     expect(sendCallsNotificationSlackAdapter[0]?.options?.blocks).toBeDefined();
     expect(sendCallsNotificationSlackAdapter[0]?.text).not.toContain("ABC123");
-    // The send layer keeps the approval so a rejected card can retry as
-    // text with the instruction re-attached.
     expect(
-      sendCallsNotificationSlackAdapter[0]?.options?.approval,
-    ).toHaveProperty("requestId", "req-q-1");
+      JSON.stringify(sendCallsNotificationSlackAdapter[0]?.options?.blocks),
+    ).toContain("req-q-1");
   });
 });
-
-mock.module("../messaging/providers/slack/send.js", () => ({
-  ...actualSlackSend,
-  ...actualSendNotificationSlackAdapter,
-  sendSlackReply: async (
-    chatId: string,
-    text: string,
-    options?: Record<string, unknown>,
-  ) => {
-    sendCallsNotificationSlackAdapter.push({ chatId, text, options });
-    return {
-      ts: String(1700000000 + sendCallsNotificationSlackAdapter.length),
-      channel: chatId,
-    };
-  },
-}));

@@ -24,25 +24,19 @@ const SLACK_CHANNEL_ID = "C0VERDICT";
 // guardian-delivery reads, or member-verdict cache writes.
 // ---------------------------------------------------------------------------
 
+import { useTestDatabases } from "../../../__tests__/helpers/test-database.js";
+// Leave the contacts tables absent so a local lookup fails instead of
+// quietly returning an empty result on a verdict-only path.
+const open = useTestDatabases();
+beforeEach(() => {
+  open("main");
+});
 const gateway = useGatewayRequests();
 
-let setMemberVerdictCalls = 0;
-mock.module("../../member-verdict-cache.js", () => ({
-  setMemberVerdict: () => {
-    setMemberVerdictCalls++;
-  },
-  getCachedMemberAcl: () => undefined,
-  __resetMemberVerdictCacheForTest: () => {},
-}));
-
-// Local contact store must not be consulted — verdict-only classification.
-let contactLookups = 0;
-mock.module("../../../contacts/contact-store.js", () => ({
-  findContactByAddress: () => {
-    contactLookups++;
-    return null;
-  },
-}));
+import {
+  __resetMemberVerdictCacheForTest,
+  getCachedMemberAcl,
+} from "../../member-verdict-cache.js";
 
 // ---------------------------------------------------------------------------
 // Downstream side-effect stubs
@@ -232,8 +226,8 @@ function expectDropped(result: Record<string, unknown>): void {
 }
 
 function resetHarness(): void {
-  setMemberVerdictCalls = 0;
-  contactLookups = 0;
+  __resetMemberVerdictCacheForTest();
+
   recordInboundCalls = [];
   inboundStore.clear();
   outboundTargetConversationId = null;
@@ -633,7 +627,7 @@ describe("reaction intercept consumes the stamped verdict directly", () => {
     expectDropped(result);
   });
 
-  test("classification is verdict-only: no IPC, cache, or local-store reads", async () => {
+  test("classification is verdict-only: no IPC or member cache writes", async () => {
     await handleReactionIntercept(
       buildParams({
         rawSenderId: GUARDIAN_USER_ID,
@@ -649,8 +643,9 @@ describe("reaction intercept consumes the stamped verdict directly", () => {
 
     expect(gateway.calls()).toEqual([]);
     expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
-    expect(setMemberVerdictCalls).toBe(0);
-    expect(contactLookups).toBe(0);
+    for (const actor of [GUARDIAN_USER_ID, MEMBER_USER_ID]) {
+      expect(getCachedMemberAcl("slack", actor)).toBeUndefined();
+    }
   });
 });
 
