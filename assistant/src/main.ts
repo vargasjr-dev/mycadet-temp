@@ -27,11 +27,11 @@ import {
 import { emitError } from "./daemon/startup-error.js";
 import { startHeartbeatService } from "./heartbeat/heartbeat-service.js";
 import { startCliIpcServer } from "./ipc/assistant-server.js";
+import { startLiveVoiceManager } from "./live-voice/live-voice-manager.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
-import { ensurePromptFiles } from "./prompts/system-prompt.js";
 import { initializeProviders } from "./providers/registry.js";
 import { startRouteHost } from "./routes/control.js";
 import { startChannelRetrySweep } from "./runtime/channel-retry-sweep.js";
@@ -47,8 +47,7 @@ import { getLogger } from "./util/logger.js";
 import { startWatcherEngine } from "./watcher/watcher-store.js";
 import { startWorkflowManager } from "./workflows/run-manager.js";
 import { startCommitEnrichmentService } from "./workspace/commit-message-enrichment-service.js";
-import { startWorkspaceMigrations } from "./workspace/migrations/start.js";
-import { startWorkspace } from "./workspace/start.js";
+import { startWorkspaceMigrations } from "./workspace/start.js";
 
 const log = getLogger("main");
 
@@ -59,21 +58,20 @@ async function main(): Promise<void> {
   const shutdownTasks: StopTask[] = [];
   installShutdownHandlers(shutdownTasks);
 
-  // The PID stays published until all other tasks have drained.
   const tasks: Task[] = [
     startPidFile,
-    startWorkspace,
-    startBrowserManager,
-    // Serve health probes while migrations run. Drain HTTP before SQLite.
+    // Bind early for health probes while migrations run.
     startRuntimeHttpServer,
-    ensurePromptFiles,
     startWorkspaceMigrations,
+    startBrowserManager,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
     // The monitor commits pending workspace changes after conversations drain.
     startMonitoring,
     startConversationStore,
+    // Closing a voice session can save pending outcomes to its conversation.
+    startLiveVoiceManager,
     initializePlugins,
     initializeProviders,
     syncWorkspaceIdentityToPlatform,

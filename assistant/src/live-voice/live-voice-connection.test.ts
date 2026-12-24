@@ -4,7 +4,10 @@ import {
   createLiveVoiceConnection,
   type LiveVoiceConnection,
 } from "./live-voice-connection.js";
-import { setLiveVoiceSessionManagerForTesting } from "./live-voice-manager.js";
+import {
+  setLiveVoiceSessionManagerForTesting,
+  startLiveVoiceManager,
+} from "./live-voice-manager.js";
 import {
   type LiveVoiceSession,
   type LiveVoiceSessionCloseReason,
@@ -93,6 +96,15 @@ afterEach(() => {
 });
 
 describe("createLiveVoiceConnection", () => {
+  test("daemon cleanup releases a session opened after startup", async () => {
+    const stop = startLiveVoiceManager();
+    const { manager, sessions } = installFakeManager();
+    await createConnection().connection.handleMessage(START_MESSAGE);
+    await stop();
+    expect(sessions[0]?.closeReasons).toEqual(["manager_shutdown"]);
+    expect(manager.activeSessionId).toBeNull();
+  });
+
   test("accepts a start frame and emits the session's ready frame", async () => {
     const { sessions } = installFakeManager();
     const { connection, frames } = createConnection();

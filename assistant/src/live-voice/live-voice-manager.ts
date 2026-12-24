@@ -38,6 +38,12 @@ function isLiveVoiceSessionFactory(
 let manager: LiveVoiceSessionManager | null = null;
 let bundledSessionFactory: LiveVoiceSessionFactory | null = null;
 
+export function startLiveVoiceManager(): () => Promise<void> {
+  return async () => {
+    await manager?.endActiveSession("manager_shutdown");
+  };
+}
+
 export function deliverSubagentNotificationToLiveVoice(
   conversationId: string,
   notification: SubagentParentNotification,
