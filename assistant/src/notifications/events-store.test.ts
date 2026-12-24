@@ -10,99 +10,18 @@
  * not a notification — counting it would suppress the fallback in exactly the
  * case it exists for.
  */
-
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { eq } from "drizzle-orm";
-
-import { getDb } from "../persistence/db-connection.js";
-import { initializeDb } from "../persistence/db-init.js";
 import {
-  notificationDecisions,
-  notificationDeliveries,
-  notificationEvents,
-} from "../persistence/schema/notifications.js";
-import { createDecision } from "./decisions-store.js";
-import { createDelivery } from "./deliveries-store.js";
-import { createEvent, hasNotifiedSourceContextSince } from "./events-store.js";
-import type { NotificationDeliveryStatus } from "./types.js";
+  clearSignals,
+  seedSignalAt,
+} from "../__tests__/helpers/notifications.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { hasNotifiedSourceContextSince } from "./events-store.js";
 
 await initializeDb();
-
 const CONVERSATION_ID = "conv-schedule-run";
-
-beforeEach(() => {
-  getDb().delete(notificationDeliveries).run();
-  getDb().delete(notificationDecisions).run();
-  getDb().delete(notificationEvents).run();
-});
-
-/**
- * How far the seeded signal got through the pipeline.
- *
- * - `no-verdict`: the event row exists and nothing else — the pipeline threw
- *   before the decision stage.
- * - `declined`: the engine decided not to notify.
- * - a delivery status: the engine said notify and dispatch recorded a delivery
- *   in that state.
- */
-type SeedOutcome = "no-verdict" | "declined" | NotificationDeliveryStatus;
-
-/**
- * Seed a signal and backdate its event: `createEvent` stamps `Date.now()`, but
- * the `since` cases turn entirely on where a row sits relative to a run's start.
- */
-function seedSignalAt(
-  sourceContextId: string,
-  createdAt: number,
-  outcome: SeedOutcome = "sent",
-  sourceEventName = "assistant.share",
-): void {
-  const eventId = crypto.randomUUID();
-  createEvent({
-    id: eventId,
-    sourceEventName,
-    sourceChannel: "assistant_tool",
-    sourceContextId,
-    attentionHints: {
-      requiresAction: false,
-      urgency: "low",
-      isAsyncBackground: true,
-      visibleInSourceNow: false,
-    },
-    payload: { requestedMessage: "sent by the run itself" },
-  });
-  getDb()
-    .update(notificationEvents)
-    .set({ createdAt })
-    .where(eq(notificationEvents.id, eventId))
-    .run();
-
-  if (outcome === "no-verdict") {
-    return;
-  }
-  const decision = createDecision({
-    id: crypto.randomUUID(),
-    notificationEventId: eventId,
-    shouldNotify: outcome !== "declined",
-    selectedChannels: outcome === "declined" ? [] : ["cadet"],
-    reasoningSummary: "test",
-    confidence: 1,
-    fallbackUsed: false,
-  });
-  if (outcome === "declined") {
-    return;
-  }
-  createDelivery({
-    id: crypto.randomUUID(),
-    notificationDecisionId: decision.id,
-    channel: "cadet",
-    destination: "cadet",
-    status: outcome,
-    attempt: 1,
-  });
-}
-
+beforeEach(clearSignals);
 describe("hasNotifiedSourceContextSince", () => {
   const runStartedAt = 1_700_000_000_000;
 

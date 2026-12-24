@@ -6,32 +6,17 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
-
-let oauthConnectionStore: Record<string, { id: string; status: string }> = {};
-
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  ensureManualTokenConnection: async (provider: string) => {
-    oauthConnectionStore[provider] = {
-      id: `conn-${provider}`,
-      status: "active",
-    };
-  },
-  removeManualTokenConnection: (provider: string) => {
-    delete oauthConnectionStore[provider];
-  },
-  syncManualTokenConnection: async () => {},
-}));
-
-const originalFetch = globalThis.fetch;
 
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
+import { startOAuthProviders } from "../../oauth/start.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
 import * as secureKeys from "../../security/secure-keys.js";
@@ -44,6 +29,11 @@ import {
   getDiscordChannelConfig,
   setDiscordChannelConfig,
 } from "./config-discord-channel.js";
+
+await initializeDb();
+startOAuthProviders();
+
+const originalFetch = globalThis.fetch;
 
 // The awaited catalog write needs a live CES record backend.
 const cesSession = startTestCesRecordServer();
@@ -94,7 +84,7 @@ const secureStorePath = join(testDir, "discord-config-keys.enc");
 const metadataPath = join(testDir, "discord-config-metadata.json");
 
 beforeEach(() => {
-  oauthConnectionStore = {};
+  removeManualTokenConnection("discord_channel");
   setConfig("discord", {});
   rmSync(secureStorePath, { force: true });
   rmSync(metadataPath, { force: true });

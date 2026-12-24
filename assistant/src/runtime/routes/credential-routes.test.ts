@@ -3,6 +3,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "../../oauth/manual-token-connection.js";
+import { getConnectionByProvider } from "../../oauth/oauth-store.js";
+import { startOAuthProviders } from "../../oauth/start.js";
 import type { CredentialMetadata } from "../../tools/credentials/metadata-store.js";
 import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
 
@@ -13,7 +20,7 @@ import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
 let metadataStore: Map<string, CredentialMetadata>;
 let syncedServices: string[];
 let syncRejects: boolean;
-let disconnectedProviders: string[];
+
 let credentialIdCounter: number;
 let scrubbedValues: string[];
 let liveRecordsUnreachable: boolean;
@@ -34,7 +41,6 @@ function seedKey(service: string, field: string): string {
 // The REAL secure-keys module pinned to a faultable memory backend; the
 // unreachable toggle simulates a dead vault. Real credentialKey format
 // ("credential/<service>/<field>") applies to every seed.
-import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 
 const { store: secureStore, setAllUnreachable } = useFaultableSecureKeyMap();
 
@@ -93,15 +99,6 @@ mock.module("../../oauth/manual-token-connection.js", () => ({
   }),
 }));
 
-mock.module("../../oauth/oauth-store.js", () => ({
-  listConnections: mock(() => []),
-  getConnectionByProvider: mock(() => undefined),
-  disconnectOAuthProvider: mock(async (provider: string) => {
-    disconnectedProviders.push(provider);
-    return "not-found";
-  }),
-}));
-
 mock.module("../../daemon/credential-transcript-scrub.js", () => ({
   scrubStoredCredentialFromTranscripts: mock(async (value: string) => {
     scrubbedValues.push(value);
@@ -131,6 +128,7 @@ import {
 // created here: the refusal is covered by
 // runtime/routes/__tests__/credential-delete-in-use.test.ts.
 await initializeDb();
+startOAuthProviders();
 
 const setRoute = ROUTES.find((r) => r.operationId === "credentials_set");
 const listRoute = ROUTES.find((r) => r.operationId === "credentials_list");
@@ -153,7 +151,7 @@ describe("credentials routes", () => {
     metadataStore = new Map();
     syncedServices = [];
     syncRejects = false;
-    disconnectedProviders = [];
+    removeManualTokenConnection("slack_channel");
     credentialIdCounter = 0;
     scrubbedValues = [];
     liveRecordsUnreachable = false;
@@ -1083,6 +1081,7 @@ describe("credentials routes", () => {
        * user_token removes that secret without disconnecting the provider, so
        * the integration's connected state does not flap.
        */
+      await ensureManualTokenConnection("slack_channel");
       // GIVEN a connected Slack channel with bot, app, and user tokens
       secureStore.set(seedKey("slack_channel", "bot_token"), "xoxb-bot");
       secureStore.set(seedKey("slack_channel", "app_token"), "xapp-app");
@@ -1110,7 +1109,7 @@ describe("credentials routes", () => {
       expect(secureStore.has(seedKey("slack_channel", "app_token"))).toBe(true);
 
       // AND the OAuth provider is never disconnected
-      expect(disconnectedProviders).not.toContain("slack_channel");
+      expect(getConnectionByProvider("slack_channel")).toBeDefined();
     });
 
     test("rejects deleting an absent Slack user_token without disconnecting the provider", async () => {
@@ -1120,6 +1119,7 @@ describe("credentials routes", () => {
        * reported as an internal storage error, and it must still skip the
        * OAuth teardown so a connected channel's bot + app tokens are untouched.
        */
+      await ensureManualTokenConnection("slack_channel");
       // GIVEN a connected Slack channel with only bot + app tokens (no user_token)
       secureStore.set(seedKey("slack_channel", "bot_token"), "xoxb-bot");
       secureStore.set(seedKey("slack_channel", "app_token"), "xapp-app");
@@ -1135,7 +1135,7 @@ describe("credentials routes", () => {
       // AND the bot + app tokens remain and the provider is never disconnected
       expect(secureStore.has(seedKey("slack_channel", "bot_token"))).toBe(true);
       expect(secureStore.has(seedKey("slack_channel", "app_token"))).toBe(true);
-      expect(disconnectedProviders).not.toContain("slack_channel");
+      expect(getConnectionByProvider("slack_channel")).toBeDefined();
     });
 
     test("disconnects the provider when a connection-critical Slack token is deleted", async () => {
@@ -1143,6 +1143,7 @@ describe("credentials routes", () => {
        * Deleting a token that powers the Socket Mode connection (bot_token)
        * follows the generic path, which tears down the OAuth connection.
        */
+      await ensureManualTokenConnection("slack_channel");
       // GIVEN a stored Slack bot_token
       secureStore.set(seedKey("slack_channel", "bot_token"), "xoxb-bot");
 
@@ -1152,7 +1153,7 @@ describe("credentials routes", () => {
       });
 
       // THEN the generic path disconnects the provider
-      expect(disconnectedProviders).toContain("slack_channel");
+      expect(getConnectionByProvider("slack_channel")).toBeUndefined();
     });
 
     test("rejects deleting a credential that does not exist", async () => {

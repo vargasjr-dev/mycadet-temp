@@ -31,6 +31,7 @@ import { beforeAll } from "bun:test";
 import { z } from "zod";
 
 import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
+import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -336,25 +337,7 @@ mock.module("../config/llm-context-resolution.js", () => ({
   },
 }));
 
-let mockDiskPressureStatus: DiskPressureStatus = {
-  enabled: false,
-  state: "disabled",
-  locked: false,
-  acknowledged: false,
-  overrideActive: false,
-  effectivelyLocked: false,
-  lockId: null,
-  usagePercent: null,
-  thresholdPercent: 95,
-  path: null,
-  lastCheckedAt: null,
-  blockedCapabilities: [],
-  error: null,
-};
-
-mock.module("../daemon/disk-pressure-guard.js", () => ({
-  getDiskPressureStatus: () => mockDiskPressureStatus,
-}));
+const lockDisk = useDiskPressure();
 
 const recordRequestLogCalls: Array<{
   conversationId: string;
@@ -743,21 +726,6 @@ beforeEach(() => {
   mockGetConversationOverrideProfile = (conversationId) =>
     mockConversationOverrideProfiles.get(conversationId);
   mockEffectiveContextWindow = { maxInputTokens: 200_000 };
-  mockDiskPressureStatus = {
-    enabled: false,
-    state: "disabled",
-    locked: false,
-    acknowledged: false,
-    overrideActive: false,
-    effectivelyLocked: false,
-    lockId: null,
-    usagePercent: null,
-    thresholdPercent: 95,
-    path: null,
-    lastCheckedAt: null,
-    blockedCapabilities: [],
-    error: null,
-  };
 });
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -885,21 +853,7 @@ describe("wakeAgentForOpportunity", () => {
   });
 
   test("blocks background wakes during disk pressure before marking processing", async () => {
-    mockDiskPressureStatus = {
-      enabled: true,
-      state: "critical",
-      locked: true,
-      acknowledged: true,
-      overrideActive: false,
-      effectivelyLocked: true,
-      lockId: "disk-pressure-test",
-      usagePercent: 98,
-      thresholdPercent: 95,
-      path: "/",
-      lastCheckedAt: "2026-05-05T00:00:00.000Z",
-      blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-      error: null,
-    };
+    await lockDisk();
     const conversation = makeWakeConversation({
       isProcessing: true,
       scriptedAssistant: {
@@ -930,21 +884,7 @@ describe("wakeAgentForOpportunity", () => {
   });
 
   test("blocks trusted-contact direct wakes during disk pressure", async () => {
-    mockDiskPressureStatus = {
-      enabled: true,
-      state: "critical",
-      locked: true,
-      acknowledged: true,
-      overrideActive: false,
-      effectivelyLocked: true,
-      lockId: "disk-pressure-test",
-      usagePercent: 98,
-      thresholdPercent: 95,
-      path: "/",
-      lastCheckedAt: "2026-05-05T00:00:00.000Z",
-      blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-      error: null,
-    };
+    await lockDisk();
     const conversation = makeWakeConversation({ scriptedAssistant: null });
 
     const result = await wakeAgentForOpportunity(
@@ -965,21 +905,7 @@ describe("wakeAgentForOpportunity", () => {
   });
 
   test("forwards a guardian trust snapshot for explicit local-owner cleanup-mode wakes", async () => {
-    mockDiskPressureStatus = {
-      enabled: true,
-      state: "critical",
-      locked: true,
-      acknowledged: true,
-      overrideActive: false,
-      effectivelyLocked: true,
-      lockId: "disk-pressure-test",
-      usagePercent: 98,
-      thresholdPercent: 95,
-      path: "/",
-      lastCheckedAt: "2026-05-05T00:00:00.000Z",
-      blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-      error: null,
-    };
+    await lockDisk();
     const conversation = makeWakeConversation({ scriptedAssistant: null });
 
     const result = await wakeAgentForOpportunity(

@@ -9,16 +9,17 @@
  *   - IPC error sets non-zero exit code
  *   - No text provided exits with code 1 without calling IPC
  */
-
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { useStdin } from "../../__tests__/helpers/stdin.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { registerTtsCommand } from "./tts.js";
 
 const ipc = useCliRequests();
 
@@ -38,23 +39,7 @@ let ipcResponders: Record<
   { ok: boolean; result?: unknown; error?: string }
 > = {};
 
-/** Controls whether stdin mock returns text or throws. */
-let stdinReturnsText = false;
-
-// Stdin is read via fd 0 through the shared helper, never by reopening
-// "/dev/stdin" (which fails ENXIO for pipe read-ends).
-mock.module("../../util/read-stdin.js", () => ({
-  STDIN_FD: 0,
-  readStdinSync: () => {
-    if (stdinReturnsText) {
-      return "piped text";
-    }
-    throw new Error("stdin unavailable");
-  },
-}));
-
-const { registerTtsCommand } = await import("./tts.js");
-
+useStdin(() => null);
 // ---------------------------------------------------------------------------
 // Test helpers
 // ---------------------------------------------------------------------------
@@ -138,7 +123,7 @@ beforeEach(() => {
     ok: true,
     result: { audioBase64: "dGVzdA==", contentType: "audio/mpeg" },
   };
-  stdinReturnsText = false;
+
   process.exitCode = 0;
 });
 
@@ -273,7 +258,6 @@ describe("tts synthesize — IPC error", () => {
 
 describe("tts synthesize — no text", () => {
   test("no text provided exits code 1 without calling IPC", async () => {
-    // stdinReturnsText is false (default), so stdin reading will throw.
     const { exitCode } = await runCommand(["tts", "synthesize"]);
 
     expect(exitCode).toBe(1);

@@ -26,7 +26,6 @@ import {
 
 const state: {
   embedCalls: Array<{ inputs: unknown[] }>;
-  sparseCalls: string[];
   embedReturn: number[][];
   dimensionAvailable: boolean;
   queryResponses: {
@@ -41,11 +40,11 @@ const state: {
     collection: string;
     using: string;
     limit: number;
+    query: unknown;
     filter: unknown;
   }>;
 } = {
   embedCalls: [],
-  sparseCalls: [],
   embedReturn: [[0.1, 0.2, 0.3]],
   dimensionAvailable: true,
   // Programmable Qdrant query response — one entry per `using` channel,
@@ -76,24 +75,7 @@ mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
   },
 }));
 
-// `sim.ts` builds the query-side sparse vector via BM25's
-// `generateBm25QueryEmbedding`. Wrap it to record the call text, then
-// delegate to the real implementation so the resulting sparse vector is
-// well-formed. Capture the function reference *before* registering the
-// mock — ESM live bindings resolve through the namespace at call time, so
-// `realSparseBm25.fn(...)` after `mock.module` would route into the
-// mocked version and recurse.
-const realSparseBm25 = await import("./sparse-bm25.js");
-const realGenerateBm25QueryEmbedding =
-  realSparseBm25.generateBm25QueryEmbedding;
-mock.module("./sparse-bm25.js", () => ({
-  ...realSparseBm25,
-  generateBm25QueryEmbedding: (text: string) => {
-    state.sparseCalls.push(text);
-    return realGenerateBm25QueryEmbedding(text);
-  },
-}));
-
+import { generateBm25QueryEmbedding } from "./sparse-bm25.js";
 class QdrantResponses {
   async collectionExists(_name: string) {
     // The v2 qdrant module's readiness cache latches on the first call,
@@ -108,12 +90,13 @@ class QdrantResponses {
   }
   async query(
     name: string,
-    params: { using: string; limit: number; filter?: unknown },
+    params: { using: string; limit: number; query: unknown; filter?: unknown },
   ) {
     state.queryCalls.push({
       collection: name,
       using: params.using,
       limit: params.limit,
+      query: params.query,
       filter: params.filter,
     });
     // Both `dense` and `summary_dense` consume from the dense queue (and
@@ -136,7 +119,6 @@ const { _resetMemoryV2QdrantForTests } = await import("./qdrant.js");
 
 function resetState(): void {
   state.embedCalls.length = 0;
-  state.sparseCalls.length = 0;
   state.embedReturn = [[0.1, 0.2, 0.3]];
   state.dimensionAvailable = true;
   state.queryResponses.dense.length = 0;
@@ -347,7 +329,6 @@ describe("simBatch", () => {
 
     expect(out.size).toBe(0);
     expect(state.embedCalls).toHaveLength(0);
-    expect(state.sparseCalls).toHaveLength(0);
     expect(state.queryCalls).toHaveLength(0);
   });
 
@@ -359,12 +340,10 @@ describe("simBatch", () => {
 
     for (const text of ["", "   ", "\n\n"]) {
       state.embedCalls.length = 0;
-      state.sparseCalls.length = 0;
       state.queryCalls.length = 0;
       const out = await simBatch(text, ["alice-vscode"], config);
       expect(out.size).toBe(0);
       expect(state.embedCalls).toHaveLength(0);
-      expect(state.sparseCalls).toHaveLength(0);
       expect(state.queryCalls).toHaveLength(0);
     }
   });
@@ -510,7 +489,7 @@ describe("simBatch", () => {
     expect(out.get("sparse-only-page")).toBeCloseTo(1.0, 6);
   });
 
-  test("embeds the query text exactly once via dense + sparse backends", async () => {
+  test("sends the query to the dense backend once and both sparse channels", async () => {
     const config = configWithWeights(0.7, 0.3);
     stageHybridResponse([]);
 
@@ -518,7 +497,13 @@ describe("simBatch", () => {
 
     expect(state.embedCalls).toHaveLength(1);
     expect(state.embedCalls[0].inputs).toEqual(["hello world"]);
-    expect(state.sparseCalls).toEqual(["hello world"]);
+    const sparse = state.queryCalls.filter((call) =>
+      call.using.endsWith("sparse"),
+    );
+    expect(sparse.map((call) => call.query)).toEqual([
+      generateBm25QueryEmbedding("hello world"),
+      generateBm25QueryEmbedding("hello world"),
+    ]);
   });
 
   test("takes max(body, summary) per slug — summary higher than body wins", async () => {

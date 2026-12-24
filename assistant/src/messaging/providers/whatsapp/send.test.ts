@@ -2,8 +2,13 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { ApprovalUIMetadata } from "@mycadet/gateway-client";
 
+import { useAttachments } from "../../../__tests__/helpers/attachments.js";
+import { initializeDb } from "../../../persistence/db-init.js";
 import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import type { CallbackContext } from "../channel-transport.js";
+
+await initializeDb();
+const { storeHolds, watchReads } = useAttachments();
 
 // The Cloud API answers every accepted send with the id it assigned. The stubs
 // hand back a fresh id per call so the tests can tell which post each id
@@ -21,9 +26,6 @@ const mediaMessages: Array<{
 }> = [];
 // Filenames whose upload the stubbed Cloud API rejects.
 const rejectUploadOf = new Set<string>();
-// Bytes the stubbed attachment store holds, keyed by attachment id.
-let storeContents: Record<string, Buffer> = {};
-const storeReads: string[] = [];
 
 function apiResult() {
   if (respondWithoutIds) {
@@ -67,13 +69,6 @@ mock.module("./api.js", () => ({
   },
 }));
 
-mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentContent: (attachmentId: string) => {
-    storeReads.push(attachmentId);
-    return storeContents[attachmentId] ?? null;
-  },
-}));
-
 const { sendWhatsAppAttachments, sendWhatsAppReply } =
   await import("./send.js");
 const { whatsappTransport } = await import("./transport.js");
@@ -94,8 +89,6 @@ beforeEach(() => {
   uploads.length = 0;
   mediaMessages.length = 0;
   rejectUploadOf.clear();
-  storeContents = {};
-  storeReads.length = 0;
 });
 
 describe("sendWhatsAppReply acknowledged ids", () => {
@@ -193,11 +186,11 @@ describe("sendWhatsAppAttachments", () => {
     sent.filter((s) => s.kind === "text").map((s) => s.body);
 
   test("uploads the stored bytes and posts them as the matching media type", async () => {
-    storeContents = {
+    storeHolds({
       "att-1": Buffer.from("jpg"),
       "att-2": Buffer.from("mp4"),
       "att-3": Buffer.from("pdf"),
-    };
+    });
 
     const result = await sendWhatsAppAttachments(TO, [
       attachment("att-1", "photo.jpg", "image/jpeg"),
@@ -231,13 +224,14 @@ describe("sendWhatsAppAttachments", () => {
   });
 
   test("skips an attachment whose declared size is over the cap without reading it", async () => {
-    storeContents = { "att-1": Buffer.from("mp4") };
+    storeHolds({ "att-1": Buffer.from("mp4") });
 
+    const readCount = watchReads("att-1");
     const result = await sendWhatsAppAttachments(TO, [
       attachment("att-1", "huge.mp4", "video/mp4", MAX_ATTACHMENT_BYTES + 1),
     ]);
 
-    expect(storeReads).toEqual([]);
+    expect(readCount()).toBe(0);
     expect(uploads).toHaveLength(0);
     expect(notices()).toEqual([
       "1 attachment(s) could not be delivered: huge.mp4",
@@ -247,7 +241,7 @@ describe("sendWhatsAppAttachments", () => {
 
   test("skips an attachment whose stored bytes are over the cap", async () => {
     // The declared size understates what the store actually holds.
-    storeContents = { "att-1": Buffer.alloc(MAX_ATTACHMENT_BYTES + 1) };
+    storeHolds({ "att-1": Buffer.alloc(MAX_ATTACHMENT_BYTES + 1) });
 
     const result = await sendWhatsAppAttachments(TO, [
       attachment("att-1", "long.mp4", "video/mp4"),
@@ -261,11 +255,13 @@ describe("sendWhatsAppAttachments", () => {
   });
 
   test("reports an attachment the store has no content for", async () => {
+    storeHolds({ "att-1": null });
+    const readCount = watchReads("att-1");
     const result = await sendWhatsAppAttachments(TO, [
       attachment("att-1", "missing.txt", "text/plain"),
     ]);
 
-    expect(storeReads).toEqual(["att-1"]);
+    expect(readCount()).toBe(1);
     expect(uploads).toHaveLength(0);
     expect(notices()).toEqual([
       "1 attachment(s) could not be delivered: missing.txt",
@@ -274,11 +270,11 @@ describe("sendWhatsAppAttachments", () => {
   });
 
   test("keeps sending after one upload fails and names only the failure", async () => {
-    storeContents = {
+    storeHolds({
       "att-1": Buffer.from("a"),
       "att-2": Buffer.from("b"),
       "att-3": Buffer.from("c"),
-    };
+    });
     rejectUploadOf.add("b.txt");
 
     const result = await sendWhatsAppAttachments(TO, [

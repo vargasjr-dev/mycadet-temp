@@ -1,14 +1,23 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import {
+  clearSignals,
+  seedAttention,
+  seedSignalAt,
+  useBackgroundTool,
+} from "../__tests__/helpers/notifications.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
   ConversationRow,
   MessageRow,
 } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { SubagentRecord } from "../persistence/subagent-store.js";
 import { getLogger } from "../util/logger.js";
 import type { EmitSignalParams } from "./emit-signal.js";
+
+await initializeDb();
 
 const conversationId = "conv-parent";
 const startedAt = 1_700_000_000_000;
@@ -19,9 +28,11 @@ let task: SubagentRecord;
 const siblingTasks = new Map<string, SubagentRecord>();
 let attention: AttentionState;
 let pending = false;
-let toolsPending = false;
+
 let queued = false;
-let notifiedContexts = new Set<string>();
+function markNotified(id: string) {
+  seedSignalAt(id, startedAt + 500);
+}
 let recipient: string | undefined = "principal-owner";
 let visible = false;
 let lookupBarrier: (() => Promise<void>) | undefined;
@@ -29,6 +40,7 @@ let deferredLookup: "recipient" | "presence" = "recipient";
 const signals: EmitSignalParams[] = [];
 let resultRows: MessageRow[] = [];
 
+const { startTool, stopTool } = useBackgroundTool(conversationId);
 const registry = useConversationRegistry();
 
 const crud = await import("../persistence/conversation-crud.js");
@@ -52,25 +64,14 @@ mock.module("../persistence/conversation-crud.js", () => ({
     return history.slice(-limit);
   },
 }));
-const attentionStore =
-  await import("../persistence/conversation-attention-store.js");
-mock.module("../persistence/conversation-attention-store.js", () => ({
-  ...attentionStore,
-  getAttentionStateByConversationIds: (ids: string[]) =>
-    new Map(ids[0] === conversationId ? [[conversationId, attention]] : []),
-}));
+
 mock.module("../persistence/subagent-store.js", () => ({
   getSubagentRecordById: (id: string) => siblingTasks.get(id) ?? task,
   getSubagentRecordByConversationId: () => task,
   getSubagentRecordsByParent: () =>
     pending ? [{ ...task, status: "running" }] : [],
 }));
-mock.module("../tools/background-tool-registry.js", () => ({
-  hasBackgroundToolWork: () => toolsPending,
-}));
-mock.module("./events-store.js", () => ({
-  hasNotifiedSourceContextSince: (id: string) => notifiedContexts.has(id),
-}));
+
 mock.module("./emit-signal.js", () => ({
   emitNotificationSignal: async (signal: EmitSignalParams) => {
     signals.push(signal);
@@ -222,14 +223,16 @@ const emit = (
   overrides: Partial<
     Parameters<typeof emitBackgroundResultNotification>[0]
   > = {},
-) =>
-  emitBackgroundResultNotification({
+) => {
+  seedAttention(attention);
+  return emitBackgroundResultNotification({
     conversationId,
     assistantMessageId: "result",
     userMessageId: "trigger",
     rlog,
     ...overrides,
   });
+};
 
 beforeEach(() => {
   registry.register(conversationId, {
@@ -240,9 +243,8 @@ beforeEach(() => {
   siblingTasks.clear();
   signals.length = 0;
   pending = false;
-  toolsPending = false;
   queued = false;
-  notifiedContexts = new Set();
+  clearSignals();
   resultRows = [];
   recipient = "principal-owner";
   visible = false;
@@ -631,10 +633,10 @@ describe("background result ownership", () => {
         attention.lastSeenAssistantMessageAt = startedAt + 100;
         break;
       case "parent delivered":
-        notifiedContexts.add(conversationId);
+        markNotified(conversationId);
         break;
       case "child delivered":
-        notifiedContexts.add(task.conversationId);
+        markNotified(task.conversationId);
         break;
     }
 
@@ -732,10 +734,10 @@ describe("background result ownership", () => {
   test.each(["failed", "cancelled"] as const)(
     "recovers a deferred successful child result when the last command is %s",
     async (status) => {
-      toolsPending = true;
+      startTool();
       await emit();
       expect(signals).toHaveLength(0);
-      toolsPending = false;
+      stopTool();
       finishSiblingCommand(status);
       await emit({
         userMessageId: "later-trigger",
@@ -780,7 +782,7 @@ describe("background result ownership", () => {
       );
       attention.latestAssistantMessageId = "later-result";
       attention.latestAssistantMessageAt = startedAt + 400;
-      notifiedContexts.add(
+      markNotified(
         deliveryContext === "child" ? sibling.conversationId : conversationId,
       );
 
@@ -842,7 +844,7 @@ describe("background result ownership", () => {
   });
   test("recovery preserves explicit delivery and quiet decisions", async () => {
     finishSiblingCommand("failed");
-    notifiedContexts.add(conversationId);
+    markNotified(conversationId);
     await emit({
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
@@ -1066,15 +1068,15 @@ describe("background result ownership", () => {
     pending = true;
     await emit();
     pending = false;
-    toolsPending = true;
+    startTool();
     await emit();
     expect(signals).toHaveLength(0);
   });
   test("explicit delivery or quiet decision by parent or child suppresses fallback", async () => {
-    notifiedContexts.add(conversationId);
+    markNotified(conversationId);
     await emit();
-    notifiedContexts.clear();
-    notifiedContexts.add(task.conversationId);
+    clearSignals();
+    markNotified(task.conversationId);
     await emit();
     expect(signals).toHaveLength(0);
   });
@@ -1178,6 +1180,7 @@ describe("completion eligibility after asynchronous lookups", () => {
           case "seen":
             attention.lastSeenAssistantMessageAt =
               attention.latestAssistantMessageAt;
+            seedAttention(attention);
             break;
           case "archived":
             conversation.archivedAt = startedAt + 500;
@@ -1189,13 +1192,13 @@ describe("completion eligibility after asynchronous lookups", () => {
             queued = true;
             break;
           case "tool":
-            toolsPending = true;
+            startTool();
             break;
           case "child":
             pending = true;
             break;
           case "delivered":
-            notifiedContexts.add(conversationId);
+            markNotified(conversationId);
             break;
           case "new turn":
             rows.set(

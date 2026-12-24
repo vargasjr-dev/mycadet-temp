@@ -1,18 +1,6 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import type { InlineCommandResult } from "./inline-command-runner.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before the module under test is imported
-// ---------------------------------------------------------------------------
-
-mock.module("../tools/terminal/safe-env.js", () => ({
-  buildSanitizedEnv: () => ({
-    PATH: process.env.PATH ?? "/usr/bin:/bin",
-    HOME: process.env.HOME ?? "/tmp",
-  }),
-}));
-
 import { runInlineCommand } from "./inline-command-runner.js";
 
 // ---------------------------------------------------------------------------

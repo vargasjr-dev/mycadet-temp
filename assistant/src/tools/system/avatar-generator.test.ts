@@ -104,9 +104,6 @@ describe("generateAvatarImage", () => {
 // Mock state — mutable variables control per-test behavior
 // ---------------------------------------------------------------------------
 
-let logInfoCalls: Array<[unknown, string]> = [];
-let logErrorCalls: Array<[unknown, string]> = [];
-
 // ---------------------------------------------------------------------------
 // Gemini mock state
 // ---------------------------------------------------------------------------
@@ -161,9 +158,6 @@ describe("avatar E2E integration", () => {
     routerMocked = false;
     secureKeys.set(GEMINI_KEY, "test-gemini-key");
     geminiGenerateContentFn.mockClear();
-
-    logInfoCalls = [];
-    logErrorCalls = [];
 
     geminiGenerateContentResult = geminiContentResponse();
 
@@ -237,30 +231,6 @@ describe("avatar E2E integration", () => {
   });
 });
 
-mock.module("pino", () => {
-  function createLogger() {
-    return {
-      child: createLogger,
-      debug: () => {},
-      info: (payload: unknown, message: string) => {
-        logInfoCalls.push([payload, message]);
-      },
-      warn: () => {},
-      error: (payload: unknown, message: string) => {
-        logErrorCalls.push([payload, message]);
-      },
-    };
-  }
-
-  const pino = Object.assign(() => createLogger(), {
-    destination: () => ({ write: () => true }),
-    multistream: () => ({ write: () => true }),
-  });
-
-  return {
-    default: pino,
-  };
-});
 mock.module("@google/genai", () => ({
   GoogleGenAI: class {
     models = {

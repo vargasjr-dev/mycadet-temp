@@ -7,7 +7,7 @@
  * The factory must receive mode:"extension" so the request reaches the
  * host-browser proxy regardless of any prior local/cdp-inspect preference.
  */
-
+import type { LookupAddress, LookupAllOptions } from "node:dns";
 import {
   afterAll,
   afterEach,
@@ -184,35 +184,15 @@ beforeEach(() => {
   HostBrowserProxy.instance.waitForExtensionClient = waitForExtensionClientMock;
 });
 afterEach(() => HostBrowserProxy.disposeInstance());
-// url-safety and metadata-store: the attach suites run them REAL; the
+// Credential metadata: the attach suites run them REAL; the
 // fill-credential suites flip to the mocks. Real function values are
 // captured before mock.module patches the namespaces in place.
 import * as metadataStoreModule from "../credentials/metadata-store.js";
-import * as urlSafetyModule from "../network/url-safety.js";
-const realUrlSafety = { ...urlSafetyModule };
 const realMetadataStore = { ...metadataStoreModule };
-let urlSafetyMocked = false;
 let metadataMocked = false;
 let mockGetCredentialMetadata: (
   ...args: Parameters<typeof realMetadataStore.getCredentialMetadata>
 ) => ReturnType<typeof realMetadataStore.getCredentialMetadata>;
-
-mock.module("../network/url-safety.js", () => ({
-  parseUrl: (input: Parameters<typeof realUrlSafety.parseUrl>[0]) =>
-    urlSafetyMocked ? null : realUrlSafety.parseUrl(input),
-  isPrivateOrLocalHost: (
-    url: Parameters<typeof realUrlSafety.isPrivateOrLocalHost>[0],
-  ) => (urlSafetyMocked ? false : realUrlSafety.isPrivateOrLocalHost(url)),
-  resolveHostAddresses: async (
-    ...args: Parameters<typeof realUrlSafety.resolveHostAddresses>
-  ) => (urlSafetyMocked ? [] : realUrlSafety.resolveHostAddresses(...args)),
-  resolveRequestAddress: async (
-    ...args: Parameters<typeof realUrlSafety.resolveRequestAddress>
-  ) => (urlSafetyMocked ? {} : realUrlSafety.resolveRequestAddress(...args)),
-  sanitizeUrlForOutput: (
-    url: Parameters<typeof realUrlSafety.sanitizeUrlForOutput>[0],
-  ) => (urlSafetyMocked ? url.href : realUrlSafety.sanitizeUrlForOutput(url)),
-}));
 
 mock.module("../credentials/metadata-store.js", () => ({
   getCredentialMetadata: (
@@ -399,7 +379,7 @@ describe("acquireCdpClientWithMode: target_client_id overrides sticky backend mo
 // ---------------------------------------------------------------------------
 // executeBrowserFillCredential — folded from the root orphan suite. The
 // browser-manager mock above is shared; these tests flip it to
-// per-conversation mode. url-safety and metadata-store are patched here,
+// per-conversation mode. credential metadata is patched here,
 // after the attach suite's tests, so they never shade the attach paths.
 // ---------------------------------------------------------------------------
 
@@ -501,7 +481,6 @@ describe("executeBrowserFillCredential", () => {
     factoryMocked = false;
     perConversationBackendKinds = true;
     preferredBackendKinds.clear();
-    urlSafetyMocked = true;
     metadataMocked = true;
     resetMockPage();
     resetCdpMock();
@@ -825,7 +804,6 @@ describe("local CDP tools", () => {
     perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     snapshotBackendNodeMaps.clear();
-    urlSafetyMocked = true;
     resetMockPage();
     resetCdpMock();
     sendHandler = () => ({});
@@ -2547,7 +2525,6 @@ describe("local CDP tools", () => {
 
     beforeEach(() => {
       // These cases exercise the real URL parser and credential redaction.
-      urlSafetyMocked = false;
       sendHandler = (method, params) => {
         if (method === "Runtime.evaluate") {
           const expression = String(params?.expression ?? "");
@@ -3089,26 +3066,6 @@ describe("browser mode selection", () => {
         },
       };
     });
-  });
-
-  // Default url-safety: allow everything
-  beforeAll(() => {
-    mock.module("../network/url-safety.js", () => ({
-      parseUrl: (input: unknown) => {
-        if (typeof input === "string" && input.startsWith("http")) {
-          try {
-            return new URL(input);
-          } catch {
-            return null;
-          }
-        }
-        return null;
-      },
-      isPrivateOrLocalHost: () => false,
-      resolveHostAddresses: async () => [],
-      resolveRequestAddress: async () => ({}),
-      sanitizeUrlForOutput: (url: URL) => url.href,
-    }));
   });
 
   /**
@@ -3755,6 +3712,13 @@ describe("browser mode selection", () => {
   });
 });
 
+const dns: {
+  lookup: (
+    hostname: string,
+    options: LookupAllOptions,
+  ) => Promise<LookupAddress[]>;
+} = await import("node:dns/promises");
+
 describe("browser navigation", () => {
   // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -3866,23 +3830,6 @@ describe("browser navigation", () => {
     });
   });
 
-  // Default url-safety: allow everything
-  let parseUrlResult: URL | null = null;
-  let parseUrlMock: (input: unknown) => URL | null = () => parseUrlResult;
-  let isPrivateResult = false;
-  let isPrivateHostMock: (hostname: string) => boolean = () => isPrivateResult;
-  let resolveResult: { blockedAddress?: string } = {};
-
-  beforeAll(() => {
-    mock.module("../network/url-safety.js", () => ({
-      parseUrl: (input: unknown) => parseUrlMock(input),
-      isPrivateOrLocalHost: (hostname: string) => isPrivateHostMock(hostname),
-      resolveHostAddresses: async () => [],
-      resolveRequestAddress: async () => resolveResult,
-      sanitizeUrlForOutput: (url: URL) => url.href,
-    }));
-  });
-
   function resetMockPage() {
     mockPage = {
       url: () => "https://example.com/",
@@ -3958,17 +3905,27 @@ describe("browser navigation", () => {
   }
 
   describe("executeBrowserNavigate", () => {
+    let restoreLookup: () => void;
     beforeEach(() => {
-      parseUrlResult = null;
-      parseUrlMock = () => parseUrlResult;
-      isPrivateResult = false;
-      isPrivateHostMock = () => isPrivateResult;
-      resolveResult = {};
+      const lookup = spyOn(dns, "lookup").mockImplementation(
+        async (hostname) => [
+          {
+            address:
+              hostname === "internal.corp.example.com"
+                ? "10.0.0.1"
+                : "93.184.216.34",
+            family: 4,
+          },
+        ],
+      );
+      restoreLookup = () => lookup.mockRestore();
+
       resetMockPage();
       resetCdp();
       __resetPinnedTabsForTests();
       mockExtensionAvailable = false;
     });
+    afterEach(() => restoreLookup());
 
     // ── Input validation ───────────────────────────────────────────
     //
@@ -3984,7 +3941,6 @@ describe("browser navigation", () => {
     });
 
     test("rejects non-http(s) protocols", async () => {
-      parseUrlResult = new URL("ftp://example.com");
       const result = await executeBrowserNavigate(
         { url: "ftp://example.com" },
         ctx,
@@ -3997,8 +3953,6 @@ describe("browser navigation", () => {
     // ── Private network blocking ───────────────────────────────────
 
     test("blocks private/local hosts by default", async () => {
-      parseUrlResult = new URL("http://localhost:3000");
-      isPrivateResult = true;
       const result = await executeBrowserNavigate(
         { url: "http://localhost:3000" },
         ctx,
@@ -4010,8 +3964,6 @@ describe("browser navigation", () => {
     });
 
     test("allows private hosts with allow_private_network=true", async () => {
-      parseUrlResult = new URL("http://localhost:3000");
-      isPrivateResult = true;
       const result = await executeBrowserNavigate(
         { url: "http://localhost:3000", allow_private_network: true },
         ctx,
@@ -4021,9 +3973,6 @@ describe("browser navigation", () => {
     });
 
     test("blocks DNS-resolved private addresses by default", async () => {
-      parseUrlResult = new URL("https://internal.corp.example.com");
-      isPrivateResult = false;
-      resolveResult = { blockedAddress: "10.0.0.1" };
       const result = await executeBrowserNavigate(
         { url: "https://internal.corp.example.com" },
         ctx,
@@ -4034,9 +3983,6 @@ describe("browser navigation", () => {
     });
 
     test("skips DNS check with allow_private_network=true", async () => {
-      parseUrlResult = new URL("https://internal.corp.example.com");
-      isPrivateResult = false;
-      resolveResult = { blockedAddress: "10.0.0.1" };
       const result = await executeBrowserNavigate(
         {
           url: "https://internal.corp.example.com",
@@ -4051,7 +3997,6 @@ describe("browser navigation", () => {
     // ── Happy path (CDP navigate) ──────────────────────────────────
 
     test("calls Page.navigate with the requested URL and returns URL+title", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       const result = await executeBrowserNavigate(
         { url: "https://example.com/page" },
         ctx,
@@ -4090,7 +4035,6 @@ describe("browser navigation", () => {
     });
 
     test("notes redirect when final URL differs", async () => {
-      parseUrlResult = new URL("https://example.com/old");
       // Pre-nav URL is about:blank so commit detection fires on the
       // first poll. The combined poll returns a different href than
       // the requested URL — that's what triggers the "redirected" note.
@@ -4135,7 +4079,6 @@ describe("browser navigation", () => {
     // ── Timeout / readyState stays "loading" ───────────────────────
 
     test("reports a timeout note when document.readyState never completes", async () => {
-      parseUrlResult = new URL("https://example.com/slow");
       cdpSendHandler = (method, params) => {
         if (method === "Page.navigate") {
           return { frameId: "f1" };
@@ -4196,7 +4139,6 @@ describe("browser navigation", () => {
     // ── Pre-aborted signal ─────────────────────────────────────────
 
     test("returns early-abort error when signal is already aborted", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       const ctrl = new AbortController();
       ctrl.abort();
       const result = await executeBrowserNavigate(
@@ -4212,7 +4154,6 @@ describe("browser navigation", () => {
     // ── Navigation errors ──────────────────────────────────────────
 
     test("catches navigation errors from Page.navigate", async () => {
-      parseUrlResult = new URL("https://example.com");
       cdpSendHandler = (method) => {
         if (method === "Page.navigate") {
           throw new Error("net::ERR_CONNECTION_REFUSED");
@@ -4239,7 +4180,6 @@ describe("browser navigation", () => {
       // navigate helper would poll readyState on the OLD page (which is
       // "complete") and report success with the stale URL — leaking
       // potentially sensitive content the agent never asked for.
-      parseUrlResult = new URL("https://nope.invalid");
       cdpSendHandler = (method, params) => {
         if (method === "Page.navigate") {
           return { frameId: "f1", errorText: "net::ERR_NAME_NOT_RESOLVED" };
@@ -4286,9 +4226,6 @@ describe("browser navigation", () => {
     // ── SSRF route interception (local path only) ─────────────────
 
     test("returns security message when route handler blocks a redirect", async () => {
-      parseUrlResult = new URL("https://public.example.com");
-      isPrivateResult = false;
-
       // Capture the installed route handler.
       let capturedHandler:
         | ((route: unknown, request: unknown) => Promise<void>)
@@ -4308,8 +4245,6 @@ describe("browser navigation", () => {
       cdpSendHandler = (method) => {
         if (method === "Page.navigate") {
           if (capturedHandler) {
-            const origPrivate = isPrivateResult;
-            isPrivateResult = true;
             const mockRoute = {
               abort: mock(async () => {}),
               continue: mock(async () => {}),
@@ -4322,7 +4257,6 @@ describe("browser navigation", () => {
             // perspective — the handler only mutates `blockedUrl` in the
             // closed-over scope.
             void capturedHandler(mockRoute, mockRequest);
-            isPrivateResult = origPrivate;
           }
           throw new Error("net::ERR_BLOCKED_BY_CLIENT");
         }
@@ -4347,7 +4281,6 @@ describe("browser navigation", () => {
     // ── Extension path (no Playwright route interception) ──────────
 
     test("extension path skips Playwright route interception", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
       const extensionCtx: ToolContext = { ...ctx };
       // Reset page call trackers to verify they are not touched.
@@ -4380,20 +4313,6 @@ describe("browser navigation", () => {
       // The initial URL is public and passes pre-flight checks. The
       // extension path has no Playwright route interception, but the
       // post-navigation defense-in-depth check catches the private final URL.
-      parseUrlResult = new URL("https://public.example.com/start");
-      isPrivateResult = false;
-
-      // Configure mocks to return different results for the initial URL
-      // vs. the final URL returned by navigateAndWait.
-      parseUrlMock = (input: unknown) => {
-        if (typeof input === "string" && input.includes("127.0.0.1")) {
-          return new URL(input);
-        }
-        return parseUrlResult;
-      };
-      isPrivateHostMock = (hostname: string) => {
-        return hostname === "127.0.0.1";
-      };
 
       // navigateAndWait returns a private final URL (simulating a
       // server-side redirect).
@@ -4443,7 +4362,6 @@ describe("browser navigation", () => {
     // ── tab routing (extension path only) ─────────────────────────
 
     test("extension path with new_tab: true opens a fresh tab and pins it before Page.navigate", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4477,7 +4395,6 @@ describe("browser navigation", () => {
     });
 
     test("new_tab: true on extension path with createTab failure aborts with a clear error", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4508,7 +4425,6 @@ describe("browser navigation", () => {
     });
 
     test("new_tab: true on extension path with no tabId in response fails closed", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4536,7 +4452,6 @@ describe("browser navigation", () => {
       setPinnedTab(ctx.conversationId, "stale-pinned-tab-id");
       expect(getPinnedTab(ctx.conversationId)).toBe("stale-pinned-tab-id");
 
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4557,7 +4472,6 @@ describe("browser navigation", () => {
     });
 
     test("new_tab: true on LOCAL path is a no-op (Playwright manages its own isolated browser)", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = false; // local path
 
       const result = await executeBrowserNavigate(
@@ -4576,7 +4490,6 @@ describe("browser navigation", () => {
     });
 
     test("default (no flags) on extension opens a dedicated tab and pins it before Page.navigate", async () => {
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4610,7 +4523,6 @@ describe("browser navigation", () => {
       const { setPinnedTab } = await import("./pinned-tabs.js");
       setPinnedTab(ctx.conversationId, "already-pinned-tab");
 
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       const result = await executeBrowserNavigate(
@@ -4633,7 +4545,6 @@ describe("browser navigation", () => {
       const { setPinnedTab, getPinnedTab } = await import("./pinned-tabs.js");
       setPinnedTab(ctx.conversationId, "already-pinned-tab");
 
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       cdpSendHandler = (method, params) => {
@@ -4662,7 +4573,6 @@ describe("browser navigation", () => {
       const { setPinnedTab, getPinnedTab } = await import("./pinned-tabs.js");
       setPinnedTab(ctx.conversationId, "already-pinned-tab");
 
-      parseUrlResult = new URL("https://example.com/page");
       mockExtensionAvailable = true;
 
       const result = await executeBrowserNavigate(
@@ -4688,20 +4598,6 @@ describe("browser navigation", () => {
       // final URL (after redirect) resolves to a private address. The
       // route handler is NOT triggered (navigation succeeds), so only the
       // post-navigation defense-in-depth check catches it.
-      parseUrlResult = new URL("https://public.example.com/redirect");
-      isPrivateResult = false;
-
-      // Configure parseUrlMock to return different results for the initial
-      // URL vs. the final URL returned by navigateAndWait.
-      parseUrlMock = (input: unknown) => {
-        if (typeof input === "string" && input.includes("192.168")) {
-          return new URL(input);
-        }
-        return parseUrlResult;
-      };
-      isPrivateHostMock = (hostname: string) => {
-        return hostname === "192.168.1.1";
-      };
 
       // navigateAndWait returns a private final URL (simulating a
       // server-side redirect that the route handler didn't catch).

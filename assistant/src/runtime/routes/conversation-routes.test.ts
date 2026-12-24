@@ -3233,36 +3233,7 @@ describe("handleSendMessage", () => {
     mock.module("../guardian-reply-router.js", () => ({
       routeGuardianReply: routeGuardianReplyMock,
     }));
-    mock.module("../../persistence/conversation-crud.js", () => ({
-      setConversationProcessingStartedAt: () => {},
-      isConversationProcessing: () => false,
-      addMessage: addMessageMock,
-      extractImageSourcePaths: () => undefined,
-      getConversation: () => null,
-      getConversationOverrideProfile: () => undefined,
-      getMessages: () => [],
-      provenanceFromTrustContext: (ctx: unknown) =>
-        ctx
-          ? { provenanceTrustClass: jsonObjectSchema.parse(ctx).trustClass }
-          : { provenanceTrustClass: "unknown" },
-      setConversationOriginChannelIfUnset: () => {},
-      setConversationOriginInterfaceIfUnset: () => {},
-      setConversationInferenceProfile: () => {},
-      setConversationEnabledPlugins: setConversationEnabledPluginsMock,
-      reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-      recordConversationPersistedSeq: () => {},
-    }));
 
-    mock.module("../trust-context-resolver.js", () => ({
-      resolveTrustContext: () => ({
-        trustClass: "guardian",
-        sourceChannel: "cadet",
-      }),
-      withSourceChannel: (sourceChannel: unknown, ctx: unknown) => ({
-        ...jsonObjectSchema.parse(ctx),
-        sourceChannel,
-      }),
-    }));
     mock.module("../../daemon/host-proxy-preactivation.js", () => ({
       shouldAttachHostProxyForCapability: (
         capability: string,

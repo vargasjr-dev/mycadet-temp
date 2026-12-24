@@ -7,40 +7,36 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { upsertContact } from "../contacts/contact-store.js";
+import {
+  ensureManualTokenConnection,
+  removeManualTokenConnection,
+} from "../oauth/manual-token-connection.js";
+import { startOAuthProviders } from "../oauth/start.js";
+import { initializeDb } from "../persistence/db-init.js";
+
+await initializeDb();
+startOAuthProviders();
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
-// Stub persona-resolver so tests can dictate the slug `buildSystemPrompt`
-// sees without needing to write contact rows to the test DB. The user
-// and channel persona files themselves now flow through bundled sections
-// (`10-user-persona` / `11-channel-persona`) that read from disk, so
-// persona *content* is exercised by writing the file under TEST_DIR
-// rather than mocking it here. Tests mutate `mockPersona` in place;
-// the default (all-null) matches a fresh workspace with no contacts
-// and no `users/default.md`.
-const mockPersona: {
-  userSlug: string | null;
-  guardianPersona: string | null;
-} = { userSlug: null, guardianPersona: null };
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const realPersonaResolver = require("./persona-resolver.js");
-mock.module("./persona-resolver.js", () => ({
-  ...realPersonaResolver,
-  resolveUserSlug: () => mockPersona.userSlug,
-  resolveGuardianPersona: () => mockPersona.guardianPersona,
-}));
-
-const mockOauthConnections: Array<{
-  provider: string;
-  status: string;
-  accountInfo?: string | null;
-}> = [];
-mock.module("../oauth/oauth-store.js", () => ({
-  listConnections: () => mockOauthConnections,
-}));
-
-// Import after mock
+function buildForAlice() {
+  upsertContact({
+    id: "alice",
+    displayName: "Alice",
+    userFile: "alice.md",
+    channels: [{ type: "cadet", address: "alice" }],
+  });
+  return buildSystemPrompt({
+    trustContext: {
+      sourceChannel: "cadet",
+      trustClass: "guardian",
+      requesterExternalUserId: "alice",
+    },
+  });
+}
 const { buildSystemPrompt, ensurePromptFiles, maybeReseedBootstrap } =
   await import("./system-prompt.js");
 
@@ -49,11 +45,7 @@ const { SYSTEM_PROMPT_CACHE_BOUNDARY } = await import("./cache-boundary.js");
 describe("buildSystemPrompt", () => {
   beforeEach(() => {
     mkdirSync(TEST_DIR, { recursive: true });
-    // Reset persona stub so each test starts from a fresh
-    // no-guardian baseline.
-    mockPersona.userSlug = null;
-    mockPersona.guardianPersona = null;
-    mockOauthConnections.length = 0;
+    removeManualTokenConnection("google");
   });
 
   afterEach(() => {
@@ -104,18 +96,14 @@ describe("buildSystemPrompt", () => {
     expect(identityIdx).toBeLessThan(soulIdx);
   });
 
-  test("renders runtime-computed dynamic sections after workspace-only static sections", () => {
+  test("renders runtime-computed dynamic sections after workspace-only static sections", async () => {
     const systemPromptsDir = join(TEST_DIR, "prompts", "system");
     mkdirSync(systemPromptsDir, { recursive: true });
     writeFileSync(
       join(systemPromptsDir, "99-org-policy.md"),
       "# Org policy\n\nMostly static workspace policy.\n",
     );
-    mockOauthConnections.push({
-      provider: "google",
-      accountInfo: "user@example.com",
-      status: "active",
-    });
+    await ensureManualTokenConnection("google", "user@example.com");
 
     const result = buildSystemPrompt();
 
@@ -297,7 +285,6 @@ describe("buildSystemPrompt", () => {
     // User persona flows through the `10-user-persona` bundled section,
     // which reads from `users/<userSlug>.md` (or `users/default.md` as
     // a fallback).  Set the slug + write the file to exercise both.
-    mockPersona.userSlug = "alice";
     mkdirSync(join(TEST_DIR, "users"), { recursive: true });
     writeFileSync(
       join(TEST_DIR, "users", "alice.md"),
@@ -305,7 +292,7 @@ describe("buildSystemPrompt", () => {
     );
     writeFileSync(join(TEST_DIR, "IDENTITY.md"), "Identity");
     writeFileSync(join(TEST_DIR, "SOUL.md"), "Soul");
-    const result = buildSystemPrompt();
+    const result = buildForAlice();
     // IDENTITY, SOUL, and the user persona all render as workspace-backed
     // bundled sections in the assembled prompt.
     expect(result).toContain("Identity");
@@ -318,13 +305,12 @@ describe("buildSystemPrompt", () => {
     // The `10-user-persona` section's workspacePath is
     // `["users/{{userSlug}}.md", "users/default.md"]` — when the
     // primary file doesn't exist the renderer falls through to default.
-    mockPersona.userSlug = "alice";
     mkdirSync(join(TEST_DIR, "users"), { recursive: true });
     writeFileSync(
       join(TEST_DIR, "users", "default.md"),
       "# Default persona\n\nNo contact bound.",
     );
-    const result = buildSystemPrompt();
+    const result = buildForAlice();
     expect(result).toContain("# Default persona");
     expect(result).toContain("No contact bound.");
   });
@@ -370,12 +356,11 @@ describe("buildSystemPrompt", () => {
   describe("BOOTSTRAP.md user persona placeholder", () => {
     test("substitutes {{userSlug}} with the resolved slug when a guardian slug is resolvable", () => {
       // Simulate a guardian contact whose userFile resolves to alice.md.
-      mockPersona.userSlug = "alice";
       writeFileSync(
         join(TEST_DIR, "BOOTSTRAP.md"),
         "# First run\n\nSave facts to users/{{userSlug}}.md immediately.",
       );
-      const result = buildSystemPrompt();
+      const result = buildForAlice();
       expect(result).toContain("users/alice.md");
       expect(result).not.toContain("{{userSlug}}");
     });
@@ -394,13 +379,12 @@ describe("buildSystemPrompt", () => {
       // Render the real bundled BOOTSTRAP.md the daemon ships and verify
       // substitution leaves no leftover {{userSlug}} placeholder, whether or
       // not the current template happens to reference it.
-      mockPersona.userSlug = "alice";
       const bundled = readFileSync(
         join(import.meta.dirname, "templates", "BOOTSTRAP.md"),
         "utf-8",
       );
       writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), bundled);
-      const result = buildSystemPrompt();
+      const result = buildForAlice();
       expect(result).not.toContain("{{userSlug}}");
     });
   });

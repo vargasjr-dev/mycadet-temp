@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { installFastTimers } from "../__tests__/fast-timers.js";
+import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { getConfig, loadRawConfig, saveRawConfig } from "../config/loader.js";
@@ -75,62 +76,7 @@ import {
   startScheduler,
 } from "./scheduler.js";
 
-let locked = false;
-mock.module("../daemon/disk-pressure-background-gate.js", () => ({
-  checkDiskPressureBackgroundGate: () =>
-    locked
-      ? {
-          action: "skip",
-          reason: "disk_pressure",
-          blockedCapability: "background-work",
-          status: {
-            enabled: true,
-            state: "critical",
-            locked: true,
-            acknowledged: true,
-            overrideActive: false,
-            effectivelyLocked: true,
-            lockId: "disk-pressure-test",
-            usagePercent: 98,
-            thresholdPercent: 95,
-            path: "/",
-            lastCheckedAt: "2026-05-05T00:00:00.000Z",
-            blockedCapabilities: [
-              "agent-turns",
-              "background-work",
-              "remote-ingress",
-            ],
-            error: null,
-          },
-        }
-      : {
-          action: "allow",
-          status: {
-            enabled: false,
-            state: "disabled",
-            locked: false,
-            acknowledged: false,
-            overrideActive: false,
-            effectivelyLocked: false,
-            lockId: null,
-            usagePercent: null,
-            thresholdPercent: 95,
-            path: null,
-            lastCheckedAt: null,
-            blockedCapabilities: [],
-            error: null,
-          },
-        },
-  diskPressureBackgroundSkipLogFields: () => ({
-    reason: "disk_pressure",
-    thresholdPercent: 95,
-    usagePercent: 98,
-    blockedCapability: "background-work",
-    lockId: "disk-pressure-test",
-    path: "/",
-  }),
-  shouldLogDiskPressureBackgroundSkip: () => true,
-}));
+const lockDisk = useDiskPressure();
 
 // Scripted quiesce-lease answers, consumed one per isLifecycleQuiesced()
 // call; empty means "no lease" (the real fail-open default), so existing
@@ -409,7 +355,6 @@ function buildEndedRrule(): string {
 
 await initializeDb();
 beforeEach(() => {
-  locked = false;
   onRunBackgroundJobPrompt = null;
   delegateOnRun = undefined;
   runBackgroundJobShouldFail = false;
@@ -438,9 +383,7 @@ test("does not start the scheduler or worker before migrations complete", () => 
 });
 
 describe("scheduler disk pressure gate", () => {
-  beforeEach(() => {
-    locked = true;
-  });
+  beforeEach(lockDisk);
 
   test("skips before claiming due schedules while disk pressure is locked", async () => {
     const dueAt = Date.now() - 10_000;

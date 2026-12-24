@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useStdin } from "../../__tests__/helpers/stdin.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
@@ -43,6 +44,7 @@ let mockIpcResult: {
 
 /** Simulated stdin content for the next command run. */
 let mockStdinContent: string | null = null;
+useStdin(() => mockStdinContent);
 
 /** Whether to simulate stdin as a TTY (no piped input). */
 let mockStdinIsTTY: boolean = false;
@@ -62,19 +64,6 @@ mock.module("../../ipc/cli-client.js", () => ({
   ) => {
     lastIpcCall = { method, params, options };
     return mockIpcResult;
-  },
-}));
-
-// Stdin is read via fd 0 through the shared helper, never by reopening
-// "/dev/stdin" (which fails ENXIO for pipe read-ends). A null content
-// simulates stdin with no readable data.
-mock.module("../../util/read-stdin.js", () => ({
-  STDIN_FD: 0,
-  readStdinSync: () => {
-    if (mockStdinContent === null) {
-      throw new Error("EAGAIN: resource temporarily unavailable");
-    }
-    return mockStdinContent;
   },
 }));
 

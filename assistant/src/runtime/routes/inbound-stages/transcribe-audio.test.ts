@@ -2,47 +2,20 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { getDb } from "../../../persistence/db-connection.js";
+import { initializeDb } from "../../../persistence/db-init.js";
+import { attachments } from "../../../persistence/schema/conversations.js";
 import type { BatchTranscriber } from "../../../stt/types.js";
 import { SttError } from "../../../stt/types.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be set up before importing the module under test
 // ---------------------------------------------------------------------------
-
-let mockAttachments: Array<{
-  id: string;
-  mimeType: string;
-  dataBase64: string;
-  originalFilename: string;
-  sizeBytes: number;
-  kind: string;
-  thumbnailBase64: string | null;
-  createdAt: number;
-}> = [];
+await initializeDb();
 let mockTranscriber: BatchTranscriber | null = null;
-
-mock.module("../../../persistence/attachments-store.js", () => ({
-  getAttachmentsByIds: (ids: string[]) =>
-    mockAttachments.filter((a) => ids.includes(a.id)),
-  getAttachmentById: (id: string, _opts?: { hydrateFileData?: boolean }) =>
-    mockAttachments.find((a) => a.id === id) ?? null,
-}));
 
 mock.module("../../../providers/speech-to-text/resolve.js", () => ({
   resolveBatchTranscriber: async () => mockTranscriber,
-}));
-
-mock.module("../../../stt/daemon-batch-transcriber.js", () => ({
-  normalizeSttError: (err: unknown): SttError => {
-    if (err instanceof SttError) {
-      return err;
-    }
-    const message = err instanceof Error ? err.message : String(err);
-    if (err instanceof Error && err.name === "AbortError") {
-      return new SttError("timeout", message);
-    }
-    return new SttError("provider-error", message);
-  },
 }));
 
 // Import after mocks are installed
@@ -101,17 +74,16 @@ function makeImageAttachment(id: string) {
 
 describe("tryTranscribeAudioAttachments", () => {
   beforeEach(() => {
-    mockAttachments = [];
     mockTranscriber = null;
   });
 
   afterEach(() => {
-    mockAttachments = [];
+    getDb().delete(attachments).run();
   });
 
   test("audio attachment is transcribed and returns transcribed result", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = {
       providerId: "openai-whisper",
       boundaryId: "daemon-batch",
@@ -129,7 +101,7 @@ describe("tryTranscribeAudioAttachments", () => {
   test("non-audio attachments return no_audio", async () => {
     const doc = makeDocumentAttachment("d1");
     const img = makeImageAttachment("i1");
-    mockAttachments = [doc, img];
+    getDb().insert(attachments).values([doc, img]).run();
     mockTranscriber = {
       providerId: "openai-whisper",
       boundaryId: "daemon-batch",
@@ -143,7 +115,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("no provider returns no_provider with service-agnostic reason", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = null; // No transcriber resolved
 
     const result = await tryTranscribeAudioAttachments(["a1"]);
@@ -157,7 +129,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("API failure returns a friendly, non-raw reason naming the provider", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = {
       providerId: "openai-whisper",
       boundaryId: "daemon-batch",
@@ -177,14 +149,11 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("auth failure returns a friendly, JSON-free reason that names the API key", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = {
       providerId: "deepgram",
       boundaryId: "daemon-batch",
       transcribe: async () => {
-        // Mocked normalizeSttError returns an SttError as-is, so throw the
-        // categorized error directly (a plain 401 string would classify as
-        // provider-error under the simplified mock).
         throw new SttError(
           "auth",
           'Deepgram API error (401): {"err_code":"INVALID_AUTH"}',
@@ -204,7 +173,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("a userFacing auth failure surfaces its remediation, not the BYOK API-key rewrite", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     const managedMessage =
       "Cloud speech needs a working Cadet Cloud connection — reconnect with 'assistant cloud connect'.";
     mockTranscriber = {
@@ -229,7 +198,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("a credits-exhausted userFacing failure is not hidden behind generic copy", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     const creditsMessage =
       "Cadet credits are exhausted — add funds to your Cadet account to continue using managed transcription.";
     mockTranscriber = {
@@ -252,7 +221,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("30-second timeout fires and returns error without blocking", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = {
       providerId: "openai-whisper",
       boundaryId: "daemon-batch",
@@ -272,7 +241,7 @@ describe("tryTranscribeAudioAttachments", () => {
   test("multiple audio attachments are transcribed and concatenated", async () => {
     const a1 = makeAudioAttachment("a1");
     const a2 = makeAudioAttachment("a2", "audio/mpeg");
-    mockAttachments = [a1, a2];
+    getDb().insert(attachments).values([a1, a2]).run();
 
     let callCount = 0;
     mockTranscriber = {
@@ -296,7 +265,7 @@ describe("tryTranscribeAudioAttachments", () => {
   test("mixed audio and non-audio attachments: only audio is transcribed", async () => {
     const audio = makeAudioAttachment("a1");
     const doc = makeDocumentAttachment("d1");
-    mockAttachments = [audio, doc];
+    getDb().insert(attachments).values([audio, doc]).run();
 
     let transcribeCallCount = 0;
     mockTranscriber = {
@@ -331,7 +300,7 @@ describe("tryTranscribeAudioAttachments", () => {
 
   test("attachment with empty transcription returns no_audio", async () => {
     const audio = makeAudioAttachment("a1");
-    mockAttachments = [audio];
+    getDb().insert(attachments).values([audio]).run();
     mockTranscriber = {
       providerId: "openai-whisper",
       boundaryId: "daemon-batch",

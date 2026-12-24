@@ -7,60 +7,15 @@
  * steer of a parked ask_question. A visible send in the same state keeps the
  * existing supersede behavior ("the user chose to move on").
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
-import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { AssistantEventHub } from "../runtime/assistant-event-hub.js";
 
 await initializeDb();
-
-mock.module("../runtime/guardian-reply-router.js", () => ({
-  routeGuardianReply: async () => ({
-    consumed: false,
-    decisionApplied: false,
-    type: "not_consumed",
-  }),
-}));
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  addMessage: async (_conversationId: string, role: string) => ({
-    id: role === "user" ? "persisted-user-id" : "persisted-assistant-id",
-    deduplicated: false,
-  }),
-  extractImageSourcePaths: () => undefined,
-  getConversation: () => null,
-  getConversationOverrideProfile: () => undefined,
-  getMessages: () => [],
-  isHiddenMessageMetadata: (meta: Record<string, unknown> | undefined) =>
-    meta?.hidden === true,
-  provenanceFromTrustContext: (ctx: unknown) =>
-    ctx
-      ? { provenanceTrustClass: jsonObjectSchema.parse(ctx).trustClass }
-      : { provenanceTrustClass: "unknown" },
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationOriginInterfaceIfUnset: () => {},
-  setConversationInferenceProfile: () => {},
-  setConversationEnabledPlugins: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-  recordConversationPersistedSeq: () => {},
-}));
-
-mock.module("../runtime/trust-context-resolver.js", () => ({
-  resolveTrustContext: () => ({
-    trustClass: "guardian",
-    sourceChannel: "cadet",
-  }),
-  withSourceChannel: (sourceChannel: unknown, ctx: unknown) => ({
-    ...jsonObjectSchema.parse(ctx),
-    sourceChannel,
-  }),
-}));
 
 useGuardianDeliveryRequests(() => [
   {

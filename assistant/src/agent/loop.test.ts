@@ -18,7 +18,6 @@
  * can observe the final, post-resolution config that downstream provider
  * clients consume.
  */
-
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -40,6 +39,7 @@ import { REFUSAL_FALLBACK_TEXT } from "@mycadet/plugin-api";
 import { z } from "zod";
 
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
+import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import {
   createMockProvider,
@@ -48,7 +48,6 @@ import {
 } from "../__tests__/helpers/mock-provider.js";
 import { ScriptedResponse } from "../__tests__/helpers/mock-provider.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
 import type { AssistantEvent } from "../api/index.js";
 import { ContextWindowConfigSchema } from "../config/schemas/inference.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
@@ -58,7 +57,6 @@ import { runAgentLoopImpl } from "../daemon/conversation-agent-loop.js";
 import type { QueueDrainReason } from "../daemon/conversation-queue-manager.js";
 import { MessageQueue } from "../daemon/conversation-queue-manager.js";
 import * as conversationUsage from "../daemon/conversation-usage.js";
-import * as diskPressureGuard from "../daemon/disk-pressure-guard.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { PostModelCallContext } from "../hooks/types.js";
 import { PreModelCallContext } from "../hooks/types.js";
@@ -8610,37 +8608,7 @@ type Context = Conversation;
 setConfig("workspaceGit", { turnCommitMaxWaitMs: 10 });
 setConfig("conversations", { skipAutoRetitling: true });
 
-const lockedDiskPressureStatus: DiskPressureStatus = {
-  enabled: true,
-  state: "critical",
-  locked: true,
-  acknowledged: true,
-  overrideActive: false,
-  effectivelyLocked: true,
-  lockId: "disk-pressure-test",
-  usagePercent: 98,
-  thresholdPercent: 95,
-  path: "/workspace",
-  lastCheckedAt: "2026-05-05T00:00:00.000Z",
-  blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-  error: null,
-};
-const disabledDiskPressureStatus: DiskPressureStatus = {
-  enabled: false,
-  state: "disabled",
-  locked: false,
-  acknowledged: false,
-  overrideActive: false,
-  effectivelyLocked: false,
-  lockId: null,
-  usagePercent: null,
-  thresholdPercent: 95,
-  path: null,
-  lastCheckedAt: null,
-  blockedCapabilities: [],
-  error: null,
-};
-let diskPressureStatus = lockedDiskPressureStatus;
+const lockDisk = useDiskPressure();
 
 function makeCtxConversationAgentLoopDiskPressure(
   overrides: Partial<Context> = {},
@@ -8738,17 +8706,13 @@ function makeCtxConversationAgentLoopDiskPressure(
 }
 
 describe("runAgentLoopImpl disk pressure gate", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     diskPressureMocksActive = true;
-    diskPressureStatus = lockedDiskPressureStatus;
+    await lockDisk();
   });
 
   afterEach(() => {
     diskPressureMocksActive = false;
-  });
-
-  afterAll(() => {
-    diskPressureStatus = disabledDiskPressureStatus;
   });
 
   test("blocks background turns inside the cleanup-safe finally path", async () => {
@@ -8790,23 +8754,14 @@ describe("runAgentLoopImpl disk pressure gate", () => {
   });
 });
 
-// The disk-pressure describes run the loop against inert crud/guard stubs;
+// The disk-pressure describes run the loop against inert CRUD stubs;
 // every other suite in this file runs the REAL crud module (its pass-through
 // spies above must keep observing) and the REAL guard. Registrations are
 // call-time branched on a flag only the folded describes set.
 const crudLive = { ...conversationCrud };
-const guardLive = { ...diskPressureGuard };
 let diskPressureMocksActive = false;
 let fixtureConversationId = "conv-123";
-mock.module("../daemon/disk-pressure-guard.js", () => ({
-  ...guardLive,
-  getDiskPressureStatus: (
-    ...args: Parameters<typeof guardLive.getDiskPressureStatus>
-  ) =>
-    diskPressureMocksActive
-      ? diskPressureStatus
-      : guardLive.getDiskPressureStatus(...args),
-}));
+
 mock.module("../persistence/conversation-crud.js", () => ({
   ...crudLive,
   setConversationProcessingStartedAt: (
@@ -9016,7 +8971,6 @@ describe("runAgentLoopImpl fatal-failure cleanup (ATL-1009)", () => {
   beforeEach(() => {
     diskPressureMocksActive = true;
     fixtureConversationId = "conv-fatal";
-    diskPressureStatus = disabledDiskPressureStatus;
   });
 
   afterEach(() => {
@@ -9088,7 +9042,6 @@ describe("runAgentLoopImpl per-turn view state", () => {
   beforeEach(() => {
     diskPressureMocksActive = true;
     fixtureConversationId = "conv-fatal";
-    diskPressureStatus = disabledDiskPressureStatus;
   });
 
   afterEach(() => {

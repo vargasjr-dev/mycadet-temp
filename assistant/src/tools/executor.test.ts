@@ -250,12 +250,6 @@ mock.module("./registry.js", () => {
   };
 });
 
-mock.module("./shared/filesystem/path-policy.js", () => ({
-  sandboxPolicy: () => ({ ok: false }),
-  sandboxPolicyWithHostFallback: () => ({ ok: false }),
-  hostPolicy: () => ({ ok: false }),
-}));
-
 function makeContext(extra: Record<string, unknown> = {}) {
   return {
     workingDir: "/tmp/project",

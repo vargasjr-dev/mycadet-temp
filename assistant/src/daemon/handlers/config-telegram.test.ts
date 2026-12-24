@@ -21,16 +21,19 @@ import {
   saveRawConfig,
   setNestedValue,
 } from "../../config/loader.js";
+import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
+import { getConnectionByProvider } from "../../oauth/oauth-store.js";
+import { startOAuthProviders } from "../../oauth/start.js";
+import { initializeDb } from "../../persistence/db-init.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { _resetCredentialMetadataCacheForTests } from "../../tools/credentials/metadata-store.js";
 
+await initializeDb();
+startOAuthProviders();
+
 const secureKeyStore = useMemorySecureKeys();
-let oauthConnectionStore: Record<
-  string,
-  { id: string; status: string; accountInfo?: string | null }
-> = {};
-const syncCalls: Array<{ provider: string; accountInfo?: string }> = [];
+
 let cloudContextEnabled = false;
 
 const registerCallbackRouteMock = mock(
@@ -53,35 +56,6 @@ mock.module("../../inbound/cloud-callback-registration.js", () => ({
     authHeader: cloudContextEnabled ? "Api-Key secret" : null,
     enabled: cloudContextEnabled,
   }),
-}));
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (provider: string) =>
-    oauthConnectionStore[provider] ?? undefined,
-}));
-
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  ensureManualTokenConnection: async () => {},
-  removeManualTokenConnection: () => {},
-  syncManualTokenConnection: async (provider: string, accountInfo?: string) => {
-    syncCalls.push({ provider, accountInfo });
-    if (provider !== "telegram") {
-      return;
-    }
-    const hasBotToken =
-      !!secureKeyStore[credentialKey("telegram", "bot_token")];
-    const hasWebhookSecret =
-      !!secureKeyStore[credentialKey("telegram", "webhook_secret")];
-    if (hasBotToken && hasWebhookSecret) {
-      oauthConnectionStore[provider] = {
-        id: `conn-${provider}`,
-        status: "active",
-        accountInfo: accountInfo ?? null,
-      };
-      return;
-    }
-    delete oauthConnectionStore[provider];
-  },
 }));
 
 const cesSession = startTestCesRecordServer();
@@ -125,8 +99,7 @@ describe("Telegram config handler", () => {
     cesSession.records.clear();
     _resetCredentialMetadataCacheForTests();
     reseedMemorySecureKeys(secureKeyStore);
-    oauthConnectionStore = {};
-    syncCalls.length = 0;
+    removeManualTokenConnection("telegram");
     cloudContextEnabled = false;
     registerCallbackRouteMock.mockClear();
     setIngressPublicBaseUrl("");
@@ -146,10 +119,8 @@ describe("Telegram config handler", () => {
     expect(result.success).toBe(true);
     expect(result.botUsername).toBe("testbot");
     expect(result.connected).toBe(true);
-    expect(syncCalls).toEqual([
-      { provider: "telegram", accountInfo: "@testbot" },
-    ]);
-    expect(oauthConnectionStore["telegram"]?.accountInfo).toBe("@testbot");
+
+    expect(getConnectionByProvider("telegram")?.accountInfo).toBe("@testbot");
   });
 
   // A platform-connected local assistant (IS_CLOUD unset, valid platform

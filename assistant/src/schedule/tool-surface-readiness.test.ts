@@ -27,29 +27,6 @@ mock.module("../runtime/background-job-runner.js", () => ({
   },
 }));
 
-mock.module("../daemon/disk-pressure-background-gate.js", () => ({
-  checkDiskPressureBackgroundGate: () => ({
-    action: "allow",
-    status: {
-      enabled: false,
-      state: "disabled",
-      locked: false,
-      acknowledged: false,
-      overrideActive: false,
-      effectivelyLocked: false,
-      lockId: null,
-      usagePercent: null,
-      thresholdPercent: 95,
-      path: null,
-      lastCheckedAt: null,
-      blockedCapabilities: [],
-      error: null,
-    },
-  }),
-  diskPressureBackgroundSkipLogFields: () => ({}),
-  shouldLogDiskPressureBackgroundSkip: () => false,
-}));
-
 const mockEmitNotificationSignal = mock(() => Promise.resolve());
 mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: mockEmitNotificationSignal,

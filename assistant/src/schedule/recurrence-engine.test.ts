@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { beforeEach, mock } from "bun:test";
 
+import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { useFirstMessage } from "../__tests__/helpers/first-message.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
@@ -185,7 +186,9 @@ const emittedNotificationSignals: Array<{ sourceEventName?: string }> = [];
 const { HeartbeatService } = await import("../heartbeat/heartbeat-service.js");
 
 describe("HeartbeatService disk pressure gate", () => {
-  beforeEach(() => {
+  const lockDisk = useDiskPressure();
+  beforeEach(async () => {
+    await lockDisk();
     // Null active hours disable the time-of-day guard so runs are gated by
     // disk pressure alone, independent of the wall clock.
     setConfig("heartbeat", {
@@ -284,36 +287,4 @@ mock.module("../notifications/emit-signal.js", () => ({
   emitNotificationSignal: async (opts: { sourceEventName?: string }) => {
     emittedNotificationSignals.push({ sourceEventName: opts.sourceEventName });
   },
-}));
-
-mock.module("../daemon/disk-pressure-background-gate.js", () => ({
-  checkDiskPressureBackgroundGate: () => ({
-    action: "skip",
-    reason: "disk_pressure",
-    blockedCapability: "background-work",
-    status: {
-      enabled: true,
-      state: "critical",
-      locked: true,
-      acknowledged: true,
-      overrideActive: false,
-      effectivelyLocked: true,
-      lockId: "disk-pressure-test",
-      usagePercent: 98,
-      thresholdPercent: 95,
-      path: "/",
-      lastCheckedAt: "2026-05-05T00:00:00.000Z",
-      blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-      error: null,
-    },
-  }),
-  diskPressureBackgroundSkipLogFields: () => ({
-    reason: "disk_pressure",
-    thresholdPercent: 95,
-    usagePercent: 98,
-    blockedCapability: "background-work",
-    lockId: "disk-pressure-test",
-    path: "/",
-  }),
-  shouldLogDiskPressureBackgroundSkip: () => true,
 }));

@@ -11,10 +11,18 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import pino from "pino";
 
+import {
+  clearSignals,
+  seedAttention,
+  seedSignalAt,
+} from "../__tests__/helpers/notifications.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type { MessageRow } from "../persistence/conversation-crud.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { ContentBlock } from "../providers/types.js";
 import { getObjectProperty } from "../util/object.js";
+
+await initializeDb();
 
 // ── Module mocks ───────────────────────────────────────────────────────
 //
@@ -26,9 +34,6 @@ let assistantRow: MessageRow | null = null;
 /** Earlier assistant rows of the same turn (tool-call steps before the reply). */
 let turnRows: MessageRow[] = [];
 let attentionState: AttentionState | null = null;
-let alreadyNotified = false;
-const notifiedProbeArgs: Array<[string, number]> = [];
-
 let emitError: Error | undefined;
 mock.module("./emit-signal.js", () => ({
   emitNotificationSignal: async (params: any) => {
@@ -43,14 +48,6 @@ mock.module("./emit-signal.js", () => ({
       reason: "ok",
       deliveryResults: [],
     };
-  },
-}));
-const realEventsStore = await import("./events-store.js");
-mock.module("./events-store.js", () => ({
-  ...realEventsStore,
-  hasNotifiedSourceContextSince: (contextId: string, since: number) => {
-    notifiedProbeArgs.push([contextId, since]);
-    return alreadyNotified;
   },
 }));
 
@@ -86,19 +83,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
     return history.slice(Math.max(0, end - limit), end);
   },
   getMessagesAfter: () => toolResultRows,
-}));
-
-const realAttentionStore =
-  await import("../persistence/conversation-attention-store.js");
-mock.module("../persistence/conversation-attention-store.js", () => ({
-  ...realAttentionStore,
-  getAttentionStateByConversationIds: (ids: string[]) => {
-    const map = new Map<string, AttentionState>();
-    if (attentionState) {
-      map.set(ids[0], attentionState);
-    }
-    return map;
-  },
 }));
 
 const { emitScheduleResultNotification } =
@@ -192,6 +176,7 @@ const rlog = Object.assign(pino({ enabled: false }), {
 async function run(
   overrides: Partial<Parameters<typeof emitScheduleResultNotification>[0]> = {},
 ): Promise<void> {
+  seedAttention(attentionState);
   await emitScheduleResultNotification({
     scheduleId: SCHEDULE_ID,
     scheduleName: "Morning briefing",
@@ -208,8 +193,7 @@ beforeEach(() => {
   emitCalls.length = 0;
   warnCalls.length = 0;
   infoCalls.length = 0;
-  notifiedProbeArgs.length = 0;
-  alreadyNotified = false;
+  clearSignals();
   turnRows = [];
   toolResultRows = [];
   attentionState = makeAttentionState();
@@ -250,7 +234,7 @@ describe("emitScheduleResultNotification", () => {
   });
 
   test("stays silent when the run already notified itself", async () => {
-    alreadyNotified = true;
+    seedSignalAt(CONVERSATION_ID, RUN_STARTED_AT);
 
     await run();
 
@@ -260,9 +244,10 @@ describe("emitScheduleResultNotification", () => {
   test("bounds the already-notified probe to this run, not the conversation", async () => {
     // A reused conversation carries every prior run's notifications. Without
     // the lower bound, run #2 onward would be silenced by run #1's send.
+    seedSignalAt(CONVERSATION_ID, RUN_STARTED_AT - 1);
+    seedSignalAt("different-conversation", RUN_STARTED_AT);
     await run();
-
-    expect(notifiedProbeArgs).toEqual([[CONVERSATION_ID, RUN_STARTED_AT]]);
+    expect(emitCalls).toHaveLength(1);
   });
 
   test("stays silent when the run delivered by email through messaging_send", async () => {
@@ -504,6 +489,7 @@ describe("emitScheduleResultNotification", () => {
 
   test("swallows an emit failure so a successful run is not failed by it", async () => {
     emitError = new Error("simulated pipeline failure");
+    seedAttention(attentionState);
     await emitScheduleResultNotification({
       scheduleId: SCHEDULE_ID,
       scheduleName: "Morning briefing",

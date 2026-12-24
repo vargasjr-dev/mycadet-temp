@@ -10,30 +10,16 @@
  *   - `delete` success and error output
  *   - JSON output shape and exit-code behavior on IPC errors
  */
-import * as nodeFs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useStdin } from "../../__tests__/helpers/stdin.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 
 const ipc = useCliRequests();
-
-// Snapshot the real fs functions into local constants BEFORE the
-// `mock.module("node:fs", ...)` below replaces the module's live bindings.
-// A bare `import { readFileSync as actualReadFileSync }` is an ESM live
-// binding — once the module is mocked the binding resolves to the mock,
-// so the fall-through call inside the mock recurses into itself and hangs.
-// Storing the function in a local variable captures the value at this
-// point and is unaffected by the later module replacement.
-const actualReadFileSync = nodeFs.readFileSync;
-const actualExistsSync = nodeFs.existsSync;
-
-// ---------------------------------------------------------------------------
-// Mock state
-// ---------------------------------------------------------------------------
 
 /** Access the body bag from the last IPC call params. */
 function lastBody(): Record<string, unknown> {
@@ -49,37 +35,10 @@ let mockIpcResult: {
 
 /** Simulated stdin content for the next command run. */
 let mockStdinContent: string | null = null;
+useStdin(() => mockStdinContent);
 
 /** Whether to simulate stdin as a TTY (no piped input). */
 let mockStdinIsTTY: boolean = false;
-
-mock.module("../lib/cache-fs.js", () => ({
-  cacheFs: {
-    // File reads (`--file`) resolve real paths. Stdin never flows through here:
-    // reopening "/dev/stdin" fails ENXIO for pipe read-ends, so any regression
-    // to path-based stdin reading trips this loud throw.
-    readFileSync: (path: string | number, encoding?: BufferEncoding) => {
-      if (path === "/dev/stdin") {
-        throw new Error("ENXIO: no such device or address, open '/dev/stdin'");
-      }
-      return actualReadFileSync(path, encoding);
-    },
-    existsSync: actualExistsSync,
-  },
-}));
-
-// Stdin is read via fd 0 through the shared helper, never by reopening
-// "/dev/stdin". Returning the simulated content exercises the piped path;
-// a null content simulates stdin with no readable data.
-mock.module("../../util/read-stdin.js", () => ({
-  STDIN_FD: 0,
-  readStdinSync: () => {
-    if (mockStdinContent === null) {
-      throw new Error("EAGAIN: resource temporarily unavailable");
-    }
-    return mockStdinContent;
-  },
-}));
 
 const { registerCacheCommand } = await import("./cache.js");
 
