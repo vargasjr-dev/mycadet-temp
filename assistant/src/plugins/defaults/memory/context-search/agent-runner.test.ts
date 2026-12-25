@@ -26,6 +26,7 @@ import {
   useAnthropicRequests,
 } from "../../../../__tests__/helpers/anthropic-requests.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 import type { RecallSource } from "../../../../api/events/tool-result.js";
 import { RecallMetadataSchema } from "../../../../api/events/tool-result.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
@@ -165,6 +166,7 @@ describe("redactWorkspaceEvidence", () => {
   });
 });
 
+useWorkspaceDatabase();
 const serve = useAnthropicRequests("recall");
 
 interface SearchCall {

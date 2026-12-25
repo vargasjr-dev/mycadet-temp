@@ -5,6 +5,7 @@ import { useAnthropicRequests } from "../__tests__/helpers/anthropic-requests.js
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   computeNextRunAt,
   describeRRuleExpression,
@@ -178,6 +179,7 @@ import { getDb } from "../persistence/db-connection.js";
 import { conversations } from "../persistence/schema/conversations.js";
 import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
 useCompletedMigrations();
+useWorkspaceDatabase();
 const serve = useAnthropicRequests("mainAgent");
 let requests = 0;
 

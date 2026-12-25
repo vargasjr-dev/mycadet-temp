@@ -16,6 +16,8 @@ import {
   textRequest,
   useAnthropicRequests,
 } from "../../__tests__/helpers/anthropic-requests.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 const serve = useAnthropicRequests("trustRuleSuggestion");
 const requests: Array<ReturnType<typeof textRequest.parse>> = [];
 const suggestion = {

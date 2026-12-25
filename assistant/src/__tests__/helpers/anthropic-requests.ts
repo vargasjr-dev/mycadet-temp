@@ -9,10 +9,9 @@ import {
 } from "./provider-connections.js";
 import { useMemorySecureKeys } from "./secure-keys.js";
 import { setConfig } from "./set-config.js";
-import { useWorkspaceDatabase } from "./workspace-database.js";
 
+/** The suite owns its workspace database and migration lifecycle. */
 export function useAnthropicRequests(callSite: string) {
-  useWorkspaceDatabase();
   const credential = "credential/anthropic/api_key";
   useMemorySecureKeys({ [credential]: "test" });
   beforeEach(() => {

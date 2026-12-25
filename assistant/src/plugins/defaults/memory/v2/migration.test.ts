@@ -10,6 +10,7 @@ import {
   queuedJobs,
   useMemoryJobQueue,
 } from "../../../../__tests__/helpers/memory-job-queue.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 
 const { openQueue } = useMemoryJobQueue();
 function enqueuedJobs() {
@@ -41,6 +42,7 @@ function enqueuedJobs() {
  */
 
 import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
+useWorkspaceDatabase();
 const serve = useAnthropicRequests("memoryV2Migration");
 
 import {

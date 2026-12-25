@@ -34,6 +34,7 @@ import {
   textRequest,
   useAnthropicRequests,
 } from "../../../../__tests__/helpers/anthropic-requests.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { runWithLatencySubSpans } from "../../../../daemon/turn-latency-sub-spans.js";
 import {
@@ -53,6 +54,7 @@ import { ensureMemoryV3PoolsSchema } from "./plugin-schema.js";
 import { buildSectionNeedle } from "./section-needle.js";
 import { buildSectionIndex } from "./sections.js";
 import type { MemoryRoutingTurn, SectionIndex, Slug } from "./types.js";
+useWorkspaceDatabase();
 const serve = useAnthropicRequests("memoryV3SelectL2");
 type WireMessage = ReturnType<typeof textRequest.parse>["messages"][number];
 
