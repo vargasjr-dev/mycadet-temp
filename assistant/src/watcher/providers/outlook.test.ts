@@ -1,61 +1,17 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { z } from "zod";
-
-import type { OutlookDeltaResponse } from "../../messaging/providers/outlook/types.js";
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import type { OutlookMessage } from "../../messaging/providers/outlook/types.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-const mockListMessagesDelta =
-  mock<
-    (
-      connection: unknown,
-      folderId: string,
-      deltaLink?: string,
-    ) => Promise<OutlookDeltaResponse<OutlookMessage>>
-  >();
-
-const mockListMessages =
-  mock<
-    (
-      connection: unknown,
-      options?: Record<string, unknown>,
-    ) => Promise<{ value?: OutlookMessage[] }>
-  >();
-
-mock.module("../../messaging/providers/outlook/client.js", () => ({
-  listMessagesDelta: mockListMessagesDelta,
-  listMessages: mockListMessages,
-  OutlookApiError: class OutlookApiError extends Error {
-    status: number;
-    statusText: string;
-    constructor(status: number, statusText: string, message: string) {
-      super(message);
-      this.name = "OutlookApiError";
-      this.status = status;
-      this.statusText = statusText;
-    }
-  },
-}));
-
-const mockResolveOAuthConnection =
-  mock<(provider: string) => Promise<unknown>>();
-
-mock.module("../../oauth/connection-resolver.js", () => ({
-  resolveOAuthConnection: mockResolveOAuthConnection,
-}));
-
-// Import module under test after mocks
-const { outlookProvider, DeltaSyncExpiredError } = await import("./outlook.js");
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-const FAKE_CONNECTION = { id: "test-conn" };
+import { DeltaSyncExpiredError, outlookProvider } from "./outlook.js";
+const { app, connect } = useOAuthConnections();
+const replies: unknown[] = [];
+function graphUrls() {
+  return mockHttp()
+    .calls()
+    .filter((c) => c.url.startsWith("https://graph.microsoft.com/"))
+    .map((c) => c.url);
+}
 const DELTA_LINK_1 =
   "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=abc123";
 const DELTA_LINK_2 =
@@ -89,15 +45,21 @@ function makeMessage(overrides: Partial<OutlookMessage> = {}): OutlookMessage {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  mockListMessagesDelta.mockReset();
-  mockListMessages.mockReset();
-  mockResolveOAuthConnection.mockReset();
-  mockResolveOAuthConnection.mockResolvedValue(FAKE_CONNECTION);
+  app("outlook", "app", "client");
+  connect({
+    id: "test-conn",
+    provider: "outlook",
+    oauthAppId: "app",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  replies.length = 0;
+  mockHttp().on("graph.microsoft.com", () => replies.shift());
 });
 
 describe("Outlook email watcher — getInitialWatermark", () => {
   test("captures the deltaLink from the initial delta query", async () => {
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [],
       "@odata.deltaLink": DELTA_LINK_1,
     });
@@ -105,15 +67,11 @@ describe("Outlook email watcher — getInitialWatermark", () => {
     const watermark = await outlookProvider.getInitialWatermark("outlook");
 
     expect(watermark).toBe(DELTA_LINK_1);
-    expect(mockListMessagesDelta).toHaveBeenCalledWith(
-      FAKE_CONNECTION,
-      "inbox",
-      undefined,
-    );
+    expect(graphUrls()[0]).toContain("/mailFolders/inbox/messages/delta");
   });
 
   test("throws when no deltaLink is returned", async () => {
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [],
     });
 
@@ -125,7 +83,7 @@ describe("Outlook email watcher — getInitialWatermark", () => {
 
 describe("Outlook email watcher — fetchNew", () => {
   test("returns empty items and initial watermark when no watermark provided", async () => {
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [],
       "@odata.deltaLink": DELTA_LINK_1,
     });
@@ -151,7 +109,7 @@ describe("Outlook email watcher — fetchNew", () => {
       },
     });
 
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [msg1, msg2],
       "@odata.deltaLink": DELTA_LINK_2,
     });
@@ -175,7 +133,7 @@ describe("Outlook email watcher — fetchNew", () => {
   });
 
   test("returns empty items when delta has no new messages", async () => {
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [],
       "@odata.deltaLink": DELTA_LINK_2,
     });
@@ -196,13 +154,13 @@ describe("Outlook email watcher — fetchNew", () => {
     const msg2 = makeMessage({ id: "msg-2", subject: "Page 2" });
 
     // First call returns page 1 with nextLink
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [msg1],
       "@odata.nextLink": NEXT_LINK,
     });
 
     // Second call returns page 2 with deltaLink (end of pagination)
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [msg2],
       "@odata.deltaLink": DELTA_LINK_2,
     });
@@ -220,38 +178,26 @@ describe("Outlook email watcher — fetchNew", () => {
     expect(result.watermark).toBe(DELTA_LINK_2);
 
     // First call uses the stored watermark (deltaLink)
-    expect(mockListMessagesDelta).toHaveBeenCalledTimes(2);
-    expect(mockListMessagesDelta.mock.calls[0]).toEqual([
-      FAKE_CONNECTION,
-      "inbox",
+    expect(graphUrls().map(decodeURIComponent)).toEqual([
       DELTA_LINK_1,
-    ]);
-    // Second call uses the nextLink
-    expect(mockListMessagesDelta.mock.calls[1]).toEqual([
-      FAKE_CONNECTION,
-      "inbox",
       NEXT_LINK,
     ]);
   });
 
   test("handles 410 expired sync state with fallback", async () => {
-    // Import the mocked OutlookApiError class
-    const { OutlookApiError } =
-      await import("../../messaging/providers/outlook/client.js");
-
-    // Delta query returns 410 Gone
-    mockListMessagesDelta.mockRejectedValueOnce(
-      new OutlookApiError(410, "Gone", "Sync state expired"),
-    );
+    replies.push({
+      status: 410,
+      body: { error: { message: "Sync state expired" } },
+    });
 
     // Fallback: listMessages returns recent messages
     const recentMsg = makeMessage({ id: "recent-1", subject: "Recent Email" });
-    mockListMessages.mockResolvedValueOnce({
+    replies.push({
       value: [recentMsg],
     });
 
     // After fallback, get fresh deltaLink
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       value: [],
       "@odata.deltaLink": DELTA_LINK_2,
     });
@@ -269,17 +215,14 @@ describe("Outlook email watcher — fetchNew", () => {
     expect(result.watermark).toBe(DELTA_LINK_2);
 
     // Verify fallback called listMessages with appropriate filter
-    expect(mockListMessages).toHaveBeenCalledTimes(1);
-    const listCallArgs = z
-      .record(z.string(), z.unknown())
-      .parse(mockListMessages.mock.calls[0][1]);
-    expect(listCallArgs.folderId).toBe("inbox");
-    expect(listCallArgs.top).toBe(20);
-    expect(listCallArgs.filter).toMatch(/receivedDateTime ge /);
+    const listUrl = new URL(graphUrls()[1]);
+    expect(listUrl.pathname).toContain("/mailFolders/inbox/messages");
+    expect(listUrl.searchParams.get("$top")).toBe("20");
+    expect(listUrl.searchParams.get("$filter")).toMatch(/receivedDateTime ge /);
   });
 
   test("empty delta response returns no items with updated watermark", async () => {
-    mockListMessagesDelta.mockResolvedValueOnce({
+    replies.push({
       "@odata.deltaLink": DELTA_LINK_2,
     });
 

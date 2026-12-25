@@ -7,6 +7,7 @@ import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { useBackgroundTool } from "../__tests__/helpers/notifications.js";
 import {
   clearSignals,
   recordedSignals,
@@ -48,27 +49,12 @@ let assistantRow: MessageRow | null = null;
 let initiatingRow: MessageRow | null = null;
 let attentionState: AttentionState | null = null;
 let getConversationShouldThrow = false;
-let pendingBackgroundWork = false;
-let pendingWorkStartedAt: number | undefined;
 let firstAssistantRow: MessageRow | null = null;
 let persistedRows: MessageRow[] | undefined;
 const recentHistoryPages: Array<string | undefined> = [];
-const pendingWorkArgs: unknown[][] = [];
-
-mock.module("./has-pending-background-work.js", () => ({
-  hasPendingBackgroundWork: (...args: unknown[]) => {
-    pendingWorkArgs.push(args);
-    if (pendingWorkStartedAt !== undefined) {
-      return (
-        pendingWorkStartedAt >=
-        z.looseObject({ startedAfter: z.number() }).parse(args[1]).startedAfter
-      );
-    }
-    return pendingBackgroundWork;
-  },
-}));
 
 const CONVERSATION_ID = "conv-1";
+const { startTool } = useBackgroundTool(CONVERSATION_ID);
 const ASSISTANT_MESSAGE_ID = "msg-assistant-1";
 const USER_MESSAGE_ID = "msg-user-1";
 
@@ -314,12 +300,9 @@ async function run(
 }
 
 beforeEach(() => {
-  pendingBackgroundWork = false;
-  pendingWorkStartedAt = undefined;
   firstAssistantRow = null;
   persistedRows = undefined;
   recentHistoryPages.length = 0;
-  pendingWorkArgs.length = 0;
   clearSignals();
   warnCalls.length = 0;
   messageLookups.length = 0;
@@ -382,7 +365,6 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(pendingBackgroundWork).toBe(false);
       expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     },
   );
@@ -401,7 +383,7 @@ describe("emitAssistantReplyNotification", () => {
       if (change === "new continuation") {
         appendCompletedContinuation();
       } else if (change === "pending continuation") {
-        pendingBackgroundWork = true;
+        startTool();
       } else {
         attentionState!.lastSeenAssistantMessageAt = assistantRow!.createdAt;
         seedAttention(attentionState);
@@ -568,17 +550,10 @@ describe("emitAssistantReplyNotification", () => {
       role: "assistant",
       createdAt: 1700000000100,
     });
-
+    startTool(firstAssistantRow.createdAt - 1);
     await run();
 
     expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
-    expect(pendingWorkArgs.length).toBeGreaterThan(0);
-    for (const args of pendingWorkArgs) {
-      expect(args).toEqual([
-        CONVERSATION_ID,
-        { startedAfter: firstAssistantRow.createdAt },
-      ]);
-    }
   });
 
   test("long turns retain the pending work cutoff from their first assistant row", async () => {
@@ -587,7 +562,7 @@ describe("emitAssistantReplyNotification", () => {
       role: "assistant",
       createdAt: initiatingRow!.createdAt + 1,
     });
-    pendingWorkStartedAt = first.createdAt + 1;
+    startTool(first.createdAt + 1);
     persistedRows = [initiatingRow!, first];
     for (let index = 0; index < 220; index++) {
       persistedRows.push(
@@ -605,14 +580,10 @@ describe("emitAssistantReplyNotification", () => {
     await run();
 
     expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
-    expect(pendingWorkArgs[0]).toEqual([
-      CONVERSATION_ID,
-      { startedAfter: first.createdAt },
-    ]);
   });
 
   test("does not announce completion while delegated work is pending", async () => {
-    pendingBackgroundWork = true;
+    startTool();
     assistantRow = makeAssistantRow([
       { type: "text", text: "I have started the requested work." },
     ]);

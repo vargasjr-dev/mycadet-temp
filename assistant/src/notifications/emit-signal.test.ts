@@ -22,14 +22,7 @@ type DispatchDecision = typeof import("./runtime-dispatch.js").dispatchDecision;
 const dispatchDecisionMock = mock<DispatchDecision>();
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 const connectCloud = useCloudIdentity();
-const writeNotificationInboxItemForSignalMock = mock(
-  async (..._args: unknown[]) => null,
-);
-
-mock.module("./inbox-projection.js", () => ({
-  writeNotificationInboxItemForSignal: (...args: unknown[]) =>
-    writeNotificationInboxItemForSignalMock(...args),
-}));
+import { readNotificationInbox } from "./inbox-store.js";
 
 let gatewayGuardians: GuardianDelivery[] | null = null;
 
@@ -93,7 +86,7 @@ beforeEach(() => {
   getDb().delete(notificationEvents).run();
   gatewayGuardians = [];
   saveRawConfig({});
-  writeNotificationInboxItemForSignalMock.mockClear();
+
   evaluateSignalMock.mockReset();
   enforceRoutingIntentMock.mockReset();
   updateDecisionMock.mockReset();
@@ -165,13 +158,11 @@ describe("emitNotificationSignal chat reply preference", () => {
         shouldNotify: true,
         selectedChannels,
       });
-      expect(writeNotificationInboxItemForSignalMock).toHaveBeenCalledTimes(1);
       expect(
-        writeNotificationInboxItemForSignalMock.mock.calls[0]?.[1],
-      ).toMatchObject({
-        shouldNotify: true,
-        selectedChannels,
-      });
+        readNotificationInbox().items.find(
+          (item) => item.id === "notif:" + result.signalId,
+        ),
+      ).toMatchObject({ title: "Answer", summary: "The result is ready." });
       expect(updateDecisionMock).not.toHaveBeenCalled();
     },
   );

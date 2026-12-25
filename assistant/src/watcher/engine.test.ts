@@ -11,6 +11,9 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
+import { getDb } from "../persistence/db-connection.js";
+import { oauthConnections } from "../persistence/schema/oauth.js";
 import { WATCHER_PAYLOAD_TEXT_MAX_CHARS } from "./constants.js";
 
 // ── Module mocks ──────────────────────────────────────────────────────
@@ -126,15 +129,20 @@ mock.module("./provider-registry.js", () => ({
   }),
 }));
 
-let credentialHealthImpl: () => Promise<{
-  status: string;
-  details: string;
-  canAutoRecover: boolean;
-} | null> = async () => null;
-
-mock.module("../credential-health/credential-health-service.js", () => ({
-  checkCredentialForProvider: () => credentialHealthImpl(),
-}));
+const { app, connect } = useOAuthConnections();
+function seedMissingToken() {
+  app("outlook", "app", "client");
+  connect(
+    {
+      id: "conn",
+      provider: "outlook",
+      oauthAppId: "app",
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    "",
+  );
+}
 
 const runJobCalls: Array<Record<string, unknown>> = [];
 let runJobImpl: () => Promise<{
@@ -202,7 +210,7 @@ beforeEach(() => {
   skipCalls.length = 0;
   disableCalls.length = 0;
   providerFetchImpl = async () => ({ items: fetchedItems, watermark: "wm" });
-  credentialHealthImpl = async () => null;
+
   _resetAuthNotificationStateForTests();
   fakePending = [];
   setConvCalls.length = 0;
@@ -782,22 +790,13 @@ describe("runWatchersOnce — auth-failure notifications", () => {
     const notifications: Notification[] = [];
     const notify = (n: Notification) => notifications.push(n);
 
-    // Tick 1: credential health reports the account revoked → skip gate
+    // Tick 1: credential health reports a missing token → skip gate
     // path raises the episode under "credential-unhealthy".
-    credentialHealthImpl = async () => ({
-      status: "revoked",
-      details:
-        "outlook token was rejected (401/403). Re-authorization required.",
-      canAutoRecover: false,
-    });
+    seedMissingToken();
     await runWatchersOnce(notify);
 
-    // Tick 2: the health check itself throws (so the skip gate is bypassed
-    // and the poll proceeds), then the poll fails with an auth-shaped error
-    // → catch-block path under a different status key ("auth-error").
-    credentialHealthImpl = async () => {
-      throw new Error("health check unavailable");
-    };
+    // Tick 2 bypasses health checks after the connection is removed.
+    getDb().delete(oauthConnections).run();
     providerFetchImpl = async () => {
       throw authError;
     };
@@ -854,12 +853,7 @@ describe("runWatchersOnce — auth-failure notifications", () => {
 
   test("credential-health skip gate notifies once per episode and skips the poll", async () => {
     fakeWatchers = [makeOutlookWatcher()];
-    credentialHealthImpl = async () => ({
-      status: "revoked",
-      details:
-        "outlook token was rejected (401/403). Re-authorization required.",
-      canAutoRecover: false,
-    });
+    seedMissingToken();
 
     const notifications: Notification[] = [];
     const notify = (n: Notification) => notifications.push(n);

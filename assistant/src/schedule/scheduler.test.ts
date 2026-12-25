@@ -78,18 +78,7 @@ import {
 
 const lockDisk = useDiskPressure();
 
-// Scripted quiesce-lease answers, consumed one per isLifecycleQuiesced()
-// call; empty means "no lease" (the real fail-open default), so existing
-// tests run ungated. Lets a test arm the lease BETWEEN the claim-site check
-// and the per-job re-check, which no real interleaving can do determinstically.
-let quiesceAnswers: boolean[] = [];
-const realLifecycleQuiesce =
-  await import("../persistence/lifecycle-quiesce.js");
-mock.module("../persistence/lifecycle-quiesce.js", () => ({
-  ...realLifecycleQuiesce,
-  isLifecycleQuiesced: () => quiesceAnswers.shift() ?? false,
-}));
-
+import { clearLifecycleQuiesce } from "../persistence/lifecycle-quiesce.js";
 let onRunBackgroundJobPrompt:
   | ((info: { conversationId: string; prompt: string }) => void)
   | null = null;
@@ -368,7 +357,8 @@ beforeEach(() => {
   notifySignalCalls.length = 0;
   mockProcessMessage.mockClear();
   mockEmitNotificationSignal.mockClear();
-  quiesceAnswers = [];
+  clearLifecycleQuiesce();
+  getSqlite().exec("DROP TRIGGER IF EXISTS arm_on_claim");
   const db = getDb();
   db.run("DELETE FROM cron_runs");
   db.run("DELETE FROM cron_jobs");
@@ -497,9 +487,10 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
       nextRunAt: Date.now() - 1000,
     });
 
-    // Call 1 is the claim-site gate (claimDueSchedules): no lease yet.
-    // Call 2 is the per-job re-check: the lease has landed.
-    quiesceAnswers = [false, true];
+    // Arm the real lease in the transaction that claims the one-shot.
+    getSqlite().exec(
+      `CREATE TEMP TRIGGER arm_on_claim AFTER UPDATE OF status ON cron_jobs WHEN NEW.status='firing' BEGIN INSERT OR REPLACE INTO memory_checkpoints (key,value,updated_at) VALUES ('lifecycle:quiesce_until',CAST((unixepoch()+60)*1000 AS TEXT),unixepoch()*1000); END`,
+    );
     const result = await runDueSchedulesOnce();
 
     expect(result.claimed).toBe(1);
