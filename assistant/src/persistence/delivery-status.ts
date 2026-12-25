@@ -500,8 +500,9 @@ export function replayDeadLetters(
       .where(
         and(target, eq(channelInboundEvents.processingStatus, "dead_letter")),
       )
-      .run();
-    if (processing.changes) {
+      .returning({ id: channelInboundEvents.id })
+      .get();
+    if (processing) {
       count++;
       continue;
     }
@@ -515,7 +516,8 @@ export function replayDeadLetters(
           eq(channelInboundEvents.deliveryStatus, "dead_letter"),
         ),
       )
-      .run().changes;
+      .returning({ id: channelInboundEvents.id })
+      .all().length;
   }
   return count;
 }
