@@ -18,6 +18,7 @@
     "clients/web",
     "clients/windows",
     "credential-executor",
+    "evals",
     "gateway",
     "packages/app-icons",
     "packages/assistant-client",

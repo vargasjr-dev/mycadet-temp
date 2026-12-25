@@ -147,7 +147,7 @@ meta/package-lock.json
 meta/npm-shrinkwrap.json
 
 # Eval run artifacts — local only, never committed
-evals/
+evals/.runs/
 
 # Python bytecode
 __pycache__/
