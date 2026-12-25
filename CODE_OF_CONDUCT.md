@@ -7,14 +7,15 @@ We are committed to providing a welcoming and respectful environment for everyon
 - Be respectful and considerate in communication
 - Welcome differing viewpoints and experiences
 - Accept constructive feedback gracefully
-- Focus on what is best for the community and the project
+- Be welcoming towards the self-promotion of other's work
 
 The following behaviors are unacceptable:
 
 - Harassment, intimidation, or discrimination of any kind
 - Personal attacks, insults, or derogatory comments
 - Publishing others' private information without permission
-- Any conduct that would be considered inappropriate in a professional setting
+- Repeated self-promotion of one's work
+- Clear indications of scams or abuse
 
 ## Scope
 
