@@ -9,7 +9,7 @@ describe("failedSend", () => {
   test("marks a send the provider cannot have accepted", () => {
     for (const err of [
       new ProviderUnavailableError("down", true),
-      new SlackApiError("http_503", { status: 503, refused: true }),
+      new SlackApiError("rate_limited", { status: 429, refused: true }),
       new BackendUnavailableError("credential store unreachable"),
       Object.assign(new Error("Unable to connect"), {
         code: "ConnectionRefused",

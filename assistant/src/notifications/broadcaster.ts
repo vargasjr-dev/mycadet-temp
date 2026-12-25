@@ -297,20 +297,24 @@ interface PendingChannelDispatch {
   destinationLabel: string;
   pairing: PairingResult;
   hasPersistedDecision: boolean;
+  isRetry?: boolean;
 }
+
+type DeliverySignal = Pick<
+  NotificationSignal,
+  "signalId" | "sourceEventName" | "attentionHints"
+>;
 
 /**
  * Whether a failed delivery is worth sending late. Only urgent notifications
  * are. Anything tied to a guardian request is not: the request may be settled
  * or expired by then, and its card is tracked by the producer that sent it.
  */
-function shouldRetryLater(
-  signal: NotificationSignal,
-  adapterResult: DeliveryResult,
-): boolean {
+export function canRetryNotification(signal: DeliverySignal): boolean {
   const { urgency } = signal.attentionHints;
   return (
-    adapterResult.undelivered === true &&
+    (signal.attentionHints.deadlineAt === undefined ||
+      signal.attentionHints.deadlineAt > Date.now()) &&
     (urgency === "high" || urgency === "critical") &&
     signal.sourceEventName !== "guardian.channel_activation" &&
     !isGuardianRequestSignalEvent(signal.sourceEventName)
@@ -878,7 +882,7 @@ export class NotificationBroadcaster {
    * `text` replaces the body that was first rendered.
    */
   async redeliver(
-    signal: NotificationSignal,
+    signal: DeliverySignal,
     delivery: NotificationDeliveryRow,
     destination: ChannelDestination,
     text: string,
@@ -898,7 +902,6 @@ export class NotificationBroadcaster {
           correlationId: signal.signalId,
           sourceEventName: signal.sourceEventName,
           copy: { title: delivery.renderedTitle ?? "", body: text },
-          contextPayload: signal.contextPayload,
           urgency: signal.attentionHints.urgency,
         },
         deliveryId: delivery.id,
@@ -911,6 +914,7 @@ export class NotificationBroadcaster {
           conversationFallbackUsed: false,
         },
         hasPersistedDecision: true,
+        isRetry: true,
       },
       signal,
       [],
@@ -931,7 +935,7 @@ export class NotificationBroadcaster {
    */
   private async recordDeliveredPost(
     dispatch: PendingChannelDispatch,
-    signal: NotificationSignal,
+    signal: DeliverySignal,
     providerMessageId: string | undefined,
   ): Promise<string | undefined> {
     const { channel, destination, payload, pairing } = dispatch;
@@ -972,7 +976,7 @@ export class NotificationBroadcaster {
    */
   private async sendAndRecord(
     dispatch: PendingChannelDispatch,
-    signal: NotificationSignal,
+    signal: DeliverySignal,
     results: NotificationDeliveryResult[],
     observer?: ChannelDeliveryObserver,
   ): Promise<DeliveryResult | null> {
@@ -1051,18 +1055,28 @@ export class NotificationBroadcaster {
       } else {
         const status = adapterResult.skipped ? "skipped" : "failed";
         const retryLater =
-          hasPersistedDecision && shouldRetryLater(signal, adapterResult);
+          hasPersistedDecision &&
+          !adapterResult.skipped &&
+          adapterResult.undelivered === true &&
+          canRetryNotification(signal);
         if (hasPersistedDecision) {
-          updateDeliveryStatus(deliveryId, status, {
-            ...(retryLater ? { code: RETRY_LATER_ERROR_CODE } : {}),
-            message: adapterResult.error,
-          });
+          updateDeliveryStatus(
+            deliveryId,
+            status,
+            {
+              ...(retryLater ? { code: RETRY_LATER_ERROR_CODE } : {}),
+              message: adapterResult.error,
+            },
+            retryLater && !dispatch.isRetry
+              ? { renderedBody: resolveMessageText(payload) }
+              : undefined,
+          );
         }
         results.push(
           buildDeliveryResult(dispatch, status, {
             // Callers relay this, so it says why not to send it again.
             errorMessage: retryLater
-              ? `${adapterResult.error} (will be sent again automatically)`
+              ? `${adapterResult.error} (queued for automatic retry)`
               : adapterResult.error,
             ...(retryLater ? { errorCode: RETRY_LATER_ERROR_CODE } : {}),
           }),

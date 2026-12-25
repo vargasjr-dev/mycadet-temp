@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { StopTask } from "@mycadet/shared/lifecycle";
 
 import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { startNotificationRetrySweep } from "../notifications/delivery-retry.js";
 import { getDb } from "../persistence/db-connection.js";
 import { startChannelRetrySweep } from "../runtime/channel-retry-sweep.js";
 import { startGuardianExpirySweep } from "../runtime/routes/guardian-expiry-sweep.js";
@@ -50,6 +51,7 @@ const maintenance = [
 ];
 const readyOnly = [
   startChannelRetrySweep,
+  startNotificationRetrySweep,
   startTelegramWebhookHealthSweep,
   startPluginScheduleReconcileSweep,
 ];
@@ -64,12 +66,14 @@ function started(tasks: Array<() => StopTask | void>) {
   return stops.length;
 }
 
-test("all five sweeps start after migrations without an HTTP listener", () => {
+test("all sweeps start after migrations without an HTTP listener", () => {
   getDb();
   expect(started([...maintenance, ...readyOnly])).toBe(0);
   setDbMigrating();
   finishMigrations();
-  expect(started([...maintenance, ...readyOnly])).toBe(5);
+  expect(started([...maintenance, ...readyOnly])).toBe(
+    maintenance.length + readyOnly.length,
+  );
 });
 
 test("a failed migration step allows only expiry and cleanup", () => {
@@ -81,7 +85,7 @@ test("a failed migration step allows only expiry and cleanup", () => {
   expect(started(maintenance)).toBe(2);
 });
 
-test("a fatal database initialization error skips all five sweeps", () => {
+test("a fatal database initialization error skips all sweeps", () => {
   getDb();
   setDbMigrationFailed(new Error("initialization failed"));
   expect(started([...maintenance, ...readyOnly])).toBe(0);

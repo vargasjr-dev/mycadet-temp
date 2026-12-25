@@ -275,7 +275,8 @@ describe("retryableCall", () => {
       return err instanceof ProviderUnavailableError ? err.refused : undefined;
     };
 
-    expect(await refusedAfter([503, 429, 502])).toBe(true);
+    expect(await refusedAfter([429, 429, 429])).toBe(true);
+    expect(await refusedAfter([503, 429, 502])).toBe(false);
     expect(
       await refusedAfter([connectFailure, connectFailure, connectFailure]),
     ).toBe(true);

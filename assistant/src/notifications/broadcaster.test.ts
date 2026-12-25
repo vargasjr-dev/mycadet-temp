@@ -974,6 +974,37 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     });
   });
 
+  test("queues the actual channel text after an urgent send is refused", async () => {
+    pairingByChannel = { slack: slackHome };
+    const { adapter } = makeCapturingAdapter("slack", {
+      success: false,
+      error: "rate limited",
+      undelivered: true,
+    });
+    const broadcaster = new NotificationBroadcaster([adapter]);
+    const signal = makeSignal();
+    signal.attentionHints.urgency = "critical";
+    const patches: unknown[] = [];
+    updateDeliveryStatusImpl = (_, patch) => {
+      patches.push(patch);
+    };
+    const results = await broadcaster.broadcastDecision(
+      signal,
+      makeDecision({
+        selectedChannels: ["slack"],
+        renderedCopy: {
+          slack: {
+            title: "Alert",
+            body: "Summary",
+            deliveryText: "Original alert text",
+          },
+        },
+      }),
+    );
+    expect(results[0]?.errorCode).toBe("retry_later");
+    expect(patches).toContainEqual({ renderedBody: "Original alert text" });
+  });
+
   test("a failed Slack send records nothing", async () => {
     composeFallbackReturn = {
       slack: { title: "Check-in", body: "Two items need your eyes today." },

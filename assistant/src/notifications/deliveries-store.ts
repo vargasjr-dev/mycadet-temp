@@ -147,7 +147,11 @@ export function updateDeliveryStatus(
   id: string,
   status: NotificationDeliveryStatus,
   error?: { code?: string; message?: string },
-  patch?: { messageId?: string; canonicalMessageId?: string },
+  patch?: {
+    messageId?: string;
+    canonicalMessageId?: string;
+    renderedBody?: string;
+  },
 ): boolean {
   const db = getDb();
   const now = Date.now();
@@ -161,6 +165,9 @@ export function updateDeliveryStatus(
   }
   if (error?.message) {
     updates.errorMessage = error.message;
+  }
+  if (patch?.renderedBody !== undefined) {
+    updates.renderedBody = patch.renderedBody;
   }
   if (patch?.messageId !== undefined) {
     updates.messageId = patch.messageId;
@@ -179,13 +186,23 @@ export function updateDeliveryStatus(
 
 export interface RetryableDelivery {
   delivery: NotificationDeliveryRow;
-  event: NotificationEventRow;
+  event: Pick<
+    NotificationEventRow,
+    "id" | "sourceEventName" | "attentionHintsJson"
+  >;
 }
 
 /** Deliveries marked for another attempt, created since `sinceMs`. */
 export function findRetryableDeliveries(sinceMs: number): RetryableDelivery[] {
   return getDb()
-    .select({ delivery: notificationDeliveries, event: notificationEvents })
+    .select({
+      delivery: notificationDeliveries,
+      event: {
+        id: notificationEvents.id,
+        sourceEventName: notificationEvents.sourceEventName,
+        attentionHintsJson: notificationEvents.attentionHintsJson,
+      },
+    })
     .from(notificationDeliveries)
     .innerJoin(
       notificationDecisions,
@@ -237,6 +254,7 @@ export function claimDeliveryRetry(
         eq(notificationDeliveries.id, delivery.id),
         eq(notificationDeliveries.status, "failed"),
         eq(notificationDeliveries.attempt, delivery.attempt),
+        eq(notificationDeliveries.errorCode, RETRY_LATER_ERROR_CODE),
       ),
     )
     .run();

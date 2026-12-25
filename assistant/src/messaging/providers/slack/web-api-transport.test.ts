@@ -88,6 +88,19 @@ describe("checkSlackEnvelope", () => {
 });
 
 describe("rawSlackRequest", () => {
+  test("a rate limit on every attempt permits delayed delivery", async () => {
+    globalThis.fetch = fetchMock(
+      mock(
+        async () =>
+          new Response("", { status: 429, headers: { "Retry-After": "0" } }),
+      ),
+    );
+    const err = await captureSlackApiError(
+      rawSlackRequest("xoxb-t", "chat.postMessage"),
+    );
+    expect(err.refused).toBe(true);
+  }, 10_000);
+
   test("retries HTTP 429 honoring Retry-After, then succeeds", async () => {
     let calls = 0;
     globalThis.fetch = fetchMock(
@@ -127,7 +140,7 @@ describe("rawSlackRequest", () => {
     const err = await captureSlackApiError(promise);
     expect(err.status).toBe(503);
     expect(err.slackError).toBe("http_503");
-    expect(err.refused).toBe(true);
+    expect(err.refused).toBe(false);
     expect(calls).toBe(4);
   }, 10_000);
 

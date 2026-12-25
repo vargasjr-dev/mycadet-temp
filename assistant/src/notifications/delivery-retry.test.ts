@@ -33,7 +33,7 @@ const TELEGRAM_GUARDIAN: GuardianDelivery = {
 
 const REFUSED: DeliveryResult = {
   success: false,
-  error: "Telegram sendMessage failed with status 503",
+  error: "Telegram sendMessage failed with status 429",
   undelivered: true,
 };
 
@@ -174,6 +174,7 @@ describe("sweepUndeliveredNotifications", () => {
     setAge(id, 4, 2.5);
     await sweep();
     expect(sent).toHaveLength(2);
+    expect(sent[1]?.text).toBe("(Delayed 4 min) The server is down.");
   });
 
   test("stops once a failure might have been delivered", async () => {
@@ -195,21 +196,23 @@ describe("sweepUndeliveredNotifications", () => {
     expect(sent).toHaveLength(0);
   });
 
-  test("does not mark a low-urgency or guardian-request failure again", async () => {
+  test("never sends a low-urgency or guardian-request failure even if marked", async () => {
     outcome = REFUSED;
     const ids = [
       seedFailure({ hints: { urgency: "medium" } }),
       seedFailure({ sourceEventName: "guardian.question" }),
     ];
     await sweep();
+    expect(sent).toHaveLength(0);
     for (const id of ids) {
-      expect(row(id)?.errorCode).toBeNull();
+      expect(row(id)?.attempt).toBe(1);
     }
   });
 
   test("never sends to a disconnected chat, and waits when the gateway is down", async () => {
     const id = seedFailure();
     await sweep([]);
+    await sweep([{ ...TELEGRAM_GUARDIAN, externalChatId: "new-chat" }]);
     await sweep(null);
     expect(sent).toHaveLength(0);
     expect(row(id)?.errorCode).toBe(RETRY_LATER_ERROR_CODE);

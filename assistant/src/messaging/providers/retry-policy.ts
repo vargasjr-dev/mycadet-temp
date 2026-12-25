@@ -31,15 +31,6 @@ export function isRetryableStatus(status: number): boolean {
 }
 
 /**
- * Whether a status says the provider did not take the request: it was rate
- * limited, or a proxy answered for a backend that was down. A 500 or 504 can
- * follow work that was already done.
- */
-export function isRefusedStatus(status: number): boolean {
-  return status === 429 || status === 502 || status === 503;
-}
-
-/**
  * Whether a transport error means no connection was made, so nothing was
  * sent. A timeout or a reset can come after the provider read the request.
  */
@@ -225,7 +216,8 @@ export async function retryableCall<T>(call: RetryableCall<T>): Promise<T> {
 
     retryAfter =
       retryAfterFrom?.(response, body) ?? response.headers.get("retry-after");
-    refused &&= isRefusedStatus(response.status);
+    // Even a 502 or 503 can follow an accepted upstream write.
+    refused &&= response.status === 429;
     lastError = new Error(message);
     log.warn(
       { status: response.status, attempt, operation, retryAfter },
