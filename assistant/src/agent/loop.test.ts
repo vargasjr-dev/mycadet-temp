@@ -7303,6 +7303,13 @@ function makeOverflowLadderStub(stubOpts: { maxInputTokens?: number } = {}): {
 // Policy: default to fail_gracefully
 let mockOverflowAction: string = "fail_gracefully";
 
+afterAll(() => {
+  mock.module(
+    "../context/token-estimator.js",
+    () => tokenEstimatorRealSnapshot,
+  );
+});
+
 // Observation hooks: pass-through spies on the REAL module namespaces — the
 // real writes still land in the per-process test DB and the calls are recorded.
 const recordUsageMock = spyOn(conversationUsage, "recordUsage");

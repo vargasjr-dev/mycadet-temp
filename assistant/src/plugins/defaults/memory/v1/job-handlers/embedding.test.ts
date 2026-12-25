@@ -2,33 +2,31 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-const testDir = process.env.CADET_WORKSPACE_DIR!;
-
-import { z } from "zod";
-
-import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
-import { useMemoryCollection } from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";
+import {
+  qdrantPointPayloads,
+  useMemoryCollection,
+} from "../../../../../__tests__/helpers/qdrant-requests.js";
 import { useMemorySecureKeyMap } from "../../../../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
 import { mockHttp } from "../../../../../__tests__/requests-mock.js";
-import { credentialKey } from "../../../../../security/credential-key.js";
-const keys = useMemorySecureKeyMap();
-const payloads: Record<string, unknown>[] = [];
-useMemoryCollection({
-  upsert(_name, body) {
-    const { points } = z
-      .object({ points: z.array(z.object({ payload: jsonObjectSchema })) })
-      .parse(body);
-    payloads.push(...points.map((p) => p.payload));
-  },
-});
-const inputs: unknown[] = [];
-import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";
 import { getDb } from "../../../../../persistence/db-connection.js";
 import { initializeDb } from "../../../../../persistence/db-init.js";
 import type { MemoryJob } from "../../../../../persistence/jobs-store.js";
 import { mediaAssets } from "../../../../../persistence/schema/calls.js";
+import { credentialKey } from "../../../../../security/credential-key.js";
 import { embedMediaJob } from "./embedding.js";
+
+const testDir = process.env.CADET_WORKSPACE_DIR!;
+
+const keys = useMemorySecureKeyMap();
+const payloads: Record<string, unknown>[] = [];
+useMemoryCollection({
+  upsert(_name, body) {
+    payloads.push(...qdrantPointPayloads(body));
+  },
+});
+const inputs: unknown[] = [];
 
 describe("embedMediaJob", () => {
   // initializeDb runs the full migration chain (hundreds of steps); under

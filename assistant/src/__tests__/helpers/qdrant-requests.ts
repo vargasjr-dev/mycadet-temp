@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { initQdrantClient } from "../../persistence/embeddings/qdrant-client.js";
 import { type HttpRequestRecord, mockHttp } from "../requests-mock.js";
+import { jsonObjectSchema } from "./json-object-schema.js";
 
 interface QdrantResponses {
   collectionExists?(name: string): unknown;
@@ -94,4 +95,12 @@ export function qdrantFilterValues(body: unknown) {
   return Object.fromEntries(
     filter.must.map(({ key, match }) => [key, match.value]),
   );
+}
+
+/** Payloads from the points in one Qdrant upsert request. */
+export function qdrantPointPayloads(body: unknown) {
+  const { points } = z
+    .object({ points: z.array(z.object({ payload: jsonObjectSchema })) })
+    .parse(body);
+  return points.map(({ payload }) => payload);
 }

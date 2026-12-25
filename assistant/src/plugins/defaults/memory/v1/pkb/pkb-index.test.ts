@@ -1,34 +1,40 @@
-import { z } from "zod";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../../__tests__/helpers/embedding-requests.js";
+import {
+  qdrantFilterValues,
+  qdrantPointPayloads,
+  useMemoryCollection,
+} from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { initializeDb } from "../../../../../persistence/db-init.js";
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
+import {
+  chunkPkbFile,
+  deletePkbFilePoints,
+  indexPkbFile,
+  scanPkbFiles,
+} from "./pkb-index.js";
+
+beforeAll(async () => {
+  await initializeDb();
+}, 30000);
 const inputs = useEmbeddingRequests();
 const payloads: Record<string, unknown>[] = [];
 beforeEach(() => {
   setConfig("memory", embeddingConfig);
   payloads.length = 0;
 });
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { beforeEach, describe, expect, test } from "bun:test";
-
-import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
-import {
-  qdrantFilterValues,
-  useMemoryCollection,
-} from "../../../../../__tests__/helpers/qdrant-requests.js";
-import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
 
 useMemoryCollection({
   upsert(_name, body) {
-    const { points } = z
-      .object({ points: z.array(z.object({ payload: jsonObjectSchema })) })
-      .parse(body);
-    payloads.push(...points.map((p) => p.payload));
+    payloads.push(...qdrantPointPayloads(body));
   },
   scroll(_name, body) {
     const filter = qdrantFilterValues(body);
@@ -79,13 +85,6 @@ const qdrantScrollCalls: Array<{
   targetType: string;
   path?: string;
 }> = [];
-
-import {
-  chunkPkbFile,
-  deletePkbFilePoints,
-  indexPkbFile,
-  scanPkbFiles,
-} from "./pkb-index.js";
 
 beforeEach(_resetQdrantBreaker);
 
@@ -217,7 +216,7 @@ describe("indexPkbFile", () => {
     expect(call.target_type).toBe("pkb_file");
     expect(call.target_id).toBe("doc.md#0");
     expect(inputs.flat()).toEqual(["# hello\nworld"]);
-    const payload = jsonObjectSchema.parse(call);
+    const payload = call;
     expect(payload.path).toBe("doc.md");
     expect(payload.chunk_index).toBe(0);
     expect(payload).not.toHaveProperty("memory_scope_id");
