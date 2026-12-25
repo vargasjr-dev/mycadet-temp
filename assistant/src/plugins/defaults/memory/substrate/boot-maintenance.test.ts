@@ -62,7 +62,11 @@ const apiKey = credentialKey("cadet", "assistant_api_key");
 const { openQueue } = useMemoryJobQueue();
 const sentinel = join(getDataDir(), ".memory-v2-reembed-required");
 const jobs = (type: string) => queuedJobs().filter((j) => j.type === type);
-// A fresh embedding identity queues its own maintain before the catalog barrier.
+// Reconciliation may enqueue maintenance on a fresh embedding identity.
+// Give it an active job so only the catalog barrier adds new ones.
+function seedActiveMaintenance(live: boolean) {
+  if (live) enqueueMemoryJob("memory_v3_maintain", {});
+}
 const maintain = () => jobs("memory_v3_maintain");
 const reembeds = () => jobs("memory_v2_reembed");
 useMemoryCollection({
@@ -121,6 +125,7 @@ for (const live of [false, true]) {
   test(
     "cloud credentials reseed both catalogs, v3 live = " + live,
     async () => {
+      seedActiveMaintenance(live);
       await maybeReseedCapabilitiesAfterCloudCredential(config(true, live));
       expect(writes).toContain("skills/boot-fixture");
       expect(writes).toContain("cli-commands/config");
@@ -132,6 +137,7 @@ for (const live of [false, true]) {
       live,
     async () => {
       rejectSkill = true;
+      seedActiveMaintenance(live);
       await maybeReseedCapabilitiesAfterCloudCredential(config(true, live));
       expect(writes).toContain("cli-commands/config");
       expect(warnings.join()).toContain("Failed to seed v2 skill entries");
@@ -148,6 +154,7 @@ test("without a cloud key the reseed is skipped", async () => {
 test("the timeout enqueues maintenance before a delayed catalog and again after it finishes", async () => {
   const gate = Promise.withResolvers<void>();
   catalogGate = gate.promise;
+  seedActiveMaintenance(true);
   try {
     await maybeReseedCapabilitiesAfterCloudCredential(config(true, true), {
       reseedTimeoutMs: 5,

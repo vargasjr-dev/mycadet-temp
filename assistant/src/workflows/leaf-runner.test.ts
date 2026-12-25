@@ -11,7 +11,13 @@
  * - No persistence: a leaf run creates no conversation rows and no workspace
  *   files.
  */
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -21,6 +27,7 @@ import { z } from "zod";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { RiskLevel } from "../tools/tool-types.js";
+import { getWorkspacePromptPath } from "../util/layout.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — defined before importing the module under test.
@@ -33,7 +40,11 @@ import { RiskLevel } from "../tools/tool-types.js";
 // the code catalog, so only `activeProfile` needs seeding, and `memory.enabled`
 // defaults to true.
 
-const PERSONA_IDENTITY_PROMPT = "<use_parallel_tool_calls>";
+const PERSONA_IDENTITY_PROMPT = "Leaf Test Assistant";
+writeFileSync(
+  getWorkspacePromptPath("IDENTITY.md"),
+  "**Name:** " + PERSONA_IDENTITY_PROMPT + "\n",
+);
 
 // Persona path — memory-injection pipeline. The mock records construction and
 // `prepareMemory` calls, and prepends a sentinel `<memory>` block so tests can
