@@ -13,13 +13,6 @@ function evals(...args: string[]) {
   );
 }
 
-test("run exits successfully without Cadet or Docker when there are no scenarios", () => {
-  const result = evals("run");
-  expect(result.status).toBe(0);
-  expect(result.stdout.trim()).toBe("No scenarios registered. 0 trials run.");
-  expect(result.stderr).toBe("");
-});
-
 test("invoking evals without a verb shows help", () => {
   const result = evals();
   expect(result.status).toBe(0);

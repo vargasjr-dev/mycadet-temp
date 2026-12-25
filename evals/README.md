@@ -1,9 +1,10 @@
 # Cadet evals
 
-Run `bun link` from this directory to make `evals` available on your PATH.
+Run `./setup.sh` from the repository root. Start Docker and [Ollama](https://ollama.com/download)
+on the host. The Docker assistant connects to the host's Ollama server on
+port 11434. Pull the model once, then run trials on demand.
 
 ```sh
-evals [verb]
-evals --help
+ollama pull qwen3.5:4b
 evals run
 ```
