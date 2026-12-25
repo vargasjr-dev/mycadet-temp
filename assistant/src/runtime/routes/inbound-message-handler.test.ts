@@ -6310,25 +6310,16 @@ describe("Trusted contacts across channels", () => {
       deliverReplyCalls.push({ url, payload });
     },
   );
-  beforeAll(() => {
-    mock.module("../access-request-helper.js", () => ({
-      notifyGuardianOfAccessRequest: (params: Record<string, unknown>) => {
-        notifyGuardianCalls.push(params);
-        return {
-          notified: true,
-          created: true,
-          requestId: `mock-req-${Date.now()}`,
-        };
-      },
-    }));
-  });
   useVerificationSessionRequests();
-
-  // Mock access-request-helper directly to capture notification calls.
-  // Bun's mock.module does not intercept transitive imports reliably, so
-  // mocking emit-signal.js alone is not sufficient — access-request-helper
-  // imports emit-signal before the mock takes effect.
-  const notifyGuardianCalls: Array<Record<string, unknown>> = [];
+  useGuardianDeliveryRequests(() => [
+    {
+      contactId: "guardian",
+      channelType: "cadet",
+      principalId: "guardian-1",
+      address: "guardian-1",
+      status: "active",
+    },
+  ]);
 
   const deliverReplyCalls: Array<{
     url: string;
@@ -6351,7 +6342,8 @@ describe("Trusted contacts across channels", () => {
     db.run("DELETE FROM contacts");
     resetGatewayAclStore();
 
-    notifyGuardianCalls.length = 0;
+    bridgeState.reset();
+    clearSignals();
     deliverReplyCalls.length = 0;
   }
 
@@ -6471,12 +6463,13 @@ describe("Trusted contacts across channels", () => {
 
         expect(json.denied).toBe(true);
 
-        // Guardian notification helper was called for the correct channel
-        expect(notifyGuardianCalls.length).toBe(1);
-        expect(notifyGuardianCalls[0].sourceChannel).toBe(config.channel);
-        expect(notifyGuardianCalls[0].actorExternalId).toBe(
-          config.senderExternalUserId,
-        );
+        expect([...bridgeState.requests.values()]).toMatchObject([
+          {
+            kind: "access_request",
+            sourceChannel: config.channel,
+            requesterExternalUserId: config.senderExternalUserId,
+          },
+        ]);
       });
 
       test("verification creates active member for channel", () => {

@@ -1,62 +1,23 @@
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import { initializeTools } from "./registry.js";
+const gateway = useGatewayRequests();
 import {
   afterAll,
   beforeAll,
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { PermissionPrompter } from "../permissions/prompter.js";
 import { getDb } from "../persistence/db-connection.js";
 import { toolInvocations } from "../persistence/schema/conversations.js";
-import type { ToolExecutionResult } from "./types.js";
-
-// -- Module mocks (must precede real imports) --
-
-let fakeToolResult: ToolExecutionResult = { content: "ok", isError: false };
-
-mock.module("../permissions/checker.js", () => ({
-  isDynamicSkillLoadInvocation: () => false,
-  classifyRisk: async () => ({ level: "low" }),
-  check: async () => ({ decision: "allow", reason: "allowed" }),
-  generateScopeOptions: () => [],
-}));
-
-mock.module("./registry.js", () => ({
-  getTool: (name: string) => {
-    if (name === "unknown_tool") {
-      return undefined;
-    }
-    return {
-      name,
-      description: "test tool",
-      category: "test",
-      defaultRiskLevel: "low",
-      input_schema: {},
-      execute: async () => fakeToolResult,
-    };
-  },
-  resolveTool: (name: string) => {
-    if (name === "unknown_tool") {
-      return undefined;
-    }
-    return {
-      name,
-      description: "test tool",
-      category: "test",
-      defaultRiskLevel: "low",
-      input_schema: {},
-      execute: async () => fakeToolResult,
-    };
-  },
-  getAllTools: () => [],
-}));
-
-import { PermissionPrompter } from "../permissions/prompter.js";
 import { ToolExecutor } from "./executor.js";
+import { __resetRegistryForTesting, registerTool } from "./registry.js";
+import { RiskLevel } from "./tool-types.js";
 import type { ToolContext } from "./types.js";
 import {
   enforceVerificationControlPlanePolicy,
@@ -78,13 +39,27 @@ function makePrompter(): PermissionPrompter {
   return prompter;
 }
 
-import { initializeDb } from "../persistence/db-init.js";
-
 beforeAll(async () => {
-  await initializeDb();
+  await initializeTools();
+  for (const name of [
+    "file_read",
+    "bash",
+    "network_request",
+    "schedule_create",
+  ]) {
+    registerTool({
+      name,
+      description: name,
+      category: "test",
+      executionTarget: "sandbox",
+      defaultRiskLevel: RiskLevel.Low,
+      input_schema: { type: "object", properties: {}, required: [] },
+      execute: async () => ({ content: "ok", isError: false }),
+    });
+  }
 });
 afterAll(() => {
-  mock.restore();
+  __resetRegistryForTesting();
 });
 
 // =====================================================================
@@ -501,8 +476,13 @@ describe("enforceVerificationControlPlanePolicy", () => {
 describe("ToolExecutor verification control-plane policy gate", () => {
   useWorkspaceDatabase();
   beforeEach(() => {
-    fakeToolResult = { content: "ok", isError: false };
     seedHistory("conversation-1", []);
+    gateway.on("classify_risk", {
+      risk: "low",
+      reason: "test",
+      matchType: "registry",
+      scopeOptions: [],
+    });
   });
 
   test("non-guardian actor blocked from bash curl to verification sessions", async () => {
@@ -540,7 +520,7 @@ describe("ToolExecutor verification control-plane policy gate", () => {
       },
       makeContext({ trustClass: "guardian" }),
     );
-    expect(result.isError).toBe(false);
+    expect(result.isError, result.content).toBe(false);
     expect(result.content).toBe("ok");
   });
 
@@ -554,7 +534,7 @@ describe("ToolExecutor verification control-plane policy gate", () => {
       },
       makeContext(), // defaults to trustClass: 'guardian'
     );
-    expect(result.isError).toBe(false);
+    expect(result.isError, result.content).toBe(false);
     expect(result.content).toBe("ok");
   });
 
@@ -575,7 +555,7 @@ describe("ToolExecutor verification control-plane policy gate", () => {
       { path: "README.md" },
       makeContext({ trustClass: "trusted_contact" }),
     );
-    expect(result.isError).toBe(false);
+    expect(result.isError, result.content).toBe(false);
     expect(result.content).toBe("ok");
   });
 
@@ -662,7 +642,7 @@ describe("ToolExecutor verification control-plane policy gate", () => {
       { name: "test", fire_at: "2026-02-27T12:00:00-05:00", message: "hello" },
       makeContext({ trustClass: "guardian" }),
     );
-    expect(result.isError).toBe(false);
+    expect(result.isError, result.content).toBe(false);
     expect(result.content).toBe("ok");
   });
 });

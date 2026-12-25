@@ -8,7 +8,7 @@
  * select over it. The result is this turn's selections only; cross-turn
  * persistence is the injector's job, not the orchestrator's.
  *
- * The select provider is stubbed (no network); a single stub answers the one
+ * An Anthropic request fixture answers the
  * `select_pages` call per turn by reading the numbered `<candidates>` block.
  * The dense lane is stubbed at the module boundary. The needle and edge graph
  * are real, built from tiny inline fixtures so the pool assembly is exercised
@@ -26,9 +26,15 @@ import {
   test,
 } from "bun:test";
 
-import type { Message, Provider, ProviderResponse } from "@mycadet/plugin-api";
+import type { ProviderResponse } from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import {
+  rejectRequest,
+  textRequest,
+  useAnthropicRequests,
+} from "../../../../__tests__/helpers/anthropic-requests.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { runWithLatencySubSpans } from "../../../../daemon/turn-latency-sub-spans.js";
 import {
@@ -48,19 +54,9 @@ import { ensureMemoryV3PoolsSchema } from "./plugin-schema.js";
 import { buildSectionNeedle } from "./section-needle.js";
 import { buildSectionIndex } from "./sections.js";
 import type { MemoryRoutingTurn, SectionIndex, Slug } from "./types.js";
-
-// ---------------------------------------------------------------------------
-// Module stubs installed BEFORE the orchestrator import so pool-select and the
-// dense lane observe them at load time.
-// ---------------------------------------------------------------------------
-
-let providerStub: Provider | null = null;
-
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => providerStub,
-}));
+useWorkspaceDatabase();
+const serve = useAnthropicRequests("memoryV3SelectL2");
+type WireMessage = ReturnType<typeof textRequest.parse>["messages"][number];
 
 // The dense lane is stubbed: each test sets `denseHits` to control which
 // articles (+ matched ordinals) the dense lane returns. The stub DELEGATES to
@@ -243,7 +239,7 @@ function toolUseResponse(input: Record<string, unknown>): ProviderResponse {
  * (`<candidates>`, `[i] slug — descriptor`). Also captures the raw stable
  * prefix block for byte-identity assertions.
  */
-function parsePool(messages: Message[]): {
+function parsePool(messages: WireMessage[]): {
   slugs: Slug[];
   lines: string[];
   prefixBlock: string | null;
@@ -296,29 +292,27 @@ let lastPool: Slug[] = [];
 let lastPoolLines: string[] = [];
 let lastPrefixBlock: string | null = null;
 let selectCalls = 0;
-function selectProvider(keep: Slug[]): Provider {
-  return {
-    name: "stub",
-    sendMessage: async (messages) => {
-      selectCalls++;
-      const parsed = parsePool(messages);
-      lastPool = parsed.slugs;
-      lastPoolLines = parsed.lines;
-      lastPrefixBlock = parsed.prefixBlock;
-      const ids: number[] = [];
-      parsed.slugs.forEach((slug, i) => {
-        if (keep.includes(slug)) {
-          ids.push(i + 1);
-        }
-      });
-      return toolUseResponse({ ids });
-    },
-  };
+function selectProvider(keep: Slug[]) {
+  serve(({ body }) => {
+    const { messages } = textRequest.parse(body);
+    selectCalls++;
+    const parsed = parsePool(messages);
+    lastPool = parsed.slugs;
+    lastPoolLines = parsed.lines;
+    lastPrefixBlock = parsed.prefixBlock;
+    const ids: number[] = [];
+    parsed.slugs.forEach((slug, i) => {
+      if (keep.includes(slug)) {
+        ids.push(i + 1);
+      }
+    });
+    return toolUseResponse({ ids }).content.map((b) => ({ ...b }));
+  });
 }
 
 beforeEach(() => {
   denseMockActive = true;
-  providerStub = null;
+
   denseHits = [];
   denseHitsByQuery = new Map();
   denseCalls = [];
@@ -344,7 +338,7 @@ describe("orchestrate — candidate pool composition", () => {
     // "apple" hits topic-a (needle). Dense returns topic-b. topic-a links to
     // topic-d (edge).
     denseHits = [{ article: "topic-b", section: 0 }];
-    providerStub = selectProvider([]); // selection is irrelevant to pool union
+    selectProvider([]); // selection is irrelevant to pool union
 
     await orchestrate(makeTurn(1, "apple"), depsOf(lanes, { denseK: 100 }));
 
@@ -368,7 +362,7 @@ describe("orchestrate — candidate pool composition", () => {
     const needle = buildSectionNeedle(sectionIndex);
     const edgeGraph = await buildEdgeGraph(makeEntries(), async (s) => RAW[s]!);
 
-    providerStub = selectProvider([]); // selection irrelevant to pool union
+    selectProvider([]); // selection irrelevant to pool union
     await orchestrate(
       makeTurn(1, "kumquat"),
       depsOf({ sectionIndex, needle, edgeGraph }),
@@ -381,7 +375,7 @@ describe("orchestrate — candidate pool composition", () => {
 
   test("edge curated link description becomes the edge candidate's descriptor", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     await orchestrate(makeTurn(1, "apple"), depsOf(lanes));
 
@@ -406,7 +400,7 @@ describe("orchestrate — candidate pool composition", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider([]);
+    selectProvider([]);
     await orchestrate(makeTurn(1, "x"), depsOf(lanes, { needle }));
     expect(needleK).toBe(DEFAULT_NEEDLE_K);
     expect(DEFAULT_NEEDLE_K).toBe(12);
@@ -416,7 +410,7 @@ describe("orchestrate — candidate pool composition", () => {
 
   test("denseK override controls the embedding-backed candidate budget", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     await orchestrate(makeTurn(1, "apple"), depsOf(lanes, { denseK: 7 }));
 
@@ -425,7 +419,7 @@ describe("orchestrate — candidate pool composition", () => {
 
   test("denseK = 0 disables dense retrieval for both current and reply queries", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     await orchestrate(
       makeTurn(1, "apple", "previous reply mentioned cherry"),
@@ -480,7 +474,7 @@ describe("orchestrate — candidate pool composition", () => {
   test("a finder line carries its matched section and terms, and selecting it selects that section", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
     const result = await orchestrate(makeTurn(1, "apple"), depsOf(lanes));
     // topic-a matched "apple" in its `## Details` section.
     const line = result.lanes.finder.find((c) => c.slug === "topic-a");
@@ -507,7 +501,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
     // topic-a links to topic-d, but topic-d is HOT (stable prefix), so the
     // edge lane does not re-surface it.
     denseHits = [{ article: "topic-b", section: 0 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -531,7 +525,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test("fresh follows hot in the pool and dedups against core/hot", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -551,7 +545,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test('reply-query hits join the finder tail tagged "reply", after primary lanes and before edge', async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     // Primary query matches topic-a; the previous reply matches topic-b. The
     // edge lane expands topic-a's curated link to topic-d.
@@ -574,7 +568,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test("a section both queries surface is pooled once, under the primary lane", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple", "apple banana"),
@@ -589,7 +583,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test("no previous assistant message → no reply-lane candidates", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -602,7 +596,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test("replyQueryK = 0 disables the pass even with a previous reply", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple", "cherry date"),
@@ -615,7 +609,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test('learned-edge expansion surfaces association neighbours tagged "learned", after the static edge lane', async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     // Needle("apple") surfaces topic-a; static links expand a → d; the
     // learned graph associates a → c (no authored link exists).
@@ -644,7 +638,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
   test("learnedCap = 0 disables the learned pass", async () => {
     const lanes = await buildLanes();
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const learnedGraph = {
       adjacency: new Map([["topic-a", new Map([["topic-c", undefined]])]]),
@@ -666,7 +660,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
       hotSlugs: ["topic-b"],
     });
 
-    providerStub = selectProvider([]);
+    selectProvider([]);
     await orchestrate(makeTurn(1, "apple"), deps);
     const prefix1 = lastPrefixBlock;
 
@@ -683,7 +677,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
 
   test("stable-prefix candidates render their pre-rendered cards verbatim", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     await orchestrate(
       makeTurn(1, "zzzz"),
@@ -710,7 +704,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
 
   test("a stable-prefix slug with no pre-rendered card throws (never silently degrades)", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     await expect(
       orchestrate(
@@ -730,7 +724,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
     const lanes = await buildLanes();
     // topic-a is CORE and the needle also hits it on "apple". The stub keeps
     // BOTH occurrences (card id + finder-line id).
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -758,7 +752,7 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
 
   test("a hot slug duplicated into core is defensively dropped from hot", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "zzzz"),
@@ -778,14 +772,14 @@ describe("orchestrate — cache-ordered pool (core + hot + finders)", () => {
     const deps = depsOf(lanes, { coreSlugs: ["topic-c"] });
 
     // Turn 1 selects topic-a.
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
     const t1 = await orchestrate(makeTurn(1, "apple"), deps);
     expect(t1.selections.map((s) => s.slug)).toEqual(["topic-a"]);
 
     // Turn 2 selects only topic-b; topic-a does NOT reappear (cross-turn
     // persistence is the injector's job now, not orchestration's).
     denseHits = [{ article: "topic-b", section: 0 }];
-    providerStub = selectProvider(["topic-b"]);
+    selectProvider(["topic-b"]);
     const t2 = await orchestrate(makeTurn(2, "cherry"), deps);
     expect(t2.selections.map((s) => s.slug)).toEqual(["topic-b"]);
   });
@@ -805,7 +799,7 @@ describe("orchestrate — edge-only injection", () => {
     // "apple" hits topic-a (needle); topic-a links to topic-d (edge-only — the
     // query never hits topic-d). Select topic-d so it is in the result.
     denseHits = [];
-    providerStub = selectProvider(["topic-d"]);
+    selectProvider(["topic-d"]);
     const result = await orchestrate(makeTurn(1, "apple"), depsOf(lanes));
 
     // topic-d was selected with NO section, so the injector renders its lead.
@@ -844,7 +838,7 @@ describe("orchestrate — edge-only injection", () => {
     const needle = buildSectionNeedle(sectionIndex);
     const edgeGraph = await buildEdgeGraph(entries, async (s) => raw[s]!);
 
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     // "alpha" hits src-page (needle); src-page links to dst-page (edge-only, no
     // curated description).
@@ -877,7 +871,7 @@ describe("orchestrate — dense liveness filter", () => {
       { article: "topic-b", section: 0 },
       { article: "gone-page", section: 0 },
     ];
-    providerStub = selectProvider([]); // selection irrelevant to pool membership
+    selectProvider([]); // selection irrelevant to pool membership
     const result = await orchestrate(
       makeTurn(1, "apple"),
       depsOf(lanes, { denseK: 100 }),
@@ -894,7 +888,7 @@ describe("orchestrate — dense liveness filter", () => {
     // Ordinal 99 resolves to no section, so the candidate carries no match
     // text — its finder line falls back to the page's lead-section text.
     denseHits = [{ article: "topic-b", section: 99 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
     await orchestrate(makeTurn(1, "zzzz"), depsOf(lanes, { denseK: 100 }));
 
     const line = lastPoolLines.find((l) => / topic-b — /.test(l));
@@ -916,7 +910,7 @@ describe("orchestrate — finder lane provenance", () => {
     // "apple" hits topic-a (needle). Dense returns topic-b. topic-a links to
     // topic-d (edge). So each lane contributes exactly one distinct slug.
     denseHits = [{ article: "topic-b", section: 0 }];
-    providerStub = selectProvider([]); // selection irrelevant to pool provenance
+    selectProvider([]); // selection irrelevant to pool provenance
     const result = await orchestrate(
       makeTurn(1, "apple"),
       depsOf(lanes, { denseK: 100 }),
@@ -934,7 +928,7 @@ describe("orchestrate — finder lane provenance", () => {
     // dense ALSO returns that section. Needle runs first, so the one line
     // reads needle.
     denseHits = [{ article: "topic-a", section: 1 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
     const result = await orchestrate(
       makeTurn(1, "apple"),
       depsOf(lanes, { denseK: 100 }),
@@ -950,7 +944,7 @@ describe("orchestrate — finder lane provenance", () => {
     // needle: topic-a `## Details` (ordinal 1); dense: topic-a's lead
     // (ordinal 0). Two sections, two lines, needle first.
     denseHits = [{ article: "topic-a", section: 0 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
     const result = await orchestrate(
       makeTurn(1, "apple"),
       depsOf(lanes, { denseK: 100 }),
@@ -979,7 +973,7 @@ describe("orchestrate — finder lane provenance", () => {
 describe("orchestrate — degradation", () => {
   test("an empty pool yields no selections", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
     const result = await orchestrate(
       makeTurn(1, "zzzzz no-match"),
       depsOf(lanes, {
@@ -1002,10 +996,7 @@ describe("orchestrate — degradation", () => {
   test("omitted ids keeps ALL pooled candidates (recall-safe)", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0 }];
-    providerStub = {
-      name: "stub",
-      sendMessage: async () => toolUseResponse({}), // omitted ids → keep all
-    };
+    serve(() => toolUseResponse({}).content.map((b) => ({ ...b })));
     const result = await orchestrate(
       makeTurn(1, "apple"),
       depsOf(lanes, { coreSlugs: ["topic-c"], denseK: 100 }),
@@ -1130,7 +1121,7 @@ describe("orchestrate — entity lane", () => {
 // edge expansion. A passing gate proceeds to selectPool as before; a closing
 // gate skips the selector entirely (empty selections) — or, with
 // `bypassForCore`, selects over the stable prefix only. Disabled/omitted is a
-// no-op. `selectCalls` (incremented by the provider stub) detects whether the
+// no-op. `selectCalls` (incremented by the HTTP fixture) detects whether the
 // selector ran.
 // ---------------------------------------------------------------------------
 
@@ -1156,7 +1147,7 @@ describe("orchestrate — injection gate", () => {
     const lanes = await buildLanes();
     // Dense top-1 (0.9) clears the default denseThreshold (0.52) → dense_pass.
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]); // "apple" needles topic-a
+    selectProvider(["topic-a"]); // "apple" needles topic-a
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -1173,7 +1164,7 @@ describe("orchestrate — injection gate", () => {
     // No needle-term overlap (zero sparse signal) and a dense top-1 (0.1) well
     // below every dense threshold → the gate closes.
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider([]); // would increment selectCalls if reached
+    selectProvider([]); // would increment selectCalls if reached
 
     const result = await orchestrate(
       makeTurn(1, "zzzz nomatch"),
@@ -1202,7 +1193,7 @@ describe("orchestrate — injection gate", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -1231,7 +1222,7 @@ describe("orchestrate — injection gate", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -1251,7 +1242,7 @@ describe("orchestrate — injection gate", () => {
     // then runs selectPool over the stable prefix (core+hot) with an empty
     // finder tail.
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "zzzz nomatch"),
@@ -1284,7 +1275,7 @@ describe("orchestrate — injection gate", () => {
     // stable prefix straight through via selectAllPoolCandidates rather than
     // forcing the selectPool LLM call.
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider([]); // must NOT be called
+    selectProvider([]); // must NOT be called
 
     const result = await orchestrate(
       makeTurn(1, "zzzz nomatch"),
@@ -1311,7 +1302,7 @@ describe("orchestrate — injection gate", () => {
 
   test("gate disabled (omitted) → unchanged behavior (selector runs, selections produced)", async () => {
     const lanes = await buildLanes();
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     const result = await orchestrate(makeTurn(1, "apple"), depsOf(lanes));
 
@@ -1324,7 +1315,7 @@ describe("orchestrate — injection gate", () => {
     // These fixtures would CLOSE the gate if it ran (weak needle, sub-threshold
     // dense). With enabled:false the gate never runs, so selection proceeds.
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -1352,7 +1343,7 @@ describe("orchestrate — injection gate", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1375,7 +1366,7 @@ describe("orchestrate — injection gate", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1386,7 +1377,7 @@ describe("orchestrate — injection gate", () => {
   test("records the corpus size on a scored run", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1411,7 +1402,7 @@ describe("orchestrate — injection gate", () => {
       df: () => 0,
       scoreTerm: () => [],
     };
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1427,7 +1418,7 @@ describe("orchestrate — injection gate", () => {
   test("omits the corpus size when the dep is not threaded", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1441,10 +1432,7 @@ describe("orchestrate — injection gate", () => {
     // explicit large selection by `selected_count` alone. This is the flag that
     // separates "gave up judging" from "judged everything relevant".
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = {
-      name: "stub",
-      sendMessage: async () => toolUseResponse({}), // omitted ids → keep all
-    };
+    serve(() => toolUseResponse({}).content.map((b) => ({ ...b })));
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1459,7 +1447,7 @@ describe("orchestrate — injection gate", () => {
   test("an explicit selection records selector_kept_all: false", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1472,7 +1460,7 @@ describe("orchestrate — injection gate", () => {
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
     // Selector picks topic-a and topic-b; topic-a is already resident, so only
     // topic-b is a net-new injection this turn.
-    providerStub = selectProvider(["topic-a", "topic-b"]);
+    selectProvider(["topic-a", "topic-b"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1487,7 +1475,7 @@ describe("orchestrate — injection gate", () => {
   test("net_new_count is omitted when isResident is not threaded", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1511,7 +1499,7 @@ describe("orchestrate — injection gate", () => {
       scoreTerm: () => [],
     };
     denseHits = [];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -1534,7 +1522,7 @@ describe("orchestrate — injection gate", () => {
     // Zero BY CONSTRUCTION — the selector was never asked. Must not be counted
     // as "the selector found nothing relevant".
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "zzzz nomatch"),
@@ -1556,7 +1544,7 @@ describe("orchestrate — injection gate", () => {
   test("gate_reason is null on a selection when the gate never ran", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.9 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(makeTurn(1, "apple"), depsOf(lanes, { denseK: 100 }));
   });
@@ -1564,7 +1552,7 @@ describe("orchestrate — injection gate", () => {
   test("no gate telemetry when the gate is disabled or omitted", async () => {
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider(["topic-a"]);
+    selectProvider(["topic-a"]);
 
     await orchestrate(
       makeTurn(1, "apple"),
@@ -1586,7 +1574,7 @@ describe("latency sub-spans", () => {
     try {
       const lanes = await buildLanes();
       denseHits = [{ article: "topic-b", section: 0 }];
-      providerStub = selectProvider(["topic-a"]);
+      selectProvider(["topic-a"]);
       const tracker = new TurnLatencyTracker();
 
       await runWithLatencySubSpans(tracker, MEMORY_CONTEXT_PHASE_KEY, () =>
@@ -1619,7 +1607,7 @@ describe("latency sub-spans", () => {
       const lanes = await buildLanes();
       // Low dense score against a high threshold closes the gate; no bypass.
       denseHits = [{ article: "topic-b", section: 0, score: 0.01 }];
-      providerStub = selectProvider(["topic-a"]);
+      selectProvider(["topic-a"]);
       const tracker = new TurnLatencyTracker();
 
       await runWithLatencySubSpans(tracker, MEMORY_CONTEXT_PHASE_KEY, () =>
@@ -1855,7 +1843,7 @@ describe("orchestrate: multi-section finder lines", () => {
     // last clause reaches `## Inventory`.
     denseHits = [];
     denseHitsByQuery.set(CLAUSE, [{ article: "autumn-notes", section: 2 }]);
-    providerStub = selectProvider(["autumn-notes"]);
+    selectProvider(["autumn-notes"]);
 
     const result = await orchestrate(
       makeTurn(1, `${BULK} ${CLAUSE}`),
@@ -1882,7 +1870,7 @@ describe("orchestrate: multi-section finder lines", () => {
 
   test("a needle line's snippet is a window around its top contributing term, not the section head", async () => {
     const lanes = await customLanes(BULK_AND_CLAUSE_PAGES);
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(makeTurn(1, "turnip"), depsOf(lanes));
 
@@ -1915,7 +1903,7 @@ describe("orchestrate: multi-section finder lines", () => {
     const second = "the second sentence is about something else.";
     denseHits = [{ article: "many-page", section: 2 }];
     denseHitsByQuery.set(second, [{ article: "many-page", section: 3 }]);
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const capped = await orchestrate(
       makeTurn(1, `${first} ${second}`),
@@ -1981,7 +1969,7 @@ describe("orchestrate: rare-term lane", () => {
     const parody = lanes.sectionIndex.sections[parodyDoc!]!;
     const inventory = lanes.sectionIndex.sections[inventoryDoc!]!;
     const harvest = lanes.sectionIndex.sections[harvestDoc!]!;
-    providerStub = selectProvider(["sample-notes"]);
+    selectProvider(["sample-notes"]);
 
     const result = await orchestrate(
       makeTurn(1, MESSAGE),
@@ -2027,7 +2015,7 @@ describe("orchestrate: rare-term lane", () => {
       lanes.sectionIndex.byArticle.get("sample-notes")!;
     const inventory = lanes.sectionIndex.sections[inventoryDoc!]!;
     const harvest = lanes.sectionIndex.sections[harvestDoc!]!;
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "turnip"),
@@ -2102,7 +2090,7 @@ describe("orchestrate: rare-term lane", () => {
     // message's words only "delta" occurs in the corpus, so the rare lane's
     // hit on the same section is a no-op behind the entity line.
     const tail = ["## Delta", "delta text"];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, `${CAPPED_MESSAGE} and delta`, REPLY),
@@ -2129,7 +2117,7 @@ describe("orchestrate: rare-term lane", () => {
       "## Echo",
       "echo text, and the turnip",
     ];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, CAPPED_MESSAGE, REPLY),
@@ -2167,7 +2155,7 @@ describe("orchestrate: rare-term lane", () => {
   test("a rare hit on a section a capped page already carries is still a no-op", async () => {
     // "turnip" is held by `## Alpha`, which the needle pooled, and by
     // `## Delta` (ordinal 4).
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, CAPPED_MESSAGE, REPLY),
@@ -2191,7 +2179,7 @@ describe("orchestrate: rare-term lane", () => {
 
   test("omitting the rare-term tuning disables the lane", async () => {
     const lanes = await customLanes(RARE_TERM_PAGES);
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const without = await orchestrate(makeTurn(1, "turnip"), depsOf(lanes));
     expect(without.lanes.finder.some((c) => c.lane === "rare")).toBe(false);
@@ -2208,7 +2196,7 @@ describe("orchestrate: rare-term lane", () => {
     // `## Details`. With the needle finding nothing for the message, the
     // rare lane alone surfaces topic-a, and the edge lane has no seed.
     const lanes = await buildLanes();
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -2230,7 +2218,7 @@ describe("orchestrate: rare-term lane", () => {
     // opens it nor survives the closed gate.
     const lanes = await buildLanes();
     denseHits = [{ article: "topic-b", section: 0, score: 0.1 }];
-    providerStub = selectProvider([]);
+    selectProvider([]);
 
     const result = await orchestrate(
       makeTurn(1, "apple"),
@@ -2255,19 +2243,16 @@ describe("orchestrate: rare-term lane", () => {
 describe("selector infrastructure failure", () => {
   /** A provider whose every send fails, so `selectPool` exhausts its
    *  re-prompt retries and throws `MemoryV3RetrievalUnavailableError`. */
-  function failingProvider(): Provider {
-    return {
-      name: "stub",
-      sendMessage: async () => {
-        selectCalls++;
-        throw new Error("upstream rejected the request");
-      },
-    };
+  function failingProvider() {
+    serve(() => {
+      selectCalls++;
+      return rejectRequest();
+    });
   }
 
   test("keeps the stable prefix unjudged, drops the finder tail, and records selector_ran: false", async () => {
     const lanes = await buildLanes();
-    providerStub = failingProvider();
+    failingProvider();
 
     const result = await orchestrate(
       makeTurn(1, "apple banana"),
@@ -2292,7 +2277,7 @@ describe("selector infrastructure failure", () => {
 
   test("with no stable prefix the turn keeps nothing, and the failure still rides the result", async () => {
     const lanes = await buildLanes();
-    providerStub = failingProvider();
+    failingProvider();
 
     const result = await orchestrate(
       makeTurn(1, "apple banana"),
@@ -2308,12 +2293,7 @@ describe("selector infrastructure failure", () => {
 
   test("a non-infrastructure throw from the selector still propagates", async () => {
     const lanes = await buildLanes();
-    providerStub = {
-      name: "stub",
-      sendMessage: async () => {
-        throw new Error("boom");
-      },
-    };
+    serve(() => rejectRequest());
     // `selectPool` wraps provider throws into its infrastructure error, so a
     // plain throw reaching the orchestrator means something outside the
     // selector broke; only a card map hole does that here.
@@ -2427,7 +2407,7 @@ describe("shadow selection logging", () => {
    * `[i] # memory/concepts/<slug>.md` header line) then finder lines
    * (`<candidates>`, `[i] slug — descriptor`).
    */
-  function candidateSlugs(messages: Message[]): Slug[] {
+  function candidateSlugs(messages: WireMessage[]): Slug[] {
     const entries: Array<{ id: number; slug: string }> = [];
     for (const msg of messages) {
       for (const block of msg.content) {
@@ -2467,22 +2447,20 @@ describe("shadow selection logging", () => {
    */
   let lastPool: Slug[] = [];
   let selectCalls = 0;
-  function selectProvider(keep: Slug[]): Provider {
-    return {
-      name: "stub",
-      sendMessage: async (messages) => {
-        selectCalls++;
-        const pool = candidateSlugs(messages);
-        lastPool = pool;
-        const ids: number[] = [];
-        pool.forEach((slug, i) => {
-          if (keep.includes(slug)) {
-            ids.push(i + 1);
-          }
-        });
-        return toolUseResponse({ ids });
-      },
-    };
+  function selectProvider(keep: Slug[]) {
+    serve(({ body }) => {
+      const { messages } = textRequest.parse(body);
+      selectCalls++;
+      const pool = candidateSlugs(messages);
+      lastPool = pool;
+      const ids: number[] = [];
+      pool.forEach((slug, i) => {
+        if (keep.includes(slug)) {
+          ids.push(i + 1);
+        }
+      });
+      return toolUseResponse({ ids }).content.map((b) => ({ ...b }));
+    });
   }
 
   /** Read back every logged selection source for a turn, in row order. */
@@ -2513,7 +2491,7 @@ describe("shadow selection logging", () => {
       denseK?: number;
     },
   ): Promise<OrchestrateResult> {
-    providerStub = selectProvider(keep);
+    selectProvider(keep);
     const stableSlugs = [...(deps.core ?? []), ...(deps.hot ?? [])];
     const result = await orchestrate(makeTurn(turnNumber, query), {
       sectionIndex: deps.lanes.sectionIndex,

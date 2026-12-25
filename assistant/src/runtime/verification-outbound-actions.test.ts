@@ -17,7 +17,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
@@ -25,15 +24,19 @@ import {
 import { z } from "zod";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
-import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+// ---------------------------------------------------------------------------
+// Test isolation: in-memory SQLite via temp directory
+// ---------------------------------------------------------------------------
+import { useTwilioCalls } from "../__tests__/helpers/twilio-calls.js";
 import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import {
   resetVerificationSessionsSim,
   updateSessionDelivery,
 } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import * as discordApi from "../messaging/providers/discord/api.js";
 import * as discord from "../messaging/providers/discord/send.js";
 import * as slack from "../messaging/providers/slack/send.js";
@@ -50,59 +53,7 @@ import {
   resendOutbound,
   startOutbound,
 } from "./verification-outbound-actions.js";
-// ---------------------------------------------------------------------------
-// Test isolation: in-memory SQLite via temp directory
-// ---------------------------------------------------------------------------
-
-// Voice call mock
-const voiceCallInitCalls: Array<{
-  phoneNumber: string;
-  verificationSessionId: string;
-  assistantId?: string;
-  originConversationId?: string;
-}> = [];
-mock.module("../calls/call-domain.js", () => ({
-  startVerificationCall: async (input: {
-    phoneNumber: string;
-    verificationSessionId: string;
-    assistantId?: string;
-    originConversationId?: string;
-  }) => {
-    voiceCallInitCalls.push(input);
-    return { ok: true, callSessionId: "mock-call-session", callSid: "CA-mock" };
-  },
-}));
-
-// Telegram delivery mock via fetch
-const telegramDeliverCalls: Array<{
-  chatId: string;
-  text: string;
-  assistantId?: string;
-}> = [];
-const originalFetch = globalThis.fetch;
-globalThis.fetch = fetchMock(
-  async (input: string | URL | Request, init?: RequestInit) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    if (url.includes("/deliver/telegram") && init?.method === "POST") {
-      const body = z
-        .looseObject({
-          chatId: z.string(),
-          text: z.string(),
-          assistantId: z.string().optional(),
-        })
-        .parse(JSON.parse(z.string().parse(init.body)));
-      telegramDeliverCalls.push(body);
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }
-    return originalFetch(input, init);
-  },
-);
-
+const calls = useTwilioCalls();
 useVerificationSessionRequests();
 
 useGuardianDeliveryRequests(() => []);
@@ -111,7 +62,6 @@ useGuardianDeliveryRequests(() => []);
 await initializeDb();
 
 afterAll(() => {
-  globalThis.fetch = originalFetch;
   resetDbForTesting();
 });
 
@@ -126,8 +76,7 @@ function resetTables(): void {
 // Reset mutable state between tests
 beforeEach(() => {
   resetTables();
-  telegramDeliverCalls.length = 0;
-  voiceCallInitCalls.length = 0;
+
   setConfig("telegram", { botUsername: "test_bot" });
 });
 
@@ -251,26 +200,41 @@ describe("startOutbound", () => {
   });
 
   test("voice: passes originConversationId to startVerificationCall", async () => {
-    voiceCallInitCalls.length = 0;
     const result = await startOutbound({
       channel: "phone",
       destination: "+15559876543",
       originConversationId: "conv-origin-linkage-test",
     });
     expect(result.success).toBe(true);
-    // The voice call mock should have been invoked with the origin conversation
-    expect(voiceCallInitCalls.length).toBe(1);
-    expect(voiceCallInitCalls[0].phoneNumber).toBe("+15559876543");
+    // The voice call should have been invoked with the origin conversation
+    await waitFor(() =>
+      calls().some(
+        (c) =>
+          c.verificationSessionId === result.verificationSessionId &&
+          !!c.providerCallSid,
+      ),
+    );
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]).toMatchObject({
+      toNumber: "+15559876543",
+      initiatedFromConversationId: "conv-origin-linkage-test",
+    });
   });
 
   test("voice: succeeds without originConversationId", async () => {
-    voiceCallInitCalls.length = 0;
     const result = await startOutbound({
       channel: "phone",
       destination: "+15551119999",
     });
     expect(result.success).toBe(true);
-    expect(voiceCallInitCalls.length).toBe(1);
+    await waitFor(() =>
+      calls().some(
+        (c) =>
+          c.verificationSessionId === result.verificationSessionId &&
+          !!c.providerCallSid,
+      ),
+    );
+    expect(calls()).toHaveLength(1);
   });
 
   test("email channel creates outbound session", async () => {
@@ -343,7 +307,6 @@ describe("resendOutbound", () => {
   });
 
   test("voice: preserves originConversationId on resend and passes it to call initiation", async () => {
-    voiceCallInitCalls.length = 0;
     const startResult = await startOutbound({
       channel: "phone",
       destination: "+15559991111",
@@ -367,14 +330,20 @@ describe("resendOutbound", () => {
     expect(resendResult.originConversationId).toBe("conv-resend-voice-origin");
 
     // Allow the fire-and-forget async call to flush
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() =>
+      calls().some(
+        (c) =>
+          c.initiatedFromConversationId === "conv-resend-voice-origin" &&
+          !!c.providerCallSid,
+      ),
+    );
 
     // The resend voice call should carry the origin conversation ID
-    const resendCall = voiceCallInitCalls.find(
-      (c) => c.originConversationId === "conv-resend-voice-origin",
+    const resendCall = calls().find(
+      (c) => c.initiatedFromConversationId === "conv-resend-voice-origin",
     );
     expect(resendCall).toBeDefined();
-    expect(resendCall!.phoneNumber).toBe("+15559991111");
+    expect(resendCall!.toNumber).toBe("+15559991111");
   });
 });
 
@@ -579,18 +548,22 @@ describe("origin conversation linkage", () => {
     expect(result.success).toBe(true);
 
     // Allow the fire-and-forget async call to flush
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() =>
+      calls().some(
+        (c) =>
+          c.initiatedFromConversationId === "conv-origin-voice-init" &&
+          !!c.providerCallSid,
+      ),
+    );
 
-    // The voice call mock should have been called with originConversationId
-    expect(voiceCallInitCalls.length).toBeGreaterThan(0);
-    const lastCall = voiceCallInitCalls[voiceCallInitCalls.length - 1];
-    expect(lastCall.phoneNumber).toBe("+15554443333");
-    expect(lastCall.originConversationId).toBe("conv-origin-voice-init");
+    // The voice call should have been called with originConversationId
+    expect(calls().length).toBeGreaterThan(0);
+    const lastCall = calls()[calls().length - 1];
+    expect(lastCall.toNumber).toBe("+15554443333");
+    expect(lastCall.initiatedFromConversationId).toBe("conv-origin-voice-init");
   });
 
   test("resendOutbound voice carries originConversationId to call initiation", async () => {
-    voiceCallInitCalls.length = 0;
-
     // Start a voice session (no origin initially)
     const startResult = await startOutbound({
       channel: "phone",
@@ -619,13 +592,19 @@ describe("origin conversation linkage", () => {
     );
 
     // Allow fire-and-forget async call to flush
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() =>
+      calls().some(
+        (c) =>
+          c.initiatedFromConversationId === "conv-resend-origin-linkage" &&
+          !!c.providerCallSid,
+      ),
+    );
 
-    const resendCall = voiceCallInitCalls.find(
-      (c) => c.originConversationId === "conv-resend-origin-linkage",
+    const resendCall = calls().find(
+      (c) => c.initiatedFromConversationId === "conv-resend-origin-linkage",
     );
     expect(resendCall).toBeDefined();
-    expect(resendCall!.phoneNumber).toBe("+15552228888");
+    expect(resendCall!.toNumber).toBe("+15552228888");
   });
 });
 

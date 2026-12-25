@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import { afterAll, spyOn } from "bun:test";
+
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 useMemorySecureKeyMap();
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
@@ -10,7 +13,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -69,47 +71,64 @@ const fakeWatcher = {
   on: (_event: string, _handler: (...args: unknown[]) => void) => fakeWatcher,
 };
 
-mock.module("node:fs", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const actual = require("node:fs");
-  return {
-    ...actual,
-    watch: (
-      dir: string,
-      optionsOrCallback: { recursive?: boolean } | WatchCallback,
-      callback?: WatchCallback,
-    ) => {
-      if (typeof optionsOrCallback === "function") {
-        capturedWatchers.push({ dir, callback: optionsOrCallback });
-      } else {
-        if (!callback) {
-          throw new Error("Expected a watch callback");
-        }
-        capturedWatchers.push({ dir, callback, options: optionsOrCallback });
-      }
-      return fakeWatcher;
-    },
-    watchFile: (
-      filePath: string,
-      optionsOrListener:
-        | { persistent?: boolean; interval?: number }
-        | WatchFileListener,
-      listener?: WatchFileListener,
-    ) => {
-      const callback =
-        typeof optionsOrListener === "function" ? optionsOrListener : listener;
+const watches: {
+  watch(
+    dir: string,
+    options: { recursive?: boolean },
+    callback: WatchCallback,
+  ): { close(): void };
+  watchFile(
+    path: string,
+    options: { interval?: number; persistent?: boolean },
+    listener: WatchFileListener,
+  ): void;
+  unwatchFile(path: string): void;
+} = fs;
+const watchSpy = spyOn(watches, "watch").mockImplementation(
+  (
+    dir: string,
+    optionsOrCallback: { recursive?: boolean } | WatchCallback,
+    callback?: WatchCallback,
+  ) => {
+    if (typeof optionsOrCallback === "function") {
+      capturedWatchers.push({ dir, callback: optionsOrCallback });
+    } else {
       if (!callback) {
-        throw new Error("Expected a watchFile listener");
+        throw new Error("Expected a watch callback");
       }
-      capturedFileWatches.push({ filePath, listener: callback });
-    },
-    unwatchFile: (filePath: string) => {
-      const idx = capturedFileWatches.findIndex((w) => w.filePath === filePath);
-      if (idx !== -1) {
-        capturedFileWatches.splice(idx, 1);
-      }
-    },
-  };
+      capturedWatchers.push({ dir, callback, options: optionsOrCallback });
+    }
+    return fakeWatcher;
+  },
+);
+const watchFileSpy = spyOn(watches, "watchFile").mockImplementation(
+  (
+    filePath: string,
+    optionsOrListener:
+      | { persistent?: boolean; interval?: number }
+      | WatchFileListener,
+    listener?: WatchFileListener,
+  ) => {
+    const callback =
+      typeof optionsOrListener === "function" ? optionsOrListener : listener;
+    if (!callback) {
+      throw new Error("Expected a watchFile listener");
+    }
+    capturedFileWatches.push({ filePath, listener: callback });
+  },
+);
+const unwatchFileSpy = spyOn(watches, "unwatchFile").mockImplementation(
+  (filePath: string) => {
+    const idx = capturedFileWatches.findIndex((w) => w.filePath === filePath);
+    if (idx !== -1) {
+      capturedFileWatches.splice(idx, 1);
+    }
+  },
+);
+afterAll(() => {
+  watchSpy.mockRestore();
+  watchFileSpy.mockRestore();
+  unwatchFileSpy.mockRestore();
 });
 
 import { useMcpReloadSignal } from "../__tests__/helpers/mcp-reload.js";

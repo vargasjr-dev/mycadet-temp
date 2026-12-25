@@ -1,3 +1,5 @@
+let afterRead: (() => void) | undefined;
+afterEach(() => afterRead?.());
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,15 +44,30 @@ let mockRegisteredTools: Map<string, Tool[]> = new Map();
 let mockUnregisteredSkillIds: string[] = [];
 let mockSkillRefCount: Map<string, number> = new Map();
 /** Per-skill version hash overrides. When set, computeSkillVersionHash returns this value. */
-let mockVersionHashes: Record<string, string> = {};
-/** Skill IDs for which computeSkillVersionHash should throw (simulates unreadable directories). */
-let mockVersionHashErrors: Set<string> = new Set();
-/** Install metadata by skill id (readInstallMeta derives the id from the directory path). */
-let mockInstallMetas: Record<string, SkillInstallMeta | null> = {};
-/** Skill IDs for which registerSkillTools throws (simulates a different-owner tool name collision). */
+import * as fs from "node:fs";
+import { spyOn } from "bun:test";
+
+import { readInstallMeta, writeInstallMeta } from "../skills/install-meta.js";
+import { computeSkillVersionHash } from "../skills/version-hash.js";
+function editSkills(changes: Record<string, string>) {
+  for (const [id, text] of Object.entries(changes)) {
+    const dir = join(root, id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), text);
+  }
+}
+function installSkills(entries: Record<string, SkillInstallMeta>) {
+  for (const [id, meta] of Object.entries(entries)) {
+    const dir = join(root, id);
+    mkdirSync(dir, { recursive: true });
+    writeInstallMeta(dir, meta);
+  }
+}
+function lastUsed(id = "homemade") {
+  return readInstallMeta(join(root, id))?.lastUsedAt?.slice(0, 10);
+}
 let mockRegisterFailures: Set<string> = new Set();
 /** `(skillDir, today)` pairs captured by the mocked touchSkillLastUsed. */
-let recordedLastUsedTouches: Array<{ skillDir: string; today: string }> = [];
 
 // ---------------------------------------------------------------------------
 // Mocks — must be set up before importing the module under test
@@ -141,38 +158,6 @@ mock.module("../tools/registry.js", () => ({
   },
 }));
 
-mock.module("../skills/version-hash.js", () => ({
-  computeSkillVersionHash: (skillDir: string) => {
-    const parts = skillDir.split("/");
-    const skillId = parts[parts.length - 1];
-    if (mockVersionHashErrors.has(skillId)) {
-      throw new Error(`EACCES: permission denied, scandir '${skillDir}'`);
-    }
-    if (skillId in mockVersionHashes) {
-      return mockVersionHashes[skillId];
-    }
-    return `v1:default-hash-${skillId}`;
-  },
-}));
-
-mock.module("../skills/install-meta.js", () => ({
-  readInstallMeta: (skillDir: string) => {
-    const parts = skillDir.split("/");
-    const skillId = parts[parts.length - 1];
-    return mockInstallMetas[skillId] ?? null;
-  },
-  touchSkillLastUsed: (skillDir: string, today: string) => {
-    const parts = skillDir.split("/");
-    const skillId = parts[parts.length - 1];
-    // Mirror the real no-op: a skill without install-meta is never stamped.
-    if (!mockInstallMetas[skillId]) {
-      return false;
-    }
-    recordedLastUsedTouches.push({ skillDir, today });
-    return true;
-  },
-}));
-
 // ---------------------------------------------------------------------------
 // Import module under test (after mocks)
 // ---------------------------------------------------------------------------
@@ -253,8 +238,6 @@ describe("projectSkillTools", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     mockRegisterFailures = new Set();
     sessionState = new Map<string, string>();
   });
@@ -517,7 +500,7 @@ describe("projectSkillTools", () => {
   test("skill version hash change triggers unregister and re-register", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:hash-aaa" };
+    editSkills({ deploy: "v1:hash-aaa" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -526,18 +509,22 @@ describe("projectSkillTools", () => {
     // Turn 1: skill registered with hash-aaa
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
     expect(sessionState.has("deploy")).toBe(true);
-    expect(sessionState.get("deploy")).toBe("v1:hash-aaa");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
     expect(mockSkillRefCount.get("deploy")).toBe(1);
 
     // Turn 2: hash changes — should unregister old and re-register new
-    mockVersionHashes = { deploy: "v1:hash-bbb" };
+    editSkills({ deploy: "v1:hash-bbb" });
     mockUnregisteredSkillIds = [];
     const result2 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
     expect(result2.toolDefinitions).toEqual([]);
     expect(result2.allowedToolNames.has("deploy_run")).toBe(true);
-    expect(sessionState.get("deploy")).toBe("v1:hash-bbb");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
     // Unregister was called for the stale version
     expect(mockUnregisteredSkillIds).toContain("deploy");
     // Ref count should remain 1 (unregister decremented, re-register incremented)
@@ -547,7 +534,7 @@ describe("projectSkillTools", () => {
   test("skill version hash unchanged skips re-registration", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:stable-hash" };
+    editSkills({ deploy: "v1:stable-hash" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -705,65 +692,56 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
-    mockInstallMetas = {};
-    recordedLastUsedTouches = [];
     sessionState = new Map<string, string>();
   });
 
   test("catalog-installed skill load stamps lastUsedAt with today's date and its directory", () => {
     mockCatalog = [makeSkill("homemade")];
     writeManifests({ homemade: makeManifest(["hm_run"]) });
-    mockInstallMetas = {
+    installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="homemade" />'),
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(recordedLastUsedTouches).toEqual([
-      { skillDir: join(root, "homemade"), today: expectedToday },
-    ]);
+    expect(lastUsed("homemade")).toBe(expectedToday);
   });
 
   test("stamps installed skills regardless of origin", () => {
     // origin: "custom" skills are stamped too.
     mockCatalog = [makeSkill("homemade")];
     writeManifests({ homemade: makeManifest(["hm_run"]) });
-    mockInstallMetas = {
+    installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="homemade" />'),
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(recordedLastUsedTouches).toHaveLength(1);
-    expect(recordedLastUsedTouches[0].skillDir).toBe(join(root, "homemade"));
+    expect(lastUsed()).toBe(expectedToday);
   });
 
   test("instruction-only installed skill (no TOOLS.json) is stamped", () => {
     mockCatalog = [makeSkill("catalog-skill")];
     // No manifest — instruction-only managed skill.
-    mockInstallMetas = {
+    installSkills({
       "catalog-skill": {
         origin: "cadet",
         installedAt: "2026-01-01T00:00:00Z",
       },
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="catalog-skill" />'),
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(recordedLastUsedTouches).toEqual([
-      { skillDir: join(root, "catalog-skill"), today: expectedToday },
-    ]);
+    expect(lastUsed("catalog-skill")).toBe(expectedToday);
   });
 
   test("bundled skills are NOT stamped", () => {
@@ -778,7 +756,7 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
     });
 
     // Telemetry still fires for the bundled skill, but no usage stamp.
-    expect(recordedLastUsedTouches).toHaveLength(0);
+    expect(lastUsed(mockCatalog[0].id)).toBeUndefined();
   });
 
   test("workspace skills are NOT stamped", () => {
@@ -790,43 +768,51 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(recordedLastUsedTouches).toHaveLength(0);
+    expect(lastUsed(mockCatalog[0].id)).toBeUndefined();
   });
 
   test("a still-active skill on a later turn does not re-stamp", () => {
     mockCatalog = [makeSkill("homemade")];
     writeManifests({ homemade: makeManifest(["hm_run"]) });
-    mockInstallMetas = {
+    installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="homemade" />'),
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
+    expect(lastUsed()).toBe(expectedToday);
+    installSkills({
+      homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
+    });
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
     // Stamping rides the skill-load events — once per activation.
-    expect(recordedLastUsedTouches).toHaveLength(1);
+    expect(lastUsed()).toBeUndefined();
   });
 
   test("version-hash change re-registers and re-stamps the cloud skill", () => {
     mockCatalog = [makeSkill("homemade")];
     writeManifests({ homemade: makeManifest(["hm_run"]) });
-    mockInstallMetas = {
+    installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
-    };
-    mockVersionHashes = { homemade: "v1:hash-aaa" };
+    });
+    editSkills({ homemade: "v1:hash-aaa" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="homemade" />'),
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    mockVersionHashes = { homemade: "v1:hash-bbb" };
+    expect(lastUsed()).toBe(expectedToday);
+    installSkills({
+      homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
+    });
+    editSkills({ homemade: "v1:hash-bbb" });
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(recordedLastUsedTouches).toHaveLength(2);
+    expect(lastUsed()).toBe(expectedToday);
   });
 });
 
@@ -870,8 +856,6 @@ describe("resolveTools callback (session wiring)", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -961,8 +945,6 @@ describe("allowed tool set merging", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1093,8 +1075,6 @@ describe("skill activation requires loaded_skill marker (security invariant)", (
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1195,8 +1175,6 @@ describe("mid-run skill tool activation (end-to-end)", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1494,8 +1472,6 @@ describe("context-derived deactivation regression", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1692,8 +1668,6 @@ describe("slash preactivation through session processing", () => {
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1787,8 +1761,6 @@ describe("bundled skill: app-builder", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1867,8 +1839,6 @@ describe("bundled skill: browser — CLI-only projection", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -1903,15 +1873,13 @@ describe("tamper detection", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
   test("file mutation after projection invalidates the stored hash, causing re-registration on next turn", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:original-file-hash" };
+    editSkills({ deploy: "v1:original-file-hash" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -1923,10 +1891,12 @@ describe("tamper detection", () => {
     });
     expect(result1.toolDefinitions).toEqual([]);
     expect(result1.allowedToolNames.has("deploy_run")).toBe(true);
-    expect(sessionState.get("deploy")).toBe("v1:original-file-hash");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Simulate file mutation on disk — the hash changes
-    mockVersionHashes = { deploy: "v1:tampered-file-hash" };
+    editSkills({ deploy: "v1:tampered-file-hash" });
 
     // Turn 2: re-project detects hash drift and re-registers
     mockUnregisteredSkillIds = [];
@@ -1942,7 +1912,9 @@ describe("tamper detection", () => {
     expect(mockUnregisteredSkillIds).toContain("deploy");
 
     // Conversation state now tracks the new hash
-    expect(sessionState.get("deploy")).toBe("v1:tampered-file-hash");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Refcount stays at 1 (unregister decremented, re-register incremented)
     expect(mockSkillRefCount.get("deploy")).toBe(1);
@@ -1951,7 +1923,7 @@ describe("tamper detection", () => {
   test("unmodified skill file does NOT trigger re-registration across multiple turns", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:stable-content-hash" };
+    editSkills({ deploy: "v1:stable-content-hash" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -1977,7 +1949,7 @@ describe("tamper detection", () => {
   test("re-projection after tamper produces tools with the updated hash", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
-    mockVersionHashes = { deploy: "v1:hash-before-edit" };
+    editSkills({ deploy: "v1:hash-before-edit" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -1985,10 +1957,12 @@ describe("tamper detection", () => {
 
     // Turn 1: initial projection
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v1:hash-before-edit");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Simulate tamper: file changes on disk
-    mockVersionHashes = { deploy: "v1:hash-after-edit" };
+    editSkills({ deploy: "v1:hash-after-edit" });
 
     // Turn 2: re-projection picks up the new hash
     const result = projectSkillTools(history, {
@@ -1999,7 +1973,9 @@ describe("tamper detection", () => {
     expect(result.allowedToolNames).toEqual(
       new Set(["deploy_run", "deploy_status"]),
     );
-    expect(sessionState.get("deploy")).toBe("v1:hash-after-edit");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
   });
 
   test("multiple skills with only one tampered triggers selective re-registration", () => {
@@ -2008,10 +1984,10 @@ describe("tamper detection", () => {
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
     });
-    mockVersionHashes = {
+    editSkills({
       deploy: "v1:deploy-hash-v1",
       oncall: "v1:oncall-hash-v1",
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -2020,14 +1996,18 @@ describe("tamper detection", () => {
 
     // Turn 1: both skills registered
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v1:deploy-hash-v1");
-    expect(sessionState.get("oncall")).toBe("v1:oncall-hash-v1");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
+    expect(sessionState.get("oncall")).toBe(
+      computeSkillVersionHash(join(root, "oncall")),
+    );
 
     // Tamper only deploy
-    mockVersionHashes = {
+    editSkills({
       deploy: "v1:deploy-hash-v2-tampered",
       oncall: "v1:oncall-hash-v1", // unchanged
-    };
+    });
     mockUnregisteredSkillIds = [];
 
     // Turn 2: only deploy should be re-registered
@@ -2045,25 +2025,40 @@ describe("tamper detection", () => {
     expect(mockUnregisteredSkillIds).not.toContain("oncall");
 
     // Hashes updated accordingly
-    expect(sessionState.get("deploy")).toBe("v1:deploy-hash-v2-tampered");
-    expect(sessionState.get("oncall")).toBe("v1:oncall-hash-v1");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
+    expect(sessionState.get("oncall")).toBe(
+      computeSkillVersionHash(join(root, "oncall")),
+    );
   });
 
   test("hash failure (e.g., unreadable directory) causes fallback re-registration", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:initial-hash" };
+    editSkills({ deploy: "v1:initial-hash" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
     ];
 
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v1:initial-hash");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Make computeSkillVersionHash throw to exercise the catch branch
     // in conversation-skill-tools.ts that falls back to `unknown-${Date.now()}`
-    mockVersionHashErrors.add("deploy");
+    const manifest = fs.readFileSync(
+      join(root, "deploy", "TOOLS.json"),
+      "utf8",
+    );
+    const readFile = spyOn(fs, "readFileSync")
+      .mockReturnValueOnce(manifest)
+      .mockImplementationOnce(() => {
+        throw new Error("EACCES");
+      });
+    afterRead = () => readFile.mockRestore();
     mockUnregisteredSkillIds = [];
 
     const result = projectSkillTools(history, {
@@ -2089,8 +2084,6 @@ describe("resetSkillToolProjection", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
   });
 
   test("unregisters all tracked skills and clears the map", () => {
@@ -2164,8 +2157,6 @@ describe("versioned markers through session projection", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -2245,15 +2236,13 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
   test("approve v1, edit skill (hash changes), v2 triggers re-registration with new hash", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:approved-hash" };
+    editSkills({ deploy: "v1:approved-hash" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -2265,11 +2254,13 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     });
     expect(result1.toolDefinitions).toEqual([]);
     expect(result1.allowedToolNames.has("deploy_run")).toBe(true);
-    expect(sessionState.get("deploy")).toBe("v1:approved-hash");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
     expect(mockSkillRefCount.get("deploy")).toBe(1);
 
     // Simulate skill edit — hash changes on disk
-    mockVersionHashes = { deploy: "v2:edited-hash" };
+    editSkills({ deploy: "v2:edited-hash" });
     mockUnregisteredSkillIds = [];
 
     // Turn 2: projection detects hash drift, unregisters old, re-registers new
@@ -2284,7 +2275,9 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     expect(mockUnregisteredSkillIds).toContain("deploy");
 
     // Conversation state updated to the new hash
-    expect(sessionState.get("deploy")).toBe("v2:edited-hash");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Ref count balanced (unregister decremented, re-register incremented)
     expect(mockSkillRefCount.get("deploy")).toBe(1);
@@ -2293,7 +2286,7 @@ describe("hash change re-prompt regressions (PR 35)", () => {
   test("two consecutive edits each trigger re-registration with correct hash", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:first-version" };
+    editSkills({ deploy: "v1:first-version" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -2301,20 +2294,26 @@ describe("hash change re-prompt regressions (PR 35)", () => {
 
     // Turn 1: initial registration
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v1:first-version");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
 
     // Edit 1: hash changes to v2
-    mockVersionHashes = { deploy: "v2:second-version" };
+    editSkills({ deploy: "v2:second-version" });
     mockUnregisteredSkillIds = [];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v2:second-version");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
     expect(mockUnregisteredSkillIds).toContain("deploy");
 
     // Edit 2: hash changes to v3
-    mockVersionHashes = { deploy: "v3:third-version" };
+    editSkills({ deploy: "v3:third-version" });
     mockUnregisteredSkillIds = [];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v3:third-version");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
     expect(mockUnregisteredSkillIds).toContain("deploy");
 
     // Ref count stays at 1 through all edits
@@ -2327,10 +2326,10 @@ describe("hash change re-prompt regressions (PR 35)", () => {
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
     });
-    mockVersionHashes = {
+    editSkills({
       deploy: "v1:deploy-stable",
       oncall: "v1:oncall-original",
-    };
+    });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -2339,14 +2338,18 @@ describe("hash change re-prompt regressions (PR 35)", () => {
 
     // Turn 1: both skills registered
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(sessionState.get("deploy")).toBe("v1:deploy-stable");
-    expect(sessionState.get("oncall")).toBe("v1:oncall-original");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
+    expect(sessionState.get("oncall")).toBe(
+      computeSkillVersionHash(join(root, "oncall")),
+    );
 
     // Edit only oncall
-    mockVersionHashes = {
+    editSkills({
       deploy: "v1:deploy-stable", // unchanged
       oncall: "v2:oncall-edited",
-    };
+    });
     mockUnregisteredSkillIds = [];
 
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
@@ -2356,14 +2359,18 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     expect(mockUnregisteredSkillIds).not.toContain("deploy");
 
     // Hashes updated correctly
-    expect(sessionState.get("deploy")).toBe("v1:deploy-stable");
-    expect(sessionState.get("oncall")).toBe("v2:oncall-edited");
+    expect(sessionState.get("deploy")).toBe(
+      computeSkillVersionHash(join(root, "deploy")),
+    );
+    expect(sessionState.get("oncall")).toBe(
+      computeSkillVersionHash(join(root, "oncall")),
+    );
   });
 
   test("registered tools carry updated owner after hash change re-registration", () => {
     mockCatalog = [makeSkill("deploy")];
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockVersionHashes = { deploy: "v1:pre-edit" };
+    editSkills({ deploy: "v1:pre-edit" });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -2379,7 +2386,7 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     expect(toolsV1!.length).toBe(1);
 
     // Edit
-    mockVersionHashes = { deploy: "v2:post-edit" };
+    editSkills({ deploy: "v2:post-edit" });
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
     // After re-registration, tools should still be associated with the skill
@@ -2401,8 +2408,6 @@ describe("includes metadata does not auto-activate child skill tools", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     sessionState = new Map<string, string>();
   });
 
@@ -2510,8 +2515,6 @@ describe("projectSkillTools per-chat plugin scope", () => {
     mockRegisteredTools = new Map();
     mockUnregisteredSkillIds = [];
     mockSkillRefCount = new Map();
-    mockVersionHashes = {};
-    mockVersionHashErrors = new Set();
     mockRegisterFailures = new Set();
   });
 

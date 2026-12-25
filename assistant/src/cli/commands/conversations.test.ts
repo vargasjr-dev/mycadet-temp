@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import readline from "node:readline";
+import { Readable } from "node:stream";
+import { afterAll, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import {
@@ -93,29 +96,15 @@ beforeEach(() => {
 afterEach(() => {
   process.stdout.write = originalWrite;
 });
-function fakeInterface() {
-  let onClose = () => {};
-  return {
-    question: (_q: string, cb: (a: string) => void) => {
-      prompted = true;
-      if (promptAnswer === null) {
-        queueMicrotask(() => onClose());
-      } else {
-        cb(promptAnswer);
-      }
-    },
-    on: (event: string, cb: () => void) => {
-      if (event === "close") {
-        onClose = cb;
-      }
-    },
-    close: () => {},
-  };
-}
-mock.module("node:readline", () => ({
-  default: { createInterface: fakeInterface },
-  createInterface: fakeInterface,
-}));
+const createInterface = readline.createInterface;
+const prompt = spyOn(readline, "createInterface").mockImplementation(() => {
+  prompted = true;
+  return createInterface({
+    input: Readable.from(promptAnswer === null ? [] : [promptAnswer + "\n"]),
+    terminal: false,
+  });
+});
+afterAll(() => prompt.mockRestore());
 
 const { registerConversationsCommand } = await import("./conversations.js");
 
