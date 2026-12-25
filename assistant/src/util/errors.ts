@@ -12,7 +12,6 @@ export enum ErrorCode {
   CONFIG_ERROR = "CONFIG_ERROR",
 
   // Daemon errors
-  DAEMON_ERROR = "DAEMON_ERROR",
 
   // WASM integrity check failures
   INTEGRITY_ERROR = "INTEGRITY_ERROR",
@@ -286,13 +285,6 @@ export class ProviderNotConfiguredError extends ConfigError {
     this.name = "ProviderNotConfiguredError";
     this.connectionName = attribution?.connectionName;
     this.profileName = attribution?.profileName;
-  }
-}
-
-export class DaemonError extends AssistantError {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, ErrorCode.DAEMON_ERROR, options);
-    this.name = "DaemonError";
   }
 }
 

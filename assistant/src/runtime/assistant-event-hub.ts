@@ -51,7 +51,6 @@ import {
   type ClientConnectionEventReason,
   recordClientConnectionEvent,
 } from "../persistence/client-connection-events-store.js";
-import { appendEventToStream } from "../signals/event-stream.js";
 import { getLogger } from "../util/logger.js";
 import { buildAssistantEvent } from "./assistant-event.js";
 import type { AssistantEventPublishOptions } from "./assistant-event-publish-options.js";
@@ -380,14 +379,6 @@ export class AssistantEventHub {
     if (!isMainDaemonProcess()) {
       return forwardEventPublishToDaemon(event, options);
     }
-    if (event.conversationId) {
-      try {
-        appendEventToStream(event.conversationId, event);
-      } catch {
-        // Best-effort; file I/O failures must not block subscriber fanout.
-      }
-    }
-
     const snapshot = Array.from(this.subscribers);
     const errors: unknown[] = [];
 
