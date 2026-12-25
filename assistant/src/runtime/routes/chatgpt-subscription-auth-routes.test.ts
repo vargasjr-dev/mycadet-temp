@@ -1,113 +1,96 @@
-/**
- * Tests for the ChatGPT subscription auth routes.
- *
- * The device-code path is driven by mocking `openai-device-auth` so the route's
- * own contract is under test: `device-auth` returns the user code immediately
- * and the status route reports `pending` until the background poll settles,
- * then `connected` or `error` with the provider's error code. The credential +
- * connection store is mocked so no CES or database write is attempted.
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import type {
-  OAuth2FlowResult,
-  OAuth2TokenResult,
-} from "../../security/oauth2.js";
-import type { DeviceAuthRequest } from "../../security/openai-device-auth.js";
-
-// ---------------------------------------------------------------------------
-// Mocks, wired BEFORE importing the module under test.
-// ---------------------------------------------------------------------------
-
-const actualDeviceAuth = await import("../../security/openai-device-auth.js");
-const { DeviceAuthError } = actualDeviceAuth;
-
-const DEVICE_REQUEST: DeviceAuthRequest = {
-  deviceAuthId: "deviceauth_abc123",
-  userCode: "AMOO-SIISY",
-  verificationUrl: "https://auth.openai.com/codex/device",
-  expiresAt: "2099-01-01T00:00:00Z",
-  intervalSeconds: 5,
-};
-
-// Every mint gets its own id, as OpenAI's do, so one flow's background poll can
-// never settle a key another flow owns.
+import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
+import { clearProviderConnections } from "../../__tests__/helpers/provider-connections.js";
+import { memorySecureKeyBackend } from "../../__tests__/helpers/secure-keys.js";
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import {
+  OPENAI_DEVICE_AUTH_TOKEN_URL,
+  OPENAI_DEVICE_AUTH_USERCODE_URL,
+} from "../../security/openai-device-auth.js";
+import { setSecureKeyBackendForTesting } from "../../security/secure-keys.js";
+useWorkspaceDatabase();
+const access = "credential/chatgpt/access_token";
 let mintCount = 0;
-let lastMinted: DeviceAuthRequest = DEVICE_REQUEST;
-
-const requestDeviceCodeMock = mock(async () => {
-  mintCount++;
-  lastMinted = {
-    ...DEVICE_REQUEST,
-    deviceAuthId: `${DEVICE_REQUEST.deviceAuthId}_${mintCount}`,
-  };
-  return lastMinted;
-});
-
-/** Resolver handles for the in-flight poll each test drives by hand. */
-let resolveDeviceAuth: (result: OAuth2FlowResult) => void = () => {};
-let rejectDeviceAuth: (err: unknown) => void = () => {};
-/** Every signal the route handed the poll, in mint order. */
-const pollSignals: AbortSignal[] = [];
-/**
- * Whether an abort settles the mocked poll. Off for the races where the poll
- * has already returned an authorization code and the exchange is mid-flight,
- * which is exactly the window the route has to guard on its own.
- */
-let rejectPollOnAbort = true;
-
-const completeDeviceAuthMock = mock(
-  (
-    _config: unknown,
-    _request: DeviceAuthRequest,
-    options: { signal?: AbortSignal } = {},
-  ) =>
-    new Promise<OAuth2FlowResult>((resolve, reject) => {
-      resolveDeviceAuth = resolve;
-      rejectDeviceAuth = reject;
-      if (options.signal) {
-        pollSignals.push(options.signal);
-        // The real poll throws once the signal fires; mirroring that keeps the
-        // route's own settle path under test.
-        options.signal.addEventListener("abort", () => {
-          if (!rejectPollOnAbort) {
-            return;
-          }
-          reject(
-            new DeviceAuthError(
-              "Device authorization was cancelled.",
-              "aborted",
-            ),
-          );
+let storeGate: Promise<void> | undefined;
+let storeStarted = false;
+let keys: Record<string, string>;
+const originalFetch = globalThis.fetch;
+const polls: Array<{
+  signal: AbortSignal;
+  reply: (response: Response) => void;
+}> = [];
+let exchange: ReturnType<typeof Promise.withResolvers<Response>>;
+const approve = () =>
+  polls
+    .at(-1)!
+    .reply(
+      Response.json({ authorization_code: "code", code_verifier: "verifier" }),
+    );
+function finish() {
+  exchange.resolve(
+    Response.json({
+      access_token: "access-1",
+      refresh_token: "refresh-1",
+      expires_in: 3600,
+      scope: "openid",
+    }),
+  );
+}
+let exchanging = false;
+beforeEach(() => {
+  clearProviderConnections();
+  keys = {};
+  storeStarted = false;
+  storeGate = undefined;
+  const backend = memorySecureKeyBackend(keys);
+  setSecureKeyBackendForTesting({
+    ...backend,
+    async set(account, value) {
+      if (account === access) {
+        storeStarted = true;
+        await storeGate;
+      }
+      return backend.set(account, value);
+    },
+  });
+  polls.length = 0;
+  exchange = Promise.withResolvers<Response>();
+  exchanging = false;
+  globalThis.fetch = fetchMock(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === OPENAI_DEVICE_AUTH_USERCODE_URL) {
+        return Response.json({
+          device_auth_id: "device-" + ++mintCount,
+          user_code: "AMOO-SIISY",
+          expires_at: "2099-01-01T00:00:00Z",
+          interval: "5",
         });
       }
-    }),
-);
-
-mock.module("../../security/openai-device-auth.js", () => ({
-  ...actualDeviceAuth,
-  requestDeviceCode: requestDeviceCodeMock,
-  completeDeviceAuth: completeDeviceAuthMock,
-}));
-
-const actualChatgptAuth =
-  await import("../../providers/inference/chatgpt-subscription-auth.js");
-/** When set, the store blocks on it, so a test can interleave a cancel. */
-let storeGate: Promise<void> | null = null;
-const storeChatgptSubscriptionTokensMock = mock(
-  async (_tokens: OAuth2TokenResult) => {
-    if (storeGate) {
-      await storeGate;
-    }
-  },
-);
-mock.module("../../providers/inference/chatgpt-subscription-auth.js", () => ({
-  ...actualChatgptAuth,
-  storeChatgptSubscriptionTokens: storeChatgptSubscriptionTokensMock,
-}));
-
+      if (url === OPENAI_DEVICE_AUTH_TOKEN_URL && init?.signal) {
+        const signal = init.signal;
+        return new Promise<Response>((resolve, reject) => {
+          polls.push({ signal, reply: resolve });
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        });
+      }
+      if (url === "https://auth.openai.com/oauth/token") {
+        exchanging = true;
+        return exchange.promise;
+      }
+      throw new Error("Unexpected URL " + url);
+    },
+  );
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 const { ROUTES } = await import("./chatgpt-subscription-auth-routes.js");
 
 const startDeviceAuthHandler = ROUTES.find(
@@ -136,16 +119,6 @@ interface StatusResult {
   error?: string;
   error_code?: string;
 }
-
-const TOKENS: OAuth2FlowResult = {
-  tokens: {
-    accessToken: "access-1",
-    refreshToken: "refresh-1",
-    expiresIn: 3600,
-  },
-  grantedScopes: ["openid"],
-  rawTokenResponse: {},
-};
 
 async function startDeviceAuth(): Promise<DeviceStartResult> {
   return z
@@ -179,59 +152,50 @@ function cancelDeviceAuth(state: string): { cancelled: boolean } {
     .parse(cancelDeviceAuthHandler({ pathParams: { state } }));
 }
 
-/** Let the background `.then`/`.catch` chain run before asserting. */
-async function flush(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-}
-
 describe("chatgpt subscription device auth routes", () => {
-  beforeEach(() => {
-    requestDeviceCodeMock.mockClear();
-    completeDeviceAuthMock.mockClear();
-    storeChatgptSubscriptionTokensMock.mockClear();
-    pollSignals.length = 0;
-    rejectPollOnAbort = true;
-    storeGate = null;
-  });
-
   test("returns the user code immediately and starts pending", async () => {
     const result = await startDeviceAuth();
 
     expect(result).toEqual({
-      state: lastMinted.deviceAuthId,
+      state: "device-" + mintCount,
       user_code: "AMOO-SIISY",
       verification_url: "https://auth.openai.com/codex/device",
       expires_at: "2099-01-01T00:00:00Z",
       interval_seconds: 5,
     });
-    expect(completeDeviceAuthMock).toHaveBeenCalledTimes(1);
+    expect(polls).toHaveLength(1);
     expect(readStatus(result.state)).toEqual({ status: "pending" });
   });
 
   test("stores the tokens and flips to connected when the poll succeeds", async () => {
     const result = await startDeviceAuth();
 
-    resolveDeviceAuth(TOKENS);
-    await flush();
+    approve();
+    finish();
+    await waitFor(() => readStatus(result.state).status !== "pending");
 
-    expect(storeChatgptSubscriptionTokensMock).toHaveBeenCalledTimes(1);
-    expect(storeChatgptSubscriptionTokensMock.mock.calls[0]?.[0]).toEqual(
-      TOKENS.tokens,
-    );
+    expect(keys[access]).toBe("access-1");
+    expect(keys["credential/chatgpt/refresh_token"]).toBe("refresh-1");
     expect(readStatus(result.state)).toEqual({ status: "connected" });
   });
 
   test("reports the provider error code when the poll fails", async () => {
     const result = await startDeviceAuth();
 
-    rejectDeviceAuth(
-      new DeviceAuthError("Device auth is off.", "deviceauth_not_enabled"),
+    polls[0].reply(
+      Response.json(
+        {
+          error: {
+            message: "Device auth is off.",
+            code: "deviceauth_not_enabled",
+          },
+        },
+        { status: 400 },
+      ),
     );
-    await flush();
+    await Bun.sleep(0);
 
-    expect(storeChatgptSubscriptionTokensMock).not.toHaveBeenCalled();
+    expect(storeStarted).toBe(false);
     expect(readStatus(result.state)).toEqual({
       status: "error",
       error: "Device auth is off.",
@@ -242,12 +206,15 @@ describe("chatgpt subscription device auth routes", () => {
   test("falls back to a generic code for a non-device-auth failure", async () => {
     const result = await startDeviceAuth();
 
-    rejectDeviceAuth(new Error("token exchange exploded"));
-    await flush();
+    approve();
+    exchange.resolve(
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    );
+    await Bun.sleep(0);
 
     expect(readStatus(result.state)).toEqual({
       status: "error",
-      error: "token exchange exploded",
+      error: expect.stringContaining("invalid_grant"),
       error_code: "device_auth_failed",
     });
   });
@@ -260,33 +227,25 @@ describe("chatgpt subscription device auth routes", () => {
 });
 
 describe("chatgpt subscription device auth cancellation", () => {
-  beforeEach(() => {
-    requestDeviceCodeMock.mockClear();
-    completeDeviceAuthMock.mockClear();
-    storeChatgptSubscriptionTokensMock.mockClear();
-    pollSignals.length = 0;
-    rejectPollOnAbort = true;
-    storeGate = null;
-  });
-
   test("stops the poll and reports the flow aborted", async () => {
     const result = await startDeviceAuth();
 
     expect(cancelDeviceAuth(result.state)).toEqual({ cancelled: true });
 
-    expect(pollSignals[0]?.aborted).toBe(true);
+    expect(polls[0]?.signal.aborted).toBe(true);
     const status = readStatus(result.state);
     expect(status.status).toBe("error");
     expect(status.error_code).toBe("aborted");
-    await flush();
+    await Bun.sleep(0);
     expect(readStatus(result.state).error_code).toBe("aborted");
   });
 
   test("leaves a flow that already settled alone", async () => {
     const result = await startDeviceAuth();
 
-    resolveDeviceAuth(TOKENS);
-    await flush();
+    approve();
+    finish();
+    await waitFor(() => readStatus(result.state).status !== "pending");
 
     expect(cancelDeviceAuth(result.state)).toEqual({ cancelled: false });
     expect(readStatus(result.state)).toEqual({ status: "connected" });
@@ -295,11 +254,11 @@ describe("chatgpt subscription device auth cancellation", () => {
   test("starting a flow aborts the one before it", async () => {
     const first = await startDeviceAuth();
     const second = await startDeviceAuth();
-    await flush();
+    await Bun.sleep(0);
 
     expect(second.state).not.toBe(first.state);
-    expect(pollSignals[0]?.aborted).toBe(true);
-    expect(pollSignals[1]?.aborted).toBe(false);
+    expect(polls[0]?.signal.aborted).toBe(true);
+    expect(polls[1]?.signal.aborted).toBe(false);
 
     const firstStatus = readStatus(first.state);
     expect(firstStatus.status).toBe("error");
@@ -314,34 +273,34 @@ describe("chatgpt subscription device auth cancellation", () => {
   });
 
   test("discards tokens from a flow cancelled during the exchange", async () => {
-    rejectPollOnAbort = false;
     const result = await startDeviceAuth();
 
+    approve();
+    await waitFor(() => exchanging);
     expect(cancelDeviceAuth(result.state)).toEqual({ cancelled: true });
-    resolveDeviceAuth(TOKENS);
-    await flush();
+    finish();
+    await Bun.sleep(0);
 
-    expect(storeChatgptSubscriptionTokensMock).not.toHaveBeenCalled();
+    expect(storeStarted).toBe(false);
     const status = readStatus(result.state);
     expect(status.status).toBe("error");
     expect(status.error_code).toBe("aborted");
   });
 
   test("leaves a flow cancelled mid-store marked aborted", async () => {
-    rejectPollOnAbort = false;
     let releaseStore = () => {};
     storeGate = new Promise<void>((resolve) => {
       releaseStore = resolve;
     });
     const result = await startDeviceAuth();
 
-    resolveDeviceAuth(TOKENS);
-    await flush();
-    expect(storeChatgptSubscriptionTokensMock).toHaveBeenCalledTimes(1);
+    approve();
+    finish();
+    await waitFor(() => storeStarted);
 
     expect(cancelDeviceAuth(result.state)).toEqual({ cancelled: true });
     releaseStore();
-    await flush();
+    await waitFor(() => !!keys[access]);
 
     const status = readStatus(result.state);
     expect(status.status).toBe("error");
@@ -349,15 +308,15 @@ describe("chatgpt subscription device auth cancellation", () => {
   });
 
   test("a superseded flow cannot store over the one that replaced it", async () => {
-    rejectPollOnAbort = false;
     const first = await startDeviceAuth();
-    const resolveFirst = resolveDeviceAuth;
+    approve();
+    await waitFor(() => exchanging);
     const second = await startDeviceAuth();
 
-    resolveFirst(TOKENS);
-    await flush();
+    finish();
+    await Bun.sleep(0);
 
-    expect(storeChatgptSubscriptionTokensMock).not.toHaveBeenCalled();
+    expect(storeStarted).toBe(false);
     expect(readStatus(first.state).error_code).toBe("aborted");
     expect(readStatus(second.state)).toEqual({ status: "pending" });
   });

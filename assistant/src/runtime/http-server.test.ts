@@ -1,3 +1,5 @@
+import { useAnthropicRequests } from "../__tests__/helpers/anthropic-requests.js";
+const serveApproval = useAnthropicRequests("approvalConversation");
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +68,6 @@ import {
   startRuntimeHttpServer,
   stopRuntimeHttpServer,
 } from "./http-server.js";
-import type { ApprovalConversationGenerator } from "./http-types.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
 
@@ -98,7 +99,6 @@ const addRuleCalls: Array<{
 // ---------------------------------------------------------------------------
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 const registry = useConversationRegistry();
-let _approvalGenerator: unknown;
 let _conversationFactory: (() => Conversation) | undefined;
 
 mock.module("../daemon/conversation-store.js", () => ({
@@ -108,10 +108,6 @@ mock.module("../daemon/conversation-store.js", () => ({
     }
     return _conversationFactory();
   },
-}));
-mock.module("../daemon/approval-generators.js", () => ({
-  createApprovalCopyGenerator: () => undefined,
-  createApprovalConversationGenerator: () => _approvalGenerator,
 }));
 
 // Tests call addMessage without skipIndexing — keep memory indexing off so no
@@ -1745,15 +1741,12 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   afterEach(async () => {
     await server?.stop();
     _conversationFactory = undefined;
-    _approvalGenerator = undefined;
   });
 
   async function startServer(
     conversationFactory: () => Conversation,
-    options?: { approvalConversationGenerator?: ApprovalConversationGenerator },
   ): Promise<void> {
     _conversationFactory = conversationFactory;
-    _approvalGenerator = options?.approvalConversationGenerator;
     server = new RuntimeHttpServer({
       port: 0,
     });
@@ -1764,7 +1757,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   async function stopServer(): Promise<void> {
     await server?.stop();
     _conversationFactory = undefined;
-    _approvalGenerator = undefined;
   }
 
   function messagesUrl(): string {
@@ -1921,17 +1913,22 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    const approvalConversationGenerator: ApprovalConversationGenerator = async (
-      context,
-    ) => ({
-      disposition: "approve_once",
-      replyText: "Approved.",
-      targetRequestId: context.pendingApprovals[0]?.requestId,
-    });
+    const send = globalThis.fetch;
+    serveApproval(() => [
+      {
+        type: "tool_use",
+        id: "approval",
+        name: "approval_decision",
+        input: {
+          disposition: "approve_once",
+          replyText: "Approved.",
+          targetRequestId: requestId,
+        },
+      },
+    ]);
+    await startServer(() => conversation);
 
-    await startServer(() => conversation, { approvalConversationGenerator });
-
-    const res = await fetch(messagesUrl(), {
+    const res = await send(messagesUrl(), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({

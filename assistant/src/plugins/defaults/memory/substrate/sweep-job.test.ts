@@ -35,40 +35,21 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-  SendMessageOptions,
-} from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { MessageRole } from "../../../../persistence/conversation-crud.js";
 import { getObjectProperty } from "../../../../util/object.js";
-
-// Provider stub. Each test sets `providerStub` to control the response;
-// `null` simulates "no configured provider".
-let providerStub: Provider | null = null;
+const serve = useAnthropicRequests("memoryV2Sweep");
 const providerCalls: Array<{
   systemPrompt: string | undefined;
   userText: string;
 }> = [];
-
-// The sweep imports `getConfiguredProvider` plus the identity reads
-// (`getAssistantName`/`resolveUserName`) from `@mycadet/plugin-api`. Spread the
-// real contract so the identity reads run (returning null on a missing
-// IDENTITY.md in the temp workspace); override only `getConfiguredProvider`.
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => providerStub,
-}));
 
 // Workspace setup — temp dir per test run, pinned via CADET_WORKSPACE_DIR
 // so `getWorkspaceDir()` resolves to the tmpdir.
@@ -125,39 +106,28 @@ function makeJob(): Parameters<typeof memoryV2SweepJob>[0] {
   };
 }
 
-/**
- * Tool-shape provider stub. Returns a single `tool_use` block whose `input`
- * matches `{ entries: [...] }` so the sweep's parser accepts it.
- */
-function makeEntriesProvider(entries: string[]): Provider {
-  return {
-    name: "stub",
-    sendMessage: async (msgs: Message[], options?: SendMessageOptions) => {
-      providerCalls.push({
-        systemPrompt: options?.systemPrompt,
-        userText: extractFirstUserText(msgs),
-      });
-      return {
-        model: "stub-model",
-        stopReason: "end_turn",
-        usage: { inputTokens: 0, outputTokens: 0 },
-        content: [
-          {
-            type: "tool_use",
-            id: "tu-1",
-            name: "emit_remember_entries",
-            input: { entries },
-          },
-        ],
-      } satisfies ProviderResponse;
-    },
-  };
+function serveEntries(entries: string[]) {
+  serve(({ body }) => {
+    const request = z
+      .object({
+        system: z.unknown(),
+        messages: z.array(z.object({ content: z.unknown() })),
+      })
+      .parse(body);
+    providerCalls.push({
+      systemPrompt: JSON.stringify(request.system),
+      userText: extractFirstUserText(request.messages),
+    });
+    return [
+      {
+        type: "tool_use",
+        id: "tu-1",
+        name: "emit_remember_entries",
+        input: { entries },
+      },
+    ];
+  });
 }
-
-/**
- * Extract the first text block of the first user message — keeps the test
- * assertions readable when only one user message is in flight.
- */
 function extractFirstUserText(msgs: { content: unknown }[]): string {
   const first = msgs[0];
   if (!first || !Array.isArray(first.content)) {
@@ -216,7 +186,7 @@ beforeEach(async () => {
   rmSync(join(tmpWorkspace, "memory"), { recursive: true, force: true });
   mkdirSync(join(tmpWorkspace, "memory"), { recursive: true });
   providerCalls.length = 0;
-  providerStub = null;
+
   clearSignals();
   // initializeDb runs the full migration chain (hundreds of steps); under
   // parallel CI load it can exceed bun's default 5s hook timeout, so allow more.
@@ -226,7 +196,7 @@ beforeEach(async () => {
 
 describe("memoryV2SweepJob — v2 disabled", () => {
   test("returns 0 without invoking the provider when memory.v2.enabled is false", async () => {
-    providerStub = makeEntriesProvider(["should-not-be-written"]);
+    serveEntries(["should-not-be-written"]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG_V2_OFF);
 
@@ -240,7 +210,7 @@ describe("memoryV2SweepJob — sweep_enabled off", () => {
   test("returns 0 without invoking the provider when sweep_enabled is false", async () => {
     // No message seeding required — the sweep_enabled bail short-circuits
     // before any DB or workspace reads.
-    providerStub = makeEntriesProvider(["should-not-be-written"]);
+    serveEntries(["should-not-be-written"]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG_SWEEP_OFF);
 
@@ -252,7 +222,7 @@ describe("memoryV2SweepJob — sweep_enabled off", () => {
 
 describe("memoryV2SweepJob — no recent messages", () => {
   test("returns 0 when no messages exist in the recent window", async () => {
-    providerStub = makeEntriesProvider(["should-not-be-written"]);
+    serveEntries(["should-not-be-written"]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
@@ -265,7 +235,7 @@ describe("memoryV2SweepJob — no recent messages", () => {
       { role: "user", content: "Hello.", offsetMs: -60 * 60 * 1000 }, // 1h ago
       { role: "assistant", content: "Hi!", offsetMs: -59 * 60 * 1000 },
     ]);
-    providerStub = makeEntriesProvider(["should-not-be-written"]);
+    serveEntries(["should-not-be-written"]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
@@ -274,10 +244,7 @@ describe("memoryV2SweepJob — no recent messages", () => {
   });
 });
 
-// Per-test conversation id ensures each test seeds a row that doesn't
-// collide with the previous test's row in the (shared) test DB. `resetDbForTesting`
-// is called in the outer beforeEach, but bun's mock module flow keeps the
-// DB intact long enough for the SQL inserts here to clash.
+// Give each test its own conversation in the shared database.
 let convCounter = 0;
 
 describe("memoryV2SweepJob — recent messages", () => {
@@ -297,7 +264,7 @@ describe("memoryV2SweepJob — recent messages", () => {
   });
 
   test("appends each returned entry to buffer.md and today's archive", async () => {
-    providerStub = makeEntriesProvider([
+    serveEntries([
       "Alice prefers VS Code over Vim.",
       "Alice ships at end of day.",
     ]);
@@ -343,7 +310,7 @@ describe("memoryV2SweepJob — recent messages", () => {
       "utf-8",
     );
 
-    providerStub = makeEntriesProvider(["entry"]);
+    serveEntries(["entry"]);
     await memoryV2SweepJob(makeJob(), CONFIG);
 
     expect(providerCalls).toHaveLength(1);
@@ -359,7 +326,7 @@ describe("memoryV2SweepJob — recent messages", () => {
       "utf-8",
     );
 
-    providerStub = makeEntriesProvider(["new entry"]);
+    serveEntries(["new entry"]);
     await memoryV2SweepJob(makeJob(), CONFIG);
 
     expect(providerCalls).toHaveLength(1);
@@ -369,7 +336,7 @@ describe("memoryV2SweepJob — recent messages", () => {
   });
 
   test("skips empty / whitespace-only entries the model returns", async () => {
-    providerStub = makeEntriesProvider([
+    serveEntries([
       "Alice prefers VS Code.",
       "",
       "   ",
@@ -389,15 +356,7 @@ describe("memoryV2SweepJob — recent messages", () => {
   });
 
   test("returns 0 when the model returns no tool_use block", async () => {
-    providerStub = {
-      name: "no-tool",
-      sendMessage: async () => ({
-        model: "stub-model",
-        stopReason: "end_turn",
-        usage: { inputTokens: 0, outputTokens: 0 },
-        content: [{ type: "text", text: "I have nothing to add." }],
-      }),
-    };
+    serve(() => [{ type: "text", text: "I have nothing to add." }]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
@@ -406,23 +365,14 @@ describe("memoryV2SweepJob — recent messages", () => {
   });
 
   test("returns 0 when the tool input is malformed", async () => {
-    providerStub = {
-      name: "bad-shape",
-      sendMessage: async () => ({
-        model: "stub-model",
-        stopReason: "end_turn",
-        usage: { inputTokens: 0, outputTokens: 0 },
-        content: [
-          {
-            type: "tool_use",
-            id: "tu-1",
-            name: "emit_remember_entries",
-            // Missing `entries` array — schema rejects.
-            input: { other: "shape" },
-          },
-        ],
-      }),
-    };
+    serve(() => [
+      {
+        type: "tool_use",
+        name: "emit_remember_entries",
+        id: "tu-1",
+        input: { other: "shape" },
+      },
+    ]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
@@ -431,8 +381,6 @@ describe("memoryV2SweepJob — recent messages", () => {
   });
 
   test("returns 0 when no provider is configured", async () => {
-    providerStub = null;
-
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
     expect(written).toBe(0);
@@ -444,12 +392,18 @@ describe("memoryV2SweepJob — recent messages", () => {
     // contract by returning 0, and (b) surface the failure via the
     // centralized notifications pipeline so the user sees it instead of
     // the failure being silently swallowed.
-    providerStub = {
-      name: "stub",
-      sendMessage: async () => {
-        throw new Error("simulated provider failure");
-      },
-    };
+    serve(() =>
+      Response.json(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: "simulated provider failure",
+          },
+        },
+        { status: 400 },
+      ),
+    );
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
@@ -501,7 +455,7 @@ describe("memoryV2SweepJob — background/scheduled conversation filter", () => 
       },
     ]);
 
-    providerStub = makeEntriesProvider(["Bob prefers dark mode."]);
+    serveEntries(["Bob prefers dark mode."]);
 
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 

@@ -2,22 +2,19 @@
  * Shared test helper: stub `execFile` from `node:child_process` for ACP tests.
  *
  * Several ACP suites (the adapter auto-installer and the `/v1/acp/spawn`
- * route) shell out via `execFileWithTimeout` (e.g. `bun add --global`). Each
- * test file used to duplicate the same `mock.module("node:child_process",
- * ...)` + scripted-responses boilerplate; this helper consolidates it,
- * mirroring `which-stub.ts`.
+ * route) shell out via `execFileWithTimeout` (e.g. `bun add --global`).
  *
  * The mock records every call's args, INCLUDING the options object (cwd, env,
  * ...) at `execFileMock.mock.calls[i][2]`, so tests can assert the installer's
  * sandboxed cwd and sanitized env.
  *
  * Like the other helpers here, the hook is process-global by design (Bun's
- * `mock.module` is process-global). Each test file should call
+ * it temporarily replaces execFile). Each test file should call
  * `installExecFileStub()` once at the top level, script calls per test via
  * `execScripts`, and clear state in `beforeEach` via `reset()`.
  */
-
 import * as realChildProcess from "node:child_process";
+import { afterAll, spyOn } from "bun:test";
 import { mock } from "bun:test";
 
 type ExecCallback = (
@@ -91,10 +88,16 @@ export function installExecFileStub(): ExecFileStubHandle {
     },
   );
 
-  mock.module("node:child_process", () => ({
-    ...realChildProcess,
-    execFile: execFileMock,
-  }));
+  const installer: {
+    execFile: (
+      command: string,
+      args: string[],
+      options: realChildProcess.ExecFileOptions,
+      callback: ExecCallback,
+    ) => realChildProcess.ChildProcess;
+  } = realChildProcess;
+  const stub = spyOn(installer, "execFile").mockImplementation(execFileMock);
+  afterAll(() => stub.mockRestore());
 
   return {
     execScripts,

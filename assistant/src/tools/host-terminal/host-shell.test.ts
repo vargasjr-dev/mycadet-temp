@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterAll, spyOn } from "bun:test";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
@@ -99,7 +100,7 @@ function makeFakeChild(): FakeChild {
   return child;
 }
 
-// Capture the real spawn before mock.module replaces it
+// Capture the real spawn before installing the spy
 const originalSpawn = realChildProcess.spawn;
 
 // Capture spawn calls to verify the host tool spawns 'bash' directly
@@ -116,14 +117,21 @@ const spawnSpy = (
 };
 
 let useRealSpawn = false;
-mock.module("node:child_process", () => ({
-  ...realChildProcess,
+const shell: {
   spawn: (
+    command: string,
+    args: readonly string[],
+    options: realChildProcess.SpawnOptions,
+  ) => realChildProcess.ChildProcess | FakeChild;
+} = realChildProcess;
+const spawnStub = spyOn(shell, "spawn").mockImplementation(
+  (
     command: string,
     args: readonly string[],
     options?: realChildProcess.SpawnOptions,
   ) => (useRealSpawn ? spawnSpy(command, args, options) : makeFakeChild()),
-}));
+);
+afterAll(() => spawnStub.mockRestore());
 
 // Mock HostBashProxy singleton — proxy delegation tests configure this.
 let mockProxyAvailable = false;

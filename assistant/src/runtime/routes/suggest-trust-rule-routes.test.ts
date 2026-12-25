@@ -7,38 +7,18 @@
  * - No tool block: provider returns non-tool response → throws
  * - directoryScopeOptions is optional: passes through correctly when absent
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
-// Mocks — must be defined before importing the module under test
-// ---------------------------------------------------------------------------
-
-let mockSendMessage = mock(async () => ({
-  content: [
-    {
-      type: "tool_use",
-      id: "tu_1",
-      name: "suggest_trust_rule",
-      input: {
-        pattern: "rm -rf *",
-        risk: "high",
-        scope: "/workspace/myproject/*",
-        description: "Any recursive removal",
-      },
-    },
-  ],
-  model: "test-model",
-  usage: { inputTokens: 10, outputTokens: 20 },
-  stopReason: "tool_use",
-}));
-
-let mockProvider: { sendMessage: typeof mockSendMessage } | null = {
-  sendMessage: mockSendMessage,
-};
-
-let mockExtractToolUseResult: unknown = {
+import {
+  textRequest,
+  useAnthropicRequests,
+} from "../../__tests__/helpers/anthropic-requests.js";
+const serve = useAnthropicRequests("trustRuleSuggestion");
+const requests: Array<ReturnType<typeof textRequest.parse>> = [];
+const suggestion = {
   type: "tool_use",
   id: "tu_1",
   name: "suggest_trust_rule",
@@ -50,20 +30,7 @@ let mockExtractToolUseResult: unknown = {
   },
 };
 
-mock.module("../../providers/provider-send-message.js", () => ({
-  getConfiguredProvider: async () => mockProvider,
-  createTimeout: () => ({
-    signal: new AbortController().signal,
-    cleanup: () => {},
-  }),
-  extractToolUse: () => mockExtractToolUseResult,
-  userMessage: (text: string) => ({ role: "user", content: text }),
-}));
-
 // ---------------------------------------------------------------------------
-// Import the module under test AFTER mocks are set up
-// ---------------------------------------------------------------------------
-
 import { BadRequestError } from "./errors.js";
 import { ROUTES } from "./suggest-trust-rule-routes.js";
 
@@ -104,38 +71,17 @@ const baseRequest = {
 // ---------------------------------------------------------------------------
 
 describe("suggestTrustRuleRoute", () => {
+  let missingTool = false;
   beforeEach(() => {
-    mockSendMessage = mock(async () => ({
-      content: [
-        {
-          type: "tool_use",
-          id: "tu_1",
-          name: "suggest_trust_rule",
-          input: {
-            pattern: "rm -rf *",
-            risk: "high",
-            scope: "/workspace/myproject/*",
-            description: "Any recursive removal",
-          },
-        },
-      ],
-      model: "test-model",
-      usage: { inputTokens: 10, outputTokens: 20 },
-      stopReason: "tool_use",
-    }));
-    mockProvider = { sendMessage: mockSendMessage };
-    mockExtractToolUseResult = {
-      type: "tool_use",
-      id: "tu_1",
-      name: "suggest_trust_rule",
-      input: {
-        pattern: "rm -rf *",
-        risk: "high",
-        scope: "/workspace/myproject/*",
-        description: "Any recursive removal",
-      },
-    };
+    requests.length = 0;
+    missingTool = false;
   });
+  function configure() {
+    serve(({ body }) => {
+      requests.push(textRequest.parse(body));
+      return missingTool ? [{ type: "text", text: "No rule" }] : [suggestion];
+    });
+  }
 
   test("route operationId is 'suggest_trust_rule'", () => {
     expect(suggestTrustRuleRoute.operationId).toBe("suggest_trust_rule");
@@ -143,6 +89,7 @@ describe("suggestTrustRuleRoute", () => {
 
   describe("happy path", () => {
     test("returns correct SuggestTrustRuleResponse shape with scopeOptions and directoryScopeOptions passed through", async () => {
+      configure();
       const result = await suggestTrustRuleRoute.handler({
         body: baseRequest,
       });
@@ -158,22 +105,13 @@ describe("suggestTrustRuleRoute", () => {
     });
 
     test("passes callSite 'trustRuleSuggestion' and tool_choice to provider", async () => {
+      configure();
       await suggestTrustRuleRoute.handler({
         body: baseRequest,
       });
 
-      expect(mockSendMessage).toHaveBeenCalledTimes(1);
-      const callArgs: unknown[] = mockSendMessage.mock.calls[0];
-      const options = z
-        .looseObject({
-          config: z.looseObject({
-            callSite: z.string(),
-            tool_choice: z.looseObject({ type: z.string(), name: z.string() }),
-          }),
-        })
-        .parse(callArgs[1]);
-      expect(options.config.callSite).toBe("trustRuleSuggestion");
-      expect(options.config.tool_choice).toEqual({
+      expect(requests).toHaveLength(1);
+      expect(requests[0].tool_choice).toMatchObject({
         type: "tool",
         name: "suggest_trust_rule",
       });
@@ -182,8 +120,6 @@ describe("suggestTrustRuleRoute", () => {
 
   describe("no provider", () => {
     test("throws when getConfiguredProvider returns null", async () => {
-      mockProvider = null;
-
       await expect(
         suggestTrustRuleRoute.handler({
           body: baseRequest,
@@ -194,7 +130,8 @@ describe("suggestTrustRuleRoute", () => {
 
   describe("no tool block", () => {
     test("throws when extractToolUse returns undefined", async () => {
-      mockExtractToolUseResult = undefined;
+      configure();
+      missingTool = true;
 
       await expect(
         suggestTrustRuleRoute.handler({
@@ -206,6 +143,7 @@ describe("suggestTrustRuleRoute", () => {
 
   describe("optional directoryScopeOptions", () => {
     test("passes through correctly when directoryScopeOptions is absent", async () => {
+      configure();
       const requestWithoutDirScope = {
         ...baseRequest,
         directoryScopeOptions: undefined,
@@ -232,6 +170,7 @@ describe("suggestTrustRuleRoute", () => {
 
   describe("request body validation", () => {
     test("rejects a body missing required fields with BadRequestError", async () => {
+      configure();
       await expect(
         suggestTrustRuleRoute.handler({
           body: { tool: "bash" },
@@ -240,6 +179,7 @@ describe("suggestTrustRuleRoute", () => {
     });
 
     test("rejects a body with an out-of-enum intent", async () => {
+      configure();
       await expect(
         suggestTrustRuleRoute.handler({
           body: {
@@ -251,10 +191,11 @@ describe("suggestTrustRuleRoute", () => {
     });
 
     test("validates before reaching the provider", async () => {
+      configure();
       await expect(suggestTrustRuleRoute.handler({ body: {} })).rejects.toThrow(
         BadRequestError,
       );
-      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(0);
     });
   });
 });

@@ -1,39 +1,14 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
-
-// -- synthesizeText mock ---------------------------------------------------
-
-let mockSynthesizeResult: { audio: Buffer; contentType: string } = {
-  audio: Buffer.from("fake-audio"),
-  contentType: "audio/mpeg",
-};
-let mockSynthesizeError: Error | null = null;
-let lastSynthesizeOptions: Record<string, unknown> | null = null;
-
-class MockTtsSynthesisError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "TtsSynthesisError";
-    this.code = code;
-  }
-}
-
-mock.module("../../tts/synthesize-text.js", () => ({
-  synthesizeText: async (options: Record<string, unknown>) => {
-    lastSynthesizeOptions = options;
-    if (mockSynthesizeError) {
-      throw mockSynthesizeError;
-    }
-    return mockSynthesizeResult;
-  },
-  TtsSynthesisError: MockTtsSynthesisError,
-}));
-
-// ---------------------------------------------------------------------------
-// Import under test — after mocks
-// ---------------------------------------------------------------------------
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { credentialKey } from "../../security/credential-key.js";
+const key = credentialKey("elevenlabs", "api_key");
+const keys = useMemorySecureKeys();
+const endpoint = "/text-to-speech/test-voice";
+let failure: string | undefined;
+import { z } from "zod";
 
 import { RouteError } from "./errors.js";
 import { formatTtsFailureMessage, ROUTES } from "./tts-routes.js";
@@ -87,16 +62,18 @@ beforeEach(() => {
       providers: { elevenlabs: { voiceId: "test-voice" } },
     },
   });
-  mockSynthesizeResult = {
-    audio: Buffer.from("fake-audio"),
-    contentType: "audio/mpeg",
-  };
-  mockSynthesizeError = null;
-  lastSynthesizeOptions = null;
-});
-
-afterEach(() => {
-  // Reset mocks to defaults
+  keys[key] = "test";
+  failure = undefined;
+  mockHttp().on(endpoint, () =>
+    failure
+      ? Response.json(
+          { detail: { status: "voice_not_found", message: failure } },
+          { status: 400 },
+        )
+      : new Response("fake-audio", {
+          headers: { "Content-Type": "audio/mpeg" },
+        }),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -199,9 +176,14 @@ describe("tts/synthesize", () => {
     const result = await handler(makeSynthesizeArgs({ text: "Say this" }));
 
     expect(result).toBeInstanceOf(Uint8Array);
-    expect(lastSynthesizeOptions).not.toBeNull();
-    expect(lastSynthesizeOptions!.text).toBe("Say this");
-    expect(lastSynthesizeOptions!.useCase).toBe("message-playback");
+    expect(
+      mockHttp()
+        .calls()
+        .find((c) => c.url.includes(endpoint))?.body,
+    ).toMatchObject({ text: "Say this" });
+    expect(Buffer.from(z.instanceof(Uint8Array).parse(result)).toString()).toBe(
+      "fake-audio",
+    );
   });
 
   test("accepts optional context and conversationId", async () => {
@@ -217,25 +199,19 @@ describe("tts/synthesize", () => {
     expect(result).toBeInstanceOf(Uint8Array);
   });
 
-  test("throws 503 when TTS provider is not configured", async () => {
-    mockSynthesizeError = new MockTtsSynthesisError(
-      "TTS_PROVIDER_NOT_CONFIGURED",
-      "TTS provider not configured",
-    );
+  test("returns a gateway error when the configured voice has no API key", async () => {
+    delete keys[key];
 
     const { handler } = getRoute("tts/synthesize");
     await expectRouteError(
       () => handler(makeSynthesizeArgs({ text: "Say this" })),
-      503,
-      "SERVICE_UNAVAILABLE",
+      502,
+      "BAD_GATEWAY",
     );
   });
 
   test("throws 502 when synthesis fails with generic error", async () => {
-    mockSynthesizeError = new MockTtsSynthesisError(
-      "TTS_SYNTHESIS_FAILED",
-      "upstream failure",
-    );
+    failure = "upstream failure";
 
     const { handler } = getRoute("tts/synthesize");
     await expectRouteError(
@@ -248,10 +224,8 @@ describe("tts/synthesize", () => {
   test("propagates the underlying error message into the 502 response", async () => {
     // Mimics what `synthesize-text.ts` re-throws when an ElevenLabs adapter
     // raises ELEVENLABS_TTS_HTTP_ERROR with a parsed upstream message.
-    mockSynthesizeError = new MockTtsSynthesisError(
-      "TTS_SYNTHESIS_FAILED",
-      "TTS synthesis failed (provider: elevenlabs): Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.",
-    );
+    failure =
+      "Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.";
 
     const { handler } = getRoute("tts/synthesize");
     const err = await expectRouteError(

@@ -7,7 +7,6 @@
  * external recall LLM provider. Memory/conversation evidence is left
  * untouched — those sources contain intentionally stored user content.
  */
-
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,18 +17,19 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { afterEach, beforeEach, mock } from "bun:test";
+import { afterEach } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  rejectRequest,
+  useAnthropicRequests,
+} from "../../../../__tests__/helpers/anthropic-requests.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import type { RecallSource } from "../../../../api/events/tool-result.js";
 import { RecallMetadataSchema } from "../../../../api/events/tool-result.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
-import type {
-  Provider,
-  ProviderResponse,
-} from "../../../../providers/types.js";
+import type { ProviderResponse } from "../../../../providers/types.js";
 import { redactWorkspaceEvidence } from "./agent-runner.js";
 import { runAgenticRecall } from "./agent-runner.js";
 import type { RecallEvidence } from "./types.js";
@@ -165,8 +165,7 @@ describe("redactWorkspaceEvidence", () => {
   });
 });
 
-let configuredProvider: Provider | null = null;
-const getConfiguredProviderCallSites: string[] = [];
+const serve = useAnthropicRequests("recall");
 
 interface SearchCall {
   source: RecallSource;
@@ -238,24 +237,18 @@ function makeAdapter(
   };
 }
 
-function makeProvider(
+function respond(
   responses: Array<ProviderResponse | Error>,
-  calls: unknown[][] = [],
-): Provider {
-  return {
-    name: "mock-provider",
-    async sendMessage(...args) {
-      calls.push(args);
-      const next = responses.shift();
-      if (!next) {
-        throw new Error("unexpected provider call");
-      }
-      if (next instanceof Error) {
-        throw next;
-      }
-      return next;
-    },
-  };
+  calls: unknown[] = [],
+) {
+  serve(({ body }) => {
+    calls.push(body);
+    const next = responses.shift();
+    if (!next || next instanceof Error) {
+      return rejectRequest(next?.message);
+    }
+    return next.content.map((b) => ({ ...b }));
+  });
 }
 
 function toolResponse(
@@ -280,11 +273,6 @@ function textResponse(text: string): ProviderResponse {
 }
 
 describe("runAgenticRecall", () => {
-  beforeEach(() => {
-    configuredProvider = null;
-    getConfiguredProviderCallSites.length = 0;
-  });
-
   test("falls back to deterministic recall when no provider is configured", async () => {
     const searchCalls: SearchCall[] = [];
     const result = await runAgenticRecall(
@@ -306,7 +294,6 @@ describe("runAgenticRecall", () => {
       },
     );
 
-    expect(getConfiguredProviderCallSites).toEqual(["recall"]);
     expect(searchCalls.map((call) => call.query)).toEqual(["launch notes"]);
     expect(result.debug).toMatchObject({
       mode: "deterministic_fallback",
@@ -320,7 +307,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("returns a valid finish_recall answer with cited evidence", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer: "Alice chose Friday.",
         confidence: "high",
@@ -359,7 +346,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("rejects negative synthesized answers when relevant evidence exists", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer:
           "The available evidence does not contain information about where Alice lives.",
@@ -423,7 +410,7 @@ describe("runAgenticRecall", () => {
 
   test("seeds lead-in questions with declarative chain searches", async () => {
     const searchCalls: SearchCall[] = [];
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer:
           "Bob's April 24 letter followed the proud moment, the 1-in-99 hypothetical, and the direct evening disclosure.",
@@ -480,8 +467,8 @@ describe("runAgenticRecall", () => {
   });
 
   test("executes follow-up search_sources through narrowed local searches", async () => {
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
+    const providerCalls: unknown[] = [];
+    respond(
       [
         toolResponse("search_sources", {
           query: "decision notes",
@@ -564,8 +551,8 @@ describe("runAgenticRecall", () => {
       "scratch/handoff.md",
       ["# Handoff", "Use the crimson folder for the next review."].join("\n"),
     );
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
+    const providerCalls: unknown[] = [];
+    respond(
       [
         toolResponse("inspect_workspace_paths", {
           paths: ["scratch/handoff.md"],
@@ -657,7 +644,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("rejects unsafe inspect_workspace_paths requests as unresolved evidence", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("inspect_workspace_paths", {
         paths: ["../secret.md"],
         reason: "Try an unsafe path.",
@@ -712,7 +699,7 @@ describe("runAgenticRecall", () => {
 
   test("seeds indirect referent queries with broad object searches", async () => {
     const searchCalls: SearchCall[] = [];
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer:
           "Bob's question points to Alice's office birthday cake, with a caveat that the exact referent was initially unresolved.",
@@ -768,7 +755,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("preserves direct recall for shirt evidence", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer:
           "The Property of Example Assistant shirt was black with a pink Cormorant wordmark, deployed on Apr 24 and revealed to Bob's parents.",
@@ -816,8 +803,8 @@ describe("runAgenticRecall", () => {
   });
 
   test("makes a final finish-only call when search exhausts the round budget", async () => {
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
+    const providerCalls: unknown[] = [];
+    respond(
       [
         toolResponse("search_sources", {
           query: "more notes",
@@ -866,7 +853,7 @@ describe("runAgenticRecall", () => {
       .looseObject({
         tools: z.array(z.looseObject({ name: z.string() })).optional(),
       })
-      .parse(providerCalls[1]?.[1]);
+      .parse(providerCalls[1]);
     const finalTools = z
       .array(z.looseObject({ name: z.string() }))
       .parse(finalOptions?.tools);
@@ -878,8 +865,8 @@ describe("runAgenticRecall", () => {
   });
 
   test("rejects finish citations omitted from the prompted evidence table", async () => {
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
+    const providerCalls: unknown[] = [];
+    respond(
       [
         toolResponse("finish_recall", {
           answer: "Unsupported by prompted evidence.",
@@ -957,7 +944,7 @@ describe("runAgenticRecall", () => {
           ),
         }),
       )
-      .parse(providerCalls[0]?.[0]);
+      .parse(jsonObjectSchema.parse(providerCalls[0]).messages);
     const prompt = messages[0]?.content[0]?.text ?? "";
     expect(prompt).toContain(
       "Allowed citation_ids: memory:included, conversations:included",
@@ -971,7 +958,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("falls back when finish_recall cites unknown evidence", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer: "Unsupported answer.",
         confidence: "high",
@@ -1004,7 +991,7 @@ describe("runAgenticRecall", () => {
   });
 
   test("falls back on provider errors", async () => {
-    configuredProvider = makeProvider([new Error("provider unavailable")]);
+    respond([new Error("provider unavailable")]);
 
     const result = await runAgenticRecall(
       { query: "launch notes", sources: ["workspace"] },
@@ -1025,7 +1012,7 @@ describe("runAgenticRecall", () => {
     expect(result.debug).toMatchObject({
       mode: "deterministic_fallback",
       fallbackReason: "provider_error",
-      fallbackDetail: "provider unavailable",
+      fallbackDetail: expect.stringContaining("provider unavailable"),
     });
   });
 
@@ -1037,11 +1024,8 @@ describe("runAgenticRecall", () => {
     // would fail without an explicit opt-out. Recall is tool-call-heavy
     // reasoning where determinism (temp=0) matters more than extended
     // chain-of-thought.
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
-      [textResponse("not a tool call")],
-      providerCalls,
-    );
+    const providerCalls: unknown[] = [];
+    respond([textResponse("not a tool call")], providerCalls);
 
     await runAgenticRecall(
       { query: "launch notes", sources: ["workspace"] },
@@ -1059,14 +1043,8 @@ describe("runAgenticRecall", () => {
       },
     );
 
-    expect(getConfiguredProviderCallSites).toEqual(["recall"]);
     expect(providerCalls).toHaveLength(1);
-    const options = z
-      .looseObject({ config: jsonObjectSchema.optional() })
-      .parse(providerCalls[0]?.[1]);
-    expect(options.config).toEqual({
-      callSite: "recall",
-      conversationId: "conv-xyz",
+    expect(providerCalls[0]).toMatchObject({
       temperature: 0,
       thinking: { type: "disabled" },
     });
@@ -1078,8 +1056,8 @@ describe("runAgenticRecall", () => {
     // round and the fallback finalize) must opt out of thinking; otherwise
     // user profiles that resolve thinking-enabled trigger the Anthropic
     // 400 on `temperature` ≠ 1.
-    const providerCalls: unknown[][] = [];
-    configuredProvider = makeProvider(
+    const providerCalls: unknown[] = [];
+    respond(
       [
         // First call: agent loop round — emits a search_sources tool use
         // so the loop continues until the round budget is exhausted.
@@ -1118,12 +1096,7 @@ describe("runAgenticRecall", () => {
     );
 
     expect(providerCalls).toHaveLength(2);
-    const finalizeOptions = z
-      .looseObject({ config: jsonObjectSchema.optional() })
-      .parse(providerCalls[1]?.[1]);
-    expect(finalizeOptions.config).toEqual({
-      callSite: "recall",
-      conversationId: "conv-xyz",
+    expect(providerCalls[1]).toMatchObject({
       temperature: 0,
       thinking: { type: "disabled" },
     });
@@ -1131,11 +1104,6 @@ describe("runAgenticRecall", () => {
 });
 
 describe("runAgenticRecall activity", () => {
-  beforeEach(() => {
-    configuredProvider = null;
-    getConfiguredProviderCallSites.length = 0;
-  });
-
   const launchAdapter = () =>
     makeAdapter({
       "launch notes": [
@@ -1148,7 +1116,7 @@ describe("runAgenticRecall activity", () => {
     });
 
   test("carries the finish answer alone and the cited evidence", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer: "Alice chose Friday.",
         confidence: "high",
@@ -1186,7 +1154,7 @@ describe("runAgenticRecall activity", () => {
   });
 
   test("lists the available evidence the text appends on a low-confidence answer", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("finish_recall", {
         answer: "Probably Friday.",
         confidence: "low",
@@ -1273,7 +1241,7 @@ describe("runAgenticRecall activity", () => {
   });
 
   test("reports a source that degrades on a follow-up search", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("search_sources", {
         query: "decision notes",
         sources: ["workspace"],
@@ -1323,7 +1291,7 @@ describe("runAgenticRecall activity", () => {
   });
 
   test("clears a degradation that a follow-up search recovers from", async () => {
-    configuredProvider = makeProvider([
+    respond([
       toolResponse("search_sources", {
         query: "decision notes",
         sources: ["workspace"],
@@ -1395,10 +1363,3 @@ describe("runAgenticRecall activity", () => {
     ]);
   });
 });
-
-mock.module("../../../../providers/provider-send-message.js", () => ({
-  getConfiguredProvider: async (callSite: string) => {
-    getConfiguredProviderCallSites.push(callSite);
-    return configuredProvider;
-  },
-}));

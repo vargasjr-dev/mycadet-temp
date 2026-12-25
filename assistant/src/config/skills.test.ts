@@ -1,3 +1,4 @@
+import * as childProcess from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { afterAll, spyOn } from "bun:test";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
@@ -827,14 +829,10 @@ describe("filterSkillsByEnabledPlugins", () => {
 const spawnArgv: string[][] = [];
 const mockSpawn = mock((_cmd: string, args: string[] = []) => {
   spawnArgv.push(args);
-  const child = {
-    on(event: string, cb: (arg: unknown) => void) {
-      if (event === "error") {
-        queueMicrotask(() => cb(new Error("dependency install failed")));
-      }
-      return child;
-    },
-  };
+  const child = new childProcess.ChildProcess();
+  queueMicrotask(() =>
+    child.emit("error", new Error("dependency install failed")),
+  );
   return child;
 });
 
@@ -975,9 +973,11 @@ describe("staged skill installs", () => {
   });
 });
 
-mock.module("node:child_process", () => ({
-  spawn: mockSpawn,
-}));
+const installer: {
+  spawn: (command: string, args: string[]) => childProcess.ChildProcess;
+} = childProcess;
+const spawnStub = spyOn(installer, "spawn").mockImplementation(mockSpawn);
+afterAll(() => spawnStub.mockRestore());
 
 const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
 const SKILL_PATH = resolve(REPO_ROOT, "skills", "slack-app-setup", "SKILL.md");

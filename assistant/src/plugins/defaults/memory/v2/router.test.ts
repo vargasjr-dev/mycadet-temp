@@ -17,7 +17,7 @@
  *     choice forces `select_pages_to_inject`.
  *
  * Workspace lives in a `mkdtemp` directory per test; `~/.cadet/` is never
- * touched. The provider is stubbed so no network calls fire.
+ * touched. HTTP fixtures answer the configured provider’s requests.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,22 +28,15 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-  SendMessageOptions,
-} from "@mycadet/plugin-api";
+import type { ProviderResponse } from "@mycadet/plugin-api";
 
 import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { initializeDb } from "../../../../persistence/db-init.js";
-import type { ToolDefinition } from "../llm-helpers.js";
 
 const warnLogs: Array<{ args: unknown[] }> = [];
 captureLogs((level, args) => {
@@ -63,31 +56,15 @@ function inject(slug: string, count: number) {
   recordInjectionEvents(Array<string>(count).fill(slug), Date.now());
 }
 
-// Provider stub. Each test sets `providerStub` to control the response;
-// `null` simulates "no configured provider available".
-let providerStub: Provider | null = null;
-
-interface ProviderCall {
-  messages: Message[];
-  tools: ToolDefinition[] | undefined;
-  systemPrompt: string | undefined;
-  options: SendMessageOptions | undefined;
-}
-const providerCalls: ProviderCall[] = [];
-
-// The router imports `getConfiguredProvider` plus the identity reads
-// (`getAssistantName`/`resolveUserName`) from `@mycadet/plugin-api`. Spread the
-// real contract so the identity reads run for real — they return null on a
-// missing IDENTITY.md / users/default.md in the temp workspace, so the router
-// uses neutral labels we don't assert on — and override only
-// `getConfiguredProvider` with the per-test stub. The pure `extractToolUse`
-// helper runs for real from the plugin's `llm-helpers`.
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => providerStub,
-}));
-
+import {
+  rejectRequest,
+  textRequest,
+  useAnthropicRequests,
+} from "../../../../__tests__/helpers/anthropic-requests.js";
+const serve = useAnthropicRequests("memoryRouter");
+const providerCalls: Array<
+  ReturnType<typeof textRequest.parse> & { systemPrompt: string }
+> = [];
 const { runRouter, applyHistoricalCharBudget } = await import("./router.js");
 const { getPageIndex, invalidatePageIndex } =
   await import("../substrate/page-index.js");
@@ -102,7 +79,6 @@ let workspaceDir: string;
 beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "memory-v2-router-test-"));
 
-  providerStub = null;
   providerCalls.length = 0;
   warnLogs.length = 0;
   getMemorySqlite()?.run("DELETE FROM memory_v2_injection_events");
@@ -118,29 +94,19 @@ afterEach(() => {
 // Helpers.
 // ---------------------------------------------------------------------------
 
-function makeProvider(response: ProviderResponse): Provider {
-  return {
-    name: "stub",
-    sendMessage: async (messages, options) => {
-      providerCalls.push({
-        messages,
-        tools: options?.tools,
-        systemPrompt: options?.systemPrompt,
-        options,
-      });
-      // Honor abort like a real provider would — if the signal already
-      // aborted, throw the canonical AbortError so callers can assert that
-      // signal forwarding actually has teeth.
-      if (options?.signal?.aborted) {
-        const err = new Error("aborted");
-        err.name = "AbortError";
-        throw err;
-      }
-      return response;
-    },
-  };
+function serveReply(response: ProviderResponse, failFirst = false) {
+  serve(({ body }) => {
+    const request = textRequest.parse(body);
+    providerCalls.push({
+      ...request,
+      systemPrompt: request.system?.map((x) => x.text).join("\n") ?? "",
+    });
+    if (failFirst && providerCalls.length === 1) {
+      return rejectRequest();
+    }
+    return response.content.map((block) => ({ ...block }));
+  });
 }
-
 function toolUseResponse(pageIds: number[]): ProviderResponse {
   return {
     model: "stub-model",
@@ -235,7 +201,7 @@ const COMMON_PARAMS: Pick<
 
 describe("runRouter — early bails", () => {
   test("returns empty_index when the workspace has no pages and no skills", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const result = await runRouter({
       workspaceDir,
@@ -254,7 +220,6 @@ describe("runRouter — early bails", () => {
 
   test("returns no_provider when getConfiguredProvider yields null", async () => {
     await writePage(workspaceDir, makePage("alice", { summary: "Alice" }));
-    providerStub = null;
 
     const result = await runRouter({
       workspaceDir,
@@ -278,7 +243,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("maps returned IDs to slugs in model-returned order", async () => {
-    providerStub = makeProvider(toolUseResponse([3, 1]));
+    serveReply(toolUseResponse([3, 1]));
 
     const result = await runRouter({
       workspaceDir,
@@ -291,7 +256,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("empty page_ids is the abstention path — success with empty selection", async () => {
-    providerStub = makeProvider(toolUseResponse([]));
+    serveReply(toolUseResponse([]));
 
     const result = await runRouter({
       workspaceDir,
@@ -307,7 +272,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("forces tool_choice to select_pages_to_inject", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     await runRouter({
       workspaceDir,
@@ -317,9 +282,7 @@ describe("runRouter — successful tool_use", () => {
 
     expect(providerCalls).toHaveLength(1);
     const [call] = providerCalls;
-    const callConfig = call.options?.config;
-    expect(callConfig?.callSite).toBe("memoryRouter");
-    expect(callConfig?.tool_choice).toEqual({
+    expect(call.tool_choice).toMatchObject({
       type: "tool",
       name: "select_pages_to_inject",
     });
@@ -328,7 +291,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("tool maxItems reflects configured max_page_ids", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     await runRouter({
       workspaceDir,
@@ -344,7 +307,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("system prompt carries the rendered page index", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     await runRouter({
       workspaceDir,
@@ -362,7 +325,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("user message has two text blocks: <now> and <last_turn>+already_injected", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     await runRouter({
       workspaceDir,
@@ -402,7 +365,7 @@ describe("runRouter — successful tool_use", () => {
 
   test("runRouterBatch front-truncates the oldest <last_turn> message when the char budget is exceeded", async () => {
     await writePage(workspaceDir, makePage("alpha", { summary: "A" }));
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const longAssistant = "A".repeat(2_000);
     const longUser = "B".repeat(2_000);
@@ -452,7 +415,7 @@ describe("runRouter — successful tool_use", () => {
 
   test("null historical_pairs_max_chars renders pairs verbatim regardless of size", async () => {
     await writePage(workspaceDir, makePage("alpha", { summary: "A" }));
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const huge = "X".repeat(5_000);
     await runRouter({
@@ -473,7 +436,7 @@ describe("runRouter — successful tool_use", () => {
   });
 
   test("de-duplicates repeated IDs from the model while preserving order", async () => {
-    providerStub = makeProvider(toolUseResponse([2, 1, 2]));
+    serveReply(toolUseResponse([2, 1, 2]));
 
     const result = await runRouter({
       workspaceDir,
@@ -493,7 +456,7 @@ describe("runRouter — failure modes", () => {
   });
 
   test("missing tool_use block → tool_use_missing", async () => {
-    providerStub = makeProvider({
+    serveReply({
       model: "stub-model",
       stopReason: "end_turn",
       usage: { inputTokens: 0, outputTokens: 0 },
@@ -511,7 +474,7 @@ describe("runRouter — failure modes", () => {
   });
 
   test("tool input failing Zod → schema_mismatch with warn log", async () => {
-    providerStub = makeProvider(badShapeResponse({ wrong_key: [1, 2] }));
+    serveReply(badShapeResponse({ wrong_key: [1, 2] }));
 
     const result = await runRouter({
       workspaceDir,
@@ -529,7 +492,7 @@ describe("runRouter — failure modes", () => {
 
   test("IDs outside [1, N] are filtered with warn", async () => {
     // N = 3. Returning [2, 99, 0, -1] should keep only [2].
-    providerStub = makeProvider(toolUseResponse([2, 99, 0, -1]));
+    serveReply(toolUseResponse([2, 99, 0, -1]));
 
     const result = await runRouter({
       workspaceDir,
@@ -548,7 +511,7 @@ describe("runRouter — failure modes", () => {
   test("duplicate-heavy IDs are deduped before the cap is applied", async () => {
     // [1, 1, 2] with max=2 must yield two distinct slugs, not collapse to one
     // after a pre-dedupe slice trims away the only other unique ID.
-    providerStub = makeProvider(toolUseResponse([1, 1, 2]));
+    serveReply(toolUseResponse([1, 1, 2]));
 
     const result = await runRouter({
       workspaceDir,
@@ -561,7 +524,7 @@ describe("runRouter — failure modes", () => {
   });
 
   test("more than max_page_ids → truncated with warn", async () => {
-    providerStub = makeProvider(toolUseResponse([1, 2, 3]));
+    serveReply(toolUseResponse([1, 2, 3]));
 
     const result = await runRouter({
       workspaceDir,
@@ -578,12 +541,7 @@ describe("runRouter — failure modes", () => {
   });
 
   test("provider throw → api_error", async () => {
-    providerStub = {
-      name: "throwing",
-      sendMessage: async () => {
-        throw new Error("boom");
-      },
-    };
+    serve(() => rejectRequest());
 
     const result = await runRouter({
       workspaceDir,
@@ -596,7 +554,7 @@ describe("runRouter — failure modes", () => {
   });
 
   test("aborted signal propagates as api_error (provider throw caught)", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const controller = new AbortController();
     controller.abort();
@@ -609,9 +567,7 @@ describe("runRouter — failure modes", () => {
     });
 
     expect(result.failureReason).toBe("api_error");
-    expect(providerCalls).toHaveLength(1);
-    // Signal must be forwarded — otherwise the stub's aborted-check wouldn't fire.
-    expect(providerCalls[0].options?.signal).toBe(controller.signal);
+    expect(providerCalls).toHaveLength(0);
   });
 });
 
@@ -633,7 +589,7 @@ describe("runRouter — batched (batch_size set)", () => {
     // Every batch returns its local id 1 → at most 3 distinct slugs in the
     // union (one per batch), but we don't assert WHICH slugs the FNV
     // bucketing picks; just that the provider was called once per batch.
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const result = await runRouter({
       workspaceDir,
@@ -652,7 +608,7 @@ describe("runRouter — batched (batch_size set)", () => {
   });
 
   test("each batch's system prompt contains only its own subset of slugs", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -678,7 +634,7 @@ describe("runRouter — batched (batch_size set)", () => {
     // Every batch returns its local id 1. Same slug could appear in only
     // one batch (since each slug lives in exactly one batch), so the union
     // is naturally unique. Sanity-check the dedup path with a 2-call response.
-    providerStub = makeProvider(toolUseResponse([1, 1]));
+    serveReply(toolUseResponse([1, 1]));
     const result = await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -691,7 +647,7 @@ describe("runRouter — batched (batch_size set)", () => {
   });
 
   test("priorEverInjected is filtered to the batch's own slugs as local IDs", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -723,23 +679,7 @@ describe("runRouter — batched (batch_size set)", () => {
   });
 
   test("partial failure: one batch fails, others succeed → union returned with success", async () => {
-    let callCount = 0;
-    providerStub = {
-      name: "partial-failure",
-      sendMessage: async (messages, options) => {
-        callCount += 1;
-        providerCalls.push({
-          messages,
-          tools: options?.tools,
-          systemPrompt: options?.systemPrompt,
-          options,
-        });
-        if (callCount === 1) {
-          throw new Error("batch 1 boom");
-        }
-        return toolUseResponse([1]);
-      },
-    };
+    serveReply(toolUseResponse([1]), true);
 
     const result = await runRouter({
       workspaceDir,
@@ -753,12 +693,7 @@ describe("runRouter — batched (batch_size set)", () => {
   });
 
   test("all batches fail → unified failure with first batch's reason", async () => {
-    providerStub = {
-      name: "all-fail",
-      sendMessage: async () => {
-        throw new Error("all batches boom");
-      },
-    };
+    serve(() => rejectRequest());
 
     const result = await runRouter({
       workspaceDir,
@@ -774,7 +709,7 @@ describe("runRouter — batched (batch_size set)", () => {
     // 5 pages, batch_size=1 → 5 batches, each picks its own local id 1.
     // Without a global cap the union would be 5; max_page_ids=2 forces
     // truncation back to 2.
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
 
     const result = await runRouter({
       workspaceDir,
@@ -796,7 +731,7 @@ describe("runRouter — batched (batch_size set)", () => {
   });
 
   test("batch_size larger than index size is single batch (same as v3)", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     const result = await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -832,7 +767,7 @@ describe("runRouter — tier 1 (recently modified)", () => {
   });
 
   test("tier1_size + batch_size both null is the v3 single-batch path", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     const result = await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -843,7 +778,7 @@ describe("runRouter — tier 1 (recently modified)", () => {
   });
 
   test("tier1_size=2 + batch_size=null produces 2 batches (tier1 + rest)", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     const result = await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -861,7 +796,7 @@ describe("runRouter — tier 1 (recently modified)", () => {
     await setMtime("delta", 4_000_000); // 2nd most recent
     await setMtime("echo", 3_000_000);
 
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -879,7 +814,7 @@ describe("runRouter — tier 1 (recently modified)", () => {
   });
 
   test("tier1_size=2 + batch_size=2 puts every slug in exactly one batch", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -907,7 +842,7 @@ describe("runRouter — tier 1 (recently modified)", () => {
   });
 
   test("tier1_size >= total pages → single tier 1 batch, no rest", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -932,7 +867,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
   });
 
   test("tier2_size + tier1_size both null is the v3 single-batch path", async () => {
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -946,7 +881,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     inject("bravo", 5);
     inject("delta", 4);
 
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -981,7 +916,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     inject("delta", 3);
     // echo has no score → ineligible for tier 2.
 
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -1009,7 +944,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     // zero-score pages.
     inject("bravo", 5);
 
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -1025,7 +960,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     inject("bravo", 5);
     inject("delta", 3);
 
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     const result = await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,
@@ -1054,7 +989,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     // No scores stubbed — mirrors `computeInjectionScores` returning an
     // empty map when the memory connection is unavailable. Tier 2 must
     // select nothing rather than pulling in arbitrary pages.
-    providerStub = makeProvider(toolUseResponse([1]));
+    serveReply(toolUseResponse([1]));
     await runRouter({
       workspaceDir,
       ...COMMON_PARAMS,

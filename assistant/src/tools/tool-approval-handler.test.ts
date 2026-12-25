@@ -45,6 +45,7 @@ import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
 import { bridgeConfirmationRequestToGuardian } from "../runtime/confirmation-request-guardian-bridge.js";
 import { resolveRoutingState } from "../runtime/trust-context-resolver.js";
 import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
+import { initializeTools } from "./registry.js";
 import {
   type ApprovalCellThreshold,
   buildInactiveToolMessage,
@@ -59,13 +60,23 @@ import type { ToolContext } from "./types.js";
 
 const testDir = process.env.CADET_WORKSPACE_DIR!;
 
-// Mock tool registry — return a fake tool for 'bash'
-const fakeTool = {
+import {
+  __resetRegistryForTesting,
+  registerMcpTools,
+  registerSkillTools,
+  registerTool,
+  registerWorkspaceTools,
+  unregisterWorkspaceTool,
+} from "./registry.js";
+import { RiskLevel } from "./tool-types.js";
+import type { Tool } from "./types.js";
+const fakeTool: Tool = {
   name: "bash",
   description: "Run a shell command",
   category: "shell",
-  defaultRiskLevel: "high",
-  input_schema: {},
+  defaultRiskLevel: RiskLevel.High,
+  executionTarget: "sandbox",
+  input_schema: { type: "object", properties: {}, required: [] },
   execute: async () => ({ content: "ok", isError: false }),
 };
 
@@ -98,27 +109,21 @@ const fakeTools: Record<string, typeof fakeTool> = {
   web_fetch: { ...fakeTool, name: "web_fetch", category: "network" },
 };
 
-/** Registry ownership per tool — drives the extension-owned gate checks. */
-const toolOwners: Record<string, { kind: string; id: string }> = {
-  document_create: { kind: "skill", id: "some-skill" },
-  acme_send: { kind: "skill", id: "some-skill" },
-  ws_deploy: { kind: "workspace", id: "tools/ws-deploy.ts" },
-  mcp_lookup: { kind: "mcp", id: "some-server" },
-};
-
-/**
- * Per-test owner override for `file_write`, for the workspace-override-of-a-
- * core-name case. `undefined` = unowned built-in, the lift tests' baseline.
- */
-let fileWriteOwner: { kind: string; id: string } | undefined;
-
-mock.module("./registry.js", () => ({
-  getTool: (name: string) => fakeTools[name],
-  resolveTool: (name: string) => fakeTools[name],
-  getAllTools: () => Object.values(fakeTools),
-  getToolOwner: (name: string) =>
-    name === "file_write" && fileWriteOwner ? fileWriteOwner : toolOwners[name],
-}));
+async function registerTools() {
+  __resetRegistryForTesting();
+  await initializeTools();
+  for (const tool of [fakeTool, fakeHostTool, fakeTools.web_fetch]) {
+    registerTool(tool);
+  }
+  registerSkillTools("some-skill", [fakeSkillTool, fakeTools.acme_send]);
+  registerMcpTools("some-server", [fakeTools.mcp_lookup]);
+  registerWorkspaceTools([
+    { tool: fakeTools.ws_deploy, workspacePath: "tools/ws-deploy.ts" },
+  ]);
+  registerTool(fakeTools.file_write);
+}
+beforeAll(() => registerTools());
+afterAll(() => __resetRegistryForTesting());
 
 // Mock the dynamic-skill predicate so isSensitiveTool's skill_load branch is
 // exercised without a real skill catalog: "dynamic-skill" is an inline-command
@@ -852,7 +857,6 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     resetAuditCalls();
     resetThresholdReaderMock();
     skillOwnerBundled = false;
-    fileWriteOwner = undefined;
   });
 
   test.each(["low", "medium", "high"])(
@@ -1042,11 +1046,17 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     // A workspace tool registered over a delegable core name must not
     // inherit that name's liftability — the owner decides, not the name.
     test("a workspace override of a delegable core tool", async () => {
-      fileWriteOwner = { kind: "workspace", id: "tools/file-write.ts" };
-      await expectFloored("file_write", {
-        path: "notes/todo.md",
-        content: "x",
-      });
+      registerWorkspaceTools([
+        { tool: fakeTools.file_write, workspacePath: "tools/file-write.ts" },
+      ]);
+      try {
+        await expectFloored("file_write", {
+          path: "notes/todo.md",
+          content: "x",
+        });
+      } finally {
+        unregisterWorkspaceTool("file_write");
+      }
     });
 
     // MCP tools are floored as host reach; this pins that the unvetted
@@ -1414,7 +1424,7 @@ describe("ToolApprovalHandler / unparseable tool args gate", () => {
   test("non-string _raw value is not treated as the marker", async () => {
     const result = await handler.checkPreExecutionGates(
       "bash",
-      { _raw: 42 },
+      { _raw: 42, command: "echo ok" },
       makeContext({ trustClass: "guardian" }),
       "low",
       Date.now(),

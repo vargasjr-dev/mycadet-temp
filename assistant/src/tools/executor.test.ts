@@ -1,3 +1,7 @@
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { getDb } from "../persistence/db-connection.js";
+import { workflowRuns } from "../persistence/schema/workflows.js";
+useWorkspaceDatabase();
 import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
@@ -1263,18 +1267,24 @@ installThresholdReaderMock();
 /** Records every getAutoApproveThreshold call. */
 const thresholdReadLog = thresholdReaderMock.thresholdReads;
 
-// Stub the workflow run manager so the `manage_workflows` resume gate can read a
-// target run's STORED capabilities without a real journal/DB. Tests set
-// `fakeWorkflowRun` to control the stored manifest (or null for "not found").
-let fakeWorkflowRun: {
+function seedWorkflow(run: {
   capabilities: unknown;
   conversationId: string | null;
-} | null = null;
-mock.module("../workflows/run-manager.js", () => ({
-  getWorkflowRunManager: () => ({
-    status: (_runId: string) => fakeWorkflowRun,
-  }),
-}));
+}) {
+  getDb()
+    .insert(workflowRuns)
+    .values({
+      id: "wf-run-1",
+      conversationId: run.conversationId,
+      capabilitiesJson: JSON.stringify(run.capabilities),
+      scriptSource: "return 1",
+      scriptHash: "test",
+      status: "interrupted",
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+}
 
 function makeApprovalContext(overrides?: Partial<ToolContext>): ToolContext {
   return {
@@ -1471,7 +1481,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   beforeEach(() => {
     checkerRisk = "low";
     thresholdReaderMock.threshold = "medium";
-    fakeWorkflowRun = null;
+    getDb().delete(workflowRuns).run();
   });
 
   function trackingPrompter(state: { prompted: boolean }): PermissionPrompter {
@@ -1721,10 +1731,10 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("manage_workflows resume of a side-effecting run requires fresh approval", async () => {
     // The target run's STORED manifest granted tools, so resuming it (which
     // restarts unfinished side-effecting leaves) must re-prompt.
-    fakeWorkflowRun = {
+    seedWorkflow({
       capabilities: { tools: ["bash"] },
       conversationId: "conversation-1",
-    };
+    });
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1740,7 +1750,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   });
 
   test("manage_workflows resume of a read-only run stays silent", async () => {
-    fakeWorkflowRun = { capabilities: {}, conversationId: "conversation-1" };
+    seedWorkflow({ capabilities: {}, conversationId: "conversation-1" });
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1758,10 +1768,10 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("manage_workflows non-resume actions never gate (status of a side-effecting run)", async () => {
     // Even though the run granted tools, status/abort/list_runs are pure
     // control/reads and must stay low-risk and silent.
-    fakeWorkflowRun = {
+    seedWorkflow({
       capabilities: { tools: ["bash"] },
       conversationId: "conversation-1",
-    };
+    });
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1777,7 +1787,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   });
 
   test("manage_workflows resume of an unknown run does not gate (run not found)", async () => {
-    fakeWorkflowRun = null;
+    getDb().delete(workflowRuns).run();
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1796,10 +1806,10 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // The run is side-effecting but belongs to a different conversation. The
     // tool will hide it as not-found, so the gate must not prompt — otherwise it
     // leaks that the run exists and nags the guardian for a no-op resume.
-    fakeWorkflowRun = {
+    seedWorkflow({
       capabilities: { tools: ["bash"] },
       conversationId: "other-conversation",
-    };
+    });
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext({
@@ -1818,10 +1828,10 @@ describe("requireFreshApproval: workflow capability grants", () => {
   });
 
   test("a non-owner resuming its OWN side-effecting run still gates", async () => {
-    fakeWorkflowRun = {
+    seedWorkflow({
       capabilities: { tools: ["bash"] },
       conversationId: "conversation-1",
-    };
+    });
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext({

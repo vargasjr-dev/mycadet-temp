@@ -1,18 +1,23 @@
+import { afterEach } from "bun:test";
+
+import { serveMcpTools } from "../../__tests__/helpers/mcp-requests.js";
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import {
+  getMcpServerManager,
+  stopMcpServerManager,
+} from "../../mcp/manager.js";
+import { startConfiguredMcpServers } from "../../mcp/startup.js";
+afterEach(stopMcpServerManager);
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import { setWorkspaceMcp } from "../../__tests__/helpers/set-workspace-mcp.js";
 import { loadWorkspaceMcpConfig } from "../../mcp/workspace-mcp-config.js";
 import { BadRequestError } from "./errors.js";
-
-const mockReloadMcpServers = mock(async () => {});
-
-mock.module("../../daemon/mcp-reload-service.js", () => ({
-  reloadMcpServers: mockReloadMcpServers,
-}));
 
 const mockOrchestrateConnect = mock(
   async (_args: { serverId: string; transport: unknown }) => ({
@@ -34,10 +39,6 @@ import {
 import { setMcpHeaders } from "../../mcp/mcp-header-store.js";
 const credentials = useMemorySecureKeyMap();
 beforeEach(() => credentials.clear());
-const getServerState = jest.fn();
-mock.module("../../mcp/manager.js", () => ({
-  getMcpServerManager: () => ({ getServerState }),
-}));
 
 const { getWorkspacePluginsDir } = await import("../../util/layout.js");
 const { ROUTES } = await import("./mcp-auth-routes.js");
@@ -104,11 +105,11 @@ describe("internal_mcp_list runtime status", () => {
         },
       },
     });
-    getServerState.mockReset();
   });
 
   test("returns connected from the manager's recorded state", async () => {
-    getServerState.mockReturnValue("connected");
+    serveMcpTools("example.com/mcp", "search");
+    await startConfiguredMcpServers();
 
     const result = z
       .looseObject({ servers: z.array(z.looseObject({ status: z.string() })) })
@@ -117,7 +118,11 @@ describe("internal_mcp_list runtime status", () => {
   });
 
   test("returns needs-auth from the manager's recorded state", async () => {
-    getServerState.mockReturnValue("needs-auth");
+    mockHttp().on(
+      "example.com",
+      () => new Response("Forbidden", { status: 403 }),
+    );
+    await startConfiguredMcpServers();
 
     const result = z
       .looseObject({ servers: z.array(z.looseObject({ status: z.string() })) })
@@ -128,25 +133,49 @@ describe("internal_mcp_list runtime status", () => {
   test.each([undefined, "connecting", "error"])(
     "returns the legacy error status for runtime state %s",
     async (runtimeState) => {
-      getServerState.mockReturnValue(runtimeState);
+      let release: (() => void) | undefined;
+      let started: ReturnType<typeof startConfiguredMcpServers> | undefined;
+      if (runtimeState) {
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        mockHttp().on("example.com/mcp", async () => {
+          if (runtimeState === "connecting") {
+            await held;
+          }
+          return new Response(null, { status: 503 });
+        });
+        started = startConfiguredMcpServers();
+        if (runtimeState === "connecting") {
+          await waitFor(() => mockHttp().calls().length > 0);
+        } else {
+          await started;
+        }
+        expect(getMcpServerManager().getServerState("test", "workspace")).toBe(
+          runtimeState,
+        );
+      }
 
       const result = z
         .looseObject({
           servers: z.array(z.looseObject({ status: z.string() })),
         })
         .parse(await listHandler({}));
+      release?.();
+      await started;
       expect(result.servers[0].status).toBe("error");
     },
   );
 
   test("repeated reads do not connect or spawn a configured server", async () => {
-    getServerState.mockReturnValue("connected");
+    serveMcpTools("example.com/mcp", "search");
+    await startConfiguredMcpServers();
+    const count = mockHttp().calls().length;
 
     await listHandler({});
     await listHandler({});
 
-    expect(getServerState).toHaveBeenCalledTimes(2);
-    expect(getServerState).toHaveBeenCalledWith("test", "workspace");
+    expect(mockHttp().calls()).toHaveLength(count);
   });
 });
 
@@ -236,7 +265,6 @@ describe("internal_mcp_list, plugin-declared servers", () => {
         transport: { type: "streamable-http", url: "https://wins.example/mcp" },
       },
     });
-    getServerState.mockReset();
 
     resetPlugins();
   });
@@ -290,16 +318,14 @@ describe("internal_mcp_list, plugin-declared servers", () => {
     const servers = await listServers();
 
     expect(servers.find((s) => s.id === "unabyss")!.status).toEqual("declared");
-    expect(getServerState).toHaveBeenCalledWith("from-workspace", "workspace");
-    expect(getServerState).toHaveBeenCalledWith("unabyss", "plugin");
+    expect(mockHttp().calls()).toHaveLength(0);
   });
 
   test("plugin status uses only state recorded for the plugin source", async () => {
     writePlugin("unabyss", unabyssManifest());
-    getServerState.mockImplementation(
-      (serverId: string, source: "workspace" | "plugin") =>
-        serverId === "unabyss" && source === "plugin" ? "connected" : undefined,
-    );
+    setWorkspaceMcp({});
+    serveMcpTools("mcp.unabyss.com", "search");
+    await startConfiguredMcpServers();
 
     const plugin = (await listServers()).find((s) => s.id === "unabyss")!;
     expect(plugin.status).toBe("connected");
@@ -400,7 +426,6 @@ describe("mcp-auth-routes", () => {
       },
     });
     mockOrchestrateConnect.mockClear();
-    mockReloadMcpServers.mockClear();
     resetPlugins();
   });
 
@@ -583,27 +608,36 @@ describe("mcp-auth-routes", () => {
   });
 
   describe("POST internal/mcp/reload", () => {
-    test("happy path returns { ok: true } and kicks off reload", async () => {
-      const reloadRoute = routeFor("internal_mcp_reload");
-      const result = await reloadRoute.handler({ body: {} });
-
-      expect(result).toEqual({ ok: true });
-      // Flush the micro-task queue so the void promise runs
-      await new Promise((r) => setTimeout(r, 0));
-      expect(mockReloadMcpServers).toHaveBeenCalledTimes(1);
-    });
-
-    test("reload-throws-async still returns { ok: true } (fire-and-forget)", async () => {
-      mockReloadMcpServers.mockImplementationOnce(async () => {
-        throw new Error("reload failed");
-      });
-
-      const reloadRoute = routeFor("internal_mcp_reload");
-      // Must not throw even though the reload promise rejects
-      const result = await reloadRoute.handler({ body: {} });
-
-      expect(result).toEqual({ ok: true });
-    });
+    test.each([true, false])(
+      "reload acknowledges the request with server available=%s",
+      async (available) => {
+        setWorkspaceMcp({
+          test: {
+            transport: {
+              type: "streamable-http",
+              url: "https://example.com/mcp",
+            },
+          },
+        });
+        if (available) {
+          serveMcpTools("example.com/mcp", "search");
+        } else {
+          mockHttp().on(
+            "example.com/mcp",
+            () => new Response(null, { status: 503 }),
+          );
+        }
+        expect(
+          await routeFor("internal_mcp_reload").handler({ body: {} }),
+        ).toEqual({ ok: true });
+        await waitFor(
+          () =>
+            getMcpServerManager().getServerState("test", "workspace") ===
+            (available ? "connected" : "error"),
+          { timeoutMs: 3000 },
+        );
+      },
+    );
   });
 });
 

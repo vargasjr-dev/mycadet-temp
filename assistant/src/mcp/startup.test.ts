@@ -12,67 +12,18 @@
  * schedule worker actually calls it lives in
  * `src/schedule/__tests__/worker-mcp-tools.test.ts`, next to the worker.
  */
+import { afterEach, describe, expect, test } from "bun:test";
 
-import { afterEach, describe, expect, jest, mock, test } from "bun:test";
-
+import { serveMcpTools } from "../__tests__/helpers/mcp-requests.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setWorkspaceMcp } from "../__tests__/helpers/set-workspace-mcp.js";
-
-function startResult(servers: unknown[] = []) {
-  return {
-    servers,
-    configuredServerCount: servers.length,
-    connectedServerCount: servers.length,
-    errorServerCount: 0,
-    needsAuthServerCount: 0,
-    discoveredToolCount: servers.length,
-    keptToolCount: servers.length,
-    droppedToolCount: 0,
-    truncatedServerIds: [],
-  };
-}
-
-const stopManager = jest.fn(async () => {});
-const start = jest.fn(async () => startResult());
-
-mock.module("./manager.js", () => ({
-  getMcpServerManager: () => ({
-    start,
-    stop: jest.fn(async () => {}),
-    callTool: jest.fn(),
-    getClient: () => undefined,
-  }),
-  stopMcpServerManager: stopManager,
-}));
-
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { getMcpServerManager, stopMcpServerManager } from "./manager.js";
+useMemorySecureKeys();
 const { restartConfiguredMcpServers, startConfiguredMcpServers } =
   await import("./startup.js");
 const { __resetRegistryForTesting, getTool } =
   await import("../tools/registry.js");
-
-/** One entry of `McpServerManager.start()`'s result: a server and its tools. */
-function serverReporting(serverId: string, toolName: string) {
-  return {
-    serverId,
-    serverConfig: {
-      transport: {
-        type: "streamable-http",
-        url: "https://example.invalid/mcp",
-      },
-      enabled: true,
-      defaultRiskLevel: "low",
-      maxTools: 20,
-      source: "workspace",
-    },
-    tools: [
-      {
-        name: toolName,
-        description: "Search email",
-        inputSchema: { type: "object", properties: {} },
-        annotations: { readOnlyHint: true },
-      },
-    ],
-  };
-}
 
 /** The `mcp` config block shape a workspace config carries for one server. */
 function workspaceConfigWith(serverId: string) {
@@ -92,18 +43,15 @@ function workspaceConfigWith(serverId: string) {
   };
 }
 
-afterEach(() => {
-  start.mockClear();
-  stopManager.mockClear();
+afterEach(async () => {
+  await stopMcpServerManager();
   setWorkspaceMcp({});
   __resetRegistryForTesting();
 });
 
 describe("startConfiguredMcpServers", () => {
   test("registers the tools a server reports, namespaced by server id", async () => {
-    start.mockResolvedValueOnce(
-      startResult([serverReporting("fastmail", "search_email")]),
-    );
+    serveMcpTools("example.invalid/mcp", "search_email");
 
     setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
     await startConfiguredMcpServers();
@@ -113,27 +61,28 @@ describe("startConfiguredMcpServers", () => {
 
   test("registers cleanup for later reloads even when no servers are configured", async () => {
     const stop = await startConfiguredMcpServers();
-    expect(start).not.toHaveBeenCalled();
+    expect(mockHttp().calls()).toHaveLength(0);
     await stop();
-    expect(stopManager).toHaveBeenCalledTimes(1);
+    expect(stop).toBe(stopMcpServerManager);
   });
 
   test("a server that cannot be started leaves the process running", async () => {
-    start.mockRejectedValueOnce(new Error("connection refused"));
+    mockHttp().on(
+      "example.invalid/mcp",
+      () => new Response(null, { status: 503 }),
+    );
 
     setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
     await startConfiguredMcpServers();
 
-    expect(start).toHaveBeenCalled();
+    expect(mockHttp().calls().length).toBeGreaterThan(0);
     expect(getTool("mcp__fastmail__search_email")).toBeUndefined();
   });
 });
 
 describe("restartConfiguredMcpServers", () => {
   test("drops tools the reconnected set no longer reports", async () => {
-    start.mockResolvedValueOnce(
-      startResult([serverReporting("fastmail", "search_email")]),
-    );
+    serveMcpTools("example.invalid/mcp", "search_email");
     setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
     await startConfiguredMcpServers();
     expect(getTool("mcp__fastmail__search_email")).toBeDefined();
@@ -152,21 +101,19 @@ describe("restartConfiguredMcpServers", () => {
   });
 
   test("reconnects from the config on disk rather than the previous set", async () => {
-    start.mockResolvedValueOnce(
-      startResult([serverReporting("fastmail", "search_email")]),
-    );
+    serveMcpTools("example.invalid/mcp", "search_email");
     setWorkspaceMcp(workspaceConfigWith("fastmail").servers);
     await startConfiguredMcpServers();
-    start.mockClear();
+    expect(getMcpServerManager().getServerState("fastmail", "workspace")).toBe(
+      "connected",
+    );
 
     // The config on disk changed under the process: the server is gone.
     setWorkspaceMcp({});
     await restartConfiguredMcpServers();
 
     expect(
-      start,
-      "The previous effective config is not reusable: it is the thing that " +
-        "changed. A restart rereads it.",
-    ).not.toHaveBeenCalled();
+      getMcpServerManager().getServerState("fastmail", "workspace"),
+    ).not.toBe("connected");
   });
 });

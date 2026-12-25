@@ -55,25 +55,12 @@ import { executeScaffoldCloudSkill } from "./scaffold-cloud.js";
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
-// Receipt recorder: the executor's one side effect for a background
-// overwrite, captured at the job module's boundary so the tests read what
-// was recorded rather than standing up the memory job queue.
-import type * as ReceiptJob from "../../plugins/defaults/memory/skill-update-receipt-job.js";
-
-let recordedUpdates: Parameters<typeof ReceiptJob.recordSkillUpdate>[0][] = [];
-let recordUpdateFails = false;
-mock.module(
-  "../../plugins/defaults/memory/skill-update-receipt-job.js",
-  (): Partial<typeof ReceiptJob> => ({
-    recordSkillUpdate: (input) => {
-      recordedUpdates.push(input);
-      if (recordUpdateFails) {
-        throw new Error("memory database unavailable");
-      }
-    },
-  }),
-);
-
+import { parseSkillUpdateReceiptPayload } from "../../persistence/jobs-store.js";
+function recordedUpdates() {
+  return queuedJobs().flatMap(
+    (job) => parseSkillUpdateReceiptPayload(job.payload)?.entries ?? [],
+  );
+}
 const { openQueue } = useMemoryJobQueue();
 function pendingCards() {
   return queuedJobs().filter((job) => job.type === "skill_card_insert");
@@ -141,8 +128,6 @@ beforeEach(() => {
   mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
   _resetSkillMdMtimeStateForTests();
   openQueue();
-
-  recordedUpdates = [];
 });
 
 afterEach(() => {
@@ -1757,8 +1742,6 @@ describe("background skill update notification", () => {
       author: "assistant",
     });
     openQueue();
-    recordedUpdates = [];
-    recordUpdateFails = false;
   }
 
   const lineage = () => ({
@@ -1791,7 +1774,7 @@ describe("background skill update notification", () => {
     expect(result.isError).toBe(false);
     // Nothing is announced here: the entry joins the pending receipt job,
     // which announces the burst once it has settled.
-    expect(recordedUpdates).toEqual([
+    expect(recordedUpdates()).toMatchObject([
       {
         // The producing tool call, so a re-executed call records nothing new.
         entryId: "retro-run-conv:toolu_1",
@@ -1824,8 +1807,8 @@ describe("background skill update notification", () => {
       );
     }
 
-    expect(recordedUpdates).toHaveLength(2);
-    const [first, second] = recordedUpdates;
+    expect(recordedUpdates()).toHaveLength(2);
+    const [first, second] = recordedUpdates();
     expect(first?.entryId.startsWith("retro-run-conv:")).toBe(true);
     expect(second?.entryId.startsWith("retro-run-conv:")).toBe(true);
     expect(first?.entryId).not.toBe(second?.entryId);
@@ -1833,7 +1816,9 @@ describe("background skill update notification", () => {
 
   test("a receipt that cannot be recorded is logged and counted, and the skill write stands", async () => {
     await seedAssistantSkill("weekly-export", "Old body.");
-    recordUpdateFails = true;
+    getMemorySqlite()!.exec(
+      "CREATE TRIGGER reject_receipt BEFORE INSERT ON memory_jobs WHEN NEW.type = 'skill_update_receipt' BEGIN SELECT RAISE(ABORT,'memory database unavailable'); END",
+    );
 
     const result = await executeScaffoldCloudSkill(
       {
@@ -1877,7 +1862,7 @@ describe("background skill update notification", () => {
     );
 
     expect(result.isError).toBe(false);
-    expect(recordedUpdates[0]?.changeSummary).toBe(
+    expect(recordedUpdates()[0]?.changeSummary).toBe(
       "Added the retry after an expired session and the export endpoint that held steady.",
     );
   });
@@ -1913,7 +1898,7 @@ describe("background skill update notification", () => {
         'Error: change_summary is required when updating an existing skill: pass one or two short sentences (under 200 characters) for the person who reads the "Skill updated" notice, naming what you changed and what in the trace prompted it (for example "Added the retry after an expired session and the export endpoint that held steady.").',
       );
       expect(readFileSync(skillFile, "utf-8")).toBe(before);
-      expect(recordedUpdates).toHaveLength(0);
+      expect(recordedUpdates()).toHaveLength(0);
     }
   });
 
@@ -1937,7 +1922,7 @@ describe("background skill update notification", () => {
     expect(result.isError).toBe(true);
     expect(result.content).toContain("Set overwrite=true to replace it.");
     expect(result.content).not.toContain("change_summary");
-    expect(recordedUpdates).toHaveLength(0);
+    expect(recordedUpdates()).toHaveLength(0);
   });
 
   test("the ownership backstop speaks before the change_summary requirement", async () => {
@@ -2013,7 +1998,7 @@ describe("background skill update notification", () => {
       lineage(),
     );
 
-    const body = String(recordedUpdates[0]?.changeSummary);
+    const body = String(recordedUpdates()[0]?.changeSummary);
     // Control characters go, horizontal whitespace collapses, blank-line runs
     // collapse to one paragraph break, and the whole thing is clamped to the
     // shared notification preview budget.
@@ -2044,7 +2029,7 @@ describe("background skill update notification", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toBe("Error: change_summary must be a string");
-    expect(recordedUpdates).toHaveLength(0);
+    expect(recordedUpdates()).toHaveLength(0);
   });
 
   test("the registered tool's schema declares change_summary as an optional string", () => {
@@ -2095,8 +2080,8 @@ describe("background skill update notification", () => {
 
     // The run is an ephemeral fork; naming it as the source would have the
     // receipt job drop the entry once the fork is garbage collected.
-    expect(recordedUpdates).toHaveLength(1);
-    expect(recordedUpdates[0]).not.toHaveProperty("sourceConversationId");
+    expect(recordedUpdates()).toHaveLength(1);
+    expect(recordedUpdates()[0]).not.toHaveProperty("sourceConversationId");
   });
 
   test("a background CREATE gets the skill card instead, with no duplicate signal", async () => {
@@ -2114,7 +2099,7 @@ describe("background skill update notification", () => {
 
     expect(result.isError).toBe(false);
     expect(pendingCards()).toHaveLength(1);
-    expect(recordedUpdates).toHaveLength(0);
+    expect(recordedUpdates()).toHaveLength(0);
   });
 
   test("a user-directed overwrite records no receipt entry: it is not unattended work", async () => {
@@ -2128,7 +2113,6 @@ describe("background skill update notification", () => {
       },
       makeContext(),
     );
-    recordedUpdates = [];
 
     await executeScaffoldCloudSkill(
       {
@@ -2145,7 +2129,7 @@ describe("background skill update notification", () => {
     expect(
       readFileSync(join(TEST_DIR, "skills", "user-skill", "SKILL.md"), "utf-8"),
     ).toContain("V2.");
-    expect(recordedUpdates).toHaveLength(0);
+    expect(recordedUpdates()).toHaveLength(0);
   });
 });
 

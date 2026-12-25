@@ -13,24 +13,14 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
 import { z } from "zod";
 
-type Trust = { trustClass: string };
-const resolveSharedPrincipalFresh = mock(
-  async (_principalId: string): Promise<Trust> => ({
-    trustClass: "trusted_contact",
-  }),
-);
-const actualLookup = await import("./shared-principal-lookup.js");
-mock.module("./shared-principal-lookup.js", () => ({
-  ...actualLookup,
-  resolveSharedPrincipalFresh,
-}));
-
+import { useGatewayRequests } from "../__tests__/requests-mock.js";
+const gateway = useGatewayRequests();
+let verdict: string | null;
 const { isContactTrustClass } = await import("./trust-class.js");
 const { CONTACT_ALLOWED, enforcePolicy } =
   await import("./auth/route-policy.js");
@@ -70,10 +60,6 @@ const REAL_ROUTES = actualRoutes.ROUTES.map(stub);
 const GUARDIAN_ROUTES = REAL_ROUTES.filter(
   (route) => !route.policy?.allowedTrustClasses?.some(isContactTrustClass),
 );
-mock.module("./routes/index.js", () => ({
-  ...actualRoutes,
-  ROUTES: [...REAL_ROUTES, stub(PROBE), stub(CONTACT_ONLY_PROBE)],
-}));
 
 const { resolveScopeProfile } = await import("./auth/scopes.js");
 const { HttpRouter } = await import("./http-router.js");
@@ -132,7 +118,20 @@ let router: InstanceType<typeof HttpRouter>;
 
 beforeAll(() => {
   server = Bun.serve({ port: 0, fetch: () => new Response("unused") });
-  router = new HttpRouter();
+  // The router compiles the table once at construction.
+  const routes = actualRoutes.ROUTES;
+  const original = routes.splice(
+    0,
+    routes.length,
+    ...REAL_ROUTES,
+    stub(PROBE),
+    stub(CONTACT_ONLY_PROBE),
+  );
+  try {
+    router = new HttpRouter();
+  } finally {
+    routes.splice(0, routes.length, ...original);
+  }
 });
 
 afterAll(() => {
@@ -141,10 +140,18 @@ afterAll(() => {
 
 beforeEach(() => {
   reached = undefined;
-  resolveSharedPrincipalFresh.mockReset();
-  resolveSharedPrincipalFresh.mockImplementation(async () => ({
-    trustClass: "trusted_contact",
-  }));
+  verdict = "trusted_contact";
+  gateway.on("resolve_inbound_trust", () =>
+    verdict === null
+      ? undefined
+      : {
+          verdict: {
+            trustClass: verdict,
+            canonicalSenderId: "principal-alice",
+          },
+          admissionPolicy: null,
+        },
+  );
 });
 
 async function dispatch(
@@ -198,7 +205,7 @@ describe("contact-role tokens", () => {
       }
     }
     expect(leaks).toEqual([]);
-    expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
+    expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
   });
 
   test("a malformed path on a guardian route is a 404, not a 400", async () => {
@@ -224,25 +231,21 @@ describe("contact-role tokens", () => {
   test.each(["trusted_contact", "unverified_contact"])(
     "a route admitting contacts serves a %s",
     async (trustClass) => {
-      resolveSharedPrincipalFresh.mockImplementation(async () => ({
-        trustClass,
-      }));
+      verdict = trustClass;
       const response = await dispatch("POST", "trust-probe", CONTACT);
 
       expect(response.status).toBe(200);
       expect(reached).toBe("trust_probe");
-      expect(resolveSharedPrincipalFresh).toHaveBeenCalledWith(
-        "principal-alice",
-      );
+      expect(gateway.calls("resolve_inbound_trust")[0].params).toMatchObject({
+        actorExternalId: "principal-alice",
+      });
     },
   );
 
   test.each(["unknown", "guardian"])(
     "a route admitting contacts refuses a principal resolving %s",
     async (trustClass) => {
-      resolveSharedPrincipalFresh.mockImplementation(async () => ({
-        trustClass,
-      }));
+      verdict = trustClass;
       const response = await dispatch("POST", "trust-probe", CONTACT);
 
       expect(response.status).toBe(404);
@@ -253,19 +256,15 @@ describe("contact-role tokens", () => {
   test("a revoked contact is refused on its next request", async () => {
     expect((await dispatch("POST", "trust-probe", CONTACT)).status).toBe(200);
 
-    resolveSharedPrincipalFresh.mockImplementation(async () => ({
-      trustClass: "unknown",
-    }));
+    verdict = "unknown";
     reached = undefined;
     expect((await dispatch("POST", "trust-probe", CONTACT)).status).toBe(404);
     expect(reached).toBeUndefined();
-    expect(resolveSharedPrincipalFresh).toHaveBeenCalledTimes(2);
+    expect(gateway.calls("resolve_inbound_trust")).toHaveLength(2);
   });
 
   test("a failed trust lookup refuses", async () => {
-    resolveSharedPrincipalFresh.mockImplementation(async () => {
-      throw new Error("gateway unreachable");
-    });
+    verdict = null;
     const response = await dispatch("POST", "trust-probe", CONTACT);
 
     expect(response.status).toBe(404);
@@ -280,7 +279,7 @@ describe("contact-role tokens", () => {
     );
 
     expect(response.status).toBe(404);
-    expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
+    expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
   });
 });
 
@@ -297,7 +296,7 @@ describe("other tokens", () => {
 
     expect(response.status).toBe(200);
     expect(reached).toBe("trust_probe");
-    expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
+    expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
   });
 
   test("a guardian token gets 404 from a contact-only route, without a lookup", async () => {
@@ -309,7 +308,7 @@ describe("other tokens", () => {
       .parse(await response.json());
     expect(body.error.code).toBe("NOT_FOUND");
     expect(reached).toBeUndefined();
-    expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
+    expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
   });
 
   test("a contact token reaches a contact-only route", async () => {
@@ -338,7 +337,7 @@ describe("other tokens", () => {
         }
       }
       expect(drift).toEqual([]);
-      expect(resolveSharedPrincipalFresh).not.toHaveBeenCalled();
+      expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
     },
   );
 });

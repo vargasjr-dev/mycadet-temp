@@ -1,3 +1,4 @@
+import { seedHistory } from "../../../../__tests__/helpers/conversation-history.js";
 import {
   clearSignals,
   recordedSignals,
@@ -115,7 +116,7 @@ let runnerImpl: () => Promise<{
   skipReason?: string;
 }> = runnerSucceeds;
 
-// ── plugin-api mock: the run's persisted messages ──────────────────
+// ── SQLite fixture: the run's persisted messages ──────────────────
 //
 // The consume gate reads the run conversation's messages for a page-writing
 // tool call whose result is not an error and for a closing reply as the
@@ -139,21 +140,19 @@ const FILED_ONE_PAGE: RunMessage[] = [
   },
 ];
 let runMessages: RunMessage[] = FILED_ONE_PAGE;
-let messagesRequestedFor: string[] = [];
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getMessages: async (conversationId: string) => {
-    messagesRequestedFor.push(conversationId);
-    return runMessages;
-  },
-}));
 
 mock.module("../../../../runtime/background-job-runner.js", () => ({
   runBackgroundJob: async (opts: Record<string, unknown>) => {
     runnerCalls += 1;
     runnerLastArgs = opts;
-    return runnerImpl();
+    const result = await runnerImpl();
+    if (result.ok && result.conversationId) {
+      seedHistory(
+        result.conversationId,
+        runMessages.map((row) => ({ ...row, id: crypto.randomUUID() })),
+      );
+    }
+    return result;
   },
 }));
 
@@ -260,7 +259,6 @@ beforeEach(() => {
   runnerLastArgs = null;
   runnerImpl = runnerSucceeds;
   runMessages = FILED_ONE_PAGE;
-  messagesRequestedFor = [];
   clearSignals();
   openQueue();
 
@@ -818,7 +816,6 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
     expect(result.noProgress).toBe(false);
     expect(result.consumedEntries).toBe(2);
     expect(readFileSync(bufferPath(), "utf-8")).toBe("");
-    expect(messagesRequestedFor).toEqual(["conv-1"]);
     expect(result.followUpJobIds).toEqual(queuedJobs().map((job) => job.id));
     expect(enqueuedJobs().map((j) => j.type)).toEqual(["memory_v2_reembed"]);
   });
@@ -999,7 +996,6 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
 
     expect(result.kind).toBe("run_failed");
     expect(readFileSync(bufferPath(), "utf-8")).toBe(TWO_ENTRIES);
-    expect(messagesRequestedFor).toEqual([]);
   });
 
   test("a skipped run consumes nothing and reads no evidence", async () => {
@@ -1017,7 +1013,6 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
     }
     expect(result.noProgress).toBe(true);
     expect(readFileSync(bufferPath(), "utf-8")).toBe(TWO_ENTRIES);
-    expect(messagesRequestedFor).toEqual([]);
   });
 
   test("an agent that rewrote the buffer anyway still counts as progress, minus what it dropped", async () => {

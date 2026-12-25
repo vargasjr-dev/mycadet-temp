@@ -10,13 +10,17 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { beforeEach, describe } from "bun:test";
-import { afterAll, mock } from "bun:test";
 
 import { z } from "zod";
 
 import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { setCloudAssistantId } from "../config/env.js";
+import { credentialKey } from "../security/credential-key.js";
 import { getLogsDbPath } from "../util/logs-db-path.js";
 import {
   getLogsSqlite,
@@ -26,6 +30,7 @@ import {
 import { getDb } from "./db-connection.js";
 import { getLogsDb } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
+import { resetClickHouseLlmRequestLogSinkForTests } from "./llm-request-log-sink-clickhouse.js";
 import {
   getRequestLogById,
   getRequestLogsByConversationId,
@@ -315,37 +320,32 @@ describe("SQLite mutators skip when ClickHouse owns writes", () => {
 /**
  * Tests that the store's write path routes to ClickHouse instead of local
  * SQLite when a ClickHouse sink is configured — and stays on SQLite
- * otherwise. The sink module is mocked so the routing decision is observable
- * without a live ClickHouse.
+ * otherwise. Inspect the outgoing JSONEachRow inserts.
  */
-
-// Logging stays enabled and writes stay on local SQLite — both are the
-// schema defaults, so no config seeding is needed (the sink factory itself
-// is mocked below).
-
-// Mutable fake sink: when non-null, the store must route to it. Mirrors the
-// `LlmRequestLogWriter` surface the store dispatches through.
-interface CapturedRow {
-  id: string;
-  conversationId: string;
-  callSite: string | null;
-}
-let capturedRows: CapturedRow[] = [];
-let sinkActive = false;
-
-afterAll(() => {
-  sinkActive = false;
-});
-
-await initializeDb();
-
+const capturedRows: unknown[] = [];
 describe("write routing between SQLite and ClickHouse", () => {
   beforeEach(() => {
+    resetClickHouseLlmRequestLogSinkForTests();
+    setReadSource("local");
     resetLogs();
-    capturedRows = [];
-    sinkActive = false;
+    capturedRows.length = 0;
+    setCloudAssistantId("test");
+    useMemorySecureKeys({
+      [credentialKey("clickhouse", "url")]: "https://logs.test",
+      [credentialKey("clickhouse", "password")]: "password",
+    });
+    mockHttp().on("logs.test", ({ url, body }) => {
+      if (new URL(url).searchParams.get("query")?.startsWith("INSERT")) {
+        capturedRows.push(body);
+      }
+      return new Response("");
+    });
   });
-
+  afterEach(() => {
+    setCloudAssistantId(undefined);
+    setReadSource("local");
+    resetClickHouseLlmRequestLogSinkForTests();
+  });
   test("writes to local SQLite when no ClickHouse sink is configured", () => {
     const id = recordRequestLog(
       "conv-local",
@@ -362,8 +362,8 @@ describe("write routing between SQLite and ClickHouse", () => {
     expect(rows[0]!.provider).toBe("anthropic");
   });
 
-  test("routes to ClickHouse and skips SQLite when a sink is configured", () => {
-    sinkActive = true;
+  test("routes to ClickHouse and skips SQLite when a sink is configured", async () => {
+    setReadSource("clickhouse");
     const id = recordRequestLog(
       "conv-ch",
       '{"req":1}',
@@ -376,14 +376,17 @@ describe("write routing between SQLite and ClickHouse", () => {
     // Nothing landed in the local table.
     expect(getRequestLogsByConversationId("conv-ch")).toEqual([]);
     // The row went to the sink, carrying the same id and call site.
+    await waitFor(() => capturedRows.length > 0);
     expect(capturedRows).toHaveLength(1);
-    expect(capturedRows[0]!.id).toBe(id!);
-    expect(capturedRows[0]!.conversationId).toBe("conv-ch");
-    expect(capturedRows[0]!.callSite).toBe("mainAgent");
+    expect(capturedRows[0]).toMatchObject({
+      id,
+      conversation_id: "conv-ch",
+      call_site: "mainAgent",
+    });
   });
 
-  test("routes synthetic error rows to ClickHouse too", () => {
-    sinkActive = true;
+  test("routes synthetic error rows to ClickHouse too", async () => {
+    setReadSource("clickhouse");
     const id = recordSyntheticAgentErrorMessageLog({
       conversationId: "conv-ch-2",
       messageId: "msg-ch-2",
@@ -394,28 +397,13 @@ describe("write routing between SQLite and ClickHouse", () => {
     });
     expect(id).not.toBeNull();
     expect(getRequestLogsByConversationId("conv-ch-2")).toEqual([]);
+    await waitFor(() => capturedRows.length > 0);
     expect(capturedRows).toHaveLength(1);
-    expect(capturedRows[0]!.callSite).toBe("syntheticAgentErrorMessage");
+    expect(capturedRows[0]).toMatchObject({
+      call_site: "syntheticAgentErrorMessage",
+    });
   });
 });
-
-const { getClickHouseLlmRequestLogSink: getRealClickHouseLlmRequestLogSink } =
-  await import("./llm-request-log-sink-clickhouse.js");
-
-mock.module("./llm-request-log-sink-clickhouse.js", () => ({
-  getClickHouseLlmRequestLogSink: () =>
-    sinkActive
-      ? {
-          insertRequestLog: (row: CapturedRow) => {
-            capturedRows.push(row);
-          },
-          setAgentLoopExitReasonOnLatestLog: () => {},
-          backfillMessageIdOnLogs: () => {},
-          relinkLlmRequestLogs: () => {},
-          backfillMessageIdOnRecoveredLogs: () => {},
-        }
-      : getRealClickHouseLlmRequestLogSink(),
-}));
 
 /**
  * Tests the main DB's read-only connection mode — the resource monitor

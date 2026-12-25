@@ -1,50 +1,19 @@
 import assert from "node:assert/strict";
-/**
- * Tests for the memory ingest route handler (`memory-ingest-routes.ts`).
- *
- * The substrate ingest module is mocked so the tests assert the route layer:
- *   - request bodies that fail schema validation throw BadRequest (400)
- *   - the concept-page tier gate rejects inactive tiers with BadRequest
- *   - a held consolidation lock maps to Conflict (409) carrying the holder
- *   - the happy path forwards pages + flags and passes the summary through
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
 
+import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { RouteError } from "../../../../runtime/routes/errors.js";
-
-class FakeIngestLockedError extends Error {
-  readonly holder: string;
-
-  constructor(holder: string) {
-    super(`memory ingest skipped: consolidation lock held by ${holder}`);
-    this.name = "IngestLockedError";
-    this.holder = holder;
-  }
-}
-
-interface IngestCall {
-  workspaceDir: string;
-  pages: Array<{ slug: string; content: string }>;
-  opts: { dryRun?: boolean; overwrite?: boolean } | undefined;
-}
-
-let ingestCalls: IngestCall[] = [];
-let ingestImpl: () => Promise<Record<string, unknown>>;
-
-mock.module("../substrate/ingest.js", () => ({
-  MAX_INGEST_PAGES_PER_CALL: 200,
-  IngestLockedError: FakeIngestLockedError,
-  ingestPages: async (
-    workspaceDir: string,
-    pages: Array<{ slug: string; content: string }>,
-    opts?: { dryRun?: boolean; overwrite?: boolean },
-  ) => {
-    ingestCalls.push({ workspaceDir, pages, opts });
-    return ingestImpl();
-  },
-}));
-
+import { getWorkspaceDir } from "../../../../util/layout.js";
+import {
+  getConsolidationLockPath,
+  releaseLock,
+  tryAcquireLock,
+} from "../substrate/consolidation-lock.js";
+const memoryDir = join(getWorkspaceDir(), "memory");
+const alice = join(memoryDir, "concepts", "alice.md");
 const { handleMemoryIngest, ROUTES } =
   await import("./memory-ingest-routes.js");
 
@@ -58,18 +27,7 @@ const V1_CONFIG = AssistantConfigSchema.parse({
 
 const PAGE = { slug: "alice", content: "---\nedges: []\n---\nBody.\n" };
 
-const EMPTY_SUMMARY = {
-  results: [],
-  written: 0,
-  skipped: 0,
-  invalid: 0,
-  dryRun: false,
-};
-
-beforeEach(() => {
-  ingestCalls = [];
-  ingestImpl = async () => EMPTY_SUMMARY;
-});
+afterEach(() => rmSync(alice, { force: true }));
 
 async function expectRouteError(
   promise: Promise<unknown>,
@@ -96,7 +54,7 @@ describe("handleMemoryIngest", () => {
       "BAD_REQUEST",
       400,
     );
-    expect(ingestCalls).toHaveLength(0);
+    expect(existsSync(alice)).toBe(false);
   });
 
   test("rejects an empty pages array as BadRequest", async () => {
@@ -105,7 +63,7 @@ describe("handleMemoryIngest", () => {
       "BAD_REQUEST",
       400,
     );
-    expect(ingestCalls).toHaveLength(0);
+    expect(existsSync(alice)).toBe(false);
   });
 
   test("rejects the request when concept-page memory is not active", async () => {
@@ -115,51 +73,52 @@ describe("handleMemoryIngest", () => {
       400,
     );
     expect(err.message).toContain("Concept-page memory is not active");
-    expect(ingestCalls).toHaveLength(0);
+    expect(existsSync(alice)).toBe(false);
   });
 
   test("maps a held consolidation lock to Conflict carrying the holder", async () => {
-    ingestImpl = async () => {
-      throw new FakeIngestLockedError("1234 2026-07-29 consolidation");
-    };
-
-    const err = await expectRouteError(
-      handleMemoryIngest({ pages: [PAGE] }, CONCEPT_PAGE_CONFIG),
-      "CONFLICT",
-      409,
-    );
-    expect(err.message).toContain("1234 2026-07-29 consolidation");
+    const lock = getConsolidationLockPath(memoryDir);
+    expect(tryAcquireLock(lock, "test-consolidation")).toBeNull();
+    try {
+      const err = await expectRouteError(
+        handleMemoryIngest({ pages: [PAGE] }, CONCEPT_PAGE_CONFIG),
+        "CONFLICT",
+        409,
+      );
+      expect(err.message).toContain("test-consolidation");
+    } finally {
+      releaseLock(lock);
+    }
   });
 
   test("passes the ingest summary through and forwards dryRun/overwrite", async () => {
-    const summary = {
-      results: [
-        { slug: "alice", action: "written" as const, warnings: [] },
-        { slug: "bob", action: "skipped_exists" as const, warnings: [] },
-        {
-          slug: "bad",
-          action: "invalid" as const,
-          warnings: [],
-          error: "invalid slug",
-        },
-      ],
+    seedConceptPage("alice", "original");
+    const pages = [
+      PAGE,
+      { slug: "bob", content: "Body." },
+      { slug: "../bad", content: "invalid" },
+    ];
+    const dryRun = await handleMemoryIngest(
+      { pages, dryRun: true },
+      CONCEPT_PAGE_CONFIG,
+    );
+    expect(dryRun).toMatchObject({
+      dryRun: true,
       written: 1,
       skipped: 1,
       invalid: 1,
-      dryRun: true,
-    };
-    ingestImpl = async () => summary;
-
-    const pages = [PAGE, { slug: "bob", content: "Body.\n" }];
-    const result = await handleMemoryIngest(
+    });
+    const overwrite = await handleMemoryIngest(
       { pages, dryRun: true, overwrite: true },
       CONCEPT_PAGE_CONFIG,
     );
-
-    expect(result).toEqual(summary);
-    expect(ingestCalls).toHaveLength(1);
-    expect(ingestCalls[0]?.pages).toEqual(pages);
-    expect(ingestCalls[0]?.opts).toEqual({ dryRun: true, overwrite: true });
+    expect(overwrite).toMatchObject({
+      dryRun: true,
+      written: 2,
+      skipped: 0,
+      invalid: 1,
+    });
+    expect(existsSync(join(memoryDir, "concepts", "bob.md"))).toBe(false);
   });
 });
 
