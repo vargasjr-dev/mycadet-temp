@@ -3,11 +3,13 @@ import { createMetadata } from "@/lib/metadata";
 
 import { ArchitectureBreadcrumb } from "../architecture-breadcrumb";
 
+const path = "/docs/architecture/assistant";
+
 export const metadata = createMetadata({
   title: "How the Assistant Works | Cadet Docs",
   description:
     "How the Assistant runs conversations, tools and background work.",
-  path: "/docs/architecture/assistant",
+  path,
 });
 
 export default function AssistantArchitecturePage() {
@@ -15,7 +17,7 @@ export default function AssistantArchitecturePage() {
     <MarkdownDoc
       file="architecture/assistant"
       title="How the Assistant Works"
-      breadcrumb={<ArchitectureBreadcrumb current="Assistant" />}
+      breadcrumb={<ArchitectureBreadcrumb path={path} />}
     />
   );
 }
