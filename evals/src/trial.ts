@@ -5,26 +5,35 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
-import type { CadetProfile } from "./profile.js";
+import { z } from "zod";
+
+import { qwen } from "./profile.js";
 import type { Scenario } from "./scenarios.js";
 
 const exec = promisify(execFile);
 const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
+export interface World {
+  name: string;
+  run(scenario: Scenario, evidence: Evidence): Promise<void>;
+}
+
 export async function runTrial(
   scenario: Scenario,
-  profile: CadetProfile,
+  world: World,
   directory: string,
 ) {
-  const evidence = {
+  const evidence: Evidence = { events: [] };
+  const metadata = {
+    world: world.name,
     scenario,
-    profile: { id: profile.id, model: profile.model },
+    profile: { id: qwen.id, model: qwen.model },
     startedAt: new Date(),
-    events: [] as unknown[],
   };
   let failure: string | undefined;
   try {
-    await execute(scenario, profile, evidence);
+    await world.run(scenario, evidence);
+    verifyHistory(evidence.history, evidence.conversationId, evidence.reply);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
     throw error;
@@ -33,6 +42,7 @@ export async function runTrial(
       join(directory, scenario.id + ".json"),
       JSON.stringify(
         {
+          ...metadata,
           ...evidence,
           status: failure === undefined ? "completed" : "invalid",
           error: failure,
@@ -46,25 +56,33 @@ export async function runTrial(
   }
 }
 
-interface Evidence {
-  receipt?: { accepted: boolean; messageId: string };
-  events: unknown[];
-  conversationId?: string;
-  history?: unknown;
-  reply?: string;
-}
+const receiptSchema = z.object({
+  accepted: z.boolean(),
+  messageId: z.string().min(1),
+});
+export const evidenceSchema = z.object({
+  receipt: receiptSchema.optional(),
+  events: z.array(z.unknown()),
+  conversationId: z.string().optional(),
+  history: z.unknown().optional(),
+  reply: z.string().optional(),
+});
+export type Evidence = z.infer<typeof evidenceSchema>;
 
-async function execute(
+export async function execute(
   scenario: Scenario,
-  profile: CadetProfile,
+  remote: "docker" | "local",
   evidence: Evidence,
 ) {
   await using cleanup = new AsyncDisposableStack();
-  const { hatchArgs, configure } = await profile.setup(cleanup);
+  const hatchArgs = await qwen.setup(cleanup, remote);
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
   // A fresh home isolates the CLI's active assistant, credentials and config.
-  const options = { cwd: home, env: { PATH: process.env.PATH, HOME: home } };
+  const options = {
+    cwd: remote === "local" ? resolve(import.meta.dir, "../..") : home,
+    env: { PATH: process.env.PATH, HOME: home },
+  };
   async function cadet(...args: string[]) {
     const { stdout } = await exec(process.execPath, [cli, ...args], {
       ...options,
@@ -80,15 +98,35 @@ async function execute(
   try {
     await cadet("hatch", ...hatchArgs, "--name", name);
     hatched = true;
-    await configure(inference);
+    await inference(
+      "providers",
+      "create",
+      "eval-ollama",
+      "--provider",
+      "ollama",
+      "--base-url",
+      "http://127.0.0.1:11434/v1",
+    );
+    await inference(
+      "profiles",
+      "create",
+      qwen.id,
+      "--provider",
+      "ollama",
+      "--model",
+      qwen.model,
+      "--allow-unlisted",
+      "--connection",
+      "eval-ollama",
+    );
+    await inference("profiles", "active", qwen.id);
 
     const scope = [name, "--conversation-key", scenario.id, "--json"];
-    const receipt = JSON.parse(
-      await cadet("message", ...scope, scenario.prompt),
+    const receipt = receiptSchema.parse(
+      JSON.parse(await cadet("message", ...scope, scenario.prompt)),
     );
     evidence.receipt = receipt;
-    if (!receipt.accepted || !receipt.messageId)
-      throw new Error("Message was not accepted");
+    if (!receipt.accepted) throw new Error("Message was not accepted");
 
     // This is a fresh conversation. Replay covers even a reply that finished
     // before the message command returned. Never infer completion from silence.
@@ -125,7 +163,6 @@ async function execute(
         );
       }
     }
-    verifyHistory(evidence.history, evidence.conversationId, evidence.reply);
   } finally {
     if (hatched) {
       try {
@@ -177,32 +214,38 @@ export async function readReply(
   throw new Error("Event stream ended before the reply completed");
 }
 
+const historySchema = z.object({
+  id: z.string().min(1),
+  messages: z.array(
+    z.object({
+      role: z.string(),
+      content: z
+        .array(z.object({ type: z.string(), text: z.string().optional() }))
+        .optional(),
+    }),
+  ),
+});
+
 export function verifyHistory(
   history: unknown,
   conversationId: string | undefined,
-  reply: string,
+  reply: string | undefined,
 ) {
-  if (
-    !conversationId ||
-    !history ||
-    typeof history !== "object" ||
-    !("id" in history) ||
-    history.id !== conversationId ||
-    !("messages" in history) ||
-    !Array.isArray(history.messages)
-  )
+  const result = historySchema.safeParse(history);
+  if (!result.success || result.data.id !== conversationId)
     throw new Error("Missing trial conversation");
-  const messages = history.messages;
+  const messages = result.data.messages;
   const answer = messages.at(-1);
+  const text = answer?.content
+    ?.filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("")
+    .trim();
   if (
     !messages.some((m) => m.role === "user") ||
     answer?.role !== "assistant" ||
-    !Array.isArray(answer.content) ||
-    answer.content
-      .filter((block: { type: string }) => block.type === "text")
-      .map((block: { text: string }) => block.text)
-      .join("")
-      .trim() !== reply.trim()
+    !text ||
+    text !== reply?.trim()
   )
     throw new Error("Conversation history does not match the completed reply");
 }
