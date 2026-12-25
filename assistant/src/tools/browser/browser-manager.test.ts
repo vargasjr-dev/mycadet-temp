@@ -1,44 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { it } from "bun:test";
 
+import { createMockPage } from "../../__tests__/helpers/playwright.js";
 import {
   browserManager,
   sanitizeDownloadFilename,
   setLaunchFn,
 } from "./browser-manager.js";
 import { withTimeout } from "./browser-manager.js";
-
-function createMockPage(closed = false) {
-  let _closed = closed;
-  return {
-    close: async () => {
-      _closed = true;
-    },
-    isClosed: () => _closed,
-    goto: async () => ({ status: () => 200, url: () => "about:blank" }),
-    title: async () => "",
-    url: () => "about:blank",
-    evaluate: async () => null,
-    click: async () => {},
-    fill: async () => {},
-    press: async () => {},
-    selectOption: async () => [],
-    hover: async () => {},
-    waitForSelector: async () => null,
-    waitForFunction: async () => null,
-    route: async () => {},
-    unroute: async () => {},
-    screenshot: async () => Buffer.from(""),
-    keyboard: { press: async () => {} },
-    mouse: {
-      click: async () => {},
-      move: async () => {},
-      wheel: async () => {},
-    },
-    bringToFront: async () => {},
-    on: () => {},
-  };
-}
 
 function createMockContext() {
   const pages: ReturnType<typeof createMockPage>[] = [];

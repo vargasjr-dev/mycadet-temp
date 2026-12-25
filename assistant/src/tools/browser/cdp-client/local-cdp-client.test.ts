@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -27,44 +27,33 @@ function resetFakes() {
   getOrCreateSessionPagePersistentError = null;
 }
 
-mock.module("../browser-manager.js", () => {
-  const fakeSession = {
-    send: async (method: string, params?: unknown) => {
-      fakeSessionSendCalls.push({ method, params });
-      return fakeSessionHandler(method, params);
-    },
-    detach: async () => {
-      fakeSessionDetachCalls += 1;
-    },
-  };
-  const fakePage = {
-    context: () => ({
-      newCDPSession: async () => {
-        newCdpSessionCalls += 1;
-        return fakeSession;
+import { usePlaywrightLaunch } from "../../../__tests__/helpers/playwright.js";
+usePlaywrightLaunch(
+  () => {
+    newCdpSessionCalls++;
+    return {
+      on: () => {},
+      send: async (method: string, params?: unknown) => {
+        fakeSessionSendCalls.push({ method, params });
+        return fakeSessionHandler(method, params);
       },
-    }),
-  };
-  return {
-    browserManager: {
-      getOrCreateSessionPage: async (_conversationId: string) => {
-        getOrCreateSessionPageCalls += 1;
-        if (getOrCreateSessionPagePersistentError) {
-          throw getOrCreateSessionPagePersistentError;
-        }
-        if (getOrCreateSessionPageError) {
-          const err = getOrCreateSessionPageError;
-          getOrCreateSessionPageError = null;
-          throw err;
-        }
-        return fakePage;
+      detach: async () => {
+        fakeSessionDetachCalls += 1;
       },
-    },
-  };
-});
-
-// Import under test AFTER mock.module calls so that the module's
-// top-level imports resolve to our fakes.
+    };
+  },
+  () => {
+    getOrCreateSessionPageCalls += 1;
+    if (getOrCreateSessionPagePersistentError) {
+      throw getOrCreateSessionPagePersistentError;
+    }
+    if (getOrCreateSessionPageError) {
+      const err = getOrCreateSessionPageError;
+      getOrCreateSessionPageError = null;
+      throw err;
+    }
+  },
+);
 const { createLocalCdpClient, LocalCdpClient } =
   await import("./local-cdp-client.js");
 const { CdpError } = await import("./errors.js");

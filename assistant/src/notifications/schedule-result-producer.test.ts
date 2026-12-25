@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 import { z } from "zod";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import {
   clearSignals,
@@ -31,11 +32,6 @@ useConversationRegistry();
 
 await initializeDb();
 
-// ── Module mocks ───────────────────────────────────────────────────────
-//
-// `mock.module` is hoisted, so these intercepts apply before the module under
-// test resolves its imports.
-
 let assistantRow: MessageRow | null = null;
 /** Earlier assistant rows of the same turn (tool-call steps before the reply). */
 let turnRows: MessageRow[] = [];
@@ -53,27 +49,6 @@ const RUN_STARTED_AT = 1700000000000;
  * supply the matching successful result.
  */
 let toolResultRows: MessageRow[] = [];
-
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  getMessageById: (messageId: string) =>
-    messageId === ASSISTANT_MESSAGE_ID
-      ? assistantRow
-      : (turnRows.find((row) => row.id === messageId) ?? null),
-  getRecentConversationMessages: (
-    _conversationId: string,
-    limit: number,
-    beforeMessageId?: string,
-  ) => {
-    const history = [...turnRows, ...(assistantRow ? [assistantRow] : [])];
-    const end = beforeMessageId
-      ? history.findIndex((row) => row.id === beforeMessageId)
-      : history.length;
-    return history.slice(Math.max(0, end - limit), end);
-  },
-  getMessagesAfter: () => toolResultRows,
-}));
 
 const { emitScheduleResultNotification } =
   await import("./schedule-result-producer.js");
@@ -162,6 +137,11 @@ const rlog = Object.assign(pino({ enabled: false }), {
 async function run(
   overrides: Partial<Parameters<typeof emitScheduleResultNotification>[0]> = {},
 ): Promise<void> {
+  seedHistory(CONVERSATION_ID, [
+    ...turnRows,
+    ...toolResultRows,
+    ...(assistantRow ? [assistantRow] : []),
+  ]);
   seedAttention(attentionState);
   await emitScheduleResultNotification({
     scheduleId: SCHEDULE_ID,

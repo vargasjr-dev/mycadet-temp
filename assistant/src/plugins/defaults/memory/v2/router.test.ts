@@ -45,16 +45,6 @@ import { AssistantConfigSchema } from "../../../../config/schema.js";
 import { initializeDb } from "../../../../persistence/db-init.js";
 import type { ToolDefinition } from "../llm-helpers.js";
 
-// ---------------------------------------------------------------------------
-// Mocks installed BEFORE the router import so the module observes them at
-// load time. The page-index reads concept pages from disk and the skill
-// store via `listSkillEntries()` — we mock the skill store here so each
-// test starts with a clean (empty by default) skill list and can opt in.
-// ---------------------------------------------------------------------------
-
-const skillState: { entries: { id: string; content: string }[] } = {
-  entries: [],
-};
 const warnLogs: Array<{ args: unknown[] }> = [];
 captureLogs((level, args) => {
   if (level !== "warn") {
@@ -62,11 +52,6 @@ captureLogs((level, args) => {
   }
   warnLogs.push({ args });
 });
-
-mock.module("../substrate/skill-store.js", () => ({
-  listSkillEntries: () => skillState.entries,
-  listAlwaysCandidateSkillSlugs: () => [],
-}));
 
 import { getMemorySqlite } from "../../../../persistence/db-connection.js";
 import { recordInjectionEvents } from "./injection-events.js";
@@ -116,7 +101,7 @@ let workspaceDir: string;
 
 beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "memory-v2-router-test-"));
-  skillState.entries = [];
+
   providerStub = null;
   providerCalls.length = 0;
   warnLogs.length = 0;

@@ -1,31 +1,37 @@
-import { describe, expect, test } from "bun:test";
-import { beforeEach, mock } from "bun:test";
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { beforeAll, describe, expect, test } from "bun:test";
 
-// Mock playwright before importing runtime-check.
-// Use real filesystem paths so we don't need to mock node:fs
-// (mocking node:fs globally poisons other test files in the same worker).
-let mockExecPath = "/bin/sh"; // a path that always exists
-let mockExecThrows = false;
-
-// Re-import after mocks
-const { checkBrowserRuntime } = await import("./runtime-check.js");
-
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import { checkBrowserRuntime } from "./runtime-check.js";
+useTestEnv("PLAYWRIGHT_BROWSERS_PATH");
+let path: string;
+beforeAll(async () => {
+  process.env.PLAYWRIGHT_BROWSERS_PATH = join(
+    process.env.CADET_WORKSPACE_DIR!,
+    "playwright-test",
+  );
+  const { chromium } = await import("playwright");
+  path = chromium.executablePath();
+  if (!path.startsWith(process.env.PLAYWRIGHT_BROWSERS_PATH + "/")) {
+    throw new Error("Expected isolated Playwright cache");
+  }
+});
 describe("browser runtime check", () => {
-  beforeEach(() => {
-    mockExecPath = "/bin/sh";
-    mockExecThrows = false;
-  });
-
   test("reports success when playwright and chromium are available", async () => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "");
     const status = await checkBrowserRuntime();
     expect(status.playwrightAvailable).toBe(true);
     expect(status.chromiumInstalled).toBe(true);
-    expect(status.chromiumPath).toBe("/bin/sh");
+    expect(status.chromiumPath).toBe(path);
     expect(status.error).toBeNull();
   });
 
   test("reports chromium not installed when executable is missing", async () => {
-    mockExecPath = "/nonexistent/chromium/path";
+    if (existsSync(path)) {
+      unlinkSync(path);
+    }
     const status = await checkBrowserRuntime();
     expect(status.playwrightAvailable).toBe(true);
     expect(status.chromiumInstalled).toBe(false);
@@ -33,28 +39,4 @@ describe("browser runtime check", () => {
     expect(status.error).toContain("Chromium not found");
     expect(status.error).toContain("bunx playwright install chromium");
   });
-
-  test("handles executablePath throwing an error", async () => {
-    mockExecThrows = true;
-    const status = await checkBrowserRuntime();
-    expect(status.playwrightAvailable).toBe(true);
-    expect(status.chromiumInstalled).toBe(false);
-    expect(status.chromiumPath).toBeNull();
-    expect(status.error).toBe("Browser not found");
-  });
-});
-
-mock.module("playwright", () => {
-  return {
-    chromium: {
-      launch: mock(),
-      launchPersistentContext: mock(),
-      executablePath: () => {
-        if (mockExecThrows) {
-          throw new Error("Browser not found");
-        }
-        return mockExecPath;
-      },
-    },
-  };
 });

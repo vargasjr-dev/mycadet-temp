@@ -1,3 +1,10 @@
+import { useEmbeddingRequests } from "../../../__tests__/helpers/embedding-requests.js";
+import { useMemoryCollection } from "../../../__tests__/helpers/qdrant-requests.js";
+useEmbeddingRequests();
+useMemoryCollection({
+  scroll: () => ({ points: [], next_page_offset: null }),
+  upsert: () => ({ status: "completed" }),
+});
 /**
  * Tests for the `assistant memory v2` CLI subgroup.
  *
@@ -12,12 +19,13 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { afterEach } from "bun:test";
 
 import { Command } from "commander";
 import { z } from "zod";
 
+import { serveSkills } from "../../../__tests__/helpers/skill-catalog.js";
 import { useCliRequests } from "../../../__tests__/requests-mock.js";
 import { invalidateConfigCache } from "../../../config/loader.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
@@ -340,19 +348,14 @@ describe("memory validate (top-level, same report)", () => {
  * The CLI half mocks `cliIpcCall` and asserts the subcommand dispatches
  * to `memory_v2_reembed_skills` with an empty body. The route half uses
  * the real `getConfig` — `memory.v2.enabled` is toggled via a per-test
- * `config.json` fixture in the temp workspace. We mock only
- * `seedV2SkillEntries` so we can assert it was invoked without actually
- * embedding skills.
+ * config fixture. Check the skill cache populated by a real seed.
  */
-
-// ---------------------------------------------------------------------------
-// Module-level mocks — kept minimal. `getConfig` and `getLogger` use their
-// real implementations because we have first-class test hooks (a per-test
-// workspace `config.json` for config) that exercise the same code paths
-// the route handler runs in production.
-// ---------------------------------------------------------------------------
-
-let seedCallCount = 0;
+import { useMemorySecureKeyMap } from "../../../__tests__/helpers/secure-keys.js";
+import {
+  _resetSkillStoreForTests,
+  getSkillCapability,
+} from "../../../plugins/defaults/memory/substrate/skill-store.js";
+useMemorySecureKeyMap();
 
 const { ROUTES: memoryV2Routes, MEMORY_V2_DISABLED_CODE } =
   await import("../../../plugins/defaults/memory/src/memory-v2-routes.js");
@@ -421,7 +424,7 @@ const reembedSkillsRoute = memoryV2Routes.find(
 
 beforeEach(() => {
   mockIpcResult = { ok: true, result: { success: true } };
-  seedCallCount = 0;
+  _resetSkillStoreForTests();
   process.exitCode = 0;
 
   // Default: v2 enabled so happy-path tests pass.
@@ -476,10 +479,11 @@ describe("memory_v2_reembed_skills route", () => {
     expect(reembedSkillsRoute!.operationId).toBe("memory_v2_reembed_skills");
   });
 
-  test("calls seedV2SkillEntries once and returns success", async () => {
+  test("seeds the skill catalog and returns success", async () => {
+    serveSkills([{ id: "test-memory", content: "Store memories" }], true);
     const result = await reembedSkillsRoute!.handler({ body: {} });
 
-    expect(seedCallCount).toBe(1);
+    expect(getSkillCapability("test-memory")).not.toBeNull();
     expect(result).toEqual({ success: true });
   });
 
@@ -487,7 +491,7 @@ describe("memory_v2_reembed_skills route", () => {
     await expect(
       reembedSkillsRoute!.handler({ body: { extra: 1 } }),
     ).rejects.toThrow();
-    expect(seedCallCount).toBe(0);
+    expect(getSkillCapability("test-memory")).toBeNull();
   });
 
   test("throws RouteError when config.memory.v2.enabled is off", async () => {
@@ -496,7 +500,7 @@ describe("memory_v2_reembed_skills route", () => {
     await expect(
       reembedSkillsRoute!.handler({ body: {} }),
     ).rejects.toBeInstanceOf(RouteError);
-    expect(seedCallCount).toBe(0);
+    expect(getSkillCapability("test-memory")).toBeNull();
   });
 });
 
@@ -574,15 +578,3 @@ describe("all memory v2 routes — MEMORY_V2_DISABLED gate", () => {
     expect(result.parseFailures).toEqual([]);
   });
 });
-
-mock.module(
-  "../../../plugins/defaults/memory/substrate/skill-store.js",
-  () => ({
-    seedV2SkillEntries: async () => {
-      seedCallCount += 1;
-    },
-    // The validate route builds the page index, which reads the seeded
-    // skill catalog; an empty catalog keeps that walk inert here.
-    listSkillEntries: () => [],
-  }),
-);

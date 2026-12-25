@@ -59,13 +59,6 @@ mock.module("../security/oauth2.js", () => ({
   },
 }));
 
-// Mock identity verifier — returns a stable account identifier
-let mockIdentityResult: string | undefined = "user@example.com";
-
-mock.module("./identity-verifier.js", () => ({
-  verifyIdentity: async () => mockIdentityResult,
-}));
-
 // Mock token persistence — just returns the accountInfo
 mock.module("./token-persistence.js", () => ({
   storeOAuth2Tokens: async (params: { parsedAccountIdentifier?: string }) => ({
@@ -151,7 +144,7 @@ beforeEach(() => {
   lastPrepareArgs = null;
   lastStartArgs = null;
   setPublicBaseUrl("");
-  mockIdentityResult = "user@example.com";
+
   getDb().delete(oauthProviders).run();
   mockPrepareResult = {
     authorizeUrl: "https://provider.example.com/authorize?prepared",

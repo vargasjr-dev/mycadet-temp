@@ -5,9 +5,13 @@
  * initialization is still incomplete. Once ready, the expected MCP tool
  * has to be present in the registry the turn would use.
  */
-
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { RiskLevel } from "../tools/tool-types.js";
@@ -27,15 +31,11 @@ mock.module("../runtime/background-job-runner.js", () => ({
   },
 }));
 
-const mockEmitNotificationSignal = mock(() => Promise.resolve());
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: mockEmitNotificationSignal,
-}));
-
 const { runDueSchedulesOnce } = await import("./scheduler.js");
 const { __resetRegistryForTesting, getTool, registerMcpTools } =
   await import("../tools/registry.js");
 
+useMemorySecureKeys();
 await initializeDb();
 
 let capturedMcpTools: string[] = [];
@@ -44,7 +44,7 @@ afterEach(() => {
   resetScheduleToolSurfaceReadinessForTests();
   processedPrompts.length = 0;
   capturedMcpTools = [];
-  mockEmitNotificationSignal.mockClear();
+  clearSignals();
   __resetRegistryForTesting();
   const db = getDb();
   db.run("DELETE FROM cron_runs");
@@ -109,7 +109,7 @@ describe("automatic schedule MCP readiness", () => {
     const result = await runDueSchedulesOnce();
 
     expect(result.completed).toBe(2);
-    expect(mockEmitNotificationSignal).toHaveBeenCalledTimes(1);
+    expect(recordedSignals("schedule.notify")).toHaveLength(1);
   });
 
   test("an automatic execute run sees the registered MCP tool once ready", async () => {

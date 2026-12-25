@@ -1,10 +1,11 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
 import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
+import { useDiskPressure } from "../../__tests__/helpers/disk-pressure.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { DiskPressureStatus } from "./disk-pressure-status-changed.js";
+import { __resetDiskPressureGuardForTests } from "../../daemon/disk-pressure-guard.js";
 
 const deliverChannelReplyMock = mock(
   async (_callbackUrl: string, _payload: Record<string, unknown>) => {},
@@ -14,43 +15,7 @@ const expectedRemoteBlockReply =
 
 useChannelDeliveries(deliverChannelReplyMock);
 
-const lockedDiskPressureStatus: DiskPressureStatus = {
-  enabled: true,
-  state: "critical",
-  locked: true,
-  acknowledged: true,
-  overrideActive: false,
-  effectivelyLocked: true,
-  lockId: "disk-pressure-test",
-  usagePercent: 98,
-  thresholdPercent: 95,
-  path: "/workspace",
-  lastCheckedAt: "2026-05-05T00:00:00.000Z",
-  blockedCapabilities: ["agent-turns", "background-work", "remote-ingress"],
-  error: null,
-};
-const disabledDiskPressureStatus: DiskPressureStatus = {
-  enabled: false,
-  state: "disabled",
-  locked: false,
-  acknowledged: false,
-  overrideActive: false,
-  effectivelyLocked: false,
-  lockId: null,
-  usagePercent: null,
-  thresholdPercent: 95,
-  path: null,
-  lastCheckedAt: null,
-  blockedCapabilities: [],
-  error: null,
-};
-let diskPressureStatus = lockedDiskPressureStatus;
-let diskPressureStatusSequence: DiskPressureStatus[] | undefined;
-
-mock.module("../../daemon/disk-pressure-guard.js", () => ({
-  getDiskPressureStatus: () =>
-    diskPressureStatusSequence?.shift() ?? diskPressureStatus,
-}));
+const lockDisk = useDiskPressure();
 
 import {
   handleChannelInbound,
@@ -123,12 +88,7 @@ describe("channel inbound disk pressure gate", () => {
     deliverChannelReplyMock.mockImplementation(
       async (_callbackUrl: string, _payload: Record<string, unknown>) => {},
     );
-    diskPressureStatus = lockedDiskPressureStatus;
-    diskPressureStatusSequence = undefined;
-  });
-
-  afterAll(() => {
-    diskPressureStatus = disabledDiskPressureStatus;
+    return lockDisk();
   });
 
   test("blocks trusted-contact ingress before payload persistence or processing", async () => {
@@ -484,10 +444,9 @@ describe("channel inbound disk pressure gate", () => {
         .run();
     }
 
-    diskPressureStatusSequence = [
-      lockedDiskPressureStatus,
-      disabledDiskPressureStatus,
-    ];
+    deliverChannelReplyMock.mockImplementationOnce(async () => {
+      __resetDiskPressureGuardForTests();
+    });
     const processMessage = mock(
       async (conversationId: string, content: string) => {
         db.insert(messages)

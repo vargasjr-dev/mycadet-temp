@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { llmUsageEvents } from "../persistence/schema/infrastructure.js";
@@ -7,13 +8,10 @@ import { getWorkspaceDir } from "../util/layout.js";
 
 await initializeDb();
 
-const mockProviderStub = { name: "mock-provider" };
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => mockProviderStub,
-  initializeProviders: async () => {},
-  listProviders: () => ["anthropic", "openai", "gemini"],
-  resolveProviderFromConnection: async () => mockProviderStub,
-}));
+const seedCloud = useCloudIdentity();
+beforeEach(() => {
+  seedCloud();
+});
 
 let mockDbMessages: Array<{
   id: string;

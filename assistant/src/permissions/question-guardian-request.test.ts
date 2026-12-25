@@ -4,7 +4,7 @@
  * asked by the guardian on a card-capable channel, reconciles a prompt that
  * resolved before the row landed, and never throws.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
@@ -26,18 +26,26 @@ afterEach(() => clearPendingInteractions());
 
 const sim = useGuardianRequests();
 const gateway = useGatewayRequests();
-const bridgeMock = mock((_params: Record<string, unknown>) =>
-  Promise.resolve({ bridged: true as const, signalId: "req-1" }),
-);
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "telegram",
+    contactId: "binding-1",
+    address: "tg-guardian",
+    externalChatId: "chat-1",
+    principalId: "prin-guardian",
+    status: "active",
+  },
+]);
 
 const registry = useConversationRegistry();
 function registerRequester(trustContext: TrustContext) {
   registry.register("conv-1", { trustContext, assistantId: "self" });
 }
-
-mock.module("../runtime/question-request-guardian-bridge.js", () => ({
-  bridgeQuestionRequestToGuardian: bridgeMock,
-}));
 
 const { createGuardianRequestForQuestion, settlePromotedQuestionRequest } =
   await import("./question-guardian-request.js");
@@ -83,7 +91,7 @@ function guardianTrustContext(
 }
 
 beforeEach(() => {
-  bridgeMock.mockClear();
+  clearSignals();
 
   registerRequester(guardianTrustContext());
   registerPendingInteraction("req-1", { kind: "question" });
@@ -103,10 +111,10 @@ describe("createGuardianRequestForQuestion gating", () => {
       questionText: "Which fruit?",
       status: "pending",
     });
-    expect(bridgeMock).toHaveBeenCalledTimes(1);
-    expect(bridgeMock.mock.calls[0]?.[0]).toMatchObject({
-      conversationId: "conv-1",
-      question: entry,
+    await waitFor(() => recordedSignals("guardian.question").length === 1);
+    expect(recordedSignals("guardian.question")[0]).toMatchObject({
+      sourceContextId: "conv-1",
+      contextPayload: { requestId: "req-1", questionText: entry.question },
     });
     expect(gateway.callCount("guardian_requests_expire")).toBe(0);
   });
@@ -147,7 +155,7 @@ describe("createGuardianRequestForQuestion gating", () => {
 
     expect(gateway.callCount("guardian_requests_create")).toBe(1);
     expect(gateway.callCount("guardian_requests_expire")).toBe(1);
-    expect(bridgeMock).not.toHaveBeenCalled();
+    expect(recordedSignals("guardian.question")).toHaveLength(0);
   });
 
   test("never throws when the gateway create fails", async () => {

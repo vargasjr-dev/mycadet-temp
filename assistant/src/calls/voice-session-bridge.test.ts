@@ -122,12 +122,6 @@ mock.module("./voice-escalation-judge.js", () => ({
   },
 }));
 
-const unresolvableProviderNames = new Set<string>();
-mock.module("../providers/provider-resolvability.js", () => ({
-  dispatchProviderResolvable: (provider: string) =>
-    !unresolvableProviderNames.has(provider),
-}));
-
 // Attachment hydration for the parked-camera-frame path. Only `att-frame-*`
 // ids exist; anything else resolves to nothing, which is how an id the client
 // invented reaches the bridge. `collectedAttachmentIds` is the store's other
@@ -3212,12 +3206,8 @@ describe("startVoiceTurn camera-frame attachments", () => {
         expect(options.skipMemoryRetrieval).toBe(expected);
       },
     );
-    beforeEach(() => {
-      unresolvableProviderNames.clear();
-    });
 
     afterEach(() => {
-      unresolvableProviderNames.clear();
       setConfig("llm", {});
       setConfig("rateLimit", {});
     });
@@ -3553,8 +3543,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           mainAgent: { profile: "quality-optimized" },
         },
       });
-      unresolvableProviderNames.add("deleted-connection-a");
-      unresolvableProviderNames.add("deleted-connection-b");
       const runOptions = await runOptionsFor({ messages: PHOTO_HISTORY });
 
       expect(runOptions.overrideProfile).toBe("quality-optimized");

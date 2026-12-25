@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -51,13 +52,10 @@ await initializeDb();
  * check the row-creation decision. Conversation queries use the test database.
  */
 
-const mockProviderStub = { name: "mock-provider" };
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => mockProviderStub,
-  initializeProviders: async () => {},
-  listProviders: () => ["anthropic", "openai", "gemini"],
-  resolveProviderFromConnection: async () => mockProviderStub,
-}));
+const seedCloud = useCloudIdentity();
+beforeEach(() => {
+  seedCloud();
+});
 
 setConfig("llm", {
   callSites: {

@@ -226,12 +226,7 @@ mock.module("../../skills/inline-command-runner.js", () => ({
     mockRunInlineCommand(command, workingDir),
 }));
 
-// Mock autoInstallFromCatalog
-const mockAutoInstall = mock((_skillId: string) => Promise.resolve(false));
-mock.module("../../skills/catalog-install.js", () => ({
-  autoInstallFromCatalog: mockAutoInstall,
-  resolveCatalog: (_skillId?: string) => Promise.resolve([]),
-}));
+import { mockHttp } from "../../__tests__/requests-mock.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -277,8 +272,6 @@ describe("inline commands", () => {
   beforeEach(() => {
     mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
     runInlineCommandCalls.length = 0;
-    mockAutoInstall.mockReset();
-    mockAutoInstall.mockImplementation(() => Promise.resolve(false));
 
     mockRunInlineCommand = echoCommand;
   });
@@ -303,7 +296,7 @@ describe("inline commands", () => {
       expect(result.isError).toBe(false);
       expect(result.content).toContain("[inline command not executed]");
       expect(runInlineCommandCalls).toHaveLength(0);
-      expect(mockAutoInstall).not.toHaveBeenCalled();
+      expect(mockHttp().calls()).toHaveLength(0);
     });
 
     test("read-only preloading does not install missing skills", async () => {
@@ -317,7 +310,7 @@ describe("inline commands", () => {
         { readOnly: true },
       );
       expect(result.isError).toBe(true);
-      expect(mockAutoInstall).not.toHaveBeenCalled();
+      expect(mockHttp().calls()).toHaveLength(0);
     });
 
     // ── Basic expansion ──────────────────────────────────────────────────

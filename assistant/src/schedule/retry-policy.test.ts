@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import pino from "pino";
 
-import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 
 // The scheduler's fresh-bootstrap path routes through `runBackgroundJob`,
 // which invokes the real `processMessage` from `daemon/process-message.ts`
@@ -56,16 +60,6 @@ mock.module("../runtime/background-job-runner.js", () => ({
   },
 }));
 
-// Notify-mode firings dispatch through `emitNotificationSignal`; a per-test
-// delegate lets a scenario make the notification throw to drive failure paths.
-let emitNotificationSignalImpl: (
-  payload: unknown,
-) => Promise<unknown> = async () => {};
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: (payload: unknown) =>
-    emitNotificationSignalImpl(payload),
-}));
-
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { applyRetryDecision, decideRetry } from "./retry-policy.js";
@@ -114,7 +108,12 @@ function startScheduler(
   };
 }
 
+useMemorySecureKeys();
 await initializeDb();
+beforeEach(clearSignals);
+afterEach(() => {
+  getRawDb().run("DROP TRIGGER IF EXISTS reject_signal");
+});
 
 /** Access the underlying bun:sqlite Database for raw parameterized queries. */
 function getRawDb(): import("bun:sqlite").Database {
@@ -133,7 +132,6 @@ function forceScheduleDue(scheduleId: string): void {
 
 describe("schedule retry store", () => {
   beforeEach(() => {
-    emitNotificationSignalImpl = async () => {};
     const db = getDb();
     db.run("DELETE FROM cron_runs");
     db.run("DELETE FROM cron_jobs");
@@ -235,7 +233,6 @@ describe("scheduler retry integration", () => {
   let scheduler: SchedulerHandle;
 
   beforeEach(() => {
-    emitNotificationSignalImpl = async () => {};
     const db = getDb();
     db.run("DELETE FROM cron_runs");
     db.run("DELETE FROM cron_jobs");
@@ -424,9 +421,9 @@ describe("scheduler retry integration", () => {
       maxRetries: 2,
     });
 
-    emitNotificationSignalImpl = async () => {
-      throw new Error("notify failed");
-    };
+    getRawDb().run(
+      "CREATE TEMP TRIGGER reject_signal BEFORE INSERT ON notification_events BEGIN SELECT RAISE(ABORT,'event failed'); END",
+    );
 
     scheduler = startScheduler(async () => {});
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -476,7 +473,6 @@ describe("execute-mode failure notifications", () => {
   let scheduler: SchedulerHandle;
 
   beforeEach(() => {
-    emitNotificationSignalImpl = async () => {};
     runnerCalls.length = 0;
     runnerFailureClassification = null;
     const db = getDb();
@@ -490,10 +486,6 @@ describe("execute-mode failure notifications", () => {
   });
 
   test("a failing schedule alerts once, at exhaustion, keyed on the failure cause", async () => {
-    const emitted: Array<Record<string, unknown>> = [];
-    emitNotificationSignalImpl = async (payload) => {
-      emitted.push(jsonObjectSchema.parse(payload));
-    };
     runnerFailureClassification = {
       errorKind: "model_provider",
       failureCode: "PROVIDER_BILLING",
@@ -516,7 +508,7 @@ describe("execute-mode failure notifications", () => {
 
     // First failure: a retry is pending, so nothing is user-visible yet, and
     // the scheduler told the runner to keep its per-attempt emission quiet.
-    expect(emitted).toHaveLength(0);
+    expect(recordedSignals("activity.failed")).toHaveLength(0);
     expect(runnerCalls.length).toBeGreaterThanOrEqual(1);
     for (const call of runnerCalls) {
       expect(call.suppressFailureNotifications).toBe(true);
@@ -528,6 +520,7 @@ describe("execute-mode failure notifications", () => {
     await scheduler.runOnce();
     scheduler.stop();
 
+    const emitted = recordedSignals("activity.failed");
     expect(emitted).toHaveLength(1);
     const alert = emitted[0];
     expect(alert.sourceEventName).toBe("activity.failed");
@@ -550,10 +543,7 @@ describe("execute-mode failure notifications", () => {
   test("schedules on different profiles alert separately for the same cause", async () => {
     // Two provider connections can fail for the same class of reason with
     // different remedies; schedule A's alert must not suppress schedule B's.
-    const emitted: Array<Record<string, unknown>> = [];
-    emitNotificationSignalImpl = async (payload) => {
-      emitted.push(jsonObjectSchema.parse(payload));
-    };
+
     runnerFailureClassification = {
       errorKind: "model_provider",
       failureCode: "PROVIDER_INVALID_KEY",
@@ -589,6 +579,7 @@ describe("execute-mode failure notifications", () => {
     await scheduler.runOnce();
     scheduler.stop();
 
+    const emitted = recordedSignals("activity.failed");
     expect(emitted).toHaveLength(2);
     const keys = emitted
       .map((signal) => {
@@ -607,11 +598,6 @@ describe("execute-mode failure notifications", () => {
   });
 
   test("a cause-less failure keys the exhaustion alert per schedule", async () => {
-    const emitted: Array<Record<string, unknown>> = [];
-    emitNotificationSignalImpl = async (payload) => {
-      emitted.push(jsonObjectSchema.parse(payload));
-    };
-
     const schedule = await createSchedule({
       name: "Crashing job",
       cronExpression: "0 * * * *",
@@ -630,6 +616,7 @@ describe("execute-mode failure notifications", () => {
     await scheduler.runOnce();
     scheduler.stop();
 
+    const emitted = recordedSignals("activity.failed");
     expect(emitted).toHaveLength(1);
     expect(emitted[0].dedupeKey).toMatch(
       new RegExp(
@@ -646,7 +633,6 @@ describe("execute-mode failure notifications", () => {
 
 describe("crash recovery", () => {
   beforeEach(() => {
-    emitNotificationSignalImpl = async () => {};
     const db = getDb();
     db.run("DELETE FROM cron_runs");
     db.run("DELETE FROM cron_jobs");
@@ -782,7 +768,6 @@ describe("scheduler-recovery equivalence", () => {
   let scheduler: SchedulerHandle;
 
   beforeEach(() => {
-    emitNotificationSignalImpl = async () => {};
     const db = getDb();
     db.run("DELETE FROM cron_runs");
     db.run("DELETE FROM cron_jobs");

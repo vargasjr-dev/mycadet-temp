@@ -16,7 +16,6 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
@@ -41,7 +40,7 @@ interface MockProviderRow {
 const baseProvider: MockProviderRow = {
   provider: "google",
   authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-  baseUrl: "https://api.google.com",
+  baseUrl: "https://www.googleapis.com",
   injectionTemplates: null,
   pingUrl: null,
   pingMethod: null,
@@ -74,12 +73,15 @@ const requestResponseSchema = z.object({
   bodyEncoding: z.string().optional(),
 });
 
-interface MockConnectionRow extends Record<string, unknown> {
+interface MockConnectionRow {
   id: string;
-  clientId?: string;
   accountInfo?: string | null;
+  provider?: string;
+  grantedScopes?: string | null;
+  status?: string;
+  hasRefreshToken?: number;
+  expiresAt?: number | null;
 }
-
 type CapturedRequest = Parameters<
   import("../../oauth/user-oauth-connection.js").UserOAuthConnection["request"]
 >[0];
@@ -87,53 +89,70 @@ type CapturedRequest = Parameters<
 let mockProviders: Record<string, MockProviderRow> = {};
 let mockActiveConnectionsByProvider: Record<string, MockConnectionRow[]> = {};
 let mockAllConnections: Record<string, MockConnectionRow[]> = {};
-let mockApps: Record<string, unknown> = {};
+
 let mockTokenValue = "tok-fake";
-const seedCloud = useCloudIdentity();
+
 let mockResolveResponse: {
   status: number;
   headers: Record<string, string>;
   body: unknown;
 } = { status: 200, headers: {}, body: { ok: true } };
 let mockResolveRequests: CapturedRequest[] = [];
-let mockSyncManualTokenCalls: string[] = [];
+import { eq } from "drizzle-orm";
 
-const mockDisconnectOAuthProvider = mock(() => Promise.resolve());
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  disconnectOAuthProvider: mockDisconnectOAuthProvider,
-  getActiveConnection: (
-    provider: string,
-    opts?: { clientId?: string; account?: string },
-  ) => {
-    const list = mockActiveConnectionsByProvider[provider] ?? [];
-    if (opts?.account) {
-      return list.find((c) => c.accountInfo === opts.account);
-    }
-    if (opts?.clientId) {
-      return list.find((c) => c.clientId === opts.clientId);
-    }
-    return list[0];
-  },
-  getAppByProviderAndClientId: (provider: string, clientId: string) => {
-    return mockApps[`${provider}:${clientId}`];
-  },
-  getConnection: (id: string) => {
-    for (const list of Object.values(mockAllConnections)) {
-      const row = list.find((r) => r.id === id);
-      if (row) {
-        return row;
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
+import { getActiveConnection } from "../../oauth/oauth-store.js";
+import { getDb } from "../../persistence/db-connection.js";
+import {
+  oauthConnections,
+  oauthProviders,
+} from "../../persistence/schema/oauth.js";
+import { credentialKey } from "../../security/credential-key.js";
+const { app, connect, keys, seedProvider } = useOAuthConnections();
+function seedRows() {
+  for (const row of Object.values(mockProviders)) {
+    seedProvider(row.provider);
+    getDb()
+      .update(oauthProviders)
+      .set(row)
+      .where(eq(oauthProviders.provider, row.provider))
+      .run();
+  }
+  for (const [provider, rows] of Object.entries({
+    ...mockActiveConnectionsByProvider,
+    ...mockAllConnections,
+  })) {
+    for (const row of rows) {
+      const oauthAppId = "app-" + row.id;
+      if (
+        !getDb()
+          .select()
+          .from(oauthConnections)
+          .where(eq(oauthConnections.id, row.id))
+          .get()
+      ) {
+        app(provider, oauthAppId, "client-" + row.id);
+        connect(
+          {
+            ...row,
+            provider,
+            oauthAppId,
+            grantedScopes: row.grantedScopes ?? "[]",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          mockTokenValue,
+        );
+      } else {
+        getDb()
+          .update(oauthConnections)
+          .set({ grantedScopes: row.grantedScopes ?? "[]" })
+          .where(eq(oauthConnections.id, row.id))
+          .run();
       }
     }
-    return undefined;
-  },
-  getProvider: (provider: string) => mockProviders[provider],
-  listActiveConnectionsByProvider: (provider: string) =>
-    mockActiveConnectionsByProvider[provider] ?? [],
-  listConnections: (provider: string) => mockAllConnections[provider] ?? [],
-  // Imported by provider-catalog.js at module load; the seed data is read here,
-  // never written.
-}));
+  }
+}
 
 mock.module("../../oauth/connection-resolver.js", () => {
   const makeConnection = () => ({
@@ -153,17 +172,6 @@ mock.module("../../oauth/connection-resolver.js", () => {
     }),
   };
 });
-
-mock.module("../../oauth/manual-token-connection.js", () => ({
-  syncManualTokenConnection: async (provider: string) => {
-    mockSyncManualTokenCalls.push(provider);
-  },
-}));
-
-mock.module("../../security/token-manager.js", () => ({
-  withValidToken: async <T>(_provider: string, fn: (t: string) => Promise<T>) =>
-    fn(mockTokenValue),
-}));
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { BUILTIN_PROVIDERS } from "../../oauth/provider-catalog.js";
@@ -198,6 +206,7 @@ function makeArgs(
     body?: Record<string, unknown>;
   } = {},
 ): RouteHandlerArgs {
+  seedRows();
   return {
     pathParams: opts.pathParams,
     queryParams: opts.queryParams,
@@ -212,13 +221,12 @@ beforeEach(() => {
   seedServiceModes({ "google-oauth": "your-own" });
   mockActiveConnectionsByProvider = {};
   mockAllConnections = {};
-  mockApps = {};
+
   mockTokenValue = "tok-fake";
-  seedCloud("assistant-1");
+
   mockResolveResponse = { status: 200, headers: {}, body: { ok: true } };
   mockResolveRequests = [];
-  mockSyncManualTokenCalls = [];
-  mockDisconnectOAuthProvider.mockClear();
+  keys[credentialKey("cadet", "assistant_api_key")] = "test-key";
 });
 
 // ---------------------------------------------------------------------------
@@ -288,7 +296,7 @@ describe("POST oauth/disconnect", () => {
     );
     expect(result.ok).toBe(true);
     expect(result.connectionId).toBe("conn-1");
-    expect(mockDisconnectOAuthProvider).toHaveBeenCalledTimes(1);
+    expect(getActiveConnection("google")).toBeUndefined();
   });
 
   test("managed mode with no active connections raises NotFound", async () => {
@@ -377,16 +385,8 @@ describe("GET oauth/status", () => {
       authorizeUrl: "urn:manual-token",
       baseUrl: "https://api.telegram.org",
     };
-    mockAllConnections.telegram = [
-      {
-        id: "conn-telegram",
-        accountInfo: "@example_bot",
-        grantedScopes: "[]",
-        status: "active",
-        hasRefreshToken: 0,
-        expiresAt: null,
-      },
-    ];
+    keys[credentialKey("telegram", "bot_token")] = "token";
+    keys[credentialKey("telegram", "webhook_secret")] = "secret";
 
     const result = statusResponseSchema.parse(
       await getRoute("GET", "oauth/status").handler(
@@ -394,8 +394,8 @@ describe("GET oauth/status", () => {
       ),
     );
 
-    expect(mockSyncManualTokenCalls).toEqual(["telegram"]);
-    expect(result.connections[0]!.account).toBe("@example_bot");
+    expect(result.connections).toHaveLength(1);
+    expect(getActiveConnection("telegram")?.id).toBe(result.connections[0].id);
   });
 });
 
@@ -405,9 +405,10 @@ describe("GET oauth/status", () => {
 
 describe("POST oauth/ping", () => {
   test("rejects provider without configured pingUrl", async () => {
+    mockProviders.custom = { ...baseProvider, provider: "custom" };
     await expect(
       getRoute("POST", "oauth/ping").handler(
-        makeArgs({ body: { provider: "google" } }),
+        makeArgs({ body: { provider: "custom" } }),
       ),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
@@ -415,7 +416,7 @@ describe("POST oauth/ping", () => {
   test("returns ok=true for 2xx response", async () => {
     mockProviders.google = {
       ...baseProvider,
-      pingUrl: "https://api.google.com/v1/me",
+      pingUrl: "https://www.googleapis.com/v1/me",
     };
     mockResolveResponse = { status: 200, headers: {}, body: { ok: true } };
     const result = requestResponseSchema.parse(
@@ -429,7 +430,7 @@ describe("POST oauth/ping", () => {
   test("returns ok=false with reconnect hint on 401", async () => {
     mockProviders.google = {
       ...baseProvider,
-      pingUrl: "https://api.google.com/v1/me",
+      pingUrl: "https://www.googleapis.com/v1/me",
     };
     mockResolveResponse = {
       status: 401,
@@ -480,6 +481,7 @@ describe("POST oauth/ping", () => {
 
 describe("POST oauth/token", () => {
   test("returns token from withValidToken in BYO mode", async () => {
+    mockActiveConnectionsByProvider.google = [{ id: "conn-real" }];
     mockTokenValue = "tok-real";
     const result = tokenResponseSchema.parse(
       await getRoute("POST", "oauth/token").handler(
@@ -520,7 +522,7 @@ describe("POST oauth/request", () => {
         makeArgs({
           body: {
             provider: "google",
-            url: "https://api.google.com/v1/me",
+            url: "https://www.googleapis.com/v1/me",
             data: "@-",
           },
         }),
@@ -537,7 +539,7 @@ describe("POST oauth/request", () => {
     const result = requestResponseSchema.parse(
       await getRoute("POST", "oauth/request").handler(
         makeArgs({
-          body: { provider: "google", url: "https://api.google.com/v1/me" },
+          body: { provider: "google", url: "https://www.googleapis.com/v1/me" },
         }),
       ),
     );
@@ -590,7 +592,7 @@ describe("POST oauth/request", () => {
       ),
     );
     expect(relative.ok).toBe(false);
-    expect(relative.hint).toContain('base URL "https://api.google.com"');
+    expect(relative.hint).toContain('base URL "https://www.googleapis.com"');
   });
 
   test("passes a pre-parsed string body through to the connection unchanged", async () => {
@@ -601,7 +603,7 @@ describe("POST oauth/request", () => {
       makeArgs({
         body: {
           provider: "google",
-          url: "https://api.google.com/upload/drive/v3/files",
+          url: "https://www.googleapis.com/upload/drive/v3/files",
           method: "POST",
           headers: { "Content-Type": "multipart/related; boundary=boundary" },
           parsed_data: multipart,
@@ -622,7 +624,7 @@ describe("POST oauth/request", () => {
       makeArgs({
         body: {
           provider: "google",
-          url: "https://api.google.com/upload/drive/v3/files",
+          url: "https://www.googleapis.com/upload/drive/v3/files",
           method: "POST",
           headers: { "content-type": "text/csv" },
           data: '{"looks":"like json"}',
@@ -639,7 +641,7 @@ describe("POST oauth/request", () => {
       makeArgs({
         body: {
           provider: "google",
-          url: "https://api.google.com/v1/sheets",
+          url: "https://www.googleapis.com/v1/sheets",
           method: "POST",
           headers: { "Content-Type": "application/json" },
           data: '{"title":"Sheet"}',
@@ -658,7 +660,7 @@ describe("POST oauth/request", () => {
       makeArgs({
         body: {
           provider: "google",
-          url: "https://api.google.com/upload/drive/v3/files",
+          url: "https://www.googleapis.com/upload/drive/v3/files",
           method: "POST",
           headers: { "Content-Type": "application/pdf" },
           parsed_data: binary.toString("base64"),
@@ -685,7 +687,7 @@ describe("POST oauth/request", () => {
         makeArgs({
           body: {
             provider: "google",
-            url: "https://api.google.com/drive/v3/files/file-123?alt=media",
+            url: "https://www.googleapis.com/drive/v3/files/file-123?alt=media",
           },
         }),
       ),
@@ -713,7 +715,7 @@ describe("POST oauth/request", () => {
     await expect(
       getRoute("POST", "oauth/request").handler(
         makeArgs({
-          body: { provider: "google", url: "http://api.google.com/v1/me" },
+          body: { provider: "google", url: "http://www.googleapis.com/v1/me" },
         }),
       ),
     ).rejects.toBeInstanceOf(BadRequestError);
@@ -939,7 +941,7 @@ describe("POST oauth/request", () => {
         makeArgs({
           body: {
             provider: "google",
-            url: "https://api.google.com/v1/me",
+            url: "https://www.googleapis.com/v1/me",
             client_id: "client-x",
           },
         }),
@@ -1007,7 +1009,7 @@ describe("POST oauth/request", () => {
     const result = requestResponseSchema.parse(
       await getRoute("POST", "oauth/request").handler(
         makeArgs({
-          body: { provider: "google", url: "https://api.google.com/v1/me" },
+          body: { provider: "google", url: "https://www.googleapis.com/v1/me" },
         }),
       ),
     );

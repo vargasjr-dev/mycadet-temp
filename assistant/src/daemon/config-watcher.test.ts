@@ -112,12 +112,8 @@ mock.module("node:fs", () => {
   };
 });
 
-let mcpReloadCallCount = 0;
-mock.module("./mcp-reload-service.js", () => ({
-  reloadMcpServers: async () => {
-    mcpReloadCallCount += 1;
-  },
-}));
+import { useMcpReloadSignal } from "../__tests__/helpers/mcp-reload.js";
+const reloaded = useMcpReloadSignal();
 
 // The watcher reacts to file changes by calling these directly; capture the
 // reaction counts so tests can assert dispatch without driving real eviction
@@ -219,7 +215,7 @@ beforeEach(() => {
   });
   identityCallCount = 0;
   themeCallCount = 0;
-  mcpReloadCallCount = 0;
+
   watcher = new ConfigWatcher(undefined, TEST_DEBOUNCE_MS);
 });
 
@@ -270,7 +266,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "mcp.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(mcpReloadCallCount).toBe(1);
+    expect(reloaded()).toBe(true);
     expect(staleMarks).toBe(0);
   });
 
@@ -305,7 +301,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(mcpReloadCallCount).toBe(1);
+    expect(reloaded()).toBe(true);
     expect(staleMarks).toBe(1);
   });
 
@@ -319,7 +315,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(mcpReloadCallCount).toBe(0);
+    expect(reloaded()).toBe(false);
     expect(staleMarks).toBe(1);
   });
 

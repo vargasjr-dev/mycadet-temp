@@ -1,26 +1,22 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { beforeEach } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
-import type { orchestrateOAuthConnect } from "../../oauth/connect-orchestrator.js";
-const { app, connect } = useOAuthConnections();
-beforeEach(() => app("google", "app-1", "client-1"));
-const mockOrchestrateOAuthConnect = mock<typeof orchestrateOAuthConnect>(() =>
-  Promise.resolve({
-    success: true,
-    deferred: false,
-    grantedScopes: [],
-    accountInfo: undefined,
-    refreshTokenPresent: false,
-  }),
-);
-
-mock.module("../../oauth/connect-orchestrator.js", () => ({
-  orchestrateOAuthConnect: mockOrchestrateOAuthConnect,
-}));
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import {
+  clearAllCallbacks,
+  consumeCallbackError,
+} from "../../security/oauth-callback-registry.js";
+const { app, connect, keys } = useOAuthConnections();
+beforeEach(() => {
+  app("google", "app-1", "client-1");
+  keys["oauth_app/app-1/client_secret"] = "secret";
+  setConfig("ingress", { publicBaseUrl: "https://public.example.com" });
+});
+afterEach(clearAllCallbacks);
 
 import { BadRequestError } from "./errors.js";
 import { ROUTES } from "./oauth-apps.js";
@@ -104,49 +100,68 @@ describe("GET /v1/oauth/apps", () => {
 
 describe("POST /v1/oauth/apps/:appId/connect — callback_transport", () => {
   test('callback_transport: "gateway" is accepted and passed through', async () => {
-    mockOrchestrateOAuthConnect.mockClear();
-    await getRoute("POST", "oauth/apps/:appId/connect").handler(
+    const result = await getRoute("POST", "oauth/apps/:appId/connect").handler(
       makeArgs({
         pathParams: { appId: "app-1" },
         body: { callback_transport: "gateway" },
       }),
     );
 
-    expect(mockOrchestrateOAuthConnect).toHaveBeenCalledTimes(1);
-    const callArgs = mockOrchestrateOAuthConnect.mock.calls[0]![0];
-    expect(callArgs.callbackTransport).toBe("gateway");
+    const { auth_url, state } = z
+      .object({ auth_url: z.string(), state: z.string() })
+      .parse(result);
+    const auth = new URL(auth_url);
+    expect(auth.searchParams.get("state")).toBe(state);
+    const callback = new URL(auth.searchParams.get("redirect_uri")!);
+    expect(callback.hostname).toBe("public.example.com");
+    consumeCallbackError(state, "denied");
   });
 
   test('callback_transport: "loopback" is accepted and passed through', async () => {
-    mockOrchestrateOAuthConnect.mockClear();
-    await getRoute("POST", "oauth/apps/:appId/connect").handler(
+    const result = await getRoute("POST", "oauth/apps/:appId/connect").handler(
       makeArgs({
         pathParams: { appId: "app-1" },
         body: { callback_transport: "loopback" },
       }),
     );
 
-    expect(mockOrchestrateOAuthConnect).toHaveBeenCalledTimes(1);
-    const callArgs = mockOrchestrateOAuthConnect.mock.calls[0]![0];
-    expect(callArgs.callbackTransport).toBe("loopback");
+    const { auth_url, state } = z
+      .object({ auth_url: z.string(), state: z.string() })
+      .parse(result);
+    const auth = new URL(auth_url);
+    expect(auth.searchParams.get("state")).toBe(state);
+    const callback = new URL(auth.searchParams.get("redirect_uri")!);
+    expect(callback.hostname).toBe("localhost");
+    callback.searchParams.set("state", state);
+    callback.searchParams.set("error", "access_denied");
+    await fetch(callback).catch(() =>
+      fetch(callback.href.replace("//localhost:", "//[::1]:")),
+    );
   });
 
   test('omitting callback_transport defaults to "loopback"', async () => {
-    mockOrchestrateOAuthConnect.mockClear();
-    await getRoute("POST", "oauth/apps/:appId/connect").handler(
+    const result = await getRoute("POST", "oauth/apps/:appId/connect").handler(
       makeArgs({
         pathParams: { appId: "app-1" },
         body: { scopes: ["email"] },
       }),
     );
 
-    expect(mockOrchestrateOAuthConnect).toHaveBeenCalledTimes(1);
-    const callArgs = mockOrchestrateOAuthConnect.mock.calls[0]![0];
-    expect(callArgs.callbackTransport).toBe("loopback");
+    const { auth_url, state } = z
+      .object({ auth_url: z.string(), state: z.string() })
+      .parse(result);
+    const auth = new URL(auth_url);
+    expect(auth.searchParams.get("state")).toBe(state);
+    const callback = new URL(auth.searchParams.get("redirect_uri")!);
+    expect(callback.hostname).toBe("localhost");
+    callback.searchParams.set("state", state);
+    callback.searchParams.set("error", "access_denied");
+    await fetch(callback).catch(() =>
+      fetch(callback.href.replace("//localhost:", "//[::1]:")),
+    );
   });
 
   test('invalid callback_transport "websocket" throws BadRequestError', async () => {
-    mockOrchestrateOAuthConnect.mockClear();
     expect(() =>
       getRoute("POST", "oauth/apps/:appId/connect").handler(
         makeArgs({
@@ -155,11 +170,9 @@ describe("POST /v1/oauth/apps/:appId/connect — callback_transport", () => {
         }),
       ),
     ).toThrow(BadRequestError);
-    expect(mockOrchestrateOAuthConnect).not.toHaveBeenCalled();
   });
 
   test("invalid callback_transport (number) throws BadRequestError", async () => {
-    mockOrchestrateOAuthConnect.mockClear();
     expect(() =>
       getRoute("POST", "oauth/apps/:appId/connect").handler(
         makeArgs({
@@ -168,6 +181,5 @@ describe("POST /v1/oauth/apps/:appId/connect — callback_transport", () => {
         }),
       ),
     ).toThrow(BadRequestError);
-    expect(mockOrchestrateOAuthConnect).not.toHaveBeenCalled();
   });
 });

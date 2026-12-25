@@ -177,6 +177,7 @@ type CatalogSource =
  */
 async function resolveCatalogSource(
   skillId: string,
+  root?: string,
 ): Promise<CatalogSource | null> {
   const catalog = await getCatalog();
   const inCatalog = catalog.some((skill) => skill.id === skillId);
@@ -184,7 +185,7 @@ async function resolveCatalogSource(
     return null;
   }
 
-  const repoSkillsDir = getRepoSkillsDir();
+  const repoSkillsDir = root ?? getRepoSkillsDir();
   if (repoSkillsDir) {
     const candidate = join(repoSkillsDir, skillId);
     if (existsSync(candidate) && isSafeDevSkillRoot(candidate, repoSkillsDir)) {
@@ -385,8 +386,9 @@ function walkSkillDir(dir: string, rootDir: string): SkillFileEntry[] {
  */
 export async function readCatalogSkillFiles(
   skillId: string,
+  repoSkillsDir?: string,
 ): Promise<SkillFileEntry[] | null> {
-  const source = await resolveCatalogSource(skillId);
+  const source = await resolveCatalogSource(skillId, repoSkillsDir);
   if (!source) {
     return null;
   }
@@ -430,6 +432,7 @@ export async function readCatalogSkillFiles(
 export async function readCatalogSkillFileContent(
   skillId: string,
   relativePath: string,
+  repoSkillsDir?: string,
 ): Promise<SkillFileEntry | null> {
   const sanitized = sanitizeRelativePath(relativePath);
   if (!sanitized) {
@@ -444,7 +447,7 @@ export async function readCatalogSkillFileContent(
     return null;
   }
 
-  const source = await resolveCatalogSource(skillId);
+  const source = await resolveCatalogSource(skillId, repoSkillsDir);
   if (!source) {
     return null;
   }
@@ -578,16 +581,19 @@ export function catalogSkillToSlim(cs: CatalogSkill): SlimSkillResponse {
  * for the Cadet first-party catalog. This is the first provider implementation
  * in the unified file-preview chain.
  */
-export function createCadetCatalogProvider(): SkillFileProvider {
+export function createCadetCatalogProvider(
+  repoSkillsDir?: string,
+): SkillFileProvider {
   return {
     canHandle(skillId: string): boolean {
       const cached = getCachedCatalogSync();
       return cached.some((s) => s.id === skillId);
     },
 
-    listFiles: readCatalogSkillFiles,
+    listFiles: (id) => readCatalogSkillFiles(id, repoSkillsDir),
 
-    readFileContent: readCatalogSkillFileContent,
+    readFileContent: (id, path) =>
+      readCatalogSkillFileContent(id, path, repoSkillsDir),
 
     async toSlimSkill(skillId: string): Promise<SlimSkillResponse | null> {
       const catalog = await getCatalog();

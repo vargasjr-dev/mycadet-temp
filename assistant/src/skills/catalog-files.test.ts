@@ -23,34 +23,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { getCatalog, invalidateCatalogCache } from "./catalog-cache.js";
 import type { CatalogSkill } from "./catalog-install.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-let mockCatalog: CatalogSkill[] = [];
-let mockRepoSkillsDir: string | undefined = undefined;
-
-mock.module("./catalog-cache.js", () => ({
-  getCatalog: async () => mockCatalog,
-  getCachedCatalogSync: () => mockCatalog,
-}));
-
-mock.module("./catalog-install.js", () => ({
-  getRepoSkillsDir: () => mockRepoSkillsDir,
-}));
-
-// ---------------------------------------------------------------------------
-// Imports (after mocks)
-// ---------------------------------------------------------------------------
-
+async function loadCatalog(skills: CatalogSkill[]) {
+  mockHttp().on("/v1/skills/", () => ({ skills }));
+  await getCatalog();
+}
 import {
   catalogSkillToSlim,
   createCadetCatalogProvider,
@@ -149,8 +134,7 @@ function skill(id: string): CatalogSkill {
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   fetchCalls = [];
-  mockCatalog = [];
-  mockRepoSkillsDir = undefined;
+  invalidateCatalogCache();
   setConfig("cloud", { baseUrl: "https://test-cloud.mycadet.ai" });
 });
 
@@ -238,11 +222,12 @@ describe("readCatalogSkillFiles (dev mode)", () => {
       "tools/run.sh": "#!/bin/sh\necho hi\n",
       "data/img.png": Buffer.from([0x89, 0x50, 0x4e, 0x47]),
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entries = await readCatalogSkillFiles("my-skill");
+    const entries =
+      await createCadetCatalogProvider(root).listFiles("my-skill");
     expect(entries).not.toBeNull();
     const paths = entries!.map((e) => e.path).sort();
     expect(paths).toEqual(["SKILL.md", "data/img.png", "tools/run.sh"]);
@@ -264,11 +249,13 @@ describe("readCatalogSkillFiles (dev mode)", () => {
   test("returns null when skill id is not in the catalog (dev mode)", async () => {
     const root = makeTempSkillsDir();
     writeSkill(root, "my-skill", { "SKILL.md": "x" });
-    mockRepoSkillsDir = root;
-    mockCatalog = []; // not in catalog
+
+    await loadCatalog([]); // not in catalog
     installFetchForbidden();
 
-    expect(await readCatalogSkillFiles("my-skill")).toBeNull();
+    expect(
+      await createCadetCatalogProvider(root).listFiles("my-skill"),
+    ).toBeNull();
     expect(fetchCalls.length).toBe(0);
   });
 
@@ -299,11 +286,11 @@ describe("readCatalogSkillFiles (dev mode)", () => {
     // Symlink the skill root at `<root>/my-skill` to the external dir.
     symlinkSync(externalRoot, join(root, "my-skill"));
 
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+    await loadCatalog([skill("my-skill")]);
     installFetchMock(() => Response.json({ skill_id: "my-skill", files: [] }));
 
-    const entries = await readCatalogSkillFiles("my-skill");
+    const entries =
+      await createCadetCatalogProvider(root).listFiles("my-skill");
 
     // Fall-through should produce the cloud response (empty array),
     // NOT the external directory contents.
@@ -329,8 +316,7 @@ describe("readCatalogSkillFiles (dev mode)", () => {
     writeFileSync(join(externalRoot, "SKILL.md"), "EXTERNAL_SKILL_CONTENT");
     symlinkSync(externalRoot, join(root, "my-skill"));
 
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+    await loadCatalog([skill("my-skill")]);
     installFetchMock(() =>
       Response.json({
         path: "SKILL.md",
@@ -342,7 +328,10 @@ describe("readCatalogSkillFiles (dev mode)", () => {
       }),
     );
 
-    const entry = await readCatalogSkillFileContent("my-skill", "SKILL.md");
+    const entry = await createCadetCatalogProvider(root).readFileContent(
+      "my-skill",
+      "SKILL.md",
+    );
     expect(entry).not.toBeNull();
     // Content must be the cloud payload, NOT the external file's
     // bytes — otherwise the fall-through didn't happen.
@@ -365,11 +354,12 @@ describe("readCatalogSkillFiles (dev mode)", () => {
     // symlink-rejection path collateral-damaging regular dev flows.
     const root = makeTempSkillsDir();
     writeSkill(root, "normal-skill", { "SKILL.md": "# normal\n" });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("normal-skill")];
+
+    await loadCatalog([skill("normal-skill")]);
     installFetchForbidden();
 
-    const entries = await readCatalogSkillFiles("normal-skill");
+    const entries =
+      await createCadetCatalogProvider(root).listFiles("normal-skill");
     expect(entries).not.toBeNull();
     const paths = entries!.map((e) => e.path).sort();
     expect(paths).toEqual(["SKILL.md"]);
@@ -394,11 +384,12 @@ describe("readCatalogSkillFiles (dev mode)", () => {
       ".hidden.md": "secret",
       ".DS_Store": Buffer.from([0x00, 0x00]),
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entries = await readCatalogSkillFiles("my-skill");
+    const entries =
+      await createCadetCatalogProvider(root).listFiles("my-skill");
     expect(entries).not.toBeNull();
     const paths = entries!.map((e) => e.path).sort();
     expect(paths).toEqual(["SKILL.md"]);
@@ -412,8 +403,7 @@ describe("readCatalogSkillFiles (dev mode)", () => {
 
 describe("readCatalogSkillFiles (platform mode)", () => {
   test("fetches file listing from the cloud and maps it", async () => {
-    mockRepoSkillsDir = undefined;
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(() =>
       Response.json({
         skill_id: "remote-skill",
@@ -451,7 +441,7 @@ describe("readCatalogSkillFiles (platform mode)", () => {
   });
 
   test("returns null on 500", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(
       () => new Response("boom", { status: 500, statusText: "Server Error" }),
     );
@@ -460,7 +450,7 @@ describe("readCatalogSkillFiles (platform mode)", () => {
   });
 
   test("returns null on 404", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(
       () => new Response("missing", { status: 404, statusText: "Not Found" }),
     );
@@ -468,13 +458,13 @@ describe("readCatalogSkillFiles (platform mode)", () => {
   });
 
   test("returns null on network error", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchThrow(new Error("ECONNRESET"));
     expect(await readCatalogSkillFiles("remote-skill")).toBeNull();
   });
 
   test("returns null without fetching when skill id missing from catalog", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
     installFetchForbidden();
     expect(await readCatalogSkillFiles("unknown")).toBeNull();
     expect(fetchCalls.length).toBe(0);
@@ -489,11 +479,14 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
   test("returns inline UTF-8 content for a text file", async () => {
     const root = makeTempSkillsDir();
     writeSkill(root, "my-skill", { "SKILL.md": "# hello world\n" });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent("my-skill", "SKILL.md");
+    const entry = await createCadetCatalogProvider(root).readFileContent(
+      "my-skill",
+      "SKILL.md",
+    );
     expect(entry).not.toBeNull();
     expect(entry!.path).toBe("SKILL.md");
     expect(entry!.name).toBe("SKILL.md");
@@ -505,18 +498,28 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
   test("rejects traversal paths without touching the filesystem", async () => {
     const root = makeTempSkillsDir();
     writeSkill(root, "my-skill", { "SKILL.md": "ok" });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
     expect(
-      await readCatalogSkillFileContent("my-skill", "../escape"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        "../escape",
+      ),
     ).toBeNull();
     expect(
-      await readCatalogSkillFileContent("my-skill", "/etc/passwd"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        "/etc/passwd",
+      ),
     ).toBeNull();
-    expect(await readCatalogSkillFileContent("my-skill", "..")).toBeNull();
-    expect(await readCatalogSkillFileContent("my-skill", "")).toBeNull();
+    expect(
+      await createCadetCatalogProvider(root).readFileContent("my-skill", ".."),
+    ).toBeNull();
+    expect(
+      await createCadetCatalogProvider(root).readFileContent("my-skill", ""),
+    ).toBeNull();
   });
 
   test("returns content=null for a binary file", async () => {
@@ -524,11 +527,14 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
     writeSkill(root, "my-skill", {
       "img.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent("my-skill", "img.png");
+    const entry = await createCadetCatalogProvider(root).readFileContent(
+      "my-skill",
+      "img.png",
+    );
     expect(entry).not.toBeNull();
     expect(entry!.isBinary).toBe(true);
     expect(entry!.content).toBeNull();
@@ -539,11 +545,14 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
     // Just over 2 MB of 'a'
     const oversized = "a".repeat(2 * 1024 * 1024 + 1);
     writeSkill(root, "my-skill", { "big.txt": oversized });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent("my-skill", "big.txt");
+    const entry = await createCadetCatalogProvider(root).readFileContent(
+      "my-skill",
+      "big.txt",
+    );
     expect(entry).not.toBeNull();
     expect(entry!.isBinary).toBe(false);
     expect(entry!.content).toBeNull();
@@ -553,17 +562,20 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
   test("returns null for a missing file", async () => {
     const root = makeTempSkillsDir();
     writeSkill(root, "my-skill", { "SKILL.md": "ok" });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
     expect(
-      await readCatalogSkillFileContent("my-skill", "does/not/exist.txt"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        "does/not/exist.txt",
+      ),
     ).toBeNull();
   });
 
   test("returns null without fetching when skill id missing from catalog", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
     installFetchForbidden();
     expect(await readCatalogSkillFileContent("unknown", "SKILL.md")).toBeNull();
     expect(fetchCalls.length).toBe(0);
@@ -586,11 +598,10 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
     const linkPath = join(skillDir, "link-to-secret.md");
     symlinkSync(externalSecret, linkPath);
 
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent(
+    const entry = await createCadetCatalogProvider(root).readFileContent(
       "my-skill",
       "link-to-secret.md",
     );
@@ -598,7 +609,10 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
 
     // And the legitimate file is still readable, so the check didn't
     // collateral-damage normal requests.
-    const ok = await readCatalogSkillFileContent("my-skill", "SKILL.md");
+    const ok = await createCadetCatalogProvider(root).readFileContent(
+      "my-skill",
+      "SKILL.md",
+    );
     expect(ok).not.toBeNull();
     expect(ok!.content).toBe("ok");
   });
@@ -623,11 +637,10 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
     const escapeLink = join(skillDir, "escape");
     symlinkSync(externalDir, escapeLink);
 
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent(
+    const entry = await createCadetCatalogProvider(root).readFileContent(
       "my-skill",
       "escape/payload.txt",
     );
@@ -644,16 +657,27 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
       "SKILL.md": "ok",
       ".env": "SECRET=abc\n",
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    expect(await readCatalogSkillFileContent("my-skill", ".env")).toBeNull();
     expect(
-      await readCatalogSkillFileContent("my-skill", ".git/config"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        ".env",
+      ),
     ).toBeNull();
     expect(
-      await readCatalogSkillFileContent("my-skill", "docs/.hidden/file.md"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        ".git/config",
+      ),
+    ).toBeNull();
+    expect(
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        "docs/.hidden/file.md",
+      ),
     ).toBeNull();
   });
 
@@ -663,21 +687,24 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
       "SKILL.md": "ok",
       "node_modules/foo/index.js": "module.exports = {};",
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
     expect(
-      await readCatalogSkillFileContent(
+      await createCadetCatalogProvider(root).readFileContent(
         "my-skill",
         "node_modules/foo/index.js",
       ),
     ).toBeNull();
     expect(
-      await readCatalogSkillFileContent("my-skill", "__pycache__/cached.pyc"),
+      await createCadetCatalogProvider(root).readFileContent(
+        "my-skill",
+        "__pycache__/cached.pyc",
+      ),
     ).toBeNull();
     expect(
-      await readCatalogSkillFileContent(
+      await createCadetCatalogProvider(root).readFileContent(
         "my-skill",
         "nested/node_modules/foo.js",
       ),
@@ -689,11 +716,11 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
     writeSkill(root, "my-skill", {
       "docs/readme.md": "# readme\n",
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const entry = await readCatalogSkillFileContent(
+    const entry = await createCadetCatalogProvider(root).readFileContent(
       "my-skill",
       "docs/readme.md",
     );
@@ -709,7 +736,7 @@ describe("readCatalogSkillFileContent (dev mode)", () => {
 
 describe("readCatalogSkillFileContent (platform mode)", () => {
   test("maps snake_case text response to camelCase entry", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(() =>
       Response.json({
         path: "SKILL.md",
@@ -741,7 +768,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
   });
 
   test("preserves binary response (content=null, isBinary=true)", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(() =>
       Response.json({
         path: "img.png",
@@ -761,7 +788,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
   });
 
   test("preserves oversized text response (content=null)", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(() =>
       Response.json({
         path: "big.txt",
@@ -781,7 +808,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
   });
 
   test("returns null on 404", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchMock(
       () => new Response("missing", { status: 404, statusText: "Not Found" }),
     );
@@ -791,7 +818,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
   });
 
   test("rejects traversal BEFORE making any fetch call", async () => {
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchForbidden();
     expect(await readCatalogSkillFileContent("remote-skill", "..")).toBeNull();
     expect(
@@ -805,7 +832,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
     // would refuse these reads server-side, we must short-circuit in
     // `readCatalogSkillFileContent` so an attacker cannot use the daemon
     // as a probe channel (and so we avoid unnecessary network traffic).
-    mockCatalog = [skill("remote-skill")];
+    await loadCatalog([skill("remote-skill")]);
     installFetchForbidden();
     expect(
       await readCatalogSkillFileContent("remote-skill", ".env"),
@@ -823,7 +850,7 @@ describe("readCatalogSkillFileContent (platform mode)", () => {
   });
 
   test("returns null without fetching when skill id missing from catalog", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
     installFetchForbidden();
     expect(await readCatalogSkillFileContent("unknown", "SKILL.md")).toBeNull();
     expect(fetchCalls.length).toBe(0);
@@ -869,21 +896,21 @@ describe("catalogSkillToSlim", () => {
 // ---------------------------------------------------------------------------
 
 describe("createCadetCatalogProvider", () => {
-  test("canHandle returns true when skill is in the cached catalog", () => {
-    mockCatalog = [skill("my-skill"), skill("other-skill")];
+  test("canHandle returns true when skill is in the cached catalog", async () => {
+    await loadCatalog([skill("my-skill"), skill("other-skill")]);
     const provider = createCadetCatalogProvider();
     expect(provider.canHandle("my-skill")).toBe(true);
     expect(provider.canHandle("other-skill")).toBe(true);
   });
 
-  test("canHandle returns false when skill is NOT in the cached catalog", () => {
-    mockCatalog = [skill("my-skill")];
+  test("canHandle returns false when skill is NOT in the cached catalog", async () => {
+    await loadCatalog([skill("my-skill")]);
     const provider = createCadetCatalogProvider();
     expect(provider.canHandle("unknown-skill")).toBe(false);
   });
 
-  test("canHandle returns false when catalog cache is empty", () => {
-    mockCatalog = [];
+  test("canHandle returns false when catalog cache is empty", async () => {
+    await loadCatalog([]);
     const provider = createCadetCatalogProvider();
     expect(provider.canHandle("any-skill")).toBe(false);
   });
@@ -894,11 +921,11 @@ describe("createCadetCatalogProvider", () => {
       "SKILL.md": "# hello",
       "tools/run.sh": "#!/bin/sh\necho hi\n",
     });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const provider = createCadetCatalogProvider();
+    const provider = createCadetCatalogProvider(root);
     const entries = await provider.listFiles("my-skill");
     expect(entries).not.toBeNull();
     const paths = entries!.map((e) => e.path).sort();
@@ -906,7 +933,7 @@ describe("createCadetCatalogProvider", () => {
   });
 
   test("listFiles returns null for unknown skill", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
     installFetchForbidden();
 
     const provider = createCadetCatalogProvider();
@@ -916,11 +943,11 @@ describe("createCadetCatalogProvider", () => {
   test("readFileContent delegates to readCatalogSkillFileContent", async () => {
     const root = makeTempSkillsDir();
     writeSkill(root, "my-skill", { "SKILL.md": "# hello world\n" });
-    mockRepoSkillsDir = root;
-    mockCatalog = [skill("my-skill")];
+
+    await loadCatalog([skill("my-skill")]);
     installFetchForbidden();
 
-    const provider = createCadetCatalogProvider();
+    const provider = createCadetCatalogProvider(root);
     const entry = await provider.readFileContent("my-skill", "SKILL.md");
     expect(entry).not.toBeNull();
     expect(entry!.content).toBe("# hello world\n");
@@ -928,7 +955,7 @@ describe("createCadetCatalogProvider", () => {
   });
 
   test("readFileContent returns null for unknown skill", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
     installFetchForbidden();
 
     const provider = createCadetCatalogProvider();
@@ -936,7 +963,7 @@ describe("createCadetCatalogProvider", () => {
   });
 
   test("toSlimSkill returns SlimSkillResponse for catalog skill", async () => {
-    mockCatalog = [
+    await loadCatalog([
       {
         id: "my-skill",
         name: "my-skill",
@@ -944,7 +971,7 @@ describe("createCadetCatalogProvider", () => {
         emoji: "🔧",
         metadata: { cadet: { "display-name": "My Skill" } },
       },
-    ];
+    ]);
 
     const provider = createCadetCatalogProvider();
     const slim = await provider.toSlimSkill("my-skill");
@@ -959,7 +986,7 @@ describe("createCadetCatalogProvider", () => {
   });
 
   test("toSlimSkill returns null for unknown skill", async () => {
-    mockCatalog = [];
+    await loadCatalog([]);
 
     const provider = createCadetCatalogProvider();
     expect(await provider.toSlimSkill("unknown")).toBeNull();

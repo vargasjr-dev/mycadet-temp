@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -35,41 +35,7 @@ function seedUsage(
  * own conversation id.
  */
 
-// ---------------------------------------------------------------------------
-// Mocks: must be registered before importing the module under test
-// ---------------------------------------------------------------------------
-
-/** Subagents the live manager still holds, keyed by subagent id. */
-const liveSubagents = new Map<
-  string,
-  { conversationId: string; status: string; config: { label: string } }
->();
-
-mock.module("../../subagent/manager.js", () => ({
-  getSubagentManager: () => ({
-    getState: (id: string) => liveSubagents.get(id),
-  }),
-}));
-
-/** Subagents that survive only in durable records, keyed by subagent id. */
-const durableRecords = new Map<
-  string,
-  {
-    conversationId: string;
-    label: string;
-    status: string;
-    parentToolUseId?: string | null;
-  }
->();
-
-// The mock replaces the whole module for the process, so every export the
-// routes file imports from it has to be present: a missing one reads as
-// `undefined` and only fails when a route calls it.
-mock.module("../../persistence/subagent-store.js", () => ({
-  getSubagentRecordById: (id: string) => durableRecords.get(id),
-  getSubagentRecordsByParent: () => [],
-}));
-
+import { seedSubagent } from "../../__tests__/helpers/subagent-record.js";
 import type {
   MessageRole,
   MessageRow,
@@ -305,11 +271,15 @@ describe("getSubagentDetail route resolution", () => {
       outputTokens: 34,
       estimatedCost: 0.5,
     });
-    liveSubagents.set("sub-live", {
-      conversationId: "child-conv",
-      status: "running",
-      config: { label: "Live label" },
-    });
+    seedSubagent(
+      "sub-live",
+      {
+        conversationId: "child-conv",
+        status: "running",
+        label: "Live label",
+      },
+      true,
+    );
 
     // The client sends the PARENT id. server-side resolution must win.
     const result = fetchDetail("sub-live", "parent-conv");
@@ -327,7 +297,7 @@ describe("getSubagentDetail route resolution", () => {
 
   test("falls back to the durable record when the manager has evicted the subagent", () => {
     seedConversation("evicted-child-conv", "evicted transcript");
-    durableRecords.set("sub-evicted", {
+    seedSubagent("sub-evicted", {
       conversationId: "evicted-child-conv",
       label: "Recorded label",
       status: "completed",
@@ -346,7 +316,7 @@ describe("getSubagentDetail route resolution", () => {
     // but keeps the durable row, so the manager no longer knows this subagent
     // while the record still answers for it.
     seedConversation("swept-child-conv", "swept transcript");
-    durableRecords.set("sub-swept", {
+    seedSubagent("sub-swept", {
       conversationId: "swept-child-conv",
       label: "Swept label",
       status: "aborted",
@@ -368,7 +338,7 @@ describe("getSubagentDetail route resolution", () => {
     // The row is the only thing left that can resolve it, and detail on a card
     // scrolled far enough back must not go blank because of that bound.
     seedConversation("beyond-cap-conv", "beyond-cap transcript");
-    durableRecords.set("sub-beyond-cap", {
+    seedSubagent("sub-beyond-cap", {
       conversationId: "beyond-cap-conv",
       label: "Beyond cap label",
       status: "completed",
@@ -393,7 +363,7 @@ describe("getSubagentDetail route resolution", () => {
     // nothing about it. Nothing runs without an in-memory entry, so `running`
     // on an orphaned row is stale: report what the rehydration will write.
     seedConversation("orphan-child-conv", "orphan transcript");
-    durableRecords.set("sub-orphaned", {
+    seedSubagent("sub-orphaned", {
       conversationId: "orphan-child-conv",
       label: "Orphaned label",
       status: "running",
@@ -409,18 +379,22 @@ describe("getSubagentDetail route resolution", () => {
   test("leaves a live subagent's active status alone", () => {
     // In-memory state is authoritative: something IS driving this run.
     seedConversation("still-running-conv", "still running transcript");
-    liveSubagents.set("sub-still-running", {
-      conversationId: "still-running-conv",
-      status: "running",
-      config: { label: "Still running" },
-    });
+    seedSubagent(
+      "sub-still-running",
+      {
+        conversationId: "still-running-conv",
+        status: "running",
+        label: "Still running",
+      },
+      true,
+    );
 
     expect(fetchDetail("sub-still-running").status).toBe("running");
   });
 
   test("omits status when the durable record holds an out-of-enum value", () => {
     seedConversation("odd-child-conv", "odd transcript");
-    durableRecords.set("sub-odd", {
+    seedSubagent("sub-odd", {
       conversationId: "odd-child-conv",
       label: "Odd label",
       status: "zombie",
@@ -441,7 +415,7 @@ describe("getSubagentDetail route resolution", () => {
     // restart) drops the live state, and the client's card can never re-attach
     // to the tool call that spawned it.
     seedConversation("anchored-child-conv", "anchored transcript");
-    durableRecords.set("sub-anchored", {
+    seedSubagent("sub-anchored", {
       conversationId: "anchored-child-conv",
       label: "Anchored label",
       status: "completed",
@@ -455,7 +429,7 @@ describe("getSubagentDetail route resolution", () => {
 
   test("omits the spawn anchor when the durable row has none", () => {
     seedConversation("unanchored-child-conv", "unanchored transcript");
-    durableRecords.set("sub-unanchored", {
+    seedSubagent("sub-unanchored", {
       conversationId: "unanchored-child-conv",
       label: "Unanchored label",
       status: "completed",
@@ -474,11 +448,15 @@ describe("getSubagentDetail route resolution", () => {
       outputTokens: 0,
       estimatedCost: 0.002,
     });
-    liveSubagents.set("sub-cost-only", {
-      conversationId: "cost-only-conv",
-      status: "completed",
-      config: { label: "Cost only" },
-    });
+    seedSubagent(
+      "sub-cost-only",
+      {
+        conversationId: "cost-only-conv",
+        status: "completed",
+        label: "Cost only",
+      },
+      true,
+    );
 
     expect(fetchDetail("sub-cost-only").usage).toEqual({
       inputTokens: 0,
@@ -489,11 +467,15 @@ describe("getSubagentDetail route resolution", () => {
 
   test("omits usage entirely for a child that has spent nothing", () => {
     seedConversation("free-conv", "free transcript");
-    liveSubagents.set("sub-free", {
-      conversationId: "free-conv",
-      status: "completed",
-      config: { label: "Free" },
-    });
+    seedSubagent(
+      "sub-free",
+      {
+        conversationId: "free-conv",
+        status: "completed",
+        label: "Free",
+      },
+      true,
+    );
 
     expect(fetchDetail("sub-free").usage).toBeUndefined();
   });

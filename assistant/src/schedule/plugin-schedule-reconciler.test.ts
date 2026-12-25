@@ -41,28 +41,14 @@ mock.module("../notifications/emit-signal.js", () => ({
   },
 }));
 
-/**
- * Plugin directories the daemon has not activated. The reconciler arms only
- * plugins this process brought up, and no test here runs the plugin loader, so
- * the double answers "activated" unless a case says otherwise.
- */
-const notActivatedDirs = new Set<string>();
-
-/** Every directory the reconciler put through the activation predicate. */
-const activationProbes: string[] = [];
-
-const realMtimeCache = await import("../plugins/mtime-cache.js");
-mock.module("../plugins/mtime-cache.js", () => ({
-  ...realMtimeCache,
-  isPluginDirActivated: (dir: string) => {
-    activationProbes.push(dir);
-    return !notActivatedDirs.has(dir);
-  },
-}));
-
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { listInstalledPluginDirs } from "../plugins/installed-plugin-dirs.js";
+import {
+  isPluginDirActivated,
+  populateCacheAtBoot,
+  resetPluginCacheForTests,
+} from "../plugins/mtime-cache.js";
 import { getWorkspacePluginsDir } from "../util/layout.js";
 import {
   reconcilePluginSchedules,
@@ -93,7 +79,11 @@ function rawJob(id: string): Record<string, unknown> {
  * Write a plugin fixture: a `package.json` plus the given files under
  * `schedules/` (paths relative to the schedules dir).
  */
-function writePlugin(name: string, files: Record<string, string>): string {
+async function writePlugin(
+  name: string,
+  files: Record<string, string>,
+  activate = true,
+): Promise<string> {
   const dir = join(pluginsDir, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
@@ -104,6 +94,9 @@ function writePlugin(name: string, files: Record<string, string>): string {
     const abs = join(dir, "schedules", rel);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, content);
+  }
+  if (activate) {
+    await populateCacheAtBoot();
   }
   return dir;
 }
@@ -188,8 +181,7 @@ function resetReconcilerFixtures(): void {
   emittedSignals.length = 0;
   emitResultOverride = null;
   emitGate = null;
-  notActivatedDirs.clear();
-  activationProbes.length = 0;
+  resetPluginCacheForTests();
   resetDefinitionErrorEmitGuardForTests();
 }
 
@@ -204,7 +196,7 @@ describe("reconcilePluginSchedules", () => {
   }
 
   test("converges execute and script declarations into rows the engine claims", async () => {
-    writePlugin("news", {
+    await writePlugin("news", {
       ...digest(),
       "sync/config.json": JSON.stringify({ expression: "0 */2 * * *" }),
       "sync/index.sh": "#!/bin/sh\necho synced\n",
@@ -253,7 +245,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a repeat pass with unchanged declarations is a no-op", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const row = listDeclaredSchedules()[0]!;
     const before = rawJob(row.id);
@@ -266,12 +258,12 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an upgrade updates by hash and emits definition_changed for the armed row", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     emittedSignals.length = 0;
 
-    writePlugin("news", digest("Summarize the WEEK."));
+    await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
 
     const updated = listDeclaredSchedules()[0]!;
@@ -293,7 +285,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a declared spending limit reaches the row and follows upgrades", async () => {
-    writePlugin(
+    await writePlugin(
       "news",
       digestFiles({ expression: "* * * * *", max_run_cost_usd: 0.25 }),
     );
@@ -301,20 +293,20 @@ describe("reconcilePluginSchedules", () => {
     const created = listDeclaredSchedules()[0]!;
     expect(created.maxRunCostUsd).toBe(0.25);
 
-    writePlugin(
+    await writePlugin(
       "news",
       digestFiles({ expression: "* * * * *", max_run_cost_usd: 1.5 }),
     );
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()[0]!.maxRunCostUsd).toBe(1.5);
 
-    writePlugin("news", digestFiles({ expression: "* * * * *" }));
+    await writePlugin("news", digestFiles({ expression: "* * * * *" }));
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()[0]!.maxRunCostUsd).toBeNull();
   });
 
   test("uninstall disarms without deleting rows or runs; reinstall re-links and re-arms", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await createScheduleRun(created.id, "conv-1");
@@ -335,7 +327,7 @@ describe("reconcilePluginSchedules", () => {
     expect(runs.n).toBe(1);
 
     emittedSignals.length = 0;
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
 
     const relinked = listDeclaredSchedules();
@@ -350,7 +342,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("user_enabled survives upgrades and disarm/re-arm cycles", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
 
@@ -359,7 +351,7 @@ describe("reconcilePluginSchedules", () => {
 
     // Upgrade: definition columns update, the user override keeps the row
     // disabled, and no definition_changed emits for an unarmed row.
-    writePlugin("news", digest("Summarize the WEEK."));
+    await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
     let row = listDeclaredSchedules()[0]!;
     expect(row.message).toBe("Summarize the WEEK.");
@@ -370,7 +362,7 @@ describe("reconcilePluginSchedules", () => {
     // Disarm (uninstall) then re-arm (reinstall): the override still wins.
     rmSync(join(pluginsDir, "news"), { recursive: true, force: true });
     await reconcilePluginSchedules();
-    writePlugin("news", digest("Summarize the WEEK."));
+    await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
     row = listDeclaredSchedules()[0]!;
     expect(row.id).toBe(created.id);
@@ -379,7 +371,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an upgrade that flips a disarmed declaration to enabled arms it and notifies", async () => {
-    writePlugin(
+    await writePlugin(
       "news",
       digestFiles({ expression: "* * * * *", enabled: false }),
     );
@@ -387,7 +379,7 @@ describe("reconcilePluginSchedules", () => {
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
     expect(emittedSignals).toHaveLength(0);
 
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
 
     const armed = listDeclaredSchedules()[0]!;
@@ -401,7 +393,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a user override enables a declaration shipped disabled", async () => {
-    writePlugin(
+    await writePlugin(
       "news",
       digestFiles({ expression: "* * * * *", enabled: false }),
     );
@@ -418,7 +410,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("disabling a plugin pauses its schedules; re-enabling restores them", async () => {
-    const dir = writePlugin("news", digest());
+    const dir = await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
 
@@ -427,6 +419,7 @@ describe("reconcilePluginSchedules", () => {
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
 
     rmSync(join(dir, ".disabled"));
+    await populateCacheAtBoot();
     await reconcilePluginSchedules();
     const restored = listDeclaredSchedules()[0]!;
     expect(restored.id).toBe(created.id);
@@ -435,14 +428,14 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a parse error keeps the last-good execute row running and emits a deduped notification", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     const before = rawJob(created.id);
     emittedSignals.length = 0;
 
     // Break the declaration: a config.json the parser cannot read.
-    writePlugin("news", brokenDigest());
+    await writePlugin("news", brokenDigest());
     await reconcilePluginSchedules();
 
     // The row fires the message it was armed with, so nothing unvalidated
@@ -464,7 +457,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a parse error disarms a script row, which re-arms once the declaration parses", async () => {
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     expect(created.mode).toBe("script");
@@ -473,7 +466,7 @@ describe("reconcilePluginSchedules", () => {
 
     // A script row runs its entrypoint by path, so an upgrade the parser
     // refuses would otherwise fire the unreviewed index.sh next to it.
-    writePlugin("news", brokenScriptSync());
+    await writePlugin("news", brokenScriptSync());
     await reconcilePluginSchedules();
 
     const paused = listDeclaredSchedules()[0]!;
@@ -487,7 +480,7 @@ describe("reconcilePluginSchedules", () => {
     expect(payload.paused).toBe(true);
 
     // Fixing the declaration re-arms the same row on the next pass.
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
 
     const rearmed = listDeclaredSchedules()[0]!;
@@ -497,7 +490,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a script row the user turned off reports no pause when its declaration breaks", async () => {
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await setUserEnabled(created.id, false);
@@ -505,7 +498,7 @@ describe("reconcilePluginSchedules", () => {
 
     // The row is already off and stays off, so promising the user it resumes
     // once the declaration loads again would be a lie.
-    writePlugin("news", brokenScriptSync());
+    await writePlugin("news", brokenScriptSync());
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
@@ -518,14 +511,14 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a user's off choice survives a script row's disarm and re-arm", async () => {
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await setUserEnabled(created.id, false);
 
-    writePlugin("news", brokenScriptSync());
+    await writePlugin("news", brokenScriptSync());
     await reconcilePluginSchedules();
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
 
     const row = listDeclaredSchedules()[0]!;
@@ -534,7 +527,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an ended recurrence keeps a script row on its last-good definition", async () => {
-    writePlugin("news", scriptSync());
+    await writePlugin("news", scriptSync());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     const before = rawJob(created.id);
@@ -542,7 +535,7 @@ describe("reconcilePluginSchedules", () => {
 
     // A recurrence running out is not a rewrite of the entrypoint, so the
     // last-good handling every mode shares still applies.
-    writePlugin("news", {
+    await writePlugin("news", {
       "sync/config.json": JSON.stringify({
         expression: "DTSTART:20200101T090000Z\nRRULE:FREQ=DAILY;COUNT=5",
         expression_syntax: "rrule",
@@ -559,7 +552,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("engine-latched rows are left untouched by definition changes", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     emittedSignals.length = 0;
@@ -572,7 +565,7 @@ describe("reconcilePluginSchedules", () => {
     );
     const latched = rawJob(created.id);
 
-    writePlugin("news", digest("Summarize the WEEK."));
+    await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
 
     expect(rawJob(created.id)).toEqual(latched);
@@ -588,7 +581,7 @@ describe("reconcilePluginSchedules", () => {
     });
     const before = rawJob(imperative.id);
 
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     rmSync(join(pluginsDir, "news"), { recursive: true, force: true });
     await reconcilePluginSchedules();
@@ -597,7 +590,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("concurrent reconciles serialize into one row per declaration", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
 
     await Promise.all([reconcilePluginSchedules(), reconcilePluginSchedules()]);
 
@@ -607,7 +600,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a manifest-rejected plugin disarms its schedules and surfaces the failure", async () => {
-    const dir = writePlugin("news", digest());
+    const dir = await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     expect(created.enabled).toBe(true);
@@ -646,7 +639,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a plugin with an unparseable package.json creates no rows and surfaces the failure", async () => {
-    const dir = writePlugin("news", digest());
+    const dir = await writePlugin("news", digest());
     writeFileSync(join(dir, "package.json"), "{not json");
 
     await reconcilePluginSchedules();
@@ -673,13 +666,13 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an upgrade that adds a schedule arms it and emits schedule.declared", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     emittedSignals.length = 0;
 
     // The upgraded revision ships an additional declaration alongside the
     // unchanged digest.
-    writePlugin("news", {
+    await writePlugin("news", {
       "sync/config.json": JSON.stringify({ expression: "0 */2 * * *" }),
       "sync/index.sh": "#!/bin/sh\necho synced\n",
     });
@@ -702,7 +695,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a declaration shipped disabled creates its row silently", async () => {
-    writePlugin(
+    await writePlugin(
       "news",
       digestFiles({ expression: "* * * * *", enabled: false }),
     );
@@ -714,7 +707,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a persistently broken declaration emits its error once, not per pass", async () => {
-    writePlugin("news", brokenDigest());
+    await writePlugin("news", brokenDigest());
 
     await reconcilePluginSchedules();
     expect(emittedSignals).toHaveLength(1);
@@ -729,7 +722,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a pipeline-failed error emit does not latch the day guard; the next pass retries", async () => {
-    writePlugin("news", brokenDigest());
+    await writePlugin("news", brokenDigest());
     emitResultOverride = {
       dispatched: false,
       pipelineFailed: true,
@@ -749,7 +742,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an error emit still in flight is not duplicated by the next pass", async () => {
-    writePlugin("news", brokenDigest());
+    await writePlugin("news", brokenDigest());
     let releaseGate!: () => void;
     emitGate = new Promise<void>((resolve) => {
       releaseGate = resolve;
@@ -790,7 +783,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a pipeline-failed declared emit is retried on later passes until a verdict", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     emitResultOverride = {
       dispatched: false,
       pipelineFailed: true,
@@ -814,7 +807,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a declared emit still in flight is not duplicated by the next pass", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     let releaseGate!: () => void;
     emitGate = new Promise<void>((resolve) => {
       releaseGate = resolve;
@@ -853,7 +846,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a pipeline-failed definition_changed emit is retried on later passes until a verdict", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     emittedSignals.length = 0;
     const changed = () =>
@@ -866,7 +859,7 @@ describe("reconcilePluginSchedules", () => {
       pipelineFailed: true,
       reason: "Signal pipeline failed: transient outage",
     };
-    writePlugin("news", digest("Summarize the WEEK."));
+    await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
     expect(changed()).toHaveLength(1);
 
@@ -882,7 +875,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a completed bounded recurrence stays silent across passes", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
 
@@ -897,7 +890,7 @@ describe("reconcilePluginSchedules", () => {
 
     // The declaration is unchanged in spirit: its last occurrence simply
     // passed, so the parser now reports it as ended.
-    writePlugin("news", endedDigest());
+    await writePlugin("news", endedDigest());
     await reconcilePluginSchedules();
     await reconcilePluginSchedules();
 
@@ -906,14 +899,14 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an ended recurrence on a still-armed row surfaces the error", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()[0]!.enabled).toBe(true);
     emittedSignals.length = 0;
 
     // The armed row expects more firings; an upgrade that ends the
     // recurrence stops them, which the user has to hear about.
-    writePlugin("news", endedDigest());
+    await writePlugin("news", endedDigest());
     await reconcilePluginSchedules();
 
     expect(emittedSignals).toHaveLength(1);
@@ -923,7 +916,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("an ended recurrence on a row this pass disarmed still surfaces", async () => {
-    const dir = writePlugin("news", digest());
+    const dir = await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
 
@@ -939,8 +932,9 @@ describe("reconcilePluginSchedules", () => {
 
     // The recurrence runs out while the plugin is off. Re-enabling brings back
     // a schedule that can never fire, so the user has to hear about it.
-    writePlugin("news", endedDigest());
+    await writePlugin("news", endedDigest());
     rmSync(join(dir, ".disabled"));
+    await populateCacheAtBoot();
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()[0]!.id).toBe(created.id);
@@ -951,7 +945,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a user-disabled row keeps an ended recurrence quiet", async () => {
-    writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await setUserEnabled(created.id, false);
@@ -959,14 +953,14 @@ describe("reconcilePluginSchedules", () => {
 
     // The user turned the schedule off, so its recurrence running out costs
     // no firing they expected.
-    writePlugin("news", endedDigest());
+    await writePlugin("news", endedDigest());
     await reconcilePluginSchedules();
 
     expect(emittedSignals).toHaveLength(0);
   });
 
   test("a declaration that shipped disabled keeps an ended recurrence quiet", async () => {
-    writePlugin("news", disabledDigest("20990101T090000Z"));
+    await writePlugin("news", disabledDigest("20990101T090000Z"));
     await reconcilePluginSchedules();
 
     const created = listDeclaredSchedules()[0]!;
@@ -979,7 +973,7 @@ describe("reconcilePluginSchedules", () => {
     // The row was never armed, so the recurrence running out costs no firing
     // the user was going to get. Telling them every day about a schedule they
     // never turned on is noise.
-    writePlugin("news", disabledDigest("20200101T090000Z"));
+    await writePlugin("news", disabledDigest("20200101T090000Z"));
     await reconcilePluginSchedules();
     await reconcilePluginSchedules();
 
@@ -987,7 +981,7 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a freshly installed declaration that is already expired errors", async () => {
-    writePlugin("news", endedDigest());
+    await writePlugin("news", endedDigest());
 
     await reconcilePluginSchedules();
 
@@ -1003,8 +997,7 @@ describe("reconcilePluginSchedules", () => {
   test("a plugin the daemon never activated arms nothing", async () => {
     // Everything the parser needs is on disk; only the activation is missing,
     // which is what a directory dropped into the plugins root looks like.
-    const dir = writePlugin("news", digest());
-    notActivatedDirs.add(dir);
+    await writePlugin("news", digest(), false);
 
     await reconcilePluginSchedules();
 
@@ -1013,12 +1006,12 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a row disarms once its plugin is no longer activated", async () => {
-    const dir = writePlugin("news", digest());
+    await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     expect(created.enabled).toBe(true);
 
-    notActivatedDirs.add(dir);
+    resetPluginCacheForTests();
     await reconcilePluginSchedules();
 
     const row = listDeclaredSchedules()[0]!;
@@ -1027,12 +1020,11 @@ describe("reconcilePluginSchedules", () => {
   });
 
   test("a plugin activated between passes arms on the second one", async () => {
-    const dir = writePlugin("news", digest());
-    notActivatedDirs.add(dir);
+    await writePlugin("news", digest(), false);
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()).toHaveLength(0);
 
-    notActivatedDirs.delete(dir);
+    await populateCacheAtBoot();
     await reconcilePluginSchedules();
 
     const rows = listDeclaredSchedules();
@@ -1051,16 +1043,16 @@ describe("reconcilePluginSchedules", () => {
     // The predicate is keyed by directory path, so the enumeration the
     // reconciler walks and the map the daemon activates into have to agree on
     // the exact string. Both come from `listInstalledPluginDirs`.
-    const dir = writePlugin("news", digest());
+    const dir = await writePlugin("news", digest());
 
     await reconcilePluginSchedules();
 
     expect(listInstalledPluginDirs().map((p) => p.dir)).toEqual([dir]);
-    expect(activationProbes).toEqual([dir]);
+    expect(isPluginDirActivated(dir)).toBe(true);
   });
 
   test("a suppressed error emit still latches the day guard", async () => {
-    writePlugin("news", brokenDigest());
+    await writePlugin("news", brokenDigest());
     emitResultOverride = {
       dispatched: false,
       pipelineFailed: false,

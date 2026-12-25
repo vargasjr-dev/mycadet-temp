@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ResourcePressureStatusChangedEventSchema } from "../api/events/resource-pressure-status-changed.js";
 import { ResourcePressureStatus } from "../api/events/resource-pressure-status-changed.js";
@@ -15,20 +15,8 @@ setBroadcastOverrideForTesting((message: unknown) => {
 setHubPublishOverrideForTesting(() => {});
 
 import { __resetContainerCpuSamplerForTests } from "../util/container-cpu-sampler.js";
-let mockedMemoryLimitBytes: number | null = null;
-let mockedMemoryUsageBytes: number | null = null;
-let mockedMemoryStat: {
-  inactiveFileBytes: number | null;
-  slabReclaimableBytes: number | null;
-} | null = null;
-
-mock.module("../util/cgroup-memory.js", () => ({
-  getContainerMemoryLimitBytes: () => mockedMemoryLimitBytes,
-  getContainerMemoryUsageBytes: () => mockedMemoryUsageBytes,
-  getContainerMemoryStat: () => mockedMemoryStat,
-}));
-
 const {
+  memoryPressureSample,
   RESOURCE_PRESSURE_CLEAR_CONSECUTIVE_SAMPLES,
   RESOURCE_PRESSURE_ENTER_SAMPLES,
   RESOURCE_PRESSURE_WINDOW_SAMPLES,
@@ -84,9 +72,7 @@ beforeEach(() => {
   __resetResourcePressureGuardForTests();
   broadcasts.length = 0;
   __resetContainerCpuSamplerForTests();
-  mockedMemoryLimitBytes = null;
-  mockedMemoryUsageBytes = null;
-  mockedMemoryStat = null;
+
   process.env.IS_CLOUD = "true";
 });
 
@@ -267,7 +253,7 @@ describe("resource pressure guard", () => {
   test("missing memory limit and unavailable CPU samples yield unknown, never elevated", () => {
     let status: ResourcePressureStatus | null = null;
     for (let i = 0; i < RESOURCE_PRESSURE_WINDOW_SAMPLES + 5; i += 1) {
-      status = evaluateResourcePressureNow();
+      status = evaluateResourcePressureNow({ sampleMemory: () => null });
       expect(status.state).toBe("unknown");
       expect(status.cpuElevated).toBe(false);
       expect(status.memoryElevated).toBe(false);
@@ -284,11 +270,11 @@ describe("resource pressure guard", () => {
     // Usage and limit are readable but memory.stat is not (cgroups v1, or
     // missing v2 counters): the working set is unknowable, so the signal
     // must read unavailable instead of assuming zero reclaimable cache.
-    mockedMemoryLimitBytes = 1000;
-    mockedMemoryUsageBytes = 950;
-    mockedMemoryStat = null;
+    let mockedMemoryStat: Parameters<typeof memoryPressureSample>[2] = null;
+    const sampleMemory = () =>
+      memoryPressureSample(1000, 950, mockedMemoryStat);
 
-    let status = evaluateResourcePressureNow();
+    let status = evaluateResourcePressureNow({ sampleMemory });
     expect(status.state).toBe("unknown");
     expect(status.memoryPercent).toBeNull();
 
@@ -296,19 +282,19 @@ describe("resource pressure guard", () => {
     // it the readily-reclaimable split is unknowable even when slab counters
     // parse.
     mockedMemoryStat = { inactiveFileBytes: null, slabReclaimableBytes: 100 };
-    status = evaluateResourcePressureNow();
+    status = evaluateResourcePressureNow({ sampleMemory });
     expect(status.memoryPercent).toBeNull();
 
     // Only inactive file pages and reclaimable slab leave the working set;
     // active file pages remain counted.
     mockedMemoryStat = { inactiveFileBytes: 300, slabReclaimableBytes: 100 };
-    status = evaluateResourcePressureNow();
+    status = evaluateResourcePressureNow({ sampleMemory });
     expect(status.state).toBe("ok");
     expect(status.memoryPercent).toBe(55);
   });
 
   test("the default CPU sampler is unavailable until the rolling sampler warms up", () => {
-    let status = evaluateResourcePressureNow();
+    let status = evaluateResourcePressureNow({ sampleMemory: () => null });
     expect(status.state).toBe("unknown");
     expect(status.cpuPercent).toBeNull();
     expect(status.cpuElevated).toBe(false);

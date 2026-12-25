@@ -11,46 +11,27 @@
  *   - toSlimSkill maps inspect metadata to ClawhubSlimSkill
  *   - Cache hit avoids redundant inspect calls
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import type { ClawhubInspectResult } from "./clawhub.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the module under test
-// ---------------------------------------------------------------------------
-
-let mockInspectResult: { data?: ClawhubInspectResult; error?: string } = {};
-let inspectCallCount = 0;
-let mockInspectFileResult: string | null = null;
-let inspectFileCallCount = 0;
-let inspectFileCalls: Array<{ slug: string; filePath: string }> = [];
-
-mock.module("./clawhub.js", () => ({
-  validateSlug: (slug: string): boolean => {
-    return /^[a-zA-Z0-9]([a-zA-Z0-9._-]*(\/[a-zA-Z0-9][a-zA-Z0-9._-]*)?)?$/.test(
-      slug,
-    );
-  },
-  clawhubInspect: async (
-    _slug: string,
-  ): Promise<{ data?: ClawhubInspectResult; error?: string }> => {
-    inspectCallCount++;
-    return mockInspectResult;
-  },
-  clawhubInspectFile: async (
-    slug: string,
-    filePath: string,
-  ): Promise<string | null> => {
-    inspectFileCallCount++;
-    inspectFileCalls.push({ slug, filePath });
-    return mockInspectFileResult;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Imports (after mocks)
-// ---------------------------------------------------------------------------
+const path = process.env.PATH;
+let bin: string;
+function serveInspect(result: { data?: ClawhubInspectResult; error?: string }) {
+  writeFileSync(join(bin, "inspect"), JSON.stringify(result.data ?? null));
+}
+function serveFile(content: string | null) {
+  writeFileSync(join(bin, "file"), JSON.stringify({ file: { content } }));
+}
+function calls() {
+  return readFileSync(join(bin, "calls"), "utf8").split("\n").filter(Boolean);
+}
+const inspections = () =>
+  calls().filter((line) => line.includes("--files")).length;
+const files = () => calls().filter((line) => !line.includes("--files"));
 
 import { createClawhubProvider } from "./clawhub-files.js";
 
@@ -92,11 +73,28 @@ function makeInspectData(
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  mockInspectResult = {};
-  inspectCallCount = 0;
-  mockInspectFileResult = null;
-  inspectFileCallCount = 0;
-  inspectFileCalls = [];
+  bin = mkdtempSync(join(tmpdir(), "clawhub-"));
+  writeFileSync(join(bin, "calls"), "");
+  writeFileSync(
+    join(bin, "npx"),
+    `#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+echo "$@" >>calls
+[ "$1 $2" = "clawhub inspect" ] || exit 1
+if [ "$5" = "--files" ]; then
+  [ "$(cat inspect)" != "null" ] || exit 1
+  cat inspect
+else
+  cat file
+fi
+`,
+    { mode: 0o755 },
+  );
+  process.env.PATH = bin + ":" + path;
+});
+afterEach(() => {
+  process.env.PATH = path;
+  rmSync(bin, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -143,7 +141,7 @@ describe("listFiles", () => {
   test("maps inspect result files to SkillFileEntry[]", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("list-map");
-    mockInspectResult = { data: makeInspectData(slug) };
+    serveInspect({ data: makeInspectData(slug) });
 
     const entries = await provider.listFiles(slug);
     expect(entries).not.toBeNull();
@@ -168,7 +166,7 @@ describe("listFiles", () => {
   test("returns null when inspect fails", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("list-fail");
-    mockInspectResult = { error: "Skill not found" };
+    serveInspect({ error: "Skill not found" });
 
     const entries = await provider.listFiles(slug);
     expect(entries).toBeNull();
@@ -177,7 +175,7 @@ describe("listFiles", () => {
   test("returns null when inspect returns no files", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("list-nofiles");
-    mockInspectResult = { data: makeInspectData(slug, { files: null }) };
+    serveInspect({ data: makeInspectData(slug, { files: null }) });
 
     const entries = await provider.listFiles(slug);
     expect(entries).toBeNull();
@@ -192,11 +190,11 @@ describe("readFileContent", () => {
   test("returns cached SKILL.md content without extra CLI call", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("read-skillmd");
-    mockInspectResult = { data: makeInspectData(slug) };
+    serveInspect({ data: makeInspectData(slug) });
 
     // First call listFiles to populate the cache
     await provider.listFiles(slug);
-    const initialCallCount = inspectCallCount;
+    const initialCallCount = inspections();
 
     // Now read SKILL.md — should use cached skillMdContent
     const entry = await provider.readFileContent(slug, "SKILL.md");
@@ -210,15 +208,15 @@ describe("readFileContent", () => {
     expect(entry!.mimeType).toBe("text/markdown");
 
     // No additional inspect call and no inspectFile call
-    expect(inspectCallCount).toBe(initialCallCount);
-    expect(inspectFileCallCount).toBe(0);
+    expect(inspections()).toBe(initialCallCount);
+    expect(files().length).toBe(0);
   });
 
   test("calls clawhubInspectFile for non-SKILL.md files", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("read-other");
-    mockInspectResult = { data: makeInspectData(slug) };
-    mockInspectFileResult = "export function helper() { return 42; }";
+    serveInspect({ data: makeInspectData(slug) });
+    serveFile("export function helper() { return 42; }");
 
     // Populate cache first
     await provider.listFiles(slug);
@@ -230,16 +228,17 @@ describe("readFileContent", () => {
     expect(entry!.content).toBe("export function helper() { return 42; }");
     expect(entry!.isBinary).toBe(false);
 
-    expect(inspectFileCallCount).toBe(1);
-    expect(inspectFileCalls[0].slug).toBe(slug);
-    expect(inspectFileCalls[0].filePath).toBe("tools/helper.ts");
+    expect(files().length).toBe(1);
+    expect(files()[0]).toBe(
+      `clawhub inspect ${slug} --json --file tools/helper.ts`,
+    );
   });
 
   test("returns null when clawhubInspectFile fails for a text file", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("read-fail");
-    mockInspectResult = { data: makeInspectData(slug) };
-    mockInspectFileResult = null;
+    serveInspect({ data: makeInspectData(slug) });
+    serveFile(null);
 
     await provider.listFiles(slug);
 
@@ -250,8 +249,8 @@ describe("readFileContent", () => {
   test("returns SkillFileEntry with content: null for binary files", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("read-binary");
-    mockInspectResult = { data: makeInspectData(slug) };
-    mockInspectFileResult = null; // clawhubInspectFile returns null for binaries
+    serveInspect({ data: makeInspectData(slug) });
+    serveFile(null); // clawhubInspectFile returns null for binaries
 
     await provider.listFiles(slug);
 
@@ -273,7 +272,7 @@ describe("toSlimSkill", () => {
   test("maps inspect metadata to ClawhubSlimSkill", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("slim-map");
-    mockInspectResult = { data: makeInspectData(slug) };
+    serveInspect({ data: makeInspectData(slug) });
 
     const slim = await provider.toSlimSkill(slug);
     expect(slim).not.toBeNull();
@@ -297,7 +296,7 @@ describe("toSlimSkill", () => {
   test("returns null when inspect fails", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("slim-fail");
-    mockInspectResult = { error: "Not found" };
+    serveInspect({ error: "Not found" });
 
     const slim = await provider.toSlimSkill(slug);
     expect(slim).toBeNull();
@@ -306,7 +305,7 @@ describe("toSlimSkill", () => {
   test("handles missing owner gracefully", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("slim-noowner");
-    mockInspectResult = { data: makeInspectData(slug, { owner: null }) };
+    serveInspect({ data: makeInspectData(slug, { owner: null }) });
 
     const slim = await provider.toSlimSkill(slug);
     expect(slim).not.toBeNull();
@@ -323,18 +322,18 @@ describe("caching", () => {
   test("cache hit avoids redundant inspect calls", async () => {
     const provider = createClawhubProvider();
     const slug = uniqueSlug("cache-test");
-    mockInspectResult = { data: makeInspectData(slug) };
+    serveInspect({ data: makeInspectData(slug) });
 
     // First call — should trigger inspect
     await provider.listFiles(slug);
-    expect(inspectCallCount).toBe(1);
+    expect(inspections()).toBe(1);
 
     // Second call to toSlimSkill — should use cache
     await provider.toSlimSkill(slug);
-    expect(inspectCallCount).toBe(1); // no additional call
+    expect(inspections()).toBe(1); // no additional call
 
     // Third call to listFiles — still cached
     await provider.listFiles(slug);
-    expect(inspectCallCount).toBe(1);
+    expect(inspections()).toBe(1);
   });
 });

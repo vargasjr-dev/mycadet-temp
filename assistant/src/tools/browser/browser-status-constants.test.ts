@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useDevTools } from "../../__tests__/helpers/devtools.js";
+import { usePlaywrightLaunch } from "../../__tests__/helpers/playwright.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { HostBrowserProxy } from "../../daemon/host-browser-proxy.js";
 import { CHROME_EXTENSION_INSTALL_HINT } from "../capability-offer.js";
@@ -10,58 +12,29 @@ import {
   BROWSER_STATUS_MODE,
 } from "./browser-status-constants.js";
 import { CdpError } from "./cdp-client/errors.js";
-
-type ProbeOutcome = "ok" | "fail";
-
-const probeOutcomes: Record<string, ProbeOutcome> = {
-  [BROWSER_STATUS_MODE.EXTENSION]: "ok",
-  [BROWSER_STATUS_MODE.CDP_INSPECT]: "ok",
-  [BROWSER_STATUS_MODE.LOCAL]: "ok",
-};
-const probeErrors: Record<string, CdpError | null> = {
-  [BROWSER_STATUS_MODE.EXTENSION]: null,
-  [BROWSER_STATUS_MODE.CDP_INSPECT]: null,
-  [BROWSER_STATUS_MODE.LOCAL]: null,
-};
-
-const buildCandidateListMock = mock(
-  (_context: ToolContext): Array<{ kind: string; reason: string }> => [
-    { kind: BROWSER_STATUS_MODE.EXTENSION, reason: "mock" },
-    { kind: BROWSER_STATUS_MODE.CDP_INSPECT, reason: "mock" },
-    { kind: BROWSER_STATUS_MODE.LOCAL, reason: "mock" },
-  ],
-);
-
-const getCdpClientMock = mock(
-  (_context: ToolContext, options?: { mode?: string }) => {
-    const mode = options?.mode ?? "auto";
-    const outcome = probeOutcomes[mode];
-    return {
-      kind: mode,
-      conversationId: "test-conversation",
-      send: mock(async () => {
-        if (outcome === "fail") {
-          throw (
-            probeErrors[mode] ??
-            new CdpError("transport_error", `${mode} probe failed`)
-          );
-        }
-        return { result: { value: "complete" } };
-      }),
-      dispose: mock(() => {}),
-    };
-  },
-);
-
-mock.module("./cdp-client/factory.js", () => ({
-  buildCandidateList: buildCandidateListMock,
-  getCdpClient: getCdpClientMock,
-  isDesktopAutoCooldownActive: () => false,
+let failure: CdpError | null = null;
+useDevTools(() => ({ result: { result: { value: "complete" } } }));
+usePlaywrightLaunch(() => ({
+  on: () => {},
+  send: async () => ({ result: { value: "complete" } }),
+  detach: async () => {},
 }));
-
 afterEach(() => HostBrowserProxy.disposeInstance());
 function connectBrowser(extension = true) {
   const proxy = HostBrowserProxy.instance;
+  proxy.request = async () => {
+    if (failure?.code === "transport_error") {
+      throw failure;
+    }
+    return {
+      isError: !!failure,
+      content: JSON.stringify(
+        failure
+          ? { message: failure.message }
+          : { result: { value: "complete" } },
+      ),
+    };
+  };
   proxy.isAvailable = () => true;
   proxy.hasExtensionClient = () => extension;
 }
@@ -81,12 +54,7 @@ describe("executeBrowserStatus", () => {
     // Seed the cdp-inspect backend enabled for real; the status path reads
     // `hostBrowser.cdpInspect.enabled` when reporting mode diagnostics.
     setConfig("hostBrowser", { cdpInspect: { enabled: true } });
-    probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "ok";
-    probeOutcomes[BROWSER_STATUS_MODE.CDP_INSPECT] = "ok";
-    probeOutcomes[BROWSER_STATUS_MODE.LOCAL] = "ok";
-    probeErrors[BROWSER_STATUS_MODE.EXTENSION] = null;
-    probeErrors[BROWSER_STATUS_MODE.CDP_INSPECT] = null;
-    probeErrors[BROWSER_STATUS_MODE.LOCAL] = null;
+    failure = null;
   });
 
   test("reports extension preflight-unavailable when no host browser proxy is bound", async () => {
@@ -126,11 +94,7 @@ describe("executeBrowserStatus", () => {
 
   test("reports extension as connected when probe fails on restricted chrome:// page", async () => {
     connectBrowser();
-    probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
-    probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
-      "cdp_error",
-      "Cannot access a chrome:// URL",
-    );
+    failure = new CdpError("cdp_error", "Cannot access a chrome:// URL");
 
     const result = await executeBrowserStatus({}, makeContext());
     expect(result.isError).toBe(false);
@@ -186,8 +150,7 @@ describe("executeBrowserStatus", () => {
 
   test("probe failure diagnostics include remediation actions", async () => {
     connectBrowser();
-    probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
-    probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
+    failure = new CdpError(
       "transport_error",
       "transport disconnected before response",
     );
@@ -232,11 +195,6 @@ describe("executeBrowserStatus", () => {
     // which is not a pinnable status mode — recommendation must fall to the
     // first candidate that IS a checkable mode.
     connectBrowser(false);
-    buildCandidateListMock.mockImplementationOnce((_context: ToolContext) => [
-      { kind: "host-bridge", reason: "mock bridge" },
-      { kind: BROWSER_STATUS_MODE.CDP_INSPECT, reason: "mock" },
-      { kind: BROWSER_STATUS_MODE.LOCAL, reason: "mock" },
-    ]);
 
     const result = await executeBrowserStatus({}, makeContext());
     expect(result.isError).toBe(false);
@@ -247,11 +205,7 @@ describe("executeBrowserStatus", () => {
 
   test("restricted chrome:// page probe includes transport details", async () => {
     connectBrowser();
-    probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
-    probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
-      "cdp_error",
-      "Cannot access a chrome:// URL",
-    );
+    failure = new CdpError("cdp_error", "Cannot access a chrome:// URL");
 
     const result = await executeBrowserStatus({}, makeContext());
     expect(result.isError).toBe(false);
@@ -266,8 +220,7 @@ describe("executeBrowserStatus", () => {
 
   test("reports extension as connected when probe fails on the Chrome Web Store / extensions gallery", async () => {
     connectBrowser();
-    probeOutcomes[BROWSER_STATUS_MODE.EXTENSION] = "fail";
-    probeErrors[BROWSER_STATUS_MODE.EXTENSION] = new CdpError(
+    failure = new CdpError(
       "cdp_error",
       "The extensions gallery cannot be scripted.",
     );
