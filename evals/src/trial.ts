@@ -48,13 +48,6 @@ export async function runTrial(scenario: { id: string; prompt: string }) {
       `http://${ollamaHost()}:11434/v1`,
     );
     await inference(
-      "providers",
-      "default",
-      "ollama",
-      "--connection",
-      "eval-ollama",
-    );
-    await inference(
       "profiles",
       "create",
       "eval-qwen",
@@ -62,6 +55,7 @@ export async function runTrial(scenario: { id: string; prompt: string }) {
       "ollama",
       "--model",
       "qwen3.5:4b",
+      "--allow-unlisted",
       "--connection",
       "eval-ollama",
     );
@@ -94,7 +88,14 @@ export async function runTrial(scenario: { id: string; prompt: string }) {
       events.kill();
     }
   } finally {
-    if (hatched) await cadet("retire", name, "--yes");
+    if (hatched) {
+      try {
+        await cadet("retire", name, "--yes");
+      } catch (error) {
+        console.error(`Could not retire ${name}. Trial home retained at ${home}`);
+        throw error;
+      }
+    }
     await rm(home, { recursive: true, force: true });
   }
 }
