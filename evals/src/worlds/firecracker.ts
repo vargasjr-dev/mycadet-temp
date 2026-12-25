@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import {
-  copyFile,
+  access,
   mkdtemp,
   readFile,
   rm,
@@ -17,20 +17,27 @@ import { collect } from "./guest.js";
 const exec = promisify(execFile);
 export const firecracker: World = {
   name: "firecracker",
-  async run(scenario, evidence) {
-    const kernel = process.env.FIRECRACKER_KERNEL;
-    const rootfs = process.env.FIRECRACKER_ROOTFS;
-    if (!kernel || !rootfs)
-      throw new Error(
-        "Set FIRECRACKER_KERNEL and FIRECRACKER_ROOTFS (see evals/worlds.md)",
-      );
+  async run(scenario) {
+    const kernel =
+      process.env.FIRECRACKER_KERNEL || join(import.meta.dir, "vmlinux");
+    const rootfs =
+      process.env.FIRECRACKER_ROOTFS ||
+      join(import.meta.dir, "cadet-evals.ext4");
+    await access(kernel);
     const dir = await mkdtemp(join(tmpdir(), "eval-vm-"));
     try {
       // Only a private root disk and a bounded exchange disk enter the VM.
       // No host directories, network interfaces or credentials are attached.
       const root = join(dir, "root.ext4");
       const exchange = join(dir, "exchange");
-      await copyFile(rootfs, root);
+      // Keep the sparse guest disk sparse on hosts without copy-on-write.
+      await exec("cp", [
+        "--reflink=auto",
+        "--sparse=always",
+        "--",
+        rootfs,
+        root,
+      ]);
       await writeFile(
         exchange,
         Buffer.from(JSON.stringify(scenario)).toString("base64") + "\n",
@@ -40,7 +47,7 @@ export const firecracker: World = {
         "boot-source": {
           kernel_image_path: resolve(kernel),
           boot_args:
-            "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/cadet/evals/init.sh",
+            "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/cadet/evals/src/worlds/init.sh",
         },
         "machine-config": { vcpu_count: 4, mem_size_mib: 8192 },
         drives: [
@@ -69,7 +76,7 @@ export const firecracker: World = {
       const end = output.indexOf(10);
       if (end === -1)
         throw new Error("Firecracker returned an incomplete record");
-      collect(output.toString("utf8", 0, end), scenario, evidence);
+      return collect(output.toString("utf8", 0, end), scenario);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

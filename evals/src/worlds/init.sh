@@ -11,7 +11,7 @@ mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
 printf "127.0.0.1 localhost\n" > /etc/hosts
-export OLLAMA_MODELS=/models
+mount -t cgroup2 none /sys/fs/cgroup
 IFS= read -r request < /dev/vdb
-bun /cadet/evals/src/worlds/guest.ts "$request" > /tmp/result
+/cadet/evals/src/worlds/run-guest.sh "$request" > /tmp/result
 dd if=/tmp/result of=/dev/vdb conv=fsync

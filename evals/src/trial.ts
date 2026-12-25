@@ -15,7 +15,7 @@ const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
 export interface World {
   name: string;
-  run(scenario: Scenario, evidence: Evidence): Promise<void>;
+  run(scenario: Scenario): Promise<Evidence>;
 }
 
 export async function runTrial(
@@ -23,19 +23,24 @@ export async function runTrial(
   world: World,
   directory: string,
 ) {
-  const evidence: Evidence = { events: [] };
+  let evidence: Evidence = { events: [] };
   const metadata = {
     world: world.name,
     scenario,
     profile: { id: qwen.id, model: qwen.model },
     startedAt: new Date(),
   };
-  let failure: string | undefined;
   try {
-    await world.run(scenario, evidence);
+    evidence = await world.run(scenario);
+    if (evidence.error !== undefined) throw new Error(evidence.error);
+    if (!evidence.receipt?.accepted || !evidence.events.length)
+      throw new Error("Missing trial evidence");
     verifyHistory(evidence.history, evidence.conversationId, evidence.reply);
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
+    evidence = {
+      ...evidence,
+      error: error instanceof Error ? error.message : String(error),
+    };
     throw error;
   } finally {
     await writeFile(
@@ -44,8 +49,7 @@ export async function runTrial(
         {
           ...metadata,
           ...evidence,
-          status: failure === undefined ? "completed" : "invalid",
-          error: failure,
+          status: evidence.error === undefined ? "completed" : "invalid",
           finishedAt: new Date(),
         },
         null,
@@ -61,6 +65,7 @@ const receiptSchema = z.object({
   messageId: z.string().min(1),
 });
 export const evidenceSchema = z.object({
+  error: z.string().optional(),
   receipt: receiptSchema.optional(),
   events: z.array(z.unknown()),
   conversationId: z.string().optional(),
@@ -69,18 +74,25 @@ export const evidenceSchema = z.object({
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
 
-export async function execute(
-  scenario: Scenario,
-  remote: "docker" | "local",
-  evidence: Evidence,
-) {
+export async function execute(scenario: Scenario): Promise<Evidence> {
+  const evidence: Evidence = { events: [] };
+  try {
+    await runCadet(scenario, evidence);
+  } catch (error) {
+    // Return the partial trace even if the guest cannot finish the trial.
+    evidence.error = error instanceof Error ? error.message : String(error);
+  }
+  return evidence;
+}
+
+async function runCadet(scenario: Scenario, evidence: Evidence) {
   await using cleanup = new AsyncDisposableStack();
-  const hatchArgs = await qwen.setup(cleanup, remote);
+  const hatchArgs = await qwen.setup(cleanup);
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
   // A fresh home isolates the CLI's active assistant, credentials and config.
   const options = {
-    cwd: remote === "local" ? resolve(import.meta.dir, "../..") : home,
+    cwd: home,
     env: { PATH: process.env.PATH, HOME: home },
   };
   async function cadet(...args: string[]) {
