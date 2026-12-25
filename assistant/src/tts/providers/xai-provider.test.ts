@@ -61,7 +61,6 @@ const XAI_KEY = credentialKey("xai", "api_key");
 const defaultXaiSocketAudio = Buffer.from("fake-xai-stream-audio");
 
 import { useProviderSocket } from "../../__tests__/helpers/provider-socket.js";
-
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
 import {

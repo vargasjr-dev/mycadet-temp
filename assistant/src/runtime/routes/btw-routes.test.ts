@@ -14,7 +14,6 @@ import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrat
 import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
-
 import {
   getConversationByKey,
   setConversationKey,
@@ -23,10 +22,9 @@ useWorkspaceDatabase();
 useCompletedMigrations();
 useMemorySecureKeys();
 
-import { getMessages } from "../../persistence/conversation-crud.js";
-
 import { afterEach } from "bun:test";
 
+import { getMessages } from "../../persistence/conversation-crud.js";
 import { buildSystemPrompt } from "../../prompts/system-prompt.js";
 import {
   __clearRegistryForTesting,
