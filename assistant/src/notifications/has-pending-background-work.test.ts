@@ -1,55 +1,59 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useBackgroundTool } from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type {
   QueuedDispatch,
   QueuedMessage,
 } from "../daemon/conversation-queue-manager.js";
-import type { SubagentRecord } from "../persistence/subagent-store.js";
+import {
+  deleteAllSubagentRecords,
+  upsertSubagentRecord,
+} from "../persistence/subagent-store.js";
+import {
+  resetAgentWakeQueueForTests,
+  trackAgentWake,
+} from "../runtime/agent-wake-queue.js";
 
-let tasks: Array<
-  Pick<SubagentRecord, "role" | "isFork" | "sendResultToUser"> & {
+useWorkspaceDatabase();
+function seedTasks(
+  tasks: {
+    isFork: boolean;
+    sendResultToUser: boolean | null;
     createdAt?: number;
-  }
-> = [];
-
+    role: string;
+    status?: string;
+  }[],
+) {
+  deleteAllSubagentRecords();
+  tasks.forEach((t, i) =>
+    upsertSubagentRecord({
+      id: i ? "task-2" : "task-123",
+      parentConversationId: "conv-123",
+      conversationId: i ? "conv-2" : "conv-child",
+      label: "worker",
+      objective: "test",
+      createdAt: 100,
+      status: "running",
+      startedAt: 100,
+      completedAt: null,
+      inputTokens: 0,
+      outputTokens: 0,
+      estimatedCost: 0,
+      error: null,
+      parentToolUseId: null,
+      ...t,
+    }),
+  );
+}
 let queued = false;
 let processing = false;
 
-let wakeStartedAt: number | undefined;
-
 let childProcessing = true;
 let queuedMessages: QueuedMessage[] = [];
-let taskCreatedAt = 100;
 const parentDispatches = new Map<string | null, Set<QueuedDispatch>>();
 const childDispatches = new Map<string | null, Set<QueuedDispatch>>();
-let wakeQueued = false;
-mock.module("../runtime/agent-wake-queue.js", () => ({
-  hasPendingAgentWake: (
-    _id: string,
-    _run: string | undefined,
-    options?: { startedAfter?: number },
-  ) =>
-    wakeQueued &&
-    (options?.startedAfter === undefined ||
-      (wakeStartedAt !== undefined && wakeStartedAt >= options.startedAfter)),
-}));
-mock.module("../persistence/subagent-store.js", () => ({
-  getSubagentRecordsByParent: () => tasks,
-  getSubagentRecordById: () => ({
-    role: "worker",
-    isFork: false,
-    sendResultToUser: true,
-    createdAt: taskCreatedAt,
-  }),
-  getSubagentRecordByConversationId: () => ({
-    role: "worker",
-    isFork: false,
-    sendResultToUser: true,
-    createdAt: 100,
-  }),
-}));
 
 const { startTool, stopTool } = useBackgroundTool("conv-123");
 const registry = useConversationRegistry();
@@ -72,33 +76,37 @@ beforeEach(() => {
     hasQueuedMessages: () => queued || queuedMessages.length > 0,
     snapshotQueuedMessages: () => queuedMessages,
   });
-  tasks = [];
+  seedTasks([
+    {
+      role: "worker",
+      isFork: false,
+      sendResultToUser: true,
+      status: "completed",
+    },
+  ]);
   queued = false;
   queuedMessages = [];
-  taskCreatedAt = 100;
   processing = false;
-
-  wakeStartedAt = undefined;
 
   childProcessing = true;
   parentDispatches.clear();
   childDispatches.clear();
-  wakeQueued = false;
+  resetAgentWakeQueueForTests();
 });
 
 test("silent work cannot suppress the user's reply", () => {
-  tasks = [
+  seedTasks([
     { role: "worker", isFork: true, sendResultToUser: null },
     { role: "worker", isFork: false, sendResultToUser: false },
-  ];
+  ]);
   expect(hasPendingBackgroundWork("conv-123")).toBe(false);
 });
 test("a pending user-facing child, command, or parent continuation delays completion", () => {
-  tasks = [{ role: "worker", isFork: false, sendResultToUser: null }];
+  seedTasks([{ role: "worker", isFork: false, sendResultToUser: null }]);
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
-  tasks = [{ role: "worker", isFork: true, sendResultToUser: true }];
+  seedTasks([{ role: "worker", isFork: true, sendResultToUser: true }]);
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
-  tasks = [];
+  seedTasks([]);
   startTool();
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   stopTool();
@@ -109,7 +117,7 @@ test("a pending user-facing child, command, or parent continuation delays comple
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   processing = false;
   expect(hasPendingBackgroundWork("conv-123")).toBe(false);
-  wakeQueued = true;
+  trackAgentWake("conv-123", {});
   expect(hasPendingBackgroundWork("conv-123")).toBe(true);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     false,
@@ -117,18 +125,20 @@ test("a pending user-facing child, command, or parent continuation delays comple
 });
 
 test("a later ordinary reply ignores pending work from an earlier turn", () => {
-  tasks = [
+  seedTasks([
     { role: "worker", isFork: false, sendResultToUser: true, createdAt: 100 },
-  ];
+  ]);
   startTool(100);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     false,
   );
-  tasks[0].createdAt = 200;
+  seedTasks([
+    { role: "worker", isFork: false, sendResultToUser: true, createdAt: 200 },
+  ]);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     true,
   );
-  tasks = [];
+  seedTasks([]);
   startTool(200);
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     true,
@@ -246,12 +256,12 @@ test("a mixed dispatch still suppresses the kickoff alert for newer work", () =>
 });
 
 test("pending command wakes use their originating work time", () => {
-  wakeQueued = true;
-  wakeStartedAt = 100;
+  trackAgentWake("conv-123", {});
+  trackAgentWake("conv-123", { startedAt: 100 });
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     false,
   );
-  wakeStartedAt = 200;
+  trackAgentWake("conv-123", { startedAt: 200 });
   expect(hasPendingBackgroundWork("conv-123", { startedAfter: 200 })).toBe(
     true,
   );

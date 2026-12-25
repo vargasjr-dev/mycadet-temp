@@ -6,21 +6,12 @@
  * from the daemon's internal ID), fails to find the conversation, and
  * silently ignores the cancel — leaving the stream running.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
-
-let cancelledId: string | undefined;
-mock.module("../daemon/handlers/conversations.js", () => ({
-  cancelGeneration: (id: string) => {
-    cancelledId = id;
-    return true;
-  },
-  switchConversation: async () => null,
-  clearAllConversations: async () => 0,
-  undoLastMessage: async () => null,
-}));
+const registry = useConversationRegistry();
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { readdirSync, readFileSync } from "node:fs";
@@ -58,10 +49,15 @@ describe("POST /v1/conversations/:id/cancel", () => {
   )!;
 
   test("resolves conversation key to internal ID before cancelling", () => {
-    cancelledId = undefined;
     const conversationKey = "client-local-uuid-abc123";
     const mapping = getOrCreateConversation(conversationKey);
     const internalId = mapping.conversationId;
+    let cancelled = false;
+    registry.register(internalId, {
+      abort: () => {
+        cancelled = true;
+      },
+    });
 
     expect(internalId).not.toBe(conversationKey);
 
@@ -71,7 +67,7 @@ describe("POST /v1/conversations/:id/cancel", () => {
       headers: {},
     });
 
-    expect(cancelledId!).toBe(internalId);
+    expect(cancelled).toBe(true);
     expect(result).toEqual({
       ok: true,
       cancelled: true,
@@ -80,8 +76,13 @@ describe("POST /v1/conversations/:id/cancel", () => {
   });
 
   test("falls back to raw ID when key is not in the mapping", () => {
-    cancelledId = undefined;
     const directId = "direct-conversation-id";
+    let cancelled = false;
+    registry.register(directId, {
+      abort: () => {
+        cancelled = true;
+      },
+    });
 
     const result = cancelRoute.handler({
       pathParams: { id: directId },
@@ -89,7 +90,7 @@ describe("POST /v1/conversations/:id/cancel", () => {
       headers: {},
     });
 
-    expect(cancelledId!).toBe(directId);
+    expect(cancelled).toBe(true);
     expect(result).toEqual({
       ok: true,
       cancelled: true,
@@ -98,8 +99,13 @@ describe("POST /v1/conversations/:id/cancel", () => {
   });
 
   test("HTTP adapter returns a serializable 202 response", async () => {
-    cancelledId = undefined;
     const directId = "direct-http-conversation-id";
+    let cancelled = false;
+    registry.register(directId, {
+      abort: () => {
+        cancelled = true;
+      },
+    });
     const [httpRoute] = routeDefinitionsToHTTPRoutes([cancelRoute]);
     const url = new URL(`http://localhost/v1/conversations/${directId}/cancel`);
 
@@ -120,7 +126,7 @@ describe("POST /v1/conversations/:id/cancel", () => {
       cancelled: true,
       conversationId: directId,
     });
-    expect(cancelledId!).toBe(directId);
+    expect(cancelled).toBe(true);
   });
 
   test("route definition advertises the cancellation response body", () => {

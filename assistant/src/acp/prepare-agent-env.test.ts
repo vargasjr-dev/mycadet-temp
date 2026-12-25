@@ -22,6 +22,7 @@ import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { FailedDependencyError } from "../runtime/routes/errors.js";
 import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../security/credential-key.js";
@@ -35,16 +36,28 @@ import {
 } from "../tools/credentials/metadata-store.js";
 import { isObjectRecord } from "../util/object.js";
 import {
+  CLAUDE_OAUTH_CONFIG,
+  storeAcpClaudeToken,
+} from "./acp-claude-oauth.js";
+import {
   ACP_OAUTH_EXPIRES_AT_FIELD,
   ACP_OAUTH_REFRESH_TOKEN_FIELD,
   ACP_OAUTH_TOKEN_FIELD,
   ACP_SERVICE,
 } from "./acp-credentials.js";
-
-const ensureFreshAcpClaudeToken = mock(async () => {});
-mock.module("./claude-token-refresh.js", () => ({
-  ensureFreshAcpClaudeToken,
-}));
+async function expiringToken() {
+  await storeAcpClaudeToken({
+    accessToken: "sk-ant-oat-expiring",
+    refreshToken: "refresh-1",
+    expiresIn: 1,
+  });
+  const http = mockHttp();
+  http.on(CLAUDE_OAUTH_CONFIG.tokenExchangeUrl, () => ({
+    access_token: "sk-ant-oat-fresh",
+    expires_in: 3600,
+  }));
+  return http;
+}
 
 const mockLogWarn = mock((_fields: unknown, _msg: string) => {});
 
@@ -79,7 +92,6 @@ beforeEach(() => {
   _resetBackend();
   useMemorySecureKeys();
   mockLogWarn.mockClear();
-  ensureFreshAcpClaudeToken.mockClear();
 });
 
 afterEach(async () => {
@@ -140,11 +152,18 @@ describe("prepareAgentEnv — claude-agent-acp gating", () => {
     });
 
     expect(prepared.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("vault-AAA");
-    expect(ensureFreshAcpClaudeToken).toHaveBeenCalledTimes(1);
   });
 
-  test("renews the vault token before a spawn, not when a config override supplies one", async () => {
-    await seedVaultToken("vault-unused");
+  test("renews an expiring token before a spawn", async () => {
+    await expiringToken();
+    const prepared = await prepareAgentEnv({
+      command: "claude-agent-acp",
+      args: [],
+    });
+    expect(prepared.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat-fresh");
+  });
+  test("a config override skips renewal of an expiring vault token", async () => {
+    const http = await expiringToken();
 
     const prepared = await prepareAgentEnv({
       command: "claude-agent-acp",
@@ -153,7 +172,7 @@ describe("prepareAgentEnv — claude-agent-acp gating", () => {
     });
 
     expect(prepared.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("config-override");
-    expect(ensureFreshAcpClaudeToken).not.toHaveBeenCalled();
+    expect(http.calls()).toHaveLength(0);
   });
 
   test("injects only the access token; refresh material never reaches the child env", async () => {

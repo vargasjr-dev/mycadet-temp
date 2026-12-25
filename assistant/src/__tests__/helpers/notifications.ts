@@ -1,6 +1,7 @@
 import { afterEach } from "bun:test";
 
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 
 import { createDecision } from "../../notifications/decisions-store.js";
 import { createDelivery } from "../../notifications/deliveries-store.js";
@@ -128,4 +129,18 @@ export function useBackgroundTool(conversationId: string) {
       });
     },
   };
+}
+
+const fields = z.record(z.string(), z.unknown());
+export function recordedSignals(event?: string) {
+  return getDb()
+    .select()
+    .from(notificationEvents)
+    .all()
+    .filter((row) => !event || row.sourceEventName === event)
+    .map((row) => ({
+      ...row,
+      attentionHints: fields.parse(JSON.parse(row.attentionHintsJson)),
+      contextPayload: fields.parse(JSON.parse(row.payloadJson)),
+    }));
 }

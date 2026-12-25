@@ -1,73 +1,11 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
-import { mockHttp } from "../__tests__/requests-mock.js";
-
-// ---------------------------------------------------------------------------
-// Mutable mock state
-// ---------------------------------------------------------------------------
-
-let mockProvider: Record<string, unknown> | undefined;
-let mockConnection: Record<string, unknown> | undefined;
-let mockConnections:
-  | Array<Record<string, unknown> & { clientId?: string; accountInfo?: string }>
-  | undefined;
-let mockAccessToken: string | undefined;
-const seedCloud = useCloudIdentity();
-let syncManualTokenCalls: string[] = [];
-
-// ---------------------------------------------------------------------------
-// Module mocks (must precede imports of the module under test)
-// ---------------------------------------------------------------------------
-
-mock.module("./oauth-store.js", () => ({
-  getProvider: () => mockProvider,
-  getActiveConnections: (
-    _pk: string,
-    opts?: { clientId?: string; account?: string },
-  ) => {
-    // Default to the single mockConnection unless a test sets an explicit list.
-    const rows = mockConnections ?? (mockConnection ? [mockConnection] : []);
-    return rows.filter((row) => {
-      if (opts?.clientId && row.clientId !== opts.clientId) {
-        return false;
-      }
-      if (opts?.account && row.accountInfo !== opts.account) {
-        return false;
-      }
-      return true;
-    });
-  },
-}));
-
-import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
-
-// Pin an empty memory backend so transitive secure-key reads never touch the
-// keychain; the connection token itself arrives via the resolver mock above.
-useMemorySecureKeyMap();
-
-mock.module("./credential-token-resolver.js", () => ({
-  getConnectionAccessTokenResult: async () => ({
-    value: mockAccessToken,
-    unreachable: false,
-    key: "mock-key",
-  }),
-}));
-
-mock.module("./manual-token-connection.js", () => ({
-  syncManualTokenConnection: async (provider: string) => {
-    syncManualTokenCalls.push(provider);
-    if (provider === "telegram" && mockConnection?.provider === "telegram") {
-      mockConnection.accountInfo = "@example_bot";
-    }
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import the module under test (after all mocks are registered)
-// ---------------------------------------------------------------------------
-
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { getDb } from "../persistence/db-connection.js";
+import { oauthConnections } from "../persistence/schema/oauth.js";
+import { credentialKey } from "../security/credential-key.js";
 import {
   formatNoConnectionError,
   resolveEffectiveBaseUrl,
@@ -75,39 +13,31 @@ import {
   resolveOAuthConnectionWithMeta,
   resolveTokenHeader,
 } from "./connection-resolver.js";
+import { getConnectionByProvider } from "./oauth-store.js";
 import { UserOAuthConnection } from "./user-oauth-connection.js";
 
-/** Seed `services.<key>.mode` entries into the workspace config for real. */
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+const { keys, app, connect, seedProvider } = useOAuthConnections();
 
-function setupDefaults(): void {
-  mockProvider = {
-    provider: "google",
-    baseUrl: "https://gmail.googleapis.com/gmail/v1/users/me",
-    authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-  };
-  mockConnection = {
-    id: "conn-1",
-    provider: "google",
-    oauthAppId: "app-1",
-    accountInfo: "user@example.com",
-    grantedScopes: JSON.stringify(["scope-a", "scope-b"]),
-    status: "active",
-    clientId: "client-1",
-  };
-  mockAccessToken = "tok-valid";
-  mockConnections = undefined;
-  seedCloud("asst-123", "https://platform.example.com", "sk-test-key");
-  mockHttp().on("https://platform.example.com/", {
-    results: [{ id: "platform-conn-1", account_label: null }],
-  });
-  syncManualTokenCalls = [];
+function seed(
+  rows: { id: string; accountInfo: string; grantedScopes: string }[],
+) {
+  getDb().delete(oauthConnections).run();
+  rows.forEach((row, i) =>
+    connect({
+      ...row,
+      oauthAppId: "app-1",
+      provider: "google",
+      createdAt: 100 - i,
+      updatedAt: 100 - i,
+    }),
+  );
 }
-
-// ---------------------------------------------------------------------------
-// Tests
+function setupDefaults() {
+  app("google", "app-1", "client-1");
+  seed([
+    { id: "conn-1", accountInfo: "user@example.com", grantedScopes: "[]" },
+  ]);
+}
 // ---------------------------------------------------------------------------
 
 describe("resolveOAuthConnection", () => {
@@ -115,7 +45,7 @@ describe("resolveOAuthConnection", () => {
     setupDefaults();
   });
 
-  test("returns UserOAuthConnection when provider has no cloudServiceConfigKey", async () => {
+  test("returns UserOAuthConnection for a stored Google account", async () => {
     const result = await resolveOAuthConnection("google");
     expect(result).toBeInstanceOf(UserOAuthConnection);
     expect(result.id).toBe("conn-1");
@@ -139,30 +69,19 @@ describe("resolveOAuthConnection", () => {
   });
 
   test("reconciles manual-token providers before exact account lookup", async () => {
-    mockProvider = {
-      provider: "telegram",
-      baseUrl: "https://api.telegram.org",
-      authorizeUrl: "urn:manual-token",
-    };
-    mockConnection = {
-      id: "conn-telegram",
-      provider: "telegram",
-      oauthAppId: "app-telegram",
-      accountInfo: null,
-      grantedScopes: JSON.stringify([]),
-      status: "active",
-      clientId: "manual-config",
-    };
-    mockAccessToken = "telegram-test-token";
+    seedProvider("telegram");
+    keys[credentialKey("telegram", "bot_token")] = "telegram-test-token";
+    keys[credentialKey("telegram", "webhook_secret")] = "secret";
+    setConfig("telegram", { botUsername: "example_bot" });
 
     const result = await resolveOAuthConnection("telegram", {
       account: "@example_bot",
     });
 
-    expect(syncManualTokenCalls).toEqual(["telegram"]);
-    expect(mockConnection.accountInfo).toBe("@example_bot");
+    const stored = getConnectionByProvider("telegram");
+    expect(stored?.accountInfo).toBe("@example_bot");
     expect(result).toBeInstanceOf(UserOAuthConnection);
-    expect(result.id).toBe("conn-telegram");
+    expect(stored?.id).toBe(result.id);
   });
 });
 
@@ -180,7 +99,10 @@ describe("resolveOAuthConnection scope-awareness", () => {
   });
 
   test("rejects when granted scopes are known and missing the requirement", async () => {
-    mockConnection!.grantedScopes = JSON.stringify(CALENDAR_ONLY);
+    getDb()
+      .update(oauthConnections)
+      .set({ grantedScopes: JSON.stringify(CALENDAR_ONLY) })
+      .run();
 
     await expect(
       resolveOAuthConnection("google", { requiredScopes: [GMAIL_SCOPE] }),
@@ -188,7 +110,10 @@ describe("resolveOAuthConnection scope-awareness", () => {
   });
 
   test("treats full Gmail access as covering Gmail read access", async () => {
-    mockConnection!.grantedScopes = JSON.stringify([GMAIL_FULL_ACCESS_SCOPE]);
+    getDb()
+      .update(oauthConnections)
+      .set({ grantedScopes: JSON.stringify([GMAIL_FULL_ACCESS_SCOPE]) })
+      .run();
 
     const result = await resolveOAuthConnection("google", {
       requiredScopes: [GMAIL_SCOPE],
@@ -197,7 +122,10 @@ describe("resolveOAuthConnection scope-awareness", () => {
   });
 
   test("unknown granted scopes never block", async () => {
-    mockConnection!.grantedScopes = JSON.stringify([]);
+    getDb()
+      .update(oauthConnections)
+      .set({ grantedScopes: JSON.stringify([]) })
+      .run();
 
     const result = await resolveOAuthConnection("google", {
       requiredScopes: [GMAIL_SCOPE],
@@ -208,22 +136,20 @@ describe("resolveOAuthConnection scope-awareness", () => {
   test("picks an older scope-satisfying connection over a newer narrow one", async () => {
     // Newest first (matching the store's ordering): a Calendar-only row, then
     // an older row that carries the Gmail scope. The narrow row must not win.
-    mockConnections = [
+    seed([
       {
         id: "cal-only",
-        provider: "google",
+
         accountInfo: "user@example.com",
         grantedScopes: JSON.stringify(CALENDAR_ONLY),
-        status: "active",
       },
       {
         id: "full",
-        provider: "google",
+
         accountInfo: "user@example.com",
         grantedScopes: JSON.stringify(FULL_BUNDLE),
-        status: "active",
       },
-    ];
+    ]);
 
     const result = await resolveOAuthConnection("google", {
       requiredScopes: [GMAIL_SCOPE],
@@ -239,22 +165,20 @@ describe("resolveOAuthConnectionWithMeta multi-account visibility", () => {
   });
 
   test("multiple connections + no account surfaces ambiguity and the selected label", async () => {
-    mockConnections = [
+    seed([
       {
         id: "conn-personal",
-        provider: "google",
+
         accountInfo: "user@example.com",
         grantedScopes: JSON.stringify([]),
-        status: "active",
       },
       {
         id: "conn-work",
-        provider: "google",
+
         accountInfo: "work@example.com",
         grantedScopes: JSON.stringify([]),
-        status: "active",
       },
-    ];
+    ]);
 
     const { connection, ambiguous, allAccounts } =
       await resolveOAuthConnectionWithMeta("google");
@@ -267,15 +191,14 @@ describe("resolveOAuthConnectionWithMeta multi-account visibility", () => {
   });
 
   test("account passed disambiguates and clears the warning", async () => {
-    mockConnections = [
+    seed([
       {
         id: "conn-work",
-        provider: "google",
+
         accountInfo: "work@example.com",
         grantedScopes: JSON.stringify([]),
-        status: "active",
       },
-    ];
+    ]);
 
     const { ambiguous, connection } = await resolveOAuthConnectionWithMeta(
       "google",
@@ -301,22 +224,20 @@ describe("no-match error lists available accounts", () => {
   });
 
   test("names the provider's active accounts when the requested account misses", async () => {
-    mockConnections = [
+    seed([
       {
         id: "conn-personal",
-        provider: "google",
+
         accountInfo: "user@example.com",
         grantedScopes: JSON.stringify([]),
-        status: "active",
       },
       {
         id: "conn-work",
-        provider: "google",
+
         accountInfo: "other@example.org",
         grantedScopes: JSON.stringify([]),
-        status: "active",
       },
-    ];
+    ]);
 
     let message = "";
     try {
@@ -336,7 +257,7 @@ describe("no-match error lists available accounts", () => {
   });
 
   test("zero connections keeps the plain 'needs to be connected' shape", async () => {
-    mockConnections = [];
+    seed([]);
 
     let message = "";
     try {

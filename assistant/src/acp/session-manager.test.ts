@@ -14,7 +14,6 @@ import type { AssistantEvent } from "../api/index.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { acpSessionHistory } from "../persistence/schema/acp.js";
-import { installAcpConfigStub } from "./__tests__/helpers/acp-config-stub.js";
 import {
   clearHistory,
   insertHistoryRow,
@@ -306,7 +305,6 @@ const BUN_BIN = "/usr/local/bin/bun";
 /** Key the exec stub uses for the global install. */
 const BUN_ADD_KEY = `${BUN_BIN} add`;
 
-await installAcpConfigStub();
 const { AcpResumeError, AcpSessionManager, AcpSessionNotFoundError } =
   await import("./session-manager.js");
 // Imported dynamically (after the exec/which stubs above) so auto-install.js

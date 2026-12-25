@@ -1,37 +1,24 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { eq } from "drizzle-orm";
+
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { setCloudAssistantId } from "../config/env.js";
+import { getDb } from "../persistence/db-connection.js";
+import {
+  oauthConnections,
+  oauthProviders,
+} from "../persistence/schema/oauth.js";
+import { _resetRefreshBreakers } from "../security/token-manager.js";
 
 // ── Mutable state for mocks ──────────────────────────────────────────
 
+const { app } = useOAuthConnections();
 const secureKeyHandle = useFaultableSecureKeyMap();
 const secureKeyValues = secureKeyHandle.store;
-
-let mockProviders: Array<{
-  provider: string;
-  defaultScopes: string;
-  pingUrl: string | null;
-  pingMethod: string | null;
-  pingHeaders: string | null;
-  pingBody: string | null;
-  authorizeParams: string | null;
-  scopeSeparator: string | null;
-  cloudServiceConfigKey?: string;
-}> = [];
-
-let mockConnections: Map<
-  string,
-  Array<{
-    id: string;
-    provider: string;
-    accountInfo: string | null;
-    grantedScopes: string;
-    expiresAt: number | null;
-    hasRefreshToken: number;
-    status: string;
-  }>
-> = new Map();
 
 let mockFetchResponse: { ok: boolean; status: number } = {
   ok: true,
@@ -39,86 +26,10 @@ let mockFetchResponse: { ok: boolean; status: number } = {
 };
 let mockFetchThrows = false;
 
-// Per-test refresh outcome — drives the withValidToken mock.
-//   "ok"          → refresh succeeds (or wasn't needed); callback runs with token
-//   "refresh_failed" → refresh throws TokenExpiredError (revoked refresh token)
 type RefreshOutcome = "ok" | "refresh_failed";
 let mockRefreshOutcome: RefreshOutcome = "ok";
 
-// Cloud assistant-credential mock state. The verdict is what the cloud
-// answers about the stored assistant API key; `cloudClientAvailable` covers
-// the case where the client cannot be built at all.
 let assistantKeyVerdict: "valid" | "rejected" | "unknown" = "valid";
-let cloudClientAvailable = true;
-
-// ── Module mocks ─────────────────────────────────────────────────────
-
-mock.module("../oauth/oauth-store.js", () => ({
-  listProviders: () => mockProviders,
-  listActiveConnectionsByProvider: (provider: string) =>
-    mockConnections.get(provider) ?? [],
-  getProvider: (provider: string) =>
-    mockProviders.find((p) => p.provider === provider),
-  isProviderConnected: () => false,
-  // Needed by manual-token-connection.ts at import time — these aren't
-  // invoked in this test suite but must resolve so the module loads.
-  createConnection: () => {
-    throw new Error("createConnection not mocked");
-  },
-  deleteConnection: () => {
-    throw new Error("deleteConnection not mocked");
-  },
-  getConnectionByProvider: () => undefined,
-  updateConnection: () => {
-    throw new Error("updateConnection not mocked");
-  },
-  upsertApp: async () => {
-    throw new Error("upsertApp not mocked");
-  },
-}));
-
-class MockTokenExpiredError extends Error {
-  constructor(service: string, message?: string) {
-    super(message ?? `Token expired for "${service}"`);
-    this.name = "TokenExpiredError";
-  }
-}
-
-mock.module("../security/token-manager.js", () => ({
-  TokenExpiredError: MockTokenExpiredError,
-  withValidToken: async (
-    service: string,
-    callback: (token: string) => Promise<unknown>,
-    opts: { connectionId: string },
-  ) => {
-    if (mockRefreshOutcome === "refresh_failed") {
-      throw new MockTokenExpiredError(service);
-    }
-    const token =
-      secureKeyValues.get(
-        `oauth_connection/${opts.connectionId}/access_token`,
-      ) ?? "refreshed-token";
-    return callback(token);
-  },
-}));
-
-// The cloud assistant-credential check builds the real cloud client, so
-// the module is mocked to hand back the verdict the test seeds.
-mock.module("../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => {
-      if (!cloudClientAvailable) {
-        return null;
-      }
-      return {
-        cloudAssistantId: "test-assistant",
-        verifyCredential: async () => assistantKeyVerdict,
-      };
-    },
-  },
-}));
-
-// ── Import under test ────────────────────────────────────────────────
 
 const {
   checkAllCredentials,
@@ -127,8 +38,6 @@ const {
   _setFetchFn,
 } = await import("./credential-health-service.js");
 
-// Inject mock fetch via the test helper (Bun's global fetch can't be
-// overridden via globalThis assignment).
 _setFetchFn(async () => {
   if (mockFetchThrows) {
     throw new Error("Network error");
@@ -144,26 +53,28 @@ function addProvider(
     defaultScopes?: string[];
     pingUrl?: string | null;
     pingMethod?: string | null;
-    cloudServiceConfigKey?: string;
+
     authorizeParams?: Record<string, string>;
   },
 ) {
-  mockProviders.push({
-    provider,
-    defaultScopes: JSON.stringify(opts?.defaultScopes ?? []),
-    authorizeParams: opts?.authorizeParams
-      ? JSON.stringify(opts.authorizeParams)
-      : null,
-    scopeSeparator: " ",
-    pingUrl: opts?.pingUrl ?? null,
-    pingMethod: opts?.pingMethod ?? null,
-    pingHeaders: null,
-    pingBody: null,
-    // checkCloudProvider reads this field via OAuthProviderRow; the
-    // health-check code branches to the cloud path only when set AND
-    // when the corresponding config key's service mode is "managed".
-    cloudServiceConfigKey: opts?.cloudServiceConfigKey,
-  });
+  app(provider, "app-" + provider, "client");
+  secureKeyValues.set("oauth_app/app-" + provider + "/client_secret", "secret");
+  getDb()
+    .update(oauthProviders)
+    .set({
+      provider,
+      defaultScopes: JSON.stringify(opts?.defaultScopes ?? []),
+      authorizeParams: opts?.authorizeParams
+        ? JSON.stringify(opts.authorizeParams)
+        : null,
+      scopeSeparator: " ",
+      pingUrl: opts?.pingUrl ?? null,
+      pingMethod: opts?.pingMethod ?? null,
+      pingHeaders: null,
+      pingBody: null,
+    })
+    .where(eq(oauthProviders.provider, provider))
+    .run();
 }
 
 function addConnection(
@@ -176,17 +87,27 @@ function addConnection(
     accountInfo?: string | null;
   },
 ) {
-  const conns = mockConnections.get(provider) ?? [];
-  conns.push({
-    id,
-    provider,
-    accountInfo: opts?.accountInfo ?? `user@${provider}.com`,
-    grantedScopes: JSON.stringify(opts?.grantedScopes ?? []),
-    expiresAt: opts?.expiresAt ?? null,
-    hasRefreshToken: opts?.hasRefreshToken ? 1 : 0,
-    status: "active",
-  });
-  mockConnections.set(provider, conns);
+  getDb()
+    .insert(oauthConnections)
+    .values({
+      createdAt: 1,
+      updatedAt: 1,
+      oauthAppId: "app-" + provider,
+      id,
+      provider,
+      accountInfo: opts?.accountInfo ?? `user@${provider}.com`,
+      grantedScopes: JSON.stringify(opts?.grantedScopes ?? []),
+      expiresAt: opts?.expiresAt ?? null,
+      hasRefreshToken: opts?.hasRefreshToken ? 1 : 0,
+      status: "active",
+    })
+    .run();
+  if (opts?.hasRefreshToken) {
+    secureKeyValues.set(
+      "oauth_connection/" + id + "/refresh_token",
+      "refresh-token",
+    );
+  }
 }
 
 function setToken(connectionId: string, token = "mock-token") {
@@ -203,13 +124,32 @@ describe("credential-health-service", () => {
   beforeEach(() => {
     secureKeyValues.clear();
     secureKeyHandle.setUnreachableKey(undefined);
-    mockProviders = [];
-    mockConnections = new Map();
+    getDb().delete(oauthProviders).run();
+    _resetRefreshBreakers();
+    setConfig("cloud", { baseUrl: "https://platform.test" });
+    const http = mockHttp();
+    http.on("oauth2.googleapis.com/token", () =>
+      mockRefreshOutcome === "refresh_failed"
+        ? Response.json({ error: "invalid_grant" }, { status: 401 })
+        : { access_token: "refreshed", expires_in: 3600 },
+    );
+    http.on(
+      "/v1/assistants/",
+      () =>
+        new Response(null, {
+          status:
+            assistantKeyVerdict === "valid"
+              ? 200
+              : assistantKeyVerdict === "rejected"
+                ? 401
+                : 500,
+        }),
+    );
     mockFetchResponse = { ok: true, status: 200 };
     mockFetchThrows = false;
     mockRefreshOutcome = "ok";
     assistantKeyVerdict = "valid";
-    cloudClientAvailable = true;
+
     setCloudAssistantId(undefined);
   });
 
@@ -308,8 +248,6 @@ describe("credential-health-service", () => {
   });
 
   test("expired BYO token + successful refresh + 200 ping → healthy", async () => {
-    // The withValidToken mock returns "refreshed" by default; pingProvider
-    // sees a fresh token and the upstream returns 200.
     mockFetchResponse = { ok: true, status: 200 };
     addProvider("google", {
       pingUrl: "https://www.googleapis.com/oauth2/v2/userinfo",
@@ -384,10 +322,10 @@ describe("credential-health-service", () => {
   });
 
   test("returns missing_scopes when grantedScopes is subset of defaultScopes", async () => {
-    addProvider("slack", {
+    addProvider("scope-test", {
       defaultScopes: ["chat:write", "channels:read", "im:write"],
     });
-    addConnection("slack", "conn-1", {
+    addConnection("scope-test", "conn-1", {
       grantedScopes: ["chat:write"],
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -407,11 +345,11 @@ describe("credential-health-service", () => {
     // the user one, so its grant is compared against `user_scope`. Measuring
     // it against the bot `scope` parameter reports scopes that grant can never
     // hold: `channels:join` is bot-only and is never requested for the user.
-    addProvider("slack", {
+    addProvider("scope-test", {
       defaultScopes: ["channels:join", "chat:write", "search:read"],
       authorizeParams: { user_scope: "chat:write,search:read" },
     });
-    addConnection("slack", "conn-1", {
+    addConnection("scope-test", "conn-1", {
       grantedScopes: ["chat:write", "search:read"],
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -425,11 +363,11 @@ describe("credential-health-service", () => {
   test("still reports a user scope the installer did not grant", async () => {
     // Sensitivity check for the test above: comparing against `user_scope`
     // must keep catching a genuinely declined user scope, not pass everything.
-    addProvider("slack", {
+    addProvider("scope-test", {
       defaultScopes: ["channels:join", "chat:write", "search:read"],
       authorizeParams: { user_scope: "chat:write,search:read" },
     });
-    addConnection("slack", "conn-1", {
+    addConnection("scope-test", "conn-1", {
       grantedScopes: ["chat:write"],
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -486,13 +424,13 @@ describe("credential-health-service", () => {
 
   test("checks multiple providers and connections", async () => {
     addProvider("google");
-    addProvider("slack", {
+    addProvider("scope-test", {
       defaultScopes: ["chat:write", "channels:read"],
     });
 
     addConnection("google", "conn-g1");
     setToken("conn-g1");
-    addConnection("slack", "conn-s1", {
+    addConnection("scope-test", "conn-s1", {
       grantedScopes: ["chat:write", "channels:read"],
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     });
@@ -502,7 +440,7 @@ describe("credential-health-service", () => {
     expect(report.results).toHaveLength(2);
 
     const google = report.results.find((r) => r.provider === "google");
-    const slack = report.results.find((r) => r.provider === "slack");
+    const slack = report.results.find((r) => r.provider === "scope-test");
 
     // Google: token set, no expiry -> healthy
     expect(google!.status).toBe("healthy");
@@ -692,10 +630,12 @@ describe("credential-health-service", () => {
       expect((await assistantKeyResult())!.status).toBe("unreachable");
     });
 
-    test("is unreachable when the cloud client cannot be built", async () => {
+    test("is unreachable when the verification request fails", async () => {
       setCloudAssistantId("11111111-2222-4333-8444-555555555555");
       secureKeyValues.set(KEY, "stored-key");
-      cloudClientAvailable = false;
+      mockHttp().on("/v1/assistants/", () => {
+        throw new Error("offline");
+      });
 
       expect((await assistantKeyResult())!.status).toBe("unreachable");
     });

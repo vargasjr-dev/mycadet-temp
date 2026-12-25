@@ -1253,32 +1253,6 @@ describe("cloud-hosted bash auto-approval", () => {
   });
 });
 
-/**
- * Sentinel cell query the mocked builder returns. When set, the permission
- * checker must thread it into every gateway threshold read for the
- * invocation — including the non-interactive guardian background read.
- */
-let cellQueryOverride: Record<string, unknown> | undefined;
-
-// Falls through to the real builder when no sentinel is set. `mock.module` is
-// process-global, so a hard-coded return here would also be the builder other
-// test files see — and silently strip the channel coordinates their contexts
-// supply, depending on which registration loaded last. The real function is
-// captured by value first: `mock.module` swaps the module's exports in place,
-// so reading it through the namespace inside the factory would resolve to this
-// mock and recurse.
-const realCellQueryModule =
-  await import("../permissions/channel-permission-query.js");
-const realBuildCellQuery = realCellQueryModule.buildChannelPermissionCellQuery;
-const realEffectiveCellThreshold =
-  realCellQueryModule.effectiveChannelCellThreshold;
-mock.module("../permissions/channel-permission-query.js", () => ({
-  buildChannelPermissionCellQuery: (
-    ...args: Parameters<typeof realBuildCellQuery>
-  ) => cellQueryOverride ?? realBuildCellQuery(...args),
-  effectiveChannelCellThreshold: realEffectiveCellThreshold,
-}));
-
 // The mock defaults leave no cell at any cascade level, so the sensitive-tool
 // gate's capability floor stands on its own — these tests are about
 // fresh-approval promotion, not the channel matrix. `thresholdReads` records
@@ -1316,7 +1290,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
   beforeEach(() => {
     checkerRisk = "high";
     thresholdReaderMock.threshold = "medium";
-    cellQueryOverride = undefined;
+
     thresholdReadLog.length = 0;
   });
 
@@ -1346,7 +1320,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerRisk = RiskLevel.Medium;
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
-    cellQueryOverride = {
+    const cellQuery = {
       adapter: "slack",
       channelType: "dm",
       channelExternalId: "C123",
@@ -1357,7 +1331,13 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     await executor.execute(
       "bash",
       { command: "echo hello" },
-      makeApprovalContext({ isInteractive: false, trustClass: "guardian" }),
+      makeApprovalContext({
+        isInteractive: false,
+        trustClass: "guardian",
+        executionChannel: "slack",
+        channelPermissionChannelId: "C123",
+        channelConversationType: "dm",
+      }),
     );
 
     // Both threshold reads happen on this path — the provenance snapshot and
@@ -1368,7 +1348,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     // invocation carries the cell query. One cell-less read is a bypass.
     expect(thresholdReadLog.length).toBeGreaterThanOrEqual(2);
     for (const read of thresholdReadLog) {
-      expect(read.cellQuery).toEqual(cellQueryOverride);
+      expect(read.cellQuery).toEqual(cellQuery);
     }
   });
 

@@ -1,4 +1,12 @@
 import {
+  finishMigrations,
+  resetReadinessForTest,
+} from "../../daemon/daemon-readiness.js";
+beforeEach(() => {
+  finishMigrations();
+});
+afterEach(resetReadinessForTest);
+import {
   afterEach,
   beforeEach,
   describe,
@@ -109,15 +117,9 @@ const deleteRoute = ROUTES.find(
   (r) => r.method === "DELETE" && r.endpoint === "secrets",
 )!;
 
-let scrubbedValues: string[] = [];
+import { seedSecret } from "../../__tests__/helpers/conversation-history.js";
+let transcript: () => string;
 let anthropicKeyValid: boolean;
-
-mock.module("../../daemon/credential-transcript-scrub.js", () => ({
-  scrubStoredCredentialFromTranscripts: mock(async (value: string) => {
-    scrubbedValues.push(value);
-    return { dbMessagesScrubbed: 0, residentMessagesScrubbed: 0 };
-  }),
-}));
 
 function addAcpOauthToken(value: string) {
   return addRoute.handler({
@@ -467,7 +469,7 @@ describe("secret routes cloud proxy registry sync", () => {
  *
  * A provider API key stored via `assistant keys set` / the secrets API may
  * already sit in recent transcripts. Validates that the route:
- *   - scrubs the stored value exactly once, immediately after the
+ *   - scrubs the stored value, immediately after the
  *     secure-store write
  *   - never scrubs when validation rejects the request (nothing was stored)
  */
@@ -477,12 +479,12 @@ const API_KEY_VALUE = "test-api-key-value-1234567890";
 describe("secrets_add api_key transcript scrub", () => {
   beforeEach(() => {
     secureKeyStore.clear();
-    scrubbedValues = [];
+    transcript = seedSecret(API_KEY_VALUE);
     anthropicKeyValid = true;
     providerRefreshCalls = 0;
   });
 
-  test("a successful api_key set scrubs the stored value exactly once", async () => {
+  test("a successful api_key set scrubs the stored value", async () => {
     const refresh = spyOn(registry, "initializeProviders");
     try {
       const result = await addRoute.handler({
@@ -495,7 +497,7 @@ describe("secrets_add api_key transcript scrub", () => {
       expect(secureKeyStore.get(credentialKey("fireworks", "api_key"))).toBe(
         API_KEY_VALUE,
       );
-      expect(scrubbedValues).toEqual([API_KEY_VALUE]);
+      expect(transcript()).not.toContain(API_KEY_VALUE);
       // The provider refresh still happens after the scrub.
       expect(refresh).toHaveBeenCalledTimes(1);
     } finally {
@@ -515,7 +517,7 @@ describe("secrets_add api_key transcript scrub", () => {
     ).rejects.toBeInstanceOf(BadRequestError);
 
     expect(secureKeyStore.size).toBe(0);
-    expect(scrubbedValues).toEqual([]);
+    expect(transcript()).toContain(API_KEY_VALUE);
   });
 
   test("a provider-validation failure stores nothing and never triggers a scrub", async () => {
@@ -532,7 +534,7 @@ describe("secrets_add api_key transcript scrub", () => {
       }),
     );
     expect(secureKeyStore.size).toBe(0);
-    expect(scrubbedValues).toEqual([]);
+    expect(transcript()).toContain(API_KEY_VALUE);
   });
 });
 
@@ -541,12 +543,12 @@ const CREDENTIAL_VALUE = "synthetic-credential-value-0987654321";
 describe("secrets_add credential transcript scrub", () => {
   beforeEach(() => {
     secureKeyStore.clear();
-    scrubbedValues = [];
+    transcript = seedSecret(CREDENTIAL_VALUE);
     anthropicKeyValid = true;
     providerRefreshCalls = 0;
   });
 
-  test("a successful credential set scrubs the stored value exactly once", async () => {
+  test("a successful credential set scrubs the stored value", async () => {
     const result = await addRoute.handler({
       body: {
         type: "credential",
@@ -559,7 +561,7 @@ describe("secrets_add credential transcript scrub", () => {
     expect(secureKeyStore.get(credentialKey("github", "api_token"))).toBe(
       CREDENTIAL_VALUE,
     );
-    expect(scrubbedValues).toEqual([CREDENTIAL_VALUE]);
+    expect(transcript()).not.toContain(CREDENTIAL_VALUE);
   });
 
   test("an unknown cadet credential is rejected and never triggers a scrub", async () => {
@@ -574,7 +576,7 @@ describe("secrets_add credential transcript scrub", () => {
     ).rejects.toBeInstanceOf(BadRequestError);
 
     expect(secureKeyStore.size).toBe(0);
-    expect(scrubbedValues).toEqual([]);
+    expect(transcript()).toContain(CREDENTIAL_VALUE);
   });
 
   test("a malformed credential name is rejected and never triggers a scrub", async () => {
@@ -589,6 +591,6 @@ describe("secrets_add credential transcript scrub", () => {
     ).rejects.toBeInstanceOf(BadRequestError);
 
     expect(secureKeyStore.size).toBe(0);
-    expect(scrubbedValues).toEqual([]);
+    expect(transcript()).toContain(CREDENTIAL_VALUE);
   });
 });

@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { initializeDb } from "../persistence/db-init.js";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -79,15 +80,12 @@ mock.module("../daemon/process-message.js", () => ({
   resolveTurnInterface: (i: string) => i,
 }));
 
-mock.module("../persistence/conversation-key-store.js", () => ({
-  getOrCreateConversation: () => ({ conversationId: "conv-1" }),
-}));
-
 // The preload's workspace is where getSignalsDir() resolves <workspace>/signals.
 const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
 const signalsDir = join(signalsRoot, "signals");
 mkdirSync(signalsDir, { recursive: true });
 
+await initializeDb();
 const { handleUserMessageSignal } = await import("./user-message.js");
 
 // ---------------------------------------------------------------------------

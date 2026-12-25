@@ -1,3 +1,9 @@
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
+const { seedProvider } = useOAuthConnections();
+beforeEach(() => {
+  seedProvider("stripe_link", "https://api.link.com");
+  seedProvider("google", "https://www.googleapis.com");
+});
 /**
  * Wire-level tests for the OAuth passthrough proxy route.
  *
@@ -65,20 +71,6 @@ const userConnection: OAuthConnection = {
 };
 
 // ── Module mocks ────────────────────────────────────────────────────────────
-
-const providerLookups: string[] = [];
-mock.module("../../oauth/oauth-store.js", () => ({
-  getProvider: (provider: string) => {
-    providerLookups.push(provider);
-    if (provider === "stripe_link") {
-      return { provider, baseUrl: "https://api.link.com" };
-    }
-    if (provider === "google") {
-      return { provider, baseUrl: "https://www.googleapis.com" };
-    }
-    return undefined;
-  },
-}));
 
 interface ResolverCall {
   provider: string;
@@ -228,7 +220,6 @@ beforeEach(() => {
   requestError = undefined;
   resolverError = undefined;
   resolverCalls.length = 0;
-  providerLookups.length = 0;
   resolution = {
     connection: userConnection,
     ambiguous: false,
@@ -405,7 +396,6 @@ describe("body passthrough", () => {
     expect(req.baseUrl).toBeUndefined();
     expect(req.headers?.["content-type"]).toBe("message/rfc822");
     expect(requireBuffer(req.body).toString("utf8")).toBe(rfc822);
-    expect(providerLookups).toContain("google");
   });
 
   test("forwards a Gmail multipart/related upload with the boundary intact", async () => {
@@ -683,7 +673,6 @@ describe("grant binding", () => {
     expect(response.status).toBe(403);
     expect((await envelope(response)).error.code).toBe("FORBIDDEN");
     expect(resolverCalls).toHaveLength(0);
-    expect(providerLookups).toHaveLength(0);
     expect(captured).toBeUndefined();
   }
 

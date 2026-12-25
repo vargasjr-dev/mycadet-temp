@@ -1,3 +1,9 @@
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 import { execSync } from "node:child_process";
 import { resolve } from "node:path";
 import {
@@ -57,20 +63,6 @@ import {
  * or the secret on a non-DM route does not.
  */
 
-const emitSignalCalls: Array<Record<string, unknown>> = [];
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: Record<string, unknown>) => {
-    emitSignalCalls.push(params);
-    return {
-      signalId: "mock-signal-id",
-      deduplicated: false,
-      dispatched: true,
-      reason: "mock",
-      deliveryResults: [],
-    };
-  },
-}));
-
 const deliverReplyCalls: Array<{
   url: string;
   payload: Record<string, unknown>;
@@ -108,7 +100,7 @@ const GUILD_REPLY_CALLBACK =
 
 function resetState(): void {
   sim.reset();
-  emitSignalCalls.length = 0;
+  clearSignals();
   deliverReplyCalls.length = 0;
   withdrawCalls.length = 0;
 }
@@ -354,7 +346,7 @@ describe("Discord access-request decisions stay out of the guild channel", () =>
       },
     });
 
-    const decisionSignals = emitSignalCalls.filter(
+    const decisionSignals = recordedSignals().filter(
       (c) => c.sourceEventName === "ingress.trusted_contact.guardian_decision",
     );
     expect(decisionSignals).toHaveLength(1);
@@ -1044,7 +1036,7 @@ describe("Trusted contact lifecycle", () => {
     db.run("DELETE FROM contacts");
     resetGatewayAclStore();
     sim.reset();
-    emitSignalCalls.length = 0;
+    clearSignals();
     deliverReplyCalls.length = 0;
   }
 
@@ -1145,11 +1137,11 @@ describe("Trusted contact lifecycle", () => {
       // A denial emits exactly one lifecycle signal — guardian_decision with
       // decision: "denied". A second event for the same verdict would escape
       // dedupe (distinct keys) and duplicate the guardian-facing notification.
-      const guardianDecisionSignals = emitSignalCalls.filter(
+      const guardianDecisionSignals = recordedSignals().filter(
         (c) =>
           c.sourceEventName === "ingress.trusted_contact.guardian_decision",
       );
-      const deniedSignals = emitSignalCalls.filter(
+      const deniedSignals = recordedSignals().filter(
         (c) => c.sourceEventName === "ingress.trusted_contact.denied",
       );
 
@@ -1231,11 +1223,11 @@ describe("Trusted contact lifecycle", () => {
       // guardian_decision should NOT fire at approval time when verification
       // is still pending — it would cause the notification pipeline to send a
       // premature "approved" message to the guardian's chat.
-      const guardianDecisionSignals = emitSignalCalls.filter(
+      const guardianDecisionSignals = recordedSignals().filter(
         (c) =>
           c.sourceEventName === "ingress.trusted_contact.guardian_decision",
       );
-      const verificationSentSignals = emitSignalCalls.filter(
+      const verificationSentSignals = recordedSignals().filter(
         (c) =>
           c.sourceEventName === "ingress.trusted_contact.verification_sent",
       );
@@ -1256,7 +1248,7 @@ describe("Trusted contact lifecycle", () => {
       );
 
       // Should NOT emit denied signal
-      const deniedSignals = emitSignalCalls.filter(
+      const deniedSignals = recordedSignals().filter(
         (c) => c.sourceEventName === "ingress.trusted_contact.denied",
       );
       expect(deniedSignals.length).toBe(0);
@@ -1307,7 +1299,7 @@ describe("Trusted contact lifecycle", () => {
 
       await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
 
-      const signals = emitSignalCalls.filter(
+      const signals = recordedSignals().filter(
         (c) =>
           typeof c.dedupeKey === "string" && c.dedupeKey.includes(approval.id),
       );
@@ -1381,7 +1373,7 @@ describe("Trusted contact lifecycle", () => {
 
       await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
 
-      const guardianDecisionSignals = emitSignalCalls.filter(
+      const guardianDecisionSignals = recordedSignals().filter(
         (c) =>
           c.sourceEventName === "ingress.trusted_contact.guardian_decision",
       );
@@ -1426,7 +1418,7 @@ describe("Trusted contact lifecycle", () => {
       await handleChannelInbound(verifyReq, undefined, TEST_BEARER_TOKEN);
 
       // Should NOT emit the trusted_contact.activated signal
-      const activatedSignals = emitSignalCalls.filter(
+      const activatedSignals = recordedSignals().filter(
         (c) => c.sourceEventName === "ingress.trusted_contact.activated",
       );
       expect(activatedSignals.length).toBe(0);

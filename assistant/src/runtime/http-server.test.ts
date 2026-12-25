@@ -96,18 +96,10 @@ const addRuleCalls: Array<{
 // ---------------------------------------------------------------------------
 // Module mocks for direct-import deps used by conversation-routes ROUTES
 // ---------------------------------------------------------------------------
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+const registry = useConversationRegistry();
 let _approvalGenerator: unknown;
 let _conversationFactory: (() => Conversation) | undefined;
-
-mock.module("../daemon/conversation-registry.js", () => ({
-  findConversation: () => {
-    // Return the current test session for any conversation ID lookup.
-    if (!_conversationFactory) {
-      return undefined;
-    }
-    return _conversationFactory();
-  },
-}));
 
 mock.module("../daemon/conversation-store.js", () => ({
   getOrCreateConversation: async () => {
@@ -320,6 +312,8 @@ describe("standalone approval endpoints — HTTP layer", () => {
     conversationFactory: () => Conversation,
   ): Promise<void> {
     _conversationFactory = conversationFactory;
+    registry.register("conv-1", conversationFactory());
+    registry.register("conv-auto", conversationFactory());
     port = 20000 + Math.floor(Math.random() * 1000);
     server = new RuntimeHttpServer({
       port,
@@ -1852,6 +1846,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       denyAllPendingConfirmationsMock,
       handleConfirmationResponseMock,
     } = makePendingApprovalConversation(requestId, false);
+    registry.register(conversationId, conversation);
 
     pendingInteractions.register(requestId, {
       conversationId,
@@ -1907,6 +1902,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       denyAllPendingConfirmationsMock,
       handleConfirmationResponseMock,
     } = makePendingApprovalConversation(requestId, false);
+    registry.register(conversationId, conversation);
 
     pendingInteractions.register(requestId, {
       conversationId,
@@ -1970,6 +1966,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       denyAllPendingConfirmationsMock,
       handleConfirmationResponseMock,
     } = makePendingApprovalConversation(requestId, true);
+    registry.register(conversationId, conversation);
 
     pendingInteractions.register(requestId, {
       conversationId,
@@ -2025,6 +2022,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       denyAllPendingConfirmationsMock,
       handleConfirmationResponseMock,
     } = makePendingApprovalConversation(requestId, true, { queueDepth: 2 });
+    registry.register(conversationId, conversation);
 
     pendingInteractions.register(requestId, {
       conversationId,
@@ -2080,6 +2078,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       denyAllPendingConfirmationsMock,
       handleConfirmationResponseMock,
     } = makePendingApprovalConversation(requestId, false);
+    registry.register(conversationId, conversation);
 
     pendingInteractions.register(requestId, {
       conversationId,

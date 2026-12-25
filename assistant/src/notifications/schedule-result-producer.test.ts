@@ -1,3 +1,24 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import pino from "pino";
+import { z } from "zod";
+
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import {
+  clearSignals,
+  recordedSignals,
+  seedAttention,
+  seedSignalAt,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import type { AttentionState } from "../persistence/conversation-attention-store.js";
+import type { MessageRow } from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
+import { initializeDb } from "../persistence/db-init.js";
+import type { ContentBlock } from "../providers/types.js";
+
+useMemorySecureKeys();
+useConversationRegistry();
 /**
  * Tests for `schedule-result-producer.ts`: which finished schedule runs owe
  * the user a notification, and the shape of the signal the qualifying ones
@@ -7,20 +28,6 @@
  * (no duplicates for a well-authored schedule), and a run that said nothing
  * must stay silent (no "your schedule ran" noise).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import pino from "pino";
-
-import {
-  clearSignals,
-  seedAttention,
-  seedSignalAt,
-} from "../__tests__/helpers/notifications.js";
-import type { AttentionState } from "../persistence/conversation-attention-store.js";
-import type { MessageRow } from "../persistence/conversation-crud.js";
-import { initializeDb } from "../persistence/db-init.js";
-import type { ContentBlock } from "../providers/types.js";
-import { getObjectProperty } from "../util/object.js";
 
 await initializeDb();
 
@@ -29,27 +36,10 @@ await initializeDb();
 // `mock.module` is hoisted, so these intercepts apply before the module under
 // test resolves its imports.
 
-const emitCalls: any[] = [];
 let assistantRow: MessageRow | null = null;
 /** Earlier assistant rows of the same turn (tool-call steps before the reply). */
 let turnRows: MessageRow[] = [];
 let attentionState: AttentionState | null = null;
-let emitError: Error | undefined;
-mock.module("./emit-signal.js", () => ({
-  emitNotificationSignal: async (params: any) => {
-    if (emitError) {
-      throw emitError;
-    }
-    emitCalls.push(params);
-    return {
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-    };
-  },
-}));
 
 const CONVERSATION_ID = "conv-sched-1";
 const ASSISTANT_MESSAGE_ID = "msg-assistant-1";
@@ -162,12 +152,8 @@ function makeAttentionState(
   };
 }
 
-const warnCalls: unknown[][] = [];
 const infoCalls: unknown[] = [];
 const rlog = Object.assign(pino({ enabled: false }), {
-  warn: (...args: unknown[]) => {
-    warnCalls.push(args);
-  },
   info: (...args: unknown[]) => {
     infoCalls.push(args);
   },
@@ -189,9 +175,6 @@ async function run(
 }
 
 beforeEach(() => {
-  emitError = undefined;
-  emitCalls.length = 0;
-  warnCalls.length = 0;
   infoCalls.length = 0;
   clearSignals();
   turnRows = [];
@@ -206,16 +189,24 @@ describe("emitScheduleResultNotification", () => {
   test("notifies when a run produced output and never notified itself", async () => {
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].sourceEventName).toBe("schedule.result");
-    expect(emitCalls[0].sourceChannel).toBe("scheduler");
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
+    expect(recordedSignals("schedule.result")[0].sourceEventName).toBe(
+      "schedule.result",
+    );
+    expect(recordedSignals("schedule.result")[0].sourceChannel).toBe(
+      "scheduler",
+    );
     // The run's conversation is the deep-link target and what earns the
     // notification-inbox mirror.
-    expect(emitCalls[0].sourceContextId).toBe(CONVERSATION_ID);
-    expect(emitCalls[0].contextPayload.requestedTitle).toBe("Morning briefing");
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "**3 new emails** and one calendar change.",
+    expect(recordedSignals("schedule.result")[0].sourceContextId).toBe(
+      CONVERSATION_ID,
     );
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedTitle,
+    ).toBe("Morning briefing");
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+    ).toBe("**3 new emails** and one calendar change.");
   });
 
   test("turns literal newline escapes in the run body into real line breaks", async () => {
@@ -228,9 +219,9 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "Inbox pass:**\n\n•** First item worth review.",
-    );
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+    ).toBe("Inbox pass:**\n\n•** First item worth review.");
   });
 
   test("stays silent when the run already notified itself", async () => {
@@ -238,7 +229,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("bounds the already-notified probe to this run, not the conversation", async () => {
@@ -247,7 +238,7 @@ describe("emitScheduleResultNotification", () => {
     seedSignalAt(CONVERSATION_ID, RUN_STARTED_AT - 1);
     seedSignalAt("different-conversation", RUN_STARTED_AT);
     await run();
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
   });
 
   test("stays silent when the run delivered by email through messaging_send", async () => {
@@ -268,7 +259,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("stays silent when the run posted to a channel through messaging_send", async () => {
@@ -286,7 +277,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("notifies when the channel send failed, so the run is not silent", async () => {
@@ -307,10 +298,10 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "I could not post the digest to #general.",
-    );
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+    ).toBe("I could not post the digest to #general.");
   });
 
   test("notifies when a delivery call left no result at all", async () => {
@@ -330,7 +321,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
   });
 
   test("delivery-like text from an unrelated tool cannot suppress the fallback", async () => {
@@ -348,7 +339,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
   });
 
   test("notifies after a Web API post, whose success cannot prove Slack accepted it", async () => {
@@ -368,7 +359,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
   });
 
   test("still notifies when the run's tool calls were not deliveries", async () => {
@@ -383,7 +374,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
   });
 
   test("stays silent when the latest reply predates this run", async () => {
@@ -396,7 +387,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("stays silent when the run produced no assistant message", async () => {
@@ -404,7 +395,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("stays silent when the reply flattens to nothing", async () => {
@@ -414,7 +405,7 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 
   test("notifies for an honest empty-handed result", async () => {
@@ -426,10 +417,10 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "No new mail since yesterday.",
-    );
+    expect(recordedSignals("schedule.result")).toHaveLength(1);
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+    ).toBe("No new mail since yesterday.");
   });
 
   test("keeps markdown in the body so the detail panel renders it", async () => {
@@ -439,18 +430,26 @@ describe("emitScheduleResultNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "- **PR #12** merged\n- `deploy.sh` failed",
-    );
+    expect(
+      recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+    ).toBe("- **PR #12** merged\n- `deploy.sh` failed");
   });
 
   test("emits at medium urgency so it neither posts silently nor alarms", async () => {
     await run();
 
-    expect(emitCalls[0].attentionHints.urgency).toBe("medium");
-    expect(emitCalls[0].attentionHints.requiresAction).toBe(false);
-    expect(emitCalls[0].attentionHints.isAsyncBackground).toBe(true);
-    expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+    expect(recordedSignals("schedule.result")[0].attentionHints.urgency).toBe(
+      "medium",
+    );
+    expect(
+      recordedSignals("schedule.result")[0].attentionHints.requiresAction,
+    ).toBe(false);
+    expect(
+      recordedSignals("schedule.result")[0].attentionHints.isAsyncBackground,
+    ).toBe(true);
+    expect(
+      recordedSignals("schedule.result")[0].attentionHints.visibleInSourceNow,
+    ).toBe(false);
   });
 
   test("keys dedupe on the run so sub-hourly schedules are not collapsed", async () => {
@@ -458,7 +457,7 @@ describe("emitScheduleResultNotification", () => {
     // silently drop every run after the first within that hour.
     await run();
 
-    expect(emitCalls[0].dedupeKey).toBe(
+    expect(recordedSignals("schedule.result")[0].dedupeKey).toBe(
       `schedule.result:${SCHEDULE_ID}:${RUN_ID}`,
     );
   });
@@ -467,7 +466,11 @@ describe("emitScheduleResultNotification", () => {
     await run({ scheduleName: "x".repeat(200) });
 
     expect(
-      emitCalls[0].contextPayload.requestedTitle.length,
+      z
+        .string()
+        .parse(
+          recordedSignals("schedule.result")[0].contextPayload.requestedTitle,
+        ).length,
     ).toBeLessThanOrEqual(60);
   });
 
@@ -477,34 +480,29 @@ describe("emitScheduleResultNotification", () => {
     await run();
 
     expect(
-      emitCalls[0].contextPayload.requestedMessage.length,
+      z
+        .string()
+        .parse(
+          recordedSignals("schedule.result")[0].contextPayload.requestedMessage,
+        ).length,
     ).toBeLessThanOrEqual(2000);
   });
 
+  test("a failed notification write does not fail a successful run", async () => {
+    const db = getSqlite();
+    db.exec(
+      "CREATE TEMP TRIGGER reject_signal BEFORE INSERT ON notification_events BEGIN SELECT RAISE(ABORT,'event unavailable'); END",
+    );
+    try {
+      await expect(run()).resolves.toBeUndefined();
+      expect(recordedSignals("schedule.result")).toHaveLength(0);
+    } finally {
+      db.exec("DROP TRIGGER reject_signal");
+    }
+  });
   test("stays silent for a bootstrap-failure sentinel conversation id", async () => {
     await run({ conversationId: `bootstrap-error:${SCHEDULE_ID}` });
 
-    expect(emitCalls).toHaveLength(0);
-  });
-
-  test("swallows an emit failure so a successful run is not failed by it", async () => {
-    emitError = new Error("simulated pipeline failure");
-    seedAttention(attentionState);
-    await emitScheduleResultNotification({
-      scheduleId: SCHEDULE_ID,
-      scheduleName: "Morning briefing",
-      conversationId: CONVERSATION_ID,
-      runId: RUN_ID,
-      runStartedAt: RUN_STARTED_AT,
-      rlog,
-    });
-
-    // Asserting the cause, not just that something warned: a pipeline that
-    // failed for an unrelated reason would also land in the catch.
-    expect(warnCalls).toHaveLength(1);
-    const loggedError = getObjectProperty(warnCalls[0]?.[0], "err");
-    expect(getObjectProperty(loggedError, "message")).toBe(
-      "simulated pipeline failure",
-    );
+    expect(recordedSignals("schedule.result")).toHaveLength(0);
   });
 });

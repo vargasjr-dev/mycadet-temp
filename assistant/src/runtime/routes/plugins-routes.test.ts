@@ -98,12 +98,6 @@ import type {
 } from "../../cli/lib/search-plugins.js";
 import { PluginCatalogUnavailableError } from "../../cli/lib/search-plugins.js";
 import {
-  InvalidPluginNameError as ToggleInvalidPluginNameError,
-  PluginAlreadyInStateException,
-  PluginDirectoryNotFoundError,
-  type TogglePluginResult,
-} from "../../cli/lib/toggle-plugin.js";
-import {
   PluginNotInstalledError,
   type UninstallPluginOptions,
   type UninstallPluginResult,
@@ -141,15 +135,20 @@ mock.module("../../cli/lib/list-installed-plugins.js", () => ({
   listInstalledPlugins: () => installedFixture,
 }));
 
-// Set of plugin dir names carrying a `.disabled` sentinel. Tests populate it to
-// mark a plugin disabled; the real check reads the workspace filesystem, so we
-// substitute an in-memory set to keep the route's `enabled` projection
-// deterministic and decoupled from disk.
-const disabledFixture = new Set<string>();
-
-mock.module("../../plugins/disabled-state.js", () => ({
-  isPluginDisabled: (name: string) => disabledFixture.has(name),
-}));
+import { isPluginDisabled } from "../../plugins/disabled-state.js";
+const toggleFixtures: string[] = [];
+function installToggleFixture(name: string, disabled: boolean) {
+  const dir = makePluginDir(name);
+  toggleFixtures.push(dir);
+  if (disabled) {
+    writeFileSync(join(dir, ".disabled"), "");
+  }
+}
+afterEach(() => {
+  for (const dir of toggleFixtures.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 // Mock the catalog cache: `getCatalogSpy` records every invocation and
 // returns the (unfiltered) catalog the route then filters in memory via the
@@ -274,26 +273,6 @@ mock.module("../../cli/lib/diff-plugin.js", () => ({
   diffPlugin: diffSpy,
 }));
 
-// Mock the toggle-plugin lib. `enablePlugin` / `disablePlugin` flip a
-// `.disabled` sentinel on disk in production; here we spy on them so the
-// route's broadcast + error mapping is the wiring under test. The error
-// classes pass through real so the handler's `instanceof` checks resolve to
-// the same classes the spies throw.
-const enablePluginSpy = mock((_name: string): TogglePluginResult => {
-  throw new Error("enablePluginSpy default impl not configured");
-});
-const disablePluginSpy = mock((_name: string): TogglePluginResult => {
-  throw new Error("disablePluginSpy default impl not configured");
-});
-
-mock.module("../../cli/lib/toggle-plugin.js", () => ({
-  InvalidPluginNameError: ToggleInvalidPluginNameError,
-  PluginAlreadyInStateException,
-  PluginDirectoryNotFoundError,
-  disablePlugin: disablePluginSpy,
-  enablePlugin: enablePluginSpy,
-}));
-
 // Spy on the plugin-schedule reconcile so a toggle cannot silently go back
 // to poking it from the route. Enable and disable both await the source
 // reconcile, which converges schedules itself.
@@ -416,7 +395,6 @@ function pluginEntry(
 
 beforeEach(() => {
   installedFixture = [];
-  disabledFixture.clear();
 });
 
 describe("GET /v1/plugins", () => {
@@ -590,7 +568,7 @@ describe("GET /v1/plugins", () => {
       pluginEntry({ name: "on" }),
     ];
     // Only `off` carries the sentinel; `on` has none.
-    disabledFixture.add("off");
+    installToggleFixture("off", true);
 
     const byId = new Map(
       (await invoke()).plugins.map((p) => [p.id, p.enabled]),
@@ -2472,17 +2450,6 @@ describe("POST /v1/plugins/:name/diff", () => {
 // POST /v1/plugins/:name/enable | disable (toggle)
 // ---------------------------------------------------------------------------
 
-function toggleResult(
-  name: string,
-  action: "enable" | "disable",
-): TogglePluginResult {
-  return {
-    name,
-    action,
-    sentinelPath: `/workspace/.cadet/plugins/${name}/.disabled`,
-  };
-}
-
 async function invokeEnable(
   args: RouteHandlerArgs = {},
 ): Promise<{ ok: boolean }> {
@@ -2507,14 +2474,13 @@ function expectPluginsListBroadcast(): void {
 
 describe("POST /v1/plugins/:name/enable", () => {
   beforeEach(() => {
-    enablePluginSpy.mockReset();
     broadcastMessageSpy.mockReset();
     reconcilePluginSchedulesSpy.mockClear();
     reconcilePluginSourcesNowSpy.mockClear();
   });
 
   test("awaits the source reconcile so a boot-disabled plugin activates before the route returns", async () => {
-    enablePluginSpy.mockImplementation((name) => toggleResult(name, "enable"));
+    installToggleFixture("simple-memory", true);
 
     await invokeEnable({ pathParams: { name: "simple-memory" } });
 
@@ -2528,10 +2494,6 @@ describe("POST /v1/plugins/:name/enable", () => {
   });
 
   test("a failed toggle does not run the source reconcile", async () => {
-    enablePluginSpy.mockImplementation((name) => {
-      throw new PluginDirectoryNotFoundError(name);
-    });
-
     await expect(
       invokeEnable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
@@ -2539,19 +2501,19 @@ describe("POST /v1/plugins/:name/enable", () => {
   });
 
   test("enables the plugin and broadcasts sync_changed(plugins:list)", async () => {
-    enablePluginSpy.mockImplementation((name) => toggleResult(name, "enable"));
+    installToggleFixture("simple-memory", true);
 
     const result = await invokeEnable({
       pathParams: { name: "simple-memory" },
     });
 
     expect(result).toEqual({ ok: true });
-    expect(enablePluginSpy.mock.calls[0]?.[0]).toBe("simple-memory");
+    expect(isPluginDisabled("simple-memory")).toBe(false);
     expectPluginsListBroadcast();
   });
 
   test("threads x-cadet-client-id into the published event's originClientId", async () => {
-    enablePluginSpy.mockImplementation((name) => toggleResult(name, "enable"));
+    installToggleFixture("simple-memory", true);
 
     await invokeEnable({
       pathParams: { name: "simple-memory" },
@@ -2568,7 +2530,7 @@ describe("POST /v1/plugins/:name/enable", () => {
   });
 
   test("a broadcast failure does not fail a successful toggle", async () => {
-    enablePluginSpy.mockImplementation((name) => toggleResult(name, "enable"));
+    installToggleFixture("simple-memory", true);
     // The sentinel was already flipped; a hub throw AFTER that must not surface
     // as a 500 — the canonical publisher swallows broadcast errors.
     broadcastMessageSpy.mockImplementation(() => {
@@ -2582,9 +2544,7 @@ describe("POST /v1/plugins/:name/enable", () => {
   });
 
   test("PluginAlreadyInStateException → ConflictError (409), no broadcast", async () => {
-    enablePluginSpy.mockImplementation((name) => {
-      throw new PluginAlreadyInStateException(name, "enable");
-    });
+    installToggleFixture("simple-memory", false);
 
     await expect(
       invokeEnable({ pathParams: { name: "simple-memory" } }),
@@ -2594,20 +2554,12 @@ describe("POST /v1/plugins/:name/enable", () => {
   });
 
   test("PluginDirectoryNotFoundError → NotFoundError (404)", async () => {
-    enablePluginSpy.mockImplementation((name) => {
-      throw new PluginDirectoryNotFoundError(name);
-    });
-
     await expect(
       invokeEnable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
   });
 
   test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    enablePluginSpy.mockImplementation(() => {
-      throw new ToggleInvalidPluginNameError("../escape");
-    });
-
     await expect(
       invokeEnable({ pathParams: { name: "../escape" } }),
     ).rejects.toThrow(BadRequestError);
@@ -2616,16 +2568,13 @@ describe("POST /v1/plugins/:name/enable", () => {
 
 describe("POST /v1/plugins/:name/disable", () => {
   beforeEach(() => {
-    disablePluginSpy.mockReset();
     broadcastMessageSpy.mockReset();
     reconcilePluginSchedulesSpy.mockClear();
     reconcilePluginSourcesNowSpy.mockClear();
   });
 
   test("awaits the source reconcile so shutdown runs before the route returns", async () => {
-    disablePluginSpy.mockImplementation((name) =>
-      toggleResult(name, "disable"),
-    );
+    installToggleFixture("simple-memory", false);
 
     await invokeDisable({ pathParams: { name: "simple-memory" } });
 
@@ -2638,10 +2587,6 @@ describe("POST /v1/plugins/:name/disable", () => {
   });
 
   test("a failed toggle does not run the source reconcile", async () => {
-    disablePluginSpy.mockImplementation((name) => {
-      throw new PluginDirectoryNotFoundError(name);
-    });
-
     await expect(
       invokeDisable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
@@ -2649,25 +2594,21 @@ describe("POST /v1/plugins/:name/disable", () => {
   });
 
   test("disables the plugin and broadcasts sync_changed(plugins:list)", async () => {
-    disablePluginSpy.mockImplementation((name) =>
-      toggleResult(name, "disable"),
-    );
+    installToggleFixture("simple-memory", false);
 
     const result = await invokeDisable({
       pathParams: { name: "simple-memory" },
     });
 
     expect(result).toEqual({ ok: true });
-    expect(disablePluginSpy.mock.calls[0]?.[0]).toBe("simple-memory");
+    expect(isPluginDisabled("simple-memory")).toBe(true);
     // Enable and disable emit the SAME invalidation — the tag names the
     // resource, not the new value.
     expectPluginsListBroadcast();
   });
 
   test("threads x-cadet-client-id into the published event's originClientId", async () => {
-    disablePluginSpy.mockImplementation((name) =>
-      toggleResult(name, "disable"),
-    );
+    installToggleFixture("simple-memory", false);
 
     await invokeDisable({
       pathParams: { name: "simple-memory" },
@@ -2682,9 +2623,7 @@ describe("POST /v1/plugins/:name/disable", () => {
   });
 
   test("PluginAlreadyInStateException → ConflictError (409), no broadcast", async () => {
-    disablePluginSpy.mockImplementation((name) => {
-      throw new PluginAlreadyInStateException(name, "disable");
-    });
+    installToggleFixture("simple-memory", true);
 
     await expect(
       invokeDisable({ pathParams: { name: "simple-memory" } }),
@@ -2693,20 +2632,12 @@ describe("POST /v1/plugins/:name/disable", () => {
   });
 
   test("PluginDirectoryNotFoundError → NotFoundError (404)", async () => {
-    disablePluginSpy.mockImplementation((name) => {
-      throw new PluginDirectoryNotFoundError(name);
-    });
-
     await expect(
       invokeDisable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
   });
 
   test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    disablePluginSpy.mockImplementation(() => {
-      throw new ToggleInvalidPluginNameError("../escape");
-    });
-
     await expect(
       invokeDisable({ pathParams: { name: "../escape" } }),
     ).rejects.toThrow(BadRequestError);

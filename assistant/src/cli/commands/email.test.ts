@@ -1,3 +1,17 @@
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import { Command } from "commander";
+
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { mockHttp, useCliRequests } from "../../__tests__/requests-mock.js";
+import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
+import { credentialKey } from "../../security/credential-key.js";
+import { parseJsonRecord } from "../../util/json.js";
+
 /**
  * Tests for the email CLI subcommands that use the IPC transport.
  *
@@ -9,23 +23,6 @@
  *   - unregister calls email_unregister with --confirm
  *   - download calls email_download with messageId
  */
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { Command } from "commander";
-
-import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
-import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
-import { mockHttp } from "../../__tests__/requests-mock.js";
-import { invalidateRegisteredInboxCache } from "../../email/registered-inbox.js";
-import type {
-  CliIpcCallResult,
-  cliIpcCallStream,
-} from "../../ipc/cli-client.js";
-import { credentialKey } from "../../security/credential-key.js";
-import { parseJsonRecord } from "../../util/json.js";
 
 const captured: string[] = [];
 const stdout = process.stdout.write.bind(process.stdout);
@@ -44,32 +41,23 @@ afterEach(() => {
   process.stdout.write = stdout;
   process.stderr.write = stderr;
 });
-const mockIpcCallFn = mock<
-  (
-    method: string,
-    params?: Record<string, unknown>,
-  ) => Promise<CliIpcCallResult>
->(async () => ({ ok: true }));
-const mockIpcCallStreamFn = mock<typeof cliIpcCallStream>(async () => ({
-  ok: false,
-  error: "unexpected stream",
-}));
-const exitFromIpcResultMock = mock((r: { error?: string }) => {
-  process.stderr.write((r.error ?? "Unknown error") + "\n");
-  process.exitCode = 10;
-});
-mock.module("../../ipc/cli-client.js", () => ({
-  cliIpcCall: mockIpcCallFn,
-  cliIpcCallStream: mockIpcCallStreamFn,
-  exitFromIpcResult: exitFromIpcResultMock,
-}));
 
+const originalExit = process.exit;
+beforeEach(() => {
+  process.exit = (code?: number | string | null): never => {
+    process.exitCode = Number(code);
+    throw new Error("process.exit");
+  };
+});
+afterEach(() => {
+  process.exit = originalExit;
+  process.exitCode = 0;
+});
+const ipc = useCliRequests();
 const { registerEmailCommand } = await import("./email.js");
 beforeEach(() => {
   captured.length = 0;
-  mockIpcCallFn.mockReset();
-  mockIpcCallStreamFn.mockReset();
-  exitFromIpcResultMock.mockClear();
+
   process.exitCode = 0;
 });
 afterEach(() => {
@@ -78,14 +66,14 @@ afterEach(() => {
 
 describe("email register", () => {
   test("calls email_register with username param", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: {
         address: "bot@mycadet.bot",
         id: "1",
         created_at: "2026-01-01",
       },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -99,20 +87,20 @@ describe("email register", () => {
       "mybot",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_register", {
+    expect(ipc.lastCall("email_register")?.params).toEqual({
       body: { username: "mybot" },
     });
   });
 
   test("--json outputs structured response", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: {
         address: "bot@mycadet.bot",
         id: "1",
         created_at: "2026-01-01",
       },
-    });
+    }));
 
     const stdoutChunks: string[] = [];
     const origWrite = process.stdout.write.bind(process.stdout);
@@ -148,11 +136,11 @@ describe("email register", () => {
   });
 
   test("propagates IPC error", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: false,
       error: "Daemon down",
       statusCode: undefined,
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -171,7 +159,8 @@ describe("email register", () => {
       // may throw
     }
 
-    expect(exitFromIpcResultMock).toHaveBeenCalled();
+    expect(captured.join(" ")).toContain("Daemon down");
+    expect(process.exitCode).not.toBe(0);
   });
 });
 
@@ -181,10 +170,10 @@ describe("email register", () => {
 
 describe("email send", () => {
   test("calls email_send with to/text/subject params", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { delivery_id: "del_abc", status: "accepted" },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -202,8 +191,7 @@ describe("email send", () => {
       "Hi there",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith(
-      "email_send",
+    expect(ipc.lastCall("email_send")?.params).toEqual(
       expect.objectContaining({
         body: expect.objectContaining({
           to: ["user@example.com"],
@@ -215,10 +203,10 @@ describe("email send", () => {
   });
 
   test("includes cc/bcc when provided", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { delivery_id: "del_abc", status: "accepted" },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -240,8 +228,7 @@ describe("email send", () => {
       "Body",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith(
-      "email_send",
+    expect(ipc.lastCall("email_send")?.params).toEqual(
       expect.objectContaining({
         body: expect.objectContaining({
           cc: ["cc@example.com"],
@@ -252,10 +239,10 @@ describe("email send", () => {
   });
 
   test("reply_to param forwarded", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { delivery_id: "del_abc", status: "accepted" },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -275,8 +262,7 @@ describe("email send", () => {
       "msg_abc",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith(
-      "email_send",
+    expect(ipc.lastCall("email_send")?.params).toEqual(
       expect.objectContaining({
         body: expect.objectContaining({ reply_to: "msg_abc" }),
       }),
@@ -290,10 +276,10 @@ describe("email send", () => {
 
 describe("email list", () => {
   test("calls email_list with no params when no filters", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { results: [], count: 0 },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -301,16 +287,16 @@ describe("email list", () => {
     registerEmailCommand(program);
     await program.parseAsync(["node", "assistant", "email", "list"]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_list", {
+    expect(ipc.lastCall("email_list")?.params).toEqual({
       queryParams: { limit: "20" },
     });
   });
 
   test("passes direction param when --direction given", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { results: [], count: 0 },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -325,8 +311,7 @@ describe("email list", () => {
       "inbound",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith(
-      "email_list",
+    expect(ipc.lastCall("email_list")?.params).toEqual(
       expect.objectContaining({
         queryParams: expect.objectContaining({ direction: "inbound" }),
       }),
@@ -334,10 +319,10 @@ describe("email list", () => {
   });
 
   test("passes limit and since params", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { results: [], count: 0 },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -354,8 +339,7 @@ describe("email list", () => {
       "2026-01-01",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith(
-      "email_list",
+    expect(ipc.lastCall("email_list")?.params).toEqual(
       expect.objectContaining({
         queryParams: expect.objectContaining({
           limit: "5",
@@ -512,10 +496,10 @@ describe("email status", () => {
 
 describe("email unregister", () => {
   test("--confirm calls email_unregister", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: { unregistered: "bot@mycadet.bot" },
-    });
+    }));
 
     const program = new Command();
     program.exitOverride();
@@ -529,7 +513,7 @@ describe("email unregister", () => {
       "--confirm",
     ]);
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_unregister", {});
+    expect(ipc.lastCall("email_unregister")?.params).toEqual({});
   });
 });
 
@@ -539,7 +523,7 @@ describe("email unregister", () => {
 
 describe("email download", () => {
   test("calls email_download with messageId", async () => {
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: {
         id: "msg_1",
@@ -553,7 +537,7 @@ describe("email download", () => {
         created_at: "2026-01-01T00:00:00Z",
         direction: "inbound",
       },
-    });
+    }));
 
     const stdoutChunks: string[] = [];
     const origWrite = process.stdout.write.bind(process.stdout);
@@ -583,7 +567,7 @@ describe("email download", () => {
       process.stdout.write = origWrite;
     }
 
-    expect(mockIpcCallFn).toHaveBeenCalledWith("email_download", {
+    expect(ipc.lastCall("email_download")?.params).toEqual({
       queryParams: { messageId: "msg_1" },
     });
   });
@@ -592,32 +576,6 @@ describe("email download", () => {
 describe("attachment downloads", () => {
   // ---------------------------------------------------------------------------
   // Helpers
-  // ---------------------------------------------------------------------------
-
-  function makeMockStream(chunks: Uint8Array[]): {
-    ok: true;
-    headers: Record<string, string>;
-    body: ReadableStream<Uint8Array>;
-    abort: () => void;
-  } {
-    const body = new ReadableStream<Uint8Array>({
-      start(ctrl) {
-        for (const chunk of chunks) {
-          ctrl.enqueue(chunk);
-        }
-        ctrl.close();
-      },
-    });
-    return {
-      ok: true,
-      headers: { "x-filename": "test.pdf" },
-      body,
-      abort: () => {},
-    };
-  }
-
-  // ---------------------------------------------------------------------------
-  // Setup
   // ---------------------------------------------------------------------------
 
   let tmpDir: string;
@@ -632,7 +590,7 @@ describe("attachment downloads", () => {
     mkdirSync(tmpDir, { recursive: true });
 
     // Default: list returns two attachments
-    mockIpcCallFn.mockResolvedValue({
+    ipc.on(/^email_(?!attachment_get)/, () => ({
       ok: true,
       result: {
         results: [
@@ -654,11 +612,11 @@ describe("attachment downloads", () => {
           },
         ],
       },
-    });
+    }));
 
-    mockIpcCallStreamFn.mockImplementation(async () =>
-      makeMockStream([new Uint8Array([1, 2, 3])]),
-    );
+    ipc.on("email_attachment_get", () => ({
+      stream: new Uint8Array([1, 2, 3]),
+    }));
   });
 
   afterEach(() => {
@@ -709,10 +667,9 @@ describe("attachment downloads", () => {
     test("--list calls email_attachment_list with messageId", async () => {
       await runAttachment("msg_1", "--list");
 
-      expect(mockIpcCallFn.mock.calls[0]).toMatchObject([
-        "email_attachment_list",
-        { queryParams: { messageId: "msg_1" } },
-      ]);
+      expect(ipc.lastCall("email_attachment_list")?.params).toMatchObject({
+        queryParams: { messageId: "msg_1" },
+      });
     });
 
     test("--list displays attachment metadata", async () => {
@@ -725,7 +682,10 @@ describe("attachment downloads", () => {
     });
 
     test("--list with no attachments shows empty message", async () => {
-      mockIpcCallFn.mockResolvedValue({ ok: true, result: { results: [] } });
+      ipc.on(/^email_(?!attachment_get)/, () => ({
+        ok: true,
+        result: { results: [] },
+      }));
 
       const out = await runAttachment("msg_1", "--list");
 
@@ -765,35 +725,32 @@ describe("attachment downloads", () => {
     });
 
     test("--list returns error on IPC failure", async () => {
-      mockIpcCallFn.mockResolvedValue({
+      ipc.on(/^email_(?!attachment_get)/, () => ({
         ok: false,
         error: "daemon error",
         statusCode: 500,
-      });
+      }));
 
       await runAttachment("msg_1", "--list");
 
-      // exitFromIpcResult sets exitCode to 10 in mock
       expect(process.exitCode).not.toBe(0);
     });
 
     test("single download: calls list then stream with correct params", async () => {
       await runAttachment("msg_1", "att-001", "-o", tmpDir);
-      expect(mockIpcCallFn.mock.calls[0]).toMatchObject([
-        "email_attachment_list",
-        { queryParams: { messageId: "msg_1" } },
-      ]);
-      expect(mockIpcCallStreamFn.mock.calls[0]?.slice(0, 2)).toMatchObject([
-        "email_attachment_get",
-        { queryParams: { messageId: "msg_1", attachmentId: "att-001" } },
-      ]);
+      expect(ipc.lastCall("email_attachment_list")?.params).toMatchObject({
+        queryParams: { messageId: "msg_1" },
+      });
+      expect(ipc.lastCall("email_attachment_get")?.params).toMatchObject({
+        queryParams: { messageId: "msg_1", attachmentId: "att-001" },
+      });
 
       expect(process.exitCode).toBe(0);
     });
 
     test("single download: writes file to disk", async () => {
       const content = new Uint8Array([104, 101, 108, 108, 111]); // "hello"
-      mockIpcCallStreamFn.mockResolvedValue(makeMockStream([content]));
+      ipc.on("email_attachment_get", () => ({ stream: content }));
 
       await runAttachment("msg_1", "att-001", "-o", tmpDir);
 
@@ -813,11 +770,11 @@ describe("attachment downloads", () => {
     });
 
     test("single download: stream error → throws", async () => {
-      mockIpcCallStreamFn.mockResolvedValue({
+      ipc.on("email_attachment_get", () => ({
         ok: false,
         error: "stream failed",
         statusCode: 500,
-      });
+      }));
 
       // The thrown error from streamDownloadAttachment should propagate out
       // (not caught — let the test framework see it unless the action catches it)
@@ -828,18 +785,18 @@ describe("attachment downloads", () => {
       }
       // Either throws or sets exitCode != 0
       // We just verify the stream was attempted
-      expect(mockIpcCallStreamFn.mock.calls.length).toBeGreaterThan(0);
+      expect(ipc.calls("email_attachment_get").length).toBeGreaterThan(0);
     });
 
     test("--all: calls list then streams each attachment", async () => {
       await runAttachment("msg_1", "--all", "-o", tmpDir);
 
-      expect(mockIpcCallFn.mock.calls[0]?.[0]).toBe("email_attachment_list");
+      expect(ipc.calls()[0]?.method).toBe("email_attachment_list");
       // Two stream calls — one per attachment
-      expect(mockIpcCallStreamFn.mock.calls).toHaveLength(2);
+      expect(ipc.calls("email_attachment_get")).toHaveLength(2);
       for (const attachmentId of ["att-001", "att-002"]) {
         expect(
-          mockIpcCallStreamFn.mock.calls.map(([, params]) => params),
+          ipc.calls("email_attachment_get").map(({ params }) => params),
         ).toContainEqual(
           expect.objectContaining({
             queryParams: expect.objectContaining({ attachmentId }),
@@ -853,9 +810,9 @@ describe("attachment downloads", () => {
       const pdfBytes = new Uint8Array([37, 80, 68, 70]); // %PDF
       const pngBytes = new Uint8Array([137, 80, 78, 71]); // PNG header
       let callIdx = 0;
-      mockIpcCallStreamFn.mockImplementation(() => {
+      ipc.on("email_attachment_get", () => {
         const chunk = callIdx++ === 0 ? pdfBytes : pngBytes;
-        return Promise.resolve(makeMockStream([chunk]));
+        return { stream: chunk };
       });
 
       await runAttachment("msg_1", "--all", "-o", tmpDir);
@@ -866,7 +823,10 @@ describe("attachment downloads", () => {
     });
 
     test("--all with no attachments → exit code 1", async () => {
-      mockIpcCallFn.mockResolvedValue({ ok: true, result: { results: [] } });
+      ipc.on(/^email_(?!attachment_get)/, () => ({
+        ok: true,
+        result: { results: [] },
+      }));
 
       await runAttachment("msg_1", "--all", "-o", tmpDir);
 
@@ -882,7 +842,7 @@ describe("attachment downloads", () => {
     });
 
     test("path traversal in filename is sanitized", async () => {
-      mockIpcCallFn.mockResolvedValue({
+      ipc.on(/^email_(?!attachment_get)/, () => ({
         ok: true,
         result: {
           results: [
@@ -896,7 +856,7 @@ describe("attachment downloads", () => {
             },
           ],
         },
-      });
+      }));
 
       await runAttachment("msg_1", "att-001", "-o", tmpDir);
 
@@ -906,7 +866,7 @@ describe("attachment downloads", () => {
     });
 
     test("formatBytes displays human-readable sizes in --list", async () => {
-      mockIpcCallFn.mockResolvedValue({
+      ipc.on(/^email_(?!attachment_get)/, () => ({
         ok: true,
         result: {
           results: [
@@ -928,7 +888,7 @@ describe("attachment downloads", () => {
             },
           ],
         },
-      });
+      }));
 
       const out = await runAttachment("msg_1", "--list");
 

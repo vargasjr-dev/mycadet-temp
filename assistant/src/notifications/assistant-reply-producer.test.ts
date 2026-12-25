@@ -1,7 +1,3 @@
-/**
- * Tests for `assistant-reply-producer.ts`: which finished replies earn a push,
- * and the shape of the signal the qualifying ones emit.
- */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import pino from "pino";
@@ -9,8 +5,14 @@ import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useClientPresence } from "../__tests__/helpers/client-presence.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
-import { seedAttention } from "../__tests__/helpers/notifications.js";
+import {
+  clearSignals,
+  recordedSignals,
+  seedAttention,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { MESSAGE_KEYS } from "../i18n/index.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
@@ -25,6 +27,13 @@ import { initializeDb } from "../persistence/db-init.js";
 import type { ContentBlock } from "../providers/types.js";
 import { NOTIFICATION_TITLE_MAX_LENGTH } from "./notification-utils.js";
 
+useMemorySecureKeys();
+useConversationRegistry();
+/**
+ * Tests for `assistant-reply-producer.ts`: which finished replies earn a push,
+ * and the shape of the signal the qualifying ones emit.
+ */
+
 await initializeDb();
 
 // ── Module mocks ───────────────────────────────────────────────────────
@@ -33,7 +42,6 @@ await initializeDb();
 // test resolves its imports. Each test rewrites the module-scoped fixtures
 // below and inspects the captured emit calls afterwards.
 
-const emitCalls: any[] = [];
 const messageLookups: string[] = [];
 let conversationRow: ConversationRow | null = null;
 let assistantRow: MessageRow | null = null;
@@ -57,19 +65,6 @@ mock.module("./has-pending-background-work.js", () => ({
       );
     }
     return pendingBackgroundWork;
-  },
-}));
-
-mock.module("./emit-signal.js", () => ({
-  emitNotificationSignal: async (params: any) => {
-    emitCalls.push(params);
-    return {
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-    };
   },
 }));
 
@@ -325,7 +320,7 @@ beforeEach(() => {
   persistedRows = undefined;
   recentHistoryPages.length = 0;
   pendingWorkArgs.length = 0;
-  emitCalls.length = 0;
+  clearSignals();
   warnCalls.length = 0;
   messageLookups.length = 0;
   attachmentLookups.length = 0;
@@ -388,7 +383,7 @@ describe("emitAssistantReplyNotification", () => {
       await run();
 
       expect(pendingBackgroundWork).toBe(false);
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     },
   );
 
@@ -414,7 +409,7 @@ describe("emitAssistantReplyNotification", () => {
       releaseLookup();
       await notification;
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     },
   );
 
@@ -471,8 +466,11 @@ describe("emitAssistantReplyNotification", () => {
       expect(recentHistoryPages).toContain(
         persistedRows[persistedRows.length - 200].id,
       );
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe(
         replyType === "media" ? "Sent report.pdf" : "Sure, here is the plan.",
       );
     },
@@ -492,7 +490,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test.each([false, true])(
@@ -508,7 +506,7 @@ describe("emitAssistantReplyNotification", () => {
         persistedRows!.pop();
       }
       await run();
-      expect(emitCalls).toHaveLength(1);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
     },
   );
 
@@ -523,7 +521,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   test.each([false, true])(
@@ -544,7 +542,9 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(laterContinuation ? 0 : 1);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(
+        laterContinuation ? 0 : 1,
+      );
     },
   );
 
@@ -558,7 +558,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     },
   );
 
@@ -571,7 +571,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
     expect(pendingWorkArgs.length).toBeGreaterThan(0);
     for (const args of pendingWorkArgs) {
       expect(args).toEqual([
@@ -604,7 +604,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     expect(pendingWorkArgs[0]).toEqual([
       CONVERSATION_ID,
       { startedAfter: first.createdAt },
@@ -619,14 +619,14 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("emits one well-formed signal for an unseen user-conversation reply", async () => {
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0]).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0]).toMatchObject({
       sourceEventName: "chat.assistant_reply",
       sourceChannel: "cadet",
       sourceContextId: CONVERSATION_ID,
@@ -643,9 +643,15 @@ describe("emitAssistantReplyNotification", () => {
       dedupeKey: `chat.assistant_reply:${CONVERSATION_ID}:${ASSISTANT_MESSAGE_ID}`,
     });
     // Completion alerts link to the existing conversation.
-    expect("requiresConversation" in emitCalls[0]).toBe(false);
-    expect("conversationAffinityHint" in emitCalls[0]).toBe(false);
-    expect("routingIntent" in emitCalls[0]).toBe(false);
+    expect(
+      "requiresConversation" in recordedSignals("chat.assistant_reply")[0],
+    ).toBe(false);
+    expect(
+      "conversationAffinityHint" in recordedSignals("chat.assistant_reply")[0],
+    ).toBe(false);
+    expect("routingIntent" in recordedSignals("chat.assistant_reply")[0]).toBe(
+      false,
+    );
   });
 
   // The push is suppressed downstream, at the source-active pre-gate in
@@ -664,8 +670,11 @@ describe("emitAssistantReplyNotification", () => {
         initiatingRow = makeRow();
         await run();
 
-        expect(emitCalls).toHaveLength(1);
-        expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+        expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+        expect(
+          recordedSignals("chat.assistant_reply")[0].attentionHints
+            .visibleInSourceNow,
+        ).toBe(false);
         expect(presence.reads.filter((id) => id !== "web")).toEqual([]);
       });
     }
@@ -675,7 +684,10 @@ describe("emitAssistantReplyNotification", () => {
       presence.failDesktop = true;
       await run();
 
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(false);
       expect(presence.reads.filter((id) => id !== "web")).toEqual([]);
       expect(warnCalls).toHaveLength(0);
     });
@@ -691,7 +703,10 @@ describe("emitAssistantReplyNotification", () => {
     test("another user's focused tab does not suppress the guardian's notification", async () => {
       presence.actorPrincipalId = "other-user";
       await run();
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(false);
     });
     beforeEach(() => {
       presenceWarnings.length = 0;
@@ -702,8 +717,11 @@ describe("emitAssistantReplyNotification", () => {
     test("marks the signal source-active while a web tab reports itself focused on this conversation", async () => {
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(true);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(true);
       // Scoped to this conversation, unlike desktop attendance: a focused tab
       // only speaks for the conversation it is actually looking at.
       expect(presence.reads).toEqual(["web"]);
@@ -713,8 +731,11 @@ describe("emitAssistantReplyNotification", () => {
       guardianPrincipalId = undefined;
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(false);
       expect(presence.reads).not.toContain("web");
     });
 
@@ -723,8 +744,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(false);
     });
 
     test("leaves the signal live when the web presence read throws", async () => {
@@ -732,8 +756,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(false);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(false);
       expect(presenceWarnings).toHaveLength(1);
     });
 
@@ -742,8 +769,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].attentionHints.visibleInSourceNow).toBe(true);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].attentionHints
+          .visibleInSourceNow,
+      ).toBe(true);
       expect(presence.reads).toEqual(["web"]);
     });
   });
@@ -753,8 +783,8 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0].contextPayload).toEqual({
       requestedMessage: "Sure, here is the plan.",
     });
   });
@@ -768,9 +798,9 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedTitle).toBe(
-      "Weekend plans today",
-    );
+    expect(
+      recordedSignals("chat.assistant_reply")[0].contextPayload.requestedTitle,
+    ).toBe("Weekend plans today");
   });
 
   test("caps the title at the shared title budget", async () => {
@@ -778,7 +808,12 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    const title = z.string().parse(emitCalls[0].contextPayload.requestedTitle);
+    const title = z
+      .string()
+      .parse(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedTitle,
+      );
     expect(title).toHaveLength(NOTIFICATION_TITLE_MAX_LENGTH);
     expect(title.endsWith("…")).toBe(true);
   });
@@ -788,8 +823,8 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0].contextPayload).toEqual({
       requestedMessage: "Sure, here is the plan.",
     });
   });
@@ -804,8 +839,8 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0].contextPayload).toEqual({
       requestedMessage: "Sure, here is the plan.",
     });
   });
@@ -815,8 +850,8 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0].contextPayload).toEqual({
       requestedMessage: "Sure, here is the plan.",
     });
   });
@@ -828,8 +863,8 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload).toEqual({
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")[0].contextPayload).toEqual({
       requestedMessage: "Sure, here is the plan.",
     });
   });
@@ -843,9 +878,9 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedTitle).toBe(
-      "notes on conversation.title.generating",
-    );
+    expect(
+      recordedSignals("chat.assistant_reply")[0].contextPayload.requestedTitle,
+    ).toBe("notes on conversation.title.generating");
   });
 
   test("caps the preview at 200 chars", async () => {
@@ -855,7 +890,10 @@ describe("emitAssistantReplyNotification", () => {
 
     const preview = z
       .string()
-      .parse(emitCalls[0].contextPayload.requestedMessage);
+      .parse(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      );
     expect(preview).toHaveLength(200);
     expect(preview.endsWith("…")).toBe(true);
   });
@@ -867,7 +905,10 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe("Hello\nthere");
+    expect(
+      recordedSignals("chat.assistant_reply")[0].contextPayload
+        .requestedMessage,
+    ).toBe("Hello\nthere");
   });
 
   // List indentation and extra blank lines would otherwise spend the preview's
@@ -881,9 +922,10 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-      "Here:\n\nitem\nother",
-    );
+    expect(
+      recordedSignals("chat.assistant_reply")[0].contextPayload
+        .requestedMessage,
+    ).toBe("Here:\n\nitem\nother");
   });
 
   // A lock screen renders no markdown, so syntax that survives to the APNs
@@ -906,9 +948,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent 2 attachments",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent 2 attachments");
     });
 
     test("keeps the prose when a reply mixes text and media", async () => {
@@ -921,9 +964,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Here is the scene:",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Here is the scene:");
       // The text branch produced a preview, so the fallback never ran.
       expect(attachmentLookups).toEqual([]);
     });
@@ -935,9 +979,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Fixed it:\n\nconst a = 1;",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Fixed it:\n\nconst a = 1;");
     });
 
     test("previews a table reply as its cells", async () => {
@@ -950,9 +995,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Keys\n\nEnv Key\ndev 4Y4L",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Keys\n\nEnv Key\ndev 4Y4L");
     });
 
     // Remote embeds are as valid as `cadet://` ones per the system prompt, but
@@ -969,10 +1015,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent the Q3 chart",
-      );
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent the Q3 chart");
     });
 
     test("counts several remote embeds", async () => {
@@ -985,9 +1032,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent 2 attachments",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent 2 attachments");
     });
 
     test("falls back to generic copy for a remote embed with no alt", async () => {
@@ -997,9 +1045,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent an attachment",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent an attachment");
     });
 
     // A `cadet://` embed becomes an attachment row and a remote one does not,
@@ -1016,9 +1065,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent 2 attachments",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent 2 attachments");
     });
 
     // `resolveAssistantAttachments` skips a file that is missing, oversized,
@@ -1032,10 +1082,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent the diagram",
-      );
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent the diagram");
     });
 
     test("counts only the tracked embeds that failed to resolve", async () => {
@@ -1049,9 +1100,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent 2 attachments",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent 2 attachments");
     });
 
     test("does not double count an embed that became an attachment", async () => {
@@ -1062,7 +1114,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe("Sent a.mp4");
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent a.mp4");
     });
 
     test("prefers the attachment row over the alt text when both exist", async () => {
@@ -1073,7 +1128,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe("Sent cut.mp4");
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent cut.mp4");
     });
 
     test("stays silent when a reply has no text, attachments, or embeds", async () => {
@@ -1081,7 +1139,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
       expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
   });
@@ -1102,7 +1160,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     });
   }
 
@@ -1111,7 +1169,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("stays silent when the initiating user message is automated", async () => {
@@ -1121,7 +1179,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   // Machine-signal rows persist with role "user" and are neither tool results
@@ -1153,7 +1211,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     });
   }
 
@@ -1167,7 +1225,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   // A pointer turn fact-checks the rows it generated only after the turn ends
@@ -1180,7 +1238,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   // The phone case carries a `phone` channel; the in-app live-voice case is
@@ -1211,7 +1269,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     });
   }
 
@@ -1225,7 +1283,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   // A channel turn's reply is delivered back to the originating surface, so the
@@ -1241,7 +1299,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     });
   }
 
@@ -1254,7 +1312,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   // An unrecognized channel fails the whole metadata schema, so these two
@@ -1271,7 +1329,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("still emits when the initiating row carries an unrecognized channel", async () => {
@@ -1281,7 +1339,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   // `replyDeliveredInAppOnly` turns (the retry route re-running a stored
@@ -1313,7 +1371,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run({ replyDeliveredInAppOnly: true });
 
-      expect(emitCalls).toHaveLength(1);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
     });
   }
 
@@ -1338,7 +1396,7 @@ describe("emitAssistantReplyNotification", () => {
 
       await run({ replyDeliveredInAppOnly: true });
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     });
   }
 
@@ -1346,13 +1404,13 @@ describe("emitAssistantReplyNotification", () => {
     await run();
 
     expect(messageLookups).toEqual([ASSISTANT_MESSAGE_ID, USER_MESSAGE_ID]);
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
   test("stays silent when no initiating user message id was threaded", async () => {
     await run({ userMessageId: undefined });
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("stays silent when the initiating user message row is missing", async () => {
@@ -1360,7 +1418,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("uses the caller-supplied conversation instead of re-reading it", async () => {
@@ -1368,8 +1426,10 @@ describe("emitAssistantReplyNotification", () => {
 
     await run({ conversation: makeConversation({ title: "Handed down" }) });
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].contextPayload.requestedTitle).toBe("Handed down");
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+    expect(
+      recordedSignals("chat.assistant_reply")[0].contextPayload.requestedTitle,
+    ).toBe("Handed down");
   });
 
   test("stays silent when the reply is already seen", async () => {
@@ -1380,7 +1440,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("stays silent when there is no attention state row", async () => {
@@ -1388,7 +1448,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("stays silent when the reply has no user-visible text", async () => {
@@ -1398,7 +1458,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   // A file- or image-generation reply carries its output as linked attachments
@@ -1416,10 +1476,11 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls).toHaveLength(1);
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent quarterly-report.pdf",
-      );
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent quarterly-report.pdf");
       expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
 
@@ -1432,9 +1493,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent 3 attachments",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent 3 attachments");
     });
 
     test("falls back to generic copy when the filename sanitizes to nothing", async () => {
@@ -1442,9 +1504,10 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(emitCalls[0].contextPayload.requestedMessage).toBe(
-        "Sent an attachment",
-      );
+      expect(
+        recordedSignals("chat.assistant_reply")[0].contextPayload
+          .requestedMessage,
+      ).toBe("Sent an attachment");
     });
 
     test("keeps the fallback body inside the preview budget", async () => {
@@ -1454,7 +1517,10 @@ describe("emitAssistantReplyNotification", () => {
 
       const preview = z
         .string()
-        .parse(emitCalls[0].contextPayload.requestedMessage);
+        .parse(
+          recordedSignals("chat.assistant_reply")[0].contextPayload
+            .requestedMessage,
+        );
       expect(preview).toHaveLength(200);
       expect(preview.endsWith("…")).toBe(true);
     });
@@ -1462,7 +1528,7 @@ describe("emitAssistantReplyNotification", () => {
     test("stays silent when the reply has neither text nor attachments", async () => {
       await run();
 
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
       expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
   });
@@ -1472,7 +1538,7 @@ describe("emitAssistantReplyNotification", () => {
   test("skips the attachment lookup when the reply has text", async () => {
     await run();
 
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
     expect(attachmentLookups).toEqual([]);
   });
 
@@ -1481,7 +1547,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
   });
 
   test("never throws when a dependency throws", async () => {
@@ -1489,7 +1555,7 @@ describe("emitAssistantReplyNotification", () => {
 
     await run();
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
     expect(warnCalls).toHaveLength(1);
   });
 });

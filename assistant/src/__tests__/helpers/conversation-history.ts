@@ -1,7 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 
 import { getDb } from "../../persistence/db-connection.js";
-import { conversations } from "../../persistence/schema/conversations.js";
+import {
+  conversations,
+  messages,
+} from "../../persistence/schema/conversations.js";
 
 export function seedHistory(
   id: string,
@@ -33,4 +36,25 @@ export function appendHistoryRow(
   db.run(
     sql`INSERT INTO messages (id,conversation_id,role,content,created_at,metadata) VALUES (${row.id},${id},${row.role},${typeof row.content === "string" ? row.content : JSON.stringify(row.content)},${now + i},${row.metadata ?? null})`,
   );
+}
+
+export function seedSecret(value: string) {
+  seedHistory("secret-test", [
+    {
+      id: "sensitive",
+      role: "user",
+      content: [{ type: "text", text: "My token is " + value }],
+    },
+  ]);
+  return () => {
+    const row = getDb()
+      .select()
+      .from(messages)
+      .where(eq(messages.id, "sensitive"))
+      .get();
+    if (!row) {
+      throw new Error("Missing transcript");
+    }
+    return row.content;
+  };
 }

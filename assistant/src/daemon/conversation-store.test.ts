@@ -70,32 +70,20 @@ setConfig("llm", {
 });
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 
-/**
- * Whether the `conversations` row reads as present. Default false, which is
- * the brand-new conversation the row-creation tests below need.
- */
-let conversationRowPresent = false;
+import { eq } from "drizzle-orm";
 
-/**
- * The `created_at` the row reads with, which is what tells one incarnation of
- * an id from the next. Every write below stamps a fresh one, the way an insert
- * does.
- */
-let conversationCreatedAt = 1000;
-
-/**
- * Set to model a delete that lands while the acquire is awaiting its setup
- * work: the row reads present when the acquire starts and gone by the time it
- * would insert.
- */
-let deleteDuringSetup = false;
-
-/**
- * Set to model a delete that lands while the acquire is hydrating the instance
- * it just built, which is the window before it reaches the registry.
- */
-let deleteDuringHydration = false;
-
+import { getConversation } from "../persistence/conversation-crud.js";
+import { getDb } from "../persistence/db-connection.js";
+import { conversations } from "../persistence/schema/conversations.js";
+function seed(id: string, createdAt = 1000) {
+  getDb()
+    .insert(conversations)
+    .values({ id, createdAt, updatedAt: createdAt })
+    .run();
+}
+function remove(id: string) {
+  getDb().delete(conversations).where(eq(conversations.id, id)).run();
+}
 /**
  * Set to hold an acquire inside its setup work until the test resolves it,
  * which is what lets a second acquire join the first one's flight and lets a
@@ -107,9 +95,7 @@ mock.module("../prompts/system-prompt.js", () => ({
   buildSystemPrompt: async () => {
     // Awaited by the acquire between its first read of the row and the insert,
     // so this is the window a delete has to land in.
-    if (deleteDuringSetup) {
-      conversationRowPresent = false;
-    }
+
     if (holdSetup) {
       await holdSetup;
     }
@@ -117,85 +103,28 @@ mock.module("../prompts/system-prompt.js", () => ({
   },
 }));
 
-/** Write the row the way an insert does, under a fresh `created_at`. */
-function writeConversationRow(): void {
-  conversationRowPresent = true;
-  conversationCreatedAt += 1;
-}
-
-// The row-creation spies. `getConversation` answers from
-// `conversationRowPresent`, which starts false so the conversation reads as
-// brand-new: the branch that would create a row. Both spies leave the row
-// readable under a `created_at` of their own, which is what lets a test tell
-// the conversation an acquire was asked about from one written since.
-const mockCreateConversation = mock((_opts?: unknown) => {
-  writeConversationRow();
-  return { id: "conv-x" };
-});
-const mockEnsureConversationExists = mock((_id: string) => {
-  // Matches the real one, which reports false and writes nothing when the row
-  // is already there.
-  if (conversationRowPresent) {
-    return false;
-  }
-  writeConversationRow();
-  return true;
-});
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  ADOPTABLE_CONVERSATION_ID_RE: /^[A-Za-z0-9_-]{1,128}$/,
-  createConversation: mockCreateConversation,
-  ensureConversationExists: mockEnsureConversationExists,
-  getConversation: (id: string) =>
-    conversationRowPresent ? { id, createdAt: conversationCreatedAt } : null,
-  getMessages: () => {
-    // Read by `loadFromDb`, which the acquire awaits after building the
-    // instance and before it reaches the registry.
-    if (deleteDuringHydration) {
-      conversationRowPresent = false;
-    }
-    return [];
-  },
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-}));
-
 function resetAcquireState(): void {
   clearAllActiveConversations();
-  mockCreateConversation.mockClear();
-  mockEnsureConversationExists.mockClear();
-  conversationRowPresent = false;
-  conversationCreatedAt += 1;
-  deleteDuringSetup = false;
-  deleteDuringHydration = false;
   holdSetup = null;
 }
 describe("getOrCreateConversation ephemeral flag", () => {
   test("ephemeral call does not persist a conversations row", async () => {
     clearAllActiveConversations();
-    mockCreateConversation.mockClear();
-    mockEnsureConversationExists.mockClear();
 
     await getOrCreateConversation("greeting", { ephemeral: true });
 
-    expect(mockEnsureConversationExists).not.toHaveBeenCalled();
-    expect(mockCreateConversation).not.toHaveBeenCalled();
+    expect(getConversation("greeting")).toBeNull();
   });
 
   test("non-ephemeral call persists a conversations row", async () => {
     clearAllActiveConversations();
-    mockCreateConversation.mockClear();
-    mockEnsureConversationExists.mockClear();
 
     await getOrCreateConversation("real-conversation-id");
 
     // No trust context on this call, so no origin is asserted: the row is
     // left unattributed for the first inbound message to claim, rather than
     // being guessed as native.
-    expect(mockEnsureConversationExists).toHaveBeenCalledWith(
-      "real-conversation-id",
-      undefined,
-    );
+    expect(getConversation("real-conversation-id")).not.toBeNull();
   });
 });
 
@@ -207,7 +136,7 @@ describe("acquisitions sharing one flight", () => {
     // written last, and the other one runs with its own processing flag and
     // its own queue.
     resetAcquireState();
-    conversationRowPresent = true;
+    seed("herd-conversation");
     let releaseSetup = () => {};
     holdSetup = new Promise<void>((resolve) => {
       releaseSetup = resolve;
@@ -222,7 +151,7 @@ describe("acquisitions sharing one flight", () => {
     const secondCreating = getOrCreateConversation("herd-conversation");
 
     // The delete the ephemeral joiner's caller will fence on when it wakes.
-    conversationRowPresent = false;
+    remove("herd-conversation");
     releaseSetup();
 
     const observer = await observing;
@@ -234,8 +163,8 @@ describe("acquisitions sharing one flight", () => {
     // the gone row through its isSameIncarnation fence.
     expect(first).toBe(second);
     expect(observer).toBe(first);
-    expect(mockCreateConversation).not.toHaveBeenCalled();
-    expect(mockEnsureConversationExists).not.toHaveBeenCalled();
+
+    expect(getConversation("herd-conversation")).toBeNull();
     expect(findConversation("herd-conversation")).toBe(first);
     expect(conversationCount()).toBe(1);
   });
@@ -246,7 +175,7 @@ describe("acquisitions sharing one flight", () => {
     // after it, which is still there, so taking the null would drop work the
     // conversation on screen can still accept.
     resetAcquireState();
-    conversationRowPresent = true;
+    seed("rejoin-conversation");
     let releaseSetup = () => {};
     holdSetup = new Promise<void>((resolve) => {
       releaseSetup = resolve;
@@ -258,13 +187,15 @@ describe("acquisitions sharing one flight", () => {
     });
     // The stamp the doomed joiner's caller captured when its job was
     // accepted: the row as it stood before the recreate below.
-    const doomedIncarnation = conversationCreatedAt;
+    const doomedIncarnation = getConversation("rejoin-conversation")!.createdAt;
 
     // The delete the flight above will fence on, and the recreate the
     // retrying caller reads.
-    conversationRowPresent = false;
-    writeConversationRow();
-    const recreatedIncarnation = conversationCreatedAt;
+    remove("rejoin-conversation");
+    seed("rejoin-conversation", 2000);
+    const recreatedIncarnation = getConversation(
+      "rejoin-conversation",
+    )!.createdAt;
 
     // Reads the recreated row, finds no instance, and joins the flight above.
     const joining = getOrCreateConversation("rejoin-conversation", {
@@ -277,9 +208,10 @@ describe("acquisitions sharing one flight", () => {
     expect(findConversation("rejoin-conversation")).toBe(conversation!);
     // The row it was accepted for, untouched: an ephemeral acquire never
     // writes one back.
-    expect(conversationCreatedAt).toBe(recreatedIncarnation);
-    expect(mockEnsureConversationExists).not.toHaveBeenCalled();
-    expect(mockCreateConversation).not.toHaveBeenCalled();
+    expect(getConversation("rejoin-conversation")!.createdAt).toBe(
+      recreatedIncarnation,
+    );
+
     // The first joiner's caller answers its own question through the fence:
     // the recreated row is a different conversation from the one its job was
     // accepted for.
@@ -297,7 +229,7 @@ describe("acquisitions sharing one flight", () => {
     // outlived the flight's, and a caller with no row at all has to keep
     // getting the answer its callers reclaim uploads on.
     resetAcquireState();
-    conversationRowPresent = true;
+    seed("rejoin-absent-conversation");
     let releaseSetup = () => {};
     holdSetup = new Promise<void>((resolve) => {
       releaseSetup = resolve;
@@ -312,7 +244,7 @@ describe("acquisitions sharing one flight", () => {
     });
 
     // Deleted for good, with nothing written back.
-    conversationRowPresent = false;
+    remove("rejoin-absent-conversation");
     releaseSetup();
 
     expect(await doomed).not.toBeNull();
@@ -320,8 +252,7 @@ describe("acquisitions sharing one flight", () => {
     // One instance, built against no row: both callers fence it out
     // downstream, and the reclaim path retries them against the next row.
     expect(conversationCount()).toBe(1);
-    expect(mockEnsureConversationExists).not.toHaveBeenCalled();
-    expect(mockCreateConversation).not.toHaveBeenCalled();
+    expect(getConversation("rejoin-absent-conversation")).toBeNull();
   });
 });
 

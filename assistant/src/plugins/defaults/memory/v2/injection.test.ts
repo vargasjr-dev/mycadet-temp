@@ -239,30 +239,11 @@ mock.module("./router.js", () => ({
   },
 }));
 
-// ---------------------------------------------------------------------------
-// Activation-store mock — pass-through with optional `save` failure injection
-// ---------------------------------------------------------------------------
-//
-// One regression test forces `save` to throw to exercise the
-// `injectMemoryV2Block` outer try/finally — telemetry must still be flushed
-// (with `mode: "errored"`) and the error must propagate. Default behavior
-// delegates to the real activation-store so the rest of the suite stays
-// untouched. Same pre-mock function-capture trick as `readPage` above.
-
-const realActivationStoreModule = await import("./activation-store.js");
-const realSave = realActivationStoreModule.save;
-const activationStoreState = {
-  saveShouldThrow: false,
-};
-mock.module("./activation-store.js", () => ({
-  ...realActivationStoreModule,
-  save: async (...args: Parameters<typeof realSave>) => {
-    if (activationStoreState.saveShouldThrow) {
-      throw new Error("simulated activation-store save failure");
-    }
-    return realSave(...args);
-  },
-}));
+function rejectActivationWrites() {
+  getSqliteFrom(db).exec(
+    "CREATE TEMP TRIGGER reject_save BEFORE INSERT ON activation_state BEGIN SELECT RAISE(ABORT, 'simulated activation-store save failure'); END",
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Workspace + DB setup
@@ -488,7 +469,6 @@ function resetState(): void {
   telemetryState.recordCalls.length = 0;
   telemetryState.recordShouldThrow = false;
 
-  activationStoreState.saveShouldThrow = false;
   routerState.nextResult = null;
   routerState.callCount = 0;
   _resetMemoryV2QdrantForTests();
@@ -1597,7 +1577,7 @@ describe("injectMemoryV2Block", () => {
     // log row tagged `mode: "errored"` so silent failures stay observable
     // in the database, and (b) re-throw so callers (e.g. `prepareMemory`'s
     // outer catch) see the original error and can degrade gracefully.
-    activationStoreState.saveShouldThrow = true;
+    rejectActivationWrites();
     stageTurn([{ slug: "alice-vscode", denseScore: 0.9 }]);
 
     let threw: unknown = undefined;
@@ -1850,7 +1830,7 @@ describe("injectMemoryV2Block", () => {
         selectedSlugs: [],
         failureReason: "api_error",
       };
-      activationStoreState.saveShouldThrow = true;
+      rejectActivationWrites();
 
       let threw: unknown = undefined;
       let result: Awaited<ReturnType<typeof injectMemoryV2Block>> | undefined;

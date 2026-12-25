@@ -16,27 +16,14 @@
  *   4. Grants are revoked on call end (controller.destroy).
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 // ── Assistant event hub mock ───────────────────────────────────────
 
 setHubPublishOverrideForTesting(async () => {});
 
-// ── Conversation store mock (voice bridge resolves conversations here) ──
-
-let scopedGrantConversationFactory: (() => unknown) | null = null;
-
-mock.module("../../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async () => {
-    if (!scopedGrantConversationFactory) {
-      throw new Error("scopedGrantConversationFactory not set for test");
-    }
-    return scopedGrantConversationFactory();
-  },
-}));
-
-// ── Import source modules after all mocks are registered ────────────
-
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+const registry = useConversationRegistry();
 import { and, eq } from "drizzle-orm";
 
 import type { AssistantEvent } from "../../api/index.js";
@@ -153,7 +140,7 @@ function createMockSession(opts?: {
 function setupBridgeDeps(
   sessionFactory: () => ReturnType<typeof createMockSession>["session"],
 ) {
-  scopedGrantConversationFactory = () => sessionFactory();
+  Object.assign(registry.register(CONVERSATION_ID), sessionFactory());
 }
 
 // ---------------------------------------------------------------------------

@@ -311,26 +311,6 @@ mock.module("../../../runtime/agent-wake.js", () => ({
   },
 }));
 
-// Retrospective skill improvement is distinct from the v3 tier. Keep v3 live
-// while flipping the authoring gate so these tests prove the job reads the
-// dedicated predicate rather than using the broader tier predicate.
-let mockV3TierActive = true;
-let mockSkillImprovementActive = false;
-mock.module("../../../config/memory-v3-gate.js", () => ({
-  isMemoryEnabled: (config?: { memory?: { enabled?: boolean } }) =>
-    config?.memory?.enabled !== false,
-  isV3TierActive: () => mockV3TierActive,
-  isSkillImprovementActive: () => mockSkillImprovementActive,
-  isMemoryV3Live: () => mockV3TierActive,
-  usesConceptPageMemory: (memory?: {
-    enabled?: boolean;
-    v2?: { enabled?: boolean };
-    v3?: { live?: boolean };
-  }) =>
-    memory?.enabled !== false &&
-    (memory?.v3?.live === true || memory?.v2?.enabled === true),
-}));
-
 import type { MemoryJob } from "../../../persistence/jobs-store.js";
 import {
   memoryRetrospectiveJob,
@@ -340,6 +320,7 @@ import {
 
 function makeConfig(
   overrides: {
+    skillImprovement?: boolean;
     userTimezone?: string;
     detectedTimezone?: string;
     keepSupersededRuns?: boolean;
@@ -352,7 +333,9 @@ function makeConfig(
   return AssistantConfigSchema.parse({
     memory: {
       v2: { enabled: true },
+      v3: { live: true },
       retrospective: {
+        skillImprovement: overrides.skillImprovement ?? false,
         enabled: overrides.enabled ?? true,
         keepSupersededRuns: overrides.keepSupersededRuns ?? false,
         matchConversationProfile: overrides.matchConversationProfile ?? false,
@@ -482,8 +465,6 @@ describe("memoryRetrospectiveJob", () => {
     processingStartedAtById = {};
     mockResolvedUserSlug = "alice";
     resolveUserSlugCalls = [];
-    mockV3TierActive = true;
-    mockSkillImprovementActive = false;
     mockSourceToolSurface = null;
     toolSurfaceReads = [];
   });
@@ -1228,8 +1209,10 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("wake allows memory saves + skill authoring and suppresses the internal wake surface", async () => {
-    mockSkillImprovementActive = true;
-    await memoryRetrospectiveJob(makeJob(), stubConfig);
+    await memoryRetrospectiveJob(
+      makeJob(),
+      makeConfig({ skillImprovement: true }),
+    );
 
     expect(forkCalls).toHaveLength(1);
     expect(wakeCalls).toHaveLength(1);
@@ -1252,8 +1235,6 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("wake is remember-only when skill improvement is disabled on a live v3 tier", async () => {
-    mockV3TierActive = true;
-    mockSkillImprovementActive = false;
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(wakeCalls).toHaveLength(1);
@@ -2516,9 +2497,10 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("proc-to-skills active: instruction carries the pre-check + dedup + companion-file directives", async () => {
-    mockSkillImprovementActive = true;
-
-    await memoryRetrospectiveJob(makeJob(), stubConfig);
+    await memoryRetrospectiveJob(
+      makeJob(),
+      makeConfig({ skillImprovement: true }),
+    );
 
     const instructionText = persistedInstructionText();
 

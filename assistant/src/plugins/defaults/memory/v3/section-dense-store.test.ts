@@ -285,47 +285,9 @@ class QdrantResponses {
 
 useQdrantRequests(new QdrantResponses());
 
-// Records the checkpoint clears `ensureSectionCollection` performs when it
-// (re)creates an empty collection, so tests can assert the embed high-water is
-// reset (which sends the next maintain pass down its full-corpus re-embed path).
-// `ops` is the write log in order (`set:<key>` / `delete:<key>`), so the
-// chunker-version tests can assert which write lands first.
-const checkpointState: {
-  deletes: string[];
-  ops: string[];
-  values: Map<string, string>;
-  throwOnGet: string | null;
-  throwOnSet: string | null;
-} = {
-  deletes: [],
-  ops: [],
-  values: new Map<string, string>(),
-  // Keys whose read or write throws, so the chunker-version tests can fail a
-  // transition part-way through and assert what the hold does with it.
-  throwOnGet: null,
-  throwOnSet: null,
-};
-mock.module("../../../../persistence/checkpoints.js", () => ({
-  getMemoryCheckpoint: (key: string) => {
-    if (checkpointState.throwOnGet === key) {
-      throw new Error(`checkpoint read failed: ${key}`);
-    }
-    return checkpointState.values.get(key) ?? null;
-  },
-  setMemoryCheckpoint: (key: string, value: string) => {
-    if (checkpointState.throwOnSet === key) {
-      throw new Error(`checkpoint write failed: ${key}`);
-    }
-    checkpointState.ops.push(`set:${key}`);
-    checkpointState.values.set(key, value);
-  },
-  deleteMemoryCheckpoint: (key: string) => {
-    checkpointState.deletes.push(key);
-    checkpointState.ops.push(`delete:${key}`);
-    checkpointState.values.delete(key);
-  },
-}));
-
+import { useCheckpoints } from "../../../../__tests__/helpers/checkpoints.js";
+import { getMemoryCheckpoint } from "../../../../persistence/checkpoints.js";
+const ledger = useCheckpoints();
 const {
   ensureSectionCollection,
   upsertSections,
@@ -387,10 +349,7 @@ function resetState(): void {
   embedState.customDimensions = undefined;
   cacheState.store.clear();
   cacheState.reads.length = 0;
-  checkpointState.deletes.length = 0;
-  checkpointState.ops.length = 0;
-  checkpointState.throwOnGet = null;
-  checkpointState.throwOnSet = null;
+
   _resetSectionDenseStoreForTests();
 }
 
@@ -489,6 +448,7 @@ describe("memory v3 section-dense-store — collection lifecycle", () => {
   });
 
   test("clears the embed high-water when recreating on dimension drift", async () => {
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000000000");
     state.collectionExists = true;
     state.getCollectionInfo = {
       config: { params: { vectors: { size: 384, distance: "Cosine" } } },
@@ -499,26 +459,43 @@ describe("memory v3 section-dense-store — collection lifecycle", () => {
     // The recreate empties the collection, so the maintain checkpoint is reset:
     // the next pass re-embeds every page instead of only pages edited since.
     expect(state.deleteCollectionCalls).toEqual([SECTION_COLLECTION]);
-    expect(checkpointState.deletes).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
   });
 
   test("clears the embed high-water when creating a fresh collection", async () => {
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000000000");
     state.collectionExists = false;
 
     await ensureSectionCollection(CONFIG);
 
     expect(state.createCollectionCalls).toBe(1);
-    expect(checkpointState.deletes).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
   });
 
   test("leaves the embed high-water untouched when the collection is compatible", async () => {
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000000000");
     state.collectionExists = true;
     // MATCHING_SECTION_SCHEMA is size 4 === CONFIG, so no recreate happens.
 
     await ensureSectionCollection(CONFIG);
 
     expect(state.createCollectionCalls).toBe(0);
-    expect(checkpointState.deletes).toEqual([]);
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([]);
   });
 
   test("re-running ensure latches readiness (single existence probe)", async () => {
@@ -967,8 +944,9 @@ describe("memory v3 section-dense-store — listSectionArticles", () => {
 describe("memory v3 section-dense-store: chunker version guard", () => {
   const reset = () => {
     resetState();
-    checkpointState.values.clear();
-    checkpointState.ops.length = 0;
+
+    ledger.clear();
+    ledger.clearWrites();
   };
   afterEach(() => {
     setSystemTime();
@@ -979,17 +957,17 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
 
   test("a recorded older version marks the rebuild pending before it clears the high-water, then records the version", async () => {
     reset();
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
 
     expect(await ensureSectionChunkerVersion()).toBe(true);
     // The marker is the only signal that survives the reset, so it lands first.
-    expect(checkpointState.ops).toEqual([
+    expect(ledger.writes()).toEqual([
       `set:${SECTION_REBUILD_PENDING_KEY}`,
       `delete:${MAINTAIN_EMBED_HIGH_WATER_KEY}`,
       `set:${SECTION_CHUNKER_VERSION_KEY}`,
     ]);
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
     // A recorded high-water already says "stale": the collection is not probed.
@@ -997,11 +975,11 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
 
     // A later check sees the recorded version, writes nothing, and keeps
     // reporting the rebuild pending until a clean pass commits.
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000001000");
-    checkpointState.ops.length = 0;
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000001000");
+    ledger.clearWrites();
     expect(await ensureSectionChunkerVersion()).toBe(true);
-    expect(checkpointState.ops).toEqual([]);
-    expect(checkpointState.values.get(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
+    expect(ledger.writes()).toEqual([]);
+    expect(getMemoryCheckpoint(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
       "1700000001000",
     );
     commitSectionEmbedHighWater(1700000002000);
@@ -1010,30 +988,37 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
 
   test("an install that predates the version key (high-water present, no version) rebuilds once", async () => {
     reset();
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
 
     expect(await ensureSectionChunkerVersion()).toBe(true);
-    expect(checkpointState.deletes).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
-    expect(checkpointState.values.has(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
+    expect(getMemoryCheckpoint(MAINTAIN_EMBED_HIGH_WATER_KEY) !== null).toBe(
       false,
     );
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
     // Pending until the rebuild pass commits; a second check forces nothing new.
     expect(await ensureSectionChunkerVersion()).toBe(true);
-    expect(checkpointState.deletes).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY]);
     commitSectionEmbedHighWater(1700000002000);
     expect(await ensureSectionChunkerVersion()).toBe(false);
   });
 
   test("a matching version writes nothing; a fresh install (empty collection) records the version without a rebuild", async () => {
     reset();
-    checkpointState.values.set(
-      SECTION_CHUNKER_VERSION_KEY,
-      String(SECTION_CHUNKER_VERSION),
-    );
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, String(SECTION_CHUNKER_VERSION));
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
     expect(await ensureSectionChunkerVersion()).toBe(false);
-    expect(checkpointState.ops).toEqual([]);
+    expect(ledger.writes()).toEqual([]);
     expect(state.scrollCalls).toEqual([]);
 
     reset();
@@ -1041,58 +1026,65 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     // empty one is a fresh install.
     expect(await ensureSectionChunkerVersion()).toBe(false);
     expect(state.scrollCalls).toEqual(PROBE);
-    expect(checkpointState.ops).toEqual([`set:${SECTION_CHUNKER_VERSION_KEY}`]);
-    expect(checkpointState.values.has(SECTION_REBUILD_PENDING_KEY)).toBe(false);
+    expect(ledger.writes()).toEqual([`set:${SECTION_CHUNKER_VERSION_KEY}`]);
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY) !== null).toBe(
+      false,
+    );
   });
 
   test("a forced rebuild marks the rebuild pending; committing the pass's high-water clears the marker", async () => {
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, "1700000000000");
     reset();
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
 
     expect(await ensureSectionChunkerVersion()).toBe(true);
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
 
     commitSectionEmbedHighWater(1700000002000);
-    expect(checkpointState.values.get(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
+    expect(getMemoryCheckpoint(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
       "1700000002000",
     );
-    expect(checkpointState.values.has(SECTION_REBUILD_PENDING_KEY)).toBe(false);
-    expect(checkpointState.deletes).toEqual([
-      MAINTAIN_EMBED_HIGH_WATER_KEY,
-      SECTION_REBUILD_PENDING_KEY,
-    ]);
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY) !== null).toBe(
+      false,
+    );
+    expect(
+      ledger
+        .writes()
+        .filter((op) => op.startsWith("delete:"))
+        .map((op) => op.slice(7)),
+    ).toEqual([MAINTAIN_EMBED_HIGH_WATER_KEY, SECTION_REBUILD_PENDING_KEY]);
   });
 
   test("a transition interrupted after the marker (high-water still present, version unrecorded) is finished by the next process with the hold on", async () => {
     reset();
     // The state a crash between the two transition writes leaves behind.
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.values.set(SECTION_REBUILD_PENDING_KEY, "1");
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.seed(SECTION_REBUILD_PENDING_KEY, "1");
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
 
     // The fresh process holds reads and forces the rebuild: the high-water is
     // gone, the marker stays, the version is now on record.
     expect(await holdSectionDenseReadsUntilRebuilt()).toBe(true);
     expect(sectionDenseReadsHeld()).toBe(true);
-    expect(checkpointState.values.has(MAINTAIN_EMBED_HIGH_WATER_KEY)).toBe(
+    expect(getMemoryCheckpoint(MAINTAIN_EMBED_HIGH_WATER_KEY) !== null).toBe(
       false,
     );
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
   });
 
   test("a transition interrupted after the reset (marker set, high-water absent, version unrecorded) keeps the hold without probing the collection", async () => {
     reset();
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.values.set(SECTION_REBUILD_PENDING_KEY, "1");
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.seed(SECTION_REBUILD_PENDING_KEY, "1");
 
     expect(await holdSectionDenseReadsUntilRebuilt()).toBe(true);
     expect(state.scrollCalls).toEqual([]);
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
   });
@@ -1107,8 +1099,8 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     expect(await holdSectionDenseReadsUntilRebuilt()).toBe(true);
     expect(sectionDenseReadsHeld()).toBe(true);
     expect(state.scrollCalls).toEqual(PROBE);
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
     // The rebuild pass's commit releases the hold as usual.
@@ -1130,7 +1122,7 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
       await holdSectionDenseReadsUntilRebuilt(() => kicks.push(kicks.length)),
     ).toBe(true);
     expect(sectionDenseReadsHeld()).toBe(true);
-    expect(checkpointState.ops).toEqual([]);
+    expect(ledger.writes()).toEqual([]);
     expect(kicks).toEqual([]);
     // Already held: a later lane init in this process starts nothing new.
     expect(await holdSectionDenseReadsUntilRebuilt()).toBe(false);
@@ -1148,9 +1140,8 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     setSystemTime(new Date("2026-01-01T00:01:00Z"));
     expect(await settleSectionDenseReadHold()).toBe(true);
     expect(state.scrollCalls).toEqual([...PROBE, ...PROBE]);
-    expect(checkpointState.ops).toEqual([
+    expect(ledger.writes()).toEqual([
       `set:${SECTION_REBUILD_PENDING_KEY}`,
-      `delete:${MAINTAIN_EMBED_HIGH_WATER_KEY}`,
       `set:${SECTION_CHUNKER_VERSION_KEY}`,
     ]);
     expect(kicks).toEqual([0]);
@@ -1182,7 +1173,7 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     expect(sectionDenseReadsHeld()).toBe(true);
     expect(await settleSectionDenseReadHold()).toBe(true);
     expect(state.scrollCalls).toHaveLength(2);
-    expect(checkpointState.ops).toEqual([]);
+    expect(ledger.writes()).toEqual([]);
   });
 
   test("a fresh install whose probe fails is held until the retried check records the version, then reads open with nothing pending", async () => {
@@ -1202,8 +1193,10 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     setSystemTime(new Date("2026-01-01T00:01:00Z"));
     expect(await settleSectionDenseReadHold()).toBe(false);
     expect(sectionDenseReadsHeld()).toBe(false);
-    expect(checkpointState.ops).toEqual([`set:${SECTION_CHUNKER_VERSION_KEY}`]);
-    expect(checkpointState.values.has(SECTION_REBUILD_PENDING_KEY)).toBe(false);
+    expect(ledger.writes()).toEqual([`set:${SECTION_CHUNKER_VERSION_KEY}`]);
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY) !== null).toBe(
+      false,
+    );
     expect(kicks).toEqual([]);
     expect(await ensureSectionChunkerVersion()).toBe(false);
   });
@@ -1211,9 +1204,9 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
   test("a version check that fails after writing the marker holds dense reads, and the retried check finishes the transition", async () => {
     reset();
     setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.values.set(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
-    checkpointState.throwOnSet = SECTION_CHUNKER_VERSION_KEY;
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.seed(MAINTAIN_EMBED_HIGH_WATER_KEY, HIGH_WATER);
+    ledger.rejectWrites(SECTION_CHUNKER_VERSION_KEY);
     const kicks: number[] = [];
 
     expect(
@@ -1222,17 +1215,17 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
     expect(sectionDenseReadsHeld()).toBe(true);
     // The marker landed before the failure, so the durable state says stale,
     // while the failed write left the old version on record.
-    expect(checkpointState.values.get(SECTION_REBUILD_PENDING_KEY)).toBe("1");
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY)).toBe("1");
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe("1");
     expect(kicks).toEqual([]);
 
     // The ledger takes writes again: the retried check repeats the
     // transition (the marker already says stale, so no probe), records the
     // version, and kicks the rebuild the marker names.
-    checkpointState.throwOnSet = null;
+    ledger.allowWrites();
     setSystemTime(new Date("2026-01-01T00:01:00Z"));
     expect(await settleSectionDenseReadHold()).toBe(true);
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
     expect(state.scrollCalls).toEqual([]);
@@ -1244,19 +1237,19 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
   test("a version check that fails while the marker cannot be read holds dense reads until the ledger answers", async () => {
     reset();
     setSystemTime(new Date("2026-01-01T00:00:00Z"));
-    checkpointState.values.set(SECTION_CHUNKER_VERSION_KEY, "1");
-    checkpointState.throwOnGet = SECTION_REBUILD_PENDING_KEY;
+    ledger.seed(SECTION_CHUNKER_VERSION_KEY, "1");
+    ledger.disconnect();
 
     expect(await holdSectionDenseReadsUntilRebuilt()).toBe(true);
     expect(sectionDenseReadsHeld()).toBe(true);
 
     // The marker reads again, absent, with no high-water and an empty
     // collection: nothing pending, and the retried check opens reads.
-    checkpointState.throwOnGet = null;
+    ledger.reconnect();
     setSystemTime(new Date("2026-01-01T00:01:00Z"));
     expect(await settleSectionDenseReadHold()).toBe(false);
     expect(sectionDenseReadsHeld()).toBe(false);
-    expect(checkpointState.values.get(SECTION_CHUNKER_VERSION_KEY)).toBe(
+    expect(getMemoryCheckpoint(SECTION_CHUNKER_VERSION_KEY)).toBe(
       String(SECTION_CHUNKER_VERSION),
     );
   });
@@ -1264,6 +1257,8 @@ describe("memory v3 section-dense-store: chunker version guard", () => {
   test("a fresh install's version record marks nothing pending", async () => {
     reset();
     expect(await ensureSectionChunkerVersion()).toBe(false);
-    expect(checkpointState.values.has(SECTION_REBUILD_PENDING_KEY)).toBe(false);
+    expect(getMemoryCheckpoint(SECTION_REBUILD_PENDING_KEY) !== null).toBe(
+      false,
+    );
   });
 });
