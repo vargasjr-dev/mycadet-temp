@@ -73,9 +73,7 @@ interface VolumeMount {
 interface PortSpec {
   containerPort: number;
   /**
-   * Host-side port. Literal string = use as-is. `"{{ gatewayPort }}"` and
-   * `"{{ assistantPort }}"` are sentinels replaced with the instance-specific
-   * gateway / assistant host ports at build time.
+   * The "{{ gatewayPort }}" placeholder resolves to the instance’s host port.
    */
   hostPort?: string;
   description?: string;
@@ -153,17 +151,11 @@ export const DOCKER_STATEFUL_SET_SPEC: DockerStatefulSetSpec = {
           hostPort: "{{ gatewayPort }}",
           description: "Gateway reverse-proxy (published to host)",
         },
-        {
-          containerPort: ASSISTANT_INTERNAL_PORT,
-          hostPort: "{{ assistantPort }}",
-          description: "Assistant HTTP API",
-        },
       ],
       env: [
         { kind: "static", name: "IS_CONTAINERIZED",         value: "true" },
         { kind: "static", name: "DEBUG_STDOUT_LOGS",        value: "1" },
         { kind: "static", name: "CADET_CLOUD",              value: "docker" },
-        { kind: "static", name: "RUNTIME_HTTP_HOST",        value: "0.0.0.0" },
         { kind: "static", name: "RUNTIME_HTTP_PORT",        value: `${ASSISTANT_INTERNAL_PORT}` },
         { kind: "static", name: "CADET_WORKSPACE_DIR",      value: "/workspace" },
         { kind: "static", name: "CADET_BACKUP_DIR",         value: "/workspace/.backups" },
@@ -379,12 +371,7 @@ export function buildServiceRunArgs(
           const hostSide =
             port.hostPort === "{{ gatewayPort }}"
               ? `${gatewayPort}`
-              : port.hostPort === "{{ assistantPort }}"
-                ? // Loopback-only: the assistant HTTP API serves the gateway
-                  // (same pod) and host-local tooling. The gateway's edge is
-                  // the only ingress; the API never faces the LAN.
-                  `127.0.0.1:${ASSISTANT_INTERNAL_PORT}`
-                : port.hostPort;
+              : port.hostPort;
           if (hostSide !== undefined) {
             args.push("-p", `${hostSide}:${port.containerPort}`);
           }

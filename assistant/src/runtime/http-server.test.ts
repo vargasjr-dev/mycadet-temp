@@ -61,11 +61,7 @@ import {
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
 import { AssistantEventHub } from "./assistant-event-hub.js";
-import {
-  RuntimeHttpServer,
-  startRuntimeHttpServer,
-  stopRuntimeHttpServer,
-} from "./http-server.js";
+import { RuntimeHttpServer, startRuntimeHttpServer } from "./http-server.js";
 import type { ApprovalConversationGenerator } from "./http-types.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
@@ -2416,7 +2412,7 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 
   beforeEach(async () => {
     const port = 0;
-    server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
+    server = new RuntimeHttpServer({ port });
     await server.start();
     baseUrl = `127.0.0.1:${server.actualPort}`;
     process.env.IS_CLOUD = "true";
@@ -2482,7 +2478,7 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream", async () => {
   const originalPlatform = process.env.IS_CLOUD;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+  const server = new RuntimeHttpServer({ port: 0 });
   try {
     await server.start();
     process.env.IS_CLOUD = "false";
@@ -2591,7 +2587,7 @@ describe("GET /pages/:appId enforces its route policy", () => {
       join(appDir, "dist", "index.html"),
       '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
     );
-    server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+    server = new RuntimeHttpServer({ port: 0 });
     await server.start();
     port = server.actualPort;
   });
@@ -2664,9 +2660,8 @@ describe("GET /pages/:appId enforces its route policy", () => {
 describe("runtime HTTP port collision", () => {
   const originalPort = process.env.RUNTIME_HTTP_PORT;
 
-  afterEach(async () => {
+  afterEach(() => {
     resetReadinessForTest();
-    await stopRuntimeHttpServer();
     if (originalPort === undefined) {
       delete process.env.RUNTIME_HTTP_PORT;
     } else {
@@ -2756,7 +2751,7 @@ describe("runtime HTTP port collision", () => {
     }
   });
 
-  test("binds and leaves the singleton serving when the port is free", async () => {
+  test("returns a stop task for the listener it starts", async () => {
     /**
      * Tests that the collision guard does not turn ordinary startup into a
      * failure: a free port still yields a listening HTTP server.
@@ -2774,14 +2769,24 @@ describe("runtime HTTP port collision", () => {
 
     // WHEN the daemon starts its runtime HTTP server
     const stop = await startRuntimeHttpServer();
-    expect(stop).toBe(stopRuntimeHttpServer);
+    assert(stop);
+    try {
+      // THEN the server answers its liveness probe
+      const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
+      expect(response.status).toBe(200);
 
-    // THEN the server answers its liveness probe
-    const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
-    expect(response.status).toBe(200);
+      beginShutdown();
+      const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
+      expect(draining.status).toBe(503);
+    } finally {
+      await stop();
+    }
 
-    beginShutdown();
-    const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
-    expect(draining.status).toBe(503);
+    const replacement = Bun.serve({
+      port: freePort,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("replacement"),
+    });
+    replacement.stop(true);
   });
 });

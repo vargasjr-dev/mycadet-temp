@@ -7,7 +7,6 @@
  * - Internal forwarding routes (gateway→runtime) still work
  * - Relay WebSocket upgrade blocked for non-private-network origins (isPrivateNetworkOrigin)
  * - Relay WebSocket upgrade allowed from private network peers/origins
- * - Startup warning when RUNTIME_HTTP_HOST is not loopback
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
@@ -67,7 +66,6 @@ describe("gateway-only ingress enforcement", () => {
   beforeAll(async () => {
     server = new RuntimeHttpServer({
       port: 0,
-      hostname: "127.0.0.1",
     });
     await server.start();
     port = server.actualPort;
@@ -678,30 +676,6 @@ describe("gateway-only ingress enforcement", () => {
         },
       });
       expect(res.status).toBe(400);
-    });
-  });
-
-  // ── Startup warning for non-loopback host ──────────────────────────
-
-  describe("startup guard — non-loopback host", () => {
-    test("server starts successfully when hostname is not loopback", async () => {
-      const warnServer = new RuntimeHttpServer({
-        port: 0,
-        hostname: "0.0.0.0",
-      });
-      await warnServer.start();
-      expect(warnServer.actualPort).toBeGreaterThan(0);
-      await warnServer.stop();
-    });
-
-    test("server starts successfully when hostname is loopback", async () => {
-      const loopbackServer = new RuntimeHttpServer({
-        port: 0,
-        hostname: "127.0.0.1",
-      });
-      await loopbackServer.start();
-      expect(loopbackServer.actualPort).toBeGreaterThan(0);
-      await loopbackServer.stop();
     });
   });
 });

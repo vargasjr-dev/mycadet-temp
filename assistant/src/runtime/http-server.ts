@@ -15,7 +15,7 @@ import {
   handleStatusCallback,
   handleVoiceWebhook,
 } from "../calls/twilio-routes.js";
-import { getRuntimeHttpHost, getRuntimeHttpPort } from "../config/env.js";
+import { getRuntimeHttpPort, RUNTIME_HTTP_ADDRESS } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
 import {
   isDbMigrationGateBypassed,
@@ -74,7 +74,6 @@ import {
 const log = getLogger("runtime-http");
 
 const DEFAULT_PORT = 7821;
-const DEFAULT_HOSTNAME = "127.0.0.1";
 
 /** Global hard cap on request body size (512 MB, accommodates app package uploads). */
 const MAX_REQUEST_BODY_BYTES = 512 * 1024 * 1024;
@@ -202,7 +201,6 @@ function virtualDesktopEnabled(): boolean {
 export class RuntimeHttpServer {
   private server: ReturnType<typeof Bun.serve> | null = null;
   private port: number;
-  private hostname: string;
 
   /**
    * Live voice handlers, one per open `/v1/live-voice` socket, keyed by the
@@ -219,8 +217,6 @@ export class RuntimeHttpServer {
 
   constructor(options: RuntimeHttpServerOptions = {}) {
     this.port = options.port ?? DEFAULT_PORT;
-    // Delete hostname
-    this.hostname = options.hostname ?? DEFAULT_HOSTNAME;
 
     this.router = new HttpRouter();
   }
@@ -233,7 +229,7 @@ export class RuntimeHttpServer {
   async start(): Promise<void> {
     this.server = Bun.serve<AllWebSocketData>({
       port: this.port,
-      hostname: "127.0.0.1",
+      hostname: RUNTIME_HTTP_ADDRESS,
       idleTimeout: 0,
       maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
       fetch: this.handleRequest.bind(this),
@@ -502,7 +498,7 @@ export class RuntimeHttpServer {
     log.info(
       {
         port: this.actualPort,
-        hostname: this.hostname,
+        hostname: RUNTIME_HTTP_ADDRESS,
       },
       "Runtime HTTP server listening",
     );
@@ -657,7 +653,6 @@ export class RuntimeHttpServer {
       }
     }
 
-    // JWT bearer authentication — replaces the old shared-secret comparison.
     const authResult = authenticateRequest(req);
     if (!authResult.ok) {
       return authResult.response;
@@ -853,20 +848,19 @@ export class RuntimeHttpServer {
 
 export async function startRuntimeHttpServer(): Promise<StopTask | void> {
   const port = getRuntimeHttpPort();
-  const hostname = getRuntimeHttpHost();
   log.info({ port }, "Assistant startup: starting runtime HTTP server");
-  const server = new RuntimeHttpServer({ port, hostname });
+  const server = new RuntimeHttpServer({ port });
   try {
     await server.start();
     return () => server.stop();
   } catch (err) {
     if (getErrorCode(err) === "EADDRINUSE") {
       log.error(
-        { err, port, hostname },
+        { err, port, hostname: RUNTIME_HTTP_ADDRESS },
         "Runtime HTTP port already in use, aborting startup because the Assistant needs HTTP",
       );
       throw makeAddrInUseError(
-        `Runtime HTTP port ${hostname}:${port} is already in use by another process. Stop it, or set RUNTIME_HTTP_PORT to a free port.`,
+        `Runtime HTTP port ${RUNTIME_HTTP_ADDRESS}:${port} is already in use by another process. Stop it, or set RUNTIME_HTTP_PORT to a free port.`,
         err,
       );
     }
