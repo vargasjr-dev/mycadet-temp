@@ -80,31 +80,27 @@ test("history must contain the same conversation and completed answer", () => {
   );
 });
 
-test("setup failures release resources and leave an invalid trial record", async () => {
+test("world failures leave an invalid trial record", async () => {
   const directory = await mkdtemp(join(tmpdir(), "records-"));
-  let cleaned = false;
+
   try {
     await expect(
       runTrial(
         { id: "example", prompt: "Hello" },
         {
-          id: "offline",
-          model: "example",
-          async setup(cleanup) {
-            cleanup.defer(() => {
-              cleaned = true;
-            });
+          name: "offline",
+          async run() {
             throw new Error("offline");
           },
         },
         directory,
       ),
     ).rejects.toThrow("offline");
-    expect(cleaned).toBe(true);
+
     expect(
       JSON.parse(await readFile(join(directory, "example.json"), "utf8")),
     ).toMatchObject({
-      profile: { id: "offline" },
+      world: "offline",
       scenario: { id: "example" },
       status: "invalid",
       error: "offline",

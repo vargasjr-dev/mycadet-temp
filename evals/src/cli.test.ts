@@ -24,3 +24,13 @@ test("unsupported verbs and options fail", () => {
   expect(evals("run", "--source", ".").status).toBe(1);
   expect(evals("run", "extra").status).toBe(1);
 });
+
+test("world selection defaults to bare and rejects unknown worlds", () => {
+  const help = evals("run", "--help");
+  expect(help.stdout).toContain("--world");
+  expect(help.stdout).toContain('default: "bare"');
+  for (const world of ["bare", "firecracker", "baseten"]) {
+    expect(evals("run", "--world", world, "--help").status).toBe(0);
+  }
+  expect(evals("run", "--world", "other").status).toBe(1);
+});

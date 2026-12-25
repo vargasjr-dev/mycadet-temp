@@ -1,10 +1,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-export interface Scenario {
-  id: string;
-  prompt: string;
-}
+import { z } from "zod";
+
+export const scenarioSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  prompt: z.string().refine((value) => value.trim().length > 0),
+});
+export type Scenario = z.infer<typeof scenarioSchema>;
 
 export async function loadScenarios(directory: string) {
   const files = (await readdir(directory))
@@ -13,21 +16,15 @@ export async function loadScenarios(directory: string) {
   const scenarios: Scenario[] = [];
   const ids = new Set<string>();
   for (const file of files) {
-    const value = Bun.YAML.parse(await readFile(join(directory, file), "utf8"));
-    if (
-      !value ||
-      typeof value !== "object" ||
-      !("id" in value) ||
-      typeof value.id !== "string" ||
-      !/^[a-z0-9][a-z0-9-]*$/.test(value.id) ||
-      !("prompt" in value) ||
-      typeof value.prompt !== "string" ||
-      !value.prompt.trim()
-    )
-      throw new Error(`Invalid scenario in ${file}`);
+    const result = scenarioSchema.safeParse(
+      Bun.YAML.parse(await readFile(join(directory, file), "utf8")),
+    );
+    if (!result.success)
+      throw new Error(`Invalid scenario in ${file}: ${result.error.message}`);
+    const value = result.data;
     if (ids.has(value.id)) throw new Error(`Duplicate scenario id in ${file}`);
     ids.add(value.id);
-    scenarios.push({ id: value.id, prompt: value.prompt });
+    scenarios.push(value);
   }
   return scenarios;
 }
