@@ -36,10 +36,13 @@ program
     await mkdir(directory, { recursive: true, mode: 0o700 });
     console.log(`Trial records: ${directory}`);
     for (const scenario of scenarios) {
-      await runTrial(scenario, world, directory);
+      const grade = await runTrial(scenario, world, directory);
+      console.log(
+        `${scenario.id}  ${grade ? grade.score + "/100" : "ungraded"}`,
+      );
     }
     console.log(
-      `${scenarios.length} ${scenarios.length === 1 ? "trial" : "trials"} completed (ungraded).`,
+      `${scenarios.length} ${scenarios.length === 1 ? "trial" : "trials"} completed.`,
     );
   });
 

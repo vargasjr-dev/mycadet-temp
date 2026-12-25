@@ -7,8 +7,9 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { gradeGreeting } from "./graders/greeting.js";
 import { qwen } from "./profile.js";
-import type { Scenario } from "./scenarios.js";
+import type { BenchmarkScenario, Scenario } from "./scenarios.js";
 
 const exec = promisify(execFile);
 const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
@@ -19,10 +20,11 @@ export interface World {
 }
 
 export async function runTrial(
-  scenario: Scenario,
+  { grader, ...scenario }: BenchmarkScenario,
   world: World,
   directory: string,
 ) {
+  let grade: ReturnType<typeof gradeGreeting> | undefined;
   let evidence: Evidence = { events: [] };
   const metadata = {
     world: world.name,
@@ -35,7 +37,13 @@ export async function runTrial(
     if (evidence.error !== undefined) throw new Error(evidence.error);
     if (!evidence.receipt?.accepted || !evidence.events.length)
       throw new Error("Missing trial evidence");
-    verifyHistory(evidence.history, evidence.conversationId, evidence.reply);
+    const reply = verifyHistory(
+      evidence.history,
+      evidence.conversationId,
+      evidence.reply,
+    );
+    if (grader === "greeting") grade = gradeGreeting(reply, evidence.events);
+    return grade;
   } catch (error) {
     evidence = {
       ...evidence,
@@ -49,6 +57,7 @@ export async function runTrial(
         {
           ...metadata,
           ...evidence,
+          grade,
           status: evidence.error === undefined ? "completed" : "invalid",
           finishedAt: new Date(),
         },
@@ -260,4 +269,5 @@ export function verifyHistory(
     text !== reply?.trim()
   )
     throw new Error("Conversation history does not match the completed reply");
+  return text;
 }

@@ -117,9 +117,9 @@ test("a world returns its evidence and the runner retains partial traces", async
   const record = async () =>
     JSON.parse(await readFile(join(directory, "example.json"), "utf8"));
   try {
-    const events = [echo, delta, complete];
-    await runTrial(
-      scenario,
+    const events = [echo, delta, complete].map((message) => ({ message }));
+    const grade = await runTrial(
+      { ...scenario, grader: "greeting" },
       {
         name: "test",
         async run(input) {
@@ -144,7 +144,9 @@ test("a world returns its evidence and the runner retains partial traces", async
       },
       directory,
     );
+    expect(grade?.score).toBe(0);
     expect(await record()).toMatchObject({
+      grade,
       status: "completed",
       events,
       reply: delta.text,
@@ -153,7 +155,7 @@ test("a world returns its evidence and the runner retains partial traces", async
     const partial = { events: [echo], error: "disconnected" };
     await expect(
       runTrial(
-        scenario,
+        { ...scenario, grader: "greeting" },
         {
           name: "test",
           async run() {
@@ -164,6 +166,7 @@ test("a world returns its evidence and the runner retains partial traces", async
       ),
     ).rejects.toThrow("disconnected");
     expect(await record()).toMatchObject({ status: "invalid", ...partial });
+    expect(await record()).not.toHaveProperty("grade");
   } finally {
     await rm(directory, { recursive: true });
   }
