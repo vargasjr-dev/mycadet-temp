@@ -1,0 +1,24 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { loadScenarios } from "./scenarios.js";
+
+test("discovers YAML in filename order and rejects ambiguous or unsafe ids", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "scenarios-"));
+  const add = (file: string, id: string) =>
+    writeFile(join(dir, file), `id: ${id}\nprompt: Hello`);
+  try {
+    expect(await loadScenarios(dir)).toEqual([]);
+    await add("0002-a.yaml", "a");
+    await add("0001-b.yaml", "b");
+    await add("README.md", "ignored");
+    expect((await loadScenarios(dir)).map((s) => s.id)).toEqual(["b", "a"]);
+    await add("0003-c.yaml", "a");
+    await expect(loadScenarios(dir)).rejects.toThrow("Duplicate");
+    await add("0003-c.yaml", "../outside");
+    await expect(loadScenarios(dir)).rejects.toThrow("Invalid");
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
