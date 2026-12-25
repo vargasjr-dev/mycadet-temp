@@ -1,12 +1,10 @@
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useGuardianRequests } from "../../../__tests__/guardian-gateway-sim.js";
 import { mockHttp } from "../../../__tests__/requests-mock.js";
 
-// ---------------------------------------------------------------------------
-// Mocks — must be set up before importing the module under test
-// ---------------------------------------------------------------------------
-
+useWorkspaceDatabase();
 const sim = useGuardianRequests();
 function seedPendingRequest(id: string) {
   sim.seedRequest({
