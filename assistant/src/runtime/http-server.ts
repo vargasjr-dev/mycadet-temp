@@ -73,8 +73,6 @@ import {
 
 const log = getLogger("runtime-http");
 
-const DEFAULT_PORT = 7821;
-
 /** Global hard cap on request body size (512 MB, accommodates app package uploads). */
 const MAX_REQUEST_BODY_BYTES = 512 * 1024 * 1024;
 
@@ -200,7 +198,7 @@ function virtualDesktopEnabled(): boolean {
 
 export class RuntimeHttpServer {
   private server: ReturnType<typeof Bun.serve> | null = null;
-  private port: number;
+  private readonly port: number;
 
   /**
    * Live voice handlers, one per open `/v1/live-voice` socket, keyed by the
@@ -216,7 +214,7 @@ export class RuntimeHttpServer {
   private router: HttpRouter;
 
   constructor(options: RuntimeHttpServerOptions = {}) {
-    this.port = options.port ?? DEFAULT_PORT;
+    this.port = options.port ?? getRuntimeHttpPort();
 
     this.router = new HttpRouter();
   }
@@ -847,16 +845,16 @@ export class RuntimeHttpServer {
 }
 
 export async function startRuntimeHttpServer(): Promise<StopTask | void> {
-  const port = getRuntimeHttpPort();
+  const server = new RuntimeHttpServer();
+  const port = server.actualPort;
   log.info({ port }, "Assistant startup: starting runtime HTTP server");
-  const server = new RuntimeHttpServer({ port });
   try {
     await server.start();
     return () => server.stop();
   } catch (err) {
     if (getErrorCode(err) === "EADDRINUSE") {
       log.error(
-        { err, port, hostname: RUNTIME_HTTP_ADDRESS },
+        { err, port },
         "Runtime HTTP port already in use, aborting startup because the Assistant needs HTTP",
       );
       throw makeAddrInUseError(
