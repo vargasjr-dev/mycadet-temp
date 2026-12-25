@@ -12,8 +12,8 @@ import {
   qdrantPointPayloads,
   useMemoryCollection,
 } from "../../../../../__tests__/helpers/qdrant-requests.js";
-import { initializeDb } from "../../../../../persistence/db-init.js";
 import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import { initializeDb } from "../../../../../persistence/db-init.js";
 import { _resetQdrantBreaker } from "../../../../../persistence/embeddings/qdrant-circuit-breaker.js";
 import {
   chunkPkbFile,

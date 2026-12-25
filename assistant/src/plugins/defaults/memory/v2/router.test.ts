@@ -41,8 +41,8 @@ import type {
 
 import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
-import { initializeDb } from "../../../../persistence/db-init.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import { initializeDb } from "../../../../persistence/db-init.js";
 import type { ToolDefinition } from "../llm-helpers.js";
 
 // ---------------------------------------------------------------------------
