@@ -36,6 +36,7 @@ import {
   queuedJobs,
 } from "../../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { serveSkills } from "../../../../__tests__/helpers/skill-catalog.js";
 import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
 import { MemoryV3GateSchema } from "../../../../config/schemas/memory-v3.js";
@@ -70,12 +71,13 @@ const realSectionDenseStore = {
   ...(await import("./section-dense-store.js")),
 };
 import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
-const realConversationCrud = {
-  ...(await import("../../../../persistence/conversation-crud.js")),
-};
-const realSkillStore = {
-  ...(await import("../substrate/skill-store.js")),
-};
+import { seedHistory } from "../../../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import { getSqlite } from "../../../../persistence/db-connection.js";
+useWorkspaceDatabase();
+import { useMemorySecureKeyMap } from "../../../../__tests__/helpers/secure-keys.js";
+import { seedV2SkillEntries } from "../substrate/skill-store.js";
+useMemorySecureKeyMap();
 
 import { mkdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -210,14 +212,11 @@ let holdDenseReadsSlot = false;
 // Shared in-memory DBs so writes are observable from the test. The selection
 // and injected-section rows live on the dedicated memory connection (`memorySqlite`,
 // resolved through `getMemorySqlite`).
-let testSqlite: Database;
+
 let memorySqlite: Database;
 
 const openTestDatabase = useTestDatabases();
 function makeDb() {
-  testSqlite = openTestDatabase("main");
-  testSqlite.exec("PRAGMA journal_mode=WAL");
-
   memorySqlite = openTestDatabase("memory");
   createJobTable(memorySqlite);
   ensureMemoryV3SelectionsSchema(memorySqlite);
@@ -272,11 +271,6 @@ function seedMemoryConfig(): void {
 
 // ─── module mocks (installed before the plugin import) ──────────────────────
 
-mock.module("../../../../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  getMessages: () => messages.map((m, i) => ({ ...m, id: `m${i}` })),
-}));
-
 mock.module("../substrate/page-index.js", () => ({
   getPageIndex: async () => ({
     entries: [
@@ -327,21 +321,6 @@ mock.module("../substrate/page-index.js", () => ({
 }));
 
 // `pageContent` (live mode) reads the full page via `readPage`/`renderPageContent`.
-
-// Capability stores: `renderCapabilityBody` (reached from `initLanes`' pageBody)
-// and `renderCapabilityContent` (the live injector's short form) resolve
-// synthetic slugs through these. Spread the real module so its other exports
-// stay intact; override only the content lookup so the capability slug
-// resolves.
-mock.module("../substrate/skill-store.js", () => ({
-  ...realSkillStore,
-  getSkillCapability: (idOrSlug: string) =>
-    shadowMockActive
-      ? idOrSlug === CAPABILITY_SLUG
-        ? { id: "example", content: CAPABILITY_CONTENT }
-        : null
-      : realSkillStore.getSkillCapability(idOrSlug),
-}));
 
 mock.module("./section-dense-store.js", () => ({
   ...realSectionDenseStore,
@@ -402,8 +381,18 @@ const { buildPoolRecord, readPoolForMessageIds, readPoolText } =
 /** Seed the real config from the current mutable knobs, then run the real
  *  `observeTurn` — mirrors how each test sets its knobs immediately before
  *  observing. */
-async function observeTurn(conversationId: string, turnIndex: number) {
+function seedTurn(conversationId: string) {
   seedMemoryConfig();
+  getSqlite().run("DELETE FROM messages WHERE conversation_id = ?", [
+    conversationId,
+  ]);
+  seedHistory(
+    conversationId,
+    messages.map((m, i) => ({ ...m, id: conversationId + "-m" + i })),
+  );
+}
+async function observeTurn(conversationId: string, turnIndex: number) {
+  seedTurn(conversationId);
   return observeTurnImpl(conversationId, turnIndex);
 }
 
@@ -545,7 +534,7 @@ beforeEach(() => {
  *  assembly's user-tail commit point, where the everInjected-store write now
  *  happens. */
 async function produce(conversationId: string, turnIndex: number) {
-  seedMemoryConfig();
+  seedTurn(conversationId);
   const block = await memoryV3Injector.produce({
     requestId: "r1",
     conversationId,
@@ -1573,6 +1562,8 @@ describe("memory-v3 engine", () => {
   });
 
   test("indexes capability content alongside disk pages and ranks the skill by its distinctive term", async () => {
+    serveSkills([{ id: "example", content: CAPABILITY_CONTENT }]);
+    await seedV2SkillEntries();
     await observeTurn("conv-1", 0);
     const { sectionIndex, needle } = orchestrateSpy.mock.calls[0]![1];
     expect(sectionIndex.sections).toContainEqual(

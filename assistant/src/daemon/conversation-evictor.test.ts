@@ -3,21 +3,14 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setSystemTime,
   test,
 } from "bun:test";
 
-// The evictor's onEvict/shouldProtect methods consult the subagent manager.
-// Stub it so eviction tests run without a real manager: no protected children
-// by default, and abortAllForParent records the conversations it was called for.
-const abortedParents: string[] = [];
-mock.module("../subagent/manager.js", () => ({
-  getSubagentManager: () => ({
-    abortAllForParent: (id: string) => abortedParents.push(id),
-  }),
-}));
-
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { seedSubagent } from "../__tests__/helpers/subagent-record.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 import {
   ConversationEvictor,
   defaultMemoryThresholdBytes,
@@ -44,7 +37,6 @@ describe("ConversationEvictor", () => {
   let evictor: ConversationEvictor;
 
   beforeEach(() => {
-    abortedParents.length = 0;
     sessions = new Map();
     evictor = new ConversationEvictor(sessions, {
       ttlMs: 1000,
@@ -316,11 +308,20 @@ describe("ConversationEvictor", () => {
     test("aborts subagents for each evicted session", () => {
       const s1 = createMockSession();
       sessions.set("a", s1);
-      // Never touched, so it will be TTL evicted.
-
-      evictor.sweep();
-
-      expect(abortedParents).toEqual(["a"]);
+      seedHistory("a", []);
+      seedHistory("child", []);
+      const child = seedSubagent(
+        "evict-child",
+        {
+          parentConversationId: "a",
+          conversationId: "child",
+          label: "child",
+          status: "running",
+        },
+        true,
+      );
+      evictor.onEvict("a");
+      expect(child?.status).toBe("aborted");
     });
   });
 

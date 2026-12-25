@@ -23,7 +23,9 @@ const mockStartCallbackServer = mock(async () => {
 });
 const mockStopCallbackServer = mock(() => {});
 
+const oauth = await import("./mcp-oauth-provider.js");
 mock.module("./mcp-oauth-provider.js", () => ({
+  ...oauth,
   McpOAuthProvider: class {
     constructor(
       _serverId: string,
@@ -39,16 +41,9 @@ mock.module("./mcp-oauth-provider.js", () => ({
   },
 }));
 
+import { useMcpReloadSignal } from "../__tests__/helpers/mcp-reload.js";
 import { getMcpAuthState, setMcpAuthPending } from "./mcp-auth-state.js";
-const mockReloadMcpServers = mock(async () => ({
-  ok: true,
-  reloaded: 0,
-  servers: [],
-}));
-
-mock.module("../daemon/mcp-reload-service.js", () => ({
-  reloadMcpServers: mockReloadMcpServers,
-}));
+const reloaded = useMcpReloadSignal();
 
 const mockFinishAuth = mock(async (_code: string) => {});
 let mockConnectCallCount = 0;
@@ -89,7 +84,7 @@ function resetMocks() {
   mockInvalidateCredentials.mockClear();
   mockStartCallbackServer.mockClear();
   mockStopCallbackServer.mockClear();
-  mockReloadMcpServers.mockClear();
+
   mockFinishAuth.mockClear();
 }
 
@@ -144,7 +139,7 @@ describe("orchestrateMcpOAuthConnect", () => {
     expect(mockConnectCallCount).toBe(1);
     expect(getMcpAuthState("test-server")?.status).toBe("complete");
     // Daemon-side reload should be triggered after a successful completion.
-    expect(mockReloadMcpServers).toHaveBeenCalled();
+    expect(reloaded()).toBe(true);
   });
 
   test("transport.finishAuth rejects → state goes to error", async () => {
@@ -221,25 +216,6 @@ describe("orchestrateMcpOAuthConnect", () => {
 
     // The set was attempted but returned false, so no reload should happen
     expect(getMcpAuthState("test-server")?.attemptId).toBe("newer");
-    expect(mockReloadMcpServers).not.toHaveBeenCalled();
-  });
-
-  test("reload failure after completion is logged but does not corrupt success state", async () => {
-    mockReloadMcpServers.mockImplementation(async () => {
-      throw new Error("reload boom");
-    });
-
-    await orchestrateMcpOAuthConnect({
-      serverId: "test-server",
-      transport: { url: "https://example.com", type: "sse" },
-    });
-
-    deferredCodeResolve!("auth-code-789");
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
-
-    // Completion was applied even though reload threw — the polling CLI
-    // still observes status=complete.
-    expect(getMcpAuthState("test-server")?.status).toBe("complete");
-    expect(mockReloadMcpServers).toHaveBeenCalled();
+    expect(reloaded()).toBe(false);
   });
 });

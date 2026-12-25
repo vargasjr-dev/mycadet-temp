@@ -11,6 +11,8 @@ import {
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 
+import { seedContactChannel } from "../../__tests__/helpers/seed-contact-channel.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import * as sessions from "../../channels/gateway-verification-sessions.js";
 import * as reader from "../../contacts/guardian-delivery-reader.js";
 import * as notifications from "../../contacts/notify-contacts-changed.js";
@@ -61,38 +63,12 @@ const cancelOutboundMock = mock(async (_args: { channel: string }) => ({
   success: true,
 }));
 const revokePendingSessionsMock = mock(async (_channel: string) => {});
-let guardianBinding: {
-  guardianExternalUserId: string;
-  guardianDeliveryChatId?: string;
-} | null = null;
-const actualVerificationService =
-  await import("../channel-verification-service.js");
-mock.module("../channel-verification-service.js", () => ({
-  ...actualVerificationService,
-  getGuardianBinding: mock(() => guardianBinding),
-}));
 
 // Contact-store lookup that resolves the guardian's channel to downgrade. The
 // channel carries the type/address/externalChatId the gateway delivery is
 // matched against (see deliveryForChannel).
-let contactChannel: {
-  id: string;
-  status: string;
-  type: string;
-  address: string;
-  externalChatId: string;
-} | null = null;
-const actualContactStore = await import("../../contacts/contact-store.js");
-mock.module("../../contacts/contact-store.js", () => ({
-  ...actualContactStore,
-  updateChannelStatus: (...args: unknown[]) => {
-    updateChannelStatusCalls.push(args);
-    return null;
-  },
-  findContactChannel: mock(() =>
-    contactChannel ? { channel: contactChannel, contact: { id: "c1" } } : null,
-  ),
-}));
+useWorkspaceDatabase();
+let channelId: string;
 
 // Gateway delivery (ACL source of truth). The revoke gate relays only when the
 // matching delivery is live (active/pending/unverified); already-revoked or a
@@ -120,11 +96,10 @@ let verifyTrustedContactImpl: (
   success: true,
 });
 
-const updateChannelStatusCalls: unknown[] = [];
 beforeEach(() => {
   spyOn(gateway, "ipcCallPersistent").mockImplementation(ipcCallPersistentMock);
   verifyTrustedContactCalls.length = 0;
-  updateChannelStatusCalls.length = 0;
+
   ipcCalls.length = 0;
   ipcError = undefined;
   verifyTrustedContactImpl = async () => ({ success: true });
@@ -162,7 +137,7 @@ describe("handleCreateVerificationSession — trusted_contact", () => {
 
     // No assistant-side activation outcome write on the create path — the
     // outcome flows through the inbound gateway code-match path instead.
-    expect(updateChannelStatusCalls).toEqual([]);
+    expect(ipcCalls).toEqual([]);
   });
 
   test("does not double-write the outcome via the gateway relay on the create path", async () => {
@@ -196,7 +171,7 @@ describe("handleCreateVerificationSession — trusted_contact", () => {
       }),
     ).rejects.toBeInstanceOf(ConflictError);
 
-    expect(updateChannelStatusCalls).toEqual([]);
+    expect(ipcCalls).toEqual([]);
   });
 
   test("propagates a rate-limit failure rather than silently succeeding", async () => {
@@ -224,7 +199,7 @@ describe("handleCreateVerificationSession — trusted_contact", () => {
       }),
     ).rejects.toThrow("gateway relay failed");
 
-    expect(updateChannelStatusCalls).toEqual([]);
+    expect(ipcCalls).toEqual([]);
   });
 });
 
@@ -250,17 +225,15 @@ describe("verification revoke relay", () => {
       notifyContactsChangedMock,
     );
     ipcError = undefined;
-    guardianBinding = {
-      guardianExternalUserId: "guardian-user",
-      guardianDeliveryChatId: "chat-1",
-    };
-    contactChannel = {
-      id: "ch1",
-      status: "active",
-      type: "telegram",
-      address: "guardian-user",
+
+    channelId = seedContactChannel({
+      sourceChannel: "telegram",
+      externalUserId: "guardian-user",
+      contactId: "c1",
       externalChatId: "chat-1",
-    };
+      role: "guardian",
+      status: "active",
+    }).channelId;
     // Gateway delivery is live by default, so the revoke relay fires.
     guardianDeliveries = [
       {
@@ -288,7 +261,7 @@ describe("verification revoke relay", () => {
       {
         method: "mark_channel_revoked",
         params: {
-          contactChannelId: "ch1",
+          contactChannelId: channelId,
           reason: "guardian_binding_revoked",
         },
       },
@@ -375,7 +348,7 @@ describe("verification revoke relay", () => {
   });
 
   test("no binding present: tears down sessions and skips the relay", async () => {
-    guardianBinding = null;
+    guardianDeliveries = [];
 
     const result = await revokeHandler({
       body: { channel: "telegram" },

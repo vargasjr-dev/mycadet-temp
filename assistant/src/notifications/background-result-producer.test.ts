@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { eq } from "drizzle-orm";
+
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import {
   clearSignals,
@@ -13,8 +16,11 @@ import type {
   ConversationRow,
   MessageRow,
 } from "../persistence/conversation-crud.js";
+import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { conversations } from "../persistence/schema/conversations.js";
 import type { SubagentRecord } from "../persistence/subagent-store.js";
+import { upsertSubagentRecord } from "../persistence/subagent-store.js";
 import { getLogger } from "../util/logger.js";
 
 await initializeDb();
@@ -43,35 +49,6 @@ let resultRows: MessageRow[] = [];
 const { startTool, stopTool } = useBackgroundTool(conversationId);
 const registry = useConversationRegistry();
 
-const crud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...crud,
-  getConversation: () => conversation,
-  getMessageById: (id: string) => rows.get(id) ?? null,
-  getMessagesAfter: () => resultRows,
-  getRecentConversationMessages: (
-    _conversationId: string,
-    limit: number,
-    beforeMessageId?: string,
-  ) => {
-    let history = [...rows.values()];
-    if (beforeMessageId) {
-      history = history.slice(
-        0,
-        history.findIndex((row) => row.id === beforeMessageId),
-      );
-    }
-    return history.slice(-limit);
-  },
-}));
-
-mock.module("../persistence/subagent-store.js", () => ({
-  getSubagentRecordById: (id: string) => siblingTasks.get(id) ?? task,
-  getSubagentRecordByConversationId: () => task,
-  getSubagentRecordsByParent: () =>
-    pending ? [{ ...task, status: "running" }] : [],
-}));
-
 mock.module("./resolve-visible-in-source.js", () => ({
   resolveCompletionRecipientPrincipalId: async () => {
     if (deferredLookup === "recipient") {
@@ -86,6 +63,30 @@ mock.module("./resolve-visible-in-source.js", () => ({
     return visible;
   },
 }));
+function persistCompletion() {
+  const history = new Map(rows);
+  for (const row of resultRows) {
+    history.set(row.id, row);
+  }
+  seedHistory(conversationId, [...history.values()]);
+  getDb()
+    .update(conversations)
+    .set({
+      conversationType: conversation.conversationType,
+      source: conversation.source,
+      title: conversation.title,
+      archivedAt: conversation.archivedAt,
+    })
+    .where(eq(conversations.id, conversationId))
+    .run();
+  getDb().run("DELETE FROM subagents");
+  upsertSubagentRecord(pending ? { ...task, status: "running" } : task);
+  for (const sibling of siblingTasks.values()) {
+    upsertSubagentRecord(sibling);
+  }
+  seedAttention(attention);
+}
+
 const { emitBackgroundResultNotification } =
   await import("./background-result-producer.js");
 
@@ -219,7 +220,7 @@ const emit = (
     Parameters<typeof emitBackgroundResultNotification>[0]
   > = {},
 ) => {
-  seedAttention(attention);
+  persistCompletion();
   return emitBackgroundResultNotification({
     conversationId,
     assistantMessageId: "result",
@@ -1211,6 +1212,7 @@ describe("completion eligibility after asynchronous lookups", () => {
             );
             break;
         }
+        persistCompletion();
         release.resolve();
         await notification;
         expect(recordedSignals("activity.complete")).toHaveLength(0);

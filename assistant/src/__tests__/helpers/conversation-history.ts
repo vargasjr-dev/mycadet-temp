@@ -12,6 +12,7 @@ export function seedHistory(
     id: string;
     role: string;
     content: unknown;
+    createdAt?: number;
     metadata?: string | null;
   }>,
   summary?: { contextSummary: string; contextCompactedMessageCount: number },
@@ -29,12 +30,18 @@ export function seedHistory(
 export function appendHistoryRow(
   id: string,
   i: number,
-  row: { id: string; role: string; content: unknown; metadata?: string | null },
+  row: {
+    id: string;
+    role: string;
+    content: unknown;
+    createdAt?: number;
+    metadata?: string | null;
+  },
 ) {
   const db = getDb();
   const now = Date.now();
   db.run(
-    sql`INSERT INTO messages (id,conversation_id,role,content,created_at,metadata) VALUES (${row.id},${id},${row.role},${typeof row.content === "string" ? row.content : JSON.stringify(row.content)},${now + i},${row.metadata ?? null})`,
+    sql`INSERT INTO messages (id,conversation_id,role,content,created_at,metadata) VALUES (${row.id},${id},${row.role},${typeof row.content === "string" ? row.content : JSON.stringify(row.content)},${row.createdAt ?? now + i},${row.metadata ?? null})`,
   );
 }
 

@@ -2,6 +2,7 @@ import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../__tests__/helpers/embedding-requests.js";
+import { serveSkills } from "../../../../__tests__/helpers/skill-catalog.js";
 useEmbeddingRequests();
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +14,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -40,15 +40,6 @@ let mockHybridSearchResults: Array<{
   payload: Record<string, unknown>;
 }> = [];
 
-// Programmable synthetic skill list for the memory-stats page-index count.
-// `getPageIndex` dynamically imports skill-store, so mocking it here lets the
-// stats test seed synthetic (modifiedAt: 0) rows and assert they're excluded.
-let mockSkillEntries: Array<{ id: string; content: string }> = [];
-
-mock.module("../substrate/skill-store.js", () => ({
-  listSkillEntries: () => mockSkillEntries,
-}));
-
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -69,6 +60,11 @@ import type { RouteDefinition } from "../../../../runtime/routes/types.js";
 import { readPendingBufferEntries } from "../graph-topology/pending-buffer.js";
 import { invalidatePageIndex } from "../substrate/page-index.js";
 import { writePage } from "../substrate/page-store.js";
+import {
+  _resetSkillStoreForTests,
+  listSkillEntries,
+  seedV2SkillEntries,
+} from "../substrate/skill-store.js";
 import type { ConceptPage } from "../substrate/types.js";
 import {
   memoryNodeMutationResponseSchema,
@@ -1265,7 +1261,7 @@ describe("Memory Item Routes", () => {
       previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
       process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
       // A no-skill baseline; the exclusion test seeds synthetic rows itself.
-      mockSkillEntries = [];
+      _resetSkillStoreForTests();
       // Drop any cached index so each run re-scans this fresh workspace.
       invalidatePageIndex();
     });
@@ -1311,17 +1307,16 @@ describe("Memory Item Routes", () => {
     test("excludes synthetic (modifiedAt <= 0) skill entries", async () => {
       // Synthetic skill rows (seeded skills / CLI commands) carry
       // modifiedAt: 0 and must not inflate the concept count.
-      mockSkillEntries = [
-        { id: "agent-mail", content: "Send and read email" },
-        { id: "calendar", content: "Manage the calendar" },
-      ];
+      serveSkills([{ id: "test-memory", content: "Store memories" }]);
+      await seedV2SkillEntries();
+      expect(listSkillEntries().length).toBeGreaterThan(0);
       await writePage(tmpWorkspace, makeConceptPage("alice"));
       await writePage(tmpWorkspace, makeConceptPage("bob"));
 
       const res = await callHandler(route);
       expect(res.status).toBe(200);
       const body = memoryStatsResponseSchema.parse(await res.json());
-      // Two real concept pages; the two synthetic skill rows are excluded.
+      // Two real concept pages; synthetic skill rows are excluded.
       expect(body.concepts).toBe(2);
     });
 

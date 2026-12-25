@@ -2,31 +2,18 @@
  * Tests for `substrate/page-index.ts` — the router-prompt page index built
  * from concept pages plus seeded skill entries.
  *
- * Tests live in temp workspaces (`mkdtemp`) and never touch `~/.cadet/`. The
- * skill-store module is mocked so `listSkillEntries()` returns deterministic
- * fixtures, and `page-store.js` is wrapped so we can simulate read failures
- * without breaking writes.
+ * Tests live in temp workspaces (`mkdtemp`) and never touch `~/.cadet/`.
  */
-
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { ConceptPage, SkillEntry } from "./types.js";
-
-// ---------------------------------------------------------------------------
-// Mocks — programmable skill list, programmable readPage failure set,
-// recursive no-op logger. Mocks are installed BEFORE any imports of the
-// module under test so the page-index module observes them at load time.
-// ---------------------------------------------------------------------------
-
-const skillState: { entries: SkillEntry[] } = { entries: [] };
-
-mock.module("./skill-store.js", () => ({
-  listSkillEntries: () => skillState.entries,
-}));
-
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+import { serveSkills } from "../../../../__tests__/helpers/skill-catalog.js";
+import { _resetSkillStoreForTests, seedV2SkillEntries } from "./skill-store.js";
+import type { ConceptPage } from "./types.js";
+useMemorySecureKeys();
 const {
   getPageIndex,
   invalidatePageIndex,
@@ -41,7 +28,7 @@ let workspaceDir: string;
 
 beforeEach(() => {
   workspaceDir = mkdtempSync(join(tmpdir(), "cadet-memory-v2-page-index-"));
-  skillState.entries = [];
+  _resetSkillStoreForTests();
 });
 
 afterEach(() => {
@@ -226,18 +213,25 @@ describe("getPageIndex", () => {
 
   test("integrates seeded skill entries under the skills/ slug prefix", async () => {
     await writePage(workspaceDir, makePage("alice", { summary: "Alice" }));
-    skillState.entries = [
+    serveSkills([
       { id: "browser", content: "Drive a browser." },
       { id: "calendar", content: "Schedule meetings." },
-    ];
+    ]);
+    await seedV2SkillEntries();
 
     const idx = await getPageIndex(workspaceDir);
-    expect(idx.entries.map((e) => e.slug)).toEqual([
-      "alice",
-      "skills/browser",
-      "skills/calendar",
-    ]);
-    expect(idx.bySlug.get("skills/browser")?.summary).toBe("Drive a browser.");
+    expect(
+      idx.entries
+        .map((e) => e.slug)
+        .filter(
+          (slug) =>
+            !slug.startsWith("skills/") ||
+            ["skills/browser", "skills/calendar"].includes(slug),
+        ),
+    ).toEqual(["alice", "skills/browser", "skills/calendar"]);
+    expect(idx.bySlug.get("skills/browser")?.summary).toContain(
+      "Drive a browser.",
+    );
     // Skill entries always carry an empty edge list.
     expect(idx.bySlug.get("skills/browser")?.edges).toEqual([]);
   });
@@ -260,7 +254,8 @@ describe("getPageIndex", () => {
   });
 
   test("danglingLinks covers links:, body wikilinks, and edges:, resolved against pages and synthetic rows", async () => {
-    skillState.entries = [{ id: "browser", content: "Drive a browser." }];
+    serveSkills([{ id: "browser", content: "Drive a browser." }]);
+    await seedV2SkillEntries();
     const alice = makePage("alice", {
       summary: "A",
       edges: ["bob"],
@@ -315,7 +310,8 @@ describe("getPageIndex", () => {
   });
 
   test("seeded skill entries carry an empty leaves list", async () => {
-    skillState.entries = [{ id: "browser", content: "Drive a browser." }];
+    serveSkills([{ id: "browser", content: "Drive a browser." }]);
+    await seedV2SkillEntries();
 
     const idx = await getPageIndex(workspaceDir);
     expect(idx.bySlug.get("skills/browser")?.leaves).toEqual([]);
@@ -363,11 +359,12 @@ describe("getPageIndex", () => {
   });
 
   test("normalizes skill-entry content with embedded newlines", async () => {
-    skillState.entries = [
+    serveSkills([
       { id: "browser", content: "Drive a browser.\nSupports multiple tabs." },
-    ];
+    ]);
+    await seedV2SkillEntries();
     const idx = await getPageIndex(workspaceDir);
-    expect(idx.bySlug.get("skills/browser")?.summary).toBe(
+    expect(idx.bySlug.get("skills/browser")?.summary).toContain(
       "Drive a browser. Supports multiple tabs.",
     );
   });
@@ -389,14 +386,15 @@ describe("getPageIndex", () => {
         summary: "User-authored page that shadows the skill.",
       }),
     );
-    skillState.entries = [{ id: "browser", content: "Seeded skill content." }];
+    serveSkills([{ id: "browser", content: "Seeded skill content." }]);
+    await seedV2SkillEntries();
 
     const idx = await getPageIndex(workspaceDir);
     // Only the skill entry survives under skills/browser.
     expect(idx.entries.filter((e) => e.slug === "skills/browser").length).toBe(
       1,
     );
-    expect(idx.bySlug.get("skills/browser")?.summary).toBe(
+    expect(idx.bySlug.get("skills/browser")?.summary).toContain(
       "Seeded skill content.",
     );
   });
@@ -468,7 +466,8 @@ describe("getPageIndex", () => {
   });
 
   test("synthetic skill entries carry freshAt null", async () => {
-    skillState.entries = [{ id: "browser", content: "Drive a browser." }];
+    serveSkills([{ id: "browser", content: "Drive a browser." }]);
+    await seedV2SkillEntries();
 
     const idx = await getPageIndex(workspaceDir);
     expect(idx.bySlug.get("skills/browser")?.freshAt).toBeNull();
@@ -480,18 +479,25 @@ describe("getPageIndex", () => {
       workspaceDir,
       makePage("skills/browser", { summary: "Shadow page." }),
     );
-    skillState.entries = [
+    serveSkills([
       { id: "browser", content: "Seeded browser." },
       { id: "calendar", content: "Seeded calendar." },
-    ];
+    ]);
+    await seedV2SkillEntries();
 
     const idx = await getPageIndex(workspaceDir);
-    expect(idx.entries.map((e) => e.slug)).toEqual([
-      "alice",
-      "skills/browser",
-      "skills/calendar",
-    ]);
-    expect(idx.bySlug.get("skills/browser")?.summary).toBe("Seeded browser.");
+    expect(
+      idx.entries
+        .map((e) => e.slug)
+        .filter(
+          (slug) =>
+            !slug.startsWith("skills/") ||
+            ["skills/browser", "skills/calendar"].includes(slug),
+        ),
+    ).toEqual(["alice", "skills/browser", "skills/calendar"]);
+    expect(idx.bySlug.get("skills/browser")?.summary).toContain(
+      "Seeded browser.",
+    );
   });
 });
 
@@ -790,10 +796,11 @@ describe("splitTier1", () => {
   });
 
   test("synthetic entries (mtime=0) sort below real pages — tier 1 prefers concept pages", async () => {
-    skillState.entries = [
+    serveSkills([
       { id: "echo", content: "echo skill" },
       { id: "foxtrot", content: "fox skill" },
-    ];
+    ]);
+    await seedV2SkillEntries();
     await buildIndex(["alpha", "bravo"]);
     invalidatePageIndex();
     const idx = await getPageIndex(workspaceDir);

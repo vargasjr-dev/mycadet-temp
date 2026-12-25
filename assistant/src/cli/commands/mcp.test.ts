@@ -7,21 +7,17 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
 import { Command } from "commander";
 import { z } from "zod";
 
+import { useBrowserSignal } from "../../__tests__/helpers/browser-signal.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 const ipc = useCliRequests();
-let mockOpenInHostBrowserFn = mock((_url: string) => {});
-
-mock.module("../lib/open-browser.js", () => ({
-  openInHostBrowser: (url: string) => mockOpenInHostBrowserFn(url),
-}));
+const openedUrl = useBrowserSignal();
 
 const { registerMcpCommand } = await import("./mcp.js");
 
@@ -446,7 +442,7 @@ describe("assistant mcp auth — IPC path", () => {
       ok: false,
       error: "Could not connect to assistant daemon. Is it running?",
     }));
-    mockOpenInHostBrowserFn = mock((_url: string) => {});
+
     process.exitCode = 0;
   });
 
@@ -474,9 +470,7 @@ describe("assistant mcp auth — IPC path", () => {
     expect(ipc.calls()[0].params).toEqual({
       body: { serverId: "srv" },
     });
-    expect(mockOpenInHostBrowserFn).toHaveBeenCalledWith(
-      "https://auth.example.com",
-    );
+    expect(openedUrl()).toBe("https://auth.example.com");
   });
 
   test("IPC start returns ok=false (daemon unavailable) → exits 1 with helpful error", async () => {
@@ -512,7 +506,7 @@ describe("assistant mcp auth — IPC path", () => {
     await runMcp("auth", ["srv"]);
 
     expect(process.exitCode).toBe(1);
-    expect(mockOpenInHostBrowserFn).not.toHaveBeenCalled();
+    expect(openedUrl()).toBeUndefined();
     // Exactly one IPC call (the start) — no polling, no retry.
     expect(ipc.callCount()).toBe(1);
     expect(ipc.calls()[0].method).toBe("internal_mcp_auth_start");
@@ -596,7 +590,7 @@ describe("assistant mcp auth — IPC path", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("already authenticated");
     // Should not have opened the browser or started polling
-    expect(mockOpenInHostBrowserFn).not.toHaveBeenCalled();
+    expect(openedUrl()).toBeUndefined();
     expect(ipc.callCount()).toBe(1);
   });
 

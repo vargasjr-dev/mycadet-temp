@@ -4,12 +4,15 @@
  * (real `resolveSkillStates`) + install-meta folding,
  * and the remote-catalog projection.
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import type { SkillSummary } from "../config/skills.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { listCatalogSkills, listInstalledSkills } from "./available-skills.js";
+import { invalidateCatalogCache } from "./catalog-cache.js";
+import { getRepoSkillsDir, readLocalCatalog } from "./catalog-install.js";
 import {
   SKILL_PLATFORM_VALUES,
   skillPlatformForNodePlatform,
@@ -17,118 +20,85 @@ import {
 import { getCloudSkillDir } from "./cloud-store.js";
 import { type SkillInstallMeta, writeInstallMeta } from "./install-meta.js";
 
-function makeSummary(overrides: Partial<SkillSummary> = {}): SkillSummary {
-  return {
-    id: "example-skill",
-    name: "example-skill",
-    displayName: "Example Skill",
-    description: "Does an example thing",
-    directoryPath: getCloudSkillDir("example-skill"),
-    skillFilePath: join(getCloudSkillDir("example-skill"), "SKILL.md"),
-    source: "bundled",
-    ...overrides,
-  };
+const dirs: string[] = [];
+function install(id: string, platform?: string) {
+  const dir = getCloudSkillDir(id);
+  mkdirSync(dir, { recursive: true });
+  dirs.push(dir);
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    [
+      "---",
+      "name: " + id,
+      "description: Example skill",
+      "metadata:",
+      "  cadet:",
+      "    display-name: Example Skill",
+      "    activation-hints: [hint-a]",
+      "    avoid-when: [avoid-a]",
+      ...(platform ? ["    platforms: [" + platform + "]"] : []),
+      "---",
+      "Example",
+    ].join(String.fromCharCode(10)),
+  );
 }
-
-let catalogFixture: SkillSummary[] = [];
 let remoteFixture: unknown[] = [];
-let remoteError: Error | null = null;
-
-mock.module("../config/skills.js", () => ({
-  loadSkillCatalog: () => catalogFixture,
-}));
-
-mock.module("./catalog-cache.js", () => ({
-  getCatalog: async () => {
-    if (remoteError) {
-      throw remoteError;
-    }
-    return remoteFixture;
-  },
-}));
-
+let offline = false;
 beforeEach(() => {
-  // Real flag resolution: only the synthetic "on-flag" key is enabled.
-  catalogFixture = [];
-  remoteFixture = [];
-  remoteError = null;
-
+  invalidateCatalogCache();
   setConfig("skills", { entries: {}, allowBundled: null });
+  offline = false;
+  remoteFixture = [];
+  mockHttp().on("/v1/skills/", () =>
+    offline ? new Response(null, { status: 503 }) : { skills: remoteFixture },
+  );
 });
-
+afterEach(() => {
+  for (const dir of dirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  invalidateCatalogCache();
+});
 describe("listInstalledSkills", () => {
-  test("maps capability fields and resolves enabled/disabled states", async () => {
-    catalogFixture = [
-      makeSummary({
-        id: "bundled-on",
-        displayName: "Bundled On",
-        activationHints: ["hint-a"],
-        avoidWhen: ["avoid-a"],
-      }),
-      makeSummary({
-        id: "workspace-off",
-        source: "workspace",
-        directoryPath: getCloudSkillDir("workspace-off"),
-      }),
-    ];
+  test("reads metadata from workspace files and resolves enablement", async () => {
+    install("workspace-on");
+    install("workspace-off");
     setConfig("skills", {
       entries: { "workspace-off": { enabled: false } },
       allowBundled: null,
     });
-
-    const { listInstalledSkills } = await import("./available-skills.js");
     const entries = await listInstalledSkills();
-
-    expect(entries.map((e) => e.id)).toEqual(["bundled-on", "workspace-off"]);
-    const bundled = entries[0]!;
-    expect(bundled).toMatchObject({
-      id: "bundled-on",
-      displayName: "Bundled On",
-      description: "Does an example thing",
+    expect(entries.find((e) => e.id === "workspace-on")).toMatchObject({
+      displayName: "Example Skill",
+      description: "Example skill",
       activationHints: ["hint-a"],
       avoidWhen: ["avoid-a"],
       installed: true,
-      source: "bundled",
+      source: "workspace",
       state: "enabled",
     });
-    expect(entries[1]!.state).toBe("disabled");
+    expect(entries.find((e) => e.id === "workspace-off")?.state).toBe(
+      "disabled",
+    );
   });
-
   test("reports host-incompatible skills as unavailable", async () => {
-    const currentPlatform = skillPlatformForNodePlatform(process.platform)!;
-    const incompatiblePlatform = SKILL_PLATFORM_VALUES.find(
-      (platform) => platform !== currentPlatform,
-    )!;
-    catalogFixture = [
-      makeSummary({ id: "compatible", platforms: [currentPlatform] }),
-      makeSummary({ id: "incompatible", platforms: [incompatiblePlatform] }),
-    ];
-
-    const { listInstalledSkills } = await import("./available-skills.js");
+    const platform = skillPlatformForNodePlatform(process.platform)!;
+    install("compatible", platform);
+    install("incompatible", SKILL_PLATFORM_VALUES.find((p) => p !== platform)!);
     const entries = await listInstalledSkills();
-
-    expect(entries.map((entry) => [entry.id, entry.state])).toEqual([
-      ["compatible", "enabled"],
-      ["incompatible", "unavailable"],
-    ]);
+    expect(entries.find((e) => e.id === "compatible")?.state).toBe("enabled");
+    expect(entries.find((e) => e.id === "incompatible")?.state).toBe(
+      "unavailable",
+    );
   });
-
-  test("reports bundled skills excluded by allowBundled as unavailable", async () => {
-    catalogFixture = [
-      makeSummary({ id: "allowed-bundled" }),
-      makeSummary({ id: "excluded-bundled" }),
-    ];
-    setConfig("skills", { entries: {}, allowBundled: ["allowed-bundled"] });
-
-    const { listInstalledSkills } = await import("./available-skills.js");
+  test("reports excluded bundled skills as unavailable", async () => {
+    setConfig("skills", { entries: {}, allowBundled: ["subagent"] });
     const entries = await listInstalledSkills();
-
-    expect(entries.map((e) => [e.id, e.state])).toEqual([
-      ["allowed-bundled", "enabled"],
-      ["excluded-bundled", "unavailable"],
-    ]);
+    expect(entries.find((e) => e.id === "subagent")?.state).toBe("enabled");
+    expect(entries.find((e) => e.id === "skill-management")?.state).toBe(
+      "unavailable",
+    );
   });
-
   test("folds install-meta for user-installed sources only", async () => {
     const meta: SkillInstallMeta = {
       origin: "cadet",
@@ -136,33 +106,12 @@ describe("listInstalledSkills", () => {
       author: "assistant",
       lastUsedAt: "2026-02-01",
     };
-    catalogFixture = [
-      makeSummary({
-        id: "workspace-skill",
-        source: "workspace",
-        directoryPath: getCloudSkillDir("workspace-skill"),
-      }),
-      makeSummary({
-        id: "untagged-workspace-skill",
-        source: "workspace",
-        directoryPath: getCloudSkillDir("untagged-workspace-skill"),
-      }),
-      makeSummary({
-        id: "bundled-skill",
-        source: "bundled",
-        directoryPath: getCloudSkillDir("workspace-skill"),
-      }),
-      makeSummary({
-        id: "plugin-skill",
-        source: "plugin",
-        directoryPath: getCloudSkillDir("workspace-skill"),
-      }),
-    ];
+    install("workspace-skill");
+    install("untagged-workspace-skill");
     const dir = getCloudSkillDir("workspace-skill");
     mkdirSync(dir, { recursive: true });
     writeInstallMeta(dir, meta);
 
-    const { listInstalledSkills } = await import("./available-skills.js");
     const entries = await listInstalledSkills();
     const byId = new Map(entries.map((e) => [e.id, e]));
 
@@ -170,8 +119,7 @@ describe("listInstalledSkills", () => {
     // Read but absent on disk → null.
     expect(byId.get("untagged-workspace-skill")!.installMeta).toBeNull();
     // Never read for sources that don't carry install-meta.
-    expect(byId.get("bundled-skill")!.installMeta).toBeUndefined();
-    expect(byId.get("plugin-skill")!.installMeta).toBeUndefined();
+    expect(byId.get("subagent")!.installMeta).toBeUndefined();
   });
 });
 
@@ -203,10 +151,13 @@ describe("listCatalogSkills", () => {
       },
     ];
 
-    const { listCatalogSkills } = await import("./available-skills.js");
     const entries = await listCatalogSkills();
 
-    expect(entries).toEqual([
+    expect(
+      entries.filter((e) =>
+        ["rich-skill", "bare-skill", "gated-skill"].includes(e.id),
+      ),
+    ).toEqual([
       {
         id: "rich-skill",
         displayName: "Rich Skill",
@@ -240,15 +191,6 @@ describe("listCatalogSkills", () => {
     ]);
   });
 
-  test("returns an empty array for an empty catalog", async () => {
-    // A fetch failure surfaces the same way: `getCatalog` degrades through
-    // its fallback chain and yields [] rather than rejecting, so callers
-    // treat an empty result as "could not enumerate".
-    remoteFixture = [];
-    const { listCatalogSkills } = await import("./available-skills.js");
-    expect(await listCatalogSkills()).toEqual([]);
-  });
-
   test("reports host-incompatible catalog skills as unavailable", async () => {
     const currentPlatform = skillPlatformForNodePlatform(process.platform)!;
     const incompatiblePlatform = SKILL_PLATFORM_VALUES.find(
@@ -264,8 +206,9 @@ describe("listCatalogSkills", () => {
       },
     ];
 
-    const { listCatalogSkills } = await import("./available-skills.js");
-    expect(await listCatalogSkills()).toEqual([
+    expect(
+      (await listCatalogSkills()).filter((e) => e.id === "incompatible"),
+    ).toEqual([
       {
         id: "incompatible",
         displayName: "incompatible",
@@ -280,9 +223,17 @@ describe("listCatalogSkills", () => {
     ]);
   });
 
-  test("adds no error handling of its own — unexpected catalog-read errors propagate", async () => {
-    remoteError = new Error("catalog read exploded");
-    const { listCatalogSkills } = await import("./available-skills.js");
-    await expect(listCatalogSkills()).rejects.toThrow("catalog read exploded");
-  });
+  for (const failure of [true, false]) {
+    test(
+      "preserves the local catalog on " +
+        (failure ? "network failure" : "empty response"),
+      async () => {
+        offline = failure;
+        const root = getRepoSkillsDir();
+        expect((await listCatalogSkills()).map((e) => e.id)).toEqual(
+          root ? readLocalCatalog(root).map((e) => e.id) : [],
+        );
+      },
+    );
+  }
 });

@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useDiskSamples } from "../../__tests__/helpers/disk-pressure.js";
 import type { AssistantEventEnvelope } from "../../api/index.js";
 import type { DiskUsageInfo } from "../../util/disk-usage.js";
 import {
@@ -11,13 +12,10 @@ import {
 } from "../assistant-event-hub.js";
 
 let diskSample: DiskUsageInfo | null = null;
+useDiskSamples(async () => diskSample);
 const eventSubscribers = new Set<
   (event: AssistantEventEnvelope) => void | Promise<void>
 >();
-
-mock.module("../../util/disk-usage.js", () => ({
-  getDiskUsageInfo: () => diskSample,
-}));
 
 setBroadcastOverrideForTesting((message, conversationId) => {
   const event = {

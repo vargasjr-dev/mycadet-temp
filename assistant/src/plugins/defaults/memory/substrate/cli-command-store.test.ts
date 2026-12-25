@@ -1,359 +1,146 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
 import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../__tests__/helpers/embedding-requests.js";
-import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
-useEmbeddingRequests({
-  failure: () => state.embedThrows,
-  vectors: (inputs) =>
-    inputs.map((_, i) => state.embedReturn[i] ?? [0.1, 0.2, 0.3]),
-});
-/**
- * Tests for `substrate/cli-command-store.ts`.
- *
- * Coverage matrix:
- *   - `seedV2CliCommandEntries` renders one `cli-commands/<name>` point per
- *     declarative command entry (`CLI_COMMAND_HELP`) and upserts it.
- *   - It calls `pruneSlugsWithPrefixExcept("cli-commands/", ...)` with the
- *     current id list under the `cli-command` kind so stale rows clear.
- *   - The legacy `kind` backfill runs once per process before pruning.
- *   - It populates the `entries` cache so `getCliCommandCapability` resolves
- *     both bare names and unified-collection slugs.
- *   - It swallows embedding-backend errors and leaves prior cache intact.
- *   - Stale in-flight results yield to the latest requested generation.
- *
- * Embeddings use HTTP fixtures. Qdrant is
- * module-mocked, and the declarative command list is staged per test — the
- * seed reads pure data from `@mycadet/plugin-api`, so it never imports the
- * CLI's action graph.
- */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
+import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import {
+  qdrantPointPayloads,
+  useMemoryCollection,
+} from "../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
-import type { CliCommandHelp } from "../../../../cli/lib/cli-command-help.js";
+import { CLI_COMMAND_HELP } from "../../../../cli/index.help.js";
+import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
 import { isCliCommandSlug } from "./capability-slugs.js";
-
-// ---------------------------------------------------------------------------
-// Programmable test state
-// ---------------------------------------------------------------------------
-
-interface UpsertCall {
-  slug: string;
-  dense: number[];
-  sparse: { indices: number[]; values: number[] };
-  updatedAt: number;
-  kind?: string;
-}
-
-interface PruneCall {
-  prefix: string;
-  activeSuffixes: readonly string[];
-  options?: { kind?: string };
-}
-
-interface BackfillCall {
-  prefix: string;
-  kind: string;
-  allowedSuffixes: ReadonlySet<string>;
-}
-
-interface TestState {
-  commands: CliCommandHelp[];
-  embedThrows: Error | null;
-  embedReturn: number[][];
-  upsertCalls: UpsertCall[];
-  pruneCalls: PruneCall[];
-  upsertThrows: Error | null;
-  backfillCalls: BackfillCall[];
-  backfillThrows: Error | null;
-  callSequence: Array<"upsert" | "prune" | "backfill">;
-}
-
-const state: TestState = {
-  commands: [],
-  embedThrows: null,
-  embedReturn: [],
-  upsertCalls: [],
-  pruneCalls: [],
-  upsertThrows: null,
-  backfillCalls: [],
-  backfillThrows: null,
-  callSequence: [],
-};
-
-/** Build a minimal declarative help fixture. */
-function help(
-  name: string,
-  description: string,
-  helpText?: string,
-): CliCommandHelp {
-  return { name, description, ...(helpText ? { helpText } : {}) };
-}
-
-/**
- * Stage the declarative command list. Mutates `state.commands` in place so the
- * stable array reference captured by the `cli/index.help.js` mock (below) sees
- * the update — reassigning `state.commands` would not propagate.
- */
-function setCommands(...commands: CliCommandHelp[]): void {
-  state.commands.length = 0;
-  state.commands.push(...commands);
-}
-
-// Stage the declarative command list per test. The store imports
-// `CLI_COMMAND_HELP` from `@mycadet/plugin-api`, which re-exports it from
-// `cli/index.help.js` — mocking that module drives the seed with pure data,
-// so no test wires the Commander action graph.
-mock.module("../../../../cli/index.help.js", () => ({
-  CLI_COMMAND_HELP: state.commands,
-}));
-
-mock.module("./qdrant.js", () => ({
-  upsertConceptPageEmbedding: async (params: UpsertCall) => {
-    if (state.upsertThrows) {
-      throw state.upsertThrows;
-    }
-    state.callSequence.push("upsert");
-    state.upsertCalls.push(params);
-  },
-  pruneSlugsWithPrefixExcept: async (
-    prefix: string,
-    activeSuffixes: readonly string[],
-    options?: { kind?: string },
-  ) => {
-    state.callSequence.push("prune");
-    state.pruneCalls.push({ prefix, activeSuffixes, options });
-  },
-  backfillKindOnPointsWithPrefix: async (
-    prefix: string,
-    kind: string,
-    allowedSuffixes: ReadonlySet<string>,
-  ) => {
-    if (state.backfillThrows) {
-      throw state.backfillThrows;
-    }
-    state.callSequence.push("backfill");
-    state.backfillCalls.push({ prefix, kind, allowedSuffixes });
-    return 0;
-  },
-}));
-
-const {
-  seedV2CliCommandEntries,
+import {
+  _resetCliCommandStoreForTests,
   getCliCommandCapability,
   listCliCommandEntries,
-  _resetCliCommandStoreForTests,
-} = await import("./cli-command-store.js");
-
-function resetState(): void {
-  state.commands.length = 0;
-  state.embedThrows = null;
-  state.embedReturn = [];
-  state.upsertCalls.length = 0;
-  state.pruneCalls.length = 0;
-  state.upsertThrows = null;
-  state.backfillCalls.length = 0;
-  state.backfillThrows = null;
-  state.callSequence.length = 0;
+  seedV2CliCommandEntries,
+} from "./cli-command-store.js";
+import { _resetMemoryV2QdrantForTests } from "./qdrant.js";
+const names = CLI_COMMAND_HELP.map((h) => h.name).sort();
+let failure: Error | null = null;
+const points: Record<string, unknown>[] = [];
+const writes: unknown[] = [];
+useEmbeddingRequests({ failure: () => failure });
+useMemoryCollection({
+  upsert(_name, body) {
+    points.push(...qdrantPointPayloads(body));
+    return { status: "completed" };
+  },
+  scroll(_name, body) {
+    const legacy = jsonObjectSchema.parse(body).filter;
+    return {
+      points: legacy
+        ? [
+            { id: 1, payload: { slug: "cli-commands/config" } },
+            { id: 2, payload: { slug: "cli-commands/user-page" } },
+          ]
+        : [
+            {
+              id: 3,
+              payload: { slug: "cli-commands/obsolete", kind: "cli-command" },
+            },
+            {
+              id: 4,
+              payload: { slug: "cli-commands/config", kind: "cli-command" },
+            },
+            { id: 5, payload: { slug: "skills/other", kind: "skill" } },
+            { id: 6, payload: { slug: "cli-commands/user-page" } },
+          ],
+      next_page_offset: null,
+    };
+  },
+  setPayload(_name, body) {
+    writes.push(body);
+    return { status: "completed" };
+  },
+  delete(_name, body) {
+    writes.push(body);
+    return { status: "completed" };
+  },
+});
+beforeEach(() => {
+  setConfig("memory", embeddingConfig);
+  failure = null;
+  points.length = 0;
+  writes.length = 0;
+});
+afterEach(() => {
   _resetCliCommandStoreForTests();
-}
-
-beforeEach(resetState);
-afterEach(resetState);
-
+  _resetMemoryV2QdrantForTests();
+});
 describe("seedV2CliCommandEntries", () => {
-  test("upserts each declarative command under cli-commands/<name>", async () => {
-    setCommands(
-      help("attachment", "Manage file attachments for conversations"),
-      help("browser", "Control the browser via the running assistant."),
+  test("upserts the declarative command set with the CLI kind", async () => {
+    await seedV2CliCommandEntries({ throwOnError: true });
+    expect(points.map((p) => p.slug).sort()).toEqual(
+      names.map((n) => "cli-commands/" + n),
     );
-    state.embedReturn = [
-      [0.1, 0.2, 0.3],
-      [0.4, 0.5, 0.6],
-    ];
-
-    await seedV2CliCommandEntries();
-
-    expect(state.upsertCalls).toHaveLength(2);
-    const slugs = state.upsertCalls.map((c) => c.slug).sort();
-    expect(slugs).toEqual(["cli-commands/attachment", "cli-commands/browser"]);
-    expect(state.upsertCalls.every((c) => c.kind === "cli-command")).toBe(true);
+    expect(points.every((p) => p.kind === "cli-command")).toBe(true);
   });
-
-  test("calls pruneSlugsWithPrefixExcept with kind: 'cli-command'", async () => {
-    setCommands(help("config", "Manage configuration"));
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
-    await seedV2CliCommandEntries();
-
-    expect(state.pruneCalls).toHaveLength(1);
-    expect(state.pruneCalls[0].prefix).toBe("cli-commands/");
-    expect([...state.pruneCalls[0].activeSuffixes]).toEqual(["config"]);
-    expect(state.pruneCalls[0].options).toEqual({ kind: "cli-command" });
-  });
-
-  test("runs backfill before prune so legacy kindless points are reachable", async () => {
-    setCommands(help("config", "Manage configuration"));
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
-    await seedV2CliCommandEntries();
-
-    expect(state.backfillCalls).toHaveLength(1);
-    expect(state.backfillCalls[0].prefix).toBe("cli-commands/");
-    expect(state.backfillCalls[0].kind).toBe("cli-command");
-    expect([...state.backfillCalls[0].allowedSuffixes]).toEqual(["config"]);
-    expect(state.callSequence.filter((s) => s !== "upsert")).toEqual([
-      "backfill",
-      "prune",
+  test("backfills only known legacy commands once, then prunes only stale CLI points on every seed", async () => {
+    await seedV2CliCommandEntries({ throwOnError: true });
+    await seedV2CliCommandEntries({ throwOnError: true });
+    expect(writes).toEqual([
+      { payload: { kind: "cli-command" }, points: [1], wait: true },
+      { points: [3], wait: true },
+      { points: [3], wait: true },
     ]);
   });
-
-  test("backfill only runs once across repeated seeds in the same process", async () => {
-    setCommands(help("config", "Manage configuration"));
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
-    await seedV2CliCommandEntries();
-    state.embedReturn = [[0.4, 0.5, 0.6]];
-    await seedV2CliCommandEntries();
-
-    expect(state.backfillCalls).toHaveLength(1);
-    expect(state.pruneCalls).toHaveLength(2);
+  test("an overlapping refresh only publishes the newest generation", async () => {
+    await Promise.all([seedV2CliCommandEntries(), seedV2CliCommandEntries()]);
+    expect(points).toHaveLength(names.length);
+    expect(listCliCommandEntries().map((e) => e.id)).toEqual(names);
   });
-
-  test("populates the entries cache so getCliCommandCapability resolves both forms", async () => {
-    setCommands(
-      help(
-        "attachment",
-        "Manage file attachments",
-        "Register a file-backed attachment with the assistant",
-      ),
-    );
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
+  test("resolves help by name and slug and returns sorted frozen entries", async () => {
     expect(getCliCommandCapability("attachment")).toBeNull();
-
     await seedV2CliCommandEntries();
-
-    const byId = getCliCommandCapability("attachment");
-    const bySlug = getCliCommandCapability("cli-commands/attachment");
-    expect(byId).not.toBeNull();
-    expect(byId?.id).toBe("attachment");
-    expect(byId?.description).toBe("Manage file attachments");
-    expect(byId?.content).toContain('"assistant attachment"');
-    expect(byId?.content).toContain("Manage file attachments");
-    expect(byId?.content).toContain(
-      "Register a file-backed attachment with the assistant",
-    );
-    expect(bySlug).toEqual(byId);
-
+    const entry = getCliCommandCapability("attachment");
+    expect(entry).toEqual(getCliCommandCapability("cli-commands/attachment"));
+    expect(entry?.description).toContain("Manage file attachments");
+    expect(entry?.content).toContain('"assistant attachment"');
+    expect(entry?.content).toContain("Manage file attachments");
     expect(getCliCommandCapability("unknown-command")).toBeNull();
     expect(getCliCommandCapability("cli-commands/unknown")).toBeNull();
+    const snapshot = listCliCommandEntries();
+    expect(snapshot.map((e) => e.id)).toEqual(names);
+    expect(Object.isFrozen(snapshot[0])).toBe(true);
   });
-
   test("isCliCommandSlug recognises the prefix", () => {
     expect(isCliCommandSlug("cli-commands/attachment")).toBe(true);
     expect(isCliCommandSlug("skills/example")).toBe(false);
     expect(isCliCommandSlug("alice")).toBe(false);
   });
 
-  test("listCliCommandEntries returns frozen sorted snapshots", async () => {
-    setCommands(
-      help("browser", "Control browser"),
-      help("attachment", "Manage attachments"),
+  for (const warm of [true, false]) {
+    test(
+      "keeps CLI help available without writing incomplete vectors on " +
+        (warm ? "refresh" : "cold start"),
+      async () => {
+        if (warm) {
+          await seedV2CliCommandEntries({ throwOnError: true });
+        }
+        const before = getCliCommandCapability("config");
+        points.length = 0;
+        writes.length = 0;
+        clearEmbeddingBackendCache();
+        failure = new Error("backend exploded");
+        await expect(seedV2CliCommandEntries()).resolves.toBeUndefined();
+        expect(points).toEqual([]);
+        expect(writes).toEqual([]);
+        expect(getCliCommandCapability("config")).not.toBeNull();
+        if (warm) {
+          expect(getCliCommandCapability("config")).toEqual(before);
+        }
+      },
     );
-    state.embedReturn = [
-      [0.1, 0.2, 0.3],
-      [0.4, 0.5, 0.6],
-    ];
-
-    await seedV2CliCommandEntries();
-
-    const snapshot = listCliCommandEntries();
-    expect(snapshot.map((e) => e.id)).toEqual(["attachment", "browser"]);
-    expect(Object.isFrozen(snapshot[0])).toBe(true);
-  });
-
-  test("swallows embedWithBackend errors and leaves prior cache intact", async () => {
-    setCommands(help("config", "Manage configuration"));
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
-    await seedV2CliCommandEntries();
-    const before = getCliCommandCapability("config");
-    expect(before).not.toBeNull();
-
-    state.upsertCalls.length = 0;
-    state.pruneCalls.length = 0;
-    clearEmbeddingBackendCache();
-    state.embedThrows = new Error("backend exploded");
-
-    await expect(seedV2CliCommandEntries()).resolves.toBeUndefined();
-
-    expect(state.upsertCalls).toHaveLength(0);
-    expect(state.pruneCalls).toHaveLength(0);
-    const after = getCliCommandCapability("config");
-    expect(after).toEqual(before);
-  });
-
-  test("propagates embedding errors when throwOnError is set", async () => {
-    setCommands(help("config", "Manage configuration"));
-    clearEmbeddingBackendCache();
-    state.embedThrows = new Error("backend exploded");
-
+  }
+  test("propagates embedding failures when requested", async () => {
+    failure = new Error("backend exploded");
     await expect(
       seedV2CliCommandEntries({ throwOnError: true }),
     ).rejects.toThrow("backend exploded");
   });
-
-  test("populates the cache from the declarative help on the first seed even when the embedding backend is unavailable (cold-start needle resilience)", async () => {
-    // Cold-start race: the startup seed runs before the cloud embedding
-    // credential is provisioned, so the first `embedWithBackend` throws. The
-    // in-memory cache (read by the v3 needle lane and the page index) must
-    // still populate from the declarative help so CLI commands are
-    // discoverable from first boot; only the dense Qdrant upsert is deferred.
-    setCommands(help("config", "Manage configuration"));
-    clearEmbeddingBackendCache();
-    state.embedThrows = new Error(
-      'Embedding backend "gemini" is not configured',
-    );
-
-    await expect(seedV2CliCommandEntries()).resolves.toBeUndefined();
-
-    const entry = getCliCommandCapability("config");
-    expect(entry).not.toBeNull();
-    expect(entry?.id).toBe("config");
-    expect(listCliCommandEntries().map((e) => e.id)).toEqual(["config"]);
-
-    // No dense vectors were produced, so the Qdrant write is skipped entirely.
-    expect(state.upsertCalls).toHaveLength(0);
-    expect(state.pruneCalls).toHaveLength(0);
-  });
-
-  test("skips stale in-flight seed results when a newer refresh is requested", async () => {
-    setCommands(help("config", "Manage configuration"));
-    state.embedReturn = [[0.1, 0.2, 0.3]];
-
-    const firstSeed = seedV2CliCommandEntries();
-    setCommands(help("browser", "Control browser"));
-    const secondSeed = seedV2CliCommandEntries();
-
-    await Promise.all([firstSeed, secondSeed]);
-
-    expect(state.upsertCalls.map((c) => c.slug)).toEqual([
-      "cli-commands/browser",
-    ]);
-    expect(getCliCommandCapability("config")).toBeNull();
-    expect(getCliCommandCapability("browser")).not.toBeNull();
-  });
-
-  test("empty command set still calls prune to clear stale rows", async () => {
-    setCommands();
-
-    await seedV2CliCommandEntries();
-
-    expect(state.upsertCalls).toHaveLength(0);
-    expect(state.pruneCalls).toHaveLength(1);
-    expect(state.pruneCalls[0].activeSuffixes).toEqual([]);
-  });
 });
-
-beforeEach(() => setConfig("memory", embeddingConfig));

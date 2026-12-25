@@ -29,6 +29,7 @@ import {
 } from "../../__tests__/heic-fixture.js";
 import { callHandler } from "../../__tests__/helpers/call-route-handler.js";
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+import { registerHubClient } from "../../__tests__/helpers/hub-clients.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import {
   asConversation,
@@ -78,7 +79,10 @@ import {
 import { normalizeOnboardingContext } from "../../prompts/normalize-onboarding.js";
 import * as personaResolver from "../../prompts/persona-resolver.js";
 import type { Message } from "../../providers/types.js";
-import { AssistantEventHub } from "../assistant-event-hub.js";
+import {
+  AssistantEventHub,
+  assistantEventHub,
+} from "../assistant-event-hub.js";
 import {
   _resetStreamStateForTesting,
   getCurrentSeq,
@@ -3195,21 +3199,6 @@ describe("handleSendMessage", () => {
     (_conversationId: string, _plugins: string[] | null) => {},
   );
 
-  // Capture the sourceActorPrincipalId that handleSendMessage threads into
-  // shouldAttachHostProxyForCapability / preactivateHostProxySkills, so tests
-  // can assert the forwarded principal arrived before the CU proxy gate.
-  // The macOS "native_support" path short-circuits before reading the
-  // principal, so only web/ios turns exercise the same-actor branch.
-  const hostProxyAttachCalls: Array<{
-    capability: string;
-    sourceInterface: unknown;
-    sourceActorPrincipalId: string | undefined;
-  }> = [];
-  const preactivateCalls: Array<{
-    sourceInterface: unknown;
-    sourceActorPrincipalId: string | undefined;
-  }> = [];
-
   let mockGuardians: GuardianDelivery[] | null = [
     {
       channelType: "cadet",
@@ -3223,31 +3212,7 @@ describe("handleSendMessage", () => {
   useGuardianDeliveryRequests(() => mockGuardians);
   useGuardianRequests();
   // Install send-only doubles after the list tests have exercised real storage.
-  beforeAll(async () => {
-    mock.module("../../daemon/host-proxy-preactivation.js", () => ({
-      shouldAttachHostProxyForCapability: (
-        capability: string,
-        sourceInterface: unknown,
-        sourceActorPrincipalId: string | undefined,
-      ) => {
-        hostProxyAttachCalls.push({
-          capability,
-          sourceInterface,
-          sourceActorPrincipalId,
-        });
-        // Return false so the route skips proxy instantiation; we only care
-        // that the translated principal reached the gate.
-        return false;
-      },
-      preactivateHostProxySkills: (
-        _conversation: unknown,
-        sourceInterface: unknown,
-        sourceActorPrincipalId: string | undefined,
-      ) => {
-        preactivateCalls.push({ sourceInterface, sourceActorPrincipalId });
-      },
-    }));
-  });
+
   function makeConversation() {
     const runAgentLoop = mock(async () => undefined);
     const persistUserMessage = mock(async () => ({
@@ -4209,41 +4174,52 @@ describe("handleSendMessage", () => {
     });
 
     test("forwarded principal passes through the CU proxy attach gate unchanged", async () => {
-      hostProxyAttachCalls.length = 0;
-      const conversation = makeParityConversation();
-      await callHandler(
-        (args) =>
-          handleSendMessage(args, {
-            sendMessageDeps: {
-              getOrCreateConversation: async () => conversation,
-              assistantEventHub: Object.assign(new AssistantEventHub(), {
-                publish: async () => {},
-              }),
-              resolveAttachments: () => [],
-            },
-          }),
-        new Request("http://localhost/v1/messages", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-cadet-actor-principal-id": "real-jwt-principal",
-            "x-cadet-principal-type": "actor",
+      registerHubClient({
+        hub: assistantEventHub,
+        clientId: "cu-mac",
+        capabilities: ["host_cu"],
+        actorPrincipalId: "real-jwt-principal",
+      });
+      try {
+        let attached = false;
+        const conversation = makeParityConversation({
+          setHostCuProxy: (proxy: unknown) => {
+            attached = !!proxy;
           },
-          body: JSON.stringify({
-            conversationKey: "cu-attach-real-key",
-            content: "hi",
-            sourceChannel: "cadet",
-            interface: "web",
+        });
+        await callHandler(
+          (args) =>
+            handleSendMessage(args, {
+              sendMessageDeps: {
+                getOrCreateConversation: async () => conversation,
+                assistantEventHub: Object.assign(new AssistantEventHub(), {
+                  publish: async () => {},
+                }),
+                resolveAttachments: () => [],
+              },
+            }),
+          new Request("http://localhost/v1/messages", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-cadet-actor-principal-id": "real-jwt-principal",
+              "x-cadet-principal-type": "actor",
+            },
+            body: JSON.stringify({
+              conversationKey: "cu-attach-real-key",
+              content: "hi",
+              sourceChannel: "cadet",
+              interface: "web",
+            }),
           }),
-        }),
-        undefined,
-        202,
-      );
+          undefined,
+          202,
+        );
 
-      const cuCall = hostProxyAttachCalls.find(
-        (c) => c.capability === "host_cu",
-      );
-      expect(cuCall?.sourceActorPrincipalId).toBe("real-jwt-principal");
+        expect(attached).toBe(true);
+      } finally {
+        assistantEventHub.disposeClient("cu-mac");
+      }
     });
   });
 });

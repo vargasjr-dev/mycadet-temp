@@ -11,42 +11,19 @@ const CONFIG = AssistantConfigSchema.parse({
   memory: { qdrant: { url: "http://127.0.0.1:6333", vectorSize: 768 } },
 });
 
-// ── Stub selectEmbeddingBackend + the billing breaker ──────────────
-let backendToReturn: {
-  provider: string;
-  model: string;
-  embed: (inputs: string[]) => Promise<number[][]>;
-} | null = null;
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../__tests__/helpers/embedding-requests.js";
+import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 afterEach(_resetEmbeddingBillingBreaker);
-let selectBackendThrows = false;
-
-const selectEmbeddingBackendMock = mock(async () => {
-  if (selectBackendThrows) {
-    throw new Error("credential store unavailable");
-  }
-  return {
-    backend: backendToReturn,
-    reason: backendToReturn ? null : "no backend",
-  };
+let failed = false;
+useEmbeddingRequests({
+  dimension: () => 1536,
+  failure: () => (failed ? new Error("provider unreachable") : null),
 });
-// probeBackendDimension delegates the measurement to resolveBackendDimension;
-// the mock mirrors the real resolver's "embed → vector length, null on throw"
-// contract so these tests drive behavior through the stub backend's embed().
-const resolveBackendDimensionMock = mock(
-  async (backend: { embed: (inputs: string[]) => Promise<number[][]> }) => {
-    try {
-      const [vector] = await backend.embed(["embedding dimension probe"]);
-      return vector?.length ?? null;
-    } catch {
-      return null;
-    }
-  },
-);
-mock.module("./embedding-backend.js", () => ({
-  selectEmbeddingBackend: selectEmbeddingBackendMock,
-  resolveBackendDimension: resolveBackendDimensionMock,
-}));
-
+const custom = AssistantConfigSchema.parse({ memory: embeddingConfig });
 // ── Stub the Qdrant REST client ────────────────────────────────────
 let collectionExistsResult = { exists: true };
 let getCollectionResult: unknown = {
@@ -78,22 +55,14 @@ const { probeBackendDimension, readConceptPageCollectionDim } =
 describe("probeBackendDimension", () => {
   beforeEach(() => {
     _resetEmbeddingBillingBreaker();
-    selectBackendThrows = false;
-    backendToReturn = {
-      provider: "openai",
-      model: "text-embedding-3-small",
-      embed: async () => [new Array(1536).fill(0)],
-    };
-  });
-  afterEach(() => {
-    selectEmbeddingBackendMock.mockClear();
+    failed = false;
   });
 
   test("returns the measured dimension on success", async () => {
-    const result = await probeBackendDimension(CONFIG);
+    const result = await probeBackendDimension(custom);
     expect(result).toEqual({
-      provider: "openai",
-      model: "text-embedding-3-small",
+      provider: "custom",
+      model: "test-model",
       dim: 1536,
     });
   });
@@ -102,30 +71,23 @@ describe("probeBackendDimension", () => {
     recordBillingBlock();
     expect(await probeBackendDimension(CONFIG)).toBeNull();
     // Breaker short-circuits before selecting a backend.
-    expect(selectEmbeddingBackendMock).not.toHaveBeenCalled();
+    expect(mockHttp().calls()).toHaveLength(0);
   });
 
   test("returns null when no backend is selectable", async () => {
-    backendToReturn = null;
     expect(await probeBackendDimension(CONFIG)).toBeNull();
   });
 
   test("returns null when the backend embed call throws", async () => {
-    backendToReturn = {
-      provider: "openai",
-      model: "text-embedding-3-small",
-      embed: async () => {
-        throw new Error("provider unreachable");
-      },
-    };
-    expect(await probeBackendDimension(CONFIG)).toBeNull();
+    failed = true;
+    expect(await probeBackendDimension(custom)).toBeNull();
   });
 
   test("returns null (does not reject) when backend selection rejects", async () => {
     // `selectEmbeddingBackend` resolves provider credentials, which reject on a
     // non-timeout credential-store error. The probe must uphold its never-throws
     // contract so the reconcile defers instead of crashing.
-    selectBackendThrows = true;
+    useFaultableSecureKeyMap().setAllUnreachable(true);
     expect(await probeBackendDimension(CONFIG)).toBeNull();
   });
 });

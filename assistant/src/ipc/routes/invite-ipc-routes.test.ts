@@ -5,7 +5,7 @@
  * documented IPC-only pattern) is what structurally guarantees they can never
  * reach the gateway's HTTP IPC proxy route schema.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -16,11 +16,6 @@ useMemorySecureKeys();
 // Wiring-only: the real composition (guardian-name resolution, contact
 // lookups) needs a migrated DB and is unit-tested in invite-routes-http.
 // A passthrough keeps this suite asserting envelope + payload retention.
-mock.module("../../runtime/invite-service.js", () => ({
-  composeInvitePresentation: async (params: {
-    invite: Record<string, unknown>;
-  }) => params.invite,
-}));
 
 import { beforeEach } from "bun:test";
 
@@ -81,11 +76,6 @@ describe("invite IPC-only methods", () => {
   });
 });
 
-// Wiring-only coverage: composition behavior itself is unit-tested against
-// the real `composeInvitePresentation` in `invite-routes-http.test.ts`, and
-// the gateway HTTP merge is covered in the gateway proxy suite. Asserting
-// only merge-retention here keeps this file independent of the
-// `invite-service` module mocks other suites install in a shared bun process.
 describe("invites_compose_presentation", () => {
   test("returns an { invite } envelope preserving the one-time mint payload", async () => {
     const result = z.looseObject({ invite: jsonObjectSchema }).parse(

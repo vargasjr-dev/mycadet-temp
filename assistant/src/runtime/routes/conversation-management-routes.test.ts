@@ -40,7 +40,6 @@ import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
   addMessage,
-  clearAll,
   createConversation,
   getConversation,
 } from "../../persistence/conversation-crud.js";
@@ -689,16 +688,6 @@ describe("DELETE /v1/conversations — route handler", () => {
     expect(getConversation(conv.id)).toBeNull();
   });
 });
-
-mock.module("../../daemon/handlers/conversations.js", () => ({
-  cancelGeneration: () => true,
-  clearAllConversations: async () => {
-    await clearAll();
-    return 0;
-  },
-  switchConversation: async () => null,
-  undoLastMessage: async () => null,
-}));
 
 /**
  * Tests that deleting a conversation with an associated schedule job also

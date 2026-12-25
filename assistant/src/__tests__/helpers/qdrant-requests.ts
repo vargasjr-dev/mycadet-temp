@@ -17,6 +17,7 @@ interface QdrantResponses {
   search?(name: string, body: unknown): unknown;
   query?(name: string, body: unknown): unknown;
   scroll?(name: string, body: unknown): unknown;
+  setPayload?(name: string, body: unknown): unknown;
   upsert?(name: string, body: unknown): unknown;
   delete?(name: string, body: unknown): unknown;
   count?(name: string, body: unknown): unknown;
@@ -32,6 +33,7 @@ const routes: Record<string, keyof QdrantResponses> = {
   "POST /points/search": "search",
   "POST /points/query": "query",
   "POST /points/scroll": "scroll",
+  "POST /points/payload": "setPayload",
   "PUT /points": "upsert",
   "POST /points/delete": "delete",
   "POST /points/count": "count",

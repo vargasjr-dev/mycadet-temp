@@ -1,13 +1,10 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import OpenAI from "openai";
 
-let providerRoutingSources: Record<string, "user-key" | "cloud-proxy"> = {};
-
-mock.module("../../providers/registry.js", () => ({
-  getProviderRoutingSource: (provider: string) =>
-    providerRoutingSources[provider],
-}));
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { initializeProviders } from "../../providers/registry.js";
+const seedCloud = useCloudIdentity();
 
 import type { ErrorContext } from "../../daemon/conversation-error.js";
 import {
@@ -80,8 +77,9 @@ describe("isUserCancellation", () => {
 describe("classifyConversationError", () => {
   const baseCtx: ErrorContext = { phase: "agent_loop" };
 
-  beforeEach(() => {
-    providerRoutingSources = {};
+  beforeEach(async () => {
+    seedCloud(null);
+    await initializeProviders();
   });
 
   describe("network errors", () => {
@@ -143,8 +141,9 @@ describe("classifyConversationError", () => {
       expect(result.errorCategory).toBe("managed_usage_limit");
     });
 
-    it("classifies cloud-proxy routed 429s as MANAGED_USAGE_LIMIT", () => {
-      providerRoutingSources.anthropic = "cloud-proxy";
+    it("classifies cloud-proxy routed 429s as MANAGED_USAGE_LIMIT", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError(
         "Anthropic API error (429): Too many requests",
         "anthropic",
@@ -159,7 +158,6 @@ describe("classifyConversationError", () => {
     });
 
     it("keeps provider copy for direct provider 429s", () => {
-      providerRoutingSources.anthropic = "user-key";
       const err = new ProviderError(
         "Anthropic API error (429): Too many requests",
         "anthropic",
@@ -173,8 +171,9 @@ describe("classifyConversationError", () => {
       expect(result.errorCategory).toBe("rate_limit");
     });
 
-    it("uses the ChatGPT OAuth route instead of the OpenAI registry default", () => {
-      providerRoutingSources.openai = "cloud-proxy";
+    it("uses the ChatGPT OAuth route instead of the OpenAI registry default", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError(
         "OpenAI API error (429): Too many requests",
         "openai",
@@ -193,8 +192,9 @@ describe("classifyConversationError", () => {
       expect(result.errorCategory).toBe("rate_limit");
     });
 
-    it("prefers the failed call's direct route over stale managed turn attribution", () => {
-      providerRoutingSources.openai = "cloud-proxy";
+    it("prefers the failed call's direct route over stale managed turn attribution", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError(
         "OpenAI API error (429): Too many requests",
         "openai",
@@ -850,7 +850,6 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies an OpenCode 401 ModelError as model-not-found, not an invalid key", () => {
-      providerRoutingSources.opencode = "user-key";
       const err = new ProviderError(
         "OpenCode API error (401): Model muse-spark-1.3-contributor is not supported [type=ModelError]",
         "opencode",
@@ -872,7 +871,6 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies a reason-less OpenCode 401 ModelError via the message, not credentials", () => {
-      providerRoutingSources.opencode = "user-key";
       const err = new ProviderError(
         "OpenCode API error (401): Model muse-spark-1.3-contributor is not supported [type=ModelError]",
         "opencode",
@@ -887,8 +885,9 @@ describe("classifyConversationError", () => {
       expect(result.userMessage).not.toContain("API key");
     });
 
-    it("classifies cloud-proxy auth failures as cloud credential refresh failures", () => {
-      providerRoutingSources.anthropic = "cloud-proxy";
+    it("classifies cloud-proxy auth failures as cloud credential refresh failures", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError(
         'Anthropic API error (403): {"detail":"API key has expired."}',
         "anthropic",
@@ -906,7 +905,6 @@ describe("classifyConversationError", () => {
     });
 
     it("keeps credential-shaped 4xx failures on the request's cloud route", () => {
-      providerRoutingSources.anthropic = "user-key";
       const err = new ProviderError(
         "Authentication error: invalid API key",
         "anthropic",
@@ -959,8 +957,9 @@ describe("classifyConversationError", () => {
       );
     });
 
-    it("uses the request's BYOK attribution when the same provider also has a cloud route", () => {
-      providerRoutingSources.anthropic = "cloud-proxy";
+    it("uses the request's BYOK attribution when the same provider also has a cloud route", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError("Unauthorized", "anthropic", 401);
       err.attachRouteAttribution({
         credentialSource: "byok",
@@ -977,7 +976,6 @@ describe("classifyConversationError", () => {
     });
 
     it("uses the request's managed attribution when the same provider also has a BYOK route", () => {
-      providerRoutingSources.anthropic = "user-key";
       const err = new ProviderError("Unauthorized", "anthropic", 401);
       err.attachRouteAttribution({
         credentialSource: "cadet-cloud",
@@ -992,8 +990,9 @@ describe("classifyConversationError", () => {
       );
     });
 
-    it("uses subscription-specific recovery when the same provider also has a cloud route", () => {
-      providerRoutingSources.openai = "cloud-proxy";
+    it("uses subscription-specific recovery when the same provider also has a cloud route", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError("Unauthorized", "openai", 401, {
         reason: "invalid_credentials",
       });
@@ -1013,8 +1012,9 @@ describe("classifyConversationError", () => {
       );
     });
 
-    it("explains when a no-auth endpoint rejects an unauthenticated request", () => {
-      providerRoutingSources["openai-compatible"] = "cloud-proxy";
+    it("explains when a no-auth endpoint rejects an unauthenticated request", async () => {
+      seedCloud();
+      await initializeProviders();
       const err = new ProviderError("Unauthorized", "openai-compatible", 401, {
         reason: "invalid_credentials",
       });
@@ -1087,14 +1087,16 @@ describe("classifyConversationError", () => {
 
   describe("OpenRouter billing classification", () => {
     it("keeps cloud-proxy OpenRouter 402 responses as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "cloud-proxy";
       const err = new ProviderError(
         "OpenRouter API error (402): Payment Required",
         "openrouter",
         402,
       );
 
-      const result = classifyConversationError(err, baseCtx);
+      const result = classifyConversationError(err, {
+        ...baseCtx,
+        isCloudRoute: true,
+      });
 
       expect(result.code).toBe("PROVIDER_BILLING");
       expect(result.errorCategory).toBe("credits_exhausted");
@@ -1105,10 +1107,6 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies direct Anthropic, OpenAI, and OpenRouter 402 responses as provider_billing", () => {
-      providerRoutingSources.anthropic = "user-key";
-      providerRoutingSources.openai = "user-key";
-      providerRoutingSources.openrouter = "user-key";
-
       for (const provider of ["anthropic", "openai", "openrouter"]) {
         const err = new ProviderError(
           `${provider} API error (402): Payment Required`,
@@ -1144,7 +1142,6 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies OpenRouter 403 spend-cap ('Key limit exceeded') as provider_billing, not invalid key", () => {
-      providerRoutingSources.openrouter = "user-key";
       // Derive the reason the way the provider does — run the raw 403 body
       // through normalizeOpenAIAPIError — so this exercises the deriveReason
       // spend-cap regex end to end rather than asserting a hardcoded reason. A
@@ -1170,14 +1167,16 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies cloud-proxy OpenRouter insufficient_balance bodies as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "cloud-proxy";
       const err = new ProviderError(
         'OpenRouter API error (402): {"code":"insufficient_balance","detail":"Managed balance exhausted"}',
         "openrouter",
         402,
       );
 
-      const result = classifyConversationError(err, baseCtx);
+      const result = classifyConversationError(err, {
+        ...baseCtx,
+        isCloudRoute: true,
+      });
 
       expect(result.code).toBe("PROVIDER_BILLING");
       expect(result.errorCategory).toBe("credits_exhausted");
@@ -1185,7 +1184,6 @@ describe("classifyConversationError", () => {
     });
 
     it("classifies direct OpenRouter insufficient_balance bodies as provider_billing", () => {
-      providerRoutingSources.openrouter = "user-key";
       const err = new ProviderError(
         'OpenRouter API error (402): {"code":"insufficient_balance","detail":"Provider account balance exhausted"}',
         "openrouter",
@@ -1286,7 +1284,6 @@ describe("classifyConversationError", () => {
     });
 
     it("routes reason=invalid_credentials to CLOUD_KEY_INVALID under cloud-proxy", () => {
-      providerRoutingSources["vercel-ai-gateway"] = "cloud-proxy";
       const err = new ProviderError(
         "Vercel AI Gateway API error (401): unauthorized",
         "vercel-ai-gateway",
@@ -1294,7 +1291,10 @@ describe("classifyConversationError", () => {
         { reason: "invalid_credentials" },
       );
 
-      const result = classifyConversationError(err, baseCtx);
+      const result = classifyConversationError(err, {
+        ...baseCtx,
+        isCloudRoute: true,
+      });
 
       expect(result.code).toBe("CLOUD_KEY_INVALID");
       expect(result.errorCategory).toBe("cloud_key_invalid");
@@ -1302,7 +1302,6 @@ describe("classifyConversationError", () => {
     });
 
     it("routes reason=invalid_credentials to PROVIDER_INVALID_KEY under a user key", () => {
-      providerRoutingSources.openai = "user-key";
       const err = new ProviderError(
         "OpenAI API error (401): invalid api key",
         "openai",
@@ -1317,17 +1316,15 @@ describe("classifyConversationError", () => {
     });
 
     it("overlays reason=rate_limited both ways (managed vs user)", () => {
-      providerRoutingSources.openrouter = "cloud-proxy";
       const managed = classifyConversationError(
         new ProviderError("rate limited", "openrouter", 429, {
           reason: "rate_limited",
         }),
-        baseCtx,
+        { ...baseCtx, isCloudRoute: true },
       );
       expect(managed.code).toBe("MANAGED_USAGE_LIMIT");
       expect(managed.errorCategory).toBe("managed_usage_limit");
 
-      providerRoutingSources.openai = "user-key";
       const user = classifyConversationError(
         new ProviderError("rate limited", "openai", 429, {
           reason: "rate_limited",
@@ -1341,7 +1338,6 @@ describe("classifyConversationError", () => {
     it("classifies reason=rate_limited managed quota bodies as MANAGED_USAGE_LIMIT even without a cloud routing source", () => {
       // Per-connection platform auth path leaves routingSource unset, so the
       // managed quota body pattern must still win over PROVIDER_RATE_LIMIT.
-      providerRoutingSources.openai = "user-key";
       const result = classifyConversationError(
         new ProviderError('{"code":"daily_quota_exceeded"}', "openai", 429, {
           reason: "rate_limited",
@@ -1368,7 +1364,6 @@ describe("classifyConversationError", () => {
     });
 
     it("routes reason=daily_limit_reached to PROVIDER_BILLING/daily_limit_reached under cloud-proxy", () => {
-      providerRoutingSources["vercel-ai-gateway"] = "cloud-proxy";
       const err = new ProviderError(
         'Vercel AI Gateway API error (402): {"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
         "vercel-ai-gateway",
@@ -1376,7 +1371,10 @@ describe("classifyConversationError", () => {
         { reason: "daily_limit_reached" },
       );
 
-      const result = classifyConversationError(err, baseCtx);
+      const result = classifyConversationError(err, {
+        ...baseCtx,
+        isCloudRoute: true,
+      });
 
       expect(result.code).toBe("PROVIDER_BILLING");
       expect(result.errorCategory).toBe("daily_limit_reached");
@@ -1386,7 +1384,6 @@ describe("classifyConversationError", () => {
     });
 
     it("routes reason=free_tier_daily_limit_reached to PROVIDER_BILLING/free_tier_daily_limit_reached", () => {
-      providerRoutingSources.openai = "user-key";
       const err = new ProviderError(
         'OpenAI API error (402): {"code":"free_tier_daily_limit_reached","detail":"free usage"}',
         "openai",
@@ -1407,7 +1404,6 @@ describe("classifyConversationError", () => {
       // Per-connection cloud-auth routes can leave the global routing map
       // at user-key; the stamped reason comes only from the cloud proxy's
       // body code, so it must win regardless of the map.
-      providerRoutingSources.openai = "user-key";
       const err = new ProviderError(
         'OpenAI API error (402): {"code":"daily_limit_reached","detail":"Daily credit limit reached"}',
         "openai",
@@ -1423,7 +1419,6 @@ describe("classifyConversationError", () => {
     });
 
     it("keeps a plain cloud-proxy 402 without the daily-limit code as credits_exhausted", () => {
-      providerRoutingSources.openrouter = "cloud-proxy";
       const err = new ProviderError(
         "OpenRouter API error (402): Payment Required",
         "openrouter",
@@ -1431,7 +1426,10 @@ describe("classifyConversationError", () => {
         { reason: "insufficient_credits" },
       );
 
-      const result = classifyConversationError(err, baseCtx);
+      const result = classifyConversationError(err, {
+        ...baseCtx,
+        isCloudRoute: true,
+      });
 
       expect(result.code).toBe("PROVIDER_BILLING");
       expect(result.errorCategory).toBe("credits_exhausted");

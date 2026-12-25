@@ -1,4 +1,4 @@
-import { afterEach, spyOn } from "bun:test";
+import { afterEach, beforeEach, spyOn } from "bun:test";
 
 import {
   __resetDiskPressureGuardForTests,
@@ -24,4 +24,13 @@ export function useDiskPressure() {
       sample.mockRestore();
     }
   };
+}
+
+export function useDiskSamples(read: typeof usage.getDiskUsageInfo) {
+  let restore: () => void;
+  beforeEach(() => {
+    const sample = spyOn(usage, "getDiskUsageInfo").mockImplementation(read);
+    restore = () => sample.mockRestore();
+  });
+  afterEach(() => restore());
 }

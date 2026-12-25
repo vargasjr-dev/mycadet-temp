@@ -9,7 +9,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -19,6 +18,7 @@ import { z } from "zod";
 
 import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useQdrantRequests } from "../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   markActivationTurnComplete,
@@ -90,6 +90,7 @@ import {
 } from "./db-connection.js";
 import { initializeDb } from "./db-init.js";
 import { linkMessage, recordInbound } from "./delivery-crud.js";
+import { MESSAGES_LEXICAL_COLLECTION } from "./embeddings/messages-lexical-index.js";
 import { createGroup } from "./group-crud.js";
 import { stringifyMessageContent } from "./message-content.js";
 import {
@@ -407,43 +408,26 @@ describe("addMessage skipIndexing contract", () => {
 // "permanently delete everything" action. clearAll calls
 // `clearMessagesLexicalIndex` directly and AWAITS it. This asserts both.
 
-// Replace `clearMessagesLexicalIndex` while keeping the rest of the module
-// REAL. `mock.module` is process-global and not undone by `mock.restore()`, so
-// a partial mock that drops the other exports would leak into any later test
-// file in the same process that imports them (e.g. the handler tests importing
-// `indexMessageLexicalJob`). Spread the real module so only this one export is
-// replaced. Importing the real module here is safe: its deps
-// (`@qdrant/js-client-rest`, `uuid`, the local TF-IDF encoder) resolve in the
-// worktree.
-//
-// The mock yields to the timer queue before completing so the await assertion
-// below is meaningful: if clearAll fired the drop without awaiting it,
-// `clearCalls` would still be 0 when clearAll resolves.
-const actualLexical = await import("./job-handlers/message-lexical.js");
-let clearCalls = 0;
-
 await initializeDb();
 
 describe("clearAll bulk lexical index cleanup", () => {
-  beforeEach(() => {
-    clearCalls = 0;
+  const dropped: string[] = [];
+  useQdrantRequests({
+    collectionExists: () => ({ exists: true }),
+    async deleteCollection(name) {
+      await Bun.sleep(10);
+      dropped.push(name);
+      return true;
+    },
   });
 
   test("clearAll clears the lexical index and AWAITS the drop before returning", async () => {
     // The drop must complete before clearAll resolves — otherwise a write right
     // after clear-all could land in a collection that is about to be dropped.
     await clearAll();
-    expect(clearCalls).toBe(1);
+    expect(dropped).toEqual([MESSAGES_LEXICAL_COLLECTION]);
   });
 });
-
-mock.module("./job-handlers/message-lexical.js", () => ({
-  ...actualLexical,
-  clearMessagesLexicalIndex: async () => {
-    await new Promise((r) => setTimeout(r, 10));
-    clearCalls += 1;
-  },
-}));
 
 /**
  * Verifies that `persistQueuedMessageBody` stamps the client-reported OS

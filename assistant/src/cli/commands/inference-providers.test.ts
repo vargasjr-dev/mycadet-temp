@@ -4,58 +4,24 @@
  * the openai-compatible `--base-url` / `--model` flags that
  * forward to the connection route's `base_url` + `models` fields.
  */
-
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
-import { useCliRequests } from "../../__tests__/requests-mock.js";
+import { useBrowserSignal } from "../../__tests__/helpers/browser-signal.js";
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import { mockHttp, useCliRequests } from "../../__tests__/requests-mock.js";
 
 const ipc = useCliRequests();
 
-let openedUrls: string[] = [];
+const openedUrl = useBrowserSignal();
 let mockIpcResult: { ok: boolean; result?: unknown; error?: string } = {
   ok: true,
   result: {},
 };
 
-mock.module("../lib/open-browser.js", () => ({
-  openInHostBrowser: (url: string) => {
-    openedUrls.push(url);
-  },
-}));
-
-mock.module("../../security/oauth2.js", () => ({
-  startOAuth2Flow: async (
-    _config: unknown,
-    callbacks: { openUrl: (url: string) => void },
-  ) => {
-    callbacks.openUrl("https://auth.openai.com/oauth/authorize?state=test");
-    return {
-      tokens: {
-        accessToken: "test-access-token",
-        refreshToken: "test-refresh-token",
-        expiresIn: 3600,
-      },
-    };
-  },
-}));
-
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
-import * as secureKeysModule from "../../security/secure-keys.js";
-
-// The REAL secure-keys module pinned to a live memory backend; the spy is
-// pass-through so the assertion still observes which secrets were written.
-useMemorySecureKeyMap();
-const setSecureKeyAsync = spyOn(secureKeysModule, "setSecureKeyAsync");
+const keys = useMemorySecureKeyMap();
 
 const { attachProvidersSubcommand } = await import("./inference-providers.js");
 const { applyCommandHelp } = await import("../lib/cli-command-help.js");
@@ -74,7 +40,7 @@ beforeEach(() => {
     /^inference_provider_connections_(create|get|list|update)$/,
     () => mockIpcResult,
   );
-  openedUrls = [];
+
   mockIpcResult = { ok: true, result: CONNECTION_RESULT };
   process.exitCode = 0;
 });
@@ -498,26 +464,32 @@ describe("providers list output", () => {
 
 describe("providers login-chatgpt", () => {
   test("delivers the authorization URL through the browser helper and stderr", async () => {
-    const { stdout, stderr, exitCode } = await run([
-      "providers",
-      "login-chatgpt",
-      "--json",
-    ]);
-
+    const browserFetch = globalThis.fetch;
+    mockHttp().on("auth.openai.com/oauth/token", () => ({
+      access_token: "test-access-token",
+      refresh_token: "test-refresh-token",
+      expires_in: 3600,
+      token_type: "Bearer",
+    }));
+    const pending = run(["providers", "login-chatgpt", "--json"]);
+    await waitFor(() => !!openedUrl(), { timeoutMs: 5000 });
+    const auth = new URL(openedUrl()!);
+    expect(auth.origin + auth.pathname).toBe(
+      "https://auth.openai.com/oauth/authorize",
+    );
+    const url = new URL(auth.searchParams.get("redirect_uri")!);
+    url.searchParams.set("state", auth.searchParams.get("state")!);
+    url.searchParams.set("code", "test-code");
+    await browserFetch(url).catch(() =>
+      browserFetch(url.href.replace("//localhost:", "//[::1]:")),
+    );
+    const { stdout, stderr, exitCode } = await pending;
     expect(exitCode).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({ ok: true });
-    expect(stderr).toContain(
-      "https://auth.openai.com/oauth/authorize?state=test",
+    expect(stderr).toContain(auth.href);
+    expect(keys.get("credential/chatgpt/access_token")).toBe(
+      "test-access-token",
     );
-    expect(openedUrls).toEqual([
-      "https://auth.openai.com/oauth/authorize?state=test",
-    ]);
-    expect(
-      setSecureKeyAsync.mock.calls.map(([key, value]) => ({ key, value })),
-    ).toContainEqual({
-      key: "credential/chatgpt/access_token",
-      value: "test-access-token",
-    });
     expect(ipc.lastCall()?.method).toBe(
       "inference_provider_connections_update",
     );

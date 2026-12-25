@@ -140,6 +140,10 @@ const toggleFixtures: string[] = [];
 function installToggleFixture(name: string, disabled: boolean) {
   const dir = makePluginDir(name);
   toggleFixtures.push(dir);
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name, version: "1.0.0" }),
+  );
   if (disabled) {
     writeFileSync(join(dir, ".disabled"), "");
   }
@@ -273,30 +277,16 @@ mock.module("../../cli/lib/diff-plugin.js", () => ({
   diffPlugin: diffSpy,
 }));
 
-// Spy on the plugin-schedule reconcile so a toggle cannot silently go back
-// to poking it from the route. Enable and disable both await the source
-// reconcile, which converges schedules itself.
-const reconcilePluginSchedulesSpy = mock(() => Promise.resolve());
-
-mock.module("../../schedule/plugin-schedule-reconciler.js", () => ({
-  reconcilePluginSchedules: reconcilePluginSchedulesSpy,
-}));
-
-// Spy on the imperative plugin source reconcile so the enable route's
-// activation poke is assertable without scanning a real plugins tree. Only
-// that one export is swapped; the rest of the module passes through real,
-// because other modules in this route's graph import their own bindings from
-// it.
-const reconcilePluginSourcesNowSpy = mock(() => Promise.resolve());
-
-const actualMtimeCache: typeof import("../../plugins/mtime-cache.js") =
-  await import("../../plugins/mtime-cache.js");
-
-mock.module("../../plugins/mtime-cache.js", () => ({
-  ...actualMtimeCache,
-  reconcilePluginSourcesNow: reconcilePluginSourcesNowSpy,
-}));
-
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import {
+  isPluginDirActivated,
+  populateCacheAtBoot,
+  resetPluginCacheForTests,
+} from "../../plugins/mtime-cache.js";
+useWorkspaceDatabase();
+function active(name: string) {
+  return isPluginDirActivated(join(getWorkspacePluginsDir(), name));
+}
 // Spy on broadcastMessage so we can assert the sync_changed invalidation the
 // enable/disable handlers emit. The handlers publish through the canonical
 // `publishPluginsChanged` → `publishSyncInvalidation` path (both left real), so
@@ -2475,8 +2465,7 @@ function expectPluginsListBroadcast(): void {
 describe("POST /v1/plugins/:name/enable", () => {
   beforeEach(() => {
     broadcastMessageSpy.mockReset();
-    reconcilePluginSchedulesSpy.mockClear();
-    reconcilePluginSourcesNowSpy.mockClear();
+    resetPluginCacheForTests();
   });
 
   test("awaits the source reconcile so a boot-disabled plugin activates before the route returns", async () => {
@@ -2484,20 +2473,14 @@ describe("POST /v1/plugins/:name/enable", () => {
 
     await invokeEnable({ pathParams: { name: "simple-memory" } });
 
-    // The boot scan skipped this plugin for its sentinel, so clearing the
-    // sentinel only brings its hooks, tools, MCP servers and schedules up if
-    // the source reconcile runs. The route awaits it, so by the time the
-    // response lands the reconcile has completed; it converges the schedules
-    // itself, so the route does not poke them separately.
-    expect(reconcilePluginSourcesNowSpy).toHaveBeenCalledTimes(1);
-    expect(reconcilePluginSchedulesSpy).not.toHaveBeenCalled();
+    expect(active("simple-memory")).toBe(true);
   });
 
   test("a failed toggle does not run the source reconcile", async () => {
     await expect(
       invokeEnable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
-    expect(reconcilePluginSourcesNowSpy).not.toHaveBeenCalled();
+    expect(active("ghost")).toBe(false);
   });
 
   test("enables the plugin and broadcasts sync_changed(plugins:list)", async () => {
@@ -2545,6 +2528,8 @@ describe("POST /v1/plugins/:name/enable", () => {
 
   test("PluginAlreadyInStateException → ConflictError (409), no broadcast", async () => {
     installToggleFixture("simple-memory", false);
+    await populateCacheAtBoot();
+    expect(active("simple-memory")).toBe(true);
 
     await expect(
       invokeEnable({ pathParams: { name: "simple-memory" } }),
@@ -2569,8 +2554,7 @@ describe("POST /v1/plugins/:name/enable", () => {
 describe("POST /v1/plugins/:name/disable", () => {
   beforeEach(() => {
     broadcastMessageSpy.mockReset();
-    reconcilePluginSchedulesSpy.mockClear();
-    reconcilePluginSourcesNowSpy.mockClear();
+    resetPluginCacheForTests();
   });
 
   test("awaits the source reconcile so shutdown runs before the route returns", async () => {
@@ -2578,19 +2562,14 @@ describe("POST /v1/plugins/:name/disable", () => {
 
     await invokeDisable({ pathParams: { name: "simple-memory" } });
 
-    // The sentinel hides tools at read time, but `init` already opened
-    // in-process work (a live subscribe, a poll worker). The source
-    // reconcile is what runs `shutdown`. It converges schedules itself, so
-    // the route does not poke them separately.
-    expect(reconcilePluginSourcesNowSpy).toHaveBeenCalledTimes(1);
-    expect(reconcilePluginSchedulesSpy).not.toHaveBeenCalled();
+    expect(active("simple-memory")).toBe(false);
   });
 
   test("a failed toggle does not run the source reconcile", async () => {
     await expect(
       invokeDisable({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
-    expect(reconcilePluginSourcesNowSpy).not.toHaveBeenCalled();
+    expect(active("ghost")).toBe(false);
   });
 
   test("disables the plugin and broadcasts sync_changed(plugins:list)", async () => {

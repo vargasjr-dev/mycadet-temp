@@ -226,6 +226,17 @@ function defaultSampleMemory(): ResourcePressureMemorySample | null {
   if (limitBytes === null || limitBytes <= 0 || usageBytes === null) {
     return null;
   }
+  return memoryPressureSample(limitBytes, usageBytes, getContainerMemoryStat());
+}
+
+export function memoryPressureSample(
+  limitBytes: number,
+  usageBytes: number,
+  stat: {
+    inactiveFileBytes: number | null;
+    slabReclaimableBytes: number | null;
+  } | null,
+): ResourcePressureMemorySample | null {
   // Raw usage includes cache the kernel can drop under pressure; counting
   // it would false-positive, so the working set subtracts the READILY
   // reclaimable part: inactive file pages plus reclaimable slab. The full
@@ -234,7 +245,7 @@ function defaultSampleMemory(): ResourcePressureMemorySample | null {
   // breakdown is unreadable (cgroups v1, where memory.stat lives
   // elsewhere, or missing v2 counters) the working set is unknowable:
   // report the signal unavailable rather than guessing.
-  const stat = getContainerMemoryStat();
+
   const inactiveFileBytes = stat?.inactiveFileBytes ?? null;
   if (inactiveFileBytes === null) {
     return null;

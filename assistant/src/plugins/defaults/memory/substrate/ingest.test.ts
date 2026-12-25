@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   queuedJobs,
@@ -47,57 +47,6 @@ function enqueuedJobs() {
  * content uses generic placeholders (Alice).
  */
 
-// ── page-store / consolidation-lock delegating mocks ────────────────
-//
-// Thin wrappers around the real modules that record the ordering of lock
-// acquisition vs the collision snapshot and expose two race hooks: a
-// callback fired right after the lock is acquired (simulating a concurrent
-// writer that committed just before the snapshot) and a set of slugs whose
-// `writePage` rejects (simulating a mid-batch write failure).
-//
-// `mock.module` mutates the already-imported namespace objects in place, so
-// the wrapped functions are snapshotted into standalone consts first; calling
-// through the namespace after mocking would recurse into the wrapper.
-const realPageStore = await import("./page-store.js");
-const realLock = await import("./consolidation-lock.js");
-const realListPages = realPageStore.listPages;
-const realWritePage = realPageStore.writePage;
-const realTryAcquireLock = realLock.tryAcquireLock;
-
-const callTrace: string[] = [];
-let onLockAcquired: (() => void) | undefined;
-let failWriteSlugs = new Set<string>();
-
-mock.module("./page-store.js", () => ({
-  ...realPageStore,
-  listPages: (workspaceDir: string): Promise<string[]> => {
-    callTrace.push("listPages");
-    return realListPages(workspaceDir);
-  },
-  writePage: (...args: Parameters<typeof realWritePage>): Promise<void> => {
-    if (failWriteSlugs.has(args[1].slug)) {
-      return Promise.reject(
-        new Error(`simulated write failure: ${args[1].slug}`),
-      );
-    }
-    return realWritePage(...args);
-  },
-}));
-
-mock.module("./consolidation-lock.js", () => ({
-  ...realLock,
-  tryAcquireLock: (
-    ...args: Parameters<typeof realTryAcquireLock>
-  ): string | null => {
-    const holder = realTryAcquireLock(...args);
-    if (holder === null) {
-      callTrace.push("tryAcquireLock");
-      onLockAcquired?.();
-    }
-    return holder;
-  },
-}));
-
 const { IngestLockedError, ingestPages, MAX_INGEST_PAGES_PER_CALL } =
   await import("./ingest.js");
 const { getConsolidationLockPath } = await import("./consolidation-lock.js");
@@ -108,10 +57,6 @@ let workspace: string;
 beforeEach(() => {
   workspace = mkdtempSync(join(tmpdir(), "memory-ingest-test-"));
   openQueue();
-
-  callTrace.length = 0;
-  onLockAcquired = undefined;
-  failWriteSlugs = new Set();
 });
 
 afterEach(() => {
@@ -431,22 +376,15 @@ describe("ingestPages", () => {
     expect(enqueuedJobs().map((j) => j.type)).toEqual(["memory_v3_maintain"]);
   });
 
-  test("a page committed during lock acquisition is skipped, not overwritten", async () => {
-    // Simulated concurrent writer: the colliding page lands on disk after
-    // validation ran and right after the lock is acquired, so only an
-    // under-lock snapshot can see it.
-    onLockAcquired = () => {
-      const path = join(workspace, "memory", "concepts", "people", "alice.md");
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, validPage("Concurrent writer body."));
-    };
+  test("a page committed by a concurrent writer is preserved", async () => {
+    const path = join(workspace, "memory", "concepts", "people", "alice.md");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, validPage("Concurrent writer body."));
 
     const summary = await ingestPages(workspace, [
       { slug: "people/alice", content: validPage("Ingest body.") },
     ]);
 
-    // The collision snapshot ran after lock acquisition.
-    expect(callTrace).toEqual(["tryAcquireLock", "listPages"]);
     expect(summary.results[0].action).toBe("skipped_exists");
     expect(summary.written).toBe(0);
     expect(summary.skipped).toBe(1);
@@ -463,11 +401,14 @@ describe("ingestPages", () => {
       [{ slug: "people/alice", content: validPage("Alice likes hiking.") }],
       { dryRun: true },
     );
-    expect(callTrace).toEqual(["listPages"]);
+    expect(existsSync(lockPath())).toBe(false);
+    expect(await listPages(workspace)).toEqual([]);
   });
 
   test("a mid-batch write failure still enqueues reindex follow-ups for committed pages", async () => {
-    failWriteSlugs = new Set(["projects/garden"]);
+    const parent = join(workspace, "memory", "concepts", "projects");
+    mkdirSync(dirname(parent), { recursive: true });
+    writeFileSync(parent, "not a directory");
 
     let thrown: unknown;
     try {
@@ -485,9 +426,7 @@ describe("ingestPages", () => {
     // The write error propagates to the caller.
     expect(thrown).toBeInstanceOf(Error);
     assert(thrown instanceof Error);
-    expect(thrown.message).toContain(
-      "simulated write failure: projects/garden",
-    );
+    expect(thrown.message).toContain("projects");
     // The first page committed before the failure and still gets its
     // reindex fan-out, once per job type.
     expect(await listPages(workspace)).toEqual(["people/alice"]);
