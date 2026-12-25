@@ -3,26 +3,23 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-export const scenarioSchema = z.object({
+import { rubricSchema } from "./grading.js";
+
+export const scenarioSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  rubric: rubricSchema.optional(),
   prompt: z.string().refine((value) => value.trim().length > 0),
 });
 export type Scenario = z.infer<typeof scenarioSchema>;
-
-// Grading stays on the host. Only the public scenario goes to a world.
-const benchmarkScenarioSchema = scenarioSchema.extend({
-  grader: z.literal("greeting").optional(),
-});
-export type BenchmarkScenario = z.infer<typeof benchmarkScenarioSchema>;
 
 export async function loadScenarios(directory: string) {
   const files = (await readdir(directory))
     .filter((file) => file.endsWith(".yaml"))
     .sort();
-  const scenarios: BenchmarkScenario[] = [];
+  const scenarios: Scenario[] = [];
   const ids = new Set<string>();
   for (const file of files) {
-    const result = benchmarkScenarioSchema.safeParse(
+    const result = scenarioSchema.safeParse(
       Bun.YAML.parse(await readFile(join(directory, file), "utf8")),
     );
     if (!result.success)

@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
+import { rubricSchema } from "./grading.js";
 import { readReply, verifyHistory, runTrial } from "./trial.js";
 
 async function* events(...messages: object[]) {
@@ -114,12 +115,22 @@ test("world failures leave an invalid trial record", async () => {
 test("a world returns its evidence and the runner retains partial traces", async () => {
   const directory = await mkdtemp(join(tmpdir(), "records-"));
   const scenario = { id: "example", prompt: "Hi" };
+  const rubric = rubricSchema.parse({
+    version: 1,
+    criteria: [
+      {
+        description: "Ask a question",
+        check: "oneClosingQuestion",
+        points: 100,
+      },
+    ],
+  });
   const record = async () =>
     JSON.parse(await readFile(join(directory, "example.json"), "utf8"));
   try {
     const events = [echo, delta, complete].map((message) => ({ message }));
     const grade = await runTrial(
-      { ...scenario, grader: "greeting" },
+      { ...scenario, rubric },
       {
         name: "test",
         async run(input) {
@@ -155,7 +166,7 @@ test("a world returns its evidence and the runner retains partial traces", async
     const partial = { events: [echo], error: "disconnected" };
     await expect(
       runTrial(
-        { ...scenario, grader: "greeting" },
+        { ...scenario, rubric },
         {
           name: "test",
           async run() {

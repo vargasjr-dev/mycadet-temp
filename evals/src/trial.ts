@@ -7,9 +7,9 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
-import { gradeGreeting } from "./graders/greeting.js";
+import { gradeReply } from "./grading.js";
 import { qwen } from "./profile.js";
-import type { BenchmarkScenario, Scenario } from "./scenarios.js";
+import type { Scenario } from "./scenarios.js";
 
 const exec = promisify(execFile);
 const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
@@ -20,11 +20,11 @@ export interface World {
 }
 
 export async function runTrial(
-  { grader, ...scenario }: BenchmarkScenario,
+  { rubric, ...scenario }: Scenario,
   world: World,
   directory: string,
 ) {
-  let grade: ReturnType<typeof gradeGreeting> | undefined;
+  let grade: ReturnType<typeof gradeReply> | undefined;
   let evidence: Evidence = { events: [] };
   const metadata = {
     world: world.name,
@@ -42,7 +42,7 @@ export async function runTrial(
       evidence.conversationId,
       evidence.reply,
     );
-    if (grader === "greeting") grade = gradeGreeting(reply, evidence.events);
+    if (rubric) grade = gradeReply(rubric, reply, evidence.events);
     return grade;
   } catch (error) {
     evidence = {
