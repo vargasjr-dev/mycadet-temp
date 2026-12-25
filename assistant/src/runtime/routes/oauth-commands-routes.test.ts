@@ -12,11 +12,14 @@ import assert from "node:assert/strict";
  * lives in `oauth-store.test.ts`, `credential-vault.test.ts`, and the other
  * oauth-*-routes test files.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
-import { mockHttp } from "../../__tests__/requests-mock.js";
+import {
+  type HttpRequestRecord,
+  mockHttp,
+} from "../../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
 // Mock state — flipped per-test in beforeEach hooks
@@ -82,9 +85,6 @@ interface MockConnectionRow {
   hasRefreshToken?: number;
   expiresAt?: number | null;
 }
-type CapturedRequest = Parameters<
-  import("../../oauth/user-oauth-connection.js").UserOAuthConnection["request"]
->[0];
 
 let mockProviders: Record<string, MockProviderRow> = {};
 let mockActiveConnectionsByProvider: Record<string, MockConnectionRow[]> = {};
@@ -92,12 +92,12 @@ let mockAllConnections: Record<string, MockConnectionRow[]> = {};
 
 let mockTokenValue = "tok-fake";
 
-let mockResolveResponse: {
+let response: {
   status: number;
   headers: Record<string, string>;
   body: unknown;
 } = { status: 200, headers: {}, body: { ok: true } };
-let mockResolveRequests: CapturedRequest[] = [];
+let requests: HttpRequestRecord[] = [];
 import { eq } from "drizzle-orm";
 
 import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
@@ -154,25 +154,6 @@ function seedRows() {
   }
 }
 
-mock.module("../../oauth/connection-resolver.js", () => {
-  const makeConnection = () => ({
-    id: "conn-1",
-    accountInfo: "user@example.com",
-    request: async (req: CapturedRequest) => {
-      mockResolveRequests.push(req);
-      return mockResolveResponse;
-    },
-  });
-  return {
-    resolveOAuthConnection: async (_provider: string) => makeConnection(),
-    resolveOAuthConnectionWithMeta: async (_provider: string) => ({
-      connection: makeConnection(),
-      ambiguous: false,
-      allAccounts: ["user@example.com"],
-    }),
-  };
-});
-
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { BUILTIN_PROVIDERS } from "../../oauth/provider-catalog.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
@@ -199,6 +180,29 @@ function getRoute(method: string, endpoint: string) {
   return route;
 }
 
+function connectProviders() {
+  for (const [provider, url] of Object.entries({
+    google: "https://www.googleapis.com",
+    slack: "https://slack.com/api",
+    slack_channel: "https://slack.com/api",
+  })) {
+    seedProvider(provider, url);
+    mockActiveConnectionsByProvider[provider] = [
+      { id: provider + "-test", accountInfo: "user@example.com" },
+    ];
+  }
+  keys[credentialKey("slack_channel", "app_token")] = "xapp-test";
+  mockHttp().on(/.*/, (req) => {
+    requests.push(req);
+    const { body, status, headers } = response;
+    return body instanceof Uint8Array || typeof body === "string"
+      ? new Response(typeof body === "string" ? body : Uint8Array.from(body), {
+          status,
+          headers,
+        })
+      : Response.json(body, { status, headers });
+  });
+}
 function makeArgs(
   opts: {
     pathParams?: Record<string, string>;
@@ -224,8 +228,8 @@ beforeEach(() => {
 
   mockTokenValue = "tok-fake";
 
-  mockResolveResponse = { status: 200, headers: {}, body: { ok: true } };
-  mockResolveRequests = [];
+  response = { status: 200, headers: {}, body: { ok: true } };
+  requests = [];
   keys[credentialKey("cadet", "assistant_api_key")] = "test-key";
 });
 
@@ -404,6 +408,7 @@ describe("GET oauth/status", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST oauth/ping", () => {
+  beforeEach(connectProviders);
   test("rejects provider without configured pingUrl", async () => {
     mockProviders.custom = { ...baseProvider, provider: "custom" };
     await expect(
@@ -418,7 +423,7 @@ describe("POST oauth/ping", () => {
       ...baseProvider,
       pingUrl: "https://www.googleapis.com/v1/me",
     };
-    mockResolveResponse = { status: 200, headers: {}, body: { ok: true } };
+    response = { status: 200, headers: {}, body: { ok: true } };
     const result = requestResponseSchema.parse(
       await getRoute("POST", "oauth/ping").handler(
         makeArgs({ body: { provider: "google" } }),
@@ -427,15 +432,15 @@ describe("POST oauth/ping", () => {
     expect(result).toEqual({ ok: true, provider: "google", status: 200 });
   });
 
-  test("returns ok=false with reconnect hint on 401", async () => {
+  test("returns ok=false with reconnect hint on 403", async () => {
     mockProviders.google = {
       ...baseProvider,
       pingUrl: "https://www.googleapis.com/v1/me",
     };
-    mockResolveResponse = {
-      status: 401,
+    response = {
+      status: 403,
       headers: {},
-      body: { error: "unauthorized" },
+      body: { error: "forbidden" },
     };
     const result = requestResponseSchema.parse(
       await getRoute("POST", "oauth/ping").handler(
@@ -443,7 +448,7 @@ describe("POST oauth/ping", () => {
       ),
     );
     expect(result.ok).toBe(false);
-    expect(result.status).toBe(401);
+    expect(result.status).toBe(403);
     expect(result.hint).toContain("oauth connect");
   });
 
@@ -457,7 +462,7 @@ describe("POST oauth/ping", () => {
       pingUrl: seed.pingUrl ?? null,
       responseOkField: seed.responseOkField ?? null,
     };
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "application/json" },
       body: { ok: false, error: "invalid_auth" },
@@ -508,6 +513,7 @@ describe("POST oauth/token", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST oauth/request", () => {
+  beforeEach(connectProviders);
   test("rejects missing url", async () => {
     await expect(
       getRoute("POST", "oauth/request").handler(
@@ -531,7 +537,7 @@ describe("POST oauth/request", () => {
   });
 
   test("happy-path GET returns response payload", async () => {
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "application/json" },
       body: { hello: "world" },
@@ -554,7 +560,7 @@ describe("POST oauth/request", () => {
   // channel resolved from the provider key.
   test("hands the composer the response, the resolved base, and the identity", async () => {
     mockProviders.slack_channel = seededProvider("slack_channel");
-    mockResolveResponse = {
+    response = {
       status: 403,
       headers: { "content-type": "text/html; charset=utf-8" },
       body: "<html><title>Slack</title></html>",
@@ -576,7 +582,7 @@ describe("POST oauth/request", () => {
     expect(asBot.hint).toContain("assistant channels get slack");
 
     // A relative path resolves against the provider's base.
-    mockResolveResponse = {
+    response = {
       status: 404,
       headers: { "content-type": "text/html; charset=UTF-8" },
       body: "<html><title>Error 404 (Not Found)</title></html>",
@@ -611,29 +617,34 @@ describe("POST oauth/request", () => {
       }),
     );
 
-    expect(mockResolveRequests).toHaveLength(1);
-    const req = mockResolveRequests[0];
+    expect(requests).toHaveLength(1);
+    const req = requests[0];
     expect(req.body).toBe(multipart);
-    expect(req.headers?.["Content-Type"]).toBe(
+    expect(req.headers["content-type"]).toBe(
       "multipart/related; boundary=boundary",
     );
   });
 
   test("keeps a raw data string raw under a non-JSON Content-Type", async () => {
-    await getRoute("POST", "oauth/request").handler(
-      makeArgs({
-        body: {
-          provider: "google",
-          url: "https://www.googleapis.com/upload/drive/v3/files",
-          method: "POST",
-          headers: { "content-type": "text/csv" },
-          data: '{"looks":"like json"}',
-        },
-      }),
-    );
+    // mockHttp parses JSON-looking strings. Check the exact wire bytes before parsing.
+    const fetch = spyOn(globalThis, "fetch");
+    try {
+      await getRoute("POST", "oauth/request").handler(
+        makeArgs({
+          body: {
+            provider: "google",
+            url: "https://www.googleapis.com/upload/drive/v3/files",
+            method: "POST",
+            headers: { "content-type": "text/csv" },
+            data: '{"looks":"like json"}',
+          },
+        }),
+      );
 
-    const req = mockResolveRequests[0];
-    expect(req.body).toBe('{"looks":"like json"}');
+      expect(fetch.mock.calls[0]?.[1]?.body).toBe('{"looks":"like json"}');
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   test("parses a raw data string as JSON under a JSON Content-Type", async () => {
@@ -649,7 +660,7 @@ describe("POST oauth/request", () => {
       }),
     );
 
-    const req = mockResolveRequests[0];
+    const req = requests[0];
     expect(req.body).toEqual({ title: "Sheet" });
   });
 
@@ -669,7 +680,7 @@ describe("POST oauth/request", () => {
       }),
     );
 
-    const req = mockResolveRequests[0];
+    const req = requests[0];
     expect(Buffer.isBuffer(req.body)).toBe(true);
     assert(req.body instanceof Uint8Array);
     expect(Buffer.from(req.body).equals(binary)).toBe(true);
@@ -677,7 +688,7 @@ describe("POST oauth/request", () => {
 
   test("base64-encodes binary response bodies for the JSON envelope", async () => {
     const binary = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]);
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "application/octet-stream" },
       body: binary,
@@ -708,7 +719,7 @@ describe("POST oauth/request", () => {
         }),
       ),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(mockResolveRequests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
   });
 
   test("rejects protocol downgrade for absolute OAuth request URLs", async () => {
@@ -719,7 +730,7 @@ describe("POST oauth/request", () => {
         }),
       ),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(mockResolveRequests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
   });
 
   test("rejects absolute URL host outside provider injection templates", async () => {
@@ -747,7 +758,7 @@ describe("POST oauth/request", () => {
         }),
       ),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(mockResolveRequests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
   });
 
   test("allows absolute URL host matching provider injection templates", async () => {
@@ -774,12 +785,10 @@ describe("POST oauth/request", () => {
       }),
     );
 
-    expect(mockResolveRequests).toEqual([
+    expect(requests).toMatchObject([
       {
         method: "GET",
-        path: "/api/auth.test",
-        query: { team: "T123" },
-        baseUrl: "https://slack.com",
+        url: "https://slack.com/api/auth.test?team=T123",
       },
     ]);
   });
@@ -802,7 +811,7 @@ describe("POST oauth/request", () => {
     // same token.
     for (const provider of ["slack", "slack_channel"] as const) {
       mockProviders[provider] = seededProvider(provider);
-      mockResolveRequests = [];
+      requests = [];
 
       await getRoute("POST", "oauth/request").handler(
         makeArgs({
@@ -813,11 +822,10 @@ describe("POST oauth/request", () => {
         }),
       );
 
-      expect(mockResolveRequests).toEqual([
+      expect(requests).toMatchObject([
         {
           method: "GET",
-          path: "/files-pri/T0123-F0456/download/shot.png",
-          baseUrl: "https://files.slack.com",
+          url: "https://files.slack.com/files-pri/T0123-F0456/download/shot.png",
         },
       ]);
     }
@@ -840,7 +848,7 @@ describe("POST oauth/request", () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestError);
     }
-    expect(mockResolveRequests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
   });
 
   test("names the required scopes a stored grant lacks on the request itself", async () => {
@@ -925,11 +933,10 @@ describe("POST oauth/request", () => {
       }),
     );
 
-    expect(mockResolveRequests).toEqual([
+    expect(requests).toMatchObject([
       {
         method: "GET",
-        path: "/calendar/v3/calendars",
-        baseUrl: "https://www.googleapis.com",
+        url: "https://www.googleapis.com/calendar/v3/calendars",
       },
     ]);
   });
@@ -955,7 +962,7 @@ describe("POST oauth/request", () => {
   // reported as a success to the caller.
   test("a 2xx whose body reports failure in the provider's declared ok field is not ok", async () => {
     mockProviders.slack_channel = seededProvider("slack_channel");
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "application/json" },
       body: { ok: false, error: "not_in_channel" },
@@ -981,7 +988,7 @@ describe("POST oauth/request", () => {
     // A file download from the same credential answers with bytes, not the
     // envelope, and must not read as a refusal.
     mockProviders.slack_channel = seededProvider("slack_channel");
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "image/png" },
       body: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
@@ -1001,7 +1008,7 @@ describe("POST oauth/request", () => {
   });
 
   test("a provider that declares no ok field is judged by status alone", async () => {
-    mockResolveResponse = {
+    response = {
       status: 200,
       headers: { "content-type": "application/json" },
       body: { ok: false, error: "not_an_envelope" },

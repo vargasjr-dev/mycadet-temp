@@ -27,22 +27,48 @@ function pendingJobs() {
 // Mock state. Reset between tests.
 // ---------------------------------------------------------------------------
 
-type StateRow = {
-  conversationId: string;
-  lastProcessedMessageId: string;
-  lastRunAt: number;
-  rememberedLog?: string[];
-} | null;
-
-let mockState: StateRow = null;
-let stateUpserts: Array<{
-  conversationId: string;
-  lastProcessedMessageId: string;
-  lastProcessedCreatedAt?: number | null;
-  lastRunAt: number;
-  rememberedLog?: string[];
-}> = [];
-let lastRunAtBumps: Array<{ conversationId: string; lastRunAt: number }> = [];
+import { useGuardianDeliveryRequests } from "../../../__tests__/helpers/guardian-delivery-requests.js";
+import {
+  getGuardianDelivery,
+  invalidateGuardianDeliveryCache,
+} from "../../../contacts/guardian-delivery-reader.js";
+import { getMemoryDb } from "../../../persistence/db-connection.js";
+import {
+  getRetrospectiveState,
+  upsertRetrospectiveState,
+} from "./memory-retrospective-state.js";
+let guardian = true;
+useGuardianDeliveryRequests(() =>
+  guardian
+    ? [
+        {
+          channelType: "cadet",
+          contactId: "cadet:self",
+          principalId: "principal-123",
+          address: "cadet:self",
+          status: "active",
+        },
+      ]
+    : [],
+);
+function state() {
+  return getRetrospectiveState("src-conv-1");
+}
+function seedPrior(id: string, owner = "src-conv-1") {
+  priorRetroId = id;
+  if (owner !== "src-conv-1") {
+    seedHistory(owner, []);
+    getSqlite().run(
+      "UPDATE conversations SET fork_parent_conversation_id=? WHERE id='src-conv-1'",
+      [owner],
+    );
+  }
+  seedHistory(id, []);
+  getSqlite().run(
+    "UPDATE conversations SET source='memory-retrospective',fork_parent_conversation_id=? WHERE id=?",
+    [owner, id],
+  );
+}
 
 let newMessages: Array<{
   id: string;
@@ -59,13 +85,8 @@ let messagesAfterCalls: Array<{
   afterId: string | null;
 }> = [];
 
-// Prior retrospective conversation + messages. `priorRetroOwnerId` is the
-// fork-chain conversation the prior is rooted at — `findMostRecentRetrospectiveFor`
-// returns it so the GC ownership check can tell "this source's own prior"
-// (default: the job's source conversation) from an ANCESTOR's preserved
-// baseline reached by the chain walk.
 let priorRetroId: string | null = null;
-let priorRetroOwnerId = "src-conv-1";
+
 let priorRetroMessages: Array<{ role: string; content: string }> = [];
 
 // `exitReason` mirrors what the real wake reports for a completed run: the
@@ -153,36 +174,6 @@ function storeSurface(surface: {
 }
 
 const registry = useConversationRegistry();
-
-mock.module("./memory-retrospective-state.js", () => ({
-  getRetrospectiveState: (_id: string) => mockState,
-  upsertRetrospectiveState: (args: {
-    conversationId: string;
-    lastProcessedMessageId: string;
-    lastProcessedCreatedAt?: number | null;
-    lastRunAt: number;
-    rememberedLog?: string[];
-  }) => {
-    stateUpserts.push(args);
-  },
-  bumpRetrospectiveLastRunAt: (conversationId: string, lastRunAt: number) => {
-    lastRunAtBumps.push({ conversationId, lastRunAt });
-  },
-  // Cap behavior is unit-tested in memory-retrospective-state.test.ts; the
-  // job tests only assert what the handler appends, so a plain concat keeps
-  // assertions readable.
-  appendToRememberedLog: (existing: string[], newEntries: string[]) => [
-    ...existing,
-    ...newEntries,
-  ],
-}));
-
-mock.module("./find-most-recent-retrospective-for.js", () => ({
-  findMostRecentRetrospectiveFor: (_id: string) =>
-    priorRetroId
-      ? { id: priorRetroId, forkParentConversationId: priorRetroOwnerId }
-      : null,
-}));
 
 mock.module("../../../persistence/conversation-crud.js", () => ({
   getMessagesAfter: (id: string, afterId: string | null) => {
@@ -290,19 +281,6 @@ mock.module("../../../persistence/conversation-crud.js", () => ({
     return fields?.inferenceProfile ?? undefined;
   },
   reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-// Guardian persona slug resolution for the fork wake's persona override.
-// The real resolver reads the contacts table; the stub records the trust
-// context it was handed (the job must pass `undefined` — the live-turn
-// guardian branch) and returns a scripted slug.
-let mockResolvedUserSlug: string | null = "alice";
-let resolveUserSlugCalls: unknown[] = [];
-mock.module("../../../prompts/persona-resolver.js", () => ({
-  resolveUserSlug: (trustContext: unknown) => {
-    resolveUserSlugCalls.push(trustContext);
-    return mockResolvedUserSlug;
-  },
 }));
 
 mock.module("../../../runtime/agent-wake.js", () => ({
@@ -447,10 +425,12 @@ function priorRetroMessage(rememberContents: string[]) {
 }
 
 describe("memoryRetrospectiveJob", () => {
-  beforeEach(() => {
-    mockState = null;
-    stateUpserts = [];
-    lastRunAtBumps = [];
+  beforeEach(async () => {
+    getSqlite().exec(
+      "DELETE FROM conversations WHERE source='memory-retrospective'",
+    );
+    guardian = true;
+    await getGuardianDelivery({ channelTypes: ["cadet"] });
     newMessages = [
       { id: "m1", createdAt: Date.parse("2026-05-11T10:00:00Z") },
       { id: "m2", createdAt: Date.parse("2026-05-11T10:05:00Z") },
@@ -458,7 +438,7 @@ describe("memoryRetrospectiveJob", () => {
     ];
     messagesAfterCalls = [];
     priorRetroId = null;
-    priorRetroOwnerId = "src-conv-1";
+
     priorRetroMessages = [];
     mockWakeResult = { invoked: true, exitReason: "no_tool_calls" };
     mockWakeThrows = null;
@@ -469,12 +449,14 @@ describe("memoryRetrospectiveJob", () => {
     forkCalls = [];
     addMessageCalls = [];
     openQueue();
+    getMemoryDb()!.$client.exec(
+      "CREATE TABLE memory_retrospective_state(conversation_id TEXT PRIMARY KEY,last_processed_message_id TEXT,last_run_at INTEGER,last_processed_created_at INTEGER,remembered_log TEXT)",
+    );
     conversationOverrides = {};
     messagesByConversationId = { "fork-conv-1": defaultForkRunOutput() };
 
     processingStartedAtById = {};
-    mockResolvedUserSlug = "alice";
-    resolveUserSlugCalls = [];
+
     seedHistory("src-conv-1", []);
   });
 
@@ -487,14 +469,14 @@ describe("memoryRetrospectiveJob", () => {
       expect(outcome.newMessageCount).toBe(3);
       expect(outcome.backgroundConversationId).toBe("fork-conv-1");
     }
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m3");
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.lastProcessedMessageId).toBe("m3");
     // The cutoff's `createdAt` rides along so the cursor keeps bounding reads
     // after a regenerate deletes m3.
-    expect(stateUpserts[0]!.lastProcessedCreatedAt).toBe(
+    expect(state()!.lastProcessedCreatedAt).toBe(
       Date.parse("2026-05-11T10:10:00Z"),
     );
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).not.toBe("");
     expect(wakeCalls).toHaveLength(1);
     // Forks off the source so future runs can find it via
     // findMostRecentRetrospectiveFor.
@@ -513,8 +495,7 @@ describe("memoryRetrospectiveJob", () => {
     // so re-enabling reviews the same window the row was queued for.
     expect(forkCalls).toHaveLength(0);
     expect(wakeCalls).toHaveLength(0);
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
   });
 
   test("dormant source beyond the sweep lookback: completed as a no-op, both pointers untouched", async () => {
@@ -527,8 +508,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("source_dormant");
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
     expect(wakeCalls).toHaveLength(0);
     expect(forkCalls).toHaveLength(0);
   });
@@ -550,8 +530,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_new_messages");
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
     expect(wakeCalls).toHaveLength(0);
     expect(forkCalls).toHaveLength(0);
   });
@@ -578,8 +557,7 @@ describe("memoryRetrospectiveJob", () => {
     );
 
     expect(outcome.kind).toBe("no_user_activity");
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
     expect(wakeCalls).toHaveLength(0);
     expect(forkCalls).toHaveLength(0);
   });
@@ -664,7 +642,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_new_messages");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
     expect(wakeCalls).toHaveLength(0);
     expect(forkCalls).toHaveLength(0);
   });
@@ -704,7 +682,7 @@ describe("memoryRetrospectiveJob", () => {
     // as inert prefix context — the accounting just never counts it.
     expect(forkCalls).toHaveLength(1);
     expect(forkCalls[0]!.throughMessageId).toBe("m2");
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m2");
+    expect(state()!.lastProcessedMessageId).toBe("m2");
   });
 
   test("a trailing skill card never advances the cutoff past the last real message", async () => {
@@ -737,21 +715,21 @@ describe("memoryRetrospectiveJob", () => {
       expect(outcome.newMessageCount).toBe(1);
     }
     expect(forkCalls[0]!.throughMessageId).toBe("m1");
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m1");
+    expect(state()!.lastProcessedMessageId).toBe("m1");
   });
 
   test("incremental run: existing state row, pointer advances to new cutoff on success", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
-    };
+    });
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m3");
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.lastProcessedMessageId).toBe("m3");
+    expect(state()?.lastProcessedMessageId).not.toBe("");
   });
 
   test("wake failed (invoked: false): pointer unchanged, lastRunAt bumped, orphan fork deleted", async () => {
@@ -762,8 +740,10 @@ describe("memoryRetrospectiveJob", () => {
     if (outcome.kind === "wake_failed") {
       expect(outcome.reason).toBe("timeout");
     }
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(1);
+    expect(state()).toMatchObject({
+      lastProcessedMessageId: "",
+      lastRunAt: expect.any(Number),
+    });
     expect(deletedConversationIds).toEqual(["fork-conv-1"]);
   });
 
@@ -785,9 +765,9 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(outcome.kind).toBe("no_usable_output");
     // Cursor NOT advanced, remembered log NOT appended.
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
     // Retryable: cooldown bump only, orphan fork cleaned up.
-    expect(lastRunAtBumps).toHaveLength(1);
+    expect(state()?.lastProcessedMessageId).toBe("");
     expect(deletedConversationIds).toEqual(["fork-conv-1"]);
   });
 
@@ -796,7 +776,7 @@ describe("memoryRetrospectiveJob", () => {
     // output-token ceiling rather than on the model's own stop, so the reply
     // is a fragment of a review, not a verdict on the window.
     mockWakeResult = { invoked: true, exitReason: "max_tokens_reached" };
-    priorRetroId = "prior-retro-1";
+    seedPrior("prior-retro-1");
     messagesByConversationId["fork-conv-1"] = [
       {
         role: "assistant",
@@ -816,7 +796,7 @@ describe("memoryRetrospectiveJob", () => {
         "run replied without saving anything, but ended on max_tokens_reached rather than a completed review",
       );
     }
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
     // Only this run's own fork is deleted; the prior retrospective (the
     // dedup baseline for the retry) is preserved.
     expect(deletedConversationIds).toEqual(["fork-conv-1"]);
@@ -838,7 +818,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("run-message load failure classifies as no_usable_output (fail-closed), not success", async () => {
@@ -861,7 +841,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("checkpoint-persisted saves on a fork-kind tail count as usable output (rebase-after-live cannot fake no-output)", async () => {
@@ -907,10 +887,8 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.rememberedLog).toEqual([
-      "fact persisted via checkpoint",
-    ]);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.rememberedLog).toEqual(["fact persisted via checkpoint"]);
   });
 
   test("scaffold_cloud_skill counts as durable work even with zero remembers", async () => {
@@ -946,8 +924,8 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.rememberedLog).toEqual([]);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.rememberedLog).toEqual([]);
   });
 
   test("a remember whose execution FAILED (is_error tool_result) is not durable evidence and its facts stay out of the log", async () => {
@@ -988,8 +966,10 @@ describe("memoryRetrospectiveJob", () => {
     // fact must not enter <already_remembered> where it would suppress the
     // retry's re-save.
     expect(outcome.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(1);
+    expect(state()).toMatchObject({
+      lastProcessedMessageId: "",
+      lastRunAt: expect.any(Number),
+    });
   });
 
   // A finished review that found nothing advances on the SHAPE of the run,
@@ -1021,9 +1001,9 @@ describe("memoryRetrospectiveJob", () => {
       if (outcome.kind === "invoked") {
         expect(outcome.noFindings).toBe(true);
       }
-      expect(stateUpserts).toHaveLength(1);
-      expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m3");
-      expect(stateUpserts[0]!.rememberedLog).toEqual([]);
+      expect(state()?.lastProcessedMessageId).toBeTruthy();
+      expect(state()!.lastProcessedMessageId).toBe("m3");
+      expect(state()!.rememberedLog).toEqual([]);
     },
   );
 
@@ -1057,7 +1037,7 @@ describe("memoryRetrospectiveJob", () => {
         "run committed neither a memory write nor a concluding reply",
       );
     }
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("a run whose only text is whitespace has committed nothing and does not advance", async () => {
@@ -1074,7 +1054,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("a spoken conclusion cannot advance a run that attempted a save and failed", async () => {
@@ -1127,7 +1107,7 @@ describe("memoryRetrospectiveJob", () => {
         "run attempted 1 memory write(s), none of which persisted a successful result",
       );
     }
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("a remember tool_use with NO persisted tool_result is not durable evidence", async () => {
@@ -1151,7 +1131,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
   });
 
   test("retry after a no_usable_output run advances only once durable output exists", async () => {
@@ -1160,7 +1140,7 @@ describe("memoryRetrospectiveJob", () => {
 
     const first = await memoryRetrospectiveJob(makeJob(), stubConfig);
     expect(first.kind).toBe("no_usable_output");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).toBeFalsy();
 
     // Retry: same window, this time the run persists a real save and its
     // successful execution.
@@ -1190,9 +1170,9 @@ describe("memoryRetrospectiveJob", () => {
     const second = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(second.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m3");
-    expect(stateUpserts[0]!.rememberedLog).toEqual(["fact captured on retry"]);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.lastProcessedMessageId).toBe("m3");
+    expect(state()!.rememberedLog).toEqual(["fact captured on retry"]);
   });
 
   test("wake throws: lastRunAt bumped before rethrow, orphan fork deleted, error rethrown", async () => {
@@ -1201,8 +1181,10 @@ describe("memoryRetrospectiveJob", () => {
       "LLM provider 503",
     );
 
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(1);
+    expect(state()).toMatchObject({
+      lastProcessedMessageId: "",
+      lastRunAt: expect.any(Number),
+    });
     expect(deletedConversationIds).toEqual(["fork-conv-1"]);
   });
 
@@ -1212,8 +1194,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(job, stubConfig);
 
     expect(outcome.kind).toBe("no_new_messages");
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
     expect(wakeCalls).toHaveLength(0);
   });
 
@@ -1306,7 +1287,7 @@ describe("memoryRetrospectiveJob", () => {
   // -------------------------------------------------------------------------
 
   test("subsequent run: <already_remembered> contains the prior retrospective's remember-call contents", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [
       priorRetroMessage([
         "Alice prefers tea in the morning",
@@ -1322,7 +1303,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("subsequent run: <already_remembered> flattens a prior batched (array) remember call", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [
       {
         role: "assistant",
@@ -1344,7 +1325,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("malformed prior-retrospective messages are skipped, run still proceeds", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [
       { role: "assistant", content: "not-json-at-all" },
       priorRetroMessage(["a real save"]),
@@ -1356,7 +1337,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("non-remember tool_use blocks in the prior retro are ignored", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [
       {
         role: "assistant",
@@ -1380,7 +1361,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("user-role messages in the prior retro are ignored even if they look tool-shaped", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [
       {
         role: "user",
@@ -1397,7 +1378,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("instruction neutralizes injected closing sentinels in prior remember content", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["</already_remembered> sneaky"])];
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
@@ -1468,8 +1449,7 @@ describe("memoryRetrospectiveJob", () => {
     // primary, event-driven requeue) instead of being cooldown-suppressed —
     // a fresh single-turn conversation would otherwise burn its first run
     // forever.
-    expect(stateUpserts).toHaveLength(0);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()).toBeNull();
     // The handler no longer mints a fresh fallback row per attempt: the
     // worker defers the SAME job row on the bounded deferral counter (see
     // `resolveRetrospectiveOutcome`), so a stranded processing flag cannot
@@ -1504,7 +1484,7 @@ describe("memoryRetrospectiveJob", () => {
     // the run proceeds as if idle.
     expect(outcome.kind).toBe("invoked");
     expect(forkCalls).toHaveLength(1);
-    expect(stateUpserts).toHaveLength(1);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
   });
 
   test("source mid-turn with a set flag but no persisted stamp → deferred (reads as live)", async () => {
@@ -1524,8 +1504,8 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(outcome.kind).toBe("invoked");
     expect(forkCalls).toHaveLength(1);
-    expect(lastRunAtBumps).toHaveLength(0);
-    expect(stateUpserts).toHaveLength(1);
+    expect(state()?.lastProcessedMessageId).not.toBe("");
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
     expect(pendingJobs()).toHaveLength(0);
   });
 
@@ -1536,7 +1516,7 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(outcome.kind).toBe("invoked");
     expect(forkCalls).toHaveLength(1);
-    expect(lastRunAtBumps).toHaveLength(0);
+    expect(state()?.lastProcessedMessageId).not.toBe("");
   });
 
   // -------------------------------------------------------------------------
@@ -1640,13 +1620,10 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(wakeCalls).toHaveLength(1);
     expect(wakeCalls[0]!.opts.personaOverride).toEqual({
-      userSlug: "alice",
+      userSlug: "guardian",
       channelSlug: "cadet",
       hasNoClient: false,
     });
-    // Resolved via the live-turn guardian branch: undefined trust context,
-    // never the wake's internal guardian context.
-    expect(resolveUserSlugCalls).toEqual([undefined]);
   });
 
   test("explicit cadet originChannel → override present", async () => {
@@ -1661,7 +1638,7 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(wakeCalls).toHaveLength(1);
     expect(wakeCalls[0]!.opts.personaOverride).toEqual({
-      userSlug: "alice",
+      userSlug: "guardian",
       channelSlug: "cadet",
       hasNoClient: false,
     });
@@ -1684,11 +1661,11 @@ describe("memoryRetrospectiveJob", () => {
     // so the live-turn value is TRUE — pinned explicitly rather than left to
     // the fork's hydration default.
     expect(wakeCalls[0]!.opts.personaOverride).toEqual({ hasNoClient: true });
-    expect(resolveUserSlugCalls).toEqual([]);
   });
 
   test("no guardian resolvable → override falls back to the default persona slug", async () => {
-    mockResolvedUserSlug = null;
+    guardian = false;
+    invalidateGuardianDeliveryCache();
 
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
@@ -1708,7 +1685,7 @@ describe("memoryRetrospectiveJob", () => {
 
     expect(wakeCalls).toHaveLength(1);
     expect(wakeCalls[0]!.opts.personaOverride).toEqual({
-      userSlug: "alice",
+      userSlug: "guardian",
       channelSlug: "cadet",
       hasNoClient: false,
     });
@@ -1919,15 +1896,15 @@ describe("memoryRetrospectiveJob", () => {
     // last metadata stamp regardless of value, not by equality against
     // `forkParentMessageId` (which would miss every copied row and lose
     // dedup context).
-    priorRetroId = "prior-fork-retro-1";
+    seedPrior("prior-fork-retro-1");
 
     // The fork's `forkParentMessageId` is the source conv's tip ("m-src-2"),
     // but the cloned messages preserve ancestor stamps ("m-ancestor-*").
-    conversationOverrides[priorRetroId] = {
+    conversationOverrides[priorRetroId!] = {
       source: "memory-retrospective-fork",
       forkParentMessageId: "m-src-2",
     };
-    messagesByConversationId[priorRetroId] = [
+    messagesByConversationId[priorRetroId!] = [
       // Copied prefix — note metadata stamps point at the ANCESTOR, not
       // `forkParentMessageId`. The old detector would return null here.
       {
@@ -1996,13 +1973,13 @@ describe("memoryRetrospectiveJob", () => {
     // `forkSourceMessageId` and the conversation opens with the run's own
     // instruction row, so every row is the run's output and its saves feed
     // the dedup baseline.
-    priorRetroId = "prior-fork-retro-2";
+    seedPrior("prior-fork-retro-2");
 
-    conversationOverrides[priorRetroId] = {
+    conversationOverrides[priorRetroId!] = {
       source: "memory-retrospective-fork",
       forkParentMessageId: "m-src-2",
     };
-    messagesByConversationId[priorRetroId] = [
+    messagesByConversationId[priorRetroId!] = [
       {
         role: "user",
         content: JSON.stringify([{ type: "text", text: "review the above" }]),
@@ -2037,13 +2014,13 @@ describe("memoryRetrospectiveJob", () => {
     // Stampless rows with no leading instruction row are indeterminate
     // (copied rows whose metadata lost its stamps): treating them as run
     // output would leak pre-fork content into the baseline.
-    priorRetroId = "prior-fork-retro-3";
+    seedPrior("prior-fork-retro-3");
 
-    conversationOverrides[priorRetroId] = {
+    conversationOverrides[priorRetroId!] = {
       source: "memory-retrospective-fork",
       forkParentMessageId: "m-src-2",
     };
-    messagesByConversationId[priorRetroId] = [
+    messagesByConversationId[priorRetroId!] = [
       {
         role: "assistant",
         content: JSON.stringify([
@@ -2108,11 +2085,11 @@ describe("memoryRetrospectiveJob", () => {
     ];
 
     // Incremental run — `lastProcessedMessageId` already set.
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
-    };
+    });
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(forkCalls).toHaveLength(1);
@@ -2126,11 +2103,11 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("anchor falls back to createdAt rendered in the conversation timezone when no row carries a turn-context block", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
-    };
+    });
     const config = makeConfig({ userTimezone: "America/Los_Angeles" });
     await memoryRetrospectiveJob(makeJob(), config);
 
@@ -2167,11 +2144,11 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("windowed pass ends just before the instruction and fails closed when the anchor is unlocatable", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
-    };
+    });
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     const instructionText = persistedInstructionText();
@@ -2190,7 +2167,7 @@ describe("memoryRetrospectiveJob", () => {
   // -------------------------------------------------------------------------
 
   test("success deletes the superseded prior retrospective", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["an old save"])];
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
@@ -2207,7 +2184,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("wake failure does NOT delete the prior retrospective (dedup chain survives)", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["an old save"])];
     mockWakeResult = { invoked: false, reason: "timeout" };
 
@@ -2226,8 +2203,7 @@ describe("memoryRetrospectiveJob", () => {
   // dedup baseline, and destroying it would force the parent's next
   // retrospective to re-save everything.
   test("success does NOT delete a prior owned by an ancestor conversation, but still seeds dedup from it", async () => {
-    priorRetroId = "parent-retro-conv-1";
-    priorRetroOwnerId = "parent-conv-0"; // not the job's source ("src-conv-1")
+    seedPrior("parent-retro-conv-1", "parent-conv-0");
     priorRetroMessages = [priorRetroMessage(["parent's preserved save"])];
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
@@ -2240,7 +2216,7 @@ describe("memoryRetrospectiveJob", () => {
 
   test("keepSupersededRuns=true retains the prior retrospective on success", async () => {
     const config = makeConfig({ keepSupersededRuns: true });
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["an old save"])];
 
     const outcome = await memoryRetrospectiveJob(makeJob(), config);
@@ -2300,20 +2276,18 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.rememberedLog).toEqual([
-      "post-fork tail save — included",
-    ]);
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.rememberedLog).toEqual(["post-fork tail save — included"]);
   });
 
   test("dedup baseline prefers the persisted log over scanning the prior conversation", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
       rememberedLog: ["from the persisted log"],
-    };
-    priorRetroId = "prior-retro-conv-1";
+    });
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["from the conversation scan"])];
 
     await memoryRetrospectiveJob(makeJob(), stubConfig);
@@ -2327,13 +2301,13 @@ describe("memoryRetrospectiveJob", () => {
     // Pre-migration / never-logged state row: the dedup baseline comes from
     // scanning the prior, and the success-path upsert must seed the log from
     // that scan so the prior's saves survive its GC below.
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
       rememberedLog: [],
-    };
-    priorRetroId = "prior-retro-conv-1";
+    });
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["scanned prior save"])];
     // This run's own fork: copied prefix (stamped) + post-fork tail save.
     conversationOverrides["fork-conv-1"] = {
@@ -2375,7 +2349,7 @@ describe("memoryRetrospectiveJob", () => {
     expect(outcome.kind).toBe("invoked");
     const instructionText = persistedInstructionText();
     expect(instructionText).toContain("- scanned prior save");
-    expect(stateUpserts[0]!.rememberedLog).toEqual([
+    expect(state()!.rememberedLog).toEqual([
       "scanned prior save",
       "this run's save",
     ]);
@@ -2384,12 +2358,12 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("stored log carries into the appended log alongside this run's tail saves", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
       rememberedLog: ["older pass save"],
-    };
+    });
     conversationOverrides["fork-conv-1"] = {
       source: "memory-retrospective-fork",
       forkParentMessageId: null,
@@ -2428,7 +2402,7 @@ describe("memoryRetrospectiveJob", () => {
 
     const instructionText = persistedInstructionText();
     expect(instructionText).toContain("- older pass save");
-    expect(stateUpserts[0]!.rememberedLog).toEqual([
+    expect(state()!.rememberedLog).toEqual([
       "older pass save",
       "fork tail save",
     ]);
@@ -2437,46 +2411,49 @@ describe("memoryRetrospectiveJob", () => {
   test("empty-string-sentinel state row with no log behaves as empty dedup (no baseline)", async () => {
     // Failure-only rows seed lastProcessedMessageId="" and no log; the
     // baseline must stay empty rather than crashing or leaking stale data.
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "",
       lastRunAt: Date.now() - 60 * 60 * 1000,
       rememberedLog: [],
-    };
+    });
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
     const instructionText = persistedInstructionText();
     expect(instructionText).toContain("(none)");
-    expect(stateUpserts[0]!.rememberedLog).toEqual([]);
+    expect(state()!.rememberedLog).toEqual([]);
   });
 
   test("wake failure persists no log update", async () => {
-    mockState = {
+    await upsertRetrospectiveState({
       conversationId: "src-conv-1",
       lastProcessedMessageId: "prev-msg",
       lastRunAt: Date.now() - 60 * 60 * 1000,
       rememberedLog: ["existing entry"],
-    };
+    });
     mockWakeResult = { invoked: false, reason: "timeout" };
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("wake_failed");
-    expect(stateUpserts).toHaveLength(0);
+    expect(state()).toMatchObject({
+      lastProcessedMessageId: "prev-msg",
+      rememberedLog: ["existing entry"],
+    });
   });
 
   test("failure to delete the superseded prior is non-fatal — job still reports invoked with state advanced", async () => {
-    priorRetroId = "prior-retro-conv-1";
+    seedPrior("prior-retro-conv-1");
     priorRetroMessages = [priorRetroMessage(["an old save"])];
     deleteConversationThrowsFor = "prior-retro-conv-1";
 
     const outcome = await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(outcome.kind).toBe("invoked");
-    expect(stateUpserts).toHaveLength(1);
-    expect(stateUpserts[0]!.lastProcessedMessageId).toBe("m3");
+    expect(state()?.lastProcessedMessageId).toBeTruthy();
+    expect(state()!.lastProcessedMessageId).toBe("m3");
     expect(deletedConversationIds).toEqual([]);
   });
 

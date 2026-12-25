@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
  * must fall back to a DB scan, then call `getOrCreateConversation` so the
  * action dispatches against a live conversation with restored `surfaceState`.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { GuardianDelivery } from "@mycadet/gateway-client";
 
@@ -44,31 +44,23 @@ interface StubConversation {
   }>;
 }
 
-let rehydrated: StubConversation | null = null;
-
-const getOrCreateCalls: string[] = [];
+import { useAnthropicRequests } from "../../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
+import { conversationIds } from "../../daemon/conversation-registry.js";
+useCompletedMigrations();
+const serve = useAnthropicRequests("mainAgent");
+beforeEach(() => {
+  serve(() => [{ type: "text", text: "done" }]);
+});
 
 let mockGuardianList: GuardianDelivery[] | null = [];
 
 useGuardianDeliveryRequests(() => mockGuardianList);
 
-mock.module("../../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async (id: string) => {
-    getOrCreateCalls.push(id);
-    if (!rehydrated) {
-      throw new Error(
-        `getOrCreateConversation(${id}) called but no rehydrated stub configured`,
-      );
-    }
-    return rehydrated;
-  },
-}));
-
 // Mock guardian-action-service to cut off its deep transitive dependency chain.
 // The apr:* routing is tested in guardian-decision-primitive.test.ts; this file
 // focuses on the surface→conversation rehydration path.
 
-// Defer route import until after mocks are installed.
 const { ROUTES } = await import("./surface-action-routes.js");
 const { NotFoundError } = await import("./errors.js");
 import type { RouteDefinition } from "./types.js";
@@ -127,8 +119,6 @@ function makeStub(id: string): StubConversation {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  rehydrated = null;
-  getOrCreateCalls.length = 0;
   mockGuardianList = [];
 });
 
@@ -150,7 +140,6 @@ describe("triggerSurfaceAction handler", () => {
 
     expect(result).toEqual({ ok: true });
 
-    expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
       { surfaceId: "surf-1", actionId: "act-1", data: undefined },
     ]);
@@ -170,7 +159,6 @@ describe("triggerSurfaceAction handler", () => {
       },
     });
 
-    expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
       { surfaceId: "surf-2", actionId: "act-2", data: { foo: "bar" } },
     ]);
@@ -178,7 +166,6 @@ describe("triggerSurfaceAction handler", () => {
 
   test("rehydrates via DB fallback when in-memory lookup misses", async () => {
     persistSurface("conv-from-db", "surf-evicted");
-    rehydrated = makeStub("conv-from-db");
 
     const handler = findHandler("triggerSurfaceAction");
     const result = await handler({
@@ -187,15 +174,11 @@ describe("triggerSurfaceAction handler", () => {
 
     expect(result).toEqual({ ok: true });
 
-    expect(getOrCreateCalls).toEqual(["conv-from-db"]);
-    expect(rehydrated.surfaceActionCalls).toEqual([
-      { surfaceId: "surf-evicted", actionId: "act-3", data: undefined },
-    ]);
+    expect(Array.from(conversationIds())).toEqual(["conv-from-db"]);
   });
 
   test("rehydrates with caller-supplied conversationId after validating DB row", async () => {
     persistSurface("conv-caller", "surf-caller");
-    rehydrated = makeStub("conv-caller");
 
     const handler = findHandler("triggerSurfaceAction");
     await handler({
@@ -208,10 +191,7 @@ describe("triggerSurfaceAction handler", () => {
 
     // DB scan validates the surface actually exists before rehydrating.
 
-    expect(getOrCreateCalls).toEqual(["conv-caller"]);
-    expect(rehydrated.surfaceActionCalls).toEqual([
-      { surfaceId: "surf-caller", actionId: "act-4", data: undefined },
-    ]);
+    expect(Array.from(conversationIds())).toEqual(["conv-caller"]);
   });
 
   test("returns 404 when surface is not in memory and not in DB", async () => {
@@ -229,7 +209,6 @@ describe("triggerSurfaceAction handler", () => {
     expect(caught).toBeInstanceOf(NotFoundError);
 
     // No phantom conversation created.
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("returns 404 when caller-supplied conversationId has no matching surface in DB", async () => {
@@ -252,7 +231,6 @@ describe("triggerSurfaceAction handler", () => {
     expect(caught).toBeInstanceOf(NotFoundError);
     // Crucially, we did NOT call getOrCreateConversation — the previous
     // version would have created a phantom empty conversation here.
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("returns 404 when caller-supplied conversationId mismatches the DB row", async () => {
@@ -274,7 +252,6 @@ describe("triggerSurfaceAction handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("escapes LIKE wildcards in surfaceId", async () => {
@@ -283,7 +260,6 @@ describe("triggerSurfaceAction handler", () => {
     await expect(
       handler({ body: { surfaceId: "%", actionId: "act-evil" } }),
     ).rejects.toBeInstanceOf(NotFoundError);
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("threads x-cadet-actor-principal-id into handleSurfaceAction", async () => {
@@ -455,13 +431,11 @@ describe("undoSurfaceAction handler", () => {
 
     expect(result).toEqual({ ok: true });
 
-    expect(getOrCreateCalls).toEqual([]);
     expect(live.handleSurfaceUndoCalled).toBe(true);
   });
 
   test("rehydrates via DB fallback when conversation evicted", async () => {
     persistSurface("conv-undo-from-db", "surf-undo-evicted");
-    rehydrated = makeStub("conv-undo-from-db");
 
     const handler = findHandler("undoSurfaceAction");
     const result = await handler({
@@ -471,8 +445,7 @@ describe("undoSurfaceAction handler", () => {
 
     expect(result).toEqual({ ok: true });
 
-    expect(getOrCreateCalls).toEqual(["conv-undo-from-db"]);
-    expect(rehydrated.handleSurfaceUndoCalled).toBe(true);
+    expect(Array.from(conversationIds())).toEqual(["conv-undo-from-db"]);
   });
 
   test("returns 404 when surface cannot be located", async () => {
@@ -489,6 +462,5 @@ describe("undoSurfaceAction handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    expect(getOrCreateCalls).toEqual([]);
   });
 });

@@ -5,13 +5,15 @@
  * initialization is still incomplete. Once ready, the expected MCP tool
  * has to be present in the registry the turn would use.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useAnthropicRequests } from "../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import {
   clearSignals,
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { RiskLevel } from "../tools/tool-types.js";
@@ -22,20 +24,29 @@ import {
 } from "./tool-surface-readiness.js";
 
 const processedPrompts: string[] = [];
-mock.module("../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: async (opts: { prompt: string }) => {
-    const { getMcpToolDefinitions } = await import("../tools/registry.js");
-    capturedMcpTools = getMcpToolDefinitions().map((tool) => tool.name);
-    processedPrompts.push(opts.prompt);
-    return { conversationId: "conv-xyz", ok: true };
-  },
-}));
 
 const { runDueSchedulesOnce } = await import("./scheduler.js");
-const { __resetRegistryForTesting, getTool, registerMcpTools } =
-  await import("../tools/registry.js");
+const {
+  __resetRegistryForTesting,
+  getTool,
+  getMcpToolDefinitions,
+  registerMcpTools,
+} = await import("../tools/registry.js");
 
-useMemorySecureKeys();
+useCompletedMigrations();
+beforeEach(() =>
+  seedHistory("initial", [
+    { id: crypto.randomUUID(), role: "user", content: "hello" },
+  ]),
+);
+const serve = useAnthropicRequests("mainAgent");
+beforeEach(() =>
+  serve(({ body }) => {
+    processedPrompts.push(JSON.stringify(body));
+    capturedMcpTools = getMcpToolDefinitions().map((tool) => tool.name);
+    return [{ type: "text", text: "Done." }];
+  }),
+);
 await initializeDb();
 
 let capturedMcpTools: string[] = [];
@@ -141,7 +152,8 @@ describe("automatic schedule MCP readiness", () => {
     const result = await runDueSchedulesOnce();
 
     expect(result.completed).toBe(1);
-    expect(processedPrompts).toEqual(["Build the Reader digest"]);
+    expect(processedPrompts).toHaveLength(1);
+    expect(processedPrompts[0]).toContain("Build the Reader digest");
     expect(capturedMcpTools).toContain("mcp__reader__list_documents");
     expect(getTool("mcp__reader__list_documents")).toBeDefined();
   });

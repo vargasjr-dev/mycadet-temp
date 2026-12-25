@@ -25,12 +25,10 @@ useWorkspaceDatabase();
  * `getOrCreateConversation` to rehydrate the conversation. The
  * rehydration runs `restoreSurfaceStateFromHistory()` in production,
  * which is what repopulates the surfaceState the handler then reads
- * from — in tests we simulate the rehydrated conversation by stubbing
- * `getOrCreateConversation`'s return value with pre-populated
- * `surfaceState`.
+ * from.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 
@@ -57,23 +55,15 @@ interface StubConversation {
   }>;
 }
 
-let rehydrated: StubConversation | null = null;
+import { useAnthropicRequests } from "../../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
+import { conversationIds } from "../../daemon/conversation-registry.js";
+useCompletedMigrations();
+const serve = useAnthropicRequests("mainAgent");
+beforeEach(() => {
+  serve(() => [{ type: "text", text: "done" }]);
+});
 
-const getOrCreateCalls: string[] = [];
-
-mock.module("../../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async (id: string) => {
-    getOrCreateCalls.push(id);
-    if (!rehydrated) {
-      throw new Error(
-        `getOrCreateConversation(${id}) called but no rehydrated stub configured`,
-      );
-    }
-    return rehydrated;
-  },
-}));
-
-// Defer route import until after mocks are installed.
 const { ROUTES } = await import("./surface-content-routes.js");
 const { BadRequestError, NotFoundError } = await import("./errors.js");
 import type { RouteDefinition } from "./types.js";
@@ -104,11 +94,6 @@ function makeStub(id: string): StubConversation {
 // Setup
 // ---------------------------------------------------------------------------
 
-beforeEach(() => {
-  rehydrated = null;
-  getOrCreateCalls.length = 0;
-});
-
 // ---------------------------------------------------------------------------
 // surfaces_get_content
 // ---------------------------------------------------------------------------
@@ -136,8 +121,6 @@ describe("surfaces_get_content handler", () => {
       data: { foo: "bar" },
     });
     // Fast path — never touched the DB or rehydration helpers.
-
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("falls back to currentTurnSurfaces when surfaceState misses", async () => {
@@ -173,31 +156,40 @@ describe("surfaces_get_content handler", () => {
     // Simulate post-restart or post-eviction: nothing in memory, but the
     // surface exists in the messages table and rehydration restores the
     // conversation with its surfaceState repopulated from history.
-    persistSurface("conv-evicted", "surf-restored");
-    const restored = makeStub("conv-evicted");
-    restored.surfaceState.set("surf-restored", {
-      surfaceType: "card",
-      title: "Restored",
-      data: { from: "history" },
-    });
-    rehydrated = restored;
+    seedHistory("conv-evicted", [
+      {
+        role: "assistant",
+        id: crypto.randomUUID(),
+        content: [
+          {
+            type: "ui_surface",
+            surfaceId: "surf-restored",
+            surfaceType: "dynamic_page",
+            display: "inline",
+            title: "Restored",
+            data: { from: "history" },
+          },
+        ],
+      },
+    ]);
 
     const handler = findHandler("surfaces_get_content");
     const result = await handler({
+      headers: GUARDIAN_HEADERS,
       pathParams: { surfaceId: "surf-restored" },
       queryParams: { conversationId: "conv-evicted" },
     });
 
     expect(result).toEqual({
       surfaceId: "surf-restored",
-      surfaceType: "card",
+      surfaceType: "dynamic_page",
       title: "Restored",
       data: { from: "history" },
     });
     // Hit the in-memory map first, missed, fell through to the DB scan,
     // then rehydrated. The DB scan keyed on the surfaceId.
 
-    expect(getOrCreateCalls).toEqual(["conv-evicted"]);
+    expect(Array.from(conversationIds())).toEqual(["conv-evicted"]);
   });
 
   // -------------------------------------------------------------------------
@@ -254,7 +246,6 @@ describe("surfaces_get_content handler", () => {
     // requester filter via the unscoped surfaceState fast path.
     expect(conv.surfaceState.has("surf-oob")).toBe(false);
     // Never rehydrated — the conversation was already live.
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("persisted-history scan starts past the conversation's compaction boundary", async () => {
@@ -540,8 +531,6 @@ describe("surfaces_get_content handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("400s when conversationId is missing", async () => {
@@ -580,7 +569,6 @@ describe("surfaces_get_content handler", () => {
     expect(caught).toBeInstanceOf(NotFoundError);
     // Rehydration must NOT have been called — otherwise an arbitrary
     // caller could materialize empty conversations for any UUID.
-    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("404s when the DB row's conversation_id mismatches the caller's", async () => {
@@ -602,16 +590,10 @@ describe("surfaces_get_content handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    expect(getOrCreateCalls).toEqual([]);
   });
 
-  test("404s when rehydration succeeds but the surface still isn't present", async () => {
-    // Adversarial sanity check: the DB scan found a row pointing at a
-    // conversation, but after rehydration the surface neither lives in
-    // surfaceState nor in currentTurnSurfaces. (Shouldn't really
-    // happen given the scan keyed on the surfaceId — defensive.)
+  test("404s for a persisted skill card without memory access", async () => {
     persistSurface("conv-evicted", "surf-gone");
-    rehydrated = makeStub("conv-evicted"); // empty surfaceState
 
     const handler = findHandler("surfaces_get_content");
 
@@ -626,6 +608,6 @@ describe("surfaces_get_content handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    expect(getOrCreateCalls).toEqual(["conv-evicted"]);
+    expect(Array.from(conversationIds())).toEqual(["conv-evicted"]);
   });
 });

@@ -8,11 +8,12 @@ import { mockHttp } from "../requests-mock.js";
 import { useMemorySecureKeys } from "./secure-keys.js";
 import { setConfig } from "./set-config.js";
 export function useTwilioCalls() {
-  useMemorySecureKeys({
-    [credentialKey("twilio", "auth_token")]: "test_token",
-    [credentialKey("deepgram", "api_key")]: "dg-key",
-  });
   beforeEach(() => {
+    useMemorySecureKeys({
+      [credentialKey("twilio", "auth_token")]: "test_token",
+      [credentialKey("deepgram", "api_key")]: "dg-key",
+    });
+
     clearActiveCallLeases();
     getDb().delete(callSessions).run();
     setConfig("twilio", { accountSid: "AC_test", phoneNumber: "+15550001111" });

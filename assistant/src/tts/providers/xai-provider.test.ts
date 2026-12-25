@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { FishAudioSynthesisConfig } from "../../calls/fish-audio-client.js";
-
-// ---------------------------------------------------------------------------
-// Module mocks — must appear before any imports of the modules under test
-// ---------------------------------------------------------------------------
-
 // -- Config mock -----------------------------------------------------------
 
 let mockElevenLabsConfig: { [k: string]: unknown } = {
@@ -62,52 +56,14 @@ const ELEVENLABS_KEY = credentialKey("elevenlabs", "api_key");
 const DEEPGRAM_KEY = credentialKey("deepgram", "api_key");
 const XAI_KEY = credentialKey("xai", "api_key");
 
-// -- Fish Audio client mock ------------------------------------------------
-
-const mockSynthesizeWithFishAudio = mock(
-  async (
-    _text: string,
-    _config: FishAudioSynthesisConfig,
-    options?: {
-      onChunk?: (chunk: Uint8Array) => void;
-      signal?: AbortSignal;
-      sampleRate?: number;
-    },
-  ) => {
-    const audioData = Buffer.from("fake-fish-audio-data");
-    if (options?.onChunk) {
-      options.onChunk(new Uint8Array(audioData));
-    }
-    return audioData;
-  },
-);
-
-mock.module("../../calls/fish-audio-client.js", () => ({
-  synthesizeWithFishAudio: mockSynthesizeWithFishAudio,
-}));
-
-// -- xAI TTS socket-session mock ---------------------------------------------
+// -- xAI TTS WebSocket fixture ---------------------------------------------
 
 const defaultXaiSocketAudio = Buffer.from("fake-xai-stream-audio");
 
-const defaultXaiSocketImpl = async (
-  options: XaiTtsSocketOptions,
-): Promise<Buffer> => {
-  options.onChunk?.(defaultXaiSocketAudio);
-  return defaultXaiSocketAudio;
-};
-
-const mockSynthesizeOverXaiTtsSocket = mock(defaultXaiSocketImpl);
-
-mock.module("./xai-tts-socket.js", () => ({
-  synthesizeOverXaiTtsSocket: mockSynthesizeOverXaiTtsSocket,
-}));
-
-// ---------------------------------------------------------------------------
-// Imports (after mocks)
-// ---------------------------------------------------------------------------
+import { useProviderSocket } from "../../__tests__/helpers/provider-socket.js";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
 import {
   getProviderDefinition,
   getTtsProvider,
@@ -126,7 +82,6 @@ import {
 import { createFishAudioProvider } from "./fish-audio-provider.js";
 import { FishAudioTtsError } from "./fish-audio-provider.js";
 import { createXaiProvider, XaiTtsError } from "./xai-provider.js";
-import type { XaiTtsSocketOptions } from "./xai-tts-socket.js";
 
 /** Seed the current per-provider TTS config into the workspace config file. */
 function seedTtsConfig(): void {
@@ -179,9 +134,7 @@ beforeEach(() => {
     sampleRate: 24000,
     bitRate: 128000,
   };
-  mockSynthesizeWithFishAudio.mockClear();
-  mockSynthesizeOverXaiTtsSocket.mockClear();
-  mockSynthesizeOverXaiTtsSocket.mockImplementation(defaultXaiSocketImpl);
+
   seedTtsConfig();
 });
 
@@ -942,6 +895,26 @@ describe("ElevenLabs TTS provider adapter", () => {
 // ===========================================================================
 
 describe("Fish Audio TTS provider adapter", () => {
+  const fishKey = credentialKey("fish-audio", "api_key");
+  const requests: RequestInit[] = [];
+  let reply: Uint8Array<ArrayBuffer>;
+  beforeEach(() => {
+    secureKeys.set(fishKey, "test-fish-key");
+    requests.length = 0;
+    reply = new TextEncoder().encode("fake-fish-audio-data");
+    globalThis.fetch = fetchMock(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(input)).toBe("https://api.fish.audio/v1/tts");
+        requests.push(init ?? {});
+        return new Response(reply);
+      },
+    );
+  });
+  function fishBody() {
+    expect(requests).toHaveLength(1);
+    return JSON.parse(String(requests[0].body));
+  }
+
   // -- Interface conformance -----------------------------------------------
 
   test("has correct provider ID", () => {
@@ -971,19 +944,17 @@ describe("Fish Audio TTS provider adapter", () => {
     const provider = createFishAudioProvider();
     await provider.synthesize(makeRequest({ text: "Test speech" }));
 
-    expect(mockSynthesizeWithFishAudio).toHaveBeenCalledTimes(1);
-    const [text, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(text).toBe("Test speech");
-    expect(config.referenceId).toBe("test-reference-id");
-    expect(options?.signal).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(fishBody().text).toBe("Test speech");
+    expect(fishBody().reference_id).toBe("test-reference-id");
+    expect(requests[0].signal).toBeUndefined();
   });
 
   test("request voiceId overrides config referenceId", async () => {
     const provider = createFishAudioProvider();
     await provider.synthesize(makeRequest({ voiceId: "custom-ref-id" }));
 
-    const [, config] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.referenceId).toBe("custom-ref-id");
+    expect(fishBody().reference_id).toBe("custom-ref-id");
   });
 
   test("passes abort signal to underlying client", async () => {
@@ -991,8 +962,7 @@ describe("Fish Audio TTS provider adapter", () => {
     const provider = createFishAudioProvider();
     await provider.synthesize(makeRequest({ signal: controller.signal }));
 
-    const [, , options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(options?.signal).toBe(controller.signal);
+    expect(requests[0].signal).toBe(controller.signal);
   });
 
   test("pcm output request maps to raw pcm format at the 16 kHz default", async () => {
@@ -1001,9 +971,8 @@ describe("Fish Audio TTS provider adapter", () => {
       makeRequest({ outputFormat: "pcm" }),
     );
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("pcm");
-    expect(options?.sampleRate).toBe(16000);
+    expect(fishBody().format).toBe("pcm");
+    expect(fishBody().sample_rate).toBe(16000);
     expect(result.contentType).toBe("audio/pcm");
   });
 
@@ -1013,9 +982,8 @@ describe("Fish Audio TTS provider adapter", () => {
       makeRequest({ outputFormat: "pcm", sampleRateHz: 24000 }),
     );
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("pcm");
-    expect(options?.sampleRate).toBe(24000);
+    expect(fishBody().format).toBe("pcm");
+    expect(fishBody().sample_rate).toBe(24000);
   });
 
   test("pcm output request clamps an unsupported sampleRateHz hint to the nearest supported rate", async () => {
@@ -1024,9 +992,8 @@ describe("Fish Audio TTS provider adapter", () => {
       makeRequest({ outputFormat: "pcm", sampleRateHz: 48000 }),
     );
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("pcm");
-    expect(options?.sampleRate).toBe(44100);
+    expect(fishBody().format).toBe("pcm");
+    expect(fishBody().sample_rate).toBe(44100);
   });
 
   test("synthesizeStream pcm output request maps to raw pcm honoring the hint", async () => {
@@ -1036,9 +1003,8 @@ describe("Fish Audio TTS provider adapter", () => {
       () => {},
     );
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("pcm");
-    expect(options?.sampleRate).toBe(24000);
+    expect(fishBody().format).toBe("pcm");
+    expect(fishBody().sample_rate).toBe(24000);
     expect(result.contentType).toBe("audio/pcm");
   });
 
@@ -1063,12 +1029,7 @@ describe("Fish Audio TTS provider adapter", () => {
 
   test("synthesizeStream pcm chunks pass through raw with no RIFF header", async () => {
     const rawPcm = new Uint8Array([0x01, 0x00, 0x02, 0x00, 0x03, 0x00]);
-    mockSynthesizeWithFishAudio.mockImplementationOnce(
-      async (_text, _config, options) => {
-        options?.onChunk?.(rawPcm);
-        return Buffer.from(rawPcm);
-      },
-    );
+    reply = rawPcm;
 
     const chunks: Uint8Array[] = [];
     const provider = createFishAudioProvider();
@@ -1077,9 +1038,8 @@ describe("Fish Audio TTS provider adapter", () => {
       (chunk) => chunks.push(chunk),
     );
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("pcm");
-    expect(options?.sampleRate).toBe(16000);
+    expect(fishBody().format).toBe("pcm");
+    expect(fishBody().sample_rate).toBe(16000);
     // Chunks are forwarded verbatim — raw PCM, no WAV container.
     expect(chunks).toEqual([rawPcm]);
     expect(Buffer.from(chunks[0]!).subarray(0, 4).toString("ascii")).not.toBe(
@@ -1093,9 +1053,8 @@ describe("Fish Audio TTS provider adapter", () => {
     const provider = createFishAudioProvider();
     await provider.synthesize(makeRequest());
 
-    const [, config, options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(config.format).toBe("wav");
-    expect(options?.sampleRate).toBeUndefined();
+    expect(fishBody().format).toBe("wav");
+    expect(fishBody().sample_rate).toBeUndefined();
   });
 
   // -- Streaming -----------------------------------------------------------
@@ -1107,10 +1066,9 @@ describe("Fish Audio TTS provider adapter", () => {
       chunks.push(chunk),
     );
 
-    expect(mockSynthesizeWithFishAudio).toHaveBeenCalledTimes(1);
-    const [, , options] = mockSynthesizeWithFishAudio.mock.calls[0]!;
-    expect(typeof options?.onChunk).toBe("function");
-    // The mock calls onChunk once; verify it was received
+    expect(requests).toHaveLength(1);
+
+    // The server returns one audio chunk.
     expect(chunks.length).toBeGreaterThan(0);
   });
 
@@ -1180,9 +1138,7 @@ describe("Fish Audio TTS provider adapter", () => {
   // -- Error handling ------------------------------------------------------
 
   test("wraps underlying client errors with FISH_AUDIO_TTS_SYNTHESIS_FAILED", async () => {
-    mockSynthesizeWithFishAudio.mockImplementationOnce(async () => {
-      throw new Error("API key not configured");
-    });
+    secureKeys.delete(fishKey);
 
     const provider = createFishAudioProvider();
 
@@ -1199,7 +1155,7 @@ describe("Fish Audio TTS provider adapter", () => {
   });
 
   test("wraps streaming client errors with FISH_AUDIO_TTS_SYNTHESIS_FAILED", async () => {
-    mockSynthesizeWithFishAudio.mockImplementationOnce(async () => {
+    globalThis.fetch = fetchMock(async () => {
       throw new Error("Connection reset");
     });
 
@@ -2081,9 +2037,45 @@ describe("xAI TTS provider adapter", () => {
   // what the provider passes into it and how it maps the result.
 
   describe("synthesizeStream", () => {
-    function capturedSocketOptions(): XaiTtsSocketOptions {
-      expect(mockSynthesizeOverXaiTtsSocket).toHaveBeenCalledTimes(1);
-      return mockSynthesizeOverXaiTtsSocket.mock.calls[0]![0];
+    const delays = captureTimeoutDelays();
+    let audio: Buffer[] = [];
+    let text = "";
+    let error: string | undefined;
+    let stall = false;
+    beforeEach(() => {
+      text = "";
+      audio = [defaultXaiSocketAudio];
+      error = undefined;
+      stall = false;
+    });
+    const { sockets } = useProviderSocket("api.x.ai", (socket, data) => {
+      if (typeof data !== "string") {
+        throw new Error("Unexpected binary frame");
+      }
+      const frame = JSON.parse(data);
+      if (frame.type === "text.delta") {
+        text += frame.delta;
+      }
+      if (frame.type !== "text.done" || stall) {
+        return;
+      }
+      queueMicrotask(() => {
+        if (error) {
+          socket.receive({ type: "error", message: error });
+          return;
+        }
+        for (const chunk of audio) {
+          socket.receive({
+            type: "audio.delta",
+            delta: chunk.toString("base64"),
+          });
+        }
+        socket.receive({ type: "audio.done" });
+      });
+    });
+    function capturedSocketOptions() {
+      expect(sockets).toHaveLength(1);
+      return { url: sockets[0].url.href, headers: sockets[0].options };
     }
 
     test("passes the REST-mirrored pcm URL, key, text, and signal to the socket session", async () => {
@@ -2101,9 +2093,10 @@ describe("xAI TTS provider adapter", () => {
       expect(options.url).toContain("codec=pcm");
       expect(options.url).toContain("sample_rate=16000");
       expect(options.url).not.toContain("bit_rate=");
-      expect(options.apiKey).toBe("test-xai-api-key");
-      expect(options.text).toBe("Hello world");
-      expect(options.signal).toBe(controller.signal);
+      expect(options.headers).toMatchObject({
+        headers: { Authorization: "Bearer test-xai-api-key" },
+      });
+      expect(text).toBe("Hello world");
 
       expect(result.audio.equals(defaultXaiSocketAudio)).toBe(true);
       expect(result.contentType).toBe("audio/pcm");
@@ -2158,19 +2151,11 @@ describe("xAI TTS provider adapter", () => {
       });
       await provider.synthesizeStream!(makeRequest(), () => {});
 
-      expect(capturedSocketOptions()).toMatchObject({
-        connectTimeoutMs: 11,
-        firstChunkTimeoutMs: 22,
-        idleTimeoutMs: 33,
-      });
+      expect(delays).toEqual(expect.arrayContaining([11, 22, 33]));
     });
 
     test("passes the caller's onChunk through to the socket session", async () => {
-      mockSynthesizeOverXaiTtsSocket.mockImplementation(async (options) => {
-        options.onChunk?.(Buffer.from("chunk-1"));
-        options.onChunk?.(Buffer.from("chunk-2"));
-        return Buffer.from("chunk-1chunk-2");
-      });
+      audio = [Buffer.from("chunk-1"), Buffer.from("chunk-2")];
 
       const received: string[] = [];
       const provider = createXaiProvider();
@@ -2183,48 +2168,51 @@ describe("xAI TTS provider adapter", () => {
       expect(result.audio.toString()).toBe("chunk-1chunk-2");
     });
 
-    test("error factories produce provider-owned XaiTtsError codes", async () => {
-      const provider = createXaiProvider();
-      await provider.synthesizeStream!(makeRequest(), () => {});
-
-      const options = capturedSocketOptions();
-
-      const timeoutErr = options.makeTimeoutError(20);
-      if (!(timeoutErr instanceof XaiTtsError)) {
-        throw timeoutErr;
-      }
-      expect(timeoutErr.code).toBe("XAI_TTS_STREAM_TIMEOUT");
-      expect(timeoutErr.message).toContain("20ms");
-
-      const streamErr = options.makeStreamError("voice not found");
-      if (!(streamErr instanceof XaiTtsError)) {
-        throw streamErr;
-      }
-      expect(streamErr.code).toBe("XAI_TTS_STREAM_FAILED");
-      expect(streamErr.message).toContain("voice not found");
-
-      const emptyErr = options.makeEmptyError();
-      if (!(emptyErr instanceof XaiTtsError)) {
-        throw emptyErr;
-      }
-      expect(emptyErr.code).toBe("XAI_TTS_EMPTY_RESPONSE");
-    });
-
-    test("propagates a socket-session rejection unmodified", async () => {
-      const failure = new XaiTtsError(
-        "XAI_TTS_STREAM_FAILED",
-        "xAI streaming TTS failed: boom",
-      );
-      mockSynthesizeOverXaiTtsSocket.mockImplementation(async () => {
-        throw failure;
-      });
-
-      const provider = createXaiProvider();
+    test("reports a stalled socket", async () => {
+      stall = true;
       await expect(
-        provider.synthesizeStream!(makeRequest(), () => {}),
+        createXaiProvider({ firstChunkTimeoutMs: 20 }).synthesizeStream!(
+          makeRequest(),
+          () => {},
+        ),
+      ).rejects.toMatchObject({
+        code: "XAI_TTS_STREAM_TIMEOUT",
+        message: expect.stringContaining("20ms"),
+      });
+    });
+    test("reports provider error frames", async () => {
+      error = "voice not found";
+      await expect(
+        createXaiProvider().synthesizeStream!(makeRequest(), () => {}),
+      ).rejects.toMatchObject({
+        code: "XAI_TTS_STREAM_FAILED",
+        message: expect.stringContaining(error),
+      });
+    });
+    test("reports a completed response without audio", async () => {
+      audio = [];
+      await expect(
+        createXaiProvider().synthesizeStream!(makeRequest(), () => {}),
+      ).rejects.toMatchObject({ code: "XAI_TTS_EMPTY_RESPONSE" });
+    });
+    test("propagates sink errors unchanged", async () => {
+      const failure = new Error("sink closed");
+      await expect(
+        createXaiProvider().synthesizeStream!(makeRequest(), () => {
+          throw failure;
+        }),
       ).rejects.toBe(failure);
     });
-
+    test("stops a streaming request on abort", async () => {
+      const controller = new AbortController();
+      await expect(
+        createXaiProvider().synthesizeStream!(
+          makeRequest({ signal: controller.signal }),
+          () => controller.abort(),
+        ),
+      ).rejects.toThrow();
+      expect(sockets[0]?.readyState).toBe(3);
+    });
     test("throws XAI_TTS_NO_API_KEY without invoking the socket session", async () => {
       secureKeys.delete(XAI_KEY);
 
@@ -2239,7 +2227,7 @@ describe("xAI TTS provider adapter", () => {
         }
         expect(err.code).toBe("XAI_TTS_NO_API_KEY");
       }
-      expect(mockSynthesizeOverXaiTtsSocket).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(0);
     });
   });
 });

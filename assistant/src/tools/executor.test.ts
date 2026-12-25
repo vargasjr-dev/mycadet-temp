@@ -4,10 +4,8 @@ import { workflowRuns } from "../persistence/schema/workflows.js";
 useWorkspaceDatabase();
 import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import {
-  installThresholdReaderMock,
-  thresholdReaderMock,
-} from "../__tests__/gateway-threshold-reader-mock.js";
+import { useThresholdRequests } from "../__tests__/gateway-threshold-reader-mock.js";
+const { gateway, setThreshold } = useThresholdRequests();
 import { getConfig } from "../config/loader.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import type { PolicyContext } from "../permissions/types.js";
@@ -1257,16 +1255,6 @@ describe("cloud-hosted bash auto-approval", () => {
   });
 });
 
-// The mock defaults leave no cell at any cascade level, so the sensitive-tool
-// gate's capability floor stands on its own — these tests are about
-// fresh-approval promotion, not the channel matrix. `thresholdReads` records
-// every getAutoApproveThreshold call so tests can assert the cell query is
-// threaded into each read (including the background auto-approve).
-installThresholdReaderMock();
-
-/** Records every getAutoApproveThreshold call. */
-const thresholdReadLog = thresholdReaderMock.thresholdReads;
-
 function seedWorkflow(run: {
   capabilities: unknown;
   conversationId: string | null;
@@ -1299,9 +1287,7 @@ function makeApprovalContext(overrides?: Partial<ToolContext>): ToolContext {
 describe("requireFreshApproval: non-interactive guardian denial", () => {
   beforeEach(() => {
     checkerRisk = "high";
-    thresholdReaderMock.threshold = "medium";
-
-    thresholdReadLog.length = 0;
+    setThreshold("medium");
   });
 
   test("regular tools are still auto-approved in non-interactive guardian sessions", async () => {
@@ -1336,9 +1322,11 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
       channelExternalId: "C123",
       contactType: "guardian",
     };
-
+    gateway.on("resolve_channel_permission_threshold", {
+      resolved: { threshold: "none", scope: "channel" },
+    });
     const executor = new ToolExecutor(makePrompter());
-    await executor.execute(
+    const result = await executor.execute(
       "bash",
       { command: "echo hello" },
       makeApprovalContext({
@@ -1350,16 +1338,12 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
       }),
     );
 
-    // Both threshold reads happen on this path — the provenance snapshot and
-    // the background auto-approve — and BOTH classify as "background" for a
-    // non-interactive guardian turn, so a find()-style assertion on the first
-    // matching entry can be satisfied by the provenance read alone. Assert
-    // the invariant directly instead: every threshold read for the
-    // invocation carries the cell query. One cell-less read is a bypass.
-    expect(thresholdReadLog.length).toBeGreaterThanOrEqual(2);
-    for (const read of thresholdReadLog) {
-      expect(read.cellQuery).toEqual(cellQuery);
-    }
+    expect(result.isError).toBe(true);
+    expect(
+      gateway
+        .calls("resolve_channel_permission_threshold")
+        .map((call) => call.params),
+    ).toEqual([cellQuery]);
   });
 
   test("high-risk tools are denied in non-interactive guardian sessions", async () => {
@@ -1455,7 +1439,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
 describe("requireFreshApproval: context flag propagation", () => {
   beforeEach(() => {
     checkerRisk = "high";
-    thresholdReaderMock.threshold = "medium";
+    setThreshold("medium");
   });
 
   test("regular tools do not set requireFreshApproval", async () => {
@@ -1480,7 +1464,7 @@ describe("requireFreshApproval: context flag propagation", () => {
 describe("requireFreshApproval: workflow capability grants", () => {
   beforeEach(() => {
     checkerRisk = "low";
-    thresholdReaderMock.threshold = "medium";
+    setThreshold("medium");
     getDb().delete(workflowRuns).run();
   });
 
@@ -1516,7 +1500,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test.each(["none", "low", "medium"] as const)(
     "run_workflow side-effecting launch prompts at the %s threshold (non-full-access posture)",
     async (threshold) => {
-      thresholdReaderMock.threshold = threshold;
+      setThreshold(threshold);
       const state = { prompted: false };
       const executor = new ToolExecutor(trackingPrompter(state));
       const ctx = makeApprovalContext();
@@ -1536,7 +1520,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("run_workflow side-effecting launch does NOT prompt at full access (high)", async () => {
     // Full-access posture auto-approves even high-risk tools, so the
     // requireFreshApproval promotion is skipped — the grant auto-allows.
-    thresholdReaderMock.threshold = "high";
+    setThreshold("high");
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1559,7 +1543,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // explicit deny — deny rules win regardless of posture.
     checkerDecision = "deny";
     checkerReason = "blocked by rule";
-    thresholdReaderMock.threshold = "high";
+    setThreshold("high");
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1577,7 +1561,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("a deny rule still blocks a side-effecting launch at a normal threshold", async () => {
     checkerDecision = "deny";
     checkerReason = "blocked by rule";
-    thresholdReaderMock.threshold = "medium";
+    setThreshold("medium");
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
@@ -1594,7 +1578,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("a read-only launch (no requireFreshApproval) is unaffected by a normal threshold", async () => {
     // No requireFreshApproval means the allow stands untouched at any posture.
-    thresholdReaderMock.threshold = "medium";
+    setThreshold("medium");
     const state = { prompted: false };
     const executor = new ToolExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();

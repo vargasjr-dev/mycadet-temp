@@ -1,52 +1,59 @@
 /**
  * Tests for the `pkb_filing` / `pkb_compaction` job handlers.
  *
- * Both handlers run as the assistant via `runBackgroundJob` (mocked here):
+ * Both handlers run as the assistant via `runBackgroundJob`:
  * the tests pin the call-site attribution, prompt selection, and the filing
  * handler's empty-buffer skip (bypassed by a `{ force: true }` payload, which
  * is how the `filing/run-now` route enqueues).
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-const runBackgroundJobMock = mock(
-  async (_opts: Record<string, unknown>) =>
-    ({ ok: true, conversationId: "conv-filing-test" }) as const,
+import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../../../../__tests__/helpers/completed-migrations.js";
+import { seedHistory } from "../../../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import { getLogsDb, getSqlite } from "../../../../persistence/db-connection.js";
+import { llmRequestLogs } from "../../../../persistence/schema/infrastructure.js";
+useWorkspaceDatabase();
+useCompletedMigrations();
+beforeEach(() =>
+  seedHistory("initial", [
+    { id: crypto.randomUUID(), role: "user", content: "hello" },
+  ]),
 );
-mock.module("../../../../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: runBackgroundJobMock,
-}));
-
-// Workspace pin must precede the handler import — `hasPkbBufferContent`
-// resolves the buffer path from the workspace dir.
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
-
-beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "filing-jobs-test-"));
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
-});
-
-afterAll(() => {
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
+function expectJob(callSite: string) {
+  expect(requests).toHaveLength(1);
+  const entries = getLogsDb()
+    ?.select({
+      conversationId: llmRequestLogs.conversationId,
+      callSite: llmRequestLogs.callSite,
+    })
+    .from(llmRequestLogs)
+    .all();
+  expect(entries).toHaveLength(1);
+  const entry = entries?.[0];
+  expect(entry?.callSite).toBe(callSite);
+  if (!entry) {
+    throw new Error("Missing job request");
   }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
-});
-
+  expect(
+    getSqlite()
+      .query(
+        `SELECT c.source,json_extract(m.metadata,'$.provenanceSourceChannel') as channel,json_extract(m.metadata,'$.provenanceTrustClass') as trust FROM conversations c JOIN messages m ON c.id=m.conversation_id WHERE c.id=? AND m.role='user'`,
+      )
+      .get(entry.conversationId),
+  ).toEqual({ source: "filing", channel: "cadet", trust: "guardian" });
+}
+const requests: string[] = [];
+const filing = useAnthropicRequests("filingAgent");
+const compaction = useAnthropicRequests("compactionAgent");
+function record(request: { body?: unknown }) {
+  requests.push(JSON.stringify(request.body));
+  return [{ type: "text", text: "Filed." }];
+}
+const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 const { pkbCompactionJob, pkbFilingJob } = await import("./filing-jobs.js");
 
 import type { MemoryJob } from "../../../../persistence/jobs-store.js";
@@ -78,49 +85,43 @@ function removePkbBuffer(): void {
 }
 
 beforeEach(() => {
-  runBackgroundJobMock.mockClear();
+  getLogsDb()?.delete(llmRequestLogs).run();
+  requests.length = 0;
   removePkbBuffer();
 });
 
 describe("pkbFilingJob", () => {
   test("skips without an LLM run when the buffer is empty", async () => {
+    filing(record);
     await pkbFilingJob(makeJob());
 
-    expect(runBackgroundJobMock).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
   });
 
   test("runs the filing prompt as the filingAgent call site when the buffer has content", async () => {
     writePkbBuffer("- a filable fact\n");
 
+    filing(record);
     await pkbFilingJob(makeJob());
 
-    expect(runBackgroundJobMock).toHaveBeenCalledTimes(1);
-    const opts = runBackgroundJobMock.mock.calls[0]![0]!;
-    expect(opts.jobName).toBe("filing");
-    expect(opts.source).toBe("filing");
-    expect(opts.callSite).toBe("filingAgent");
-    expect(String(opts.prompt)).toContain("periodic knowledge base filing job");
-    expect(opts.trustContext).toEqual({
-      sourceChannel: "cadet",
-      trustClass: "guardian",
-    });
+    expectJob("filingAgent");
+    expect(requests[0]).toContain("periodic knowledge base filing job");
   });
 
   test("force payload bypasses the empty-buffer skip", async () => {
+    filing(record);
     await pkbFilingJob(makeJob({ force: true }));
 
-    expect(runBackgroundJobMock).toHaveBeenCalledTimes(1);
+    expectJob("filingAgent");
   });
 });
 
 describe("pkbCompactionJob", () => {
   test("runs the compaction prompt as the compactionAgent call site", async () => {
+    compaction(record);
     await pkbCompactionJob();
 
-    expect(runBackgroundJobMock).toHaveBeenCalledTimes(1);
-    const opts = runBackgroundJobMock.mock.calls[0]![0]!;
-    expect(opts.jobName).toBe("compaction");
-    expect(opts.callSite).toBe("compactionAgent");
-    expect(String(opts.prompt)).toContain("daily PKB compaction job");
+    expectJob("compactionAgent");
+    expect(requests[0]).toContain("daily PKB compaction job");
   });
 });

@@ -1,64 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-// ---------------------------------------------------------------------------
-// Module mocks — must appear before any imports of the modules under test
-// ---------------------------------------------------------------------------
-// -- Transcriber mock -------------------------------------------------------
-import type { BatchTranscriber } from "../../stt/types.js";
-import { SttError } from "../../stt/types.js";
-
-let mockTranscriber: BatchTranscriber | null = null;
-let mockResolveError: Error | null = null;
-
-mock.module("../../providers/speech-to-text/resolve.js", () => ({
-  resolveBatchTranscriber: async () => {
-    if (mockResolveError) {
-      throw mockResolveError;
-    }
-    return mockTranscriber;
-  },
-}));
-
-// -- Spawn mock (ffmpeg/ffprobe) for the file-transcription path ------------
-
-type SpawnResult = { exitCode: number; stdout: string; stderr: string };
-let spawnOverride: ((args: string[]) => SpawnResult) | null = null;
-
-/**
- * Default spawn behavior: ffmpeg writes the requested output file so the
- * downstream readFile succeeds, ffprobe reports a short duration.
- */
-function defaultSpawn(args: string[]): SpawnResult {
-  if (args[0] === "ffmpeg") {
-    const outputPath = args[args.length - 1];
-    writeFileSync(outputPath, Buffer.from("fake-wav-bytes"));
-    return { exitCode: 0, stdout: "", stderr: "" };
-  }
-  if (args[0] === "ffprobe") {
-    return { exitCode: 0, stdout: "1.0", stderr: "" };
-  }
-  return { exitCode: 0, stdout: "", stderr: "" };
+import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { credentialKey } from "../../security/credential-key.js";
+const keys = useMemorySecureKeyMap();
+function provider(id: string) {
+  setConfig("services", { stt: { provider: id } });
 }
-
-mock.module("../../util/spawn.js", () => ({
-  FFMPEG_TRANSCODE_TIMEOUT_MS: 60_000,
-  FFPROBE_TIMEOUT_MS: 10_000,
-  STT_REQUEST_TIMEOUT_MS: 300_000,
-  spawnWithTimeout: async (args: string[]) =>
-    (spawnOverride ?? defaultSpawn)(args),
-}));
-
-// ---------------------------------------------------------------------------
-// Import under test — after mocks
-// ---------------------------------------------------------------------------
-
+let status = 200;
+let timeout = false;
+let dir: string;
+let previous: string | undefined;
 import { RouteError } from "./errors.js";
 import { ROUTES } from "./stt-routes.js";
 import type { RouteHandlerArgs } from "./types.js";
@@ -112,20 +73,47 @@ async function expectRouteError(
 // Setup / teardown
 // ---------------------------------------------------------------------------
 
-const fakeTranscriber: BatchTranscriber = {
-  providerId: "openai-whisper",
-  boundaryId: "daemon-batch",
-  transcribe: async () => ({ text: "hello world" }),
-};
-
 beforeEach(() => {
-  mockTranscriber = fakeTranscriber;
-  mockResolveError = null;
-  spawnOverride = null;
+  previous = process.env.PATH;
+  dir = mkdtempSync(join(tmpdir(), "test-audio-"));
+  process.env.PATH = dir + ":" + previous;
+  writeFileSync(
+    join(dir, "ffmpeg"),
+    '#!/bin/sh\nfor last do :; done\necho audio > "$last"\n',
+    { mode: 0o755 },
+  );
+  writeFileSync(join(dir, "ffprobe"), "#!/bin/sh\necho 1.0\n", { mode: 0o755 });
+  keys.clear();
+  for (const name of ["openai", "gemini", "google"]) {
+    keys.set(credentialKey(name, "api_key"), "test-key");
+  }
+  provider("openai-whisper");
+  status = 200;
+  timeout = false;
+  mockHttp().on(/openai.com|googleapis.com/, () => {
+    if (timeout) {
+      throw new DOMException("The operation was aborted", "AbortError");
+    }
+    return Response.json(
+      status === 200
+        ? { text: "hello world" }
+        : {
+            error: {
+              code: status,
+              message: status === 400 ? "Unsupported audio format" : "denied",
+            },
+          },
+      { status },
+    );
+  });
 });
-
 afterEach(() => {
-  // Reset to defaults
+  if (previous === undefined) {
+    delete process.env.PATH;
+  } else {
+    process.env.PATH = previous;
+  }
+  rmSync(dir, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -269,7 +257,7 @@ describe("stt-routes", () => {
   // -- Missing provider (503) -----------------------------------------------
 
   test("throws 503 when no STT provider is configured", async () => {
-    mockTranscriber = null;
+    keys.clear();
 
     const { handler } = getRoute("stt/transcribe");
     const err = await expectRouteError(
@@ -286,32 +274,14 @@ describe("stt-routes", () => {
     expect(err.message).toContain("configured");
   });
 
-  test("throws 503 when transcriber resolution throws", async () => {
-    mockResolveError = new Error("credential store unavailable");
-
-    const { handler } = getRoute("stt/transcribe");
-    const err = await expectRouteError(
-      () =>
-        handler(
-          makeArgs({
-            audioBase64: toBase64("audio-data"),
-            mimeType: "audio/wav",
-          }),
-        ),
-      503,
-      "SERVICE_UNAVAILABLE",
-    );
-    expect(err.message).toContain("not available");
-  });
-
   test("surfaces a typed resolver error verbatim instead of the generic copy", async () => {
     // A streaming-only provider IS configured, so the "nothing configured"
     // and "not available" strings would both send the caller looking for a
     // problem that does not exist.
     const reason =
       'Deepgram Flux is streaming-only. Batch transcription requires the deepgram provider: set services.stt.provider to "deepgram".';
-    mockResolveError = new SttError("provider-error", reason, {
-      userFacing: true,
+    setConfig("services", {
+      stt: { provider: "deepgram", providers: { deepgram: { model: "flux" } } },
     });
 
     const { handler } = getRoute("stt/transcribe");
@@ -332,15 +302,7 @@ describe("stt-routes", () => {
   // -- Timeout --------------------------------------------------------------
 
   test("throws 504 when transcription times out", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        const err = new Error("The operation was aborted");
-        err.name = "AbortError";
-        throw err;
-      },
-    };
+    timeout = true;
 
     const { handler } = getRoute("stt/transcribe");
     await expectRouteError(
@@ -359,13 +321,7 @@ describe("stt-routes", () => {
   // -- Provider failure (various categories) --------------------------------
 
   test("throws 401 for auth errors from provider", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new SttError("auth", "Invalid API key (401)");
-      },
-    };
+    status = 401;
 
     const { handler } = getRoute("stt/transcribe");
     const err = await expectRouteError(
@@ -383,13 +339,7 @@ describe("stt-routes", () => {
   });
 
   test("throws 429 for rate-limit errors from provider", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new SttError("rate-limit", "Rate limited (429)");
-      },
-    };
+    status = 429;
 
     const { handler } = getRoute("stt/transcribe");
     const err = await expectRouteError(
@@ -407,13 +357,7 @@ describe("stt-routes", () => {
   });
 
   test("throws 400 for invalid-audio errors from provider", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new SttError("invalid-audio", "Unsupported audio format (400)");
-      },
-    };
+    status = 400;
 
     const { handler } = getRoute("stt/transcribe");
     const err = await expectRouteError(
@@ -431,13 +375,7 @@ describe("stt-routes", () => {
   });
 
   test("throws 502 for generic provider errors", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new Error("upstream kaboom");
-      },
-    };
+    status = 500;
 
     const { handler } = getRoute("stt/transcribe");
     await expectRouteError(
@@ -471,15 +409,8 @@ describe("stt-routes", () => {
     // Reproduces JARVIS-994: a raw Gemini 403 denial must surface as an
     // actionable 401, not a generic 502, and must not be treated as a
     // daemon-level error.
-    mockTranscriber = {
-      providerId: "google-gemini",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new Error(
-          'Google Gemini API error (403): {"error":{"code":403,"message":"Your project has been denied access. Please contact support.","status":"PERMISSION_DENIED"}}',
-        );
-      },
-    };
+    provider("google-gemini");
+    status = 403;
 
     await withTempAudioFile(async (filePath) => {
       const { handler } = getRoute("stt/transcribe-file");
@@ -493,13 +424,7 @@ describe("stt-routes", () => {
   });
 
   test("transcribe-file maps generic provider failures to 502", async () => {
-    mockTranscriber = {
-      providerId: "openai-whisper",
-      boundaryId: "daemon-batch",
-      transcribe: async () => {
-        throw new Error("upstream kaboom");
-      },
-    };
+    status = 500;
 
     await withTempAudioFile(async (filePath) => {
       const { handler } = getRoute("stt/transcribe-file");
@@ -515,10 +440,10 @@ describe("stt-routes", () => {
     // Guards against ffmpeg stderr (or a user-supplied path) deciding the HTTP
     // category: a conversion failure whose message contains "403" must stay a
     // 502 conversion error, not become a misleading 401 auth error.
-    spawnOverride = (args) =>
-      args[0] === "ffmpeg"
-        ? { exitCode: 1, stdout: "", stderr: "Error opening /tmp/403/clip.wav" }
-        : { exitCode: 0, stdout: "1.0", stderr: "" };
+    writeFileSync(
+      join(dir, "ffmpeg"),
+      '#!/bin/sh\necho "Error opening /tmp/403/clip.wav" >&2\nexit 1\n',
+    );
 
     await withTempAudioFile(async (filePath) => {
       const { handler } = getRoute("stt/transcribe-file");

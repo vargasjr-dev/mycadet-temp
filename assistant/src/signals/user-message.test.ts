@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
 import { initializeDb } from "../persistence/db-init.js";
 
 // ---------------------------------------------------------------------------
@@ -51,20 +52,19 @@ mock.module("../daemon/conversation-interrupt.js", () => ({
 const enqueued: string[] = [];
 const drainKicks: string[] = [];
 
-const fakeConversation = asConversation({
-  isProcessing: () => conversationProcessing,
-  enqueueMessage: ({ content }: { content: string }) => {
-    enqueued.push(content);
-    return { queued: true, requestId: "req-1" };
-  },
-  kickDrainQueue: async (_reason?: string, origin?: string) => {
-    drainKicks.push(origin ?? "");
-  },
+const registry = useConversationRegistry();
+beforeEach(() => {
+  registry.register(getOrCreateConversation("conv-key").conversationId, {
+    isProcessing: () => conversationProcessing,
+    enqueueMessage: ({ content }: { content: string }) => {
+      enqueued.push(content);
+      return { queued: true, requestId: "req-1" };
+    },
+    kickDrainQueue: async (_reason?: string, origin?: string) => {
+      drainKicks.push(origin ?? "");
+    },
+  });
 });
-
-mock.module("../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async () => fakeConversation,
-}));
 
 const backgroundDispatches: string[] = [];
 /** Set to make the direct dispatch refuse, as it does when it loses the lock. */

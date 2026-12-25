@@ -1,41 +1,17 @@
-/**
- * Tests for the schedule worker control routes (start / stop / status).
- *
- * The route handlers run inside the daemon and manage the worker process. We
- * mock schedule worker-control so the tests assert handler behaviour:
- *   - start spawns the worker and throws on failure.
- *   - stop signals the worker and reports its prior state.
- *   - status reports the worker process liveness.
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach } from "bun:test";
+
+import {
+  isScheduleWorkerAdministrativelyStopped,
+  setScheduleWorkerAdministrativelyStopped,
+} from "../../schedule/worker-control.js";
+afterEach(() => setScheduleWorkerAdministrativelyStopped(false));
+import { describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useWorkerProcess } from "../../__tests__/helpers/worker-process.js";
 import { getScheduleWorkerPidPath } from "../../util/layout.js";
 
-class FakeSpawnError extends Error {}
-
-let spawnImpl: () => Promise<{ pid: number; alreadyRunning: boolean }>;
-let spawnArgs: Array<{ terminateOnTimeout?: boolean } | undefined> = [];
-let stopImpl: () => { status: "running" | "not_running"; pid?: number };
-let workerProbe: { status: "running" | "not_running"; pid?: number } = {
-  status: "not_running",
-};
-const adminStoppedCalls: boolean[] = [];
-
-mock.module("../../schedule/worker-control.js", () => ({
-  ScheduleWorkerSpawnError: FakeSpawnError,
-  spawnScheduleWorkerProcess: async (opts?: {
-    terminateOnTimeout?: boolean;
-  }) => {
-    spawnArgs.push(opts);
-    return spawnImpl();
-  },
-  stopScheduleWorkerProcess: () => stopImpl(),
-  probeScheduleWorker: () => workerProbe,
-  setScheduleWorkerAdministrativelyStopped: (value: boolean) => {
-    adminStoppedCalls.push(value);
-  },
-}));
+const worker = useWorkerProcess(getScheduleWorkerPidPath);
 
 const { ROUTES } = await import("./schedule-worker-routes.js");
 
@@ -47,64 +23,53 @@ function handler(operationId: string) {
   return async () => jsonObjectSchema.parse(await route.handler({}));
 }
 
-beforeEach(() => {
-  spawnArgs = [];
-  spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-  stopImpl = () => ({ status: "not_running" });
-  workerProbe = { status: "not_running" };
-  adminStoppedCalls.length = 0;
-});
-
 describe("schedules_worker_start", () => {
   test("spawns the worker and returns the PID", async () => {
-    spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-
     const res = await handler("schedules_worker_start")();
 
-    expect(spawnArgs).toEqual([undefined]);
+    expect(worker.launches.map((c) => c.detached)).toEqual([false]);
     expect(res).toEqual({
-      pid: 4242,
+      pid: worker.pid,
       alreadyRunning: false,
       pidPath: getScheduleWorkerPidPath(),
     });
   });
 
   test("reports an already-running worker without re-spawning", async () => {
-    spawnImpl = async () => ({ pid: 99, alreadyRunning: true });
+    worker.running();
 
     const res = await handler("schedules_worker_start")();
 
-    expect(res).toMatchObject({ pid: 99, alreadyRunning: true });
+    expect(res).toMatchObject({ pid: worker.pid, alreadyRunning: true });
+    expect(worker.launches).toHaveLength(0);
   });
 
   test("throws when the spawn fails", async () => {
-    spawnImpl = async () => {
-      throw new FakeSpawnError("worker exited during startup");
-    };
+    worker.exitEarly();
 
     await expect(handler("schedules_worker_start")()).rejects.toThrow(
-      "worker exited during startup",
+      "exited during startup",
     );
   });
 
   test("clears the administratively-stopped flag so the watchdog resumes", async () => {
+    setScheduleWorkerAdministrativelyStopped(true);
     await handler("schedules_worker_start")();
-    expect(adminStoppedCalls).toContain(false);
+    expect(isScheduleWorkerAdministrativelyStopped()).toBe(false);
   });
 });
 
 describe("schedules_worker_stop", () => {
   test("reports a signalled running worker", async () => {
-    stopImpl = () => ({ status: "running", pid: 555 });
+    worker.running();
 
     const res = await handler("schedules_worker_stop")();
+    expect(worker.signals).toEqual(["SIGTERM"]);
 
-    expect(res).toEqual({ workerWasRunning: true, pid: 555 });
+    expect(res).toEqual({ workerWasRunning: true, pid: worker.pid });
   });
 
   test("succeeds when no worker is running", async () => {
-    stopImpl = () => ({ status: "not_running" });
-
     const res = await handler("schedules_worker_stop")();
 
     expect(res).toEqual({ workerWasRunning: false });
@@ -112,22 +77,20 @@ describe("schedules_worker_stop", () => {
 
   test("sets the administratively-stopped flag so the watchdog does not respawn", async () => {
     await handler("schedules_worker_stop")();
-    expect(adminStoppedCalls).toContain(true);
+    expect(isScheduleWorkerAdministrativelyStopped()).toBe(true);
   });
 });
 
 describe("schedules_worker_status", () => {
   test("reports a running worker with its PID", async () => {
-    workerProbe = { status: "running", pid: 321 };
+    worker.running();
 
     const res = await handler("schedules_worker_status")();
 
-    expect(res).toEqual({ status: "running", pid: 321 });
+    expect(res).toEqual({ status: "running", pid: worker.pid });
   });
 
   test("reports not_running when the worker process is absent", async () => {
-    workerProbe = { status: "not_running" };
-
     const res = await handler("schedules_worker_status")();
 
     expect(res).toEqual({ status: "not_running" });

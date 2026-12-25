@@ -7,7 +7,6 @@
  * generic failure), and shape parity with the daemon session-service
  * results.
  */
-
 import { createHash } from "node:crypto";
 import {
   afterAll,
@@ -15,7 +14,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -25,6 +23,8 @@ import { z } from "zod";
 import { deriveGuardianDeliveries } from "../__tests__/helpers/derive-guardian-delivery.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useTwilioCalls } from "../__tests__/helpers/twilio-calls.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 let ipcResponse: unknown;
@@ -578,6 +578,7 @@ import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { revokeChannelsByType } from "../__tests__/helpers/seed-contact-channel.js";
+import { useTelegramRequests } from "../__tests__/helpers/telegram-requests.js";
 import {
   bindSessionIdentity as serviceBindSessionIdentity,
   getRateLimitState,
@@ -620,31 +621,6 @@ import {
   updateSessionStatus as serviceUpdateSessionStatus,
   validateAndConsumeVerification,
 } from "./gateway-verification-sessions.js";
-
-// Call domain mock — outbound voice verification calls are fire-and-forget.
-const voiceCallInitCalls: Array<{
-  phoneNumber: string;
-  verificationSessionId: string;
-  assistantId?: string;
-}> = [];
-const actualCallDomain = await import("../calls/call-domain.js");
-const realStartVerificationCall = actualCallDomain.startVerificationCall;
-mock.module("../calls/call-domain.js", () => ({
-  ...actualCallDomain,
-  startVerificationCall: async (input: {
-    phoneNumber: string;
-    verificationSessionId: string;
-    assistantId?: string;
-  }) => {
-    if (!channelGuardianSuiteActive) {
-      return realStartVerificationCall(input);
-    }
-    voiceCallInitCalls.push(input);
-    return { ok: true, callSessionId: "mock-call-session", callSid: "CA-mock" };
-  },
-}));
-
-import { useTelegramRequests } from "../__tests__/helpers/telegram-requests.js";
 const telegramDeliverCalls: Array<{ chatId: string; text: string }> = [];
 useTelegramRequests(async (method, body) => {
   if (method === "sendMessage") {
@@ -678,7 +654,7 @@ function resetTables(): void {
   db.run("DELETE FROM external_conversation_bindings");
   resetGatewayAclStore();
   telegramDeliverCalls.length = 0;
-  voiceCallInitCalls.length = 0;
+
   setConfig("telegram", { botUsername: "test_bot" });
 }
 
@@ -2371,6 +2347,7 @@ describe("channel guardian", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("outbound voice verification", () => {
+    const calls = useTwilioCalls();
     beforeEach(() => {
       resetTables();
     });
@@ -2603,12 +2580,11 @@ describe("channel guardian", () => {
       expect(session!.destinationAddress).toBe("+15551234567");
 
       // Allow fire-and-forget voice call delivery to complete
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Verify voice call was initiated to the normalized number
-      expect(voiceCallInitCalls.length).toBeGreaterThanOrEqual(1);
-      const lastCall = voiceCallInitCalls[voiceCallInitCalls.length - 1];
-      expect(lastCall.phoneNumber).toBe("+15551234567");
+      await waitFor(() => calls().some((row) => !!row.providerCallSid), {
+        timeoutMs: 3000,
+      });
+      const lastCall = calls().at(-1)!;
+      expect(lastCall.toNumber).toBe("+15551234567");
     });
 
     test("cancel_session succeeds even when no active session (idempotent)", async () => {
@@ -2989,6 +2965,7 @@ describe("channel guardian", () => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   describe("outbound voice verification", () => {
+    const calls = useTwilioCalls();
     beforeEach(() => {
       resetTables();
     });
@@ -3017,12 +2994,11 @@ describe("channel guardian", () => {
       expect(session!.destinationAddress).toBe("+15551234567");
 
       // Allow the fire-and-forget call initiation to complete
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Verify the call was initiated
-      expect(voiceCallInitCalls.length).toBeGreaterThanOrEqual(1);
-      const lastCall = voiceCallInitCalls[voiceCallInitCalls.length - 1];
-      expect(lastCall.phoneNumber).toBe("+15551234567");
+      await waitFor(() => calls().some((row) => !!row.providerCallSid), {
+        timeoutMs: 3000,
+      });
+      const lastCall = calls().at(-1)!;
+      expect(lastCall.toNumber).toBe("+15551234567");
       expect(lastCall.verificationSessionId).toBe(resp!.verificationSessionId!);
     });
 
@@ -3055,12 +3031,11 @@ describe("channel guardian", () => {
       expect(session!.destinationAddress).toBe("+15551234567");
 
       // Allow fire-and-forget call initiation to complete
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // Verify the call was initiated with the normalized number
-      expect(voiceCallInitCalls.length).toBeGreaterThanOrEqual(1);
-      const lastCall = voiceCallInitCalls[voiceCallInitCalls.length - 1];
-      expect(lastCall.phoneNumber).toBe("+15551234567");
+      await waitFor(() => calls().some((row) => !!row.providerCallSid), {
+        timeoutMs: 3000,
+      });
+      const lastCall = calls().at(-1)!;
+      expect(lastCall.toNumber).toBe("+15551234567");
     });
 
     test("start_outbound for voice rejects when binding exists (rebind=false)", async () => {
