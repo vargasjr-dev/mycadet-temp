@@ -1,3 +1,20 @@
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type { z } from "zod";
+
+import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import {
+  ACP_OAUTH_EXPIRES_AT_FIELD,
+  ACP_OAUTH_REFRESH_TOKEN_FIELD,
+  ACP_OAUTH_TOKEN_FIELD,
+  ACP_SERVICE,
+} from "../../acp/acp-credentials.js";
+import { credentialKey } from "../../security/credential-key.js";
+import type { OAuth2FlowResult } from "../../security/oauth2.js";
+import type { RouteHandlerArgs } from "./types.js";
+
 /**
  * Tests for the Connect Claude OAuth routes.
  *
@@ -14,14 +31,6 @@
  * flag off it fails closed. `exchangeCodeForTokens` is mocked so no real network
  * is hit.
  */
-
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type { z } from "zod";
-
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
-import type { OAuth2FlowResult } from "../../security/oauth2.js";
-import type { RouteHandlerArgs } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — wired BEFORE importing the module under test.
@@ -52,16 +61,9 @@ mock.module("../../security/oauth2.js", () => ({
 
 const actualClaudeOauth = await import("../../acp/acp-claude-oauth.js");
 const { CLAUDE_MANUAL_REDIRECT_URI, CLAUDE_OAUTH_CONFIG } = actualClaudeOauth;
-const storeAcpClaudeTokenMock = mock(async (_tokens: unknown) => {});
-// The connect-status route reads token presence; mock it so the route test
-// doesn't reach real secure storage.
-const hasAcpClaudeTokenMock = mock(async () => false);
-mock.module("../../acp/acp-claude-oauth.js", () => ({
-  ...actualClaudeOauth,
-  storeAcpClaudeToken: storeAcpClaudeTokenMock,
-  hasAcpClaudeToken: hasAcpClaudeTokenMock,
-}));
-
+useCredentialRecords();
+const accessKey = credentialKey(ACP_SERVICE, ACP_OAUTH_TOKEN_FIELD);
+let keys: Record<string, string>;
 const {
   ROUTES,
   claudeAuthStartResponseSchema,
@@ -134,9 +136,7 @@ useTestEnv("IS_CONTAINERIZED");
 beforeEach(() => {
   prepareOAuth2FlowMock.mockClear();
   exchangeCodeForTokensMock.mockClear();
-  storeAcpClaudeTokenMock.mockClear();
-  hasAcpClaudeTokenMock.mockClear();
-  hasAcpClaudeTokenMock.mockResolvedValue(false);
+  keys = useMemorySecureKeys();
 });
 
 // ---------------------------------------------------------------------------
@@ -224,12 +224,13 @@ describe("loopback capture", () => {
     const status = await waitForStatus(state, "connected");
     expect(status).toEqual({ status: "connected" });
 
-    expect(storeAcpClaudeTokenMock).toHaveBeenCalledTimes(1);
-    expect(storeAcpClaudeTokenMock).toHaveBeenCalledWith({
-      accessToken: "sk-ant-oat-access",
-      refreshToken: "refresh-xyz",
-      expiresIn: 3600,
-    });
+    expect(keys[accessKey]).toBe("sk-ant-oat-access");
+    expect(
+      keys[credentialKey(ACP_SERVICE, ACP_OAUTH_REFRESH_TOKEN_FIELD)],
+    ).toBe("refresh-xyz");
+    expect(
+      Number(keys[credentialKey(ACP_SERVICE, ACP_OAUTH_EXPIRES_AT_FIELD)]),
+    ).toBeGreaterThan(Date.now());
   });
 
   test("flips status to error when the exchange fails", async () => {
@@ -242,7 +243,7 @@ describe("loopback capture", () => {
     const status = await waitForStatus(state, "error");
     expect(status.status).toBe("error");
     expect(status.error).toContain("token exchange failed");
-    expect(storeAcpClaudeTokenMock).not.toHaveBeenCalled();
+    expect(keys[accessKey]).toBeUndefined();
   });
 });
 
@@ -252,12 +253,11 @@ describe("loopback capture", () => {
 
 describe("acp_claude_auth_connected", () => {
   test("reports connected:true when a token is present", async () => {
-    hasAcpClaudeTokenMock.mockResolvedValue(true);
+    keys[accessKey] = "sk-ant-oat-test";
     expect(await connectedHandler({})).toEqual({ connected: true });
   });
 
   test("reports connected:false when no token is stored", async () => {
-    hasAcpClaudeTokenMock.mockResolvedValue(false);
     expect(await connectedHandler({})).toEqual({ connected: false });
   });
 });
@@ -332,11 +332,13 @@ describe("acp_claude_auth_exchange", () => {
     expect(call[1]).toBe("auth-code-123");
     expect(call[2]).toBe(CLAUDE_MANUAL_REDIRECT_URI);
     expect(call[3]).toBeTruthy(); // PKCE verifier from the start call
-    expect(storeAcpClaudeTokenMock).toHaveBeenCalledWith({
-      accessToken: "sk-ant-oat-manual",
-      refreshToken: "refresh-manual",
-      expiresIn: 3600,
-    });
+    expect(keys[accessKey]).toBe("sk-ant-oat-manual");
+    expect(
+      keys[credentialKey(ACP_SERVICE, ACP_OAUTH_REFRESH_TOKEN_FIELD)],
+    ).toBe("refresh-manual");
+    expect(
+      Number(keys[credentialKey(ACP_SERVICE, ACP_OAUTH_EXPIRES_AT_FIELD)]),
+    ).toBeGreaterThan(Date.now());
 
     // The pending entry is consumed — a second exchange fails.
     await expect(
@@ -354,11 +356,13 @@ describe("acp_claude_auth_exchange", () => {
     expect(res).toHaveProperty("ok", true);
     const call = exchangeCodeForTokensMock.mock.calls[0];
     expect(call[1]).toBe("raw-code-xyz");
-    expect(storeAcpClaudeTokenMock).toHaveBeenCalledWith({
-      accessToken: "sk-ant-oat-manual",
-      refreshToken: "refresh-manual",
-      expiresIn: 3600,
-    });
+    expect(keys[accessKey]).toBe("sk-ant-oat-manual");
+    expect(
+      keys[credentialKey(ACP_SERVICE, ACP_OAUTH_REFRESH_TOKEN_FIELD)],
+    ).toBe("refresh-manual");
+    expect(
+      Number(keys[credentialKey(ACP_SERVICE, ACP_OAUTH_EXPIRES_AT_FIELD)]),
+    ).toBeGreaterThan(Date.now());
   });
 
   test("malformed paste (no `#`, no state) is rejected", async () => {
@@ -408,6 +412,6 @@ describe("acp_claude_auth_exchange", () => {
 
     // The flow is marked errored (not left pending) and the token is not stored.
     expect(getStatus(state).status).toBe("error");
-    expect(storeAcpClaudeTokenMock).not.toHaveBeenCalled();
+    expect(keys[accessKey]).toBeUndefined();
   });
 });

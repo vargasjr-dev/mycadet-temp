@@ -17,12 +17,12 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { installAcpConfigStub } from "./__tests__/helpers/acp-config-stub.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { installExecFileStub } from "./__tests__/helpers/exec-file-stub.js";
 import { installWhichStub } from "./__tests__/helpers/which-stub.js";
 
 const { execScripts, execFileMock, reset } = installExecFileStub();
-const config = await installAcpConfigStub();
+
 const which = installWhichStub();
 
 /** Fixed resolved `bun` path so script keys are predictable. */
@@ -54,7 +54,7 @@ function lastInstallOptions(): { cwd?: string; env?: NodeJS.ProcessEnv } {
 beforeEach(() => {
   reset();
   _resetAdapterInstallCacheForTests();
-  config.setConfig({ agents: {} });
+  setConfig("acp", { agents: {} });
   // Default: bun on PATH, nothing else.
   which.setWhich({ bun: BUN_BIN });
 });

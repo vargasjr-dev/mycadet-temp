@@ -50,9 +50,7 @@ const { acpSpawnCredentialDenialReason } = await import("./spawn-policy.js");
 
 const { hasAcpConnectCardRaised, markAcpConnectCardRaised } =
   await import("./acp-connect-card-state.js");
-const { installAcpConfigStub } =
-  await import("./__tests__/helpers/acp-config-stub.js");
-const acpConfig = await installAcpConfigStub();
+import { setConfig } from "../__tests__/helpers/set-config.js";
 
 // The registry is retired per conversation by asking whether that conversation
 // still has a marker worth showing, so these cases need a real (empty)
@@ -699,7 +697,7 @@ describe("acpConnectCardStillWarranted: a pre-spawn card and configured tokens",
     // forever even though the next spawn authenticates fine.
     clearHistory();
     vault.delete(ACCESS_KEY); // absent field
-    acpConfig.setConfig({
+    setConfig("acp", {
       agents: {
         claude: {
           command: "claude-agent-acp",
@@ -720,7 +718,7 @@ describe("acpConnectCardStillWarranted: a pre-spawn card and configured tokens",
   test("stands while neither config nor the vault offers one", () => {
     clearHistory();
     vault.delete(ACCESS_KEY); // absent field
-    acpConfig.setConfig({ agents: {} });
+    setConfig("acp", { agents: {} });
     markAcpConnectCardRaised("conv-still-nothing", "claude");
 
     return acpConnectCardStillWarranted("conv-still-nothing").then(
@@ -740,7 +738,7 @@ describe("acpConnectCardStillWarranted: a resolved credential Claude already ref
     clearHistory();
     const token = "sk-ant-oat-config-refused";
     vault.delete(ACCESS_KEY); // absent field
-    acpConfig.setConfig({
+    setConfig("acp", {
       agents: {
         claude: {
           command: "claude-agent-acp",
@@ -762,7 +760,7 @@ describe("acpConnectCardStillWarranted: a resolved credential Claude already ref
   test("falls once the resolved credential is one Claude has not refused", () => {
     clearHistory();
     vault.delete(ACCESS_KEY); // absent field
-    acpConfig.setConfig({
+    setConfig("acp", {
       agents: {
         claude: {
           command: "claude-agent-acp",
@@ -789,7 +787,7 @@ describe("conversationHasCurrentAcpMarker", () => {
     // Earlier describes configure a `claude` agent; the scan resolves the
     // credential a spawn would pick, and that config would answer for the
     // helper's default agent. These cases want a resolver with no config.
-    acpConfig.setConfig({ agents: {} });
+    setConfig("acp", { agents: {} });
   });
 
   test("false for a conversation that has never failed", async () => {

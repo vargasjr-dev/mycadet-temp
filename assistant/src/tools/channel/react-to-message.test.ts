@@ -1,45 +1,31 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import {
+  type HttpRequestRecord,
+  mockHttp,
+} from "../../__tests__/requests-mock.js";
 import { deleteConversation } from "../../daemon/conversation-registry.js";
-import type { ReactionTarget } from "../../messaging/providers/channel-transport.js";
+import type { QueuedReactionRecord } from "../../daemon/reaction-record.js";
+import { getMessages } from "../../persistence/conversation-crud.js";
+import { credentialKey } from "../../security/credential-key.js";
 import type { ToolContext } from "../types.js";
 
-let reactCalls: Array<{ channel: string; target: ReactionTarget }> = [];
+useWorkspaceDatabase();
+useMemorySecureKeys({
+  [credentialKey("slack_channel", "bot_token")]: "xoxb-test",
+  [credentialKey("discord_channel", "bot_token")]: "discord-test",
+});
+const reactCalls: HttpRequestRecord[] = [];
 let reactResultOk = true;
-let channelSupported = true;
-
-mock.module("../../messaging/providers/index.js", () => ({
-  supportsChannelReaction: () => channelSupported,
-  describeChannelReactionEmoji: (_channel: string, emoji: string) =>
-    emoji === "thumbsup"
-      ? { emojiKind: "unicode", emojiName: "👍" }
-      : { emojiKind: "shortcode", emojiName: emoji },
-  sendChannelReaction: async (channel: string, target: ReactionTarget) => {
-    reactCalls.push({ channel, target });
-    return { ok: reactResultOk };
-  },
-}));
-
-import type { QueuedReactionRecord } from "../../daemon/reaction-record.js";
 
 let queued: Array<{ conversationId: string; record: QueuedReactionRecord }> =
   [];
 
 const registry = useConversationRegistry();
-
-let directPersists: Array<{
-  conversationId: string;
-  records: readonly QueuedReactionRecord[];
-}> = [];
-mock.module("../../daemon/reaction-record.js", () => ({
-  persistReactionRecords: async (
-    conversationId: string,
-    records: readonly QueuedReactionRecord[],
-  ) => {
-    directPersists.push({ conversationId, records });
-  },
-}));
 
 const { reactToMessageTool } = await import("./react-to-message.js");
 
@@ -57,11 +43,21 @@ function channelContext(overrides: Partial<ToolContext> = {}): ToolContext {
 
 describe("react_to_message", () => {
   beforeEach(() => {
-    reactCalls = [];
+    reactCalls.length = 0;
     reactResultOk = true;
-    channelSupported = true;
     queued = [];
-    directPersists = [];
+    seedHistory("conv-1", []);
+    const http = mockHttp();
+    http.on(/reactions\.(add|remove)/, (req) => {
+      reactCalls.push(req);
+      return reactResultOk
+        ? { ok: true }
+        : { ok: false, error: "invalid_name" };
+    });
+    http.on(/discord.com/, (req) => {
+      reactCalls.push(req);
+      return new Response(null, { status: 204 });
+    });
     registry.register("conv-1", {
       queueReactionRecord: (record) => {
         queued.push({ conversationId: "conv-1", record });
@@ -76,14 +72,11 @@ describe("react_to_message", () => {
     );
     expect(result.isError).toBe(false);
     expect(reactCalls).toHaveLength(1);
-    expect(reactCalls[0]).toEqual({
-      channel: "slack",
-      target: {
-        chatId: "C123",
-        messageId: "1700000000.111111",
-        emoji: "thumbsup",
-        action: "add",
-      },
+    expect(reactCalls[0].url).toContain("reactions.add");
+    expect(reactCalls[0].body).toMatchObject({
+      channel: "C123",
+      timestamp: "1700000000.111111",
+      name: "thumbsup",
     });
   });
 
@@ -92,21 +85,33 @@ describe("react_to_message", () => {
       { emoji: "tada", messageId: "1700000000.222222" },
       channelContext(),
     );
-    expect(reactCalls[0]?.target.messageId).toBe("1700000000.222222");
+    expect(reactCalls[0]?.body).toMatchObject({
+      timestamp: "1700000000.222222",
+    });
   });
 
   test("the turn's thread coordinate rides only the default target", async () => {
     await reactToMessageTool.execute(
-      { emoji: "tada" },
-      channelContext({ sourceThreadId: "THREAD-1" }),
+      { emoji: "👍" },
+      channelContext({
+        executionChannel: "discord",
+        requesterChatId: "1234",
+        sourceThreadId: "5678",
+        sourceMessageId: "12345",
+      }),
     );
-    expect(reactCalls[0]?.target.threadId).toBe("THREAD-1");
+    expect(reactCalls[0]?.url).toContain("/channels/5678/messages/12345/");
 
     await reactToMessageTool.execute(
-      { emoji: "tada", messageId: "other-msg" },
-      channelContext({ sourceThreadId: "THREAD-1" }),
+      { emoji: "👍", messageId: "12346" },
+      channelContext({
+        executionChannel: "discord",
+        requesterChatId: "1234",
+        sourceThreadId: "5678",
+        sourceMessageId: "12345",
+      }),
     );
-    expect(reactCalls[1]?.target.threadId).toBeUndefined();
+    expect(reactCalls[1]?.url).toContain("/channels/1234/messages/12346/");
   });
 
   test("remove action passes through and reports removal", async () => {
@@ -114,7 +119,7 @@ describe("react_to_message", () => {
       { emoji: "tada", action: "remove" },
       channelContext(),
     );
-    expect(reactCalls[0]?.target.action).toBe("remove");
+    expect(reactCalls[0]?.url).toContain("reactions.remove");
     expect(result.content).toContain("Removed");
   });
 
@@ -128,10 +133,9 @@ describe("react_to_message", () => {
   });
 
   test("errors on a channel without the capability", async () => {
-    channelSupported = false;
     const result = await reactToMessageTool.execute(
       { emoji: "thumbsup" },
-      channelContext(),
+      channelContext({ executionChannel: "email" }),
     );
     expect(result.isError).toBe(true);
     expect(result.content).toContain("does not support reactions");
@@ -158,12 +162,12 @@ describe("react_to_message", () => {
         messageId: "1700000000.111111",
         emoji: "thumbsup",
         emojiKind: "unicode",
-        emojiName: "👍",
+        emojiName: "👍️",
         op: "added",
         provenanceTrustClass: "guardian",
       },
     });
-    expect(directPersists).toHaveLength(0);
+    expect(getMessages("conv-1")).toHaveLength(0);
   });
 
   test("a removed reaction queues op removed", async () => {
@@ -178,15 +182,15 @@ describe("react_to_message", () => {
     deleteConversation("conv-1");
     await reactToMessageTool.execute({ emoji: "thumbsup" }, channelContext());
     expect(queued).toHaveLength(0);
-    expect(directPersists).toHaveLength(1);
-    expect(directPersists[0]?.records[0]?.emoji).toBe("thumbsup");
+    expect(getMessages("conv-1")).toHaveLength(1);
+    expect(getMessages("conv-1")[0].metadata).toContain("thumbsup");
   });
 
   test("a rejected reaction records nothing", async () => {
     reactResultOk = false;
     await reactToMessageTool.execute({ emoji: "thumbsup" }, channelContext());
     expect(queued).toHaveLength(0);
-    expect(directPersists).toHaveLength(0);
+    expect(getMessages("conv-1")).toHaveLength(0);
   });
 
   test("rejects input with no emoji", async () => {

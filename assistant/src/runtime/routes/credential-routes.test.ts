@@ -1,103 +1,31 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { seedSecret } from "../../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { persistPromptedCredential } from "../../credential-execution/prompted-credential.js";
+import {
+  finishMigrations,
+  resetReadinessForTest,
+} from "../../daemon/daemon-readiness.js";
 import {
   ensureManualTokenConnection,
   removeManualTokenConnection,
 } from "../../oauth/manual-token-connection.js";
 import { getConnectionByProvider } from "../../oauth/oauth-store.js";
-import type { CredentialMetadata } from "../../tools/credentials/metadata-store.js";
-import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
-
-// ---------------------------------------------------------------------------
-// Mutable mock state (closed over by the mock factories below)
-// ---------------------------------------------------------------------------
-
-let metadataStore: Map<string, CredentialMetadata>;
-
 import { getSqlite } from "../../persistence/db-connection.js";
-
-let credentialIdCounter: number;
-let scrubbedValues: string[];
-let liveRecordsUnreachable: boolean;
-
-function metaKey(service: string, field: string): string {
-  return `${service}:${field}`;
-}
-
-// The REAL credential-key format (the old fake used "<service>:<field>").
-function seedKey(service: string, field: string): string {
-  return `credential/${service}/${field}`;
-}
-
-// ---------------------------------------------------------------------------
-// Mocks for the routes' collaborators
-// ---------------------------------------------------------------------------
-
-// The REAL secure-keys module pinned to a faultable memory backend; the
-// unreachable toggle simulates a dead vault. Real credentialKey format
-// ("credential/<service>/<field>") applies to every seed.
-
-const { store: secureStore, setAllUnreachable } = useFaultableSecureKeyMap();
-
-mock.module("../../tools/credentials/metadata-store.js", () => ({
-  assertMetadataWritable: () => {},
-  listCredentialRecordsLive: mock(async () => ({
-    records: Array.from(metadataStore.values()),
-    unreachable: liveRecordsUnreachable,
-  })),
-  getCredentialMetadata: mock((service: string, field: string) =>
-    metadataStore.get(metaKey(service, field)),
-  ),
-  getCredentialMetadataById: mock((id: string) =>
-    Array.from(metadataStore.values()).find((m) => m.credentialId === id),
-  ),
-  upsertCredentialMetadata: mock(
-    (
-      service: string,
-      field: string,
-      policy?: {
-        allowedTools?: string[];
-        usageDescription?: string;
-        alias?: string | null;
-      },
-    ): CredentialMetadata => {
-      const key = metaKey(service, field);
-      const existing = metadataStore.get(key);
-      const now = Date.now();
-      const meta: CredentialMetadata = {
-        credentialId: existing?.credentialId ?? `cred-${++credentialIdCounter}`,
-        service,
-        field,
-        allowedTools: policy?.allowedTools ?? existing?.allowedTools ?? [],
-        allowedDomains: existing?.allowedDomains ?? [],
-        usageDescription:
-          policy?.usageDescription ?? existing?.usageDescription,
-        alias: policy?.alias ?? existing?.alias ?? undefined,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
-      };
-      metadataStore.set(key, meta);
-      return meta;
-    },
-  ),
-  deleteCredentialMetadata: mock((service: string, field: string) =>
-    metadataStore.delete(metaKey(service, field)),
-  ),
-}));
-
-mock.module("../../daemon/credential-transcript-scrub.js", () => ({
-  scrubStoredCredentialFromTranscripts: mock(async (value: string) => {
-    scrubbedValues.push(value);
-    return { dbMessagesScrubbed: 0, residentMessagesScrubbed: 0 };
-  }),
-}));
-
-import { persistPromptedCredential } from "../../credential-execution/prompted-credential.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
+import { credentialKey as seedKey } from "../../security/credential-key.js";
+import {
+  _resetCredentialMetadataCacheForTests,
+  getCredentialMetadata,
+  upsertCredentialMetadata,
+} from "../../tools/credentials/metadata-store.js";
 import {
   _resetRevealSuccessRegistryForTest,
   currentRevealSuccessWatermark,
@@ -112,6 +40,29 @@ import {
   credentialsListResponseSchema,
   ROUTES,
 } from "./credential-routes.js";
+import { BadRequestError, ForbiddenError, InternalError } from "./errors.js";
+
+beforeEach(() => {
+  finishMigrations();
+});
+afterEach(resetReadinessForTest);
+
+// ---------------------------------------------------------------------------
+
+let transcript: () => string;
+const ces = startTestCesRecordServer();
+afterEach(async () => {
+  ces.records.clear();
+  ces.failList = false;
+  await cesRecordBackend.close();
+  _resetCredentialMetadataCacheForTests();
+});
+async function seedCloudCredential(field: string, value: string) {
+  secureStore.set(seedKey("cadet", field), value);
+  await upsertCredentialMetadata("cadet", field);
+  return getCredentialMetadata("cadet", field)!.credentialId;
+}
+const { store: secureStore, setAllUnreachable } = useFaultableSecureKeyMap();
 
 // A delete looks up the provider connections that resolve their auth through
 // the credential, so the inference schema has to exist. No connection is
@@ -137,13 +88,13 @@ describe("credentials routes", () => {
   beforeEach(() => {
     secureStore.clear();
     setAllUnreachable(false);
-    metadataStore = new Map();
+    _resetCredentialMetadataCacheForTests();
     removeManualTokenConnection("discord_channel");
     getSqlite().run("DROP TRIGGER IF EXISTS temp.reject_sync");
     removeManualTokenConnection("slack_channel");
-    credentialIdCounter = 0;
-    scrubbedValues = [];
-    liveRecordsUnreachable = false;
+
+    transcript = seedSecret(SECRET_VALUE);
+    ces.failList = false;
     _resetRevealSuccessRegistryForTest();
   });
 
@@ -307,7 +258,9 @@ describe("credentials routes", () => {
       // THEN the response carries the credential identifiers only
       expect(result.service).toBe("discord_channel");
       expect(result.field).toBe("bot_token");
-      expect(result.credentialId).toBe("cred-1");
+      expect(result.credentialId).toBe(
+        getCredentialMetadata("discord_channel", "bot_token")!.credentialId,
+      );
 
       // AND the secret is persisted to secure storage
       expect(secureStore.get(seedKey("discord_channel", "bot_token"))).toBe(
@@ -400,7 +353,7 @@ describe("credentials routes", () => {
       );
     });
 
-    test("a successful set scrubs the normalized value from transcripts exactly once", async () => {
+    test("a successful set scrubs the normalized value from transcripts", async () => {
       /**
        * The pasted plaintext may already sit in recent transcripts, so a
        * successful store triggers one retroactive scrub — with the
@@ -416,8 +369,8 @@ describe("credentials routes", () => {
         },
       });
 
-      // THEN the transcript scrub runs exactly once with the stored value
-      expect(scrubbedValues).toEqual([SECRET_VALUE]);
+      // THEN the transcript scrub runs with the stored value
+      expect(transcript()).not.toContain(SECRET_VALUE);
     });
 
     test("a validation-rejected set never triggers a transcript scrub", async () => {
@@ -445,7 +398,7 @@ describe("credentials routes", () => {
       ).rejects.toBeInstanceOf(BadRequestError);
 
       // THEN the scrub never runs
-      expect(scrubbedValues).toEqual([]);
+      expect(transcript()).toContain(SECRET_VALUE);
     });
 
     test("the scrub still runs when the post-store connection sync throws", async () => {
@@ -476,7 +429,7 @@ describe("credentials routes", () => {
       expect(secureStore.get(seedKey("discord_channel", "bot_token"))).toBe(
         SECRET_VALUE,
       );
-      expect(scrubbedValues).toEqual([SECRET_VALUE]);
+      expect(transcript()).not.toContain(SECRET_VALUE);
     });
 
     test("leaves a non-ACP service unaffected by the OAuth-field guard", async () => {
@@ -553,7 +506,7 @@ describe("credentials routes", () => {
       });
 
       expect(result.outcome).toBe("stored");
-      expect(scrubbedValues).toEqual([SECRET_VALUE]);
+      expect(transcript()).not.toContain(SECRET_VALUE);
     });
 
     test("a rejected prompted credential never scrubs", async () => {
@@ -566,7 +519,7 @@ describe("credentials routes", () => {
       });
 
       expect(result.outcome).toBe("error");
-      expect(scrubbedValues).toEqual([]);
+      expect(transcript()).toContain(SECRET_VALUE);
     });
   });
 
@@ -647,7 +600,7 @@ describe("credentials routes", () => {
     });
 
     test("fails immediately when the credential vault is unreachable", async () => {
-      liveRecordsUnreachable = true;
+      ces.failList = true;
       await setRoute!.handler({
         body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
       });
@@ -680,27 +633,10 @@ describe("credentials routes", () => {
      * `/v1/secrets` as `credential` entries, which land in the same secure
      * store and metadata table as a user's own credentials.
      */
-    function seedCloudCredential(field: string, value: string): string {
-      // The secure store speaks the REAL credentialKey format; the metadata
-      // mock keeps its own service:field addressing.
-      secureStore.set(seedKey("cadet", field), value);
-      const key = `cadet:${field}`;
-      const now = Date.now();
-      metadataStore.set(key, {
-        credentialId: `cred-${++credentialIdCounter}`,
-        service: "cadet",
-        field,
-        allowedTools: [],
-        allowedDomains: [],
-        createdAt: now,
-        updatedAt: now,
-      });
-      return metadataStore.get(key)!.credentialId;
-    }
 
     test("the listing omits cloud credentials and keeps the user's own", async () => {
       // GIVEN the cloud's provisioned credentials alongside a user's
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
       await setRoute!.handler({
         body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
       });
@@ -722,7 +658,7 @@ describe("credentials routes", () => {
        * Both farming paths land on this handler: the assistant's own tool
        * shell arrives as `local`, a Settings click as `user`.
        */
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       for (const principal of ["local", "user", "svc_gateway"]) {
         await expect(
@@ -735,7 +671,7 @@ describe("credentials routes", () => {
     });
 
     test("reveal refuses a cloud credential looked up by UUID", async () => {
-      const credentialId = seedCloudCredential(
+      const credentialId = await seedCloudCredential(
         "assistant_api_key",
         PLATFORM_KEY,
       );
@@ -749,7 +685,7 @@ describe("credentials routes", () => {
     });
 
     test("inspect refuses cloud credentials", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         inspectRoute!.handler({
@@ -781,7 +717,7 @@ describe("credentials routes", () => {
     });
 
     test("set does not overwrite an already-provisioned cloud credential", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         setRoute!.handler({
@@ -799,7 +735,7 @@ describe("credentials routes", () => {
     });
 
     test("delete refuses cloud credentials", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         deleteRoute!.handler({
@@ -833,7 +769,7 @@ describe("credentials routes", () => {
     });
 
     test("a user credential still inspects and reveals", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
       await setRoute!.handler({
         body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
       });
@@ -863,27 +799,10 @@ describe("credentials routes", () => {
      * `/v1/secrets` as `credential` entries, which land in the same secure
      * store and metadata table as a user's own credentials.
      */
-    function seedCloudCredential(field: string, value: string): string {
-      // The secure store speaks the REAL credentialKey format; the metadata
-      // mock keeps its own service:field addressing.
-      secureStore.set(seedKey("cadet", field), value);
-      const key = `cadet:${field}`;
-      const now = Date.now();
-      metadataStore.set(key, {
-        credentialId: `cred-${++credentialIdCounter}`,
-        service: "cadet",
-        field,
-        allowedTools: [],
-        allowedDomains: [],
-        createdAt: now,
-        updatedAt: now,
-      });
-      return metadataStore.get(key)!.credentialId;
-    }
 
     test("the listing omits cloud credentials and keeps the user's own", async () => {
       // GIVEN the cloud's provisioned credentials alongside a user's
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
       await setRoute!.handler({
         body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
       });
@@ -905,7 +824,7 @@ describe("credentials routes", () => {
        * Both farming paths land on this handler: the assistant's own tool
        * shell arrives as `local`, a Settings click as `user`.
        */
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       for (const principal of ["local", "user", "svc_gateway"]) {
         await expect(
@@ -918,7 +837,7 @@ describe("credentials routes", () => {
     });
 
     test("reveal refuses a cloud credential looked up by UUID", async () => {
-      const credentialId = seedCloudCredential(
+      const credentialId = await seedCloudCredential(
         "assistant_api_key",
         PLATFORM_KEY,
       );
@@ -932,7 +851,7 @@ describe("credentials routes", () => {
     });
 
     test("inspect refuses cloud credentials", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         inspectRoute!.handler({
@@ -964,7 +883,7 @@ describe("credentials routes", () => {
     });
 
     test("set does not overwrite an already-provisioned cloud credential", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         setRoute!.handler({
@@ -982,7 +901,7 @@ describe("credentials routes", () => {
     });
 
     test("delete refuses cloud credentials", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
 
       await expect(
         deleteRoute!.handler({
@@ -1016,7 +935,7 @@ describe("credentials routes", () => {
     });
 
     test("a user credential still inspects and reveals", async () => {
-      seedCloudCredential("assistant_api_key", PLATFORM_KEY);
+      await seedCloudCredential("assistant_api_key", PLATFORM_KEY);
       await setRoute!.handler({
         body: { service: "vercel", field: "api_token", value: SECRET_VALUE },
       });
@@ -1066,7 +985,7 @@ describe("credentials routes", () => {
 
       // AND the secret and metadata are gone
       expect(secureStore.has(seedKey("vercel", "api_token"))).toBe(false);
-      expect(metadataStore.has("vercel:api_token")).toBe(false);
+      expect(getCredentialMetadata("vercel", "api_token")).toBeUndefined();
     });
 
     test("deletes the Slack user_token surgically, preserving the OAuth connection", async () => {

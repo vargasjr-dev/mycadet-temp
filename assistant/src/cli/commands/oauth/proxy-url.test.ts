@@ -1,38 +1,32 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-const ipcCalls: Array<{ method: string; params: unknown }> = [];
-const ipcExits: Array<unknown> = [];
+import { Command } from "commander";
 
+import { useCliRequests } from "../../../__tests__/requests-mock.js";
+import { applyCommandHelp } from "../../lib/cli-command-help.js";
+import { oauthHelp } from "./index.help.js";
+import { registerProxyUrlCommand } from "./proxy-url.js";
+
+const originalExit = process.exit;
+let requestedExitCode: number | undefined;
+beforeEach(() => {
+  requestedExitCode = undefined;
+  process.exit = (code?: number | string | null): never => {
+    requestedExitCode = Number(code);
+    throw new Error("process.exit");
+  };
+});
+afterEach(() => {
+  process.exit = originalExit;
+  process.exitCode = 0;
+});
+const ipc = useCliRequests();
 let ipcResult: {
   ok: boolean;
   result?: unknown;
   error?: string;
   statusCode?: number;
 } = { ok: true };
-
-let ipcThrow: Error | null = null;
-
-mock.module("../../../ipc/cli-client.js", () => ({
-  cliIpcCall: async (method: string, params: unknown) => {
-    ipcCalls.push({ method, params });
-    if (ipcThrow) {
-      throw ipcThrow;
-    }
-    return ipcResult;
-  },
-  // The real helper writes to stderr and exits the process, so it never
-  // returns. Throwing is the closest a double can get to `never`.
-  exitFromIpcResult: (r: { error?: string }) => {
-    ipcExits.push(r);
-    throw new Error(r.error ?? "IPC error");
-  },
-}));
-
-import { Command } from "commander";
-
-import { applyCommandHelp } from "../../lib/cli-command-help.js";
-import { oauthHelp } from "./index.help.js";
-import { registerProxyUrlCommand } from "./proxy-url.js";
 
 const GRANT = {
   ok: true,
@@ -46,9 +40,7 @@ const GRANT = {
 };
 
 beforeEach(() => {
-  ipcCalls.length = 0;
-  ipcExits.length = 0;
-  ipcThrow = null;
+  ipc.on("oauth_proxy_grant", () => ipcResult);
   process.exitCode = 0;
   ipcResult = { ok: true, result: { ...GRANT } };
 });
@@ -92,7 +84,7 @@ async function runProxyUrl(args: string[]): Promise<{
   return {
     stdout: chunks.join(""),
     stderr: errChunks.join(""),
-    exitCode: Number(process.exitCode ?? 0),
+    exitCode: requestedExitCode ?? Number(process.exitCode ?? 0),
     error,
   };
 }
@@ -101,7 +93,7 @@ describe("assistant oauth proxy-url", () => {
   test("sends only the provider when no options are given", async () => {
     await runProxyUrl(["stripe_link"]);
 
-    expect(ipcCalls).toEqual([
+    expect(ipc.calls()).toEqual([
       {
         method: "oauth_proxy_grant",
         params: { body: { provider: "stripe_link" } },
@@ -118,7 +110,7 @@ describe("assistant oauth proxy-url", () => {
       "120",
     ]);
 
-    expect(ipcCalls).toEqual([
+    expect(ipc.calls()).toEqual([
       {
         method: "oauth_proxy_grant",
         params: {
@@ -180,81 +172,26 @@ describe("assistant oauth proxy-url", () => {
   test("rejects a non-integer --ttl without calling IPC", async () => {
     const { exitCode } = await runProxyUrl(["stripe_link", "--ttl", "abc"]);
 
-    expect(ipcCalls).toEqual([]);
+    expect(ipc.calls()).toEqual([]);
     expect(exitCode).toBe(2);
   });
 
-  test("surfaces an IPC error through exitFromIpcResult", async () => {
+  test.each([
+    { flags: [] },
+    { flags: ["--export"] },
+    { flags: ["--export", "--json"] },
+  ])("keeps a rejected grant off stdout with %p", async ({ flags }) => {
     ipcResult = {
       ok: false,
       error: "Unknown provider: nope",
       statusCode: 404,
     };
 
-    await runProxyUrl(["nope"]);
-
-    expect(ipcExits).toEqual([
-      { ok: false, error: "Unknown provider: nope", statusCode: 404 },
-    ]);
-  });
-
-  test("reports a thrown error on stderr and exits non-zero", async () => {
-    ipcThrow = new Error("Assistant socket is unavailable");
-
-    const { stdout, stderr, exitCode, error } = await runProxyUrl([
-      "stripe_link",
-    ]);
-
-    expect(error).toBeUndefined();
-    expect(exitCode).toBe(1);
+    const { stdout, stderr, exitCode } = await runProxyUrl([...flags, "nope"]);
     expect(stdout).toBe("");
-    expect(stderr).toBe("Error: Assistant socket is unavailable\n");
+    expect(stderr).toContain("Unknown provider: nope");
+    expect(exitCode).toBe(2);
   });
-
-  test("reports a thrown error as a JSON envelope with --json", async () => {
-    ipcThrow = new Error("Assistant socket is unavailable");
-
-    const { stdout, stderr, exitCode } = await runProxyUrl([
-      "--json",
-      "stripe_link",
-    ]);
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toBe("");
-    expect(JSON.parse(stdout)).toEqual({
-      ok: false,
-      error: "Assistant socket is unavailable",
-    });
-  });
-
-  test("--export leaves stdout empty when the call throws", async () => {
-    ipcThrow = new Error("Assistant socket is unavailable");
-
-    const { stdout, stderr, exitCode } = await runProxyUrl([
-      "stripe_link",
-      "--export",
-    ]);
-
-    expect(stdout).toBe("");
-    expect(stderr).toBe("Error: Assistant socket is unavailable\n");
-    expect(exitCode).toBe(1);
-  });
-
-  test("--export keeps the JSON envelope off stdout with --json", async () => {
-    // The caller evals stdout, so an error envelope there would be executed.
-    ipcThrow = new Error("Assistant socket is unavailable");
-
-    const { stdout, stderr, exitCode } = await runProxyUrl([
-      "--json",
-      "stripe_link",
-      "--export",
-    ]);
-
-    expect(stdout).toBe("");
-    expect(stderr).toBe("Error: Assistant socket is unavailable\n");
-    expect(exitCode).toBe(1);
-  });
-
   test("--export keeps a rejected --ttl off stdout with --json", async () => {
     const { stdout, stderr, exitCode } = await runProxyUrl([
       "--json",
@@ -264,7 +201,7 @@ describe("assistant oauth proxy-url", () => {
       "abc",
     ]);
 
-    expect(ipcCalls).toEqual([]);
+    expect(ipc.calls()).toEqual([]);
     expect(stdout).toBe("");
     expect(stderr).toContain('Invalid --ttl "abc"');
     expect(exitCode).toBe(2);

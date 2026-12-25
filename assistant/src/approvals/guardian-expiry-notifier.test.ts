@@ -9,7 +9,7 @@
  *    requester is notified through the wired-in notifier.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
@@ -35,18 +35,6 @@ const broadcasts: Array<Record<string, unknown>> = [];
 setBroadcastOverrideForTesting((msg: Record<string, unknown>) => {
   broadcasts.push(msg);
 });
-
-// The sweep withdraws cards via this module; mocking it keeps the sweep
-// import light (no surface/slack transitive deps). The completeness result
-// gates the sweep's expire confirmation.
-let withdrawCalls = 0;
-let withdrawIncomplete = false;
-mock.module("./guardian-card-withdrawal.js", () => ({
-  withdrawGuardianRequestCards: async () => {
-    withdrawCalls++;
-    return { complete: !withdrawIncomplete };
-  },
-}));
 
 const { requests: gatewayRequests } = useGuardianRequests();
 const gateway = useGatewayRequests();
@@ -100,8 +88,6 @@ beforeEach(() => {
   deliveredReplies.length = 0;
   broadcasts.length = 0;
   deliveryError = null;
-  withdrawCalls = 0;
-  withdrawIncomplete = false;
   gatewayRequests.clear();
   pendingInteractions.clear();
 });
@@ -254,7 +240,7 @@ describe("sweep integration", () => {
       );
     }
     expect(await runGuardianExpirySweep()).toBe(1);
-    expect(withdrawCalls).toBe(1);
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(1);
     expect(gatewayRequests.get("old")?.status).toBe("expired");
     expect(gatewayRequests.get("live")?.status).toBe("pending");
     expect(gatewayRequests.get("persistent")?.status).toBe("pending");
@@ -277,7 +263,7 @@ describe("sweep integration", () => {
 
     expect(expiredCount).toBe(1);
     expect(gatewayRequests.get("req-sweep")?.status).toBe("expired");
-    expect(withdrawCalls).toBe(1);
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(1);
     expect(deliveredReplies).toHaveLength(1);
     expect(deliveredReplies[0].payload.text).toContain(
       "access request expired",
@@ -320,12 +306,13 @@ describe("sweep integration", () => {
       }),
     );
 
-    withdrawIncomplete = true;
+    gateway.on("guardian_requests_list_deliveries", [
+      new Error("delivery listing unavailable"),
+    ]);
     expect(await runGuardianExpirySweep()).toBe(0);
     expect(gatewayRequests.get("req-withdraw-fail")?.status).toBe("pending");
     expect(deliveredReplies).toHaveLength(0);
 
-    withdrawIncomplete = false;
     expect(await runGuardianExpirySweep()).toBe(1);
     expect(gatewayRequests.get("req-withdraw-fail")?.status).toBe("expired");
     expect(deliveredReplies).toHaveLength(1);
@@ -378,16 +365,16 @@ describe("sweep integration", () => {
     ]);
     expect(await runGuardianExpirySweep()).toBe(0);
     expect(gatewayRequests.get("req-lost")?.status).toBe("pending");
-    expect(withdrawCalls).toBe(1);
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(1);
     expect(deliveredReplies).toHaveLength(1);
 
     expect(await runGuardianExpirySweep()).toBe(1);
     expect(gatewayRequests.get("req-lost")?.status).toBe("expired");
     // The re-run repeats the side effects (at-least-once); the third round
     // finds nothing.
-    expect(withdrawCalls).toBe(2);
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(2);
     expect(deliveredReplies).toHaveLength(2);
     expect(await runGuardianExpirySweep()).toBe(0);
-    expect(withdrawCalls).toBe(2);
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(2);
   });
 });

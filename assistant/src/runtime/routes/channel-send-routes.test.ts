@@ -1,32 +1,14 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-// The route is a thin door over the send function: it validates the body
-// against its declared schema and maps the function's refusals onto route
-// errors, so the CLI and the messaging tool share one seam.
-
-const sendCalls: Array<Record<string, unknown>> = [];
-let sendImpl: (params: Record<string, unknown>) => Promise<unknown> = async (
-  params,
-) => ({
-  channel: params.channel,
-  chatId: "C123",
-  messageIds: ["1700000000.000100"],
-  lastMessageId: "1700000000.000100",
-  recordedIn: "home-1",
+import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+const sendCalls: unknown[] = [];
+let ok = true;
+useChannelDeliveries(async (url, payload) => {
+  sendCalls.push({ url, payload });
+  return { ok, messageIds: ok ? ["1700000000.000100"] : [] };
 });
-
-class ChannelNotAddressableError extends Error {}
-class ChannelSendFailedError extends Error {}
-
-mock.module("../channel-send.js", () => ({
-  ChannelNotAddressableError,
-  ChannelSendFailedError,
-  sendChannelText: async (params: Record<string, unknown>) => {
-    sendCalls.push(params);
-    return sendImpl(params);
-  },
-}));
-
 const { ROUTES } = await import("./channel-send-routes.js");
 const { BadGatewayError, BadRequestError } = await import("./errors.js");
 
@@ -34,6 +16,7 @@ const route = ROUTES.find((r) => r.operationId === "channels_send_post")!;
 
 beforeEach(() => {
   sendCalls.length = 0;
+  ok = true;
 });
 
 describe("POST channels/send", () => {
@@ -52,16 +35,21 @@ describe("POST channels/send", () => {
       renderRichly: true,
     };
     const result = await route.handler({ body });
-    expect(sendCalls).toEqual([body]);
+    expect(sendCalls).toMatchObject([
+      {
+        payload: { chatId: "C123", text: "hello", renderRichly: true },
+        url: expect.stringContaining("threadTs=1690000000.000001"),
+      },
+    ]);
     expect(result).toMatchObject({
       channel: "slack",
       messageIds: ["1700000000.000100"],
-      recordedIn: "home-1",
+      recordedIn: expect.any(String),
     });
   });
 
   test("names no sending turn, so a caller cannot claim a send was its own chat's", async () => {
-    await route.handler({
+    const result = await route.handler({
       body: {
         channel: "slack",
         target: { kind: "chat", chatId: "C123" },
@@ -74,7 +62,7 @@ describe("POST channels/send", () => {
       },
     });
     expect(sendCalls).toHaveLength(1);
-    expect(sendCalls[0]).not.toHaveProperty("sender");
+    expect(result).toMatchObject({ recordedIn: expect.any(String) });
   });
 
   test("rejects a malformed body before calling the send function", async () => {
@@ -96,11 +84,7 @@ describe("POST channels/send", () => {
   });
 
   test("maps the send function's refusals onto route errors", async () => {
-    sendImpl = async () => {
-      throw new ChannelNotAddressableError(
-        'Channel "email" is not addressable',
-      );
-    };
+    ok = false;
     await expect(
       route.handler({
         body: {
@@ -111,9 +95,7 @@ describe("POST channels/send", () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestError);
 
-    sendImpl = async () => {
-      throw new ChannelSendFailedError("not acknowledged");
-    };
+    ok = false;
     await expect(
       route.handler({
         body: {

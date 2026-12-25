@@ -1,105 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
+import { beforeEach } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
 import type { orchestrateOAuthConnect } from "../../oauth/connect-orchestrator.js";
-
-const mockGetApp = mock((_appId: string) => ({
-  id: "app-1",
-  provider: "google",
-  clientId: "client-1",
-}));
-
-const mockListConnections = mock(() => [
-  {
-    id: "conn-1",
-    provider: "google",
-    accountInfo: '{"email":"alice@example.com"}',
-    grantedScopes: '["email","profile"]',
-    status: "active",
-    hasRefreshToken: 1,
-    expiresAt: 1735689600000,
-    createdAt: 1735689500000,
-    updatedAt: 1735689550000,
-  },
-  {
-    id: "conn-2",
-    provider: "google",
-    accountInfo: null,
-    grantedScopes: [],
-    status: "active",
-    hasRefreshToken: 0,
-    expiresAt: null,
-    createdAt: 1735689601000,
-    updatedAt: 1735689602000,
-  },
-]);
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  deleteApp: mock(() => Promise.resolve()),
-  disconnectOAuthProvider: mock(() => Promise.resolve()),
-  getApp: mockGetApp,
-  getAppClientSecret: mock(() => Promise.resolve(undefined)),
-  getConnection: mock(() => undefined),
-  getProvider: mock((provider: string) =>
-    provider === "google"
-      ? {
-          provider: "google",
-          displayLabel: "Google",
-          description: "Google OAuth provider",
-          dashboardUrl: "https://console.cloud.google.com/apis/credentials",
-          logoUrl: null,
-          clientIdPlaceholder: null,
-          requiresClientSecret: 1,
-          cloudServiceConfigKey: "google-oauth",
-          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-          tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-          refreshUrl: null,
-          tokenEndpointAuthMethod: "client_secret_post",
-          tokenExchangeBodyFormat: "form",
-          userinfoUrl: null,
-          baseUrl: null,
-          defaultScopes: "[]",
-          availableScopes: null,
-          scopeSeparator: null,
-          authorizeParams: null,
-          pingUrl: null,
-          pingMethod: null,
-          pingHeaders: null,
-          pingBody: null,
-          revokeUrl: null,
-          revokeBodyTemplate: null,
-          loopbackPort: null,
-          injectionTemplates: null,
-          appType: null,
-          setupNotes: null,
-          identityUrl: null,
-          identityMethod: null,
-          identityHeaders: null,
-          identityBody: null,
-          identityFormat: null,
-          identityOkField: null,
-          responseOkField: null,
-          featureFlag: null,
-          createdAt: 1735689500000,
-          updatedAt: 1735689550000,
-        }
-      : undefined,
-  ),
-  listApps: mock(() => []),
-  listConnections: mockListConnections,
-  upsertApp: mock(() =>
-    Promise.resolve({
-      id: "app-1",
-      provider: "google",
-      clientId: "client-1",
-      createdAt: 1735689500000,
-      updatedAt: 1735689550000,
-    }),
-  ),
-}));
-
+const { app, connect } = useOAuthConnections();
+beforeEach(() => app("google", "app-1", "client-1"));
 const mockOrchestrateOAuthConnect = mock<typeof orchestrateOAuthConnect>(() =>
   Promise.resolve({
     success: true,
@@ -144,6 +52,15 @@ function makeArgs(
 
 describe("GET /v1/oauth/apps/:appId/connections", () => {
   test("normalizes granted_scopes and has_refresh_token", async () => {
+    const base = { provider: "google", oauthAppId: "app-1", updatedAt: 100 };
+    connect({
+      ...base,
+      id: "conn-1",
+      grantedScopes: '["email","profile"]',
+      hasRefreshToken: 1,
+      createdAt: 100,
+    });
+    connect({ ...base, id: "conn-2", createdAt: 90 });
     const result = jsonObjectSchema.parse(
       await getRoute("GET", "oauth/apps/:appId/connections").handler(
         makeArgs({ pathParams: { appId: "app-1" } }),
@@ -169,7 +86,7 @@ describe("GET /v1/oauth/apps", () => {
     const provider = jsonObjectSchema.parse(result.provider);
     expect(provider.provider_key).toBe("google");
     expect(provider.display_name).toBe("Google");
-    expect(provider.description).toBe("Google OAuth provider");
+    expect(provider.description).toBeString();
     expect(provider.requires_client_secret).toBe(true);
     expect(typeof provider.requires_client_secret).toBe("boolean");
   });

@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -15,133 +10,7 @@ import {
 } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
-// ---------------------------------------------------------------------------
-// Mock logger
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// Use encrypted backend with a temp store path
-// ---------------------------------------------------------------------------
-import { _resetBackend } from "../security/secure-keys.js";
-
-const TEST_DIR = join(
-  tmpdir(),
-  `cadet-conn-test-${randomBytes(4).toString("hex")}`,
-);
-const STORE_PATH = join(TEST_DIR, "keys.enc");
-
-// ---------------------------------------------------------------------------
-// Mock OAuth2 token refresh
-// ---------------------------------------------------------------------------
-
-let mockRefreshOAuth2Token: ReturnType<
-  typeof mock<
-    () => Promise<{
-      accessToken: string;
-      expiresIn: number;
-      refreshToken?: string;
-    }>
-  >
->;
-
-mock.module("../security/oauth2.js", () => {
-  mockRefreshOAuth2Token = mock(() =>
-    Promise.resolve({
-      accessToken: "refreshed-access-token",
-      expiresIn: 3600,
-    }),
-  );
-  return {
-    refreshOAuth2Token: mockRefreshOAuth2Token,
-  };
-});
-
-// ---------------------------------------------------------------------------
-// Mock oauth-store — token-manager reads refresh config from SQLite
-// ---------------------------------------------------------------------------
-
-/** Mutable per-test map of provider connections for getConnectionByProvider */
-const mockConnections = new Map<
-  string,
-  {
-    id: string;
-    provider: string;
-    oauthAppId: string;
-    expiresAt: number | null;
-    grantedScopes?: string;
-    accountInfo?: string | null;
-    status?: string;
-  }
->();
-const mockApps = new Map<
-  string,
-  {
-    id: string;
-    provider: string;
-    clientId: string;
-    clientSecretCredentialPath: string;
-  }
->();
-const mockProviders = new Map<
-  string,
-  {
-    key: string;
-    provider: string;
-    tokenExchangeUrl: string;
-    tokenEndpointAuthMethod?: string;
-    tokenExchangeBodyFormat?: string;
-    baseUrl?: string;
-    cloudServiceConfigKey?: string | null;
-  }
->();
-
-mock.module("./oauth-store.js", () => ({
-  getConnectionByProvider: (service: string) => mockConnections.get(service),
-  getActiveConnection: (
-    service: string,
-    opts?: { clientId?: string; account?: string },
-  ) => {
-    const conn = mockConnections.get(service);
-    if (!conn) {
-      return undefined;
-    }
-    if (opts?.account && conn.accountInfo !== opts.account) {
-      return undefined;
-    }
-    return conn;
-  },
-  getActiveConnections: (
-    service: string,
-    opts?: { clientId?: string; account?: string },
-  ) => {
-    const conn = mockConnections.get(service);
-    if (!conn) {
-      return [];
-    }
-    if (opts?.account && conn.accountInfo !== opts.account) {
-      return [];
-    }
-    return [conn];
-  },
-  getConnection: (id: string) => {
-    for (const conn of mockConnections.values()) {
-      if (conn.id === id) {
-        return conn;
-      }
-    }
-    return undefined;
-  },
-  getApp: (id: string) => mockApps.get(id),
-  getProvider: (key: string) => mockProviders.get(key),
-  updateConnection: () => {},
-  getMostRecentAppByProvider: () => undefined,
-  listConnections: () => [],
-}));
-
-// ---------------------------------------------------------------------------
-// Imports (after mocks)
-// ---------------------------------------------------------------------------
-
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
 import { credentialKey } from "../security/credential-key.js";
 import { setSecureKeyAsync } from "../security/secure-keys.js";
 import {
@@ -154,6 +23,11 @@ import {
 } from "../tools/credentials/metadata-store.js";
 import { resolveOAuthConnection } from "./connection-resolver.js";
 import { UserOAuthConnection } from "./user-oauth-connection.js";
+
+// ---------------------------------------------------------------------------
+
+const { app, connect, seedProvider } = useOAuthConnections();
+let refreshes = 0;
 
 // ---------------------------------------------------------------------------
 // Mock fetch
@@ -170,27 +44,15 @@ let mockFetch: ReturnType<typeof mock<FetchRequest>>;
 // Setup / teardown
 // ---------------------------------------------------------------------------
 
-beforeAll(() => {
-  mkdirSync(TEST_DIR, { recursive: true });
-});
-
 afterAll(() => {
-  rmSync(TEST_DIR, { recursive: true, force: true });
   globalThis.fetch = originalFetch;
 });
 
 beforeEach(() => {
   _resetCredentialMetadataCacheForTests();
-  _resetBackend();
-  // seeded tokens land somewhere real instead of reporting unreachable.
-  useMemorySecureKeys();
   _resetRefreshBreakers();
   _resetInflightRefreshes();
-  // Clear mock oauth-store maps
-  mockConnections.clear();
-  mockApps.clear();
-  mockProviders.clear();
-
+  refreshes = 0;
   // Default mock fetch returning 200 JSON
   mockFetch = mock<FetchRequest>(() =>
     Promise.resolve(
@@ -200,46 +62,41 @@ beforeEach(() => {
       }),
     ),
   );
-  globalThis.fetch = fetchMock(mockFetch);
+  globalThis.fetch = fetchMock(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("oauth2.googleapis.com/token")) {
+        refreshes++;
+        return Response.json({
+          access_token: "refreshed-access-token",
+          expires_in: 3600,
+        });
+      }
+      return mockFetch(input, init);
+    },
+  );
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  // Clean up store for next test
-  try {
-    rmSync(STORE_PATH, { force: true });
-    rmSync(join(TEST_DIR, "metadata.json"), { force: true });
-  } catch {
-    // ignore
-  }
 });
 
 async function setupCredential(
   service: string,
   opts?: { expiresAt?: number; grantedScopes?: string[] },
 ) {
-  // Seed mock oauth-store maps so token-manager can resolve refresh config
   const appId = `app-${service}`;
   const connId = `conn-${service}`;
-  mockProviders.set(service, {
-    key: service,
-    provider: service,
-    tokenExchangeUrl: "https://oauth2.googleapis.com/token",
-    tokenExchangeBodyFormat: "form",
-    // Only well-known providers (gmail) have a baseUrl; custom services don't
-    baseUrl:
-      service === "google"
-        ? "https://gmail.googleapis.com/gmail/v1/users/me"
-        : undefined,
-    cloudServiceConfigKey: null,
-  });
-  mockApps.set(appId, {
-    id: appId,
-    provider: service,
-    clientId: "test-client-id",
-    clientSecretCredentialPath: `oauth_app/${appId}/client_secret`,
-  });
-  mockConnections.set(service, {
+  seedProvider(
+    service,
+    service === "google"
+      ? "https://gmail.googleapis.com/gmail/v1/users/me"
+      : undefined,
+  );
+  app(service, appId, "test-client-id");
+  connect({
+    createdAt: 1,
+    updatedAt: 1,
+    hasRefreshToken: 1,
     id: connId,
     provider: service,
     oauthAppId: appId,
@@ -582,19 +439,24 @@ describe("UserOAuthConnection", () => {
 
       // First call returns 401, second returns 200
       let callCount = 0;
-      globalThis.fetch = fetchMock(
-        mock(() => {
-          callCount++;
-          if (callCount === 1) {
-            return Promise.resolve(
-              new Response("Unauthorized", { status: 401 }),
-            );
-          }
+      globalThis.fetch = fetchMock((input: RequestInfo | URL) => {
+        if (String(input).includes("oauth2.googleapis.com/token")) {
+          refreshes++;
           return Promise.resolve(
-            new Response(JSON.stringify({ ok: true }), { status: 200 }),
+            Response.json({
+              access_token: "refreshed-access-token",
+              expires_in: 3600,
+            }),
           );
-        }),
-      );
+        }
+        callCount++;
+        if (callCount === 1) {
+          return Promise.resolve(new Response("Unauthorized", { status: 401 }));
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true }), { status: 200 }),
+        );
+      });
 
       const result = await conn.request({
         method: "GET",
@@ -605,7 +467,7 @@ describe("UserOAuthConnection", () => {
       expect(result.body).toEqual({ ok: true });
       expect(callCount).toBe(2);
       // Verify refresh was called
-      expect(mockRefreshOAuth2Token).toHaveBeenCalled();
+      expect(refreshes).toBeGreaterThan(0);
     });
 
     test("handles empty response body", async () => {
@@ -898,7 +760,7 @@ describe("UserOAuthConnection", () => {
     test("returns Telegram 401 responses without OAuth refresh", async () => {
       await setupTelegramCredential();
       const conn = createConnection("telegram");
-      const refreshCallsBefore = mockRefreshOAuth2Token.mock.calls.length;
+      const refreshCallsBefore = refreshes;
 
       globalThis.fetch = fetchMock(
         mock(() =>
@@ -913,7 +775,7 @@ describe("UserOAuthConnection", () => {
 
       expect(result.status).toBe(401);
       expect(result.body).toBe("Unauthorized");
-      expect(mockRefreshOAuth2Token.mock.calls.length).toBe(refreshCallsBefore);
+      expect(refreshes).toBe(refreshCallsBefore);
     });
   });
 
@@ -931,7 +793,7 @@ describe("UserOAuthConnection", () => {
       });
 
       // Token should have been refreshed proactively
-      expect(mockRefreshOAuth2Token).toHaveBeenCalled();
+      expect(refreshes).toBeGreaterThan(0);
 
       // The request should use the refreshed token
       const [, init] = mockFetch.mock.calls[0];
@@ -969,7 +831,7 @@ describe("UserOAuthConnection", () => {
 
       expect(callCount).toBe(2);
       expect(result).toBe("got-refreshed-access-token");
-      expect(mockRefreshOAuth2Token).toHaveBeenCalled();
+      expect(refreshes).toBeGreaterThan(0);
     });
   });
 

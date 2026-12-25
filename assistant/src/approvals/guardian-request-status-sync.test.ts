@@ -1,12 +1,10 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-const completeSurfaceAndNotify = mock(() => true);
-const markSurfaceCompleted = mock(() => true);
-mock.module("../daemon/conversation-surfaces.js", () => ({
-  completeSurfaceAndNotify,
-  markSurfaceCompleted,
-}));
-
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { getMessageById } from "../persistence/conversation-crud.js";
+function card(conversationId: string) {
+  return getMessageById(conversationId + "-card")?.content;
+}
 import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
 const requests = useApprovalCardRequests();
 
@@ -25,7 +23,7 @@ useWorkspaceDatabase();
 const PRINCIPAL_ID = "status-sync-test-principal";
 
 function makeRequest(overrides: Record<string, unknown> = {}) {
-  return bridgeState.seedRequest({
+  const request = bridgeState.seedRequest({
     kind: "tool_approval",
     sourceType: "channel",
     sourceChannel: "slack",
@@ -33,6 +31,24 @@ function makeRequest(overrides: Record<string, unknown> = {}) {
     guardianPrincipalId: PRINCIPAL_ID,
     ...overrides,
   });
+  for (const id of ["conv-thread", "conv-dm"]) {
+    seedHistory(id, [
+      {
+        id: id + "-card",
+        role: "assistant",
+        content: [
+          {
+            type: "ui_surface",
+            surfaceType: "card",
+            surfaceId: "tool-approval-" + request.id,
+            title: "Approval",
+            data: { title: "Allow?" },
+          },
+        ],
+      },
+    ]);
+  }
+  return request;
 }
 
 function deliveriesFor(requestId: string) {
@@ -42,8 +58,6 @@ function deliveriesFor(requestId: string) {
 describe("syncTerminalGuardianRequestStatus", () => {
   beforeEach(() => {
     bridgeState.reset();
-    completeSurfaceAndNotify.mockClear();
-    markSurfaceCompleted.mockClear();
   });
 
   test("a landed CAS withdraws every delivered projection", async () => {
@@ -70,16 +84,12 @@ describe("syncTerminalGuardianRequestStatus", () => {
     expect(bridgeState.requests.get(req.id)?.status).toBe("approved");
     // Both in-app projections converge live (no origin channel: the acting
     // surface was the confirmation prompt, never the card).
-    expect(completeSurfaceAndNotify).toHaveBeenCalledWith(
-      "conv-thread",
-      `tool-approval-${req.id}`,
-      "Approved",
-    );
-    expect(completeSurfaceAndNotify).toHaveBeenCalledWith(
-      "conv-dm",
-      `tool-approval-${req.id}`,
-      "Approved",
-    );
+    expect(card("conv-thread")).toMatchObject([
+      { completed: true, completionSummary: "Approved" },
+    ]);
+    expect(card("conv-dm")).toMatchObject([
+      { completed: true, completionSummary: "Approved" },
+    ]);
     expect(requests("/chat.update")).toHaveLength(1);
     const byId = new Map(deliveriesFor(req.id).map((d) => [d.id, d.status]));
     expect(byId.get(cadet.id)).toBe("withdrawn");
@@ -101,11 +111,9 @@ describe("syncTerminalGuardianRequestStatus", () => {
     });
 
     expect(bridgeState.requests.get(req.id)?.status).toBe("denied");
-    expect(completeSurfaceAndNotify).toHaveBeenCalledWith(
-      "conv-thread",
-      `tool-approval-${req.id}`,
-      "Denied",
-    );
+    expect(card("conv-thread")).toMatchObject([
+      { completed: true, completionSummary: "Denied" },
+    ]);
   });
 
   test("a CAS miss leaves withdrawal to the path that resolved the request", async () => {
@@ -122,7 +130,8 @@ describe("syncTerminalGuardianRequestStatus", () => {
       syncContext: "test",
     });
 
-    expect(completeSurfaceAndNotify).not.toHaveBeenCalled();
+    expect(card("conv-thread")).toMatchObject([{ surfaceType: "card" }]);
+    expect(card("conv-thread")).not.toMatchObject([{ completed: true }]);
     expect(requests("/chat.update")).toHaveLength(0);
   });
 
@@ -137,6 +146,7 @@ describe("syncTerminalGuardianRequestStatus", () => {
       }),
     ).resolves.toBeUndefined();
     bridgeState.state.decideError = null;
-    expect(completeSurfaceAndNotify).not.toHaveBeenCalled();
+    expect(card("conv-thread")).toMatchObject([{ surfaceType: "card" }]);
+    expect(card("conv-thread")).not.toMatchObject([{ completed: true }]);
   });
 });

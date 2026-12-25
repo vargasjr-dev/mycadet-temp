@@ -1,4 +1,10 @@
 import {
+  clearSignals,
+  recordedSignals,
+} from "../../../../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+import {
   appendFileSync,
   chmodSync,
   existsSync,
@@ -151,46 +157,11 @@ mock.module("../../../../runtime/background-job-runner.js", () => ({
   },
 }));
 
-// ── emitNotificationSignal spy ──────────────────────────────────────
-//
-// The runner is stubbed above, so the real `emit-signal` module never
-// runs in these tests. We mock it as a defensive belt-and-suspenders
-// assertion: even if the runner stub were swapped out for the real
-// implementation, this counter would catch any path that ends up
-// emitting a signal as a result of consolidation failure.
-const emitCalls: Array<Record<string, unknown>> = [];
-
-mock.module("../../../../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: Record<string, unknown>) => {
-    emitCalls.push(params);
-    return {
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-    };
-  },
-}));
-
-// ── checkpoints mock ────────────────────────────────────────────────
-//
-// The handler persists consecutive-failure state through the durable
-// checkpoint helpers. An in-memory map stands in for the DB so the tests
-// can assert what the handler wrote without initializing sqlite.
-const checkpointStore = new Map<string, string>();
-
-mock.module("../../../../persistence/checkpoints.js", () => ({
-  getMemoryCheckpoint: (key: string): string | null =>
-    checkpointStore.get(key) ?? null,
-  setMemoryCheckpoint: (key: string, value: string): void => {
-    checkpointStore.set(key, value);
-  },
-  deleteMemoryCheckpoint: (key: string): void => {
-    checkpointStore.delete(key);
-  },
-}));
-
+import {
+  deleteMemoryCheckpoint,
+  getMemoryCheckpoint,
+  setMemoryCheckpoint,
+} from "../../../../persistence/checkpoints.js";
 // ── Workspace pin ───────────────────────────────────────────────────
 let tmpWorkspace: string;
 let previousWorkspaceEnv: string | undefined;
@@ -290,10 +261,10 @@ beforeEach(() => {
   runnerImpl = runnerSucceeds;
   runMessages = FILED_ONE_PAGE;
   messagesRequestedFor = [];
-  emitCalls.length = 0;
+  clearSignals();
   openQueue();
 
-  checkpointStore.clear();
+  deleteMemoryCheckpoint(CONSOLIDATION_FAILURE_CHECKPOINT_KEY);
 
   // v3 follow-up flag default: off.
 });
@@ -824,7 +795,7 @@ describe("memoryV2ConsolidateJob — non-empty buffer", () => {
 
     await memoryV2ConsolidateJob(makeJob(), CONFIG);
 
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 });
 
@@ -1173,7 +1144,9 @@ describe("memoryV2ConsolidateJob: runtime-owned consumption", () => {
     expect(result.cutoff).toBe(formatBufferTimestamp(now));
     expect(runnerCalls).toBe(0);
     expect(existsSync(lockPath())).toBe(false);
-    expect(checkpointStore.size).toBe(0);
+    expect(
+      getMemoryCheckpoint(CONSOLIDATION_FAILURE_CHECKPOINT_KEY),
+    ).toBeNull();
   });
 
   test("a consume that fails leaves the buffer intact and reports noProgress", async () => {
@@ -1406,8 +1379,8 @@ describe("memoryV2ConsolidateJob — consecutive-failure state", () => {
     lastFailureAt: number;
     kind: string;
   } | null {
-    const raw = checkpointStore.get(CONSOLIDATION_FAILURE_CHECKPOINT_KEY);
-    return raw === undefined
+    const raw = getMemoryCheckpoint(CONSOLIDATION_FAILURE_CHECKPOINT_KEY);
+    return raw === null
       ? null
       : z
           .looseObject({
@@ -1423,7 +1396,7 @@ describe("memoryV2ConsolidateJob — consecutive-failure state", () => {
     lastFailureAt: number,
     kind: "billing" | "transient" = "transient",
   ): void {
-    checkpointStore.set(
+    setMemoryCheckpoint(
       CONSOLIDATION_FAILURE_CHECKPOINT_KEY,
       JSON.stringify({ consecutiveFailures, lastFailureAt, kind }),
     );
@@ -1615,7 +1588,7 @@ describe("memoryV2ConsolidateJob — consecutive-failure state", () => {
   });
 
   test("a corrupt failure-state payload restarts the count at 1 on the next failure", async () => {
-    checkpointStore.set(CONSOLIDATION_FAILURE_CHECKPOINT_KEY, "not-json");
+    setMemoryCheckpoint(CONSOLIDATION_FAILURE_CHECKPOINT_KEY, "not-json");
     runnerImpl = failingRunner();
 
     await memoryV2ConsolidateJob(makeJob(), CONFIG);
@@ -1624,7 +1597,7 @@ describe("memoryV2ConsolidateJob — consecutive-failure state", () => {
   });
 
   test("a payload with an unknown kind restarts the count at 1 on the next failure", async () => {
-    checkpointStore.set(
+    setMemoryCheckpoint(
       CONSOLIDATION_FAILURE_CHECKPOINT_KEY,
       JSON.stringify({
         consecutiveFailures: 7,

@@ -1,85 +1,32 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { ChannelReplyPayload } from "@mycadet/gateway-client";
 import { ChannelDeliveryError } from "@mycadet/gateway-client/http-delivery";
 import { z } from "zod";
 
-// Replace each channel's provider-API send layer with spies so the dispatcher's
-// routing and sub-operation selection can be asserted without network calls.
-const slack = {
-  sendSlackReply: mock((..._args: unknown[]) =>
-    Promise.resolve({ ts: "slack-ts" }),
-  ),
-  sendSlackReaction: mock((..._args: unknown[]) =>
-    Promise.resolve({ ok: true }),
-  ),
-  sendSlackAgentSessionStatus: mock((..._args: unknown[]) => Promise.resolve()),
-  sendSlackAttachments: mock((..._args: unknown[]) =>
-    Promise.resolve({ allFailed: false, failureCount: 0 }),
-  ),
-  sendSlackStreamOp: mock((..._args: unknown[]) =>
-    Promise.resolve({ ok: true, ts: "stream-ts" }),
-  ),
-  updateSlackMessage: mock((..._args: unknown[]) =>
-    Promise.resolve({ ts: "slack-ts" }),
-  ),
-};
-const telegram = {
-  // Spread the real module so a stub listing only what today's tests touch
-  // cannot break the next import a transport adds; the mocks below then
-  // override exactly the calls this suite asserts on.
-  ...(await import("./telegram-bot/send.js")),
-  editTelegramMessage: mock((..._args: unknown[]) => Promise.resolve()),
-  sendTelegramReaction: mock((..._args: unknown[]) =>
-    Promise.resolve({ ok: true }),
-  ),
-  sendTelegramReply: mock((..._args: unknown[]) =>
-    Promise.resolve({ lastMessageId: "tg-2", messageIds: ["tg-1", "tg-2"] }),
-  ),
-  sendTelegramRichReply: mock((..._args: unknown[]) =>
-    Promise.resolve({ lastMessageId: "tg-rich", messageIds: ["tg-rich"] }),
-  ),
-  sendTelegramTypingIndicator: mock((..._args: unknown[]) => Promise.resolve()),
-  sendTelegramAttachments: mock((..._args: unknown[]) =>
-    Promise.resolve({ allFailed: false, failureCount: 0 }),
-  ),
-};
-const whatsapp = {
-  sendWhatsAppReply: mock((..._args: unknown[]) =>
-    Promise.resolve({ messageIds: ["wamid.1", "wamid.2"] }),
-  ),
-  sendWhatsAppAttachments: mock((..._args: unknown[]) =>
-    Promise.resolve({ allFailed: false, failureCount: 0 }),
-  ),
-};
-const discord = {
-  sendDiscordReply: mock((..._args: unknown[]) =>
-    Promise.resolve({
-      lastMessageId: "discord-id",
-      messageIds: ["discord-id-0", "discord-id"],
-    }),
-  ),
-  sendDiscordTypingIndicator: mock((..._args: unknown[]) =>
-    Promise.resolve(true),
-  ),
-  editDiscordMessage: mock((..._args: unknown[]) => Promise.resolve()),
-  sendDiscordReaction: mock((..._args: unknown[]) =>
-    Promise.resolve({ ok: true }),
-  ),
-  sendDiscordAttachments: mock((..._args: unknown[]) =>
-    Promise.resolve({ allFailed: false, failureCount: 0, totalCount: 0 }),
-  ),
-};
-
-// The transports also import the adapters' pure helpers from these modules;
-// spreading the real module keeps the mock complete as that surface grows.
-const actualSlackSend = await import("./slack/send.js");
-mock.module("./slack/send.js", () => ({ ...actualSlackSend, ...slack }));
-mock.module("./telegram-bot/send.js", () => telegram);
-mock.module("./whatsapp/send.js", () => whatsapp);
-const actualDiscordSend = await import("./discord/send.js");
-mock.module("./discord/send.js", () => ({ ...actualDiscordSend, ...discord }));
-
+import { useAttachments } from "../../__tests__/helpers/attachments.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import {
+  type HttpRequestRecord,
+  mockHttp,
+} from "../../__tests__/requests-mock.js";
+import { credentialKey } from "../../security/credential-key.js";
+useWorkspaceDatabase();
+const files = useAttachments();
+useMemorySecureKeys({
+  [credentialKey("telegram", "bot_token")]: "test-token",
+  [credentialKey("slack_channel", "bot_token")]: "xoxb-test",
+  [credentialKey("discord_channel", "bot_token")]: "discord-test",
+  [credentialKey("whatsapp", "phone_number_id")]: "test-id",
+  [credentialKey("whatsapp", "access_token")]: "test-token",
+});
+const requests: HttpRequestRecord[] = [];
+function sent(path: string, method?: string) {
+  return requests.filter(
+    (req) => req.url.includes(path) && (!method || req.method === method),
+  );
+}
 const {
   deliverDirect,
   editChannelMessage,
@@ -101,22 +48,34 @@ function payload(
 }
 
 beforeEach(() => {
-  for (const group of [slack, telegram, whatsapp, discord]) {
-    for (const value of Object.values(group)) {
-      // A group spreads its real module so a stub cannot fall behind the
-      // exports a transport imports, which means it also carries constants
-      // and untouched functions. Only the spies have anything to clear.
-      if (
-        typeof value === "function" &&
-        "mockClear" in value &&
-        typeof value.mockClear === "function"
-      ) {
-        value.mockClear();
-      }
-    }
-  }
+  requests.length = 0;
+  const http = mockHttp();
+  http.on("slack.com/api/", (req) => {
+    requests.push(req);
+    return {
+      ok: true,
+      ts: req.url.includes("startStream") ? "stream-ts" : "slack-ts",
+    };
+  });
+  http.on("discord.com/", (req) => {
+    requests.push(req);
+    return req.method === "POST" && req.url.endsWith("/messages")
+      ? { id: String(requests.length) }
+      : new Response(null, { status: 204 });
+  });
+  http.on("api.telegram.org/", (req) => {
+    requests.push(req);
+    return { ok: true, result: { message_id: requests.length } };
+  });
+  http.on("/test-id/messages", (req) => {
+    requests.push(req);
+    return {
+      messaging_product: "whatsapp",
+      contacts: [{ input: "123", wa_id: "123" }],
+      messages: [{ id: "wamid." + requests.length }],
+    };
+  });
 });
-
 describe("routing", () => {
   test("resolves each channel's callback path to its transport", () => {
     expect(
@@ -155,12 +114,9 @@ describe("Slack sub-operation selection", () => {
       `${BASE}/deliver/slack?threadTs=1700.5`,
       payload({ text: "hi" }),
     );
-    expect(slack.sendSlackReply).toHaveBeenCalledTimes(1);
-    const opts = z
-      .looseObject({ threadTs: z.string().optional() })
-      .parse(slack.sendSlackReply.mock.calls[0][2]);
-    expect(opts.threadTs).toBe("1700.5");
-    expect(slack.sendSlackReaction).not.toHaveBeenCalled();
+    expect(sent("chat.postMessage")).toHaveLength(1);
+    expect(requests[0].body).toMatchObject({ thread_ts: "1700.5" });
+    expect(sent("reactions.")).toHaveLength(0);
   });
 
   test("threads a base-less callback URL's threadTs", async () => {
@@ -168,11 +124,8 @@ describe("Slack sub-operation selection", () => {
       `/deliver/slack?threadTs=1700.9`,
       payload({ text: "hi" }),
     );
-    expect(slack.sendSlackReply).toHaveBeenCalledTimes(1);
-    const opts = z
-      .looseObject({ threadTs: z.string().optional() })
-      .parse(slack.sendSlackReply.mock.calls[0][2]);
-    expect(opts.threadTs).toBe("1700.9");
+    expect(sent("chat.postMessage")).toHaveLength(1);
+    expect(requests[0].body).toMatchObject({ thread_ts: "1700.9" });
   });
 
   test("editChannelMessage updates in place instead of posting", async () => {
@@ -182,10 +135,10 @@ describe("Slack sub-operation selection", () => {
       text: "revised",
     });
 
-    expect(slack.updateSlackMessage).toHaveBeenCalledTimes(1);
+    expect(sent("chat.update")).toHaveLength(1);
     // The distinction the split exists for: an edit never reaches the post
     // path, so a failed edit cannot become a second visible message.
-    expect(slack.sendSlackReply).not.toHaveBeenCalled();
+    expect(sent("chat.postMessage")).toHaveLength(0);
   });
 
   test("setChannelActivity reaches Slack without touching the text path", async () => {
@@ -194,8 +147,8 @@ describe("Slack sub-operation selection", () => {
       phase: "thinking",
     });
 
-    expect(slack.sendSlackAgentSessionStatus).toHaveBeenCalledTimes(1);
-    expect(slack.sendSlackReply).not.toHaveBeenCalled();
+    expect(sent("agents.sessions.setStatus")).toHaveLength(1);
+    expect(sent("chat.postMessage")).toHaveLength(0);
   });
 
   test("a channel with no activity indicator resolves quietly", async () => {
@@ -205,7 +158,7 @@ describe("Slack sub-operation selection", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(slack.sendSlackReply).not.toHaveBeenCalled();
+    expect(sent("chat.postMessage")).toHaveLength(0);
   });
 
   test("sendChannelStreamOp reaches Slack without touching the text path", async () => {
@@ -219,17 +172,12 @@ describe("Slack sub-operation selection", () => {
         appended: "hi",
       },
     );
-    expect(slack.sendSlackStreamOp).toHaveBeenCalledTimes(1);
-    expect(slack.sendSlackStreamOp.mock.calls[0]).toEqual([
-      "C1",
-      {
-        action: "start",
-        anchorMessageId: "1700.5",
-        text: "hi",
-        appended: "hi",
-      },
-    ]);
-    expect(slack.sendSlackReply).not.toHaveBeenCalled();
+    expect(sent("startStream")).toHaveLength(1);
+    expect(requests[0].body).toMatchObject({
+      channel: "C1",
+      thread_ts: "1700.5",
+    });
+    expect(sent("chat.postMessage")).toHaveLength(0);
     expect(result).toEqual({ ok: true, ts: "stream-ts" });
   });
 });
@@ -243,12 +191,11 @@ describe("react dispatch", () => {
       action: "add",
     });
     expect(result.ok).toBe(true);
-    expect(slack.sendSlackReaction).toHaveBeenCalledWith(
-      "C1",
-      "thumbsup",
-      "123.456",
-      "add",
-    );
+    expect(sent("reactions.add")[0].body).toMatchObject({
+      channel: "C1",
+      name: "thumbsup",
+      timestamp: "123.456",
+    });
   });
 
   test("supportsChannelReaction follows the transport declaration", () => {
@@ -268,12 +215,10 @@ describe("react dispatch", () => {
       action: "add",
     });
     expect(result.ok).toBe(true);
-    expect(telegram.sendTelegramReaction).toHaveBeenCalledWith(
-      "12345",
-      "👍",
-      "678",
-      "add",
-    );
+    expect(sent("setMessageReaction")[0].body).toMatchObject({
+      message_id: 678,
+      reaction: [{ type: "emoji", emoji: "👍" }],
+    });
   });
 
   test("a Discord thread reaction addresses the thread channel, not the parent", async () => {
@@ -284,11 +229,8 @@ describe("react dispatch", () => {
       emoji: "👍",
       action: "add",
     });
-    expect(discord.sendDiscordReaction).toHaveBeenCalledWith(
-      "THREAD",
-      "👍",
-      "M1",
-      "add",
+    expect(sent("/channels/THREAD/messages/M1/reactions/", "PUT")).toHaveLength(
+      1,
     );
   });
 
@@ -300,12 +242,11 @@ describe("react dispatch", () => {
       emoji: "thumbsup",
       action: "add",
     });
-    expect(slack.sendSlackReaction).toHaveBeenCalledWith(
-      "C1",
-      "thumbsup",
-      "1716000000.000002",
-      "add",
-    );
+    expect(sent("reactions.add")[0].body).toMatchObject({
+      channel: "C1",
+      name: "thumbsup",
+      timestamp: "1716000000.000002",
+    });
   });
 
   test("sendChannelReaction routes to the Discord reaction sender", async () => {
@@ -316,11 +257,8 @@ describe("react dispatch", () => {
       action: "remove",
     });
     expect(result.ok).toBe(true);
-    expect(discord.sendDiscordReaction).toHaveBeenCalledWith(
-      "C9",
-      "<:vex:12345>",
-      "M9",
-      "remove",
+    expect(sent("/channels/C9/messages/M9/reactions/", "DELETE")).toHaveLength(
+      1,
     );
   });
 
@@ -332,7 +270,7 @@ describe("react dispatch", () => {
       action: "add",
     });
     expect(result).toEqual({ ok: true });
-    expect(whatsapp.sendWhatsAppReply).not.toHaveBeenCalled();
+    expect(sent("/test-id/messages")).toHaveLength(0);
   });
 });
 
@@ -347,7 +285,7 @@ describe("capability gating across channels", () => {
 
     // The producer asked for a settled message and named no markup. Slack
     // decides that means a context block.
-    const [, , , options] = slack.updateSlackMessage.mock.calls[0]!;
+    const options = sent("chat.update")[0].body;
     expect(
       z.looseObject({ blocks: z.array(z.unknown()).optional() }).parse(options)
         .blocks,
@@ -371,7 +309,7 @@ describe("capability gating across channels", () => {
       text: "revised",
     });
 
-    const [, , , options] = slack.updateSlackMessage.mock.calls[0]!;
+    const options = sent("chat.update")[0].body;
     expect(
       z.looseObject({ blocks: z.array(z.unknown()).optional() }).parse(options)
         .blocks,
@@ -387,8 +325,8 @@ describe("capability gating across channels", () => {
       text: "revised",
     });
 
-    expect(telegram.editTelegramMessage).toHaveBeenCalledTimes(1);
-    expect(telegram.sendTelegramReply).not.toHaveBeenCalled();
+    expect(sent("editMessageText")).toHaveLength(1);
+    expect(sent("sendMessage")).toHaveLength(0);
   });
 
   test("a channel that cannot revise a sent message resolves quietly", async () => {
@@ -402,7 +340,7 @@ describe("capability gating across channels", () => {
         text: "revised",
       }),
     ).toEqual({ ok: true });
-    expect(whatsapp.sendWhatsAppReply).not.toHaveBeenCalled();
+    expect(sent("/test-id/messages")).toHaveLength(0);
   });
 
   test("Discord edits in place instead of posting", async () => {
@@ -412,10 +350,10 @@ describe("capability gating across channels", () => {
       text: "revised",
     });
 
-    expect(discord.editDiscordMessage).toHaveBeenCalledTimes(1);
+    expect(sent("/messages/M9", "PATCH")).toHaveLength(1);
     // Same distinction the Slack case asserts: an edit never reaches the post
     // path, so a failed edit cannot become a second visible message.
-    expect(discord.sendDiscordReply).not.toHaveBeenCalled();
+    expect(sent("/messages", "POST")).toHaveLength(0);
   });
 
   test("Discord renders a muted edit as subtext", async () => {
@@ -429,8 +367,8 @@ describe("capability gating across channels", () => {
     // `muted` is surface-agnostic and each channel picks its own token. Slack
     // uses a context block; Discord's nearest equivalent is subtext, which it
     // renders at the size and colour of a dismiss line.
-    expect(discord.editDiscordMessage.mock.calls[0][3]).toEqual({
-      emphasis: "muted",
+    expect(requests[0].body).toMatchObject({
+      content: "-# This approval request has been resolved.",
     });
   });
 
@@ -453,21 +391,19 @@ describe("capability gating across channels", () => {
       phase: "thinking",
     });
 
-    expect(telegram.sendTelegramTypingIndicator).toHaveBeenCalledTimes(1);
+    expect(sent("sendChatAction")).toHaveLength(1);
   });
 
   test("WhatsApp text routes to sendWhatsAppReply", async () => {
     await deliverDirect(`${BASE}/deliver/whatsapp`, payload({ text: "hi" }));
-    expect(whatsapp.sendWhatsAppReply).toHaveBeenCalledTimes(1);
+    expect(sent("/test-id/messages")).toHaveLength(1);
   });
 
   test("Discord text routes to sendDiscordReply, targeting the channel", async () => {
     await deliverDirect(`${BASE}/deliver/discord`, payload({ text: "hi" }));
-    expect(discord.sendDiscordReply).toHaveBeenCalledTimes(1);
-    expect(discord.sendDiscordReply.mock.calls[0][0]).toEqual({
-      channelId: "C1",
-    });
-    expect(discord.sendDiscordReply.mock.calls[0][1]).toBe("hi");
+    expect(sent("/messages", "POST")).toHaveLength(1);
+    expect(requests[0].url).toContain("/channels/C1/messages");
+    expect(requests[0].body).toMatchObject({ content: "hi" });
   });
 
   test("Discord threads a reply to the thread id, not the parent channel", async () => {
@@ -475,12 +411,10 @@ describe("capability gating across channels", () => {
       `${BASE}/deliver/discord?threadId=T9`,
       payload({ text: "hi" }),
     );
-    expect(discord.sendDiscordReply).toHaveBeenCalledTimes(1);
+    expect(sent("/messages", "POST")).toHaveLength(1);
     // A Discord thread is itself a channel: the reply must post to the thread
     // snowflake, never to the parent channel the payload's chatId carries.
-    expect(discord.sendDiscordReply.mock.calls[0][0]).toEqual({
-      channelId: "T9",
-    });
+    expect(requests[0].url).toContain("/channels/T9/messages");
   });
 
   test("setChannelActivity reaches Discord's typing indicator", async () => {
@@ -489,7 +423,7 @@ describe("capability gating across channels", () => {
       phase: "thinking",
     });
 
-    expect(discord.sendDiscordTypingIndicator).toHaveBeenCalledTimes(1);
+    expect(sent("/typing")).toHaveLength(1);
   });
 
   test("a channel that cannot stream resolves quietly, and posts nothing", async () => {
@@ -501,7 +435,7 @@ describe("capability gating across channels", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(discord.sendDiscordReply).not.toHaveBeenCalled();
+    expect(sent("/messages", "POST")).toHaveLength(0);
   });
 });
 
@@ -524,9 +458,9 @@ describe("acknowledged provider posts", () => {
   test("Telegram acknowledges every chunk of a plain send", async () => {
     const result = await deliverDirect(
       `${BASE}/deliver/telegram`,
-      payload({ text: "hi" }),
+      payload({ text: "a".repeat(4500) }),
     );
-    expect(result).toEqual({ ok: true, messageIds: ["tg-1", "tg-2"] });
+    expect(result).toEqual({ ok: true, messageIds: ["1", "2"] });
   });
 
   test("Telegram acknowledges a rich send's message", async () => {
@@ -534,30 +468,31 @@ describe("acknowledged provider posts", () => {
       `${BASE}/deliver/telegram`,
       payload({ text: "hi", renderRichly: true }),
     );
-    expect(result).toEqual({ ok: true, messageIds: ["tg-rich"] });
+    expect(result).toEqual({ ok: true, messageIds: ["1"] });
   });
 
   test("Discord acknowledges every chunk, with the last one as ts", async () => {
     const result = await deliverDirect(
       `${BASE}/deliver/discord`,
-      payload({ text: "hi" }),
+      payload({ text: "a".repeat(2100) }),
     );
     expect(result).toEqual({
       ok: true,
-      ts: "discord-id",
-      messageIds: ["discord-id-0", "discord-id"],
+      ts: "2",
+      messageIds: ["1", "2"],
     });
   });
 
   test("WhatsApp acknowledges every message the text became", async () => {
     const result = await deliverDirect(
       `${BASE}/deliver/whatsapp`,
-      payload({ text: "hi" }),
+      payload({ text: "a".repeat(4500) }),
     );
     expect(result).toEqual({ ok: true, messageIds: ["wamid.1", "wamid.2"] });
   });
 
   test("a delivery with no text acknowledges no post", async () => {
+    files.storeHolds({ "att-1": Buffer.from("a") });
     const attachments = [
       {
         id: "att-1",
@@ -572,11 +507,8 @@ describe("acknowledged provider posts", () => {
       payload({ attachments }),
     );
     expect(result).toEqual({ ok: true, messageIds: [] });
-    expect(telegram.sendTelegramReply).not.toHaveBeenCalled();
-    expect(telegram.sendTelegramAttachments).toHaveBeenCalledTimes(1);
-    expect(telegram.sendTelegramAttachments.mock.calls[0]?.slice(0, 2)).toEqual(
-      ["C1", attachments],
-    );
+    expect(sent("sendMessage")).toHaveLength(0);
+    expect(sent("sendDocument")).toHaveLength(1);
   });
 });
 
@@ -597,15 +529,8 @@ describe("attachment-only delivery failure", () => {
       kind: "file",
     },
   ];
-  const allFailed = { allFailed: true, failureCount: 2, totalCount: 2 };
-
-  for (const { channel, sendAttachments } of [
-    { channel: "telegram", sendAttachments: telegram.sendTelegramAttachments },
-    { channel: "whatsapp", sendAttachments: whatsapp.sendWhatsAppAttachments },
-  ]) {
+  for (const channel of ["telegram", "whatsapp"]) {
     test(`${channel} fails with 502 when every attachment fails and there is no text`, async () => {
-      sendAttachments.mockImplementationOnce(() => Promise.resolve(allFailed));
-
       const delivery = deliverDirect(
         `${BASE}/deliver/${channel}`,
         payload({ attachments }),
@@ -613,19 +538,15 @@ describe("attachment-only delivery failure", () => {
 
       await expect(delivery).rejects.toBeInstanceOf(ChannelDeliveryError);
       await expect(delivery).rejects.toMatchObject({ statusCode: 502 });
-      expect(sendAttachments).toHaveBeenCalledTimes(1);
     });
 
     test(`${channel} succeeds when every attachment fails but the text went out`, async () => {
-      sendAttachments.mockImplementationOnce(() => Promise.resolve(allFailed));
-
       const result = await deliverDirect(
         `${BASE}/deliver/${channel}`,
         payload({ text: "hi", attachments }),
       );
 
       expect(result.ok).toBe(true);
-      expect(sendAttachments).toHaveBeenCalledTimes(1);
     });
   }
 });

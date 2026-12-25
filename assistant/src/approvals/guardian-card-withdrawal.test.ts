@@ -1,31 +1,26 @@
-import {
-  afterAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import {
   bridgeState,
   useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import type { AssistantEvent } from "../api/index.js";
 import * as surfaces from "../daemon/conversation-surfaces.js";
 import {
   recordApprovalCardDelivery,
   recordGuardianRequestDeliveries,
 } from "../notifications/guardian-delivery-recorder.js";
+import { getMessageById } from "../persistence/conversation-crud.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { withdrawGuardianRequestCards } from "./guardian-card-withdrawal.js";
+
 const requests = useApprovalCardRequests();
 
-import { mockHttp } from "../__tests__/requests-mock.js";
 function rejectKeyboardEdit() {
   let attempts = 0;
   mockHttp().on("/editMessageReplyMarkup", () =>
@@ -898,40 +893,15 @@ setBroadcastOverrideForTesting((msg: AssistantEvent) => {
   broadcasts.push(msg);
 });
 
-// Stand in for the messages table: `markSurfaceCompleted` scans it for the
-// block carrying the surface id and writes the patched content back.
-let rows: Array<{
-  id: string;
-  conversationId: string;
-  role: string;
-  content: unknown;
-  createdAt: number;
-  metadata: string | null;
-}> = [];
-
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  getMessages: (conversationId: string) =>
-    rows.filter((r) => r.conversationId === conversationId),
-  updateMessageContent: (id: string, content: string) => {
-    const row = rows.find((r) => r.id === id);
-    if (row) {
-      row.content = JSON.parse(content);
-    }
-  },
-}));
-
 const { renderHistoryContent } = await import("../daemon/handlers/shared.js");
 
 const CONVERSATION_ID = "conv-rehydration-1";
 
 /** The three-button trust decision card as it is first persisted. */
 function seedUndecidedCard(requestId: string): void {
-  rows = [
+  seedHistory(CONVERSATION_ID, [
     {
       id: "msg-card",
-      conversationId: CONVERSATION_ID,
       role: "assistant",
       content: [
         {
@@ -958,15 +928,13 @@ function seedUndecidedCard(requestId: string): void {
           ],
         },
       ],
-      createdAt: 0,
-      metadata: null,
     },
-  ];
+  ]);
 }
 
 /** The surface a returning client reads off the rehydrated history row. */
 function rehydratedSurface() {
-  const row = rows.find((r) => r.id === "msg-card")!;
+  const row = getMessageById("msg-card")!;
   return renderHistoryContent(row.content).surfaces[0];
 }
 

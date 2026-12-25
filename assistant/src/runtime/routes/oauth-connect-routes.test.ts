@@ -38,54 +38,12 @@ mock.module("../../oauth/connect-orchestrator.js", () => ({
   },
 }));
 
-// ── Mock oauth-store so handleOAuthConnectStart can run without a seeded DB ──
-type MockProviderRow = {
-  authorizeUrl?: string;
-  requiresClientSecret?: boolean;
-  [key: string]: unknown;
-};
+import { eq } from "drizzle-orm";
 
-const DEFAULT_PROVIDER: MockProviderRow = {
-  authorizeUrl: "https://accounts.google.com/o/oauth2/auth",
-  requiresClientSecret: false,
-};
-
-let mockGetProvider: (service: string) => MockProviderRow | undefined = () =>
-  DEFAULT_PROVIDER;
-let mockGetAppByProviderAndClientId: (
-  service: string,
-  clientId: string,
-) => Record<string, unknown> | undefined = (_service, clientId) => ({
-  id: "test-app-id",
-  provider: "google",
-  clientId,
-});
-let mockGetMostRecentAppByProvider: (
-  service: string,
-) => Record<string, unknown> | undefined = () => ({
-  id: "test-app-id",
-  provider: "google",
-  clientId: "default-client-id",
-});
-let mockGetAppClientSecret: (
-  row: Record<string, unknown>,
-) => Promise<string | undefined> = async () => undefined;
-
-mock.module("../../oauth/oauth-store.js", () => ({
-  getProvider: (service: string) => mockGetProvider(service),
-  getAppByProviderAndClientId: (service: string, clientId: string) =>
-    mockGetAppByProviderAndClientId(service, clientId),
-  getMostRecentAppByProvider: (service: string) =>
-    mockGetMostRecentAppByProvider(service),
-  getAppClientSecret: (row: Record<string, unknown>) =>
-    mockGetAppClientSecret(row),
-}));
-
-// NOTE: Do NOT mock oauth-connect-state — use the real module so we can
-// verify state transitions via getOAuthConnectState.
-
-// ── Import SUT after mocks ─────────────────────────────────────────────────────
-
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { oauthApps, oauthProviders } from "../../persistence/schema/oauth.js";
+const { app, keys, seedProvider } = useOAuthConnections();
 const { ROUTES } = await import("./oauth-connect-routes.js");
 const { BadRequestError, InternalError, NotFoundError } =
   await import("./errors.js");
@@ -106,20 +64,20 @@ function findRoute(operationId: string) {
 
 describe("oauth-connect-routes", () => {
   beforeEach(() => {
-    // Reset oauth-store mocks to permissive defaults so every test starts
-    // from a clean baseline regardless of what the previous test set.
-    mockGetProvider = () => DEFAULT_PROVIDER;
-    mockGetAppByProviderAndClientId = (_service, clientId) => ({
-      id: "test-app-id",
-      provider: "google",
-      clientId,
-    });
-    mockGetMostRecentAppByProvider = () => ({
-      id: "test-app-id",
-      provider: "google",
-      clientId: "default-client-id",
-    });
-    mockGetAppClientSecret = async () => undefined;
+    app("google", "app-google", "my-client-id");
+    app("github", "app-github", "explicit-client-id");
+    keys["oauth_app/app-google/client_secret"] = "secret";
+    seedProvider("slack_channel");
+    getDb()
+      .update(oauthProviders)
+      .set({ authorizeUrl: "urn:manual-token" })
+      .where(eq(oauthProviders.provider, "slack_channel"))
+      .run();
+    getDb()
+      .update(oauthProviders)
+      .set({ requiresClientSecret: 1 })
+      .where(eq(oauthProviders.provider, "github"))
+      .run();
   });
 
   describe("POST internal/oauth/connect/start", () => {
@@ -232,7 +190,6 @@ describe("oauth-connect-routes", () => {
     });
 
     test("unknown provider throws NotFoundError", async () => {
-      mockGetProvider = () => undefined;
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -248,10 +205,7 @@ describe("oauth-connect-routes", () => {
       // Codex/Devin finding on PR #30251: the manual-token check used to live
       // inside `if (!clientId)`, so callers passing `--client-id` for a
       // manual-token provider (e.g. slack_channel, telegram) bypassed it.
-      mockGetProvider = () => ({
-        authorizeUrl: "urn:manual-token",
-        requiresClientSecret: false,
-      });
+
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -264,10 +218,6 @@ describe("oauth-connect-routes", () => {
     });
 
     test("manual-token provider rejected when no clientId is supplied", async () => {
-      mockGetProvider = () => ({
-        authorizeUrl: "urn:manual-token",
-        requiresClientSecret: false,
-      });
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -282,7 +232,7 @@ describe("oauth-connect-routes", () => {
       // Devin finding on PR #30251: the explicit-clientId branch used to
       // silently continue when getAppByProviderAndClientId returned null,
       // letting orchestrateOAuthConnect fail later with a less helpful error.
-      mockGetAppByProviderAndClientId = () => undefined;
+
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -295,7 +245,7 @@ describe("oauth-connect-routes", () => {
     });
 
     test("no clientId and no registered app throws BadRequestError", async () => {
-      mockGetMostRecentAppByProvider = () => undefined;
+      getDb().delete(oauthApps).run();
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -310,11 +260,7 @@ describe("oauth-connect-routes", () => {
       // Devin finding on PR #30251: requiresClientSecret was only checked
       // inside the `!clientId` branch. Hoisting it ensures explicit-clientId
       // callers also fail fast with an actionable error.
-      mockGetProvider = () => ({
-        authorizeUrl: "https://accounts.example.com/o/oauth2/auth",
-        requiresClientSecret: true,
-      });
-      mockGetAppClientSecret = async () => undefined;
+
       await expect(
         findRoute("internal_oauth_connect_start").handler({
           body: {
@@ -327,11 +273,7 @@ describe("oauth-connect-routes", () => {
     });
 
     test("explicit clientId + stored secret succeeds without caller-supplied secret", async () => {
-      mockGetProvider = () => ({
-        authorizeUrl: "https://accounts.example.com/o/oauth2/auth",
-        requiresClientSecret: true,
-      });
-      mockGetAppClientSecret = async () => "stored-secret-from-keyring";
+      keys["oauth_app/app-github/client_secret"] = "stored-secret-from-keyring";
       const result = await findRoute("internal_oauth_connect_start").handler({
         body: {
           service: "github",

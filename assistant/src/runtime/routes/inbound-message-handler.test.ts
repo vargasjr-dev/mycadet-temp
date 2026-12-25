@@ -1,3 +1,9 @@
+import {
+  clearSignals,
+  recordedSignals,
+} from "../../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 import type { SQLQueryBindings } from "bun:sqlite";
 import {
   afterAll,
@@ -4621,21 +4627,7 @@ describe("Slack thread backfill", () => {
 });
 
 describe("inbound routing and trust", () => {
-  const emitSignalCalls: Array<Record<string, unknown>> = [];
-  beforeAll(() => {
-    mock.module("../../notifications/emit-signal.js", () => ({
-      emitNotificationSignal: async (params: Record<string, unknown>) => {
-        emitSignalCalls.push(params);
-        return {
-          signalId: "mock-signal-id",
-          deduplicated: false,
-          dispatched: true,
-          reason: "mock",
-          deliveryResults: [],
-        };
-      },
-    }));
-  });
+  beforeAll(() => {});
 
   // Guardian resolution: serve a cadet anchor so guardian access requests can
   // bind a principal (creation requires one for decisionable kinds).
@@ -4675,7 +4667,7 @@ describe("inbound routing and trust", () => {
       db.run("DELETE FROM external_conversation_bindings");
       db.run("DELETE FROM contact_channels");
       db.run("DELETE FROM contacts");
-      emitSignalCalls.length = 0;
+      clearSignals();
       gatewayGuardians = [];
 
       const principalId = `cadet-principal-${crypto.randomUUID()}`;
@@ -4798,7 +4790,7 @@ describe("inbound routing and trust", () => {
       expect(requests[0].questionText).toContain("was admitted");
       expect(requests[0].status).toBe("pending");
 
-      const signal = emitSignalCalls.find(
+      const signal = recordedSignals().find(
         (call) => call.sourceEventName === "ingress.access_request",
       );
       expect(signal).toBeDefined();
@@ -4874,7 +4866,7 @@ describe("inbound routing and trust", () => {
       expect(requests).toHaveLength(1);
       expect(requests[0].questionText).toContain("requesting access");
 
-      const signal = emitSignalCalls.find(
+      const signal = recordedSignals().find(
         (call) => call.sourceEventName === "ingress.access_request",
       );
       expect(signal).toBeDefined();
@@ -5338,7 +5330,7 @@ describe("inbound routing and trust", () => {
         guardianPrincipalId: "guardian-principal",
         verifiedVia: "bootstrap",
       });
-      emitSignalCalls.length = 0;
+      clearSignals();
       deliverReplyCalls.length = 0;
     }
 
@@ -5426,7 +5418,7 @@ describe("inbound routing and trust", () => {
         expect(json.reason).toBe("member_revoked");
         expect(json.verificationSessionId).toBeUndefined();
         expect(findActiveSession("slack")).toBeNull();
-        expect(emitSignalCalls.length).toBe(0);
+        expect(recordedSignals().length).toBe(0);
       });
 
       test("a left-unverified Slack contact is re-challenged when it messages on a trust-gated channel", async () => {
@@ -5456,7 +5448,7 @@ describe("inbound routing and trust", () => {
         expect(json.reason).toBe("verification_challenge_sent");
         expect(json.verificationSessionId).toBeDefined();
         expect(findActiveSession("slack")).not.toBeNull();
-        expect(emitSignalCalls.length).toBe(1);
+        expect(recordedSignals().length).toBe(1);
       });
 
       test("verification session is identity-bound to the Slack user", async () => {
@@ -5493,11 +5485,11 @@ describe("inbound routing and trust", () => {
         await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
 
         // Guardian should have been notified
-        expect(emitSignalCalls.length).toBe(1);
-        expect(emitSignalCalls[0].sourceEventName).toBe(
+        expect(recordedSignals().length).toBe(1);
+        expect(recordedSignals()[0].sourceEventName).toBe(
           "ingress.access_request",
         );
-        expect(emitSignalCalls[0].sourceChannel).toBe("slack");
+        expect(recordedSignals()[0].sourceChannel).toBe("slack");
       });
 
       test("duplicate challenge is not sent when session already exists", async () => {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import {
   clearSignals,
+  recordedSignals,
   seedAttention,
   seedSignalAt,
   useBackgroundTool,
@@ -15,7 +16,6 @@ import type {
 import { initializeDb } from "../persistence/db-init.js";
 import type { SubagentRecord } from "../persistence/subagent-store.js";
 import { getLogger } from "../util/logger.js";
-import type { EmitSignalParams } from "./emit-signal.js";
 
 await initializeDb();
 
@@ -37,7 +37,7 @@ let recipient: string | undefined = "principal-owner";
 let visible = false;
 let lookupBarrier: (() => Promise<void>) | undefined;
 let deferredLookup: "recipient" | "presence" = "recipient";
-const signals: EmitSignalParams[] = [];
+
 let resultRows: MessageRow[] = [];
 
 const { startTool, stopTool } = useBackgroundTool(conversationId);
@@ -72,11 +72,6 @@ mock.module("../persistence/subagent-store.js", () => ({
     pending ? [{ ...task, status: "running" }] : [],
 }));
 
-mock.module("./emit-signal.js", () => ({
-  emitNotificationSignal: async (signal: EmitSignalParams) => {
-    signals.push(signal);
-  },
-}));
 mock.module("./resolve-visible-in-source.js", () => ({
   resolveCompletionRecipientPrincipalId: async () => {
     if (deferredLookup === "recipient") {
@@ -241,7 +236,6 @@ beforeEach(() => {
   });
   rows.clear();
   siblingTasks.clear();
-  signals.length = 0;
   pending = false;
   queued = false;
   clearSignals();
@@ -343,8 +337,8 @@ describe("background result ownership", () => {
 
       await emit({ userMessageId: "batch-final" });
 
-      expect(signals).toHaveLength(1);
-      expect(signals[0]).toMatchObject({
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      expect(recordedSignals("activity.complete")[0]).toMatchObject({
         dedupeKey: `activity.complete:${conversationId}:subagent:${task.id}`,
         contextPayload: { requestedMessage: "The completed portion is ready." },
       });
@@ -359,7 +353,7 @@ describe("background result ownership", () => {
 
       await emit({ userMessageId: "batch-final" });
 
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
 
@@ -377,7 +371,7 @@ describe("background result ownership", () => {
 
       await emit({ userMessageId: "batch-final" });
 
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
 
@@ -397,7 +391,7 @@ describe("background result ownership", () => {
     });
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
 
   test.each([{}, { userMessageChannel: "slack" }, { voiceSessionTurn: true }])(
@@ -412,7 +406,7 @@ describe("background result ownership", () => {
         assistantMessageId: "later-result",
       });
 
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
 
@@ -423,7 +417,7 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
 
     finishSiblingCommand("failed");
     await emit({
@@ -431,10 +425,10 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(1);
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "The completed portion is ready.",
-    );
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("The completed portion is ready.");
   });
 
   test("internal members preserve their shared batch result across history pages", async () => {
@@ -458,8 +452,8 @@ describe("background result ownership", () => {
 
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(1);
-    expect(signals[0].dedupeKey).toBe(
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
       `activity.complete:${conversationId}:subagent:${task.id}`,
     );
   });
@@ -470,12 +464,12 @@ describe("background result ownership", () => {
       batchSuccessfulResultWithSibling(status);
       queued = true;
       await emit({ userMessageId: "batch-final" });
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
       queued = false;
       await emit({ userMessageId: "batch-final" });
 
-      expect(signals).toHaveLength(1);
-      expect(signals[0]).toMatchObject({
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      expect(recordedSignals("activity.complete")[0]).toMatchObject({
         dedupeKey: `activity.complete:${conversationId}:subagent:${task.id}`,
         contextPayload: {
           requestedMessage: "The completed portion is ready.",
@@ -510,8 +504,8 @@ describe("background result ownership", () => {
 
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(1);
-    expect(signals[0].dedupeKey).toBe(
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
       `activity.complete:${conversationId}:tool:tool-success`,
     );
   });
@@ -532,7 +526,7 @@ describe("background result ownership", () => {
         assistantMessageId: "later-result",
       });
 
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
 
@@ -543,17 +537,17 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
     finishSiblingCommand("cancelled", true);
     await emit({
       userMessageId: "later-trigger",
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(1);
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "The completed portion is ready.",
-    );
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("The completed portion is ready.");
   });
 
   test("a successful final batch member keeps sole ownership of the shared result", async () => {
@@ -570,8 +564,8 @@ describe("background result ownership", () => {
 
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(1);
-    expect(signals[0].dedupeKey).toBe(
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
       `activity.complete:${conversationId}:tool:tool-batch-final`,
     );
   });
@@ -591,7 +585,7 @@ describe("background result ownership", () => {
 
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
 
   test.each([undefined, "missing-target", "trigger", 123])(
@@ -605,7 +599,7 @@ describe("background result ownership", () => {
 
       await emit({ userMessageId: "batch-final" });
 
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
 
@@ -645,7 +639,7 @@ describe("background result ownership", () => {
       ...(reason === "scheduled owner" ? { cronRunId: "run-scheduled" } : {}),
     });
 
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
 
   test("keeps a batch result association across a history page boundary", async () => {
@@ -669,8 +663,8 @@ describe("background result ownership", () => {
 
     await emit({ userMessageId: "batch-final" });
 
-    expect(signals).toHaveLength(1);
-    expect(signals[0].dedupeKey).toBe(
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
       `activity.complete:${conversationId}:subagent:${task.id}`,
     );
   });
@@ -680,8 +674,8 @@ describe("background result ownership", () => {
     async (channel) => {
       setExternalOrigin(channel);
       await emit();
-      expect(signals).toHaveLength(1);
-      expect(signals[0]).toMatchObject({
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      expect(recordedSignals("activity.complete")[0]).toMatchObject({
         contextPayload: {
           requestedMessage: "Here are the completed findings.",
           completion: {
@@ -713,13 +707,14 @@ describe("background result ownership", () => {
       });
       setExternalOrigin(channel);
       await emit();
-      expect(signals).toHaveLength(1);
-      expect(signals[0].dedupeKey).toBe(
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
         `activity.complete:${conversationId}:tool:tool-123`,
       );
-      expect(signals[0].contextPayload?.requestedMessage).toBe(
-        "Here are the completed findings.",
-      );
+      expect(
+        recordedSignals("activity.complete")[0].contextPayload
+          ?.requestedMessage,
+      ).toBe("Here are the completed findings.");
     },
   );
 
@@ -729,25 +724,26 @@ describe("background result ownership", () => {
       voiceSessionTurn: true,
     });
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test.each(["failed", "cancelled"] as const)(
     "recovers a deferred successful child result when the last command is %s",
     async (status) => {
       startTool();
       await emit();
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
       stopTool();
       finishSiblingCommand(status);
       await emit({
         userMessageId: "later-trigger",
         assistantMessageId: "later-result",
       });
-      expect(signals).toHaveLength(1);
-      expect(signals[0].contextPayload?.requestedMessage).toBe(
-        "Here are the completed findings.",
-      );
-      expect(signals[0].dedupeKey).toBe(
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      expect(
+        recordedSignals("activity.complete")[0].contextPayload
+          ?.requestedMessage,
+      ).toBe("Here are the completed findings.");
+      expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
         `activity.complete:${conversationId}:subagent:${task.id}`,
       );
     },
@@ -757,7 +753,7 @@ describe("background result ownership", () => {
     async (deliveryContext) => {
       pending = true;
       await emit();
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
       pending = false;
       const sibling = {
         ...task,
@@ -792,10 +788,10 @@ describe("background result ownership", () => {
       });
 
       if (deliveryContext === "parent") {
-        expect(signals).toHaveLength(0);
+        expect(recordedSignals("activity.complete")).toHaveLength(0);
       } else {
-        expect(signals).toHaveLength(1);
-        expect(signals[0]).toMatchObject({
+        expect(recordedSignals("activity.complete")).toHaveLength(1);
+        expect(recordedSignals("activity.complete")[0]).toMatchObject({
           dedupeKey: `activity.complete:${conversationId}:subagent:${task.id}`,
           contextPayload: {
             requestedMessage: "Here are the completed findings.",
@@ -810,10 +806,10 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "Here are the completed findings.",
-    );
-    signals.length = 0;
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("Here are the completed findings.");
+    clearSignals();
     rows.delete("later-result");
     attention.latestAssistantMessageId = "result";
     attention.latestAssistantMessageAt = startedAt + 200;
@@ -822,7 +818,7 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(1);
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
   });
   test("a successful result viewed before the last failure is not reannounced", async () => {
     finishSiblingCommand("failed");
@@ -831,7 +827,7 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("a later user request ends recovery of earlier completion results", async () => {
     rows.set("new-request", row("new-request", "user", "Another request", 250));
@@ -840,7 +836,7 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("recovery preserves explicit delivery and quiet decisions", async () => {
     finishSiblingCommand("failed");
@@ -849,7 +845,7 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("a failed synthesis of a successful task is not a recoverable result", async () => {
     const metadata = JSON.parse(rows.get("trigger")!.metadata!);
@@ -859,7 +855,7 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("recovery includes successful output written in the same millisecond as the next trigger", async () => {
     finishSiblingCommand("failed");
@@ -868,7 +864,7 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(1);
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
   });
   test("recovers a successful result across history pages", async () => {
     for (let index = 0; index < 210; index++) {
@@ -888,10 +884,10 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals).toHaveLength(1);
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "Here are the completed findings.",
-    );
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("Here are the completed findings.");
   });
   test("a final failed child continuation flushes a successful sibling", async () => {
     finishSiblingCommand("failed");
@@ -908,10 +904,10 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(1);
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "Here are the completed findings.",
-    );
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("Here are the completed findings.");
   });
   test("a standalone card cannot become an earlier task's recovered result", async () => {
     rows.set(
@@ -925,9 +921,9 @@ describe("background result ownership", () => {
       userMessageId: "later-trigger",
       assistantMessageId: "later-result",
     });
-    expect(signals[0].contextPayload?.requestedMessage).toBe(
-      "Here are the completed findings.",
-    );
+    expect(
+      recordedSignals("activity.complete")[0].contextPayload?.requestedMessage,
+    ).toBe("Here are the completed findings.");
   });
   test("a newer human prompt prevents a stale wake from recovering an old result", async () => {
     finishSiblingCommand("failed");
@@ -937,15 +933,15 @@ describe("background result ownership", () => {
       assistantMessageId: undefined,
       recoverOnly: true,
     });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("queued continuations settle before the parent announces completion", async () => {
     queued = true;
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
     queued = false;
     await emit();
-    expect(signals).toHaveLength(1);
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
   });
 
   test("a long continuation still recognizes its early successful message delivery", async () => {
@@ -977,14 +973,14 @@ describe("background result ownership", () => {
 
     await emit();
 
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
 
   test("delegated result uses its parent's persisted copy and stable task identity", async () => {
     await emit();
     await emit();
-    expect(signals).toHaveLength(2);
-    expect(signals[0]).toMatchObject({
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
+    expect(recordedSignals("activity.complete")[0]).toMatchObject({
       sourceEventName: "activity.complete",
       sourceContextId: conversationId,
       dedupeKey: `activity.complete:${conversationId}:subagent:${task.id}`,
@@ -998,37 +994,41 @@ describe("background result ownership", () => {
         },
       },
     });
-    expect(signals[1].dedupeKey).toBe(signals[0].dedupeKey);
-    expect(JSON.stringify(signals[0])).not.toContain("INTERNAL WAKE TEXT");
+
+    expect(
+      JSON.stringify(recordedSignals("activity.complete")[0]),
+    ).not.toContain("INTERNAL WAKE TEXT");
   });
   test("presence comes from the shared completion helper", async () => {
     visible = true;
     await emit();
-    expect(signals[0].attentionHints.visibleInSourceNow).toBe(true);
+    expect(
+      recordedSignals("activity.complete")[0].attentionHints.visibleInSourceNow,
+    ).toBe(true);
   });
   test("missing recipient never falls back to public delivery", async () => {
     recipient = undefined;
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test.each(["scheduled", "background"])(
     "%s conversations keep their existing owner",
     async (kind) => {
       conversation.conversationType = kind;
       await emit();
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
   test("scheduled continuations in a standard conversation keep the scheduler owner", async () => {
     await emit({ cronRunId: "run-scheduled" });
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test.each(["failed", "aborted", "running", "interrupted"])(
     "a %s task never earns a success notification",
     async (status) => {
       task.status = status;
       await emit();
-      expect(signals).toHaveLength(0);
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     },
   );
   test("silent forks and explicitly silent tasks stay quiet", async () => {
@@ -1037,18 +1037,18 @@ describe("background result ownership", () => {
     task.isFork = false;
     task.sendResultToUser = false;
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("a fork explicitly shared with the user notifies", async () => {
     task.isFork = true;
     task.sendResultToUser = true;
     await emit();
-    expect(signals).toHaveLength(1);
+    expect(recordedSignals("activity.complete")).toHaveLength(1);
   });
   test("mismatched task parent cannot opt another conversation into completion", async () => {
     task.parentConversationId = "conv-other";
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("ordinary automation and nonterminal updates do not opt in", async () => {
     triggerMetadata({ scripted: true, hidden: true });
@@ -1062,7 +1062,7 @@ describe("background result ownership", () => {
       },
     });
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("ongoing delegated or shell work prevents a premature completion", async () => {
     pending = true;
@@ -1070,7 +1070,7 @@ describe("background result ownership", () => {
     pending = false;
     startTool();
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test("explicit delivery or quiet decision by parent or child suppresses fallback", async () => {
     markNotified(conversationId);
@@ -1078,7 +1078,7 @@ describe("background result ownership", () => {
     clearSignals();
     markNotified(task.conversationId);
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test.each([...externalChannels])(
     "only an acknowledged messaging send suppresses the %s-origin fallback",
@@ -1094,8 +1094,8 @@ describe("background result ownership", () => {
       });
       rows.set(result.id, result);
       await emit();
-      expect(signals).toHaveLength(1);
-      signals.length = 0;
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
+      clearSignals();
       resultRows = [
         {
           ...row("send-result", "user", "", 160),
@@ -1110,18 +1110,18 @@ describe("background result ownership", () => {
         },
       ];
       await emit();
-      expect(signals).toHaveLength(1);
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
       resultRows[0].content = [
         { type: "tool_result", tool_use_id: "send-1", content: "sent" },
       ];
       await emit();
-      expect(signals).toHaveLength(1);
+      expect(recordedSignals("activity.complete")).toHaveLength(1);
     },
   );
   test("a newer result does not reannounce an older continuation", async () => {
     attention.latestAssistantMessageId = "newer-result";
     await emit();
-    expect(signals).toHaveLength(0);
+    expect(recordedSignals("activity.complete")).toHaveLength(0);
   });
   test.each(["completed", "failed", "cancelled"])(
     "background command %s only notifies after successful synthesis",
@@ -1143,12 +1143,16 @@ describe("background result ownership", () => {
         },
       });
       await emit();
-      expect(signals).toHaveLength(status === "completed" ? 1 : 0);
+      expect(recordedSignals("activity.complete")).toHaveLength(
+        status === "completed" ? 1 : 0,
+      );
       if (status === "completed") {
-        expect(signals[0].dedupeKey).toBe(
+        expect(recordedSignals("activity.complete")[0].dedupeKey).toBe(
           `activity.complete:${conversationId}:tool:tool-123`,
         );
-        expect(JSON.stringify(signals[0])).not.toContain("RAW COMMAND OUTPUT");
+        expect(
+          JSON.stringify(recordedSignals("activity.complete")[0]),
+        ).not.toContain("RAW COMMAND OUTPUT");
       }
     },
   );
@@ -1209,7 +1213,7 @@ describe("completion eligibility after asynchronous lookups", () => {
         }
         release.resolve();
         await notification;
-        expect(signals).toHaveLength(0);
+        expect(recordedSignals("activity.complete")).toHaveLength(0);
       });
     }
 
@@ -1240,7 +1244,9 @@ describe("completion eligibility after asynchronous lookups", () => {
       release.resolve();
       await oldNotification;
       expect(
-        signals.map((signal) => signal.contextPayload?.requestedMessage),
+        recordedSignals("activity.complete").map(
+          (signal) => signal.contextPayload?.requestedMessage,
+        ),
       ).toEqual(["The newer result is ready."]);
     });
   }

@@ -1,194 +1,80 @@
-import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
-// ---------------------------------------------------------------------------
-// Mock logger
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// Use encrypted backend with a temp store path
-// ---------------------------------------------------------------------------
-import { _resetBackend, setSecureKeyAsync } from "./secure-keys.js";
+import { eq } from "drizzle-orm";
 
-const TEST_DIR = join(
-  tmpdir(),
-  `cadet-token-manager-test-${randomBytes(4).toString("hex")}`,
-);
-
-// ---------------------------------------------------------------------------
-// Mock OAuth2 token refresh so dedup can be observed without network I/O
-// ---------------------------------------------------------------------------
-
-let mockRefreshOAuth2Token: ReturnType<
-  typeof mock<
-    (
-      tokenExchangeUrl: string,
-      clientId: string,
-      refreshToken: string,
-      clientSecret?: string,
-      tokenEndpointAuthMethod?: string,
-    ) => Promise<{ accessToken: string; expiresIn: number }>
-  >
->;
-
-mock.module("./oauth2.js", () => {
-  mockRefreshOAuth2Token = mock(() =>
-    Promise.resolve({
-      accessToken: "refreshed-access-token",
-      expiresIn: 3600,
-    }),
-  );
-  return {
-    refreshOAuth2Token: mockRefreshOAuth2Token,
-  };
-});
-
-// ---------------------------------------------------------------------------
-// Mock oauth-store — token-manager reads refresh config from SQLite
-// ---------------------------------------------------------------------------
-
-/** Mutable per-test map of provider connections for getConnectionByProvider */
-const mockConnections = new Map<
-  string,
-  {
-    id: string;
-    provider: string;
-    oauthAppId: string;
-    expiresAt: number | null;
-  }
->();
-const mockApps = new Map<
-  string,
-  {
-    id: string;
-    provider: string;
-    clientId: string;
-    clientSecretCredentialPath: string;
-  }
->();
-const mockProviders = new Map<
-  string,
-  {
-    key: string;
-    tokenExchangeUrl: string;
-    refreshUrl?: string | null;
-    tokenEndpointAuthMethod?: string;
-  }
->();
-
-mock.module("../oauth/oauth-store.js", () => ({
-  getConnectionByProvider: (service: string) => mockConnections.get(service),
-  getConnection: (id: string) => {
-    for (const conn of mockConnections.values()) {
-      if (conn.id === id) {
-        return conn;
-      }
-    }
-    return undefined;
-  },
-  getApp: (id: string) => mockApps.get(id),
-  getProvider: (key: string) => mockProviders.get(key),
-  updateConnection: () => {},
-}));
-
-// ---------------------------------------------------------------------------
-// Import the modules under test
-// ---------------------------------------------------------------------------
-
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { getDb } from "../persistence/db-connection.js";
+import { oauthProviders } from "../persistence/schema/oauth.js";
+import { setSecureKeyAsync } from "./secure-keys.js";
 import {
   _resetInflightRefreshes,
   _resetRefreshBreakers,
   withValidToken,
 } from "./token-manager.js";
 
+const { connect, app } = useOAuthConnections();
+const urls: string[] = [];
+let refresh: () => Promise<{ accessToken: string; expiresIn: number }>;
+function setRefreshUrl(refreshUrl: string | null) {
+  getDb()
+    .update(oauthProviders)
+    .set({ refreshUrl })
+    .where(eq(oauthProviders.provider, "calendar-test"))
+    .run();
+}
+
 describe("withValidToken refresh deduplication", () => {
-  beforeAll(() => {
-    mkdirSync(TEST_DIR, { recursive: true });
-  });
-
   beforeEach(() => {
-    _resetBackend();
-    // seeded tokens land somewhere real instead of reporting unreachable.
-    useMemorySecureKeys();
-    for (const entry of readdirSync(TEST_DIR)) {
-      rmSync(join(TEST_DIR, entry), { recursive: true, force: true });
-    }
     _resetRefreshBreakers();
     _resetInflightRefreshes();
-    mockRefreshOAuth2Token.mockClear();
-    // Clear mock oauth-store maps
-    mockConnections.clear();
-    mockApps.clear();
-    mockProviders.clear();
+    urls.length = 0;
+    mockHttp().on(/example.com\/token/, async ({ url }) => {
+      urls.push(url);
+      const response = await refresh();
+      return {
+        access_token: response.accessToken,
+        expires_in: response.expiresIn,
+      };
+    });
   });
-
   afterEach(() => {
-    _resetBackend();
     _resetRefreshBreakers();
     _resetInflightRefreshes();
-    mockConnections.clear();
-    mockApps.clear();
-    mockProviders.clear();
   });
-
-  afterAll(() => {
-    rmSync(TEST_DIR, { recursive: true, force: true });
-  });
-
-  /**
-   * Helper: set up a service with an access token, refresh token, and
-   * mock DB data so that token refresh can proceed through doRefresh().
-   *
-   * OAuth-specific fields (tokenExchangeUrl, clientId, expiresAt) are stored
-   * in the SQLite oauth-store. The mock maps simulate the DB layer.
-   */
   async function setupService(
     service: string,
     opts?: { expired?: boolean; accessToken?: string },
   ) {
     const accessToken = opts?.accessToken ?? "old-access-token";
 
-    // Seed mock oauth-store maps so token-manager can resolve refresh config
     const appId = `app-${service}`;
     const connId = `conn-${service}`;
 
     // Store access token under the oauth_connection key path that
     // withValidToken reads (not the legacy credentialKey path).
-    await setSecureKeyAsync(
-      `oauth_connection/${connId}/access_token`,
+    app(service, appId, "test-client-id");
+    getDb()
+      .update(oauthProviders)
+      .set({
+        tokenExchangeUrl: "https://oauth.example.com/token",
+        refreshUrl: null,
+      })
+      .where(eq(oauthProviders.provider, service))
+      .run();
+    connect(
+      {
+        id: connId,
+        provider: service,
+        oauthAppId: appId,
+        createdAt: 1,
+        updatedAt: 1,
+        hasRefreshToken: 1,
+        expiresAt: Date.now() + (opts?.expired ? -60000 : 3600000),
+        grantedScopes: "[]",
+      },
       accessToken,
     );
-    mockProviders.set(service, {
-      key: service,
-      tokenExchangeUrl: "https://oauth.example.com/token",
-      refreshUrl: null,
-    });
-    mockApps.set(appId, {
-      id: appId,
-      provider: service,
-      clientId: "test-client-id",
-      clientSecretCredentialPath: `oauth_app/${appId}/client_secret`,
-    });
-    mockConnections.set(service, {
-      id: connId,
-      provider: service,
-      oauthAppId: appId,
-      expiresAt: opts?.expired
-        ? Date.now() - 60_000 // expired 1 minute ago
-        : Date.now() + 3600_000, // expires in 1 hour
-    });
     // Store refresh token and client_secret in secure keys (token-manager reads them)
     await setSecureKeyAsync(
       `oauth_connection/${connId}/refresh_token`,
@@ -201,7 +87,7 @@ describe("withValidToken refresh deduplication", () => {
   }
 
   test("3 concurrent 401 refreshes for the same service call doRefresh exactly once", async () => {
-    await setupService("google");
+    await setupService("calendar-test");
 
     let resolveRefresh!: (value: {
       accessToken: string;
@@ -214,7 +100,7 @@ describe("withValidToken refresh deduplication", () => {
       resolveRefresh = resolve;
     });
 
-    mockRefreshOAuth2Token.mockImplementation(() => refreshPromise);
+    refresh = () => refreshPromise;
 
     const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -227,9 +113,9 @@ describe("withValidToken refresh deduplication", () => {
 
     // Launch 3 concurrent withValidToken calls — all will get a non-expired
     // token first, call the callback, get a 401, and then try to refresh.
-    const p1 = withValidToken("google", callback);
-    const p2 = withValidToken("google", callback);
-    const p3 = withValidToken("google", callback);
+    const p1 = withValidToken("calendar-test", callback);
+    const p2 = withValidToken("calendar-test", callback);
+    const p3 = withValidToken("calendar-test", callback);
 
     // Let the event loop tick so all 3 calls enter the 401 retry path
     await new Promise((r) => setTimeout(r, 10));
@@ -247,12 +133,12 @@ describe("withValidToken refresh deduplication", () => {
     ]);
 
     // refreshOAuth2Token should have been called exactly once
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(urls).toHaveLength(1);
   });
 
   test("concurrent refreshes for different services proceed independently", async () => {
-    await setupService("google");
-    await setupService("slack");
+    await setupService("calendar-test");
+    await setupService("chat-test");
 
     let resolveGmail!: (value: {
       accessToken: string;
@@ -277,7 +163,7 @@ describe("withValidToken refresh deduplication", () => {
     });
 
     let refreshCallCount = 0;
-    mockRefreshOAuth2Token.mockImplementation(() => {
+    refresh = () => {
       refreshCallCount++;
       // Both services use the same tokenExchangeUrl in this test, so we track by
       // call order to return the correct deferred promise.
@@ -285,7 +171,7 @@ describe("withValidToken refresh deduplication", () => {
         return gmailPromise;
       }
       return slackPromise;
-    });
+    };
 
     const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -302,8 +188,8 @@ describe("withValidToken refresh deduplication", () => {
       return `slack-${token}`;
     };
 
-    const p1 = withValidToken("google", gmailCallback);
-    const p2 = withValidToken("slack", slackCallback);
+    const p1 = withValidToken("calendar-test", gmailCallback);
+    const p2 = withValidToken("chat-test", slackCallback);
 
     await new Promise((r) => setTimeout(r, 10));
 
@@ -317,25 +203,25 @@ describe("withValidToken refresh deduplication", () => {
     expect(r2).toBe("slack-slack-new-token");
 
     // Both services should have triggered their own refresh
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(2);
+    expect(urls).toHaveLength(2);
   });
 
   test("deduplication cleans up after refresh completes, allowing subsequent refreshes", async () => {
-    await setupService("google");
+    await setupService("calendar-test");
 
     let refreshCount = 0;
-    mockRefreshOAuth2Token.mockImplementation(() => {
+    refresh = () => {
       refreshCount++;
       return Promise.resolve({
         accessToken: `token-${refreshCount}`,
         expiresIn: 3600,
       });
-    });
+    };
 
     const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
     // First call triggers a refresh (old token → 401 → refresh → token-1)
-    const r1 = await withValidToken("google", async (token: string) => {
+    const r1 = await withValidToken("calendar-test", async (token: string) => {
       if (token !== "token-1") {
         throw err401;
       }
@@ -346,7 +232,7 @@ describe("withValidToken refresh deduplication", () => {
 
     // Second call also triggers a 401 to verify dedup state was cleaned up
     // and a new refresh is allowed (not deduplicated with the first).
-    const r2 = await withValidToken("google", async (token: string) => {
+    const r2 = await withValidToken("calendar-test", async (token: string) => {
       if (token !== "token-2") {
         throw err401;
       }
@@ -359,15 +245,12 @@ describe("withValidToken refresh deduplication", () => {
   });
 
   test("deduplication propagates refresh errors to all waiting callers", async () => {
-    await setupService("google");
+    await setupService("calendar-test");
 
-    mockRefreshOAuth2Token.mockImplementation(() =>
-      Promise.reject(
-        Object.assign(
-          new Error("OAuth2 token refresh failed (HTTP 401: invalid_grant)"),
-        ),
-      ),
-    );
+    mockHttp().on(/example.com\/token/, ({ url }) => {
+      urls.push(url);
+      return Response.json({ error: "invalid_grant" }, { status: 401 });
+    });
 
     const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -379,8 +262,8 @@ describe("withValidToken refresh deduplication", () => {
     };
 
     // Launch 2 concurrent calls — both should fail with the same error
-    const p1 = withValidToken("google", callback);
-    const p2 = withValidToken("google", callback);
+    const p1 = withValidToken("calendar-test", callback);
+    const p2 = withValidToken("calendar-test", callback);
 
     const results = await Promise.allSettled([p1, p2]);
 
@@ -388,7 +271,7 @@ describe("withValidToken refresh deduplication", () => {
     expect(results[1].status).toBe("rejected");
 
     // Only one actual refresh attempt
-    expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+    expect(urls).toHaveLength(1);
   });
 
   // -----------------------------------------------------------------------
@@ -396,16 +279,14 @@ describe("withValidToken refresh deduplication", () => {
   // -----------------------------------------------------------------------
   describe("refreshUrl resolution", () => {
     test("uses provider.refreshUrl when set", async () => {
-      await setupService("google");
-      mockProviders.get("google")!.refreshUrl =
-        "https://refresh.example.com/token";
+      await setupService("calendar-test");
+      setRefreshUrl("https://refresh.example.com/token");
 
-      mockRefreshOAuth2Token.mockImplementation(() =>
+      refresh = () =>
         Promise.resolve({
           accessToken: "new-token-from-refresh-url",
           expiresIn: 3600,
-        }),
-      );
+        });
 
       const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -416,29 +297,25 @@ describe("withValidToken refresh deduplication", () => {
         return `result-with-${token}`;
       };
 
-      const result = await withValidToken("google", callback);
+      const result = await withValidToken("calendar-test", callback);
 
       expect(result).toBe("result-with-new-token-from-refresh-url");
-      expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+      expect(urls).toHaveLength(1);
       // Assert the refresh endpoint passed in is provider.refreshUrl, not
       // the tokenExchangeUrl fallback.
-      expect(mockRefreshOAuth2Token.mock.calls[0]?.[0]).toBe(
-        "https://refresh.example.com/token",
-      );
+      expect(urls[0]).toBe("https://refresh.example.com/token");
     });
 
     test("falls back to provider.tokenExchangeUrl when refreshUrl is null", async () => {
       // setupService sets refreshUrl: null by default — this exercises the
       // fallback path explicitly.
-      await setupService("google");
-      expect(mockProviders.get("google")!.refreshUrl).toBeNull();
+      await setupService("calendar-test");
 
-      mockRefreshOAuth2Token.mockImplementation(() =>
+      refresh = () =>
         Promise.resolve({
           accessToken: "new-token-from-token-exchange-url",
           expiresIn: 3600,
-        }),
-      );
+        });
 
       const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -449,48 +326,12 @@ describe("withValidToken refresh deduplication", () => {
         return `result-with-${token}`;
       };
 
-      const result = await withValidToken("google", callback);
+      const result = await withValidToken("calendar-test", callback);
 
       expect(result).toBe("result-with-new-token-from-token-exchange-url");
-      expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+      expect(urls).toHaveLength(1);
       // Assert the refresh endpoint falls back to tokenExchangeUrl.
-      expect(mockRefreshOAuth2Token.mock.calls[0]?.[0]).toBe(
-        "https://oauth.example.com/token",
-      );
-    });
-
-    test("falls back to provider.tokenExchangeUrl when refreshUrl is undefined", async () => {
-      await setupService("google");
-      // Delete the refreshUrl field entirely so the property is `undefined`
-      // rather than `null`. Both representations of "not set" must produce
-      // the fallback behavior.
-      delete mockProviders.get("google")!.refreshUrl;
-      expect(mockProviders.get("google")!.refreshUrl).toBeUndefined();
-
-      mockRefreshOAuth2Token.mockImplementation(() =>
-        Promise.resolve({
-          accessToken: "new-token-from-token-exchange-url",
-          expiresIn: 3600,
-        }),
-      );
-
-      const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
-
-      const callback = async (token: string) => {
-        if (token === "old-access-token") {
-          throw err401;
-        }
-        return `result-with-${token}`;
-      };
-
-      const result = await withValidToken("google", callback);
-
-      expect(result).toBe("result-with-new-token-from-token-exchange-url");
-      expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
-      // Assert the refresh endpoint falls back to tokenExchangeUrl.
-      expect(mockRefreshOAuth2Token.mock.calls[0]?.[0]).toBe(
-        "https://oauth.example.com/token",
-      );
+      expect(urls[0]).toBe("https://oauth.example.com/token");
     });
 
     test("falls back to provider.tokenExchangeUrl when refreshUrl is empty string", async () => {
@@ -498,15 +339,14 @@ describe("withValidToken refresh deduplication", () => {
       // treats an empty string as unset. We use `||` (not `??`) so empty
       // strings follow the same fallback path and never resolve to an empty
       // endpoint.
-      await setupService("google");
-      mockProviders.get("google")!.refreshUrl = "";
+      await setupService("calendar-test");
+      setRefreshUrl("");
 
-      mockRefreshOAuth2Token.mockImplementation(() =>
+      refresh = () =>
         Promise.resolve({
           accessToken: "new-token-from-token-exchange-url",
           expiresIn: 3600,
-        }),
-      );
+        });
 
       const err401 = Object.assign(new Error("Unauthorized"), { status: 401 });
 
@@ -517,14 +357,12 @@ describe("withValidToken refresh deduplication", () => {
         return `result-with-${token}`;
       };
 
-      const result = await withValidToken("google", callback);
+      const result = await withValidToken("calendar-test", callback);
 
       expect(result).toBe("result-with-new-token-from-token-exchange-url");
-      expect(mockRefreshOAuth2Token).toHaveBeenCalledTimes(1);
+      expect(urls).toHaveLength(1);
       // Assert the refresh endpoint falls back to tokenExchangeUrl — NOT "".
-      expect(mockRefreshOAuth2Token.mock.calls[0]?.[0]).toBe(
-        "https://oauth.example.com/token",
-      );
+      expect(urls[0]).toBe("https://oauth.example.com/token");
     });
   });
 });

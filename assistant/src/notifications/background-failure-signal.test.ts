@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -8,27 +14,12 @@ const capturedStringSchema = z.string();
 
 const presence = useClientPresence();
 
-const emitCalls: Array<Record<string, unknown>> = [];
-mock.module("./emit-signal.js", () => ({
-  emitNotificationSignal: (params: Record<string, unknown>) => {
-    emitCalls.push(params);
-    return Promise.resolve({
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-      pipelineFailed: false,
-    });
-  },
-}));
-
 const { emitBackgroundFailureSignal } =
   await import("./background-failure-signal.js");
 
 describe("emitBackgroundFailureSignal", () => {
   beforeEach(() => {
-    emitCalls.length = 0;
+    clearSignals();
   });
 
   test("carried connection leads the dedupe scope and rides the payload", () => {
@@ -47,8 +38,8 @@ describe("emitBackgroundFailureSignal", () => {
       fallbackProviderScope: "cost-optimized",
     });
 
-    expect(emitCalls).toHaveLength(1);
-    const emitted = emitCalls[0];
+    expect(recordedSignals()).toHaveLength(1);
+    const emitted = recordedSignals()[0];
     expect(emitted.sourceEventName).toBe("activity.failed");
     expect(capturedStringSchema.parse(emitted.dedupeKey)).toMatch(
       /^activity-failed:cause:PROVIDER_BILLING:conn-a:\d{4}-\d{2}-\d{2}$/,
@@ -75,7 +66,7 @@ describe("emitBackgroundFailureSignal", () => {
       fallbackProviderScope: "cost-optimized",
     });
 
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:PROVIDER_RATE_LIMIT:balanced:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -90,7 +81,7 @@ describe("emitBackgroundFailureSignal", () => {
       fallbackProviderScope: "cost-optimized",
     });
 
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:model_provider:cost-optimized:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -104,10 +95,10 @@ describe("emitBackgroundFailureSignal", () => {
       errorMessage: "boom",
     });
 
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:memory\.v2\.sweep:\d{4}-\d{2}-\d{2}$/,
     );
-    expect(emitCalls[0].contextPayload).toMatchObject({
+    expect(recordedSignals()[0].contextPayload).toMatchObject({
       jobName: "memory.v2.sweep",
       errorKind: "exception",
     });
@@ -116,7 +107,7 @@ describe("emitBackgroundFailureSignal", () => {
 
 describe("emitBackgroundFailureSignal source-active suppression", () => {
   beforeEach(() => {
-    emitCalls.length = 0;
+    clearSignals();
     presence.focusedConversationId = null;
   });
 
@@ -136,7 +127,7 @@ describe("emitBackgroundFailureSignal source-active suppression", () => {
 
     emitWithPresence("conv-3");
 
-    expect(emitCalls[0].attentionHints).toMatchObject({
+    expect(recordedSignals()[0].attentionHints).toMatchObject({
       visibleInSourceNow: true,
     });
     expect(presence.reads).toEqual(["web"]);
@@ -147,7 +138,7 @@ describe("emitBackgroundFailureSignal source-active suppression", () => {
 
     emitWithPresence("conv-3");
 
-    expect(emitCalls[0].attentionHints).toMatchObject({
+    expect(recordedSignals()[0].attentionHints).toMatchObject({
       visibleInSourceNow: false,
     });
     expect(presence.reads).toEqual(["web"]);
@@ -171,8 +162,8 @@ describe("emitBackgroundFailureSignal source-active suppression", () => {
       errorMessage: "boom",
     });
 
-    expect(emitCalls).toHaveLength(2);
-    for (const emitted of emitCalls) {
+    expect(recordedSignals()).toHaveLength(2);
+    for (const emitted of recordedSignals()) {
       expect(emitted.attentionHints).toMatchObject({
         visibleInSourceNow: false,
       });

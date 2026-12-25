@@ -10,28 +10,16 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 // ---------------------------------------------------------------------------
 // Mocks — must be defined before importing the module under test
 // ---------------------------------------------------------------------------
-
-const mockGetConversationByKey = mock(
-  (
-    _key: string,
-  ): {
-    conversationId: string;
-  } | null => ({
-    conversationId: "conv-test-123",
-  }),
-);
-
-mock.module("../../persistence/conversation-key-store.js", () => ({
-  getConversationByKey: mockGetConversationByKey,
-  getOrCreateConversation: () => {
-    throw new Error(
-      "getOrCreateConversation must not be called from btw-routes",
-    );
-  },
-}));
+import {
+  getConversationByKey,
+  setConversationKey,
+} from "../../persistence/conversation-key-store.js";
+useWorkspaceDatabase();
 
 const mockAddMessage = mock(() => {});
 
@@ -437,7 +425,6 @@ describe("POST /v1/btw", () => {
   // -- Conversation key resolution --
 
   test("unknown conversationKey falls back to raw key", async () => {
-    mockGetConversationByKey.mockReturnValueOnce(null);
     const session = makeMockSession();
     mockGetOrCreateConversation.mockImplementationOnce(async () => session);
 
@@ -447,7 +434,7 @@ describe("POST /v1/btw", () => {
     });
     await readStream(result);
 
-    expect(mockGetConversationByKey).toHaveBeenCalledWith("greeting-abc123");
+    expect(getConversationByKey("greeting-abc123")).toBeNull();
     // An unmapped key has no real conversation, so the side-chain runs against
     // an ephemeral in-memory conversation with no persisted (sidebar-visible)
     // row.
@@ -460,9 +447,8 @@ describe("POST /v1/btw", () => {
   });
 
   test("known conversationKey resolves to existing conversation ID without the ephemeral flag", async () => {
-    mockGetConversationByKey.mockReturnValueOnce({
-      conversationId: "existing-conv-id",
-    });
+    seedHistory("existing-conv-id", []);
+    setConversationKey("my-conversation-key", "existing-conv-id");
     const session = makeMockSession();
     mockGetOrCreateConversation.mockImplementationOnce(async () => session);
 

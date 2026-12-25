@@ -1,24 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { queuedJobs } from "../../../__tests__/helpers/memory-job-queue.js";
+import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { MessageRole } from "../../../persistence/conversation-crud.js";
-
-// Record enqueues instead of writing job rows — the sweep's scan/gate decision
-// is the unit under test, not the jobs store's coalescing. The enqueue's own
-// recursion/low-yield/user-activity guards are covered by
-// memory-retrospective-enqueue tests; `enqueueDeclines` scripts a declined
-// conversation so the cap accounting can be asserted.
-let enqueueCalls: Array<{ conversationId: string; trigger: string }> = [];
-let enqueueDeclines = new Set<string>();
-mock.module("./memory-retrospective-enqueue.js", () => ({
-  enqueueMemoryRetrospectiveIfEnabled: (args: {
-    conversationId: string;
-    trigger: string;
-  }) => {
-    enqueueCalls.push(args);
-    return !enqueueDeclines.has(args.conversationId);
-  },
-}));
-
+function queuedIds() {
+  return queuedJobs()
+    .filter((job) => job.type === "memory_retrospective")
+    .map((job) => job.payload.conversationId);
+}
 import { eq } from "drizzle-orm";
 
 import {
@@ -72,7 +61,9 @@ function resetTables(): void {
   const db = getDb();
   db.run(`DELETE FROM messages`);
   getMemorySqlite()!.exec(`DELETE FROM memory_retrospective_state`);
-  getMemorySqlite()!.exec(`DELETE FROM memory_jobs`);
+  getMemorySqlite()!.exec(
+    `DROP TRIGGER IF EXISTS decline_job; DELETE FROM memory_jobs`,
+  );
   db.run(`DELETE FROM conversations`);
 }
 
@@ -109,8 +100,9 @@ function insertMessage(
 describe("runRetrospectiveSweep", () => {
   beforeEach(() => {
     resetTables();
-    enqueueCalls = [];
-    enqueueDeclines = new Set();
+    setConfig("memory", {
+      retrospective: { enabled: true, requireUserActivity: false },
+    });
   });
 
   test("never-run conversation with unprocessed messages is swept", async () => {
@@ -119,9 +111,7 @@ describe("runRetrospectiveSweep", () => {
 
     const result = await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([conv.id]);
     expect(result).toEqual({ scanned: 1, enqueued: 1 });
   });
 
@@ -138,7 +128,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
   });
 
   test("conversation stale past the interval with unprocessed messages is swept", async () => {
@@ -153,9 +143,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([conv.id]);
   });
 
   test("conversation whose cursor is caught up is skipped (no unprocessed work)", async () => {
@@ -169,7 +157,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
   });
 
   test("a card-only tail past the cursor does not count as unprocessed work", async () => {
@@ -188,7 +176,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
   });
 
   test("every eligible conversation is examined — a zero-work one does not starve a later one", async () => {
@@ -207,14 +195,14 @@ describe("runRetrospectiveSweep", () => {
 
     const result = await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([{ conversationId: b.id, trigger: "sweep" }]);
+    expect(queuedIds()).toEqual([b.id]);
     expect(result.scanned).toBe(2);
   });
 
   test("no work anywhere is a clean no-op", async () => {
     const result = await runRetrospectiveSweep(makeConfig());
     expect(result).toEqual({ scanned: 0, enqueued: 0 });
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
   });
 
   test("untrusted-actor conversation is never swept, even with unprocessed messages", async () => {
@@ -228,7 +216,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
   });
 
   test("guardian-authored conversation is swept", async () => {
@@ -240,9 +228,7 @@ describe("runRetrospectiveSweep", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([conv.id]);
   });
 
   test("conversation dormant beyond the lookback is not swept — a cold start over deep history enqueues nothing", async () => {
@@ -256,7 +242,7 @@ describe("runRetrospectiveSweep", () => {
 
     const result = await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([]);
+    expect(queuedIds()).toEqual([]);
     expect(result).toEqual({ scanned: 0, enqueued: 0 });
   });
 
@@ -275,8 +261,11 @@ describe("runRetrospectiveSweep", () => {
 
     const result = await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: fresh.id, trigger: "sweep" },
+    expect(queuedIds().sort()).toEqual([
+      "conv-a",
+      "conv-b",
+      "conv-c",
+      fresh.id,
     ]);
     expect(result).toEqual({ scanned: 4, enqueued: 1 });
   });
@@ -294,9 +283,7 @@ describe("runRetrospectiveSweep", () => {
 
     const result = await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([conv.id, conv.id]);
     expect(result).toEqual({ scanned: 1, enqueued: 1 });
   });
 
@@ -316,9 +303,7 @@ describe("runRetrospectiveSweep", () => {
       makeConfig(SWEEP_INTERVAL_MS, 60_000),
     );
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: seen.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([seen.id]);
     expect(result).toEqual({ scanned: 1, enqueued: 1 });
   });
 
@@ -327,15 +312,14 @@ describe("runRetrospectiveSweep", () => {
     insertMessage(declined.id, { createdAt: 1_000 });
     const accepted = createConversation({ id: "conv-b" });
     insertMessage(accepted.id, { createdAt: 1_000 });
-    enqueueDeclines.add(declined.id);
+    getMemorySqlite()!.exec(
+      "CREATE TEMP TRIGGER decline_job BEFORE INSERT ON memory_jobs WHEN json_extract(NEW.payload,'$.conversationId')='conv-a' BEGIN SELECT RAISE(ABORT,'queue unavailable'); END",
+    );
 
     const result = await runRetrospectiveSweep(makeConfig());
 
     // Both conversations reach the funnel; only the accepted one counts.
-    expect(enqueueCalls.map((c) => c.conversationId)).toEqual([
-      declined.id,
-      accepted.id,
-    ]);
+    expect(queuedIds()).toEqual([accepted.id]);
     expect(result).toEqual({ scanned: 2, enqueued: 1 });
   });
 
@@ -350,7 +334,7 @@ describe("runRetrospectiveSweep", () => {
     const result = await runRetrospectiveSweep(makeConfig());
 
     expect(result.enqueued).toBe(SWEEP_MAX_ENQUEUES_PER_PASS);
-    expect(enqueueCalls.length).toBe(SWEEP_MAX_ENQUEUES_PER_PASS);
+    expect(queuedIds().length).toBe(SWEEP_MAX_ENQUEUES_PER_PASS);
   });
 });
 
@@ -418,8 +402,9 @@ describe("listSweepCandidateConversationIds", () => {
 describe("runRetrospectiveSweep: cursor survives a regenerated reply", () => {
   beforeEach(() => {
     resetTables();
-    enqueueCalls = [];
-    enqueueDeclines = new Set();
+    setConfig("memory", {
+      retrospective: { enabled: true, requireUserActivity: false },
+    });
   });
 
   test("a stale conversation whose cursor row was regenerated away is still swept", async () => {
@@ -440,8 +425,6 @@ describe("runRetrospectiveSweep: cursor survives a regenerated reply", () => {
 
     await runRetrospectiveSweep(makeConfig());
 
-    expect(enqueueCalls).toEqual([
-      { conversationId: conv.id, trigger: "sweep" },
-    ]);
+    expect(queuedIds()).toEqual([conv.id]);
   });
 });

@@ -1,3 +1,9 @@
+import {
+  clearSignals,
+  recordedSignals,
+} from "../../../../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 /**
  * Tests for `substrate/sweep-job.ts`.
  *
@@ -62,23 +68,6 @@ const realPluginApi = await import("@mycadet/plugin-api");
 mock.module("@mycadet/plugin-api", () => ({
   ...realPluginApi,
   getConfiguredProvider: async () => providerStub,
-}));
-
-// emitNotificationSignal spy — captures every notification the sweep emits
-// so the failure-path test can assert on `activity.failed` shape and dedupe.
-const emitCalls: Array<Record<string, unknown>> = [];
-
-mock.module("../../../../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: Record<string, unknown>) => {
-    emitCalls.push(params);
-    return {
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-    };
-  },
 }));
 
 // Workspace setup — temp dir per test run, pinned via CADET_WORKSPACE_DIR
@@ -228,7 +217,7 @@ beforeEach(async () => {
   mkdirSync(join(tmpWorkspace, "memory"), { recursive: true });
   providerCalls.length = 0;
   providerStub = null;
-  emitCalls.length = 0;
+  clearSignals();
   // initializeDb runs the full migration chain (hundreds of steps); under
   // parallel CI load it can exceed bun's default 5s hook timeout, so allow more.
 }, 30_000);
@@ -465,8 +454,8 @@ describe("memoryV2SweepJob — recent messages", () => {
     const written = await memoryV2SweepJob(makeJob(), CONFIG);
 
     expect(written).toBe(0);
-    expect(emitCalls).toHaveLength(1);
-    const emitted = emitCalls[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const emitted = recordedSignals()[0]!;
     expect(emitted.sourceEventName).toBe("activity.failed");
     expect(emitted.sourceChannel).toBe("scheduler");
     const day = new Date().toISOString().slice(0, 10);

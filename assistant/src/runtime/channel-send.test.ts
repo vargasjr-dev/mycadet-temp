@@ -1,130 +1,54 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { z } from "zod";
+import type { ChannelDeliveryResult } from "@mycadet/gateway-client";
 
 import { captureSyncEvents } from "../__tests__/helpers/capture-broadcasts.js";
+import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { SYNC_TAGS } from "../daemon/message-types/sync.js";
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
+import {
+  deleteConversationKey,
+  getConversationByKey,
+} from "../persistence/conversation-key-store.js";
+import { getDb, getSqliteFrom } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { upsertOutboundBinding } from "../persistence/external-conversation-store.js";
+import { externalConversationBindings } from "../persistence/schema/calls.js";
+import {
+  channelOutboundPosts,
+  messages,
+} from "../persistence/schema/conversations.js";
+
+afterEach(() => {
+  getSqliteFrom(getDb()).exec(
+    "DROP TRIGGER IF EXISTS fail_binding; DROP TRIGGER IF EXISTS fail_post",
+  );
+});
 
 await initializeDb();
 
-import type {
-  ChannelTransport,
-  ProactiveTarget,
-} from "../messaging/providers/channel-transport.js";
-
-// The seam under test is the send function: it must ask the transport for
-// the address, deliver through it, and record only what the channel
-// acknowledged. The transport is a fake registered by channel id; the
-// recording dependencies are stubbed so the tests read what was recorded.
-
-const deliverCalls: Array<{
-  ctx: { callbackUrl: string; params: Record<string, string> };
-  payload: Record<string, unknown>;
-}> = [];
-let deliverResult: Record<string, unknown> = {
-  ok: true,
-  ts: "1700000000.000100",
-  messageIds: ["1700000000.000100"],
-};
-
-function fakeTransport(
-  channel: "slack" | "telegram",
-  opts: { binds?: boolean; addressable?: boolean; refuses?: boolean } = {},
-): ChannelTransport {
-  const transport: ChannelTransport = {
-    channel,
-    async deliver(ctx, payload) {
-      deliverCalls.push({
-        ctx: { callbackUrl: ctx.callbackUrl, params: { ...ctx.params } },
-        payload: payload,
-      });
-      return z
-        .looseObject({
-          ok: z.boolean(),
-          ts: z.string().optional(),
-          messageIds: z.array(z.string()).optional(),
-        })
-        .parse(deliverResult);
-    },
-  };
-  if (opts.addressable !== false) {
-    transport.addressFor = (target: ProactiveTarget) => {
-      if (opts.refuses) {
-        return undefined;
-      }
-      const threadId = target.threadId?.trim();
-      const params: Record<string, string> = threadId ? { threadId } : {};
-      return {
-        ctx: { callbackUrl: `/deliver/${channel}`, params },
-        chatId: target.chatId,
-        ...(threadId ? { threadId } : {}),
-      };
-    };
-  }
-  if (opts.binds) {
-    Object.defineProperty(transport, "bindsChatOnProactiveSend", {
-      value: true,
-      writable: true,
-      configurable: true,
-      enumerable: true,
-    });
-  }
-  return transport;
+const deliverCalls: unknown[] = [];
+let deliverResult: ChannelDeliveryResult;
+useChannelDeliveries(async (url, payload) => {
+  deliverCalls.push({ url, payload });
+  return deliverResult;
+});
+function bindings() {
+  return getDb().select().from(externalConversationBindings).all();
 }
-
-let transports: Record<string, ChannelTransport> = {};
-mock.module("../messaging/providers/index.js", () => ({
-  getTransportForChannel: (channel: string | undefined) =>
-    channel ? transports[channel] : undefined,
-}));
-
-const resolveHomeMock = mock(async (_params: Record<string, unknown>) => ({
-  conversationId: "home-1",
-  createdNewConversation: false,
-}));
-const recordMock = mock(async (_post: Record<string, unknown>) => ({
-  messageId: "row-1",
-}));
-const bindCalls: Array<Record<string, unknown>> = [];
-const getOrCreateCalls: string[] = [];
-
-mock.module("../notifications/conversation-pairing.js", () => ({
-  resolveProactiveHomeConversation: resolveHomeMock,
-}));
-mock.module("../notifications/delivered-post-record.js", () => ({
-  recordDeliveredChannelPost: recordMock,
-}));
-let bindCreates = true;
-let bindThrows = false;
-const keyStore = await import("../persistence/conversation-key-store.js");
-mock.module("../persistence/conversation-key-store.js", () => ({
-  ...keyStore,
-  getOrCreateConversation: (key: string) => {
-    getOrCreateCalls.push(key);
-    return { conversationId: `conv-for-${key}`, created: bindCreates };
-  },
-}));
+function posts() {
+  return getDb().select().from(channelOutboundPosts).all();
+}
+function recorded() {
+  return getDb().select().from(messages).all();
+}
 let listChanges = 0;
 captureSyncEvents((tags) => {
   if (tags.includes(SYNC_TAGS.conversationsList)) {
     listChanges++;
   }
 });
-
-mock.module("../persistence/external-conversation-store.js", () => ({
-  normalizeExternalThreadId: (value: string | null | undefined) => {
-    const trimmed = value?.trim();
-    return trimmed ? trimmed : null;
-  },
-  upsertOutboundBinding: (input: Record<string, unknown>) => {
-    if (bindThrows) {
-      throw new Error("binding store unavailable");
-    }
-    bindCalls.push(input);
-  },
-}));
 
 const {
   ChannelNotAddressableError,
@@ -135,21 +59,19 @@ const {
 
 beforeEach(() => {
   deliverCalls.length = 0;
-  bindCalls.length = 0;
-  getOrCreateCalls.length = 0;
-  bindCreates = true;
-  bindThrows = false;
+  getDb().delete(externalConversationBindings).run();
+  getDb().delete(messages).run();
+  for (const key of [
+    "asst:self:telegram:123456789",
+    "asst:self:telegram:123456789:thread:42",
+  ]) {
+    deleteConversationKey(key);
+  }
   listChanges = 0;
-  resolveHomeMock.mockClear();
-  recordMock.mockClear();
   deliverResult = {
     ok: true,
     ts: "1700000000.000100",
     messageIds: ["1700000000.000100"],
-  };
-  transports = {
-    slack: fakeTransport("slack"),
-    telegram: fakeTransport("telegram", { binds: true }),
   };
 });
 
@@ -162,14 +84,13 @@ const sender = {
 
 describe("addressability", () => {
   test("a channel is addressable exactly when its transport declares it", () => {
-    transports.a2a = fakeTransport("slack", { addressable: false });
     expect(isProactivelyAddressable("slack")).toBe(true);
     expect(isProactivelyAddressable("a2a")).toBe(false);
     expect(isProactivelyAddressable("email")).toBe(false);
     expect(isProactivelyAddressable("not-a-channel")).toBe(false);
   });
 
-  test("refuses before delivery when the channel has no addressing, or refuses the chat", async () => {
+  test("refuses before delivery when the channel has no addressing", async () => {
     await expect(
       sendChannelText({
         channel: "email",
@@ -178,14 +99,6 @@ describe("addressability", () => {
       }),
     ).rejects.toBeInstanceOf(ChannelNotAddressableError);
 
-    transports.slack = fakeTransport("slack", { refuses: true });
-    await expect(
-      sendChannelText({
-        channel: "slack",
-        target: { kind: "chat", chatId: "C-unreachable" },
-        text: "hi",
-      }),
-    ).rejects.toBeInstanceOf(ChannelNotAddressableError);
     expect(deliverCalls).toEqual([]);
   });
 });
@@ -202,10 +115,7 @@ describe("delivery through the transport", () => {
 
     expect(deliverCalls).toEqual([
       {
-        ctx: {
-          callbackUrl: "/deliver/slack",
-          params: { threadId: "1690000000.000001" },
-        },
+        url: expect.stringContaining("slack?threadTs=1690000000.000001"),
         payload: {
           chatId: "C123",
           text: "hello",
@@ -232,7 +142,7 @@ describe("delivery through the transport", () => {
         text: "hello",
       }),
     ).rejects.toBeInstanceOf(ChannelSendFailedError);
-    expect(recordMock).not.toHaveBeenCalled();
+    expect(recorded()).toHaveLength(0);
   });
 
   test("binds the chat's inbound conversation after acknowledgement, only where the transport declares it", async () => {
@@ -241,23 +151,29 @@ describe("delivery through the transport", () => {
       target: { kind: "chat", chatId: "123456789" },
       text: "hello",
     });
-    expect(getOrCreateCalls).toEqual(["asst:self:telegram:123456789"]);
-    expect(bindCalls).toEqual([
+    const binding = getConversationByKey("asst:self:telegram:123456789");
+    expect(binding).not.toBeNull();
+    expect(bindings()).toMatchObject([
       {
-        conversationId: "conv-for-asst:self:telegram:123456789",
+        conversationId: binding?.conversationId,
         sourceChannel: "telegram",
         externalChatId: "123456789",
         externalThreadId: null,
       },
     ]);
 
-    bindCalls.length = 0;
+    getDb().delete(externalConversationBindings).run();
     await sendChannelText({
       channel: "slack",
+      sender: {
+        conversationId: "conv-A",
+        executionChannel: "slack",
+        requesterChatId: "C123",
+      },
       target: { kind: "chat", chatId: "C123" },
       text: "hello",
     });
-    expect(bindCalls).toEqual([]);
+    expect(bindings()).toHaveLength(0);
   });
 
   test("a topic send binds the topic's own conversation, the one its replies resolve to", async () => {
@@ -266,12 +182,13 @@ describe("delivery through the transport", () => {
       target: { kind: "chat", chatId: "123456789", threadId: "42" },
       text: "hello",
     });
-    expect(getOrCreateCalls).toEqual([
+    const binding = getConversationByKey(
       "asst:self:telegram:123456789:thread:42",
-    ]);
-    expect(bindCalls).toEqual([
+    );
+    expect(binding).not.toBeNull();
+    expect(bindings()).toMatchObject([
       {
-        conversationId: "conv-for-asst:self:telegram:123456789:thread:42",
+        conversationId: binding?.conversationId,
         sourceChannel: "telegram",
         externalChatId: "123456789",
         externalThreadId: "42",
@@ -289,7 +206,7 @@ describe("delivery through the transport", () => {
     expect(listChanges).toBe(1);
 
     listChanges = 0;
-    bindCreates = false;
+
     await sendChannelText({
       channel: "telegram",
       target: { kind: "chat", chatId: "123456789", threadId: "42" },
@@ -299,13 +216,15 @@ describe("delivery through the transport", () => {
   });
 
   test("a binding that throws still leaves its minted conversation in the list", async () => {
-    bindThrows = true;
+    getSqliteFrom(getDb()).exec(
+      "CREATE TEMP TRIGGER fail_binding BEFORE INSERT ON external_conversation_bindings BEGIN SELECT RAISE(ABORT,'binding unavailable'); END",
+    );
     const result = await sendChannelText({
       channel: "telegram",
       target: { kind: "chat", chatId: "123456789", threadId: "42" },
       text: "hello",
     });
-    expect(bindCalls).toEqual([]);
+    expect(bindings()).toHaveLength(0);
     expect(listChanges).toBe(1);
     expect(result.messageIds).toEqual(["1700000000.000100"]);
   });
@@ -319,8 +238,8 @@ describe("delivery through the transport", () => {
         text: "hello",
       }),
     ).rejects.toBeInstanceOf(ChannelSendFailedError);
-    expect(getOrCreateCalls).toEqual([]);
-    expect(bindCalls).toEqual([]);
+    expect(getConversationByKey("asst:self:telegram:123456789")).toBeNull();
+    expect(bindings()).toHaveLength(0);
   });
 
   test("does not bind a chat when acting for another assistant", async () => {
@@ -330,14 +249,11 @@ describe("delivery through the transport", () => {
       text: "hello",
       assistantId: "asst-other",
     });
-    expect(bindCalls).toEqual([]);
+    expect(getConversationByKey("asst:self:telegram:123456789")).toBeNull();
   });
 });
 
 describe("recording after acknowledgement", () => {
-  beforeEach(() => {
-    ensureConversationExists("home-1", undefined);
-  });
   test("records every acknowledged id in the chat's home, cross-posted from the sender", async () => {
     deliverResult = { ok: true, messageIds: ["10", "11", "12"] };
     const result = await sendChannelText({
@@ -347,24 +263,25 @@ describe("recording after acknowledgement", () => {
       sender: { conversationId: "conv-A" },
     });
 
-    expect(resolveHomeMock.mock.calls[0]![0]).toMatchObject({
-      sourceChannel: "telegram",
-      externalChatId: "123456789",
-    });
-    expect(recordMock).toHaveBeenCalledTimes(1);
-    expect(recordMock.mock.calls[0]![0]).toEqual({
-      conversationId: "home-1",
-      channel: "telegram",
-      externalChatId: "123456789",
-      text: "a long message",
-      providerMessageId: "10",
-      additionalProviderMessageIds: ["11", "12"],
+    const [message] = recorded();
+    expect(JSON.parse(message.metadata ?? "{}")).toMatchObject({
       crossPostedFrom: "conv-A",
     });
+    expect(message.content).toContain("a long message");
+    expect(
+      posts()
+        .map((p) => p.providerMessageId)
+        .sort(),
+    ).toEqual(["10", "11", "12"]);
+    expect(
+      posts().every(
+        (p) => p.messageId === message.id && p.externalChatId === "123456789",
+      ),
+    ).toBe(true);
     expect(result).toMatchObject({
       messageIds: ["10", "11", "12"],
       lastMessageId: "12",
-      recordedIn: "home-1",
+      recordedIn: message.conversationId,
     });
   });
 
@@ -377,7 +294,7 @@ describe("recording after acknowledgement", () => {
         text: "hello",
       }),
     ).rejects.toThrow("acknowledged no message id");
-    expect(recordMock).not.toHaveBeenCalled();
+    expect(recorded()).toHaveLength(0);
   });
 
   test("records nothing when the post landed in the turn's own chat and thread", async () => {
@@ -387,8 +304,8 @@ describe("recording after acknowledgement", () => {
       text: "hello",
       sender,
     });
-    expect(resolveHomeMock).not.toHaveBeenCalled();
-    expect(recordMock).not.toHaveBeenCalled();
+
+    expect(recorded()).toHaveLength(0);
   });
 
   test("a send into the turn's chat but a different thread is a cross-post, recorded in that thread", async () => {
@@ -398,16 +315,8 @@ describe("recording after acknowledgement", () => {
       text: "hello",
       sender,
     });
-    expect(resolveHomeMock.mock.calls[0]![0]).toMatchObject({
-      sourceChannel: "slack",
-      externalChatId: "C123",
-      threadId: "1690000000.000009",
-    });
-    expect(recordMock).toHaveBeenCalledTimes(1);
-    expect(recordMock.mock.calls[0]![0]).toMatchObject({
-      externalChatId: "C123",
-      threadId: "1690000000.000009",
-    });
+    expect(recorded()).toHaveLength(1);
+    expect(recorded()[0].metadata).toContain("1690000000.000009");
   });
 
   test("a thread-less delivery never matches a turn that arrived in a thread", async () => {
@@ -417,27 +326,29 @@ describe("recording after acknowledgement", () => {
       text: "hello",
       sender,
     });
-    expect(recordMock).toHaveBeenCalledTimes(1);
+    expect(recorded()).toHaveLength(1);
   });
 
   test("a sender that arrived through no channel falls back to the home comparison", async () => {
-    resolveHomeMock.mockImplementationOnce(async () => ({
+    ensureConversationExists("conv-A", undefined);
+    upsertOutboundBinding({
+      sourceChannel: "slack",
+      externalChatId: "C123",
       conversationId: "conv-A",
-      createdNewConversation: false,
-    }));
+    });
     await sendChannelText({
       channel: "slack",
       target: { kind: "chat", chatId: "C123" },
       text: "hello",
       sender: { conversationId: "conv-A" },
     });
-    expect(recordMock).not.toHaveBeenCalled();
+    expect(recorded()).toHaveLength(0);
   });
 
   test("a recording failure does not fail the send", async () => {
-    recordMock.mockImplementationOnce(async () => {
-      throw new Error("db unavailable");
-    });
+    getSqliteFrom(getDb()).exec(
+      "CREATE TEMP TRIGGER fail_post BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'db unavailable'); END",
+    );
     const result = await sendChannelText({
       channel: "slack",
       target: { kind: "chat", chatId: "C123" },

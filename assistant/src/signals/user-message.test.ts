@@ -79,10 +79,6 @@ mock.module("../daemon/process-message.js", () => ({
   resolveTurnInterface: (i: string) => i,
 }));
 
-mock.module("../persistence/conversation-key-store.js", () => ({
-  getOrCreateConversation: () => ({ conversationId: "conv-1" }),
-}));
-
 // The preload's workspace is where getSignalsDir() resolves <workspace>/signals.
 const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
 const signalsDir = join(signalsRoot, "signals");
