@@ -10,272 +10,108 @@
  * `q` string flip the conversation arm to `includeArchived: true`, and the
  * filter token is stripped from the term before any backend is called.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import type { ContactWithChannels } from "../../contacts/types.js";
-
-let searchContactsResult: ContactWithChannels[] = [];
-let searchConversationsCalls: Array<{
-  query: string;
-  opts?: Record<string, unknown>;
-}> = [];
-let searchConversationsResult: unknown[] = [];
-
-const searchContactsMock = mock(() => searchContactsResult);
-const searchConversationsMock = mock(
-  async (query: string, opts?: Record<string, unknown>) => {
-    searchConversationsCalls.push({ query, opts });
-    return searchConversationsResult;
-  },
-);
-
-const actualContactStore = await import("../../contacts/contact-store.js");
-const actualConvQueries =
-  await import("../../persistence/conversation-queries.js");
-
-mock.module("../../contacts/contact-store.js", () => ({
-  ...actualContactStore,
-  searchContacts: searchContactsMock,
-}));
-mock.module("../../persistence/conversation-queries.js", () => ({
-  ...actualConvQueries,
-  searchConversations: searchConversationsMock,
-}));
-const { ROUTES } = await import("./global-search-routes.js");
-
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { getDb } from "../../persistence/db-connection.js";
+import { contacts } from "../../persistence/schema/contacts.js";
+import { conversations } from "../../persistence/schema/conversations.js";
+import { ROUTES } from "./global-search-routes.js";
+useWorkspaceDatabase();
 const handler = ROUTES.find((r) => r.operationId === "search_global")!.handler;
-
-function makeContact(
-  overrides: Partial<ContactWithChannels>,
-): ContactWithChannels {
-  return {
-    id: "ct_1",
-    displayName: "Alice",
-    notes: null,
-    createdAt: 1,
-    updatedAt: 1,
-    contactType: "human",
-    userFile: null,
-    channels: [],
-    ...overrides,
-  };
-}
-
-afterEach(() => {
-  searchContactsResult = [];
-  searchContactsMock.mockClear();
-  searchConversationsCalls = [];
-  searchConversationsResult = [];
-  searchConversationsMock.mockClear();
+beforeEach(() => {
+  const db = getDb();
+  db.delete(contacts).run();
+  db.delete(conversations).run();
+  db.insert(contacts)
+    .values([
+      { id: "ct_b", displayName: "Alex", createdAt: 1, updatedAt: 200 },
+      { id: "ct_c", displayName: "Alexandra", createdAt: 1, updatedAt: 100 },
+      { id: "ct_a", displayName: "Alice", createdAt: 1, updatedAt: 300 },
+    ])
+    .run();
+  db.insert(conversations)
+    .values([
+      { id: "live", title: "shema", createdAt: 1, updatedAt: 3 },
+      {
+        id: "archive",
+        title: "shema flux capacitor",
+        createdAt: 1,
+        updatedAt: 2,
+        archivedAt: 5,
+      },
+      { id: "unrelated", title: "different", createdAt: 1, updatedAt: 1 },
+    ])
+    .run();
 });
-
-describe("global-search contacts recency source", () => {
-  test("surfaces contacts.updatedAt as lastInteraction, not the channel column", async () => {
-    searchContactsResult = [
-      makeContact({
-        id: "ct_1",
-        displayName: "Alice",
-        updatedAt: 5000,
+async function search(q: string) {
+  return z
+    .object({
+      query: z.string(),
+      results: z.object({
+        conversations: z.array(z.object({ id: z.string() })),
       }),
-    ];
-
+    })
+    .parse(await handler({ queryParams: { q, categories: "conversations" } }));
+}
+describe("contact recency", () => {
+  test("returns the update time and orders matching contacts newest first", async () => {
     const result = z
-      .looseObject({
-        results: z.looseObject({
+      .object({
+        results: z.object({
           contacts: z.array(
-            z.looseObject({ id: z.string(), lastInteraction: z.number() }),
+            z.object({ id: z.string(), lastInteraction: z.number() }),
           ),
         }),
       })
       .parse(
-        await handler({
-          queryParams: { q: "ali", categories: "contacts" },
-        }),
+        await handler({ queryParams: { q: "al", categories: "contacts" } }),
       );
-
-    expect(result.results.contacts).toHaveLength(1);
-    expect(result.results.contacts[0].lastInteraction).toBe(5000);
-  });
-
-  test("preserves searchContacts ordering deterministically", async () => {
-    searchContactsResult = [
-      makeContact({ id: "ct_a", displayName: "A", updatedAt: 300 }),
-      makeContact({ id: "ct_b", displayName: "B", updatedAt: 200 }),
-      makeContact({ id: "ct_c", displayName: "C", updatedAt: 100 }),
-    ];
-
-    const result = z
-      .looseObject({
-        results: z.looseObject({
-          contacts: z.array(
-            z.looseObject({ id: z.string(), lastInteraction: z.number() }),
-          ),
-        }),
-      })
-      .parse(
-        await handler({
-          queryParams: { q: "x", categories: "contacts" },
-        }),
-      );
-
-    expect(result.results.contacts.map((c) => c.id)).toEqual([
-      "ct_a",
-      "ct_b",
-      "ct_c",
-    ]);
-    expect(result.results.contacts.map((c) => c.lastInteraction)).toEqual([
-      300, 200, 100,
+    expect(result.results.contacts).toEqual([
+      { id: "ct_a", lastInteraction: 300 },
+      { id: "ct_b", lastInteraction: 200 },
+      { id: "ct_c", lastInteraction: 100 },
     ]);
   });
 });
-
 describe("global-search q parser", () => {
-  test("plain term passes through with includeArchived: false", async () => {
-    await handler({
-      queryParams: { q: "shema", categories: "conversations" },
-    });
-
-    expect(searchConversationsMock).toHaveBeenCalledTimes(1);
-    expect(searchConversationsCalls[0]?.query).toBe("shema");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: false,
-    });
+  test.each([
+    "shema",
+    "is:unarchived shema",
+    "archive:no shema",
+    "archive:FALSE shema",
+  ])("%s only finds active matches", async (q) => {
+    const result = await search(q);
+    expect(result.query).toBe("shema");
+    expect(result.results.conversations).toEqual([{ id: "live" }]);
   });
-
-  test("is:archived in q flips includeArchived: true and is stripped from the term", async () => {
-    await handler({
-      queryParams: {
-        q: "is:archived shema",
-        categories: "conversations",
-      },
-    });
-
-    expect(searchConversationsMock).toHaveBeenCalledTimes(1);
-    expect(searchConversationsCalls[0]?.query).toBe("shema");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: true,
-    });
+  test.each([
+    "is:archived shema",
+    "shema is:archived",
+    "ARCHIVE:YES shema",
+    "archive:true shema",
+  ])("%s includes archived matches", async (q) => {
+    const result = await search(q);
+    expect(result.query).toBe("shema");
+    expect(result.results.conversations.map((c) => c.id).sort()).toEqual([
+      "archive",
+      "live",
+    ]);
   });
-
-  test("is:archived at end of q is also stripped", async () => {
-    await handler({
-      queryParams: {
-        q: "shema is:archived",
-        categories: "conversations",
-      },
-    });
-
-    expect(searchConversationsCalls[0]?.query).toBe("shema");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: true,
-    });
+  test("searches archived titles with the cleaned multi-word term", async () => {
+    expect(
+      (await search("is:archived flux capacitor")).results.conversations,
+    ).toEqual([{ id: "archive" }]);
   });
-
-  test("is:archived alone produces an empty term and includeArchived: true", async () => {
-    await handler({
-      queryParams: {
-        q: "is:archived",
-        categories: "conversations",
-      },
-    });
-
-    expect(searchConversationsCalls[0]?.query).toBe("");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: true,
-    });
+  test.each([
+    ["is:archived", ""],
+    ["is:starred shema", "is:starred shema"],
+    ["is:archived is:open shema", "is:open shema"],
+  ])("strips only supported filters from %s", async (q, term) => {
+    expect((await search(q)).query).toBe(term);
   });
-
-  test("archive:yes and archive:true are synonyms for is:archived (case-insensitive)", async () => {
-    for (const filter of [
-      "archive:yes",
-      "archive:true",
-      "ARCHIVE:YES",
-      "Archive:True",
-    ]) {
-      searchConversationsCalls = [];
-      searchConversationsMock.mockClear();
-
-      await handler({
-        queryParams: {
-          q: `${filter} shema`,
-          categories: "conversations",
-        },
-      });
-
-      expect(searchConversationsCalls[0]?.query).toBe("shema");
-      expect(searchConversationsCalls[0]?.opts).toMatchObject({
-        includeArchived: true,
-      });
-    }
-  });
-
-  test("is:unarchived (and archive:no / archive:false) explicitly set includeArchived: false", async () => {
-    for (const filter of ["is:unarchived", "archive:no", "archive:false"]) {
-      searchConversationsCalls = [];
-      searchConversationsMock.mockClear();
-
-      await handler({
-        queryParams: {
-          q: `${filter} shema`,
-          categories: "conversations",
-        },
-      });
-
-      expect(searchConversationsCalls[0]?.query).toBe("shema");
-      expect(searchConversationsCalls[0]?.opts).toMatchObject({
-        includeArchived: false,
-      });
-    }
-  });
-
-  test("unknown filter tokens are left in the term and do not flip the flag", async () => {
-    await handler({
-      queryParams: {
-        q: "is:starred shema",
-        categories: "conversations",
-      },
-    });
-
-    expect(searchConversationsCalls[0]?.query).toBe("is:starred shema");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: false,
-    });
-  });
-
-  test("multiple filter tokens: known filter is stripped, unknown stays in the term", async () => {
-    await handler({
-      queryParams: {
-        q: "is:archived is:open shema",
-        categories: "conversations",
-      },
-    });
-
-    // `is:open` is unknown — stays in term. `is:archived` is stripped.
-    expect(searchConversationsCalls[0]?.query).toBe("is:open shema");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: true,
-    });
-  });
-
-  test("the cleaned term is forwarded to the conversations backend", async () => {
-    // End-to-end: a `q` that mixes the filter with the term is the user-
-    // facing contract. The route must not pass the filter through to the
-    // backend, because `searchConversations` would then never match.
-    await handler({
-      queryParams: {
-        q: "is:archived flux capacitor",
-        categories: "conversations",
-      },
-    });
-
-    expect(searchConversationsCalls[0]?.query).toBe("flux capacitor");
-    expect(searchConversationsCalls[0]?.opts).toMatchObject({
-      includeArchived: true,
-    });
-  });
-
   test("returns the lexical tokens of the cleaned term", async () => {
     // Clients highlight matches with these tokens, so they must come from
     // the same tokenizer the sparse index uses (non-alphanumeric splits),

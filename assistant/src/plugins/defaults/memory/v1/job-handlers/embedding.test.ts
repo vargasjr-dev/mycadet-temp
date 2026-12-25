@@ -1,38 +1,28 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 const testDir = process.env.CADET_WORKSPACE_DIR!;
 
-// Track calls to embedAndUpsert
-const embedAndUpsertCalls: Array<{
-  config: unknown;
-  targetType: string;
-  targetId: string;
-  input: unknown;
-  extraPayload: unknown;
-}> = [];
+import { z } from "zod";
 
-mock.module("../../../../../persistence/job-utils.js", () => ({
-  asString: (value: unknown) =>
-    typeof value === "string" && value.length > 0 ? value : null,
-  embedAndUpsert: async (
-    config: unknown,
-    targetType: string,
-    targetId: string,
-    input: unknown,
-    extraPayload: unknown,
-  ) => {
-    embedAndUpsertCalls.push({
-      config,
-      targetType,
-      targetId,
-      input,
-      extraPayload,
-    });
+import { jsonObjectSchema } from "../../../../../__tests__/helpers/json-object-schema.js";
+import { useMemoryCollection } from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { useMemorySecureKeyMap } from "../../../../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../../../../__tests__/requests-mock.js";
+import { credentialKey } from "../../../../../security/credential-key.js";
+const keys = useMemorySecureKeyMap();
+const payloads: Record<string, unknown>[] = [];
+useMemoryCollection({
+  upsert(_name, body) {
+    const { points } = z
+      .object({ points: z.array(z.object({ payload: jsonObjectSchema })) })
+      .parse(body);
+    payloads.push(...points.map((p) => p.payload));
   },
-}));
-
+});
+const inputs: unknown[] = [];
 import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";
 import { getDb } from "../../../../../persistence/db-connection.js";
 import { initializeDb } from "../../../../../persistence/db-init.js";
@@ -48,7 +38,17 @@ describe("embedMediaJob", () => {
   }, 30_000);
 
   beforeEach(async () => {
-    embedAndUpsertCalls.length = 0;
+    payloads.length = 0;
+    inputs.length = 0;
+    keys.set(credentialKey("gemini", "api_key"), "test-key");
+    setConfig("memory", {
+      embeddings: { provider: "gemini" },
+      qdrant: { vectorSize: 3 },
+    });
+    mockHttp().on(":embedContent", ({ body }) => {
+      inputs.push(body);
+      return { embedding: { values: [0.1, 0.2, 0.3] } };
+    });
     resetDbForTesting();
     await initializeDb();
   }, 30_000);
@@ -71,12 +71,12 @@ describe("embedMediaJob", () => {
 
   test("skips when assetId is missing", async () => {
     await embedMediaJob(makeJob({}));
-    expect(embedAndUpsertCalls).toHaveLength(0);
+    expect(payloads).toHaveLength(0);
   });
 
   test("skips when asset is not found", async () => {
     await embedMediaJob(makeJob({ assetId: "nonexistent" }));
-    expect(embedAndUpsertCalls).toHaveLength(0);
+    expect(payloads).toHaveLength(0);
   });
 
   test("skips when asset status is not indexed", async () => {
@@ -103,7 +103,7 @@ describe("embedMediaJob", () => {
       .run();
 
     await embedMediaJob(makeJob({ assetId: "asset-registered" }));
-    expect(embedAndUpsertCalls).toHaveLength(0);
+    expect(payloads).toHaveLength(0);
   });
 
   test("embeds indexed image asset with correct input type and target", async () => {
@@ -131,16 +131,23 @@ describe("embedMediaJob", () => {
 
     await embedMediaJob(makeJob({ assetId: "asset-image" }));
 
-    expect(embedAndUpsertCalls).toHaveLength(1);
-    const call = embedAndUpsertCalls[0];
-    expect(call.targetType).toBe("media");
-    expect(call.targetId).toBe("asset-image");
-    expect(call.input).toEqual({
-      type: "image",
-      data: imageData,
-      mimeType: "image/png",
+    expect(payloads).toHaveLength(1);
+    const call = payloads[0];
+    expect(call.target_type).toBe("media");
+    expect(call.target_id).toBe("asset-image");
+    expect(inputs).toContainEqual({
+      content: {
+        parts: [
+          {
+            inline_data: {
+              mime_type: "image/png",
+              data: imageData.toString("base64"),
+            },
+          },
+        ],
+      },
     });
-    expect(call.extraPayload).toEqual({
+    expect(call).toMatchObject({
       created_at: now,
       kind: "image",
       subject: "My Screenshot",
@@ -172,12 +179,21 @@ describe("embedMediaJob", () => {
 
     await embedMediaJob(makeJob({ assetId: "asset-audio" }));
 
-    expect(embedAndUpsertCalls).toHaveLength(1);
-    const call = embedAndUpsertCalls[0];
-    expect(call.targetType).toBe("media");
-    expect(call.targetId).toBe("asset-audio");
-    expect(call.input).toHaveProperty("type", "audio");
-    expect(call.input).toHaveProperty("mimeType", "audio/mp3");
+    expect(payloads).toHaveLength(1);
+    const call = payloads[0];
+    expect(call.target_type).toBe("media");
+    expect(call.target_id).toBe("asset-audio");
+    expect(inputs).toContainEqual(
+      expect.objectContaining({
+        content: {
+          parts: [
+            {
+              inline_data: expect.objectContaining({ mime_type: "audio/mp3" }),
+            },
+          ],
+        },
+      }),
+    );
   });
 
   test("embeds indexed video asset with correct modality", async () => {
@@ -205,11 +221,20 @@ describe("embedMediaJob", () => {
 
     await embedMediaJob(makeJob({ assetId: "asset-video" }));
 
-    expect(embedAndUpsertCalls).toHaveLength(1);
-    const call = embedAndUpsertCalls[0];
-    expect(call.targetType).toBe("media");
-    expect(call.targetId).toBe("asset-video");
-    expect(call.input).toHaveProperty("type", "video");
-    expect(call.input).toHaveProperty("mimeType", "video/mp4");
+    expect(payloads).toHaveLength(1);
+    const call = payloads[0];
+    expect(call.target_type).toBe("media");
+    expect(call.target_id).toBe("asset-video");
+    expect(inputs).toContainEqual(
+      expect.objectContaining({
+        content: {
+          parts: [
+            {
+              inline_data: expect.objectContaining({ mime_type: "video/mp4" }),
+            },
+          ],
+        },
+      }),
+    );
   });
 });

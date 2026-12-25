@@ -1,67 +1,13 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 
 import JSZip from "jszip";
 
 // Real apps dir inside the per-process test workspace; packageApp tests
 // write the store's on-disk format (<id>.json + <id>/src) directly.
 let testAppsDir: string;
-
-// Mock content-id to avoid pulling in crypto internals
-
-let compileAppOverride:
-  | ((appDir: string) => Promise<{
-      ok: boolean;
-      errors: Array<{
-        text: string;
-        location?: { file: string; line: number; column: number };
-      }>;
-      warnings: Array<{ text: string }>;
-      durationMs: number;
-    }>)
-  | undefined;
-
-async function compileAppFixture(appDir: string) {
-  if (compileAppOverride) {
-    return compileAppOverride(appDir);
-  }
-
-  const srcDir = join(appDir, "src");
-  const distDir = join(appDir, "dist");
-  rmSync(distDir, { recursive: true, force: true });
-  mkdirSync(distDir, { recursive: true });
-
-  let html = readFileSync(join(srcDir, "index.html"), "utf-8");
-  const cssPath = join(srcDir, "styles.css");
-  if (existsSync(cssPath)) {
-    writeFileSync(join(distDir, "main.css"), readFileSync(cssPath));
-    html = html.replace(
-      "</head>",
-      '  <link rel="stylesheet" href="main.css">\n  </head>',
-    );
-  }
-  html = html.replace(
-    "</body>",
-    '  <script type="module" src="main.js"></script>\n  </body>',
-  );
-
-  writeFileSync(join(distDir, "index.html"), html);
-  writeFileSync(join(distDir, "main.js"), "console.log('compiled');");
-
-  return { ok: true, errors: [], warnings: [], durationMs: 1 };
-}
-
-mock.module("./app-compiler.js", () => ({
-  compileApp: compileAppFixture,
-}));
 
 import { getAppsDir } from "../apps/app-store.js";
 import { packageApp } from "./app-bundler.js";
@@ -77,7 +23,6 @@ describe("packageApp", () => {
   });
 
   afterEach(() => {
-    compileAppOverride = undefined;
     try {
       rmSync(testAppsDir, { recursive: true, force: true });
     } catch {
@@ -99,7 +44,7 @@ describe("packageApp", () => {
       writeFileSync(join(srcDir, "styles.css"), "body { margin: 0; }");
       writeFileSync(
         join(srcDir, "main.tsx"),
-        'import "../styles.css";\nexport default () => "hi";',
+        'import "./styles.css";\nexport default () => "hi";',
       );
     } else {
       writeFileSync(join(srcDir, "main.tsx"), 'export default () => "hi";');
@@ -195,18 +140,6 @@ describe("packageApp", () => {
     const appDir = join(testAppsDir, appId);
     const srcDir = join(appDir, "src");
     mkdirSync(srcDir, { recursive: true });
-    compileAppOverride = async () => ({
-      ok: false,
-      errors: [
-        {
-          text: "Expected identifier",
-          location: { file: "src/main.tsx", line: 1, column: 20 },
-        },
-      ],
-      warnings: [],
-      durationMs: 1,
-    });
-
     // Write intentionally broken source so esbuild fails
     writeFileSync(join(srcDir, "main.tsx"), "const x: number = {{{BROKEN");
     writeFileSync(

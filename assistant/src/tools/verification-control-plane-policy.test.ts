@@ -8,6 +8,10 @@ import {
   test,
 } from "bun:test";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { getDb } from "../persistence/db-connection.js";
+import { toolInvocations } from "../persistence/schema/conversations.js";
 import type { ToolExecutionResult } from "./types.js";
 
 // -- Module mocks (must precede real imports) --
@@ -20,39 +24,6 @@ mock.module("../permissions/checker.js", () => ({
   check: async () => ({ decision: "allow", reason: "allowed" }),
   generateScopeOptions: () => [],
 }));
-
-// Capture tool-audit terminal calls so the policy-block test can assert on the
-// recorded denial the way it previously asserted on an emitted lifecycle event.
-const auditCalls: {
-  denied: Array<
-    Parameters<
-      typeof import("../persistence/tool-audit.js").recordToolDenied
-    >[0]
-  >;
-  error: Array<
-    Parameters<typeof import("../persistence/tool-audit.js").recordToolError>[0]
-  >;
-  executed: Array<
-    Parameters<
-      typeof import("../persistence/tool-audit.js").recordToolExecuted
-    >[0]
-  >;
-} = {
-  denied: [],
-  error: [],
-  executed: [],
-};
-mock.module("../persistence/tool-audit.js", () => ({
-  recordToolDenied: (e: any) => auditCalls.denied.push(e),
-  recordToolError: (e: any) => auditCalls.error.push(e),
-  recordToolExecuted: (e: any) => auditCalls.executed.push(e),
-}));
-
-function resetAuditCalls(): void {
-  auditCalls.denied.length = 0;
-  auditCalls.error.length = 0;
-  auditCalls.executed.length = 0;
-}
 
 mock.module("./registry.js", () => ({
   getTool: (name: string) => {
@@ -528,9 +499,10 @@ describe("enforceVerificationControlPlanePolicy", () => {
 // =====================================================================
 
 describe("ToolExecutor verification control-plane policy gate", () => {
+  useWorkspaceDatabase();
   beforeEach(() => {
     fakeToolResult = { content: "ok", isError: false };
-    resetAuditCalls();
+    seedHistory("conversation-1", []);
   });
 
   test("non-guardian actor blocked from bash curl to verification sessions", async () => {
@@ -609,7 +581,7 @@ describe("ToolExecutor verification control-plane policy gate", () => {
 
   test("denial is recorded on verification policy block", async () => {
     const executor = new ToolExecutor(makePrompter());
-    await executor.execute(
+    const result = await executor.execute(
       "bash",
       {
         command:
@@ -617,11 +589,14 @@ describe("ToolExecutor verification control-plane policy gate", () => {
       },
       makeContext({ trustClass: "trusted_contact" }),
     );
-    const denied = auditCalls.denied.find((e) =>
-      e.reason?.includes("restricted to guardian users"),
+    expect(result.content).toContain("restricted to guardian users");
+    expect(getDb().select().from(toolInvocations).all()).toContainEqual(
+      expect.objectContaining({
+        decision: "denied",
+        toolName: "bash",
+        result: "denied",
+      }),
     );
-    expect(denied).toBeDefined();
-    expect(denied?.toolName).toBe("bash");
   });
 
   test("non-guardian blocked from web_fetch to verification endpoint", async () => {

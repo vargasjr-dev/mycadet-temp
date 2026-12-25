@@ -4,12 +4,12 @@
  * asked by the guardian on a card-capable channel, reconciles a prompt that
  * resolved before the row landed, and never throws.
  */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { mockTrustContext } from "../__tests__/helpers/mock-actor-context.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
@@ -29,18 +29,12 @@ const gateway = useGatewayRequests();
 const bridgeMock = mock((_params: Record<string, unknown>) =>
   Promise.resolve({ bridged: true as const, signalId: "req-1" }),
 );
-const withdrawCardsMock = mock((_params: Record<string, unknown>) =>
-  Promise.resolve({ complete: true }),
-);
 
 const registry = useConversationRegistry();
 function registerRequester(trustContext: TrustContext) {
   registry.register("conv-1", { trustContext, assistantId: "self" });
 }
 
-mock.module("../approvals/guardian-card-withdrawal.js", () => ({
-  withdrawGuardianRequestCards: withdrawCardsMock,
-}));
 mock.module("../runtime/question-request-guardian-bridge.js", () => ({
   bridgeQuestionRequestToGuardian: bridgeMock,
 }));
@@ -90,7 +84,7 @@ function guardianTrustContext(
 
 beforeEach(() => {
   bridgeMock.mockClear();
-  withdrawCardsMock.mockClear();
+
   registerRequester(guardianTrustContext());
   registerPendingInteraction("req-1", { kind: "question" });
 });
@@ -167,6 +161,10 @@ describe("createGuardianRequestForQuestion gating", () => {
 describe("settlePromotedQuestionRequest", () => {
   test("expires the promoted row and withdraws its cards once", async () => {
     await createGuardianRequestForQuestion(makeEvent(), "conv-1");
+    const card = sim.seedDelivery({
+      requestId: "req-1",
+      destinationChannel: "whatsapp",
+    });
     settlePromotedQuestionRequest("req-1");
     await flush();
 
@@ -174,10 +172,7 @@ describe("settlePromotedQuestionRequest", () => {
     expect(gateway.lastCall("guardian_requests_expire")?.params).toEqual({
       id: "req-1",
     });
-    expect(withdrawCardsMock).toHaveBeenCalledTimes(1);
-    expect(withdrawCardsMock.mock.calls[0]?.[0]).toMatchObject({
-      status: "expired",
-    });
+    await waitFor(() => card.status === "withdrawn");
 
     // The promotion is consumed: a second settle is a no-op.
     settlePromotedQuestionRequest("req-1");
@@ -194,13 +189,13 @@ describe("settlePromotedQuestionRequest", () => {
     await flush();
 
     expect(gateway.callCount("guardian_requests_expire")).toBe(1);
-    expect(withdrawCardsMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(0);
   });
 
   test("is a no-op for requests that never promoted", async () => {
     settlePromotedQuestionRequest("req-never-promoted");
     await flush();
     expect(gateway.callCount("guardian_requests_expire")).toBe(0);
-    expect(withdrawCardsMock).not.toHaveBeenCalled();
+    expect(gateway.callCount("guardian_requests_list_deliveries")).toBe(0);
   });
 });

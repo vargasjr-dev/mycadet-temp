@@ -1,7 +1,9 @@
+import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
 import {
   clearSignals,
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 useWorkspaceDatabase();
 import { execSync } from "node:child_process";
@@ -12,7 +14,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -71,12 +72,7 @@ useChannelDeliveries(async (url: string, payload: Record<string, unknown>) => {
   deliverReplyCalls.push({ url, payload });
 });
 
-const withdrawCalls: Array<Record<string, unknown>> = [];
-mock.module("./guardian-card-withdrawal.js", () => ({
-  withdrawGuardianRequestCards: async (params: Record<string, unknown>) => {
-    withdrawCalls.push(params);
-  },
-}));
+const cardRequests = useApprovalCardRequests();
 
 const sim = useGuardianRequests();
 
@@ -102,7 +98,6 @@ function resetState(): void {
   sim.reset();
   clearSignals();
   deliverReplyCalls.length = 0;
-  withdrawCalls.length = 0;
 }
 
 function desktopGuardian(): ActorContext {
@@ -727,6 +722,13 @@ describe("introduction card decisions", () => {
     for (const action of ["leave_unverified", "reject"] as const) {
       resetState();
       const req = makeAccessRequest({ sourceChannel: "slack" });
+      const before = cardRequests("/chat.update").length;
+      const delivery = sim.seedDelivery({
+        requestId: req.id,
+        destinationChannel: "slack",
+        destinationChatId: "C123",
+        destinationMessageId: "1700000000.0001",
+      });
 
       const result = await applyGuardianDecision({
         requestId: req.id,
@@ -751,13 +753,23 @@ describe("introduction card decisions", () => {
       // The card projection reflects the resolved OUTCOME, not the raw button:
       // a generic `reject` parks the contact just like `leave_unverified`, so
       // the resolved card must read the neutral park — never "Denied".
-      expect(withdrawCalls).toHaveLength(1);
-      expect(withdrawCalls[0].decidedAction).toBe("leave_unverified");
+      await waitFor(() => delivery.status === "withdrawn");
+      expect(cardRequests("/chat.update")).toHaveLength(before + 1);
+      expect(cardRequests("/chat.update").at(-1)?.body).toMatchObject({
+        text: expect.stringMatching(/unverified/i),
+      });
     }
   });
 
   test("block revokes the sender's channel and resolves to denied", async () => {
     const req = makeAccessRequest({ sourceChannel: "slack" });
+    const before = cardRequests("/chat.update").length;
+    const delivery = sim.seedDelivery({
+      requestId: req.id,
+      destinationChannel: "slack",
+      destinationChatId: "C123",
+      destinationMessageId: "1700000000.0001",
+    });
 
     const result = await applyGuardianDecision({
       requestId: req.id,
@@ -787,13 +799,23 @@ describe("introduction card decisions", () => {
     expect(declineNotices).toHaveLength(1);
     // The terminal decision projects onto the delivered cards, and block stays
     // an active denial on the card — never normalized to a park.
-    expect(withdrawCalls).toHaveLength(1);
-    expect(withdrawCalls[0].decidedAction).toBe("block");
+    await waitFor(() => delivery.status === "withdrawn");
+    expect(cardRequests("/chat.update")).toHaveLength(before + 1);
+    expect(cardRequests("/chat.update").at(-1)?.body).toMatchObject({
+      text: expect.stringMatching(/denied/i),
+    });
   });
 
   test("block persist failure leaves the request pending and retryable (fail closed)", async () => {
     sim.state.outcomeError = new Error("gateway block write failed");
     const req = makeAccessRequest({ sourceChannel: "slack" });
+    const before = cardRequests("/chat.update").length;
+    const delivery = sim.seedDelivery({
+      requestId: req.id,
+      destinationChannel: "slack",
+      destinationChatId: "C123",
+      destinationMessageId: "1700000000.0001",
+    });
 
     const result = await applyGuardianDecision({
       requestId: req.id,
@@ -812,12 +834,20 @@ describe("introduction card decisions", () => {
     expect(sim.getRequest(req.id)?.status).toBe("pending");
     // The pending request keeps its cards — withdrawing them would strip
     // the guardian's only button path to retry.
-    expect(withdrawCalls).toHaveLength(0);
+    expect(delivery.status).toBe("pending");
+    expect(cardRequests("/chat.update")).toHaveLength(before);
   });
 
   test("trust activation failure leaves the request pending and retryable (fail closed)", async () => {
     sim.state.outcomeError = new Error("gateway refused the activation");
     const req = makeAccessRequest({ sourceChannel: "slack" });
+    const before = cardRequests("/chat.update").length;
+    const delivery = sim.seedDelivery({
+      requestId: req.id,
+      destinationChannel: "slack",
+      destinationChatId: "C123",
+      destinationMessageId: "1700000000.0001",
+    });
 
     const result = await applyGuardianDecision({
       requestId: req.id,
@@ -834,7 +864,8 @@ describe("introduction card decisions", () => {
     // Nothing committed: the sender is not trusted and the request stays
     // decidable.
     expect(sim.getRequest(req.id)?.status).toBe("pending");
-    expect(withdrawCalls).toHaveLength(0);
+    expect(delivery.status).toBe("pending");
+    expect(cardRequests("/chat.update")).toHaveLength(before);
   });
 
   test("block without a channel identity aborts before any status write", async () => {
@@ -1017,12 +1048,7 @@ describe("isTrusted guard", () => {
 
 describe("Trusted contact lifecycle", () => {
   useVerificationSessionRequests();
-  beforeAll(() => {
-    mock.module("../runtime/approval-message-composer.js", () => ({
-      composeApprovalMessage: () => "mock approval message",
-      composeApprovalMessageGenerative: async () => "mock generative message",
-    }));
-  });
+  beforeAll(() => {});
   const TEST_BEARER_TOKEN = "test-token";
   const GUARDIAN_APPROVAL_TTL_MS = 5 * 60 * 1000;
 

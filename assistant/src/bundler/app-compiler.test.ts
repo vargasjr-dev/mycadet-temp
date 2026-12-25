@@ -1,30 +1,23 @@
-/**
- * Tests for POST apps/:id/refresh (apps_refresh) in the shared route table.
- *
- * `mock.module` is process-global in Bun. Stubs delegate to the real
- * implementations unless this file's tests are running.
- */
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 import { setDefaultTimeout } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { ensureBun } from "../util/bun-runtime.js";
-import type { CompileResult } from "./app-compiler.js";
 import { compileApp as compileAppReal } from "./app-compiler.js";
 import { ensureCompilerTools } from "./compiler-tools.js";
 import {
@@ -34,64 +27,22 @@ import {
   packageName,
   resolvePackage,
 } from "./package-resolver.js";
-
-let mockActive = false;
-
-const realCompiler = { ...(await import("./app-compiler.js")) };
-const realNotify = {
-  ...(await import("../daemon/app-change-notify.js")),
-};
-const realPinStore = {
-  ...(await import("../apps/app-pin-store.js")),
-};
-
-const compileApp = mock(
-  async (
-    _appDir: Parameters<typeof realCompiler.compileApp>[0],
-  ): Promise<CompileResult> => ({
-    ok: true,
-    errors: [],
-    warnings: [],
-    durationMs: 11,
-  }),
-);
-const notifyAppSurfacesChanged = mock(
-  (..._args: Parameters<typeof realNotify.notifyAppSurfacesChanged>) => {},
-);
-
-mock.module("./app-compiler.js", () => ({
-  ...realCompiler,
-  compileApp: (...args: Parameters<typeof realCompiler.compileApp>) => {
-    if (!mockActive) {
-      return realCompiler.compileApp(...args);
-    }
-    return compileApp(...args);
-  },
-}));
-
-mock.module("../daemon/app-change-notify.js", () => ({
-  ...realNotify,
-  notifyAppSurfacesChanged: (
-    ...args: Parameters<typeof realNotify.notifyAppSurfacesChanged>
-  ) => {
-    if (!mockActive) {
-      return realNotify.notifyAppSurfacesChanged(...args);
-    }
-    return notifyAppSurfacesChanged(...args);
-  },
-}));
-
-mock.module("../apps/app-pin-store.js", () => ({
-  ...realPinStore,
-  listAppPins: () => {
-    if (!mockActive) {
-      return realPinStore.listAppPins();
-    }
-    return [];
-  },
-}));
-
-const { createApp } = await import("../apps/app-store.js");
+useWorkspaceDatabase();
+const changes: string[] = [];
+captureBroadcasts((event) => {
+  if (event.type === "app_files_changed") {
+    changes.push(event.appId);
+  }
+});
+function writeSources(dir: string, code = "console.log('budget');") {
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.tsx"), code);
+  writeFileSync(
+    join(dir, "src", "index.html"),
+    "<html><head></head><body></body></html>",
+  );
+}
+const { createApp, getAppDirPath } = await import("../apps/app-store.js");
 const { getWorkspacePluginsDir } = await import("../util/layout.js");
 const { ROUTES } = await import("../runtime/routes/app-management-routes.js");
 
@@ -106,42 +57,10 @@ function findHandler(operationId: string) {
 const handleRefreshApp = findHandler("apps_refresh");
 const handleListApps = findHandler("apps_list");
 
-let workspaceDir: string;
-let previousWorkspaceDir: string | undefined;
-
 describe("apps_refresh route", () => {
   beforeEach(() => {
-    mockActive = true;
+    changes.length = 0;
   });
-  afterEach(() => {
-    mockActive = false;
-  });
-  beforeEach(() => {
-    previousWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-    workspaceDir = join(
-      tmpdir(),
-      `cadet-apps-refresh-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    process.env.CADET_WORKSPACE_DIR = workspaceDir;
-    compileApp.mockClear();
-    notifyAppSurfacesChanged.mockClear();
-    compileApp.mockResolvedValue({
-      ok: true,
-      errors: [],
-      warnings: [],
-      durationMs: 11,
-    });
-  });
-
-  afterEach(() => {
-    rmSync(workspaceDir, { recursive: true, force: true });
-    if (previousWorkspaceDir === undefined) {
-      delete process.env.CADET_WORKSPACE_DIR;
-    } else {
-      process.env.CADET_WORKSPACE_DIR = previousWorkspaceDir;
-    }
-  });
-
   test("is registered on the shared app-management ROUTES table", () => {
     expect(typeof handleRefreshApp).toBe("function");
   });
@@ -153,20 +72,21 @@ describe("apps_refresh route", () => {
       htmlDefinition: "<h1>Budget</h1>",
     });
 
+    writeSources(getAppDirPath(created.id));
     const result = await handleRefreshApp({
       pathParams: { id: created.id },
     });
 
-    expect(compileApp).toHaveBeenCalled();
-    expect(notifyAppSurfacesChanged).toHaveBeenCalledWith(created.id, {
-      fileChange: true,
-    });
+    expect(existsSync(join(getAppDirPath(created.id), "dist", "main.js"))).toBe(
+      true,
+    );
+    expect(changes).toContain(created.id);
     expect(result).toEqual({
       ok: true,
       appId: created.id,
       name: "Budget",
       compiled: true,
-      compile_duration_ms: 11,
+      compile_duration_ms: expect.any(Number),
     });
   });
 
@@ -176,13 +96,7 @@ describe("apps_refresh route", () => {
       schemaJson: "{}",
       htmlDefinition: "<h1>Budget</h1>",
     });
-    const builtAt = Math.ceil(created.updatedAt) + 1_000;
-    compileApp.mockImplementationOnce(async (appDir) => {
-      const distDir = join(appDir, "dist");
-      mkdirSync(distDir, { recursive: true });
-      utimesSync(distDir, new Date(builtAt), new Date(builtAt));
-      return { ok: true, errors: [], warnings: [], durationMs: 11 };
-    });
+    writeSources(getAppDirPath(created.id));
 
     await handleRefreshApp({ pathParams: { id: created.id } });
     const listed = z
@@ -191,9 +105,9 @@ describe("apps_refresh route", () => {
       })
       .parse(await handleListApps({}));
 
-    expect(listed.apps.find((app) => app.id === created.id)?.updatedAt).toBe(
-      builtAt,
-    );
+    expect(
+      listed.apps.find((app) => app.id === created.id)?.updatedAt,
+    ).toBeGreaterThan(created.updatedAt);
   });
 
   test("compiles a plugin app in place", async () => {
@@ -204,17 +118,17 @@ describe("apps_refresh route", () => {
       join(pluginDir, "package.json"),
       JSON.stringify({ name: pluginName, version: "1.0.0" }),
     );
-    writeFileSync(join(pluginDir, "apps", "viewer", "index.html"), "<h1></h1>");
+    writeSources(join(pluginDir, "apps", "viewer"));
     const pluginAppId = `plugins~${pluginName}~viewer`;
 
     const result = await handleRefreshApp({
       pathParams: { id: pluginAppId },
     });
 
-    expect(compileApp).toHaveBeenCalledWith(join(pluginDir, "apps", "viewer"));
-    expect(notifyAppSurfacesChanged).toHaveBeenCalledWith(pluginAppId, {
-      fileChange: true,
-    });
+    expect(
+      existsSync(join(pluginDir, "apps", "viewer", "dist", "main.js")),
+    ).toBe(true);
+    expect(changes).toContain(pluginAppId);
     expect(result).toMatchObject({
       ok: true,
       appId: pluginAppId,
@@ -241,13 +155,7 @@ describe("apps_refresh route", () => {
       (app) => app.id === pluginAppId,
     )?.updatedAt;
     expect(previousRevision).toBeDefined();
-    const builtAt = Math.ceil(previousRevision!) + 1_000;
-    compileApp.mockImplementationOnce(async (sourceDir) => {
-      const distDir = join(sourceDir, "dist");
-      mkdirSync(distDir, { recursive: true });
-      utimesSync(distDir, new Date(builtAt), new Date(builtAt));
-      return { ok: true, errors: [], warnings: [], durationMs: 11 };
-    });
+    writeSources(appDir);
 
     await handleRefreshApp({ pathParams: { id: pluginAppId } });
     const after = z
@@ -256,9 +164,9 @@ describe("apps_refresh route", () => {
       })
       .parse(await handleListApps({}));
 
-    expect(after.apps.find((app) => app.id === pluginAppId)?.updatedAt).toBe(
-      builtAt,
-    );
+    expect(
+      after.apps.find((app) => app.id === pluginAppId)?.updatedAt,
+    ).toBeGreaterThan(previousRevision!);
   });
 
   test("returns compile errors without throwing", async () => {
@@ -267,12 +175,7 @@ describe("apps_refresh route", () => {
       schemaJson: "{}",
       htmlDefinition: "<h1>Budget</h1>",
     });
-    compileApp.mockImplementationOnce(async () => ({
-      ok: false,
-      errors: [{ text: "Could not resolve foo" }],
-      warnings: [],
-      durationMs: 4,
-    }));
+    writeSources(getAppDirPath(created.id), "import './missing.js'");
 
     const result = await handleRefreshApp({
       pathParams: { id: created.id },
@@ -280,9 +183,13 @@ describe("apps_refresh route", () => {
 
     expect(result).toMatchObject({
       compiled: false,
-      compile_errors: [{ text: "Could not resolve foo" }],
+      compile_errors: [
+        expect.objectContaining({
+          text: expect.stringContaining("missing.js"),
+        }),
+      ],
     });
-    expect(notifyAppSurfacesChanged).toHaveBeenCalled();
+    expect(changes).toContain(created.id);
   });
 
   test("throws not found for an unknown app", async () => {

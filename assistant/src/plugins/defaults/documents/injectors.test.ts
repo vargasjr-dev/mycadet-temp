@@ -1,13 +1,17 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import type { CommentRecord } from "../../../documents/document-comments-store.js";
-
-let listCommentsMock = mock((..._args: unknown[]): CommentRecord[] => []);
-
-mock.module("../../../documents/document-comments-store.js", () => ({
-  listComments: (...args: unknown[]) => listCommentsMock(...args),
-}));
-
+import { getDb } from "../../../persistence/db-connection.js";
+import {
+  documentComments,
+  documents,
+} from "../../../persistence/schema/documents.js";
+useWorkspaceDatabase();
+function store(comments: CommentRecord[]) {
+  getDb().insert(documentComments).values(comments).run();
+}
 const { DEFAULT_INJECTOR_ORDER } = await import("../injector-order.js");
 const { documentsInjectors } = await import("./injectors.js");
 import type { Injector, TurnContext } from "../../types.js";
@@ -56,7 +60,20 @@ const injector = findInjector("document-comments");
 
 describe("document-comments injector", () => {
   beforeEach(() => {
-    listCommentsMock = mock(() => []);
+    seedHistory("conv-test", []);
+    getDb()
+      .insert(documents)
+      .values(
+        ["doc-1", "doc-2", "doc-xxx"].map((surfaceId) => ({
+          surfaceId,
+          conversationId: "conv-test",
+          createdAt: 1,
+          updatedAt: 1,
+          content: "",
+          title: surfaceId,
+        })),
+      )
+      .run();
   });
 
   test("returns null when no active documents exist", async () => {
@@ -96,7 +113,6 @@ describe("document-comments injector", () => {
   });
 
   test("returns null when no documents have open comments", async () => {
-    listCommentsMock = mock(() => []);
     const block = await injector.produce(
       makeContext({
         mode: "full",
@@ -114,7 +130,7 @@ describe("document-comments injector", () => {
   });
 
   test("formats doc-level comments correctly", async () => {
-    listCommentsMock = mock(() => [
+    store([
       makeComment({
         id: "comment-id1",
         content: "This introduction needs more context",
@@ -145,7 +161,7 @@ describe("document-comments injector", () => {
   });
 
   test("formats inline comments with anchor text", async () => {
-    listCommentsMock = mock(() => [
+    store([
       makeComment({
         id: "comment-id2",
         content: "Cite the research paper",
@@ -176,13 +192,15 @@ describe("document-comments injector", () => {
   });
 
   test("mixes doc-level and inline comments for the same document", async () => {
-    listCommentsMock = mock(() => [
+    store([
       makeComment({
+        surfaceId: "doc-xxx",
         id: "comment-id1",
         content: "This introduction needs more context",
         anchorText: null,
       }),
       makeComment({
+        surfaceId: "doc-xxx",
         id: "comment-id2",
         content: "Cite the research paper",
         anchorText: "the quick brown fox",
@@ -223,7 +241,7 @@ describe("document-comments injector", () => {
         createdAt: 1000 + i,
       }),
     );
-    listCommentsMock = mock(() => comments);
+    store(comments);
 
     const block = await injector.produce(
       makeContext({
@@ -252,22 +270,17 @@ describe("document-comments injector", () => {
   });
 
   test("handles multiple documents with comments", async () => {
-    let callCount = 0;
-    listCommentsMock = mock(() => {
-      callCount++;
-      if (callCount === 1) {
-        return [makeComment({ id: "c1", content: "Fix typo" })];
-      }
-      return [
-        makeComment({
-          id: "c2",
-          content: "Add citation",
-          anchorText: "some text",
-          anchorStart: 0,
-          anchorEnd: 9,
-        }),
-      ];
-    });
+    store([
+      makeComment({ id: "c1", content: "Fix typo" }),
+      makeComment({
+        surfaceId: "doc-2",
+        id: "c2",
+        content: "Add citation",
+        anchorText: "some text",
+        anchorStart: 0,
+        anchorEnd: 9,
+      }),
+    ]);
 
     const block = await injector.produce(
       makeContext({
@@ -297,14 +310,9 @@ describe("document-comments injector", () => {
   });
 
   test("skips documents with zero open comments", async () => {
-    let callCount = 0;
-    listCommentsMock = mock(() => {
-      callCount++;
-      if (callCount === 1) {
-        return [];
-      }
-      return [makeComment({ id: "c1", content: "Needs work" })];
-    });
+    store([
+      makeComment({ surfaceId: "doc-2", id: "c1", content: "Needs work" }),
+    ]);
 
     const block = await injector.produce(
       makeContext({
@@ -337,9 +345,7 @@ describe("document-comments injector", () => {
   });
 
   test("wraps output in <document_comments> tags with instructions", async () => {
-    listCommentsMock = mock(() => [
-      makeComment({ id: "c1", content: "Fix this" }),
-    ]);
+    store([makeComment({ id: "c1", content: "Fix this" })]);
 
     const block = await injector.produce(
       makeContext({

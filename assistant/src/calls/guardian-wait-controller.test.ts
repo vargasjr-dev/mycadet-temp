@@ -38,27 +38,13 @@ mock.module("../notifications/emit-signal.js", () => ({
   },
 }));
 
-// call-store — access-request-wait's heartbeat helper records events here.
-let storeEvents: Array<{
-  eventType: string;
-  payload?: Record<string, unknown>;
-}> = [];
-mock.module("./call-store.js", () => ({
-  recordCallEvent: (
-    _callSessionId: string,
-    eventType: string,
-    payload?: Record<string, unknown>,
-  ) => {
-    storeEvents.push({ eventType, payload });
-  },
-}));
-
 // ── Source imports (after mocks) ─────────────────────────────────────
-
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { createCallSession, getCallEvents } from "./call-store.js";
 import {
   GuardianWaitController,
   type GuardianWaitControllerDeps,
@@ -83,7 +69,7 @@ function seedWaitIntervals(): void {
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 
-const CALL_SESSION_ID = "call-session-1";
+let sessionId: string;
 const REQUEST_ID = "req-1";
 const START_PARAMS = {
   requestId: REQUEST_ID,
@@ -136,7 +122,7 @@ function createController(overrides?: Partial<GuardianWaitControllerDeps>) {
     ...overrides,
   };
 
-  const controller = new GuardianWaitController(CALL_SESSION_ID, deps);
+  const controller = new GuardianWaitController(sessionId, deps);
   return {
     controller,
     spoken,
@@ -161,7 +147,12 @@ beforeEach(() => {
   nowValue = 1_000_000;
   emitSignalCalls = [];
   onSignal = undefined;
-  storeEvents = [];
+  sessionId = createCallSession({
+    conversationId: getOrCreateConversation("waiting").conversationId,
+    provider: "twilio",
+    fromNumber: "+15551234567",
+    toNumber: "+15559876543",
+  }).id;
   seedWaitIntervals();
 });
 
@@ -298,7 +289,7 @@ describe("GuardianWaitController", () => {
         "Still waiting to hear back from Alice. Thank you for your patience.",
       );
       expect(
-        storeEvents.filter(
+        getCallEvents(sessionId).filter(
           (e) => e.eventType === "voice_guardian_wait_heartbeat_sent",
         ),
       ).toHaveLength(1);
@@ -586,7 +577,7 @@ describe("GuardianWaitController", () => {
       expect(denials).toHaveLength(0);
       expect(timeouts).toHaveLength(0);
       expect(
-        storeEvents.filter(
+        getCallEvents(sessionId).filter(
           (e) => e.eventType === "voice_guardian_wait_heartbeat_sent",
         ),
       ).toHaveLength(0);

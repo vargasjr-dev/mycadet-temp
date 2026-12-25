@@ -13,51 +13,63 @@
 // without re-embedding.
 // ---------------------------------------------------------------------------
 
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
-// Configurable embed-mock state — reset between tests.
+import { z } from "zod";
+
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../../../../__tests__/helpers/embedding-requests.js";
+import { useMemoryCollection } from "../../../../../__tests__/helpers/qdrant-requests.js";
+import { setConfig } from "../../../../../__tests__/helpers/set-config.js";
+const requests = useEmbeddingRequests({
+  failure: (probe) =>
+    !probe && embedShouldThrow ? new Error("embedding backend down") : null,
+  vectors: (inputs) => inputs.map((text) => embedRouter?.(text) ?? embedVector),
+});
+beforeEach(() => setConfig("memory", TEST_CONFIG.memory));
+function hits(vector: number[]) {
+  return (searchRouter?.(vector) ?? []).map(({ nodeId, score }) => ({
+    id: nodeId,
+    score,
+    payload: {
+      target_type: "graph_node",
+      created_at: Date.now(),
+      target_id: nodeId,
+      text: "",
+    },
+  }));
+}
+const dense = z.array(z.number());
+useMemoryCollection({
+  search(_name, body) {
+    return hits(
+      z.object({ vector: z.object({ vector: dense }) }).parse(body).vector
+        .vector,
+    );
+  },
+  query(_name, body) {
+    const { prefetch } = z
+      .object({ prefetch: z.array(z.unknown()) })
+      .parse(body);
+    return {
+      points: hits(z.object({ query: dense }).parse(prefetch[0]).query),
+    };
+  },
+});
+
 let embedShouldThrow = false;
 let embedVector: number[] = [0.1, 0.2, 0.3];
-let embedCallCount = 0;
+
 // Optional input-aware router. When set, overrides the default single-vector
 // mock behavior: takes the first text input and returns a matching vector.
 let embedRouter: ((text: string) => number[]) | null = null;
-
-mock.module("../../../../../persistence/embeddings/embed.js", () => ({
-  embedWithRetry: async (
-    _config: unknown,
-    texts: unknown[],
-    _opts?: unknown,
-  ) => {
-    embedCallCount++;
-    if (embedShouldThrow) {
-      throw new Error("embedding backend down");
-    }
-    const vectors = texts.map((t) => {
-      const text = typeof t === "string" ? t : "";
-      return embedRouter ? embedRouter(text) : embedVector;
-    });
-    return {
-      vectors,
-      provider: "test-provider",
-      model: "test-model",
-    };
-  },
-}));
 
 // Optional input-aware search router. When set, chooses a candidate list
 // based on the query vector's identity (vector equality on the first 3 dims).
 type SearchHit = { nodeId: string; score: number };
 let searchRouter: ((vector: number[]) => SearchHit[]) | null = null;
-
-mock.module("./graph-search.js", () => ({
-  searchGraphNodes: async (vector: number[]) => {
-    if (searchRouter) {
-      return searchRouter(vector);
-    }
-    return [];
-  },
-}));
 
 import { resetDbForTesting } from "../../../../../__tests__/db-test-helpers.js";
 import { DEFAULT_CONFIG } from "../../../../../config/defaults.js";
@@ -76,6 +88,11 @@ const TEST_CONFIG: AssistantConfig = {
   ...DEFAULT_CONFIG,
   memory: {
     ...DEFAULT_CONFIG.memory,
+    embeddings: {
+      ...DEFAULT_CONFIG.memory.embeddings,
+      ...embeddingConfig.embeddings,
+    },
+    qdrant: { ...DEFAULT_CONFIG.memory.qdrant, ...embeddingConfig.qdrant },
     v2: { ...DEFAULT_CONFIG.memory.v2, enabled: false },
   },
 };
@@ -158,7 +175,6 @@ describe("loadContextMemory — query/sparse vector surfacing", () => {
   beforeEach(async () => {
     embedShouldThrow = false;
     embedVector = [0.1, 0.2, 0.3];
-    embedCallCount = 0;
     embedRouter = null;
     searchRouter = null;
     resetDbForTesting();
@@ -211,7 +227,6 @@ describe("retrieveForTurn — query/sparse vector surfacing", () => {
   beforeEach(async () => {
     embedShouldThrow = false;
     embedVector = [0.1, 0.2, 0.3];
-    embedCallCount = 0;
     embedRouter = null;
     searchRouter = null;
     resetDbForTesting();
@@ -282,7 +297,6 @@ describe("retrieveForTurn — concept-page substrate short-circuit", () => {
   beforeEach(async () => {
     embedShouldThrow = false;
     embedVector = [0.5, 0.5, 0.5];
-    embedCallCount = 0;
     embedRouter = null;
     // Any embedded query resolves to the seeded node, so a retrieval that
     // actually runs is unmistakable in the result.
@@ -304,7 +318,7 @@ describe("retrieveForTurn — concept-page substrate short-circuit", () => {
     });
 
     // No embedding round-trip, so no per-turn spend on a v3 assistant.
-    expect(embedCallCount).toBe(0);
+    expect(requests.length).toBe(0);
     expect(result.nodes).toEqual([]);
     expect(result.serendipityNodes).toEqual([]);
     expect(result.triggeredNodes).toEqual([]);
@@ -327,7 +341,7 @@ describe("retrieveForTurn — concept-page substrate short-circuit", () => {
       tracker,
     });
 
-    expect(embedCallCount).toBe(0);
+    expect(requests.length).toBe(0);
     expect(result.nodes).toEqual([]);
     expect(result.metrics.topCandidates).toEqual([]);
   });
@@ -343,7 +357,7 @@ describe("retrieveForTurn — concept-page substrate short-circuit", () => {
 
     // The guard is a substrate gate, not a kill switch: v1 assistants still
     // embed the last exchange and score the candidates it surfaces.
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
     expect(result.queryVector).toEqual([0.5, 0.5, 0.5]);
     const candidateIds = new Set(
       result.metrics.topCandidates.map((c) => c.nodeId),
@@ -394,7 +408,6 @@ describe("retrieveForTurn — topic-pivot recovery", () => {
   beforeEach(() => {
     embedShouldThrow = false;
     embedVector = [0.1, 0.2, 0.3];
-    embedCallCount = 0;
     embedRouter = keywordEmbedRouter;
     searchRouter = vectorSearchRouter;
     // The graph cluster lives in the dedicated memory database; reset it there.
@@ -425,7 +438,7 @@ describe("retrieveForTurn — topic-pivot recovery", () => {
     });
 
     // Both embeds ran (combined + user-only).
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
     // Combined query embedding (still surfaced for PKB hybrid search).
     expect(result.queryVector).toEqual([1, 0, 0]);
     // The cake node should appear in the candidate pool — it would be
@@ -447,7 +460,7 @@ describe("retrieveForTurn — topic-pivot recovery", () => {
     });
 
     // Only the combined (assistant-only) embedding ran; user-only is skipped.
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
     const candidateIds = new Set(
       result.metrics.topCandidates.map((c) => c.nodeId),
     );
@@ -466,7 +479,7 @@ describe("retrieveForTurn — topic-pivot recovery", () => {
       tracker,
     });
 
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
     const candidateIds = new Set(
       result.metrics.topCandidates.map((c) => c.nodeId),
     );
@@ -484,7 +497,7 @@ describe("loadContextMemory — dual-query capability ranking", () => {
   // Build a config where capabilityReserve=1 so the ranking code actually
   // prunes (it only prunes when capabilityNodes.length > capabilityReserve).
   // memory.v2.enabled=false to keep the v1 retrieval path under test.
-  const DUAL_QUERY_CONFIG: AssistantConfig = structuredClone(DEFAULT_CONFIG);
+  const DUAL_QUERY_CONFIG: AssistantConfig = structuredClone(TEST_CONFIG);
   DUAL_QUERY_CONFIG.memory.retrieval.injection.contextLoad.capabilityReserve = 1;
   DUAL_QUERY_CONFIG.memory.v2.enabled = false;
 
@@ -542,7 +555,6 @@ describe("loadContextMemory — dual-query capability ranking", () => {
   beforeEach(() => {
     embedShouldThrow = false;
     embedVector = [0.1, 0.2, 0.3];
-    embedCallCount = 0;
     embedRouter = null;
     searchRouter = null;
     // The graph cluster lives in the dedicated memory database; reset it there.
@@ -624,7 +636,7 @@ describe("loadContextMemory — dual-query capability ranking", () => {
     });
 
     expect(result.userQueryVector).toBeDefined();
-    expect(embedCallCount).toBe(2);
+    expect(requests.length).toBe(2);
   });
 
   test("produces userQuerySparseVector alongside userQueryVector when user query is non-empty", async () => {
@@ -674,10 +686,9 @@ describe("loadContextMemory — dual-query capability ranking", () => {
     });
 
     expect(missing.userQueryVector).toBeUndefined();
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
 
-    // Reset and verify the same holds for a whitespace-only userQuery.
-    embedCallCount = 0;
+    // Reuse the cached summary. A blank user query needs no further request.
 
     const blank = await loadContextMemory({
       recentSummaries: [LONG_HEARTBEAT_SUMMARY],
@@ -686,6 +697,6 @@ describe("loadContextMemory — dual-query capability ranking", () => {
     });
 
     expect(blank.userQueryVector).toBeUndefined();
-    expect(embedCallCount).toBe(1);
+    expect(requests.length).toBe(1);
   });
 });

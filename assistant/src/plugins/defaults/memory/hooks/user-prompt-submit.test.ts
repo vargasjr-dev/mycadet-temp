@@ -6,19 +6,18 @@ import {
 } from "@mycadet/plugin-api";
 import pino from "pino";
 
+import { seedHistory } from "../../../../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../../../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import type { AssistantEvent } from "../../../../api/index.js";
 import { ESCALATION_CONTINUATION_CONTENT } from "../../../../calls/voice-triage-escalate.js";
 import type { AssistantConfig } from "../../../../config/schema.js";
 import type { Conversation } from "../../../../daemon/conversation.js";
-import type { QdrantSparseVector } from "../../../../persistence/embeddings/qdrant-client.js";
-import type { Message } from "../../../../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../../../../runtime/assistant-event-hub.js";
-import { ConversationGraphMemory } from "../graph/conversation-graph-memory.js";
-import userPromptSubmitMemoryRetrieval from "./user-prompt-submit.js";
-import { shouldRunLegacyMemoryRetrieval } from "./user-prompt-submit.js";
-
+import { getMessageById } from "../../../../persistence/conversation-crud.js";
+import {
+  getMemorySqlite,
+  getSqlite,
+} from "../../../../persistence/db-connection.js";
 /**
  * Tests for the default `user-prompt-submit` hook (memory retrieval +
  * runtime injection).
@@ -30,21 +29,25 @@ import { shouldRunLegacyMemoryRetrieval } from "./user-prompt-submit.js";
  * registered conversation by ID, including its memory graph and abort signal.
  * The persistence helpers, runtime injection and trust resolver are stubbed.
  */
-
-// Stub the persistence helpers BEFORE importing the module under test so the
-// bindings resolve through the mocks.
-const updateMessageMetadataMock = mock((_id: string, _updates: unknown) => {});
-mock.module("../../../../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  updateMessageMetadata: updateMessageMetadataMock,
-}));
-
-const recordMemoryRecallLogMock = mock((_entry: unknown) => {});
-mock.module("../memory-recall-log-store.js", () => ({
-  recordMemoryRecallLog: recordMemoryRecallLogMock,
-}));
-
+import { initializeDb } from "../../../../persistence/db-init.js";
+import type { QdrantSparseVector } from "../../../../persistence/embeddings/qdrant-client.js";
+import type { Message } from "../../../../providers/types.js";
+import { setBroadcastOverrideForTesting } from "../../../../runtime/assistant-event-hub.js";
+import { ConversationGraphMemory } from "../graph/conversation-graph-memory.js";
+import userPromptSubmitMemoryRetrieval from "./user-prompt-submit.js";
+import { shouldRunLegacyMemoryRetrieval } from "./user-prompt-submit.js";
+await initializeDb();
+function recalls() {
+  return getMemorySqlite()!
+    .query(
+      "select conversation_id as conversationId, reason from memory_recall_logs",
+    )
+    .all();
+}
+function metadata(id: string) {
+  const raw = getMessageById(id)?.metadata;
+  return raw ? JSON.parse(raw) : null;
+}
 // Pass-through injection stub: returns the input messages unchanged with no
 // assembled blocks, so existing array-identity assertions hold. Individual
 // tests override it via `mockImplementationOnce` to exercise injected blocks.
@@ -58,15 +61,7 @@ mock.module("../../../../daemon/conversation-runtime-assembly.js", () => ({
   resolveTurnModelProfileLabel: () => null,
 }));
 
-// The hook self-resolves the live conversation and its trust class; both are
-// driven from these refs so each test controls what the hook sees.
-
-let currentTrustClass: "guardian" | "unknown" = "guardian";
-
 const registry = useConversationRegistry();
-mock.module("../../../../daemon/trust-context.js", () => ({
-  resolveTrustClass: () => currentTrustClass,
-}));
 
 // The hook publishes `memory_recalled` (and forwards the sink into
 // `prepareMemory` for `memory_status`) through the shared `broadcastMessage`
@@ -154,6 +149,22 @@ function makeFakeGraphMemory(overrides?: {
 function makeHookCtx(
   overrides: Partial<UserPromptSubmitContext> = {},
 ): UserPromptSubmitContext {
+  const id = overrides.userMessageId ?? "msg-test";
+  const stale = { memoryV3SpotlightBlock: "old", memoryV3PointerBlock: "old" };
+  getSqlite().run("DELETE FROM messages WHERE id = ?", [id]);
+  seedHistory(overrides.conversationId ?? "conv-test", [
+    {
+      id,
+      role: "user",
+      content: "hello",
+      metadata:
+        id === "msg-44"
+          ? JSON.stringify({ ...stale, memoryV3InjectedBlock: "frozen" })
+          : ["msg-43", "msg-46"].includes(id)
+            ? JSON.stringify(stale)
+            : null,
+    },
+  ]);
   return {
     conversationId: "conv-test",
     userMessageId: "msg-test",
@@ -182,22 +193,22 @@ function installConversation(
     abortController?: AbortController;
   },
 ): Conversation {
-  currentTrustClass = opts?.trusted === false ? "unknown" : "guardian";
   return registry.register(opts?.conversationId ?? "conv-test", {
     graphMemory,
-    trustContext: undefined,
+    trustContext: {
+      sourceChannel: "cadet",
+      trustClass: opts?.trusted === false ? "unknown" : "guardian",
+    },
     abortController: opts?.abortController ?? new AbortController(),
   });
 }
 
 beforeEach(() => {
-  updateMessageMetadataMock.mockReset();
-  recordMemoryRecallLogMock.mockReset();
+  getMemorySqlite()!.exec("delete from memory_recall_logs");
   applyRuntimeInjectionsMock.mockClear();
 
   broadcastMessageMock.mockReset();
 
-  currentTrustClass = "guardian";
   setConfig("memory", { enabled: true, v3: { live: false } });
 });
 
@@ -217,7 +228,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
     expect(prepareMemoryMock).not.toHaveBeenCalled();
     expect(recordPkbQueryVectorsMock).not.toHaveBeenCalled();
     expect(applyRuntimeInjectionsMock).not.toHaveBeenCalled();
-    expect(updateMessageMetadataMock).not.toHaveBeenCalled();
+    expect(metadata("msg-test")).toBeNull();
   });
 
   test("voice front door skips serial legacy retrieval", async () => {
@@ -384,7 +395,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
     expect(applyRuntimeInjectionsMock.mock.calls[0]?.[0]).toBe(retrieved);
     expect(ctx.latestMessages).toBe(injected);
     // The assembled blocks are persisted onto the user message metadata.
-    expect(updateMessageMetadataMock).toHaveBeenCalledWith("msg-77", {
+    expect(metadata("msg-77")).toMatchObject({
       turnContextBlock: "tc-block",
     });
   });
@@ -422,8 +433,8 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
     // PKB query pair is recorded onto the graph handle.
     expect(ctx.latestMessages).toBe(seeded);
     expect(recordPkbQueryVectorsMock).not.toHaveBeenCalled();
-    expect(recordMemoryRecallLogMock).not.toHaveBeenCalled();
-    expect(updateMessageMetadataMock).not.toHaveBeenCalled();
+    expect(recalls()).toHaveLength(0);
+    expect(metadata("msg-test")).toBeNull();
   });
 
   test("persists injected block, recall log, and emits memory_recalled", async () => {
@@ -439,11 +450,11 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
 
     await userPromptSubmitMemoryRetrieval(ctx);
 
-    expect(updateMessageMetadataMock).toHaveBeenCalledWith("msg-42", {
+    expect(metadata("msg-42")).toMatchObject({
       memoryInjectedBlock: "injected-block",
     });
-    expect(recordMemoryRecallLogMock).toHaveBeenCalledTimes(1);
-    expect(recordMemoryRecallLogMock.mock.calls[0]?.[0]).toMatchObject({
+    expect(recalls()).toHaveLength(1);
+    expect(recalls()[0]).toMatchObject({
       conversationId: "conv-42",
       reason: "graph:none",
     });
@@ -481,24 +492,10 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
 
     // Strict: an `undefined` value is a deletion the merge must carry, and
     // `toEqual` would ignore it.
-    expect(updateMessageMetadataMock.mock.calls).toStrictEqual([
-      ["msg-43", { memoryInjectedBlock: "v2-block-superseded" }],
-      [
-        "msg-43",
-        {
-          // `undefined` deletes the key (JSON.stringify drops it) — the turn
-          // ends with the two memory layers mutually exclusive per row.
-          memoryInjectedBlock: undefined,
-          memoryV3InjectedBlock: "header\n\n# memory/concepts/page-a.md\nhead",
-          memoryV3InjectedBlockFormat: 2,
-          // No pointer this turn, so a retry re-running onto this row
-          // (which still carries its first run's pointer) leaves none; the
-          // legacy spotlight key is always dropped.
-          memoryV3PointerBlock: undefined,
-          memoryV3SpotlightBlock: undefined,
-        },
-      ],
-    ]);
+    expect(metadata("msg-43")).toEqual({
+      memoryV3InjectedBlock: "header\n\n# memory/concepts/page-a.md\nhead",
+      memoryV3InjectedBlockFormat: 2,
+    });
   });
 
   test("memory-v3 active with a pointer → the pointer is persisted and replaces a retried row's old one", async () => {
@@ -522,15 +519,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
     // An all-repeat turn: the row's frozen block key is untouched (no
     // `memoryV3InjectedBlock` in the update), the pointer is written over
     // whatever the row held, the legacy spotlight key is dropped.
-    expect(updateMessageMetadataMock.mock.calls).toStrictEqual([
-      [
-        "msg-46",
-        {
-          memoryV3PointerBlock: pointer,
-          memoryV3SpotlightBlock: undefined,
-        },
-      ],
-    ]);
+    expect(metadata("msg-46")).toEqual({ memoryV3PointerBlock: pointer });
   });
 
   test("memory-v3 active with EMPTY net-new → the immediate v2 persist is removed again", async () => {
@@ -551,20 +540,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
 
     await userPromptSubmitMemoryRetrieval(ctx);
 
-    expect(updateMessageMetadataMock.mock.calls).toStrictEqual([
-      ["msg-44", { memoryInjectedBlock: "v2-block-superseded" }],
-      [
-        "msg-44",
-        {
-          memoryInjectedBlock: undefined,
-          // The frozen block key is absent from the update (a retried row
-          // keeps its first run's block); the per-turn keys the rerun did
-          // not produce are deleted.
-          memoryV3PointerBlock: undefined,
-          memoryV3SpotlightBlock: undefined,
-        },
-      ],
-    ]);
+    expect(metadata("msg-44")).toEqual({ memoryV3InjectedBlock: "frozen" });
   });
 
   test("v2 block is already persisted when runtime assembly throws (no loss window)", async () => {
@@ -587,7 +563,7 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
     await expect(userPromptSubmitMemoryRetrieval(ctx)).rejects.toThrow(
       "assembly failed",
     );
-    expect(updateMessageMetadataMock).toHaveBeenCalledWith("msg-45", {
+    expect(metadata("msg-45")).toMatchObject({
       memoryInjectedBlock: "v2-block",
     });
   });
@@ -599,9 +575,9 @@ describe("user-prompt-submit hook (memory retrieval)", () => {
 
     await userPromptSubmitMemoryRetrieval(ctx);
 
-    expect(updateMessageMetadataMock).not.toHaveBeenCalled();
+    expect(metadata("msg-test")).toBeNull();
     // The recall log is still written even without an injected block.
-    expect(recordMemoryRecallLogMock).toHaveBeenCalledTimes(1);
+    expect(recalls()).toHaveLength(1);
   });
 
   test("propagates errors from prepareMemory rather than swallowing them", async () => {

@@ -1,3 +1,6 @@
+import { persistSurface } from "../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 import assert from "node:assert/strict";
 /**
  * Tests for surface-action route handlers.
@@ -7,9 +10,6 @@ import assert from "node:assert/strict";
  * persists as a `ui_surface` content block in the messages table. The handler
  * must fall back to a DB scan, then call `getOrCreateConversation` so the
  * action dispatches against a live conversation with restored `surfaceState`.
- *
- * Strategy: mock `conversation-store` and `raw-query` at module boundaries,
- * import ROUTES afterwards, find each handler by operationId, and exercise.
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
@@ -45,10 +45,8 @@ interface StubConversation {
 }
 
 let rehydrated: StubConversation | null = null;
-let rawGetReturn: { conversation_id: string } | null = null;
 
 const getOrCreateCalls: string[] = [];
-const rawGetCalls: Array<{ sql: string; params: unknown[] }> = [];
 
 let mockGuardianList: GuardianDelivery[] | null = [];
 
@@ -66,24 +64,9 @@ mock.module("../../daemon/conversation-store.js", () => ({
   },
 }));
 
-mock.module("../../persistence/raw-query.js", () => ({
-  rawGet: (_label: string, sql: string, ...params: unknown[]) => {
-    rawGetCalls.push({ sql, params });
-    return rawGetReturn;
-  },
-  // Consumed by the resolver module's persisted-history fallback
-  // (`findPersistedSurfaceState`); the action routes never reach it, but
-  // the mocked module must still provide every export the resolver
-  // imports or the import itself fails.
-  rawAll: () => [],
-}));
-
 // Mock guardian-action-service to cut off its deep transitive dependency chain.
 // The apr:* routing is tested in guardian-decision-primitive.test.ts; this file
 // focuses on the surface→conversation rehydration path.
-mock.module("../guardian-action-service.js", () => ({
-  processGuardianDecision: async () => ({ ok: true, applied: true }),
-}));
 
 // Defer route import until after mocks are installed.
 const { ROUTES } = await import("./surface-action-routes.js");
@@ -145,9 +128,7 @@ function makeStub(id: string): StubConversation {
 
 beforeEach(() => {
   rehydrated = null;
-  rawGetReturn = null;
   getOrCreateCalls.length = 0;
-  rawGetCalls.length = 0;
   mockGuardianList = [];
 });
 
@@ -168,7 +149,7 @@ describe("triggerSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(rawGetCalls).toEqual([]);
+
     expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
       { surfaceId: "surf-1", actionId: "act-1", data: undefined },
@@ -189,7 +170,6 @@ describe("triggerSurfaceAction handler", () => {
       },
     });
 
-    expect(rawGetCalls).toEqual([]);
     expect(getOrCreateCalls).toEqual([]);
     expect(live.surfaceActionCalls).toEqual([
       { surfaceId: "surf-2", actionId: "act-2", data: { foo: "bar" } },
@@ -197,7 +177,7 @@ describe("triggerSurfaceAction handler", () => {
   });
 
   test("rehydrates via DB fallback when in-memory lookup misses", async () => {
-    rawGetReturn = { conversation_id: "conv-from-db" };
+    persistSurface("conv-from-db", "surf-evicted");
     rehydrated = makeStub("conv-from-db");
 
     const handler = findHandler("triggerSurfaceAction");
@@ -206,11 +186,7 @@ describe("triggerSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(rawGetCalls).toHaveLength(1);
-    // SQL must filter the messages table by ui_surface payload pattern.
-    expect(rawGetCalls[0]!.sql).toContain("FROM messages");
-    expect(rawGetCalls[0]!.sql).toContain("LIKE");
-    expect(rawGetCalls[0]!.params).toEqual([`%"surfaceId":"surf-evicted"%`]);
+
     expect(getOrCreateCalls).toEqual(["conv-from-db"]);
     expect(rehydrated.surfaceActionCalls).toEqual([
       { surfaceId: "surf-evicted", actionId: "act-3", data: undefined },
@@ -218,7 +194,7 @@ describe("triggerSurfaceAction handler", () => {
   });
 
   test("rehydrates with caller-supplied conversationId after validating DB row", async () => {
-    rawGetReturn = { conversation_id: "conv-caller" };
+    persistSurface("conv-caller", "surf-caller");
     rehydrated = makeStub("conv-caller");
 
     const handler = findHandler("triggerSurfaceAction");
@@ -231,7 +207,7 @@ describe("triggerSurfaceAction handler", () => {
     });
 
     // DB scan validates the surface actually exists before rehydrating.
-    expect(rawGetCalls).toHaveLength(1);
+
     expect(getOrCreateCalls).toEqual(["conv-caller"]);
     expect(rehydrated.surfaceActionCalls).toEqual([
       { surfaceId: "surf-caller", actionId: "act-4", data: undefined },
@@ -251,13 +227,12 @@ describe("triggerSurfaceAction handler", () => {
     }
 
     expect(caught).toBeInstanceOf(NotFoundError);
-    expect(rawGetCalls).toHaveLength(1);
+
     // No phantom conversation created.
     expect(getOrCreateCalls).toEqual([]);
   });
 
   test("returns 404 when caller-supplied conversationId has no matching surface in DB", async () => {
-    // rawGetReturn stays null → DB has no row for this surface, so we
     // refuse to rehydrate even though the caller named a conversation.
     const handler = findHandler("triggerSurfaceAction");
 
@@ -282,7 +257,7 @@ describe("triggerSurfaceAction handler", () => {
 
   test("returns 404 when caller-supplied conversationId mismatches the DB row", async () => {
     // Surface exists in conv-real, but caller asserts conv-other.
-    rawGetReturn = { conversation_id: "conv-real" };
+    persistSurface("conv-real", "surf-shared");
     const handler = findHandler("triggerSurfaceAction");
 
     let caught: unknown;
@@ -303,22 +278,12 @@ describe("triggerSurfaceAction handler", () => {
   });
 
   test("escapes LIKE wildcards in surfaceId", async () => {
-    // A request with `surfaceId: "%"` must not match unrelated rows. We
-    // assert the SQL uses ESCAPE and the bound parameter has the wildcard
-    // backslash-escaped.
+    persistSurface("unrelated", "surf-elsewhere");
     const handler = findHandler("triggerSurfaceAction");
-
-    try {
-      await handler({
-        body: { surfaceId: "%", actionId: "act-evil" },
-      });
-    } catch {
-      /* expected NotFoundError, we only care about the SQL */
-    }
-
-    expect(rawGetCalls).toHaveLength(1);
-    expect(rawGetCalls[0]!.sql).toContain("ESCAPE");
-    expect(rawGetCalls[0]!.params).toEqual([`%"surfaceId":"\\%"%`]);
+    await expect(
+      handler({ body: { surfaceId: "%", actionId: "act-evil" } }),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(getOrCreateCalls).toEqual([]);
   });
 
   test("threads x-cadet-actor-principal-id into handleSurfaceAction", async () => {
@@ -489,13 +454,13 @@ describe("undoSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(rawGetCalls).toEqual([]);
+
     expect(getOrCreateCalls).toEqual([]);
     expect(live.handleSurfaceUndoCalled).toBe(true);
   });
 
   test("rehydrates via DB fallback when conversation evicted", async () => {
-    rawGetReturn = { conversation_id: "conv-undo-from-db" };
+    persistSurface("conv-undo-from-db", "surf-undo-evicted");
     rehydrated = makeStub("conv-undo-from-db");
 
     const handler = findHandler("undoSurfaceAction");
@@ -505,10 +470,7 @@ describe("undoSurfaceAction handler", () => {
     });
 
     expect(result).toEqual({ ok: true });
-    expect(rawGetCalls).toHaveLength(1);
-    expect(rawGetCalls[0]!.params).toEqual([
-      `%"surfaceId":"surf-undo-evicted"%`,
-    ]);
+
     expect(getOrCreateCalls).toEqual(["conv-undo-from-db"]);
     expect(rehydrated.handleSurfaceUndoCalled).toBe(true);
   });

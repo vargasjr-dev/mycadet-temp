@@ -32,20 +32,29 @@ mock.module("../agent-wake.js", () => ({
   },
 }));
 
-const schedules = new Map<string, { inferenceProfile: string | null }>([
-  ["sched-pinned", { inferenceProfile: "profile-cheap" }],
-  ["sched-unpinned", { inferenceProfile: null }],
-]);
-mock.module("../../schedule/schedule-store.js", () => ({
-  getSchedule: (id: string) => schedules.get(id) ?? null,
-}));
-
 import { createConversation } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { createSchedule } from "../../schedule/schedule-store.js";
 import { ROUTES } from "./wake-conversation-routes.js";
 
 await initializeDb();
+const base = {
+  cronExpression: "* * * * *",
+  message: "poll",
+  mode: "execute" as const,
+};
+const pinned = await createSchedule({
+  ...base,
+  name: "pinned",
+  inferenceProfile: "profile-cheap",
+});
+const unpinned = await createSchedule({ ...base, name: "unpinned" });
 
+import { getSqlite } from "../../persistence/db-connection.js";
+// New execute jobs default to the active profile. Older rows can lack a pin.
+getSqlite().run("UPDATE cron_jobs SET inference_profile = NULL WHERE id = ?", [
+  unpinned.id,
+]);
 const handler = (() => {
   const route = ROUTES.find((r) => r.operationId === "wake_conversation");
   if (!route) {
@@ -105,7 +114,7 @@ describe("wake_conversation schedule profile pin", () => {
     wakeCalls.length = 0;
     const conversationId = makeConversation();
     await handler({
-      body: { conversationId, hint: "poll result", scheduleId: "sched-pinned" },
+      body: { conversationId, hint: "poll result", scheduleId: pinned.id },
       headers: { "x-cadet-principal-type": "local" },
     });
     expect(wakeCalls[0].forceOverrideProfile).toBe("profile-cheap");
@@ -118,7 +127,7 @@ describe("wake_conversation schedule profile pin", () => {
       body: {
         conversationId,
         hint: "poll result",
-        scheduleId: "sched-unpinned",
+        scheduleId: unpinned.id,
       },
       headers: { "x-cadet-principal-type": "local" },
     });
@@ -140,7 +149,7 @@ describe("wake_conversation schedule profile pin", () => {
     wakeCalls.length = 0;
     const conversationId = makeConversation();
     await handler({
-      body: { conversationId, hint: "poll result", scheduleId: "sched-pinned" },
+      body: { conversationId, hint: "poll result", scheduleId: pinned.id },
       headers: { "x-cadet-principal-type": "actor" },
     });
     expect(wakeCalls[0].forceOverrideProfile).toBeUndefined();
