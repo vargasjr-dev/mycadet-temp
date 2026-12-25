@@ -2,7 +2,7 @@
 #
 # setup.sh — One-time local development setup for mycadet.
 #
-# Installs workspace dependencies and installs the global `cadet-local`
+# Installs workspace dependencies, links `evals`, and installs the global `cadet-local`
 # command pinned to this checkout's source + the local environment. (The
 # global `cadet` command is left free for real production installs —
 # `npm install -g mycadet`.)
@@ -44,6 +44,9 @@ git config core.hooksPath .githooks
 # — Install workspace dependencies (one install covers every member) —
 info "Installing workspace dependencies"
 (cd "${REPO_ROOT}" && bun install)
+
+info "Linking global 'evals' command to local source"
+(cd "${REPO_ROOT}/evals" && bun link)
 
 # — Install dependencies for scripts/ —
 info "Installing dependencies in scripts/"

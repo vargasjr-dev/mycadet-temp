@@ -7,7 +7,7 @@
  * separated by newlines.
  */
 
-import { extractFlag } from "../lib/arg-utils.js";
+import { extractFlag, extractValueFlag } from "../lib/arg-utils.js";
 import { AssistantClient } from "../lib/assistant-client.js";
 import { getClientRegistrationHeaders } from "../lib/client-identity.js";
 
@@ -22,6 +22,7 @@ ARGUMENTS:
 
 OPTIONS:
     --conversation-key <key>  Scope to a single conversation
+    --last-seen-seq <seq>     Replay buffered events after this sequence number
     --json                    Output raw JSON events (one per line)
     -h, --help                Show this help message
 
@@ -131,6 +132,10 @@ export const events = Object.assign(
     );
     args = filteredArgs;
 
+    const lastSeenSeq = extractValueFlag(args, "last-seen-seq");
+    if (lastSeenSeq !== undefined && !/^\d+$/.test(lastSeenSeq)) {
+      throw new Error("--last-seen-seq must be a non-negative integer");
+    }
     const assistantId = args[0];
 
     const client = new AssistantClient({ assistantId });
@@ -143,6 +148,7 @@ export const events = Object.assign(
     });
 
     const query: Record<string, string> = {};
+    if (lastSeenSeq !== undefined) query.lastSeenSeq = lastSeenSeq;
     if (conversationKey) {
       query.conversationKey = conversationKey;
     }
