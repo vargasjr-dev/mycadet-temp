@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { initializeDb } from "../persistence/db-init.js";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -84,6 +85,7 @@ const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
 const signalsDir = join(signalsRoot, "signals");
 mkdirSync(signalsDir, { recursive: true });
 
+await initializeDb();
 const { handleUserMessageSignal } = await import("./user-message.js");
 
 // ---------------------------------------------------------------------------

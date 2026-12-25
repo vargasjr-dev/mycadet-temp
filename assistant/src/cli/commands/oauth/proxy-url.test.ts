@@ -7,6 +7,8 @@ import { applyCommandHelp } from "../../lib/cli-command-help.js";
 import { oauthHelp } from "./index.help.js";
 import { registerProxyUrlCommand } from "./proxy-url.js";
 
+const ipc = useCliRequests();
+// Capture the exit before the command catches the helper’s simulated exit and sets code 1.
 const originalExit = process.exit;
 let requestedExitCode: number | undefined;
 beforeEach(() => {
@@ -20,7 +22,6 @@ afterEach(() => {
   process.exit = originalExit;
   process.exitCode = 0;
 });
-const ipc = useCliRequests();
 let ipcResult: {
   ok: boolean;
   result?: unknown;
