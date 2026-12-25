@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { Command } from "commander";
 
-import { firstHour } from "../benchmarks/personal-intelligence/first-hour.js";
+import greeting from "../benchmarks/personal-intelligence/greeting.yaml";
 import { runTrial } from "./trial.js";
 
 const program = new Command()
@@ -12,15 +12,13 @@ program
   .command("run")
   .description("Run all registered scenarios")
   .action(async () => {
-    const scenarios = [firstHour];
+    const scenarios = [greeting];
     if (!scenarios.length) {
       console.log("No scenarios registered. 0 trials run.");
       return;
     }
     for (const scenario of scenarios) {
-      console.log(`[${scenario.id}] Guardian: ${scenario.prompt}`);
-      const answer = await runTrial(scenario);
-      console.log(`Cadet: ${answer}`);
+      await runTrial(scenario);
     }
     console.log(
       `${scenarios.length} ${scenarios.length === 1 ? "trial" : "trials"} completed (ungraded).`,

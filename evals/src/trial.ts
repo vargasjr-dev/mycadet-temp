@@ -10,7 +10,7 @@ const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
 // On Linux the default bridge can be down until Docker starts a container,
 // so it may be absent from os.networkInterfaces().
-export function ollamaHost() {
+function ollamaHost() {
   if (process.platform === "linux" && Bun.which("ip")) {
     const { stdout } = Bun.spawnSync(["ip", "-4", "addr", "show", "docker0"]);
     const address = /inet ([\d.]+)\//.exec(stdout.toString())?.[1];

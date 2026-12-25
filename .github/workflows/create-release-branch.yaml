@@ -137,11 +137,9 @@ jobs:
           # carry the version too; their release jobs stamp the same value
           # into the build at package time, so the committed manifests only
           # need to follow the bump to keep `bun run pack` honest locally.
-          # Older hotfix branches predate the evals workspace.
           for pkg in assistant cli credential-executor gateway meta evals \
             clients/windows clients/macos clients/linux clients/web \
             clients/app clients/ios clients/android qa; do
-            if [ "$pkg" = evals ] && [ ! -f evals/package.json ]; then continue; fi
             jq --arg v "$VERSION" '.version = $v' $pkg/package.json > tmp && mv tmp $pkg/package.json
           done
 
