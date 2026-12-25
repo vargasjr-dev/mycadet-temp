@@ -48,7 +48,6 @@ import { httpError } from "./http-errors.js";
 import { HttpRouter } from "./http-router.js";
 import type { RuntimeHttpServerOptions } from "./http-types.js";
 import {
-  isLoopbackHost,
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
 } from "./middleware/auth.js";
@@ -220,6 +219,7 @@ export class RuntimeHttpServer {
 
   constructor(options: RuntimeHttpServerOptions = {}) {
     this.port = options.port ?? DEFAULT_PORT;
+    // Delete hostname
     this.hostname = options.hostname ?? DEFAULT_HOSTNAME;
 
     this.router = new HttpRouter();
@@ -233,7 +233,7 @@ export class RuntimeHttpServer {
   async start(): Promise<void> {
     this.server = Bun.serve<AllWebSocketData>({
       port: this.port,
-      hostname: this.hostname,
+      hostname: "127.0.0.1",
       idleTimeout: 0,
       maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
       fetch: this.handleRequest.bind(this),
@@ -498,15 +498,6 @@ export class RuntimeHttpServer {
         },
       },
     });
-
-    log.info(
-      "Running in gateway-only ingress mode. Direct webhook routes disabled.",
-    );
-    if (!isLoopbackHost(this.hostname)) {
-      log.warn(
-        "RUNTIME_HTTP_HOST is not bound to loopback. This may expose the runtime to direct public access.",
-      );
-    }
 
     log.info(
       {
@@ -860,23 +851,6 @@ export class RuntimeHttpServer {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Singleton
-// ---------------------------------------------------------------------------
-
-let instance: RuntimeHttpServer | null = null;
-
-/**
- * Start the runtime HTTP server singleton early in Assistant startup so /healthz
- * answers ASAP.
- *
- * An occupied address (`EADDRINUSE`) aborts startup: whatever holds the port
- * owns every HTTP client of this workspace, including the gateway proxy that
- * fronts `/v1/*`. Continuing would leave an Assistant that answers IPC (so `cadet
- * ps` and platform status read healthy) while every proxied HTTP route 502s
- * against a foreign listener. Any other bind failure (permission denied, fd
- * exhaustion) is non-fatal, logged with the singleton left unset.
- */
 export async function startRuntimeHttpServer(): Promise<StopTask | void> {
   const port = getRuntimeHttpPort();
   const hostname = getRuntimeHttpHost();
@@ -884,12 +858,7 @@ export async function startRuntimeHttpServer(): Promise<StopTask | void> {
   const server = new RuntimeHttpServer({ port, hostname });
   try {
     await server.start();
-    instance = server;
-    log.info(
-      { port, hostname },
-      "Assistant startup: runtime HTTP server listening",
-    );
-    return stopRuntimeHttpServer;
+    return () => server.stop();
   } catch (err) {
     if (getErrorCode(err) === "EADDRINUSE") {
       log.error(
@@ -906,13 +875,4 @@ export async function startRuntimeHttpServer(): Promise<StopTask | void> {
       "Failed to start runtime HTTP server, continuing without it",
     );
   }
-}
-
-/** Stop the runtime HTTP server singleton if one is running; no-op otherwise. */
-export async function stopRuntimeHttpServer(): Promise<void> {
-  if (!instance) {
-    return;
-  }
-  await instance.stop();
-  instance = null;
 }
