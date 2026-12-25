@@ -12,7 +12,8 @@
 !cli/**
 !evals/package.json
 !evals/src/**
-!evals/init.sh
+evals/src/worlds/vmlinux
+evals/src/worlds/*.ext4
 **/node_modules
 **/dist
 **/out
