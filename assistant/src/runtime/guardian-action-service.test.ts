@@ -12,30 +12,27 @@
  * rows silently no-opped every tap on a channel card's in-app projection
  * (LUM-3489's "one request, two independent tasks" confusion).
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   bridgeState,
   useGuardianRequestStore,
 } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
-import type { GuardianDecisionResult } from "../approvals/guardian-decision-primitive.js";
-
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { assistantEventHub } from "./assistant-event-hub.js";
+import * as pending from "./pending-interactions.js";
+useWorkspaceDatabase();
+useMemorySecureKeys();
 useGuardianRequestStore();
-
-const applyGuardianDecision = mock(
-  async (): Promise<GuardianDecisionResult> => ({
-    applied: true as const,
-    requestId: "req",
-    grantMinted: false,
-  }),
-);
-const actualPrimitive =
-  await import("../approvals/guardian-decision-primitive.js");
-mock.module("../approvals/guardian-decision-primitive.js", () => ({
-  ...actualPrimitive,
-  applyGuardianDecision,
-}));
-
+function register(id: string) {
+  pending.register(id, {
+    kind: "confirmation",
+    conversationId: "conv-thread",
+    directResolve: () => {},
+  });
+}
 import { processGuardianDecision } from "./guardian-action-service.js";
 
 const PRINCIPAL_ID = "scope-test-principal";
@@ -80,47 +77,69 @@ async function decideFrom(requestId: string, conversationId: string) {
 describe("processGuardianDecision conversation scoping", () => {
   beforeEach(() => {
     bridgeState.reset();
-    applyGuardianDecision.mockClear();
+    pending.clear();
   });
 
   test("accepts a tap from the request's source conversation", async () => {
     const req = seedRequestWithProjections();
+    register(req.id);
     const result = await decideFrom(req.id, "conv-thread");
     expect(result).toMatchObject({ ok: true, applied: true });
-    expect(applyGuardianDecision).toHaveBeenCalledTimes(1);
+    expect(bridgeState.getRequest(req.id)?.status).toBe("approved");
+    expect(pending.get(req.id)).toBeFalsy();
   });
 
   test("accepts a tap from a channel card's paired conversation", async () => {
     const req = seedRequestWithProjections();
+    register(req.id);
     const result = await decideFrom(req.id, "conv-dm");
     expect(result).toMatchObject({ ok: true, applied: true });
-    expect(applyGuardianDecision).toHaveBeenCalledTimes(1);
+    expect(bridgeState.getRequest(req.id)?.status).toBe("approved");
+    expect(pending.get(req.id)).toBeFalsy();
   });
 
   test("rejects a tap from a conversation holding no projection", async () => {
     const req = seedRequestWithProjections();
+    register(req.id);
     const result = await decideFrom(req.id, "conv-unrelated");
     expect(result).toMatchObject({
       ok: true,
       applied: false,
       reason: "not_found",
     });
-    expect(applyGuardianDecision).not.toHaveBeenCalled();
+    expect(bridgeState.getRequest(req.id)?.status).toBe("pending");
   });
 
   test("threads the acting conversation to the primitive for broadcast suppression", async () => {
     const req = seedRequestWithProjections();
-    await decideFrom(req.id, "conv-dm");
-    expect(applyGuardianDecision).toHaveBeenCalledWith(
-      expect.objectContaining({ originConversationId: "conv-dm" }),
-    );
+    register(req.id);
+    const ids: string[] = [];
+    const subscription = assistantEventHub.subscribe({
+      type: "process",
+      filter: {},
+      callback: ({ message }) => {
+        if (
+          message.type === "ui_surface_complete" &&
+          message.surfaceId === "tool-approval-" + req.id
+        ) {
+          ids.push(message.conversationId);
+        }
+      },
+    });
+    try {
+      await decideFrom(req.id, "conv-dm");
+      await waitFor(() => ids.length > 0);
+      expect(ids).toEqual(["conv-thread"]);
+    } finally {
+      subscription.dispose();
+    }
   });
 });
 
 describe("processGuardianDecision resolver failures", () => {
   beforeEach(() => {
     bridgeState.reset();
-    applyGuardianDecision.mockClear();
+    pending.clear();
   });
 
   // The primitive reports both under `resolverFailed`; the route tells them
@@ -128,14 +147,6 @@ describe("processGuardianDecision resolver failures", () => {
   // failed persist retryable.
   test("a committed decision whose follow-through failed is resolver_failed", async () => {
     const req = seedRequestWithProjections();
-    applyGuardianDecision.mockResolvedValueOnce({
-      applied: true as const,
-      requestId: req.id,
-      grantMinted: false,
-      decidedAction: "approve_once",
-      resolverFailed: true,
-      resolverFailureReason: "resolver_threw",
-    });
 
     const result = await decideFrom(req.id, "conv-thread");
 
@@ -144,19 +155,13 @@ describe("processGuardianDecision resolver failures", () => {
       applied: false,
       reason: "resolver_failed",
       committed: true,
-      resolverFailureReason: "resolver_threw",
+      resolverFailureReason: "pending_interaction_not_found",
     });
   });
 
   test("a decision whose persist never landed is decision_not_persisted", async () => {
     const req = seedRequestWithProjections();
-    applyGuardianDecision.mockResolvedValueOnce({
-      applied: true as const,
-      requestId: req.id,
-      grantMinted: false,
-      resolverFailed: true,
-      resolverFailureReason: "gateway_unreachable",
-    });
+    bridgeState.state.decideError = new Error("gateway unreachable");
 
     const result = await decideFrom(req.id, "conv-thread");
 
@@ -165,7 +170,7 @@ describe("processGuardianDecision resolver failures", () => {
       applied: false,
       reason: "decision_not_persisted",
       committed: false,
-      resolverFailureReason: "gateway_unreachable",
+      resolverFailureReason: "decision_persist_failed",
     });
   });
 });

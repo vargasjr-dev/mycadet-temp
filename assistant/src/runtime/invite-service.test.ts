@@ -1,9 +1,8 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
@@ -12,24 +11,8 @@ const inviteErrorResponseSchema = z.looseObject({
   error: z.string(),
 });
 
-useMemorySecureKeys();
-
-// Mock startInviteCall from call-domain — test env lacks Twilio credentials.
-// Captures the last input so trigger-call tests can assert the gateway-supplied
-// fields flow through to the provider call.
-let mockStartInviteCallResult:
-  | { ok: true; callSid: string }
-  | { ok: false; error: string; status?: number } = {
-  ok: true,
-  callSid: "CA_test_sid_123",
-};
-let lastStartInviteCallInput: Record<string, unknown> | null = null;
-mock.module("../calls/call-domain.js", () => ({
-  startInviteCall: async (input: Record<string, unknown>) => {
-    lastStartInviteCallInput = input;
-    return mockStartInviteCallResult;
-  },
-}));
+import { useTwilioCalls } from "../__tests__/helpers/twilio-calls.js";
+const calls = useTwilioCalls();
 
 // Model the gateway `invites_redeem` IPC: the daemon redeem route is a thin
 // relay (the gateway redemption engine owns validation, the atomic claim,
@@ -395,8 +378,6 @@ describe("composeInvitePresentation", () => {
 describe("POST /v1/contacts/invites/:id/call", () => {
   beforeEach(() => {
     resetTables();
-    mockStartInviteCallResult = { ok: true, callSid: "CA_test_sid_123" };
-    lastStartInviteCallInput = null;
   });
 
   test("places the call from the gateway-supplied fields", async () => {
@@ -409,12 +390,15 @@ describe("POST /v1/contacts/invites/:id/call", () => {
 
     expect(res.status).toBe(200);
     expect(body.ok).toBe(true);
-    expect(body.callSid).toBe("CA_test_sid_123");
-    expect(lastStartInviteCallInput).toEqual({
-      phoneNumber: "+15551234567",
-      friendName: "Alice",
-      guardianName: "Guardian Label",
-    });
+    expect(body.callSid).toMatch(/^CA_/);
+    expect(calls()).toMatchObject([
+      {
+        providerCallSid: body.callSid,
+        toNumber: "+15551234567",
+        inviteFriendName: "Alice",
+        inviteGuardianName: "Guardian Label",
+      },
+    ]);
   });
 
   test("returns 400 when phoneNumber is missing (no local invite fallback)", async () => {
@@ -426,7 +410,7 @@ describe("POST /v1/contacts/invites/:id/call", () => {
     expect(res.status).toBe(400);
     expect(body.ok).toBe(false);
     expect(body.error).toBe("phoneNumber is required");
-    expect(lastStartInviteCallInput).toBeNull();
+    expect(calls()).toHaveLength(0);
   });
 
   test("empty friendName falls through to the neutral-greeting contract", async () => {
@@ -437,7 +421,7 @@ describe("POST /v1/contacts/invites/:id/call", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(lastStartInviteCallInput).toMatchObject({ friendName: "" });
+    expect(calls()[0].inviteFriendName).toBe("");
   });
 
   test("null guardianName falls back to the resolved guardian name", async () => {
@@ -450,16 +434,11 @@ describe("POST /v1/contacts/invites/:id/call", () => {
     expect(res.status).toBe(200);
     // resolveGuardianName() has no persona in this env, so the fallback
     // resolves to the empty-string default rather than the null passthrough.
-    expect(typeof lastStartInviteCallInput?.guardianName).toBe("string");
+    expect(typeof calls()[0].inviteGuardianName).toBe("string");
   });
 
-  test("surfaces a failed provider call as 400", async () => {
-    mockStartInviteCallResult = {
-      ok: false,
-      error: "phone_number must be in E.164 format",
-    };
-
-    const res = await handleTriggerInviteCall({ phoneNumber: "+15551234567" });
+  test("rejects an invalid destination as 400", async () => {
+    const res = await handleTriggerInviteCall({ phoneNumber: "invalid" });
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(res.status).toBe(400);

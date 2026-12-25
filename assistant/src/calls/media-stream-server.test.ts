@@ -1,3 +1,61 @@
+import { eq } from "drizzle-orm";
+
+import { _internal as grants } from "../approvals/scoped-approval-grants.js";
+import { getDb } from "../persistence/db-connection.js";
+import { scopedApprovalGrants } from "../persistence/schema/guardian.js";
+function seedGrant(
+  context: { callSessionId: string } | { conversationId: string },
+) {
+  const grant = grants.createScopedApprovalGrant({
+    ...context,
+    scopeMode: "request_id",
+    requestChannel: "voice",
+    decisionChannel: "cadet",
+    expiresAt: Date.now() + 60000,
+  });
+  return () =>
+    getDb()
+      .select()
+      .from(scopedApprovalGrants)
+      .where(eq(scopedApprovalGrants.id, grant.id))
+      .get()?.status;
+}
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+useMemorySecureKeys();
+import { getMessages } from "../persistence/conversation-crud.js";
+useWorkspaceDatabase();
+const completions: string[][] = [];
+const transcripts: string[][] = [];
+function seedSession(id: string, row: Record<string, unknown>) {
+  mockSessions.set(id, row);
+  const conv = row.conversationId;
+  if (typeof conv === "string") {
+    seedHistory(conv, []);
+    registerCallCompletionNotifier(conv, (call) =>
+      completions.push([call, conv]),
+    );
+    registerCallTranscriptNotifier(conv, (...args) =>
+      transcripts.push([conv, ...args]),
+    );
+  }
+  if (typeof row.initiatedFromConversationId === "string") {
+    seedHistory(row.initiatedFromConversationId, []);
+  }
+}
+function posted(id: string) {
+  return JSON.stringify(getMessages(id).map((row) => row.content));
+}
+afterEach(() => {
+  for (const [id, row] of mockSessions) {
+    unregisterCallController(id);
+    if (typeof row.conversationId === "string") {
+      unregisterCallCompletionNotifier(row.conversationId);
+      unregisterCallTranscriptNotifier(row.conversationId);
+    }
+  }
+});
 import { writeFileSync } from "node:fs";
 import {
   afterEach,
@@ -28,6 +86,7 @@ mock.module("../providers/speech-to-text/resolve.js", () => ({
 }));
 
 // Mock the call store — lightweight in-memory stubs
+
 const mockSessions = new Map<string, Record<string, unknown>>();
 const mockEvents: Array<{
   callSessionId: string;
@@ -59,46 +118,6 @@ mock.module("./call-store.js", () => ({
   expirePendingQuestions: jest.fn(),
   getPendingQuestion: jest.fn(),
   answerPendingQuestion: jest.fn(),
-}));
-
-// Mock the call state (controller registry)
-const mockControllers = new Map<string, unknown>();
-const mockRegisterCallController = jest.fn(
-  (callSessionId: string, controller: unknown) => {
-    mockControllers.set(callSessionId, controller);
-  },
-);
-const mockFireCallTranscriptNotifier = jest.fn();
-mock.module("./call-state.js", () => ({
-  registerCallController: mockRegisterCallController,
-  unregisterCallController: jest.fn((callSessionId: string) => {
-    mockControllers.delete(callSessionId);
-  }),
-  getCallController: jest.fn((callSessionId: string) =>
-    mockControllers.get(callSessionId),
-  ),
-  fireCallTranscriptNotifier: mockFireCallTranscriptNotifier,
-  fireCallQuestionNotifier: jest.fn(),
-  fireCallCompletionNotifier: jest.fn(),
-  registerCallQuestionNotifier: jest.fn(),
-  unregisterCallQuestionNotifier: jest.fn(),
-  registerCallTranscriptNotifier: jest.fn(),
-  unregisterCallTranscriptNotifier: jest.fn(),
-  registerCallCompletionNotifier: jest.fn(),
-  unregisterCallCompletionNotifier: jest.fn(),
-}));
-
-// Mock the finalize-call module
-const mockFinalizeCall = jest.fn();
-mock.module("./finalize-call.js", () => ({
-  finalizeCall: mockFinalizeCall,
-}));
-
-// Mock the call pointer messages
-const mockPostPointerMessageSafe = jest.fn();
-mock.module("./call-pointer-messages.js", () => ({
-  postPointerMessageSafe: mockPostPointerMessageSafe,
-  formatDuration: jest.fn((ms: number) => `${Math.round(ms / 1000)}s`),
 }));
 
 // Mock the CallController to avoid pulling in the full conversation pipeline
@@ -168,7 +187,20 @@ const mockRouteSetup = jest.fn(() => {
   if (mockRouteSetupError) {
     throw mockRouteSetupError;
   }
-  return mockRouteSetupResult;
+  const { resolved } = mockRouteSetupResult;
+  return {
+    ...mockRouteSetupResult,
+    resolved: {
+      ...resolved,
+      actorTrust: {
+        ...resolved.actorTrust,
+        actorMetadata: {
+          channel: "phone",
+          identifier: resolved.otherPartyNumber,
+        },
+      },
+    },
+  };
 });
 mock.module("./call-setup-router.js", () => ({
   routeSetup: mockRouteSetup,
@@ -222,16 +254,6 @@ beforeEach(() => {
 });
 
 // Mock the actor trust resolver (used by handleStart to derive trust context)
-mock.module("../runtime/actor-trust-resolver.js", () => ({
-  toTrustContext: jest.fn(() => ({
-    sourceChannel: "phone",
-    trustClass: "guardian",
-  })),
-  resolveActorTrust: jest.fn(() => ({
-    trustClass: "guardian",
-    memberRecord: null,
-  })),
-}));
 
 // Mock the call speech output (speakSystemPrompt used in deny/unsupported paths)
 const mockSpeakSystemPrompt = jest.fn(async () => {});
@@ -240,22 +262,10 @@ mock.module("./call-speech-output.js", () => ({
 }));
 
 // Mock scoped approval grants (used in handleTransportClosed and early teardown)
-const mockRevokeScopedApprovalGrantsForContext = jest.fn();
-mock.module("../approvals/scoped-approval-grants.js", () => ({
-  revokeScopedApprovalGrantsForContext:
-    mockRevokeScopedApprovalGrantsForContext,
-}));
 
 // Mock the TTS provider resolution so that the dynamic import inside
 // MediaStreamOutput.processSynthesizeItem() doesn't pull in the real
 // config/provider chain (which would hang or error in a test environment).
-mock.module("./resolve-call-tts-provider.js", () => ({
-  resolveCallTtsProvider: jest.fn(() => ({
-    provider: null,
-    useSynthesizedPath: false,
-    audioFormat: "mp3" as const,
-  })),
-}));
 
 // ── Setup-flow dependency mocks ─────────────────────────────────────────
 // MediaStreamCallSession drives every routeSetup outcome through a real
@@ -285,18 +295,6 @@ mock.module("./call-constants.js", () => ({
   getGuardianWaitUpdateSteadyMaxIntervalMs: jest.fn(() => 40_000),
   getSilenceTimeoutMs: jest.fn(() => 30_000),
   getEndCallListenWindowMs: jest.fn(() => 15_000),
-}));
-
-// Conversation persistence (used by callee verification code posting).
-const mockAddMessage = jest.fn(
-  async (
-    ..._args: Parameters<
-      typeof import("../persistence/conversation-crud.js").addMessage
-    >
-  ) => ({}),
-);
-mock.module("../persistence/conversation-crud.js", () => ({
-  addMessage: mockAddMessage,
 }));
 
 // Verification / invite services (gateway + verification-store backed).
@@ -379,18 +377,19 @@ mock.module("./access-request-wait.js", () => ({
 
 import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/ingress";
 
-import { revokeScopedApprovalGrantsForContext } from "../approvals/scoped-approval-grants.js";
 import { getWorkspacePromptPath } from "../util/layout.js";
 import { getObjectProperty } from "../util/object.js";
-import { postPointerMessageSafe } from "./call-pointer-messages.js";
 import { routeSetup } from "./call-setup-router.js";
 import { speakSystemPrompt } from "./call-speech-output.js";
 import {
-  fireCallTranscriptNotifier,
-  registerCallController,
+  getCallController,
+  registerCallCompletionNotifier,
+  registerCallTranscriptNotifier,
+  unregisterCallCompletionNotifier,
+  unregisterCallController,
+  unregisterCallTranscriptNotifier,
 } from "./call-state.js";
 import { recordCallEvent, updateCallSession } from "./call-store.js";
-import { finalizeCall } from "./finalize-call.js";
 import {
   activeMediaStreamSessions,
   MediaStreamCallSession,
@@ -516,7 +515,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockSessions.clear();
   mockEvents.length = 0;
-  mockControllers.clear();
+  completions.length = 0;
+  transcripts.length = 0;
   activeMediaStreamSessions.clear();
   mockStartInitialGreeting.mockClear();
   mockStartPostVerificationGreeting.mockClear();
@@ -529,14 +529,12 @@ beforeEach(() => {
   mockControllerState = "idle";
   mockDestroy.mockClear();
   mockCallController.mockClear();
-  mockRegisterCallController.mockClear();
-  mockFireCallTranscriptNotifier.mockClear();
+
   mockRecordCallEvent.mockClear();
   mockUpdateCallSession.mockClear();
-  mockFinalizeCall.mockClear();
-  mockRevokeScopedApprovalGrantsForContext.mockClear();
+
   mockSpeakSystemPrompt.mockClear();
-  mockPostPointerMessageSafe.mockClear();
+
   mockRouteSetup.mockClear();
   mockRouteSetupError = null;
 
@@ -547,7 +545,6 @@ beforeEach(() => {
   mockInboundVerdict = defaultInboundVerdict();
   mockVerdictGate = null;
 
-  mockAddMessage.mockClear();
   mockAttemptVerificationCode.mockClear();
   mockVerificationResult = {
     outcome: "success",
@@ -603,7 +600,7 @@ describe("MediaStreamCallSession", () => {
     test("start event registers a controller and records call_connected", async () => {
       const mock = createMockWs();
       // Set up a call session in the mock store
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "initiated",
@@ -617,10 +614,7 @@ describe("MediaStreamCallSession", () => {
       await session.whenSetupSettled();
 
       // Controller should have been registered
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-1",
-        expect.anything(),
-      );
+      expect(getCallController("call-1")).toBeDefined();
 
       // call_connected event should have been recorded
       expect(recordCallEvent).toHaveBeenCalledWith(
@@ -647,7 +641,7 @@ describe("MediaStreamCallSession", () => {
 
     test("start event updates streamSid on the output adapter", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "initiated",
@@ -666,7 +660,7 @@ describe("MediaStreamCallSession", () => {
   describe("transport close handling", () => {
     test("normal close (1000) marks session as completed and writes the completed pointer", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "in_progress",
@@ -682,18 +676,14 @@ describe("MediaStreamCallSession", () => {
         "call-1",
         expect.objectContaining({ status: "completed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledWith("call-1", "conv-1");
-      expect(postPointerMessageSafe).toHaveBeenCalledWith(
-        "conv-origin",
-        "completed",
-        "+15551234567",
-        expect.objectContaining({ duration: expect.any(String) }),
-      );
+      expect(completions).toContainEqual(["call-1", "conv-1"]);
+      expect(posted("conv-origin")).toContain("+15551234567");
+      expect(posted("conv-origin")).toContain("completed (");
     });
 
     test("abnormal close marks session as failed and writes the failed pointer", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "in_progress",
@@ -712,18 +702,14 @@ describe("MediaStreamCallSession", () => {
           lastError: expect.stringContaining("abnormal-close"),
         }),
       );
-      expect(finalizeCall).toHaveBeenCalledWith("call-1", "conv-1");
-      expect(postPointerMessageSafe).toHaveBeenCalledWith(
-        "conv-origin",
-        "failed",
-        "+15551234567",
-        expect.objectContaining({ reason: expect.any(String) }),
-      );
+      expect(completions).toContainEqual(["call-1", "conv-1"]);
+      expect(posted("conv-origin")).toContain("+15551234567");
+      expect(posted("conv-origin")).toContain("failed:");
     });
 
     test("tunnel-lost close code decodes to a readable failure detail", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "in_progress",
@@ -745,19 +731,15 @@ describe("MediaStreamCallSession", () => {
             "Media stream WebSocket closed unexpectedly: public ingress tunnel disconnected",
         }),
       );
-      expect(postPointerMessageSafe).toHaveBeenCalledWith(
-        "conv-origin",
-        "failed",
-        "+16175550142",
-        expect.objectContaining({
-          reason: "public ingress tunnel disconnected",
-        }),
+      expect(posted("conv-origin")).toContain("+16175550142");
+      expect(posted("conv-origin")).toContain(
+        "failed: public ingress tunnel disconnected",
       );
     });
 
     test("close on already-terminal session is a no-op", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "completed",
@@ -776,7 +758,7 @@ describe("MediaStreamCallSession", () => {
   describe("destroy", () => {
     test("destroys the controller and marks output as closed", async () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "initiated",
@@ -808,14 +790,16 @@ describe("MediaStreamCallSession", () => {
 
       // Should not throw or create side effects
       session.handleMessage(makeStartMessage());
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
     });
   });
 
   describe("media event forwarding", () => {
     test("media events are forwarded to the STT session without errors", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "initiated",
@@ -865,7 +849,7 @@ describe("MediaStreamCallSession", () => {
 
     test("stop events are forwarded to the STT session", () => {
       const mock = createMockWs();
-      mockSessions.set("call-1", {
+      seedSession("call-1", {
         id: "call-1",
         conversationId: "conv-1",
         status: "initiated",
@@ -908,7 +892,7 @@ describe("media-stream output egress", () => {
 
   test("sendTextToken with text produces outbound media frames", async () => {
     const mockWs = createMockWs();
-    mockSessions.set("call-out-1", {
+    seedSession("call-out-1", {
       id: "call-out-1",
       conversationId: "conv-out-1",
       status: "initiated",
@@ -928,8 +912,7 @@ describe("media-stream output egress", () => {
     await Bun.sleep(50);
 
     // The output should have sent at least an end-of-turn mark.
-    // Media frames depend on TTS provider availability (mocked away in
-    // this test suite), but the mark is always sent synchronously.
+    // An unconfigured TTS provider still completes the turn.
     const markMessages = mockWs.sent.filter(
       (s) => JSON.parse(s).event === "mark",
     );
@@ -941,7 +924,7 @@ describe("media-stream output egress", () => {
 
   test("empty sendTextToken (end-of-turn signal) sends only a mark, no media", async () => {
     const mockWs = createMockWs();
-    mockSessions.set("call-eot-1", {
+    seedSession("call-eot-1", {
       id: "call-eot-1",
       conversationId: "conv-eot-1",
       status: "initiated",
@@ -972,7 +955,7 @@ describe("media-stream output egress", () => {
 
   test("sendAudioPayload sends media frames to Twilio", () => {
     const mockWs = createMockWs();
-    mockSessions.set("call-audio-1", {
+    seedSession("call-audio-1", {
       id: "call-audio-1",
       conversationId: "conv-audio-1",
       status: "initiated",
@@ -997,7 +980,7 @@ describe("media-stream output egress", () => {
 
   test("clearAudio sends clear command and flushes playback queue", async () => {
     const mockWs = createMockWs();
-    mockSessions.set("call-barge-1", {
+    seedSession("call-barge-1", {
       id: "call-barge-1",
       conversationId: "conv-barge-1",
       status: "initiated",
@@ -1028,7 +1011,7 @@ describe("media-stream output egress", () => {
 
   test("barge-in via speech start clears audio and interrupts controller", async () => {
     const mockWs = createMockWs();
-    mockSessions.set("call-interrupt-1", {
+    seedSession("call-interrupt-1", {
       id: "call-interrupt-1",
       conversationId: "conv-interrupt-1",
       status: "initiated",
@@ -1098,7 +1081,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-deny-1", {
+      seedSession("call-deny-1", {
         id: "call-deny-1",
         conversationId: "conv-deny-1",
         status: "initiated",
@@ -1131,7 +1114,9 @@ describe("media-stream setup outcome scenarios", () => {
       );
 
       // Should NOT register a controller (deny path skips it)
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
     });
 
     test("deny outcome speaks the denial message", async () => {
@@ -1150,7 +1135,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-deny-speak-1", {
+      seedSession("call-deny-speak-1", {
         id: "call-deny-speak-1",
         conversationId: "conv-deny-speak-1",
         status: "initiated",
@@ -1190,7 +1175,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-deny-finalize-1", {
+      seedSession("call-deny-finalize-1", {
         id: "call-deny-finalize-1",
         conversationId: "conv-deny-finalize-1",
         status: "initiated",
@@ -1208,10 +1193,10 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // finalizeCall should be called because early teardown runs it inline
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toContainEqual([
         "call-deny-finalize-1",
         "conv-deny-finalize-1",
-      );
+      ]);
     });
   });
 
@@ -1230,7 +1215,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-reset-1", {
+      seedSession("call-reset-1", {
         id: "call-reset-1",
         conversationId: "conv-reset-1",
         status: "initiated",
@@ -1244,10 +1229,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Controller should be registered for normal calls
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-reset-1",
-        expect.anything(),
-      );
+      expect(getCallController("call-reset-1")).toBeDefined();
 
       // Initial greeting should fire
       expect(mockStartInitialGreeting).toHaveBeenCalled();
@@ -1259,7 +1241,7 @@ describe("media-stream setup outcome scenarios", () => {
   describe("barge-in gating", () => {
     test("immediate inbound audio after stream start does not trigger handleInterrupt", async () => {
       const mockWs = createMockWs();
-      mockSessions.set("call-bargein-1", {
+      seedSession("call-bargein-1", {
         id: "call-bargein-1",
         conversationId: "conv-bargein-1",
         status: "initiated",
@@ -1314,7 +1296,7 @@ describe("media-stream setup outcome scenarios", () => {
       mockControllerState = "speaking";
 
       const mockWs = createMockWs();
-      mockSessions.set("call-bargein-2", {
+      seedSession("call-bargein-2", {
         id: "call-bargein-2",
         conversationId: "conv-bargein-2",
         status: "in_progress",
@@ -1353,7 +1335,7 @@ describe("media-stream setup outcome scenarios", () => {
       });
 
       const mockWs = createMockWs();
-      mockSessions.set("call-bargein-4", {
+      seedSession("call-bargein-4", {
         id: "call-bargein-4",
         conversationId: "conv-bargein-4",
         status: "in_progress",
@@ -1395,7 +1377,7 @@ describe("media-stream setup outcome scenarios", () => {
       mockControllerState = "processing";
 
       const mockWs = createMockWs();
-      mockSessions.set("call-bargein-3", {
+      seedSession("call-bargein-3", {
         id: "call-bargein-3",
         conversationId: "conv-bargein-3",
         status: "in_progress",
@@ -1439,7 +1421,7 @@ describe("media-stream setup outcome scenarios", () => {
   describe("end-to-end regression: connected call that stays active", () => {
     test("stream connects, inbound audio starts, call remains active for a turn, controller only destroyed at stop/hangup", async () => {
       const mockWs = createMockWs();
-      mockSessions.set("call-e2e-1", {
+      seedSession("call-e2e-1", {
         id: "call-e2e-1",
         conversationId: "conv-e2e-1",
         status: "initiated",
@@ -1453,10 +1435,7 @@ describe("media-stream setup outcome scenarios", () => {
       // 1. Stream connects — start event arrives
       session.handleMessage(makeStartMessage());
       await session.whenSetupSettled();
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-e2e-1",
-        expect.anything(),
-      );
+      expect(getCallController("call-e2e-1")).toBeDefined();
       expect(mockStartInitialGreeting).toHaveBeenCalled();
 
       // Verify session was updated to in_progress
@@ -1490,7 +1469,7 @@ describe("media-stream setup outcome scenarios", () => {
       session.handleMessage(makeStopMessage());
 
       // WebSocket close triggers full teardown
-      mockSessions.set("call-e2e-1", {
+      seedSession("call-e2e-1", {
         ...mockSessions.get("call-e2e-1")!,
         status: "in_progress",
         startedAt: Date.now() - 30000,
@@ -1522,7 +1501,7 @@ describe("media-stream setup outcome scenarios", () => {
       mockAdmissionPolicy = "guardian_only";
 
       const mockWs = createMockWs();
-      mockSessions.set("call-floor-thread-1", {
+      seedSession("call-floor-thread-1", {
         id: "call-floor-thread-1",
         conversationId: "conv-floor-thread-1",
         status: "initiated",
@@ -1577,7 +1556,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-floor-deny-1", {
+      seedSession("call-floor-deny-1", {
         id: "call-floor-deny-1",
         conversationId: "conv-floor-deny-1",
         status: "initiated",
@@ -1611,12 +1590,14 @@ describe("media-stream setup outcome scenarios", () => {
           lastError: "Inbound voice admission floor: guardian_only",
         }),
       );
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toContainEqual([
         "call-floor-deny-1",
         "conv-floor-deny-1",
-      );
+      ]);
     });
 
     test("null policy (no enforcement) leaves behavior unchanged — normal call proceeds", async () => {
@@ -1624,7 +1605,7 @@ describe("media-stream setup outcome scenarios", () => {
       // routeSetup default is normal_call.
 
       const mockWs = createMockWs();
-      mockSessions.set("call-floor-null-1", {
+      seedSession("call-floor-null-1", {
         id: "call-floor-null-1",
         conversationId: "conv-floor-null-1",
         status: "initiated",
@@ -1647,10 +1628,7 @@ describe("media-stream setup outcome scenarios", () => {
       );
 
       // Normal call proceeds: controller registered + greeting fired.
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-floor-null-1",
-        expect.anything(),
-      );
+      expect(getCallController("call-floor-null-1")).toBeDefined();
       expect(mockStartInitialGreeting).toHaveBeenCalled();
     });
 
@@ -1658,7 +1636,7 @@ describe("media-stream setup outcome scenarios", () => {
       mockTrustReadUnavailable = true;
 
       const mockWs = createMockWs();
-      mockSessions.set("call-floor-unavail-1", {
+      seedSession("call-floor-unavail-1", {
         id: "call-floor-unavail-1",
         conversationId: "conv-floor-unavail-1",
         status: "initiated",
@@ -1691,12 +1669,14 @@ describe("media-stream setup outcome scenarios", () => {
           lastError: "Inbound voice admission floor: gateway unreachable",
         }),
       );
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toContainEqual([
         "call-floor-unavail-1",
         "conv-floor-unavail-1",
-      );
+      ]);
     });
 
     test("unreachable gateway does not affect an outbound call (admission not consulted)", async () => {
@@ -1712,7 +1692,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-outbound-unavail-1", {
+      seedSession("call-outbound-unavail-1", {
         id: "call-outbound-unavail-1",
         conversationId: "conv-outbound-unavail-1",
         initiatedFromConversationId: "conv-outbound-unavail-1",
@@ -1736,10 +1716,7 @@ describe("media-stream setup outcome scenarios", () => {
       expect(routeSetup).toHaveBeenCalledWith(
         expect.objectContaining({ admissionPolicy: null, verdict: null }),
       );
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-outbound-unavail-1",
-        expect.anything(),
-      );
+      expect(getCallController("call-outbound-unavail-1")).toBeDefined();
       expect(mockStartInitialGreeting).toHaveBeenCalled();
     });
 
@@ -1761,7 +1738,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-floor-drop-1", {
+      seedSession("call-floor-drop-1", {
         id: "call-floor-drop-1",
         conversationId: "conv-floor-drop-1",
         status: "initiated",
@@ -1780,7 +1757,9 @@ describe("media-stream setup outcome scenarios", () => {
 
       // No controller exists for a denied caller, so even if a transcript
       // arrived it could never reach handleCallerUtterance / be persisted.
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
       expect(mockHandleCallerUtterance).not.toHaveBeenCalled();
       // No caller_spoke event recorded for the denied caller.
       const callerSpoke = mockEvents.filter(
@@ -1800,7 +1779,7 @@ describe("media-stream setup outcome scenarios", () => {
       });
 
       const mockWs = createMockWs();
-      mockSessions.set("call-dtmf-drop-1", {
+      seedSession("call-dtmf-drop-1", {
         id: "call-dtmf-drop-1",
         conversationId: "conv-dtmf-drop-1",
         status: "initiated",
@@ -1839,7 +1818,7 @@ describe("media-stream setup outcome scenarios", () => {
       });
 
       const mockWs = createMockWs();
-      mockSessions.set("call-disposed-1", {
+      seedSession("call-disposed-1", {
         id: "call-disposed-1",
         conversationId: "conv-disposed-1",
         status: "initiated",
@@ -1861,7 +1840,9 @@ describe("media-stream setup outcome scenarios", () => {
 
       // Setup must have aborted: routeSetup never ran, no controller, no greeting.
       expect(routeSetup).not.toHaveBeenCalled();
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
       expect(speakSystemPrompt).not.toHaveBeenCalled();
     });
@@ -1888,7 +1869,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-verdict-thread-1", {
+      seedSession("call-verdict-thread-1", {
         id: "call-verdict-thread-1",
         conversationId: "conv-verdict-thread-1",
         status: "initiated",
@@ -1946,7 +1927,7 @@ describe("media-stream setup outcome scenarios", () => {
       };
 
       const mockWs = createMockWs();
-      mockSessions.set("call-verdict-deny-1", {
+      seedSession("call-verdict-deny-1", {
         id: "call-verdict-deny-1",
         conversationId: "conv-verdict-deny-1",
         status: "initiated",
@@ -1975,7 +1956,9 @@ describe("media-stream setup outcome scenarios", () => {
         "call-verdict-deny-1",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
     });
   });
@@ -1992,7 +1975,7 @@ describe("media-stream setup outcome scenarios", () => {
       );
 
       const mockWs = createMockWs();
-      mockSessions.set("call-setup-fail-1", {
+      seedSession("call-setup-fail-1", {
         id: "call-setup-fail-1",
         conversationId: "conv-setup-fail-1",
         initiatedFromConversationId: "conv-origin-fail-1",
@@ -2025,20 +2008,20 @@ describe("media-stream setup outcome scenarios", () => {
       );
 
       // Initiating conversation is told the call failed.
-      expect(postPointerMessageSafe).toHaveBeenCalledWith(
-        "conv-origin-fail-1",
-        "failed",
-        "+15555550144",
-        expect.objectContaining({ reason: "call setup failed" }),
+      expect(posted("conv-origin-fail-1")).toContain("+15555550144");
+      expect(posted("conv-origin-fail-1")).toContain(
+        "failed: call setup failed",
       );
 
       // Stream ended, session finalized — no controller, no setup flow.
       expect(mockWs.closed).toBe(true);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toContainEqual([
         "call-setup-fail-1",
         "conv-setup-fail-1",
+      ]);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
       );
-      expect(registerCallController).not.toHaveBeenCalled();
       expect(session.getController()).toBeNull();
       expect(session.getSetupFlow()).toBeNull();
 
@@ -2051,7 +2034,7 @@ describe("media-stream setup outcome scenarios", () => {
       mockRouteSetupError = new Error("gateway pending-session read failed");
 
       const mockWs = createMockWs();
-      mockSessions.set("call-setup-fail-2", {
+      seedSession("call-setup-fail-2", {
         id: "call-setup-fail-2",
         conversationId: "conv-setup-fail-2",
         status: "initiated",
@@ -2073,12 +2056,18 @@ describe("media-stream setup outcome scenarios", () => {
         expect.objectContaining({ status: "failed" }),
       );
       expect(mockWs.closed).toBe(true);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toContainEqual([
         "call-setup-fail-2",
         "conv-setup-fail-2",
+      ]);
+      expect(
+        getMessages("conv-setup-fail-2").some((m) =>
+          JSON.stringify(m.content).includes("call setup failed"),
+        ),
+      ).toBe(false);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
       );
-      expect(postPointerMessageSafe).not.toHaveBeenCalled();
-      expect(registerCallController).not.toHaveBeenCalled();
     });
   });
 });
@@ -2117,7 +2106,7 @@ describe("setup flows over the media-stream transport", () => {
         ...opts.resolved,
       },
     };
-    mockSessions.set(opts.callId, {
+    seedSession(opts.callId, {
       id: opts.callId,
       conversationId: `conv-${opts.callId}`,
       status: "initiated",
@@ -2192,7 +2181,9 @@ describe("setup flows over the media-stream transport", () => {
       );
       expect(session.getSetupFlow()?.getState()).toBe("collecting_code");
       expect(session.getController()).toBeNull();
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       enterDigits(session, "123456");
       await sleep();
@@ -2204,17 +2195,14 @@ describe("setup flows over the media-stream transport", () => {
       expect(callerSpokeEvents("call-verif-ok")).toHaveLength(6);
 
       // Flow completed: controller created + initial greeting fired.
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-verif-ok",
-        expect.anything(),
-      );
+      expect(getCallController("call-verif-ok")).toBeDefined();
       expect(mockCallController.mock.calls[0]?.[3]).toMatchObject({
         assistantId: "self",
       });
       expect(mockStartInitialGreeting).toHaveBeenCalled();
       expect(session.getSetupFlow()).toBeNull();
       expect(session.getController()).not.toBeNull();
-      expect(finalizeCall).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(0);
 
       // Post-setup transcripts route to the controller.
       deliverTranscript(session, "hello there");
@@ -2279,12 +2267,14 @@ describe("setup flows over the media-stream transport", () => {
         "call-verif-fail",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toHaveLength(1);
+      expect(completions).toContainEqual([
         "call-verif-fail",
         "conv-call-verif-fail",
+      ]);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
       );
-      expect(registerCallController).not.toHaveBeenCalled();
 
       // The flow schedules its own delayed endSession.
       await sleep(30);
@@ -2292,7 +2282,7 @@ describe("setup flows over the media-stream transport", () => {
 
       // Transport close after flow-side finalization must not double-finalize.
       session.handleTransportClosed(1000, "session-ended");
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect(completions).toHaveLength(1);
 
       session.destroy();
     });
@@ -2316,7 +2306,9 @@ describe("setup flows over the media-stream transport", () => {
         session: { initiatedFromConversationId: "conv-origin-1" },
       });
       await session.whenSetupSettled();
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       enterDigits(session, "654321");
       await sleep();
@@ -2324,18 +2316,11 @@ describe("setup flows over the media-stream transport", () => {
       expect(mockAttemptVerificationCode).toHaveBeenCalledWith(
         expect.objectContaining({ enteredCode: "654321", isOutbound: true }),
       );
-      expect(postPointerMessageSafe).toHaveBeenCalledWith(
-        "conv-origin-1",
-        "verification_succeeded",
-        TO,
-        expect.objectContaining({ channel: "phone" }),
-      );
+      expect(posted("conv-origin-1")).toContain(TO);
+      expect(posted("conv-origin-1")).toContain("succeeded");
       expect(mockStartPostVerificationGreeting).toHaveBeenCalled();
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-outverif",
-        expect.anything(),
-      );
+      expect(getCallController("call-outverif")).toBeDefined();
 
       session.destroy();
     });
@@ -2359,9 +2344,8 @@ describe("setup flows over the media-stream transport", () => {
       await session.whenSetupSettled();
 
       // The generated code is posted to the initiating conversation.
-      expect(mockAddMessage).toHaveBeenCalledTimes(1);
-      const [postedConvId, , postedContent] = mockAddMessage.mock.calls[0];
-      expect(postedConvId).toBe("conv-origin-2");
+      expect(getMessages("conv-origin-2")).toHaveLength(1);
+      const postedContent = posted("conv-origin-2");
       const code = /: (\d{4})/.exec(postedContent)?.[1];
       expect(code).toBeDefined();
 
@@ -2373,17 +2357,16 @@ describe("setup flows over the media-stream transport", () => {
         expect.anything(),
         "That code was incorrect. Please try again.",
       );
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       // The right code proceeds to the initial greeting.
       enterDigits(session, code!);
       await sleep();
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-callee",
-        expect.anything(),
-      );
+      expect(getCallController("call-callee")).toBeDefined();
       expect(mockStartInitialGreeting).toHaveBeenCalled();
-      expect(finalizeCall).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(0);
 
       session.destroy();
     });
@@ -2423,12 +2406,12 @@ describe("setup flows over the media-stream transport", () => {
       // Caller speaks while the trust upgrade is in flight — deferred, but
       // the transcript notifier still fires for UI subscribers.
       deliverTranscript(session, "hi can you help me book a flight");
-      expect(fireCallTranscriptNotifier).toHaveBeenCalledWith(
+      expect(transcripts).toContainEqual([
         "conv-call-invite",
         "call-invite",
         "caller",
         "hi can you help me book a flight",
-      );
+      ]);
       expect(mockHandleCallerUtterance).not.toHaveBeenCalled();
 
       releaseVerdict();
@@ -2440,10 +2423,7 @@ describe("setup flows over the media-stream transport", () => {
       );
       expect(mockMarkNextCallerTurnAsOpeningAck).toHaveBeenCalled();
       expect(mockStartInitialGreeting).not.toHaveBeenCalled();
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-invite",
-        expect.anything(),
-      );
+      expect(getCallController("call-invite")).toBeDefined();
       // The deferred transcript replays into the controller after the opener.
       expect(mockHandleCallerUtterance).toHaveBeenCalledWith(
         "hi can you help me book a flight",
@@ -2479,13 +2459,15 @@ describe("setup flows over the media-stream transport", () => {
         "call-invite-fail",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       await sleep(30);
       expect(mockWs.closed).toBe(true);
       session.handleTransportClosed(1000, "session-ended");
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect(completions).toHaveLength(1);
 
       session.destroy();
     });
@@ -2521,12 +2503,12 @@ describe("setup flows over the media-stream transport", () => {
         expect.objectContaining({ actorDisplayName: "Casey Example" }),
       );
       // The transcript notifier fires for caller turns during setup.
-      expect(fireCallTranscriptNotifier).toHaveBeenCalledWith(
+      expect(transcripts).toContainEqual([
         "conv-call-name-ok",
         "call-name-ok",
         "caller",
         "Casey Example",
-      );
+      ]);
       expect(updateCallSession).toHaveBeenCalledWith("call-name-ok", {
         status: "waiting_on_user",
       });
@@ -2536,7 +2518,9 @@ describe("setup flows over the media-stream transport", () => {
       );
       expect(session.getController()).toBeNull();
       expect(mockCallController).not.toHaveBeenCalled();
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       // The guardian approves; the wait poll picks it up.
       seedAccessRequest("approved");
@@ -2547,12 +2531,9 @@ describe("setup flows over the media-stream transport", () => {
         "Great! Alex said I can speak with you. How can I help?",
       );
       expect(mockMarkNextCallerTurnAsOpeningAck).toHaveBeenCalled();
-      expect(registerCallController).toHaveBeenCalledWith(
-        "call-name-ok",
-        expect.anything(),
-      );
+      expect(getCallController("call-name-ok")).toBeDefined();
       expect(session.getSetupFlow()).toBeNull();
-      expect(finalizeCall).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(0);
 
       session.destroy();
     });
@@ -2579,13 +2560,15 @@ describe("setup flows over the media-stream transport", () => {
         "call-name-deny",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       await sleep(30);
       expect(mockWs.closed).toBe(true);
       session.handleTransportClosed(1000, "session-ended");
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect(completions).toHaveLength(1);
 
       session.destroy();
     });
@@ -2615,8 +2598,10 @@ describe("setup flows over the media-stream transport", () => {
         "call-name-timeout",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       session.destroy();
     });
@@ -2644,14 +2629,16 @@ describe("setup flows over the media-stream transport", () => {
         "call-name-drop",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect(completions).toHaveLength(1);
       expect(session.getSetupFlow()).toBeNull();
 
       // A late approval must not resurrect the torn-down call.
       seedAccessRequest("approved");
       await sleep(40);
-      expect(registerCallController).not.toHaveBeenCalled();
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
+      expect(completions).toHaveLength(1);
 
       session.destroy();
     });
@@ -2686,8 +2673,10 @@ describe("setup flows over the media-stream transport", () => {
         "call-unverified",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       await sleep(30);
       expect(mockWs.closed).toBe(true);
@@ -2719,6 +2708,10 @@ describe("setup flows over the media-stream transport", () => {
           logReason: "ACL deny",
         },
       });
+      const callGrant = seedGrant({ callSessionId: "call-deny-hangup" });
+      const conversationGrant = seedGrant({
+        conversationId: "conv-call-deny-hangup",
+      });
       await sleep();
 
       // The deny path sets terminal status before its goodbye finishes.
@@ -2726,30 +2719,25 @@ describe("setup flows over the media-stream transport", () => {
         "call-deny-hangup",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(0);
 
       // Caller hangs up while the goodbye is still speaking.
       session.handleTransportClosed(1006, "caller hung up");
 
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toHaveLength(1);
+      expect(completions).toContainEqual([
         "call-deny-hangup",
         "conv-call-deny-hangup",
-      );
-      expect(revokeScopedApprovalGrantsForContext).toHaveBeenCalledWith({
-        callSessionId: "call-deny-hangup",
-      });
-      expect(revokeScopedApprovalGrantsForContext).toHaveBeenCalledWith({
-        conversationId: "conv-call-deny-hangup",
-      });
+      ]);
+      expect(callGrant()).toBe("revoked");
+      expect(conversationGrant()).toBe("revoked");
       expect(session.getSetupFlow()).toBeNull();
-
       // The speech promise settling later must not double-finalize.
       releaseSpeech();
       await session.whenSetupSettled();
       await sleep();
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect(getCallController("call-deny-hangup")).toBeFalsy();
 
       session.destroy();
     });
@@ -2765,6 +2753,7 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
+      const callGrant = seedGrant({ callSessionId: "call-guard-deny-hangup" });
       seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
@@ -2777,25 +2766,25 @@ describe("setup flows over the media-stream transport", () => {
         "call-guard-deny-hangup",
         expect.objectContaining({ status: "failed" }),
       );
-      expect(finalizeCall).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(0);
 
       // Caller hangs up while the denial goodbye is still speaking.
       session.handleTransportClosed(1006, "caller hung up");
 
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toHaveLength(1);
+      expect(completions).toContainEqual([
         "call-guard-deny-hangup",
         "conv-call-guard-deny-hangup",
-      );
-      expect(revokeScopedApprovalGrantsForContext).toHaveBeenCalledWith({
-        callSessionId: "call-guard-deny-hangup",
-      });
+      ]);
+      expect(callGrant()).toBe("revoked");
       expect(session.getSetupFlow()).toBeNull();
 
       releaseSpeech();
       await sleep();
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(registerCallController).not.toHaveBeenCalled();
+      expect(completions).toHaveLength(1);
+      expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
+        false,
+      );
 
       session.destroy();
     });
@@ -2811,18 +2800,18 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
-      expect(finalizeCall).toHaveBeenCalledWith(
+      expect(completions).toHaveLength(1);
+      expect(completions).toContainEqual([
         "call-deny-normal",
         "conv-call-deny-normal",
-      );
+      ]);
 
       // The flow schedules its own delayed endSession.
       await sleep(30);
       expect(mockWs.closed).toBe(true);
 
       session.handleTransportClosed(1000, "session-ended");
-      expect(finalizeCall).toHaveBeenCalledTimes(1);
+      expect(completions).toHaveLength(1);
 
       session.destroy();
     });

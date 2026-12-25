@@ -20,13 +20,17 @@ import {
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
-import { useFirstMessage } from "../__tests__/helpers/first-message.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { usePersonaFile } from "../__tests__/helpers/persona-file.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type {
   CredentialHealthReport,
   CredentialHealthResult,
 } from "../credential-health/credential-health-service.js";
+import { getConversation } from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
 import {
   clearLifecycleQuiesce,
   setLifecycleQuiesce,
@@ -36,6 +40,7 @@ import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
+import { _resetPreFirstMessageGateCacheForTests } from "../runtime/pre-first-message-gate.js";
 import { hasSetConstructs } from "../schedule/recurrence-engine.js";
 import { getObjectProperty, isObjectRecord } from "../util/object.js";
 
@@ -79,7 +84,17 @@ setBroadcastOverrideForTesting((msg: BroadcastedMessage) => {
 setHubPublishOverrideForTesting(publishSpy);
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
-const setReceived = useFirstMessage();
+useWorkspaceDatabase();
+useMemorySecureKeys();
+function setReceived(yes: boolean) {
+  _resetPreFirstMessageGateCacheForTests();
+  getSqlite().exec("DELETE FROM messages");
+  seedHistory(
+    "standard",
+    yes ? [{ id: "first", role: "user", content: "hi" }] : [],
+  );
+}
+beforeEach(() => setReceived(true));
 // ── Heartbeat run store mock ───────────────────────────────────────
 const mockInsertPendingHeartbeatRun = mock(() => "mock-run-id");
 const mockStartHeartbeatRun = mock(() => true);
@@ -173,51 +188,6 @@ mock.module("../schedule/recurrence-engine.js", () => ({
 }));
 
 const setPersona = usePersonaFile("default.md");
-// Mock conversation store
-const createdConversations: Array<{ title: string; conversationType: string }> =
-  [];
-let conversationIdCounter = 0;
-const mockStoredMessages: Array<{
-  id: string;
-  conversationId: string;
-  role: string;
-  content: string;
-  createdAt: number;
-  metadata: string | null;
-}> = [];
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  updateConversationTitle: () => {},
-  updateConversationUsage: () => {},
-  addMessage: () => ({ id: "mock-msg-id" }),
-  getMessages: () => mockStoredMessages,
-  getConversation: () => ({
-    id: "conv-1",
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-    title: null,
-  }),
-  getMessageById: () => null,
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  createConversation: (opts: { title: string; conversationType: string }) => {
-    createdConversations.push(opts);
-    return { id: `conv-${++conversationIdCounter}`, ...opts };
-  },
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
 
 // Capture warn calls for unreachable-credential assertions
 const loggerWarnCalls: Array<Record<string, unknown>> = [];
@@ -294,13 +264,6 @@ mock.module("../notifications/emit-signal.js", () => ({
 }));
 
 // Mock conversation title service
-mock.module("../persistence/conversation-title-service.js", () => ({
-  GENERATING_TITLE: "Generating title...",
-  AUTO_TITLE_DETERMINISTIC: 2,
-  deriveDeterministicTitle: (context: { systemHint?: string }) =>
-    context.systemHint ?? "Untitled Conversation",
-  queueGenerateConversationTitle: () => {},
-}));
 
 // Mock processMessage — HeartbeatService now imports it directly.
 // Tests override _testProcessMessage to capture / customize calls.
@@ -371,9 +334,7 @@ describe("HeartbeatService", () => {
   beforeEach(() => {
     processMessageCalls = [];
     broadcastedMessages.length = 0;
-    createdConversations.length = 0;
-    conversationIdCounter = 0;
-    mockStoredMessages.length = 0;
+
     setPersona(null);
     mockCredentialHealthReport = null;
     mockCheckAllCredentialsFail = false;
@@ -435,7 +396,9 @@ describe("HeartbeatService", () => {
     await service.runOnce();
 
     expect(processMessageCalls).toHaveLength(1);
-    expect(processMessageCalls[0].conversationId).toBe("conv-1");
+    expect(
+      getConversation(processMessageCalls[0].conversationId),
+    ).toBeDefined();
     expect(processMessageCalls[0].content).toContain("<heartbeat-checklist>");
     expect(processMessageCalls[0].content).toContain("<heartbeat-disposition>");
     expect(processMessageCalls[0].content).toContain("notifications skill");
@@ -512,9 +475,9 @@ describe("HeartbeatService", () => {
     const service = createService();
     await service.runOnce();
 
-    expect(createdConversations).toHaveLength(1);
-    expect(createdConversations[0].title).toBe("Heartbeat");
-    expect(createdConversations[0].conversationType).toBe("background");
+    expect(
+      getConversation(processMessageCalls[0].conversationId),
+    ).toMatchObject({ title: "Heartbeat", conversationType: "background" });
   });
 
   test("active hours guard skips outside window", async () => {
@@ -562,7 +525,7 @@ describe("HeartbeatService", () => {
 
     // 10:00 should be outside the window
     processMessageCalls.length = 0;
-    createdConversations.length = 0;
+
     const service2 = createService({ getCurrentHour: () => 10 });
     await service2.runOnce();
     expect(processMessageCalls).toHaveLength(0);
@@ -587,7 +550,6 @@ describe("HeartbeatService", () => {
     expect(processMessageCalls).toHaveLength(1);
 
     processMessageCalls.length = 0;
-    createdConversations.length = 0;
 
     // 06:00 UTC is 23:00 Pacific, outside 8-22, even though 6 is inside
     // a naive UTC 8-22 window.
@@ -772,7 +734,10 @@ describe("HeartbeatService", () => {
       .filter((m) => m.type === "heartbeat_conversation_created")
       .map((m) => ({ conversationId: m.conversationId, title: m.title }));
     expect(conversationCreatedCalls).toEqual([
-      { conversationId: "conv-1", title: "Heartbeat" },
+      {
+        conversationId: processMessageCalls[0].conversationId,
+        title: "Heartbeat",
+      },
     ]);
   });
 
@@ -1410,13 +1375,18 @@ describe("HeartbeatService", () => {
       expect(mockCompleteHeartbeatRun).toHaveBeenCalledTimes(1);
       expect(mockCompleteHeartbeatRun).toHaveBeenCalledWith("mock-run-id", {
         status: "ok",
-        conversationId: "conv-1",
+        conversationId: processMessageCalls[0].conversationId,
       });
     });
 
     test("failed run: pending → running → error preserving conversationId", async () => {
+      let failedId: string | undefined;
       const service = createService({
-        processMessage: async () => {
+        processMessage: async (id) => {
+          if (typeof id !== "string") {
+            throw new Error("expected conversation id");
+          }
+          failedId = id;
           throw new Error("LLM timeout");
         },
       });
@@ -1427,7 +1397,7 @@ describe("HeartbeatService", () => {
       expect(mockCompleteHeartbeatRun).toHaveBeenCalledTimes(1);
       expect(mockCompleteHeartbeatRun).toHaveBeenCalledWith("mock-run-id", {
         status: "error",
-        conversationId: "conv-1",
+        conversationId: failedId,
         error: "LLM timeout",
       });
     });

@@ -6,38 +6,13 @@ const exec = promisify(execFile);
 export interface CadetProfile {
   id: string;
   model: string;
-  setup(
-    cleanup: AsyncDisposableStack,
-    remote: "docker" | "local",
-  ): Promise<string[]>;
+  setup(cleanup: AsyncDisposableStack): Promise<string[]>;
 }
 
 export const qwen: CadetProfile = {
   id: "ollama-qwen",
   model: "qwen3.5:4b",
-  async setup(cleanup, remote) {
-    if (remote === "local") {
-      // The guest image already contains the model. Never start a native
-      // daemon on the host running evals.
-      const server = Bun.spawn(["ollama", "serve"], {
-        stdout: "ignore",
-        stderr: "inherit",
-        env: { ...process.env, OLLAMA_HOST: "127.0.0.1:11434" },
-      });
-      cleanup.defer(async () => {
-        server.kill();
-        await server.exited;
-      });
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await exec("ollama", ["show", this.model]);
-          return ["--remote", "local"];
-        } catch (error) {
-          if (server.exitCode !== null || attempt === 30) throw error;
-          await Bun.sleep(1000);
-        }
-      }
-    }
+  async setup(cleanup) {
     const docker = async (...args: string[]) =>
       (await exec("docker", args, { timeout: 1_800_000 })).stdout.trim();
 

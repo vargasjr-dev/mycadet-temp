@@ -14,7 +14,7 @@
  *    not-consumed (existing behavior).
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 
@@ -24,16 +24,7 @@ import * as pendingInteractions from "./pending-interactions.js";
 
 await initializeDb();
 
-// Capture decisions instead of running the real primitive (CAS + resolvers).
-const applyGuardianDecisionMock = mock(
-  (_params: Record<string, unknown>): Promise<Record<string, unknown>> =>
-    Promise.resolve({ applied: true }),
-);
-
 const sim = useGuardianRequests();
-mock.module("../approvals/guardian-decision-primitive.js", () => ({
-  applyGuardianDecision: applyGuardianDecisionMock,
-}));
 
 const { routeGuardianReply } = await import("./guardian-reply-router.js");
 
@@ -101,10 +92,6 @@ function registerLiveQuestion(requestId: string): void {
 }
 
 beforeEach(() => {
-  applyGuardianDecisionMock.mockClear();
-  applyGuardianDecisionMock.mockImplementation(() =>
-    Promise.resolve({ applied: true }),
-  );
   pendingInteractions.clear();
 });
 
@@ -124,11 +111,10 @@ describe("answer-option callback taps", () => {
 
     expect(result.consumed).toBe(true);
     expect(result.decisionApplied).toBe(true);
-    expect(applyGuardianDecisionMock).toHaveBeenCalledTimes(1);
-    expect(applyGuardianDecisionMock.mock.calls[0]?.[0]).toMatchObject({
-      requestId: "req-q1",
-      action: "approve_once",
-      userText: "answer_1",
+
+    expect(sim.getRequest("req-q1")).toMatchObject({
+      status: "approved",
+      answerText: "answer_1",
     });
   });
 
@@ -141,10 +127,9 @@ describe("answer-option callback taps", () => {
       makeContext({ callbackData: "apr:req-q1:answer_skip" }),
     );
 
-    expect(applyGuardianDecisionMock.mock.calls[0]?.[0]).toMatchObject({
-      requestId: "req-q1",
-      action: "reject",
-      userText: "answer_skip",
+    expect(sim.getRequest("req-q1")).toMatchObject({
+      status: "denied",
+      answerText: "answer_skip",
     });
   });
 
@@ -161,7 +146,9 @@ describe("answer-option callback taps", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 
   test("a tap on a stale card (interaction gone) is not applied", async () => {
@@ -176,7 +163,9 @@ describe("answer-option callback taps", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 });
 
@@ -193,10 +182,9 @@ describe("bare-text answers to a sole pending question", () => {
     // fall through to a normal agent turn and defer behind the parked
     // question's processing lock until the prompt timeout.
     expect(result.consumed).toBe(true);
-    expect(applyGuardianDecisionMock.mock.calls[0]?.[0]).toMatchObject({
-      requestId: "req-q1",
-      action: "approve_once",
-      userText: "3pm works",
+    expect(sim.getRequest("req-q1")).toMatchObject({
+      status: "approved",
+      answerText: "3pm works",
     });
   });
 
@@ -206,10 +194,9 @@ describe("bare-text answers to a sole pending question", () => {
 
     await routeGuardianReply(makeContext({ messageText: "no" }));
 
-    expect(applyGuardianDecisionMock.mock.calls[0]?.[0]).toMatchObject({
-      requestId: "req-q1",
-      action: "approve_once",
-      userText: "no",
+    expect(sim.getRequest("req-q1")).toMatchObject({
+      status: "approved",
+      answerText: "no",
     });
   });
 
@@ -223,7 +210,9 @@ describe("bare-text answers to a sole pending question", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 
   test("prose in a DIFFERENT chat never answers a question pending elsewhere", async () => {
@@ -242,7 +231,9 @@ describe("bare-text answers to a sole pending question", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 
   test("prose is not swallowed when the interaction is gone (stale row)", async () => {
@@ -256,7 +247,9 @@ describe("bare-text answers to a sole pending question", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 
   test("a voice question (callSessionId) keeps its existing code/NL paths", async () => {
@@ -267,6 +260,8 @@ describe("bare-text answers to a sole pending question", () => {
     );
 
     expect(result.consumed).toBe(false);
-    expect(applyGuardianDecisionMock).not.toHaveBeenCalled();
+    expect([...sim.requests.values()].map((row) => row.status)).toEqual([
+      "pending",
+    ]);
   });
 });

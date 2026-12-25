@@ -4,15 +4,18 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import {
   queuedJobs,
   useMemoryJobQueue,
 } from "../../../__tests__/helpers/memory-job-queue.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import { AssistantConfigSchema } from "../../../config/schema.js";
 import { findConversation } from "../../../daemon/conversation-registry.js";
 import type { AgentLoopExitReason } from "../../../hooks/types.js";
+import { getSqlite } from "../../../persistence/db-connection.js";
 import { getWorkspaceDir } from "../../../util/layout.js";
 
 const { openQueue } = useMemoryJobQueue();
@@ -130,17 +133,24 @@ let processingStartedAtById: Record<string, number | null> = {};
 // The source conversation's recorded wire surface (what its last live turn
 // sent to the provider, and whether that turn's prompt rendered the
 // delegation section). `null` = no live turn has recorded one yet.
-let mockSourceToolSurface: {
-  tools: Array<Record<string, unknown>>;
+useWorkspaceDatabase();
+function storeSurface(surface: {
+  tools: Record<string, unknown>[];
   delegateIndependentTasks: boolean | null;
-} | null = null;
-let toolSurfaceReads: string[] = [];
-mock.module("../../../persistence/conversation-tool-surface.js", () => ({
-  getConversationToolSurface: (conversationId: string) => {
-    toolSurfaceReads.push(conversationId);
-    return mockSourceToolSurface;
-  },
-}));
+}) {
+  getSqlite().run(
+    "INSERT INTO conversation_tool_surfaces (conversation_id,tools_json,tools_hash,delegate_independent_tasks,updated_at) VALUES (?,?,?,?,?)",
+    [
+      "src-conv-1",
+      JSON.stringify(surface.tools),
+      "fixture",
+      surface.delegateIndependentTasks === null
+        ? null
+        : Number(surface.delegateIndependentTasks),
+      Date.now(),
+    ],
+  );
+}
 
 const registry = useConversationRegistry();
 
@@ -465,8 +475,7 @@ describe("memoryRetrospectiveJob", () => {
     processingStartedAtById = {};
     mockResolvedUserSlug = "alice";
     resolveUserSlugCalls = [];
-    mockSourceToolSurface = null;
-    toolSurfaceReads = [];
+    seedHistory("src-conv-1", []);
   });
 
   test("first-run happy path: no state row, no prior retrospective, both pointer fields set on success", async () => {
@@ -1735,7 +1744,7 @@ describe("memoryRetrospectiveJob", () => {
   });
 
   test("replays the source's recorded wire tool surface verbatim on the fork wake", async () => {
-    mockSourceToolSurface = {
+    const surface = {
       tools: [
         { name: "bash", description: "Run", input_schema: {} },
         { name: "remember", description: "Save", input_schema: {} },
@@ -1744,16 +1753,14 @@ describe("memoryRetrospectiveJob", () => {
       ],
       delegateIndependentTasks: true,
     };
+    storeSurface(surface);
 
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
-    expect(toolSurfaceReads).toEqual(["src-conv-1"]);
     expect(wakeCalls).toHaveLength(1);
     // The exact recorded array rides to the wake; the fork sends it in place
     // of the surface it would resolve for itself.
-    expect(wakeCalls[0]!.opts.wireToolDefinitions).toEqual(
-      mockSourceToolSurface.tools,
-    );
+    expect(wakeCalls[0]!.opts.wireToolDefinitions).toEqual(surface.tools);
     // The delegation-section state the source's prompt rendered rides with
     // it, so the fork's system prompt matches too.
     expect(wakeCalls[0]!.opts.delegateIndependentTasks).toBe(true);
@@ -1765,26 +1772,22 @@ describe("memoryRetrospectiveJob", () => {
   test("a surface recorded without the delegation state leaves the fork to derive the section", async () => {
     // A row written before the state was recorded: the array still replays,
     // and the prompt gate falls back to the wake's own answer.
-    mockSourceToolSurface = {
+    const surface = {
       tools: [{ name: "remember", description: "Save", input_schema: {} }],
       delegateIndependentTasks: null,
     };
+    storeSurface(surface);
 
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
     expect(wakeCalls).toHaveLength(1);
-    expect(wakeCalls[0]!.opts.wireToolDefinitions).toEqual(
-      mockSourceToolSurface.tools,
-    );
+    expect(wakeCalls[0]!.opts.wireToolDefinitions).toEqual(surface.tools);
     expect("delegateIndependentTasks" in wakeCalls[0]!.opts).toBe(false);
   });
 
   test("no recorded source surface → no wireToolDefinitions; the pin alone shapes the wire", async () => {
-    mockSourceToolSurface = null;
-
     await memoryRetrospectiveJob(makeJob(), stubConfig);
 
-    expect(toolSurfaceReads).toEqual(["src-conv-1"]);
     expect(wakeCalls).toHaveLength(1);
     expect("wireToolDefinitions" in wakeCalls[0]!.opts).toBe(false);
     expect("delegateIndependentTasks" in wakeCalls[0]!.opts).toBe(false);

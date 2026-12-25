@@ -17,15 +17,7 @@
  * in `wakeConvRegistry` keyed by `conversationId` so those module mocks can
  * route captured calls back to the originating conversation's probe arrays.
  */
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { beforeAll } from "bun:test";
 
 import { z } from "zod";
@@ -37,11 +29,6 @@ import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { AgentLoop } from "../agent/loop.js";
 import { AgentLoopRunOptions } from "../agent/loop.js";
-import { DiskPressureStatus } from "../api/events/disk-pressure-status-changed.js";
-import type {
-  DiskPressureTurnMetadata,
-  DiskPressureTurnPolicyDecision,
-} from "../daemon/disk-pressure-policy.js";
 import { desktopAutomationLease } from "../desktop/desktop-automation-lease.js";
 import {
   ensureConversationExists,
@@ -55,12 +42,12 @@ import type {
   ProviderResponse,
   SendMessageOptions,
 } from "../providers/types.js";
+import {
+  completeScheduleRun,
+  createSchedule,
+  createScheduleRun,
+} from "../schedule/schedule-store.js";
 import { hasPendingAgentWake } from "./agent-wake-queue.js";
-
-let scheduleRunStatus: "running" | "ok" | "error" | undefined;
-mock.module("../schedule/schedule-store.js", () => ({
-  getScheduleRunStatus: () => scheduleRunStatus,
-}));
 
 // ── Per-conversation capture registry ────────────────────────────────
 //
@@ -315,25 +302,6 @@ mock.module("../daemon/conversation-store.js", () => ({
   getOrCreateConversation: (conversationId: string, options?: unknown) => {
     mockGetOrCreateConversationCalls.push({ conversationId, options });
     return Promise.resolve(mockResolverTarget);
-  },
-}));
-
-const realLlmContextResolution = {
-  ...(await import("../config/llm-context-resolution.js")),
-};
-let mockEffectiveContextWindow: { maxInputTokens: number } | null = {
-  maxInputTokens: 200_000,
-};
-mock.module("../config/llm-context-resolution.js", () => ({
-  resolveEffectiveContextWindow: (
-    ...args: Parameters<
-      typeof realLlmContextResolution.resolveEffectiveContextWindow
-    >
-  ) => {
-    if (mockEffectiveContextWindow) {
-      return mockEffectiveContextWindow;
-    }
-    return realLlmContextResolution.resolveEffectiveContextWindow(...args);
   },
 }));
 
@@ -711,7 +679,6 @@ function makeWakeConversation(options: {
 let wakeSightFrameCaptureTimes = new Map<string, number>();
 
 beforeEach(() => {
-  scheduleRunStatus = undefined;
   wakeOutcomeStamps.length = 0;
   backgroundNotificationCalls.length = 0;
   __resetWakeChainForTests();
@@ -725,7 +692,6 @@ beforeEach(() => {
   mockConversationOverrideProfiles.clear();
   mockGetConversationOverrideProfile = (conversationId) =>
     mockConversationOverrideProfiles.get(conversationId);
-  mockEffectiveContextWindow = { maxInputTokens: 200_000 };
 });
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -4008,14 +3974,20 @@ describe("background command completion notification wiring", () => {
 
 describe("scheduled wake cancellation", () => {
   test("a wake loading its target cannot resume a failed run", async () => {
-    scheduleRunStatus = "running";
+    const job = await createSchedule({
+      name: "Pending",
+      message: "ping",
+      cronExpression: null,
+      nextRunAt: Date.now() + 60000,
+    });
+    const runId = await createScheduleRun(job.id, null);
     const loading = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const conversation = makeWakeConversation({});
     const wake = wakeAgentForOpportunity(
       {
         conversationId: conversation.conversationId,
-        cronRunId: "run-123",
+        cronRunId: runId,
         source: "background-tool",
         hint: "Command finished",
       },
@@ -4028,7 +4000,7 @@ describe("scheduled wake cancellation", () => {
       },
     );
     await loading.promise;
-    scheduleRunStatus = "error";
+    await completeScheduleRun(runId, { status: "error" });
     release.resolve();
     expect(await wake).toMatchObject({ invoked: false, reason: "timeout" });
     expect(conversation.runCalls).toHaveLength(0);
@@ -4036,7 +4008,13 @@ describe("scheduled wake cancellation", () => {
   });
 
   test("cancellation reaches the active loop and prevents queued schedule wakes", async () => {
-    scheduleRunStatus = "running";
+    const job = await createSchedule({
+      name: "Pending",
+      message: "ping",
+      cronExpression: null,
+      nextRunAt: Date.now() + 60000,
+    });
+    const runId = await createScheduleRun(job.id, null);
     const running = Promise.withResolvers<AbortSignal>();
     const conversation = makeWakeConversation({
       runImpl: async (input, onEvent, options) => {
@@ -4054,16 +4032,16 @@ describe("scheduled wake cancellation", () => {
     });
     const options = {
       conversationId: conversation.conversationId,
-      cronRunId: "run-123",
+      cronRunId: runId,
       source: "background-tool",
       hint: "Command finished",
     };
     const deps = { resolveTarget: async () => conversation };
     const wake = wakeAgentForOpportunity(options, deps);
     const signal = await running.promise;
-    expect(conversation.currentTurnCronRunId).toBe("run-123");
+    expect(conversation.currentTurnCronRunId).toBe(runId);
     const queuedWake = wakeAgentForOpportunity(options, deps);
-    scheduleRunStatus = "error";
+    await completeScheduleRun(runId, { status: "error" });
     conversation.abortController!.abort();
     await wake;
     expect(signal.aborted).toBe(true);
@@ -4078,11 +4056,17 @@ describe("scheduled wake cancellation", () => {
   });
 
   test("a timeout during compaction never starts the scheduled loop", async () => {
-    scheduleRunStatus = "running";
+    const job = await createSchedule({
+      name: "Pending",
+      message: "ping",
+      cronExpression: null,
+      nextRunAt: Date.now() + 60000,
+    });
+    const runId = await createScheduleRun(job.id, null);
     const conversation = makeWakeConversation({});
     conversation.maybeCompact = async () => {
-      expect(conversation.currentTurnCronRunId).toBe("run-123");
-      scheduleRunStatus = "error";
+      expect(conversation.currentTurnCronRunId).toBe(runId);
+      await completeScheduleRun(runId, { status: "error" });
       conversation.abortController!.abort();
       return null;
     };
@@ -4090,7 +4074,7 @@ describe("scheduled wake cancellation", () => {
       await wakeAgentForOpportunity(
         {
           conversationId: conversation.conversationId,
-          cronRunId: "run-123",
+          cronRunId: runId,
           source: "background-tool",
           hint: "Command finished",
         },
@@ -4104,111 +4088,21 @@ describe("scheduled wake cancellation", () => {
   });
 });
 
-/**
- * Regression test: `classifyDiskPressureTurnPolicy` must receive the
- * caller-supplied `callSite` from `wakeAgentForOpportunity`, not a
- * hardcoded `"mainAgent"`.
- *
- * Today the disk-pressure classifier's `isBackgroundTurn` branches on
- * `isDirectWake` before it consults `callSite`, so the hardcoded value
- * did not produce a runtime regression. But the metadata recorded the
- * wrong call site for any wake initiated by a background job (e.g.
- * memory-v2 consolidation), and the inconsistency would bite the moment
- * policy ever branches on `callSite` for wake turns. This test pins the
- * forwarded value so the contract stays honest.
- */
-
-// Capture the REAL classifier before any mock registration so the recorder
-// below can stay transparent: the wake suite's own tests exercise genuine
-// disk-pressure behavior and must not see a stub decision.
-const { classifyDiskPressureTurnPolicy: realClassifyDiskPressureTurnPolicy } =
-  await import("../daemon/disk-pressure-policy.js");
-const classifyCalls: DiskPressureTurnMetadata[] = [];
-function makeTarget(): Conversation {
-  const messages: Message[] = [];
-  let processing = false;
-  const target = {
-    conversationId: "conv-wake-callsite",
-    agentLoop: Object.assign(Object.create(AgentLoop.prototype), {
-      run: async ({ messages }: { messages: Message[] }) => ({
-        history: messages,
-        exitReason: null,
-        newMessages: [],
-      }),
-    }),
-    messages,
-    // The wake trims its own run input; no row here is tagged as a camera
-    // frame, so the real pass would return the array unchanged too.
-    trimAgedSightFrames: (msgs: Message[]) => msgs,
-    getMessages: () => messages,
-    isProcessing: () => processing,
-    waitForIdle: async () => !processing,
-    setProcessing: (on: boolean) => {
-      processing = on;
+test("memory consolidation is blocked as a direct background wake during disk pressure", async () => {
+  await lockDisk();
+  const target = makeWakeConversation({});
+  const result = await wakeAgentForOpportunity(
+    {
+      conversationId: target.conversationId,
+      hint: "consolidate buffer",
+      source: "memory_v2_consolidation",
+      callSite: "memoryV2Consolidation",
     },
-    setTrustContext: () => {},
-    getTurnChannelContext: () => null,
-    getTurnInterfaceContext: () => null,
-    drainQueue: async () => {},
-    kickDrainQueue: async () => {},
-    // Pre-run auto-compaction gate — no-op for these tests.
-    maybeCompact: async () => null,
-    // The wake rebuilds the loop prompt under its per-turn stamps.
-    syncLoopSystemPrompt: () => {},
-  };
-  return asConversation(target);
-}
-
-beforeEach(() => {
-  __resetWakeChainForTests();
-  classifyCalls.length = 0;
+    { resolveTarget: async () => target },
+  );
+  expect(result.reason).toBe("disk_pressure");
+  expect(target.runCalls).toHaveLength(0);
 });
-
-describe("wakeAgentForOpportunity — disk-pressure callSite forwarding", () => {
-  test("forwards opts.callSite to classifyDiskPressureTurnPolicy", async () => {
-    const target = makeTarget();
-
-    await wakeAgentForOpportunity(
-      {
-        conversationId: target.conversationId,
-        hint: "consolidate buffer",
-        source: "memory_v2_consolidation",
-        callSite: "memoryV2Consolidation",
-      },
-      { resolveTarget: async () => target },
-    );
-
-    expect(classifyCalls).toHaveLength(1);
-    expect(classifyCalls[0]!.callSite).toBe("memoryV2Consolidation");
-    expect(classifyCalls[0]!.isDirectWake).toBe(true);
-  });
-
-  test("defaults to mainAgent when opts.callSite is omitted", async () => {
-    const target = makeTarget();
-
-    await wakeAgentForOpportunity(
-      {
-        conversationId: target.conversationId,
-        hint: "resume",
-        source: "scheduler",
-      },
-      { resolveTarget: async () => target },
-    );
-
-    expect(classifyCalls).toHaveLength(1);
-    expect(classifyCalls[0]!.callSite).toBe("mainAgent");
-  });
-});
-
-mock.module("../daemon/disk-pressure-policy.js", () => ({
-  classifyDiskPressureTurnPolicy: (
-    _status: DiskPressureStatus,
-    metadata: DiskPressureTurnMetadata,
-  ): DiskPressureTurnPolicyDecision => {
-    classifyCalls.push(metadata);
-    return realClassifyDiskPressureTurnPolicy(_status, metadata);
-  },
-}));
 
 /**
  * Regression test for the wake-driven override-profile gap.
@@ -4315,13 +4209,6 @@ beforeEach(() => {
 });
 
 describe("wakeAgentForOpportunity — overrideProfile forwarding", () => {
-  beforeEach(() => {
-    mockEffectiveContextWindow = null;
-  });
-  afterEach(() => {
-    mockEffectiveContextWindow = { maxInputTokens: 200_000 };
-  });
-
   test("forwards the conversation's pinned overrideProfile + mainAgent callSite to agentLoop.run", async () => {
     setConversationInferenceProfile("conv-wake-override", "frontier");
     setLlmConfig({
@@ -4464,13 +4351,6 @@ describe("wakeAgentForOpportunity — overrideProfile forwarding", () => {
 });
 
 describe("wakeAgentForOpportunity — resolver actually engages", () => {
-  beforeEach(() => {
-    mockEffectiveContextWindow = null;
-  });
-  afterEach(() => {
-    mockEffectiveContextWindow = { maxInputTokens: 200_000 };
-  });
-
   // The unit tests above only assert positional argument forwarding. They
   // do not exercise the real provider chain, which is exactly the gap that
   // let the original bug ship: the wake forwarded `overrideProfile` but

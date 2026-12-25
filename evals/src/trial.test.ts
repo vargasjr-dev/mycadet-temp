@@ -110,3 +110,61 @@ test("world failures leave an invalid trial record", async () => {
     await rm(directory, { recursive: true });
   }
 });
+
+test("a world returns its evidence and the runner retains partial traces", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "records-"));
+  const scenario = { id: "example", prompt: "Hi" };
+  const record = async () =>
+    JSON.parse(await readFile(join(directory, "example.json"), "utf8"));
+  try {
+    const events = [echo, delta, complete];
+    await runTrial(
+      scenario,
+      {
+        name: "test",
+        async run(input) {
+          expect(input).toEqual(scenario);
+          return {
+            receipt: { accepted: true, messageId: echo.messageId },
+            events,
+            conversationId: "trial",
+            reply: delta.text,
+            history: {
+              id: "trial",
+              messages: [
+                { role: "user" },
+                {
+                  role: "assistant",
+                  content: [{ type: "text", text: delta.text }],
+                },
+              ],
+            },
+          };
+        },
+      },
+      directory,
+    );
+    expect(await record()).toMatchObject({
+      status: "completed",
+      events,
+      reply: delta.text,
+    });
+
+    const partial = { events: [echo], error: "disconnected" };
+    await expect(
+      runTrial(
+        scenario,
+        {
+          name: "test",
+          async run() {
+            return partial;
+          },
+        },
+        directory,
+      ),
+    ).rejects.toThrow("disconnected");
+    expect(await record()).toMatchObject({ status: "invalid", ...partial });
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});

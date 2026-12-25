@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type {
   Message,
@@ -10,6 +10,7 @@ import {
   queuedJobs,
   useMemoryJobQueue,
 } from "../../../../__tests__/helpers/memory-job-queue.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 
 const { openQueue } = useMemoryJobQueue();
 function enqueuedJobs() {
@@ -40,19 +41,9 @@ function enqueuedJobs() {
  * Sample content uses generic placeholders (Alice, Bob, user@example.com).
  */
 
-// `getConfiguredProvider` is invoked when the runner is called without an
-// explicit `provider` arg. Our top-level runner test always passes a stub
-// provider, but the safety net mock keeps any accidental real-call from
-// reaching the network — and lets us add a "no provider configured" test.
-let providerStub: Provider | null = null;
-// Spread the real module so the memory code under test keeps every other
-// plugin-API export (`safeStringSlice` among them); only the provider lookup
-// is stubbed.
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => providerStub,
-}));
+import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
+useWorkspaceDatabase();
+const serve = useAnthropicRequests("memoryV2Migration");
 
 import {
   existsSync,
@@ -77,9 +68,6 @@ import { schema } from "../../../../persistence/schema/index.js";
 // safe to declare alongside the dynamic value import below.
 import type { Cluster, V1Edge, V1Item } from "./migration.js";
 
-// Dynamic import — runs *after* the mock.module calls above so the migration
-// module's references to @mycadet/plugin-api
-// resolve to our stubs (matches the pattern used in `qdrant.test.ts`).
 const {
   clusterByTopic,
   collapseEdges,
@@ -149,7 +137,6 @@ beforeEach(() => {
   `);
 
   openQueue();
-  providerStub = null;
 });
 
 afterEach(() => {
@@ -842,7 +829,7 @@ describe("runMemoryV2Migration", () => {
 
   test("throws when no provider is available and none is configured", async () => {
     insertNode(database, { content: "fact" });
-    providerStub = null;
+
     await expect(
       runMemoryV2Migration({ workspaceDir, database }),
     ).rejects.toThrow(/memoryV2Migration provider unavailable/);
@@ -850,7 +837,7 @@ describe("runMemoryV2Migration", () => {
 
   test("uses getConfiguredProvider when no provider is passed", async () => {
     insertNode(database, { content: "fact" });
-    providerStub = buildStubProvider("body from configured provider");
+    serve(() => [{ type: "text", text: "body from configured provider" }]);
     const result = await runMemoryV2Migration({ workspaceDir, database });
     expect(result.pagesCreated).toBe(1);
     const conceptDir = join(workspaceDir, "memory", "concepts");

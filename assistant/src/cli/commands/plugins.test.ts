@@ -24,16 +24,16 @@
  * exercised against a real on-disk staged tree via the real
  * `detectPluginSurfaces` walk.
  */
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import readline from "node:readline";
+import { Readable, Writable } from "node:stream";
+import { afterAll, spyOn } from "bun:test";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
-import type { ConfirmPromptOptions } from "../lib/confirm-prompt.js";
-import type { PluginInspection } from "../lib/inspect-plugin.js";
 import type {
   InstallPluginDeps,
   InstallPluginOptions,
@@ -54,13 +54,30 @@ const ipc = useCliRequests();
 // Mock state
 // ---------------------------------------------------------------------------
 
-let confirmCalls: Array<{
-  question: string;
-  refuseNonInteractiveMessage: string;
-  /** Where the prompt line itself is written; undefined = readline's default. */
-  stdout: NodeJS.WritableStream | undefined;
-}> = [];
-let confirmResults: Array<"confirmed" | "denied" | "non-interactive"> = [];
+const confirmCalls: Array<{ question: string; stdout: unknown }> = [];
+const savedTTY = process.stdin.isTTY;
+let answer = "yes";
+const createInterface = readline.createInterface;
+const prompt = spyOn(readline, "createInterface").mockImplementation(
+  (options) => {
+    const call = {
+      question: "",
+      stdout: "output" in options ? options.output : undefined,
+    };
+    confirmCalls.push(call);
+    return createInterface({
+      input: Readable.from([answer + "\n"]),
+      terminal: false,
+      output: new Writable({
+        write(chunk, _encoding, done) {
+          call.question += chunk.toString();
+          done();
+        },
+      }),
+    });
+  },
+);
+afterAll(() => prompt.mockRestore());
 
 /** Written into each fake install's staging dir before the consent gate runs. */
 let stageFixture: ((stagingDir: string) => void) | null = null;
@@ -84,26 +101,13 @@ let ipcResults: Array<{
   statusCode?: number;
 }> = [];
 
-let inspectResult: PluginInspection | null = null;
-
 /** On-disk tree returned as the fake install `target` so post-install walks work. */
 let installTarget: string | null = null;
 const installTargetDirs: string[] = [];
 
-mock.module("../lib/confirm-prompt.js", () => ({
-  confirmPrompt: async (opts: ConfirmPromptOptions) => {
-    confirmCalls.push({
-      question: opts.question,
-      refuseNonInteractiveMessage: opts.refuseNonInteractiveMessage,
-      stdout: opts.stdout,
-    });
-    return confirmResults.shift() ?? "confirmed";
-  },
-}));
-
 const realGithub = await import("../lib/install-from-github.js");
 const realPlatform = await import("../lib/install-from-cloud.js");
-const realInspect = await import("../lib/inspect-plugin.js");
+
 const realUpgrade = await import("../lib/upgrade-plugin.js");
 
 /**
@@ -159,16 +163,6 @@ mock.module("../lib/install-from-cloud.js", () => ({
   ) => {
     platformInstallCalls.push(opts);
     return runFakeInstall(opts.name, deps);
-  },
-}));
-
-mock.module("../lib/inspect-plugin.js", () => ({
-  ...realInspect,
-  inspectPlugin: async () => {
-    if (!inspectResult) {
-      throw new Error("inspectResult fixture not set");
-    }
-    return inspectResult;
   },
 }));
 
@@ -247,8 +241,9 @@ beforeEach(() => {
     "plugins_upgrade",
     () => ipcResults.shift() ?? { ok: false, error: "daemon unreachable" },
   );
-  confirmCalls = [];
-  confirmResults = [];
+  confirmCalls.length = 0;
+  process.stdin.isTTY = true;
+  answer = "yes";
   stageFixture = null;
   installPluginCalls = [];
   platformInstallCalls = [];
@@ -268,7 +263,7 @@ beforeEach(() => {
   });
   catalogError = null;
   ipcResults = [];
-  inspectResult = null;
+
   installTarget = null;
   // Platform features on by default, so a plain name install takes the
   // platform-tarball branch.
@@ -276,6 +271,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  process.stdin.isTTY = savedTTY;
   for (const dir of installTargetDirs) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -294,7 +290,6 @@ afterEach(() => {
 describe("plugins install - declared-schedules consent", () => {
   test("lists declared schedules and prompts before finalizing", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["confirmed"];
 
     const r = await runCommand(["plugins", "install", "example"]);
 
@@ -322,7 +317,7 @@ describe("plugins install - declared-schedules consent", () => {
 
   test("declining cancels the install cleanly", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["denied"];
+    answer = "no";
 
     const r = await runCommand(["plugins", "install", "example"]);
 
@@ -334,7 +329,7 @@ describe("plugins install - declared-schedules consent", () => {
 
   test("a non-interactive refusal exits 1", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["non-interactive"];
+    process.stdin.isTTY = false;
 
     const r = await runCommand(["plugins", "install", "example"]);
 
@@ -368,7 +363,6 @@ describe("plugins install - declared-schedules consent", () => {
 
   test("a direct GitHub install is gated too, after the untrusted warning", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["confirmed"];
 
     const r = await runCommand([
       "plugins",
@@ -400,7 +394,6 @@ describe("plugins install - declared-schedules consent", () => {
       "sneaky",
       "0 9 * * *\u001b[2J\u001b]0;pwned\u0007 SAFE",
     );
-    confirmResults = ["confirmed"];
 
     const r = await runCommand(["plugins", "install", "example"]);
 
@@ -414,7 +407,6 @@ describe("plugins install - declared-schedules consent", () => {
 
   test("caps listing cell width so a long expression cannot flood the prompt", async () => {
     stageFixture = stageSchedule("wall", `0 9 * * * ${"x".repeat(200)}`);
-    confirmResults = ["confirmed"];
 
     const r = await runCommand(["plugins", "install", "example"]);
 
@@ -427,7 +419,6 @@ describe("plugins install - declared-schedules consent", () => {
     // A name needs the cloud catalog to resolve; an unclaimed name refuses
     // before any install machinery runs.
     stageFixture = writeScheduleFixture;
-    confirmResults = ["confirmed"];
 
     const r = await runCommand(["plugins", "install", "caveman"]);
 
@@ -456,7 +447,6 @@ describe("plugins install - declared-schedules consent", () => {
 describe("plugins upgrade - declared-schedules consent (local fallback)", () => {
   test("lists declared schedules and prompts before finalizing", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["confirmed"];
 
     const r = await runCommand(["plugins", "upgrade", "example"]);
 
@@ -474,7 +464,7 @@ describe("plugins upgrade - declared-schedules consent (local fallback)", () => 
 
   test("declining cancels the upgrade cleanly", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["denied"];
+    answer = "no";
 
     const r = await runCommand(["plugins", "upgrade", "example"]);
 
@@ -486,7 +476,7 @@ describe("plugins upgrade - declared-schedules consent (local fallback)", () => 
 
   test("a non-interactive refusal exits 1", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["non-interactive"];
+    process.stdin.isTTY = false;
 
     const r = await runCommand(["plugins", "upgrade", "example"]);
 
@@ -529,7 +519,7 @@ describe("plugins upgrade - declared-schedules consent (local fallback)", () => 
 
   test("--json keeps the prompt and the cancellation off stdout", async () => {
     stageFixture = writeScheduleFixture;
-    confirmResults = ["denied"];
+    answer = "no";
 
     const r = await runCommand(["plugins", "upgrade", "example", "--json"]);
 
@@ -649,41 +639,17 @@ describe("plugins upgrade - declared-schedules consent (local fallback)", () => 
 });
 
 describe("plugins inspect - schedules surface", () => {
-  /** Minimal installed-plugin inspection carrying the given surfaces block. */
-  function inspectionWithSurfaces(
-    surfaces: PluginInspection["surfaces"],
-  ): PluginInspection {
-    return {
-      name: "example",
-      installed: true,
-      status: "not-in-marketplace",
-      local: {
-        target: "/plugins/example",
-        commit: null,
-        committedAt: null,
-        version: null,
-        description: null,
-        installedAt: null,
-        source: null,
-        localChanges: null,
-        issues: [],
-      },
-      remote: null,
-      remoteError: null,
-      surfaces,
-    };
-  }
-
+  const dir = join(process.env.CADET_WORKSPACE_DIR!, "plugins", "example");
+  beforeEach(() => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "example", version: "1.0.0" }),
+    );
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
   test("renders declared schedules with cadence and mode", async () => {
-    inspectResult = inspectionWithSurfaces({
-      skills: [],
-      hooks: [],
-      tools: ["do_thing"],
-      schedules: [
-        { name: "daily-report", cadence: "0 9 * * *", mode: "execute" },
-        { name: "cleanup", cadence: "0 0 * * 0", mode: "script" },
-      ],
-    });
+    writeScheduleFixture(dir);
 
     const r = await runCommand(["plugins", "inspect", "example"]);
 
@@ -701,18 +667,7 @@ describe("plugins inspect - schedules surface", () => {
   });
 
   test("renders an RRULE cadence as the raw expression", async () => {
-    inspectResult = inspectionWithSurfaces({
-      skills: [],
-      hooks: [],
-      tools: [],
-      schedules: [
-        {
-          name: "weekly",
-          cadence: "RRULE:FREQ=WEEKLY;BYDAY=MO",
-          mode: "execute",
-        },
-      ],
-    });
+    stageSchedule("weekly", "RRULE:FREQ=WEEKLY;BYDAY=MO")(dir);
 
     const r = await runCommand(["plugins", "inspect", "example"]);
 

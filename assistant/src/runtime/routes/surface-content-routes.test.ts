@@ -1,3 +1,13 @@
+import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
+useGuardianDeliveryRequests(() => [
+  {
+    contactId: "guardian",
+    channelType: "cadet",
+    principalId: "cadet-principal-guardian",
+    address: "cadet-principal-guardian",
+    status: "active",
+  },
+]);
 import {
   persistSurface,
   seedHistory,
@@ -63,14 +73,6 @@ mock.module("../../daemon/conversation-store.js", () => ({
   },
 }));
 
-let requesterTrustClass = "guardian";
-mock.module("./cadet-actor-trust.js", () => ({
-  resolveCadetActorTrustContext: async () => ({
-    trustClass: requesterTrustClass,
-    sourceChannel: "cadet",
-  }),
-}));
-
 // Defer route import until after mocks are installed.
 const { ROUTES } = await import("./surface-content-routes.js");
 const { BadRequestError, NotFoundError } = await import("./errors.js");
@@ -103,7 +105,6 @@ function makeStub(id: string): StubConversation {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  requesterTrustClass = "guardian";
   rehydrated = null;
   getOrCreateCalls.length = 0;
 });
@@ -292,7 +293,6 @@ describe("surfaces_get_content handler", () => {
     // conversation must not leak to a non-guardian caller): naming a
     // hidden surface id must 404, not expose (and memoize) the payload.
     const conv = makeStub("conv-actor"); // loaded under guardian view
-    requesterTrustClass = "unknown";
     Object.assign(registry.register(conv.id), conv);
     seedHistory(
       conv.id,
@@ -348,7 +348,6 @@ describe("surfaces_get_content handler", () => {
 
   test("actor-scoped view still serves actor-visible provenance rows", async () => {
     const conv = makeStub("conv-actor-ok");
-    requesterTrustClass = "unknown";
     Object.assign(registry.register(conv.id), conv);
     seedHistory(
       conv.id,

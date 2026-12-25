@@ -14,7 +14,10 @@ import { z } from "zod";
 
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { seedConnection } from "../__tests__/helpers/provider-connections.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type { AssistantEvent } from "../api/index.js";
 import type { Conversation } from "../daemon/conversation.js";
 import {
@@ -35,7 +38,6 @@ import {
   upsertSubagentRecord,
 } from "../persistence/subagent-store.js";
 import { CallSiteRoutingProvider } from "../providers/call-site-routing.js";
-import { getProvider as getProviderImport } from "../providers/registry.js";
 import type { Message } from "../providers/types.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { executeSubagentSpawn } from "../tools/subagent/spawn.js";
@@ -1455,67 +1457,19 @@ mock.module("../daemon/conversation.js", () => ({
   Conversation: FakeConversation,
 }));
 
-mock.module("../persistence/conversation-bootstrap.js", () => ({
-  bootstrapConversation: () => ({ id: "conv-id" }),
-}));
-
-// Provider registry + connection resolver — routing goes through
-// `provider_connection` exclusively. `getProvider` throws while this file's
-// tests run (the production code under test must not call it), and delegates
-// to the real registry afterwards: `mock.module` patches persist for the rest
-// of the `bun test` process, and later test files (e.g. the cloud-proxy
-// integration suite) call the real `getProvider`. The real function is
-// snapshotted before `mock.module` rebinds the import.
-const anthropicStub = { name: "anthropic" };
-const openaiStub = { name: "openai" };
-
-const realGetProvider = getProviderImport;
-let legacyGetProviderGuardArmed = true;
-afterAll(() => {
-  legacyGetProviderGuardArmed = false;
+useWorkspaceDatabase();
+const keys = useMemorySecureKeys();
+beforeEach(() => {
+  for (const provider of ["anthropic", "openai"]) {
+    const credential = "credential/" + provider + "/api_key";
+    keys[credential] = "test-key";
+    seedConnection({
+      name: provider + "-conn",
+      provider,
+      auth: { type: "api_key", credential },
+    });
+  }
 });
-
-mock.module("../providers/registry.js", () => ({
-  listProviders: () => ["anthropic"],
-  getProvider: (name: string) => {
-    if (legacyGetProviderGuardArmed) {
-      throw new Error(`legacy getProvider should not be called: ${name}`);
-    }
-    return realGetProvider(name);
-  },
-  resolveProviderFromConnection: async (connection: { name: string }) => {
-    if (connection.name === "anthropic-conn") {
-      return anthropicStub;
-    }
-    if (connection.name === "openai-conn") {
-      return openaiStub;
-    }
-    return null;
-  },
-  clearConnectionProviderCache: () => {},
-}));
-
-// Resolve the two connections used by the routing fixtures.
-mock.module("../providers/inference/connections.js", () => ({
-  getConnection: (_db: unknown, name: string) => {
-    if (name === "anthropic-conn") {
-      return {
-        name: "anthropic-conn",
-        provider: "anthropic",
-        auth: { type: "platform" },
-      };
-    }
-    if (name === "openai-conn") {
-      return {
-        name: "openai-conn",
-        provider: "openai",
-        auth: { type: "platform" },
-      };
-    }
-    return null;
-  },
-}));
-
 // ── Imports (after mocks) ───────────────────────────────────────────────────
 
 // Seed the workspace `llm` config per-case. The real loader schema-merges the

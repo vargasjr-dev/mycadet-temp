@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { beforeEach, mock } from "bun:test";
+import { beforeEach } from "bun:test";
 
+import { useAnthropicRequests } from "../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   computeNextRunAt,
   describeRRuleExpression,
@@ -171,16 +174,15 @@ import {
   clearSignals,
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { insertPendingHeartbeatRun } from "../heartbeat/heartbeat-run-store.js";
 import { getDb } from "../persistence/db-connection.js";
 import { conversations } from "../persistence/schema/conversations.js";
 import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
+useCompletedMigrations();
 useWorkspaceDatabase();
-const mockProcessMessage = mock(() => Promise.resolve({ messageId: "msg-1" }));
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: mockProcessMessage,
-}));
+const serve = useAnthropicRequests("mainAgent");
+let requests = 0;
+
 const { HeartbeatService } = await import("../heartbeat/heartbeat-service.js");
 describe("HeartbeatService disk pressure gate", () => {
   const lockDisk = useDiskPressure();
@@ -196,26 +198,35 @@ describe("HeartbeatService disk pressure gate", () => {
     getDb().delete(heartbeatRuns).run();
     seedHistory("standard", [{ id: "first", role: "user", content: "hello" }]);
     clearSignals();
-    mockProcessMessage.mockClear();
+    requests = 0;
+    serve(() => {
+      requests++;
+      return [{ type: "text", text: "HEARTBEAT_OK" }];
+    });
   });
   test("skips without creating heartbeat rows, conversations, or notifications", async () => {
     const before = chats();
     expect(await new HeartbeatService().runOnce()).toBe(false);
     expect(runs()).toEqual([]);
     expect(chats()).toEqual(before);
-    expect(mockProcessMessage).not.toHaveBeenCalled();
+    expect(requests).toBe(0);
     expect(recordedSignals()).toEqual([]);
   });
-  test("allows forced user-initiated heartbeat runs while locked", async () => {
+  test("a forced heartbeat starts but the agent disk guard blocks inference", async () => {
     expect(await new HeartbeatService().runOnce({ force: true })).toBe(true);
-    expect(runs()).toContainEqual(expect.objectContaining({ status: "ok" }));
+    expect(runs()).toContainEqual(
+      expect.objectContaining({
+        status: "error",
+        error: expect.stringContaining("DISK_SPACE_CRITICAL"),
+      }),
+    );
     expect(chats()).toContainEqual(
       expect.objectContaining({
-        id: runs().find((r) => r.status === "ok")?.conversationId,
+        id: runs().find((r) => r.status === "error")?.conversationId,
         conversationType: "background",
       }),
     );
-    expect(mockProcessMessage).toHaveBeenCalledTimes(1);
+    expect(requests).toBe(0);
   });
   test("start recovery skips missed-run notifications while locked", async () => {
     const id = insertPendingHeartbeatRun(Date.now() - 86400000);

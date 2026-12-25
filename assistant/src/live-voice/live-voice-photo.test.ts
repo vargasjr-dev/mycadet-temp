@@ -1,15 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
@@ -39,7 +31,6 @@ import {
 import { applySightFrameRetention } from "../daemon/conversation-runtime-assembly.js";
 import { destroyActiveConversation } from "../daemon/conversation-store.js";
 import { conversationMessagesSyncTag } from "../daemon/message-types/sync.js";
-import * as portOversized from "../daemon/port-oversized-content.js";
 import * as attachmentsStore from "../persistence/attachments-store.js";
 import {
   getAttachmentById,
@@ -57,14 +48,12 @@ import {
   selectSightFrameCaptureTimes,
 } from "../persistence/conversation-crud.js";
 import { sightFrameAttachmentIdsFromMetadata } from "../persistence/conversation-types.js";
-import * as dbConnection from "../persistence/db-connection.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import {
   attachments,
   conversations,
 } from "../persistence/schema/conversations.js";
-import * as slowSyncLog from "../persistence/slow-sync-log.js";
 import { mediaBlockAttachmentId, type Message } from "../providers/types.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import {
@@ -81,109 +70,103 @@ import {
 
 await initializeDb();
 
-/**
- * Run something in the window the persist opens between materializing an
- * attachment and inserting its row.
- *
- * `offloadOversizedText` is the last step the persist awaits before the
- * insert, so a hook here lands inside that window without a timer to race.
- * Armed per test and cleared as it fires; every other test leaves it null
- * and gets the real function.
- */
-let duringPersistBeforeInsert: (() => void) | null = null;
-const realPortOversized = { ...portOversized };
-mock.module("../daemon/port-oversized-content.js", () => ({
-  ...realPortOversized,
-  offloadOversizedText: (
-    ...args: Parameters<typeof realPortOversized.offloadOversizedText>
-  ) => {
-    const hook = duringPersistBeforeInsert;
-    duringPersistBeforeInsert = null;
-    hook?.();
-    return realPortOversized.offloadOversizedText(...args);
-  },
-}));
+import { Database } from "bun:sqlite";
 
-/**
- * Fail the next message insert the way SQLite reports contention, running
- * something first.
- *
- * `SQLITE_BUSY` is the class `withSqliteRetry` retries, so the attempt this
- * refuses is followed by an awaited backoff and another attempt. The hook runs
- * in place of the statement, which is a window no row was written in. Armed
- * per test and cleared as it fires; every other test leaves it null and the
- * insert runs for real the first time.
- */
-let beforeFailingInsertAttempt: (() => void) | null = null;
-
-/**
- * Make every store read throw, which is what leaves a persist unable to say
- * whether its row landed.
- */
-let storeUnreadable = false;
-
-/**
- * Break the store the instant a row has committed rather than before it, which
- * is the one shape where "could not read" and "the frame is in the transcript"
- * are both true.
- */
-let breakStoreAfterInsert = false;
-
-const realSlowSyncLog = { ...slowSyncLog };
-mock.module("../persistence/slow-sync-log.js", () => ({
-  ...realSlowSyncLog,
-  timeSyncSection: <T>(
-    label: string,
-    fn: () => T,
-    detail?: (result: T) => Record<string, unknown>,
-  ): T => {
-    if (label === "messages:insert" && beforeFailingInsertAttempt) {
-      const hook = beforeFailingInsertAttempt;
-      beforeFailingInsertAttempt = null;
-      hook();
-      throw Object.assign(new Error("database is locked"), {
-        code: "SQLITE_BUSY",
-      });
-    }
-    const result = realSlowSyncLog.timeSyncSection(label, fn, detail);
-    if (label === "messages:insert" && breakStoreAfterInsert) {
-      breakStoreAfterInsert = false;
-      storeUnreadable = true;
-    }
-    return result;
-  },
-}));
-
-/**
- * Fail the next orphan delete the way contention does, which is the one thing
- * standing between a dropped frame and its bytes.
- */
-let failNextReclaims = 0;
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import {
+  getSqlite,
+  SQLITE_BUSY_TIMEOUT_MS,
+} from "../persistence/db-connection.js";
 const realAttachmentsStore = { ...attachmentsStore };
-mock.module("../persistence/attachments-store.js", () => ({
-  ...realAttachmentsStore,
-  deleteOrphanAttachments: (ids: string[]) => {
-    if (failNextReclaims > 0) {
-      failNextReclaims -= 1;
-      throw Object.assign(new Error("database is locked"), {
-        code: "SQLITE_BUSY",
-      });
-    }
-    return realAttachmentsStore.deleteOrphanAttachments(ids);
-  },
-}));
-
-const realDbConnection = { ...dbConnection };
-mock.module("../persistence/db-connection.js", () => ({
-  ...realDbConnection,
-  getDb: () => {
-    if (storeUnreadable) {
-      throw new Error("database is not readable");
-    }
-    return realDbConnection.getDb();
-  },
-}));
-
+let storeUnreadable = false;
+let breakStoreAfterInsert = false;
+let afterAttachmentRead: (() => void) | undefined;
+let afterClone: (() => void) | undefined;
+let writer: Database | undefined;
+function releaseLock() {
+  if (writer) {
+    writer.exec("ROLLBACK");
+    writer.close();
+    writer = undefined;
+    getSqlite().exec("PRAGMA busy_timeout=" + SQLITE_BUSY_TIMEOUT_MS);
+  }
+}
+function lockWrites() {
+  const sqlite = getSqlite();
+  writer = new Database(sqlite.filename, { readwrite: true });
+  writer.exec("BEGIN IMMEDIATE");
+  sqlite.exec("PRAGMA busy_timeout=0");
+}
+let onRetry: (() => void) | undefined;
+let retries = 0;
+function contendOnInsert(callback: () => void) {
+  retries = 0;
+  onRetry = callback;
+}
+captureLogs((_level, args) => {
+  if (
+    !onRetry ||
+    !args.includes("withSqliteRetry: transient SQLite error, retrying")
+  ) {
+    return;
+  }
+  const event = jsonObjectSchema.parse(args[0]);
+  if (event.op !== "insertMessageCore" || event.code !== "SQLITE_BUSY") {
+    return;
+  }
+  retries++;
+  releaseLock();
+  const callback = onRetry;
+  onRetry = undefined;
+  callback();
+});
+afterEach(() => {
+  releaseLock();
+  onRetry = undefined;
+  afterAttachmentRead = undefined;
+  afterClone = undefined;
+});
+// Observe the real SQL boundary. The insert and commit are synchronous, so
+// the microtask runs after the transaction but before the next awaited step.
+function watchDatabase() {
+  const sqlite = getSqlite();
+  const prepare = sqlite.prepare.bind(sqlite);
+  const observer = spyOn(sqlite, "prepare").mockImplementation(
+    (sql, ...args) => {
+      if (storeUnreadable) {
+        throw new Error("database is not readable");
+      }
+      if (onRetry && !writer && /^insert into "messages"/i.test(sql)) {
+        lockWrites();
+      }
+      if (breakStoreAfterInsert && /^insert into "messages"/i.test(sql)) {
+        breakStoreAfterInsert = false;
+        queueMicrotask(() => {
+          storeUnreadable = true;
+        });
+      }
+      if (afterAttachmentRead && /^select .*from "attachments"/i.test(sql)) {
+        const callback = afterAttachmentRead;
+        afterAttachmentRead = undefined;
+        queueMicrotask(callback);
+      }
+      if (afterClone && /^insert into "attachments"/i.test(sql)) {
+        const callback = afterClone;
+        afterClone = undefined;
+        queueMicrotask(callback);
+      }
+      return prepare(sql, ...args);
+    },
+  );
+  return () => observer.mockRestore();
+}
+let restoreDatabase: (() => void) | undefined;
+beforeEach(() => {
+  restoreDatabase = watchDatabase();
+});
+afterEach(() => {
+  restoreDatabase?.();
+});
 const IMAGE_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk";
 
@@ -872,9 +855,9 @@ describe("standalone image persists are serialized per conversation", () => {
     try {
       const frame = await uploadFrame("claimed-away.png");
 
-      duringPersistBeforeInsert = () => {
+      contendOnInsert(() => {
         live.activeConversation.setProcessing(true);
-      };
+      });
 
       expect(await persistAmbientSightFrame(live.id, frame, "voice")).toEqual({
         ok: false,
@@ -883,8 +866,9 @@ describe("standalone image persists are serialized per conversation", () => {
       expect(getMessages(live.id)).toHaveLength(0);
       // The turn still holds it: the frame released only its own claim.
       expect(live.activeConversation.isProcessing()).toBe(true);
+      expect(retries).toBe(1);
     } finally {
-      duringPersistBeforeInsert = null;
+      releaseLock();
       live.activeConversation.setProcessing(false);
       live.dispose();
     }
@@ -984,12 +968,12 @@ describe("standalone image persists are serialized per conversation", () => {
 
       // Replaced mid-persist, so the precondition refuses after the clone was
       // made, and the clone cleanup that follows fails once on contention.
-      duringPersistBeforeInsert = () => {
+      afterClone = () => {
         deleteConversationRows(live.id);
         createConversation({ id: live.id, title: "Recreated" });
         // The persist's own clone cleanup fails, and so does the reclaim that
         // follows it, so the record reaches the deferred pass.
-        failNextReclaims = 2;
+        lockWrites();
       };
 
       expect(
@@ -1002,6 +986,7 @@ describe("standalone image persists are serialized per conversation", () => {
       const clones = allAttachmentIds().filter((id) => !beforePersist.has(id));
       expect(clones).toHaveLength(1);
       expect(frameStored(clones[0])).toBe(true);
+      releaseLock();
 
       _drainFrameReclaimRechecksForTests();
 
@@ -1014,8 +999,7 @@ describe("standalone image persists are serialized per conversation", () => {
         getAttachmentsForMessage(getMessages(source.id)[0].id),
       ).toHaveLength(1);
     } finally {
-      duringPersistBeforeInsert = null;
-      failNextReclaims = 0;
+      releaseLock();
       live.dispose();
       source.dispose();
     }
@@ -1127,12 +1111,12 @@ describe("standalone image persists are serialized per conversation", () => {
     try {
       const frame = await uploadFrame("stopped-mid-write.png");
 
-      duringPersistBeforeInsert = () => {
+      contendOnInsert(() => {
         // What `abortConversation` does for a hold with no live turn behind
         // it, followed by the next request taking the conversation.
         live.activeConversation.setProcessing(false);
         expect(live.activeConversation.acquireProcessing()).not.toBeNull();
-      };
+      });
 
       expect(await persistAmbientSightFrame(live.id, frame, "voice")).toEqual({
         ok: false,
@@ -1142,8 +1126,9 @@ describe("standalone image persists are serialized per conversation", () => {
       expect(frameStored(frame)).toBe(false);
       // The claim taken during the Stop is untouched by the frame's release.
       expect(live.activeConversation.isProcessing()).toBe(true);
+      expect(retries).toBe(1);
     } finally {
-      duringPersistBeforeInsert = null;
+      releaseLock();
       live.activeConversation.setProcessing(false);
       live.dispose();
     }
@@ -1256,7 +1241,7 @@ describe("standalone image persists are serialized per conversation", () => {
       // A turn that outlasts the wait, so the keep is dropped and its upload
       // becomes the daemon's to collect.
       live.activeConversation.setProcessing(true);
-      failNextReclaims = 1;
+      lockWrites();
       expect(await persistAmbientSightFrame(live.id, frame, "voice")).toEqual({
         ok: false,
       });
@@ -1266,18 +1251,18 @@ describe("standalone image persists are serialized per conversation", () => {
 
       // The recheck's own delete can fail too, and that keeps the record
       // rather than spending it.
-      failNextReclaims = 1;
+
       _drainFrameReclaimRechecksForTests();
       expect(frameStored(frame)).toBe(true);
       expect(_pendingFrameReclaimCountForTests()).toBe(1);
-
+      releaseLock();
       _drainFrameReclaimRechecksForTests();
 
       expect(_pendingFrameReclaimCountForTests()).toBe(0);
       expect(frameStored(frame)).toBe(false);
       expect(getMessages(live.id)).toHaveLength(0);
     } finally {
-      failNextReclaims = 0;
+      releaseLock();
       live.activeConversation.setProcessing(false);
       live.dispose();
       _setProcessingWaitMsForTests(restoreWait);
@@ -1442,7 +1427,7 @@ describe("standalone image persists are serialized per conversation", () => {
     try {
       const frame = await uploadFrame("mid-write.png");
 
-      duringPersistBeforeInsert = () => {
+      afterAttachmentRead = () => {
         deleteConversationRows(live.id);
         createConversation({ id: live.id, title: "Recreated" });
       };
@@ -1451,12 +1436,13 @@ describe("standalone image persists are serialized per conversation", () => {
         ok: false,
       });
 
+      expect(afterAttachmentRead).toBeUndefined();
       expect(getMessages(live.id)).toHaveLength(0);
       // Nothing else would ever collect it: the client's abandon-delete fires
       // on a refused send, and this send was accepted.
       expect(frameStored(frame)).toBe(false);
     } finally {
-      duringPersistBeforeInsert = null;
+      releaseLock();
       live.dispose();
     }
   });
@@ -1470,10 +1456,10 @@ describe("standalone image persists are serialized per conversation", () => {
     try {
       const frame = await uploadFrame("between-attempts.png");
 
-      beforeFailingInsertAttempt = () => {
+      contendOnInsert(() => {
         deleteConversationRows(live.id);
         createConversation({ id: live.id, title: "Recreated" });
-      };
+      });
 
       expect(await persistAmbientSightFrame(live.id, frame, "voice")).toEqual({
         ok: false,
@@ -1481,8 +1467,9 @@ describe("standalone image persists are serialized per conversation", () => {
 
       expect(getMessages(live.id)).toHaveLength(0);
       expect(frameStored(frame)).toBe(false);
+      expect(retries).toBe(1);
     } finally {
-      beforeFailingInsertAttempt = null;
+      releaseLock();
       live.dispose();
     }
   });
@@ -1495,9 +1482,10 @@ describe("standalone image persists are serialized per conversation", () => {
     try {
       const frame = await uploadFrame("retried.png");
 
-      beforeFailingInsertAttempt = () => {};
+      contendOnInsert(() => {});
 
       const result = await persistAmbientSightFrame(live.id, frame, "voice");
+      expect(retries).toBe(1);
       expect(result.ok).toBe(true);
 
       const rows = getMessages(live.id);
@@ -1505,7 +1493,7 @@ describe("standalone image persists are serialized per conversation", () => {
       expect(result.messageId).toBe(rows[0].id);
       expect(frameStored(frame)).toBe(true);
     } finally {
-      beforeFailingInsertAttempt = null;
+      releaseLock();
       live.dispose();
     }
   });
@@ -1529,7 +1517,6 @@ describe("standalone image persists are serialized per conversation", () => {
       // Not reclaimed on the spot: "could not read" is not "no row".
       expect(frameStored(frame)).toBe(true);
       expect(_pendingFrameReclaimCountForTests()).toBe(1);
-
       _drainFrameReclaimRechecksForTests();
 
       expect(_pendingFrameReclaimCountForTests()).toBe(0);

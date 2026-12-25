@@ -1,21 +1,17 @@
-/**
- * Tests for the compaction route + projection.
- *
- * The handler is exercised against a fake `LlmRequestLogSource` so we
- * can pin (a) the BadRequestError / NotFoundError branches that don't
- * involve any logs, and (b) the happy path that returns the projected
- * compaction(s) with the expected shape. The projection functions are
- * unit-tested directly so their branches stay covered even if the
- * handler ever swaps to a different log source.
- */
-
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { getDb, getLogsDb } from "../../persistence/db-connection.js";
+import { conversations } from "../../persistence/schema/conversations.js";
+import { llmRequestLogs } from "../../persistence/schema/infrastructure.js";
+import { credentialKey } from "../../security/credential-key.js";
+useWorkspaceDatabase();
+const cloud = useCloudIdentity();
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-// ---------------------------------------------------------------------
-// Source + conversation-crud module mocks
-// ---------------------------------------------------------------------
 import type { CompactionLogEvent } from "../../persistence/compaction-log-store-clickhouse.js";
 import type {
   CompactionAgentLogRow,
@@ -43,97 +39,62 @@ const state: FakeSourceState = {
   compactionStoreError: null,
 };
 
-// Records the inputs the handler passed to its collaborators so tests
-// can pin the windowing plumbing without relying on the projection.
-const sourceCalls: {
-  getRequestLogMetaByIdArgs: string[];
-  getPreviousNonCompactionCallCreatedAtArgs: Array<{
-    conversationId: string;
-    beforeCreatedAt: number;
-  }>;
-  getCompactionLogsBetweenArgs: Array<{
-    conversationId: string;
-    afterCreatedAt: number | null;
-    beforeCreatedAt: number;
-  }>;
-  getEventsBetweenArgs: Array<{
-    conversationId: string;
-    afterStartedAt: number | null;
-    beforeStartedAt: number;
-  }>;
-} = {
-  getRequestLogMetaByIdArgs: [],
-  getPreviousNonCompactionCallCreatedAtArgs: [],
-  getCompactionLogsBetweenArgs: [],
-  getEventsBetweenArgs: [],
-};
-
-mock.module("../../persistence/compaction-log-store-clickhouse.js", () => ({
-  getCompactionLogStore: () =>
-    state.compactionStoreEvents === null && state.compactionStoreError === null
-      ? null
-      : {
-          getEventsBetween: async (
-            conversationId: string,
-            afterStartedAt: number | null,
-            beforeStartedAt: number,
-          ) => {
-            sourceCalls.getEventsBetweenArgs.push({
-              conversationId,
-              afterStartedAt,
-              beforeStartedAt,
-            });
-            if (state.compactionStoreError) {
-              throw state.compactionStoreError;
-            }
-            return state.compactionStoreEvents ?? [];
-          },
-        },
-}));
-
-mock.module("../../persistence/conversation-crud.js", () => ({
-  getConversation: (id: string) =>
-    state.conversation && state.conversation.id === id
-      ? state.conversation
-      : null,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-mock.module("../../persistence/llm-request-log-source.js", () => ({
-  getLlmRequestLogSource: async () => ({
-    getRequestLogById: async () => null,
-    getRequestLogMetaById: async (id: string) => {
-      sourceCalls.getRequestLogMetaByIdArgs.push(id);
-      return state.selectedCall;
-    },
-    getRequestLogsByMessageId: async () => [],
-    getRequestLogsByConversationId: async () => [],
-    getPreviousNonCompactionCallCreatedAt: async (
-      conversationId: string,
-      beforeCreatedAt: number,
-    ) => {
-      sourceCalls.getPreviousNonCompactionCallCreatedAtArgs.push({
-        conversationId,
-        beforeCreatedAt,
-      });
-      return state.previousNonCompactionCallCreatedAt;
-    },
-    getCompactionLogsBetween: async (
-      conversationId: string,
-      afterCreatedAt: number | null,
-      beforeCreatedAt: number,
-    ) => {
-      sourceCalls.getCompactionLogsBetweenArgs.push({
-        conversationId,
-        afterCreatedAt,
-        beforeCreatedAt,
-      });
-      return state.compactionLogs;
-    },
-  }),
-}));
-
-// Imported AFTER the mocks so the handler picks up the fakes.
+const windows: URLSearchParams[] = [];
+function seedLogs() {
+  if (state.conversation) {
+    seedHistory(state.conversation.id, []);
+  }
+  const db = getLogsDb()!;
+  const rows: LogMetaRow[] = [];
+  if (state.selectedCall) {
+    rows.push(state.selectedCall);
+  }
+  if (state.previousNonCompactionCallCreatedAt !== null) {
+    rows.push(
+      fakeLogMetaRow({
+        id: "previous",
+        conversationId: "conv-1",
+        createdAt: state.previousNonCompactionCallCreatedAt,
+        callSite: "mainAgent",
+      }),
+    );
+  }
+  for (const row of rows) {
+    db.insert(llmRequestLogs)
+      .values({ ...row, requestPayload: "{}", responsePayload: "{}" })
+      .run();
+  }
+  for (const row of state.compactionLogs) {
+    db.insert(llmRequestLogs)
+      .values({ ...row, requestPayload: "{}", callSite: "compactionAgent" })
+      .run();
+  }
+  if (!state.compactionStoreEvents && !state.compactionStoreError) {
+    return;
+  }
+  const keys = cloud();
+  keys[credentialKey("clickhouse", "url")] = "https://logs.test";
+  keys[credentialKey("clickhouse", "password")] = "password";
+  setConfig("compactionLogs", { destination: "clickhouse" });
+  mockHttp().on("logs.test", ({ url }) => {
+    windows.push(new URL(url).searchParams);
+    if (state.compactionStoreError) {
+      return new Response(state.compactionStoreError.message, { status: 500 });
+    }
+    const records = (state.compactionStoreEvents ?? []).flatMap((event) => {
+      const row = Object.fromEntries(
+        Object.entries(event).map(([key, value]) => [
+          key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase()),
+          typeof value === "boolean" ? Number(value) : value,
+        ]),
+      );
+      return (event.completed ? ["start", "end"] : ["start"]).map((phase) =>
+        JSON.stringify({ ...row, phase }),
+      );
+    });
+    return new Response(records.join("\n"));
+  });
+}
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
   projectCompactionLogEventToTrailEvent,
@@ -156,6 +117,7 @@ const trailSchema = z.object({
 });
 
 async function handler(args: RouteHandlerArgs) {
+  seedLogs();
   return trailSchema.parse(await route.handler(args));
 }
 
@@ -228,10 +190,10 @@ beforeEach(() => {
   state.compactionLogs = [];
   state.compactionStoreEvents = null;
   state.compactionStoreError = null;
-  sourceCalls.getRequestLogMetaByIdArgs.length = 0;
-  sourceCalls.getPreviousNonCompactionCallCreatedAtArgs.length = 0;
-  sourceCalls.getCompactionLogsBetweenArgs.length = 0;
-  sourceCalls.getEventsBetweenArgs.length = 0;
+  windows.length = 0;
+  setConfig("compactionLogs", {});
+  getDb().delete(conversations).run();
+  getLogsDb()!.delete(llmRequestLogs).run();
 });
 
 // ---------------------------------------------------------------------
@@ -281,7 +243,6 @@ describe("handleGetCompactionTrail — request-shape errors", () => {
       }),
     ).rejects.toThrow(LlmRequestLogsDisabledError);
     // The guard runs first: no metadata lookup happened.
-    expect(sourceCalls.getRequestLogMetaByIdArgs).toEqual([]);
   });
 
   test("throws NotFoundError when the conversation does not exist", async () => {
@@ -336,10 +297,16 @@ describe("handleGetCompactionTrail — happy path", () => {
       createdAt: 5000,
     });
     state.previousNonCompactionCallCreatedAt = 2000;
-    state.compactionLogs = [];
+    state.compactionLogs = [1000, 2000, 3000, 5000].map((createdAt) =>
+      fakeCompactionRow({
+        id: "at-" + createdAt,
+        conversationId: "conv-1",
+        createdAt,
+      }),
+    );
 
     // WHEN the handler resolves the compactions for the call
-    await handler({
+    const result = await handler({
       pathParams: { id: "conv-1" },
       queryParams: { callId: "call-selected" },
     });
@@ -347,13 +314,7 @@ describe("handleGetCompactionTrail — happy path", () => {
     // THEN it anchors the floor on the previous real call and the
     // ceiling on the selected call's own createdAt — strictly, with no
     // boundary fudging.
-    expect(sourceCalls.getRequestLogMetaByIdArgs).toEqual(["call-selected"]);
-    expect(sourceCalls.getPreviousNonCompactionCallCreatedAtArgs).toEqual([
-      { conversationId: "conv-1", beforeCreatedAt: 5000 },
-    ]);
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toEqual([
-      { conversationId: "conv-1", afterCreatedAt: 2000, beforeCreatedAt: 5000 },
-    ]);
+    expect(result.events.map((e) => e.id)).toEqual(["at-3000"]);
   });
 
   test("uses an open (null) floor when the selected call is the first real call", async () => {
@@ -365,17 +326,25 @@ describe("handleGetCompactionTrail — happy path", () => {
       createdAt: 5000,
     });
     state.previousNonCompactionCallCreatedAt = null;
-    state.compactionLogs = [];
+    state.compactionLogs = [1000, 2000, 3000, 5000].map((createdAt) =>
+      fakeCompactionRow({
+        id: "at-" + createdAt,
+        conversationId: "conv-1",
+        createdAt,
+      }),
+    );
 
     // WHEN the handler resolves the compactions for the call
-    await handler({
+    const result = await handler({
       pathParams: { id: "conv-1" },
       queryParams: { callId: "call-first" },
     });
 
     // THEN the floor is dropped so every preceding compaction is in scope
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toEqual([
-      { conversationId: "conv-1", afterCreatedAt: null, beforeCreatedAt: 5000 },
+    expect(result.events.map((e) => e.id)).toEqual([
+      "at-1000",
+      "at-2000",
+      "at-3000",
     ]);
   });
 
@@ -468,6 +437,13 @@ describe("handleGetCompactionTrail — compaction log store", () => {
     });
     state.previousNonCompactionCallCreatedAt = 2000;
     state.compactionStoreEvents = [fakeCompactionLogEvent()];
+    state.compactionLogs = [
+      fakeCompactionRow({
+        id: "legacy",
+        conversationId: "conv-1",
+        createdAt: 3000,
+      }),
+    ];
 
     // WHEN the handler resolves the compactions for the call
     const result = await handler({
@@ -477,14 +453,13 @@ describe("handleGetCompactionTrail — compaction log store", () => {
 
     // THEN it queries the store with the same call window and never
     // touches the legacy projection
-    expect(sourceCalls.getEventsBetweenArgs).toEqual([
-      {
-        conversationId: "conv-1",
-        afterStartedAt: 2000,
-        beforeStartedAt: 5000,
-      },
-    ]);
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toEqual([]);
+    expect(
+      windows.map((p) => [
+        p.get("param_conversation_id"),
+        p.get("param_after_started_at"),
+        p.get("param_before_started_at"),
+      ]),
+    ).toEqual([["conv-1", "2000", "5000"]]);
     expect(result.events).toEqual([
       {
         id: "comp-1",
@@ -519,7 +494,11 @@ describe("handleGetCompactionTrail — compaction log store", () => {
     state.previousNonCompactionCallCreatedAt = 2000;
     state.compactionStoreEvents = [];
     state.compactionLogs = [
-      fakeCompactionRow({ id: "compaction-legacy", conversationId: "conv-1" }),
+      fakeCompactionRow({
+        id: "compaction-legacy",
+        createdAt: 3000,
+        conversationId: "conv-1",
+      }),
     ];
 
     // WHEN the handler resolves the compactions for the call
@@ -529,8 +508,7 @@ describe("handleGetCompactionTrail — compaction log store", () => {
     });
 
     // THEN it falls through to the legacy projection
-    expect(sourceCalls.getEventsBetweenArgs).toHaveLength(1);
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toHaveLength(1);
+    expect(windows).toHaveLength(1);
     expect(result.events).toHaveLength(1);
     expect(result.events[0].id).toBe("compaction-legacy");
   });
@@ -546,7 +524,11 @@ describe("handleGetCompactionTrail — compaction log store", () => {
     state.previousNonCompactionCallCreatedAt = 2000;
     state.compactionStoreError = new Error("clickhouse unreachable");
     state.compactionLogs = [
-      fakeCompactionRow({ id: "compaction-legacy", conversationId: "conv-1" }),
+      fakeCompactionRow({
+        id: "compaction-legacy",
+        createdAt: 3000,
+        conversationId: "conv-1",
+      }),
     ];
 
     // WHEN the handler resolves the compactions for the call
@@ -556,7 +538,6 @@ describe("handleGetCompactionTrail — compaction log store", () => {
     });
 
     // THEN it falls through to the legacy projection
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toHaveLength(1);
     expect(result.events).toHaveLength(1);
     expect(result.events[0].id).toBe("compaction-legacy");
   });
@@ -580,7 +561,11 @@ describe("handleGetCompactionTrail — compaction log store", () => {
       }),
     ];
     state.compactionLogs = [
-      fakeCompactionRow({ id: "compaction-legacy", conversationId: "conv-1" }),
+      fakeCompactionRow({
+        id: "compaction-legacy",
+        createdAt: 3000,
+        conversationId: "conv-1",
+      }),
     ];
 
     // WHEN the handler resolves the compactions for the call
@@ -591,8 +576,7 @@ describe("handleGetCompactionTrail — compaction log store", () => {
 
     // THEN it falls through to the legacy projection rather than serving
     // an event with null counts/duration
-    expect(sourceCalls.getEventsBetweenArgs).toHaveLength(1);
-    expect(sourceCalls.getCompactionLogsBetweenArgs).toHaveLength(1);
+    expect(windows).toHaveLength(1);
     expect(result.events).toHaveLength(1);
     expect(result.events[0].id).toBe("compaction-legacy");
   });

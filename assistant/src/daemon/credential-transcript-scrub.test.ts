@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -29,21 +21,29 @@ const { openQueue, queuedMessages } = useMemoryJobQueue();
  * disk-view rebuild side effects — and the function never throws.
  */
 
-// ── Shared mock plumbing (must precede module-under-test imports) ──────────
-//
-// `mock.module` is process-global in Bun and leaks into sibling files run in
-// the same invocation, so every stub delegates to the real implementation
-// unless this file's tests are active (`scrubMocksActive`, toggled in
-// beforeAll/afterAll). The real exports are snapshotted into plain objects
-// NOW, before the stubs register — a module namespace is a live view, so
-// reading a real export after the stub installs would resolve to the stub.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
-let scrubMocksActive = false;
+import { getTableConfig } from "drizzle-orm/sqlite-core";
 
-const realDiskView = {
-  ...(await import("../persistence/conversation-disk-view.js")),
-};
-
+import { getResolvedConversationDirPath } from "../persistence/conversation-directories.js";
+import {
+  attachments,
+  conversations,
+  messageAttachments,
+  messages,
+} from "../persistence/schema/conversations.js";
+let createdAt = Date.now();
+function diskFile(id: string) {
+  return join(getResolvedConversationDirPath(id, createdAt), "messages.jsonl");
+}
+function transcript(id: string) {
+  return readFileSync(diskFile(id), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.stringify(jsonObjectSchema.parse(JSON.parse(l))))
+    .join(" ");
+}
 interface FakeDbRow {
   id: string;
   conversationId: string;
@@ -52,9 +52,13 @@ interface FakeDbRow {
 const openDatabase = useTestDatabases();
 function seedRows(...rows: FakeDbRow[]) {
   const insert = getSqlite().prepare(
-    "INSERT INTO messages(id,conversation_id,content,created_at,finalized) VALUES (?,?,?,?,1)",
+    "INSERT INTO messages(id,conversation_id,content,created_at,finalized,role) VALUES (?,?,?,?,1,'user')",
   );
   for (const row of rows) {
+    getSqlite().run(
+      "INSERT OR IGNORE INTO conversations(id,created_at,updated_at) VALUES (?,?,?)",
+      [row.conversationId, createdAt, createdAt],
+    );
     insert.run(row.id, row.conversationId, row.content, Date.now());
   }
 }
@@ -66,19 +70,6 @@ function updates() {
     >("SELECT messageId,content FROM updates")
     .all();
 }
-
-const rebuildCalls: string[] = [];
-mock.module("../persistence/conversation-disk-view.js", () => ({
-  ...realDiskView,
-  rebuildConversationDiskViewFromDbState: (conversationId: string) => {
-    if (!scrubMocksActive) {
-      return realDiskView.rebuildConversationDiskViewFromDbState(
-        conversationId,
-      );
-    }
-    rebuildCalls.push(conversationId);
-  },
-}));
 
 interface FakeResidentMessage {
   role: string;
@@ -144,24 +135,36 @@ describe("buildSearchTargets", () => {
   });
 });
 
-beforeAll(() => {
-  scrubMocksActive = true;
-});
 afterAll(() => {
   resetReadinessForTest();
-  scrubMocksActive = false;
 });
 
 describe("scrubStoredCredentialFromTranscripts", () => {
   beforeEach(() => {
-    openDatabase("main").exec(
-      "CREATE TABLE messages(id TEXT PRIMARY KEY,conversation_id TEXT,content TEXT,created_at INTEGER,finalized INTEGER)",
-    );
+    const db = openDatabase("main");
+    createdAt += 86400000;
+    for (const table of [
+      conversations,
+      messages,
+      attachments,
+      messageAttachments,
+    ]) {
+      const { name, columns } = getTableConfig(table);
+      db.exec(
+        "CREATE TABLE " +
+          name +
+          " (" +
+          columns
+            .map((c) => c.name + (c.name === "id" ? " TEXT PRIMARY KEY" : ""))
+            .join(",") +
+          ")",
+      );
+    }
     finishMigrations();
     getSqlite().exec(
       "CREATE TABLE updates(messageId TEXT,content TEXT); CREATE TRIGGER record_write AFTER UPDATE OF content ON messages BEGIN INSERT INTO updates VALUES(NEW.id,NEW.content); END",
     );
-    rebuildCalls.length = 0;
+
     openQueue();
   });
 
@@ -177,7 +180,8 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     expect(blocks[0].text).toBe(`here is my key: ${MARKER}`);
     expect(blocks[0]._redactionVersion).toBe(2);
     expect(queuedMessages()).toEqual(["msg-1"]);
-    expect(rebuildCalls).toEqual(["conv-1"]);
+    expect(transcript("conv-1")).toContain("redacted");
+    expect(transcript("conv-1")).not.toContain(VALUE);
   });
 
   test("scrubs the JSON-escaped form inside a tool_use command input", async () => {
@@ -394,7 +398,10 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     }
     expect(queuedMessages().sort()).toEqual(["msg-a", "msg-b", "msg-c"]);
     // One disk-view rebuild per touched conversation.
-    expect(rebuildCalls.sort()).toEqual(["conv-x", "conv-y"]);
+    for (const id of ["conv-x", "conv-y"]) {
+      expect(transcript(id)).toContain("redacted");
+      expect(transcript(id)).not.toContain(VALUE);
+    }
   });
 
   test("scrubs resident in-memory conversation messages in place, including subagents", async () => {
@@ -457,7 +464,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     });
     expect(updates()).toEqual([]);
     expect(queuedMessages()).toEqual([]);
-    expect(rebuildCalls).toEqual([]);
+    expect(existsSync(diskFile("conv-4"))).toBe(false);
   });
 
   test("value absent from the transcript produces zero writes", async () => {
@@ -477,7 +484,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     });
     expect(updates()).toEqual([]);
     expect(queuedMessages()).toEqual([]);
-    expect(rebuildCalls).toEqual([]);
+    expect(existsSync(diskFile("conv-5"))).toBe(false);
   });
 
   test("a message not containing the value is never rewritten", async () => {
@@ -508,6 +515,7 @@ describe("scrubStoredCredentialFromTranscripts", () => {
     expect(updates().map((c) => c.messageId)).toEqual(["msg-9"]);
     // Side effects only fire for rows that were actually rewritten.
     expect(queuedMessages()).toEqual(["msg-9"]);
-    expect(rebuildCalls).toEqual(["conv-9"]);
+    expect(transcript("conv-9")).toContain("redacted");
+    expect(existsSync(diskFile("conv-8"))).toBe(false);
   });
 });

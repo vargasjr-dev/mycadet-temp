@@ -1826,7 +1826,6 @@ describe("createProxyApprovalCallback", () => {
 
 describe("Subagent tool gating", () => {
   // Controls the skill tools the projection reports per resolver call.
-  let projectedSkillToolNames: string[] = [];
 
   // Records every wire tool surface the resolver persists (conversation id +
   // tool names + the hash it already knew), and lets a test make the write fail.
@@ -1842,12 +1841,6 @@ describe("Subagent tool gating", () => {
   }> = [];
   let recordSurfaceThrows: Error | null = null;
   beforeAll(() => {
-    mock.module("./conversation-skill-tools.js", () => ({
-      projectSkillTools: mock(() => ({
-        allowedToolNames: new Set(projectedSkillToolNames),
-        toolDefinitions: [],
-      })),
-    }));
     mock.module("../persistence/conversation-tool-surface.js", () => ({
       recordConversationToolSurface: (
         conversationId: string,
@@ -1944,9 +1937,15 @@ describe("Subagent tool gating", () => {
   // Resolver — wire vs execution gate mode
   // ---------------------------------------------------------------------------
 
+  const subagentNames = [
+    "subagent_spawn",
+    "subagent_status",
+    "subagent_abort",
+    "subagent_message",
+    "subagent_read",
+  ];
   describe("createResolveToolsCallback — subagentToolGateMode", () => {
     test("wire mode (default) filters resolved defs to the subagent allowlist (regression)", () => {
-      projectedSkillToolNames = ["skill_tool_x"];
       const toolDefs = [makeToolDef("remember"), makeToolDef("tool_b")];
       const ctx = makeProjectionCtx({
         subagentAllowedTools: new Set(["remember"]),
@@ -1960,7 +1959,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("execution mode keeps the full tool surface on the wire", () => {
-      projectedSkillToolNames = ["skill_tool_x"];
       const toolDefs = [makeToolDef("remember"), makeToolDef("tool_b")];
       const ctx = makeProjectionCtx({
         subagentAllowedTools: new Set(["remember"]),
@@ -1976,12 +1974,11 @@ describe("Subagent tool gating", () => {
       // Skill-projection availability is also not narrowed: the execution-layer
       // gate in the executor callback owns enforcement.
       expect(ctx.allowedToolNames).toEqual(
-        new Set(["remember", "tool_b", "skill_tool_x"]),
+        new Set(["remember", "tool_b", ...subagentNames]),
       );
     });
 
     test("execution mode resolves the same defs as having no allowlist at all", () => {
-      projectedSkillToolNames = [];
       const toolDefs = [makeToolDef("remember"), makeToolDef("tool_b")];
 
       const unscoped = createResolveToolsCallback(
@@ -2029,7 +2026,6 @@ describe("Subagent tool gating", () => {
     }
 
     test("Slack and desktop turns keep the same full ui_show schema while surfaces persist", () => {
-      projectedSkillToolNames = [];
       const slackCaps = {
         channel: "slack" as const,
         dashboardCapable: false,
@@ -2081,7 +2077,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("control: without a pin, a clientless fork drops client-gated tools but keeps host and UI tools", () => {
-      projectedSkillToolNames = [];
       const resolve = createResolveToolsCallback(
         CLIENT_GATED_DEFS,
         clientlessExecutionCtx(),
@@ -2100,7 +2095,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("a desktop-source pin restores the host/UI/client tool defs on the wire", () => {
-      projectedSkillToolNames = [];
       const resolve = createResolveToolsCallback(
         CLIENT_GATED_DEFS,
         clientlessExecutionCtx({
@@ -2124,7 +2118,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("the pin REPLACES the live context — absent pin fields do not fall through", () => {
-      projectedSkillToolNames = [];
       // Live ctx claims an interactive macOS client; the pin says clientless.
       // Client-gated tools must drop, proving pinned-undefined beats live.
       const resolve = createResolveToolsCallback(
@@ -2147,7 +2140,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("invariant: a pinned-in tool is on the wire but can never execute", async () => {
-      projectedSkillToolNames = [];
       const pin = { hasNoClient: false, transportInterface: "macos" as const };
       const resolve = createResolveToolsCallback(
         CLIENT_GATED_DEFS,
@@ -2800,7 +2792,6 @@ describe("Subagent tool gating", () => {
     beforeEach(() => {
       recordedSurfaces = [];
       recordSurfaceThrows = null;
-      projectedSkillToolNames = [];
     });
 
     test("the resolver itself never records: out-of-band callers read it too", () => {
@@ -2936,7 +2927,6 @@ describe("Subagent tool gating", () => {
     });
 
     test("replays wireToolReplay verbatim on the wire while execution still derives from the fork's own context", () => {
-      projectedSkillToolNames = ["scaffold_cloud_skill"];
       const serverTool = {
         ...makeToolDef("web_search"),
         type: "web_search_20250305",
@@ -2967,7 +2957,7 @@ describe("Subagent tool gating", () => {
       // Execution-side inventory is still the fork's own derivation (plus the
       // preactivated skill tools), never widened by the replayed definitions.
       expect(ctx.allowedToolNames).toEqual(
-        new Set(["remember", "bash", "scaffold_cloud_skill"]),
+        new Set(["remember", "bash", ...subagentNames]),
       );
     });
 

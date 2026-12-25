@@ -15,19 +15,30 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { useClientPresence } from "../__tests__/helpers/client-presence.js";
-import { useFirstMessage } from "../__tests__/helpers/first-message.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
+import { getMessages } from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
+import { _resetPreFirstMessageGateCacheForTests } from "./pre-first-message-gate.js";
 
 // ── Module mocks ─────────────────────────────────────────────────────
 
 const capturedStringSchema = z.string();
 
+mock.module("../notifications/emit-signal.js", () => ({
+  emitNotificationSignal: (params: Record<string, unknown>) => {
+    emitCalls.push(params);
+    return emitImpl(params);
+  },
+}));
 let bootstrapCalls = 0;
 let bootstrapLastArgs: Record<string, unknown> | null = null;
 let bootstrapError: Error | null = null;
 const STUB_CONVERSATION_ID = "conv-test-1";
 
+useWorkspaceDatabase();
 mock.module("../persistence/conversation-bootstrap.js", () => ({
   bootstrapConversation: (opts: Record<string, unknown>) => {
     bootstrapCalls += 1;
@@ -38,24 +49,9 @@ mock.module("../persistence/conversation-bootstrap.js", () => ({
     return { id: STUB_CONVERSATION_ID };
   },
 }));
-
-const addMessageCalls: Array<{
-  conversationId: string;
-  role: string;
-  content: string;
-}> = [];
-let addMessageError: Error | null = null;
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  addMessage: async (conversationId: string, role: string, content: string) => {
-    addMessageCalls.push({ conversationId, role, content });
-    if (addMessageError) {
-      throw addMessageError;
-    }
-    return { id: `msg-${addMessageCalls.length}` };
-  },
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
+function sandwichMessages() {
+  return getMessages(STUB_CONVERSATION_ID);
+}
 
 let processMessageImpl: (
   conversationId: string,
@@ -93,14 +89,15 @@ let emitImpl: (
   deliveryResults: [],
 });
 
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: (params: Record<string, unknown>) => {
-    emitCalls.push(params);
-    return emitImpl(params);
-  },
-}));
+function setReceived(value: boolean) {
+  _resetPreFirstMessageGateCacheForTests();
+  getSqlite().exec("DELETE FROM messages");
+  seedHistory(
+    "standard",
+    value ? [{ id: "first", role: "user", content: "hi" }] : [],
+  );
+}
 
-const setReceived = useFirstMessage();
 const presence = useClientPresence();
 
 // Import after mocks are in place.
@@ -132,8 +129,9 @@ beforeEach(() => {
   bootstrapError = null;
   processMessageCalls.length = 0;
   emitCalls.length = 0;
-  addMessageCalls.length = 0;
-  addMessageError = null;
+  getSqlite().exec("DROP TRIGGER IF EXISTS fail_sandwich");
+  setReceived(true);
+  seedHistory(STUB_CONVERSATION_ID, []);
 
   processMessageImpl = async () => ({ messageId: "msg-1" });
   emitImpl = async () => ({
@@ -469,7 +467,7 @@ describe("runBackgroundJob", () => {
   test("empty sandwich prompt uses the postamble as the processMessage kickoff", async () => {
     let addMessageCountAtProcessMessageStart = -1;
     processMessageImpl = async () => {
-      addMessageCountAtProcessMessageStart = addMessageCalls.length;
+      addMessageCountAtProcessMessageStart = sandwichMessages().length;
       return { messageId: "msg-final" };
     };
 
@@ -486,16 +484,16 @@ describe("runBackgroundJob", () => {
 
     // persistUserMessage rejects empty content, so the trusted postamble is
     // the kickoff rather than a third addMessage plus an empty prompt.
-    expect(addMessageCalls).toHaveLength(2);
-    expect(addMessageCalls[0]).toMatchObject({
+    expect(sandwichMessages()).toHaveLength(2);
+    expect(sandwichMessages()[0]).toMatchObject({
       conversationId: STUB_CONVERSATION_ID,
       role: "user",
-      content: "TRUSTED_PRE",
+      content: [{ type: "text", text: "TRUSTED_PRE" }],
     });
-    expect(addMessageCalls[1]).toMatchObject({
+    expect(sandwichMessages()[1]).toMatchObject({
       conversationId: STUB_CONVERSATION_ID,
       role: "assistant",
-      content: "UNTRUSTED_PAYLOAD",
+      content: [{ type: "text", text: "UNTRUSTED_PAYLOAD" }],
     });
     expect(processMessageCalls).toHaveLength(1);
     expect(processMessageCalls[0].content).toBe("TRUSTED_POST");
@@ -509,7 +507,7 @@ describe("runBackgroundJob", () => {
   test("non-empty sandwich prompt still seeds all three sandwich messages before processMessage", async () => {
     let addMessageCountAtProcessMessageStart = -1;
     processMessageImpl = async () => {
-      addMessageCountAtProcessMessageStart = addMessageCalls.length;
+      addMessageCountAtProcessMessageStart = sandwichMessages().length;
       return { messageId: "msg-final" };
     };
 
@@ -524,21 +522,21 @@ describe("runBackgroundJob", () => {
       }),
     );
 
-    expect(addMessageCalls).toHaveLength(3);
-    expect(addMessageCalls[0]).toMatchObject({
+    expect(sandwichMessages()).toHaveLength(3);
+    expect(sandwichMessages()[0]).toMatchObject({
       conversationId: STUB_CONVERSATION_ID,
       role: "user",
-      content: "TRUSTED_PRE",
+      content: [{ type: "text", text: "TRUSTED_PRE" }],
     });
-    expect(addMessageCalls[1]).toMatchObject({
+    expect(sandwichMessages()[1]).toMatchObject({
       conversationId: STUB_CONVERSATION_ID,
       role: "assistant",
-      content: "UNTRUSTED_PAYLOAD",
+      content: [{ type: "text", text: "UNTRUSTED_PAYLOAD" }],
     });
-    expect(addMessageCalls[2]).toMatchObject({
+    expect(sandwichMessages()[2]).toMatchObject({
       conversationId: STUB_CONVERSATION_ID,
       role: "user",
-      content: "TRUSTED_POST",
+      content: [{ type: "text", text: "TRUSTED_POST" }],
     });
     expect(processMessageCalls).toHaveLength(1);
     expect(processMessageCalls[0].content).toBe("do the test");
@@ -628,7 +626,9 @@ describe("runBackgroundJob presence suppression", () => {
 
   test("a sandwich persistence failure alerts even when the conversation is focused", async () => {
     // The conversation exists and is focused, but nothing has run in it yet.
-    addMessageError = new Error("sandwich write failed");
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_sandwich BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'sandwich write failed'); END",
+    );
 
     const result = await runBackgroundJob(
       baseOpts({

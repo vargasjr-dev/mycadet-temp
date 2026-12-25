@@ -403,6 +403,10 @@ describe("command-registry", () => {
       });
     });
 
+    test("retrying a conversation message can send a reply", () => {
+      expect(getAssistantPath("conversations retry").baseRisk).toBe("high");
+    });
+
     // ── oauth subcommand ──────────────────────────────────────────────────
     describe("oauth", () => {
       const oauthSpec = assistantSubs.oauth;
@@ -587,7 +591,6 @@ describe("command-registry", () => {
         "audit",
         "auth",
         "avatar",
-        "bash",
         "browser",
         "cache",
         "channel-verification-sessions",
@@ -614,6 +617,7 @@ describe("command-registry", () => {
         "sequence",
         "skills",
         "stt",
+        "tools",
         "trust",
         "tts",
         "ui",

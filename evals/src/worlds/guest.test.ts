@@ -1,4 +1,3 @@
-import type { Evidence } from "../trial.js";
 import { expect, test } from "bun:test";
 import { collect } from "./guest.js";
 
@@ -14,28 +13,21 @@ test("guest evidence is validated and scoped to the requested scenario", () => {
     scenario,
     evidence: { ...evidence, status: "completed", world: "bare" },
   });
-  const target: Evidence = { events: [] };
-  collect(output, scenario, target);
-  expect(target).toEqual(evidence);
-  expect(() =>
-    collect(output, { ...scenario, prompt: "Another" }, target),
-  ).toThrow("different scenario");
+  expect(collect(output, scenario)).toEqual(evidence);
+  expect(() => collect(output, { ...scenario, prompt: "Another" })).toThrow(
+    "different scenario",
+  );
   expect(() =>
     collect(
-      JSON.stringify({ scenario, evidence: { events: [] } }),
+      JSON.stringify({ scenario, evidence: { events: "bad" } }),
       scenario,
-      target,
     ),
-  ).toThrow("Missing");
+  ).toThrow();
 });
 
 test("guest errors preserve partial evidence", () => {
-  const target: Evidence = { events: [] };
-  const output = JSON.stringify({
-    scenario,
-    evidence: { events: [{ seq: 1 }] },
-    error: "offline",
-  });
-  expect(() => collect(output, scenario, target)).toThrow("offline");
-  expect(target.events).toEqual([{ seq: 1 }]);
+  const evidence = { events: [{ seq: 1 }], error: "offline" };
+  expect(collect(JSON.stringify({ scenario, evidence }), scenario)).toEqual(
+    evidence,
+  );
 });

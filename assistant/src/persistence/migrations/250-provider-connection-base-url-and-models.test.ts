@@ -1,3 +1,7 @@
+import type { LookupAddress, LookupAllOptions } from "node:dns";
+const dns: {
+  lookup(hostname: string, options: LookupAllOptions): Promise<LookupAddress[]>;
+} = await import("node:dns/promises");
 /**
  * Route-level validation tests for base_url provider-type gate and SSRF
  * protection on inference provider connections.
@@ -7,7 +11,7 @@
  * and stubbed DNS resolution.
  */
 import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -42,60 +46,10 @@ afterAll(() => clearStoredDb("main"));
 // Tests that need private-IP resolution override this per-test.
 let mockResolvedAddresses: string[] = ["93.184.216.34"];
 
-// Import the real url-safety module for use inside the mock.
-const {
-  isPrivateOrLocalHost: realIsPrivateOrLocalHost,
-  isPrivateIPv4,
-  isPrivateIPv6,
-  isIPv4,
-  isIPv6,
-  parseUrl,
-  unwrapBracketedHostname,
-  extractEmbeddedIPv4FromIPv6,
-  buildHostHeader,
-  stripUrlUserinfo,
-  sanitizeUrlForOutput,
-  sanitizeUrlStringForOutput,
-} = await import("../../tools/network/url-safety.js");
-const { looksLikeHostPortShorthand, looksLikePathOnlyInput } =
-  await import("@mycadet/service-contracts/url-normalization");
-
-mock.module("../../tools/network/url-safety.js", () => ({
-  isPrivateOrLocalHost: realIsPrivateOrLocalHost,
-  isPrivateIPv4,
-  isPrivateIPv6,
-  isIPv4,
-  isIPv6,
-  parseUrl,
-  unwrapBracketedHostname,
-  extractEmbeddedIPv4FromIPv6,
-  looksLikeHostPortShorthand,
-  looksLikePathOnlyInput,
-  buildHostHeader,
-  stripUrlUserinfo,
-  sanitizeUrlForOutput,
-  sanitizeUrlStringForOutput,
-  resolveHostAddresses: async () => mockResolvedAddresses,
-  resolveRequestAddress: async (
-    hostname: string,
-    _resolveHost: unknown,
-    allowPrivateNetwork: boolean,
-  ) => {
-    if (!allowPrivateNetwork && realIsPrivateOrLocalHost(hostname)) {
-      return { addresses: [], blockedAddress: hostname };
-    }
-    const addresses = mockResolvedAddresses;
-    if (!allowPrivateNetwork) {
-      for (const addr of addresses) {
-        if (realIsPrivateOrLocalHost(addr)) {
-          return { addresses: [], blockedAddress: addr };
-        }
-      }
-    }
-    return { addresses };
-  },
-}));
-
+const lookup = spyOn(dns, "lookup").mockImplementation(async () =>
+  mockResolvedAddresses.map((address) => ({ address, family: 4 })),
+);
+afterAll(() => lookup.mockRestore());
 const { ROUTES } =
   await import("../../runtime/routes/inference-provider-connection-routes.js");
 
