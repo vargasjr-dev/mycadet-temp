@@ -7,48 +7,23 @@
  * - Voice-ingress preflight blocks doomed outbound calls before Twilio dialing.
  * - Pointer messages are written on successful call start and on failure.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 import { credentialKey } from "../security/credential-key.js";
 
 // Track whether the Twilio provider's initiateCall should succeed or throw
 let twilioInitiateCallBehavior: "success" | "error" = "success";
-let twilioInitiateCallCount = 0;
-let twilioInitiateCallArgs: Array<Record<string, unknown>> = [];
-
-mock.module("./twilio-provider.js", () => ({
-  TwilioVoiceProvider: class {
-    async checkCallerIdEligibility(number: string) {
-      if (
-        number === "+12025550102" ||
-        number === "+15550001111" ||
-        number === "+15550003333"
-      ) {
-        return { eligible: true };
-      }
-      return {
-        eligible: false,
-        reason: `${number} is not eligible as a caller ID`,
-      };
-    }
-    async initiateCall(args: Record<string, unknown>) {
-      twilioInitiateCallCount++;
-      twilioInitiateCallArgs.push(args);
-      if (twilioInitiateCallBehavior === "error") {
-        throw new Error("Twilio unavailable");
-      }
-      return { callSid: "CA_test_123" };
-    }
-    async endCall() {
-      return;
-    }
-  },
-}));
-
+function dials() {
+  return mockHttp()
+    .calls()
+    .filter((c) => c.url.endsWith("/Calls.json"));
+}
 const keys = useMemorySecureKeys({
   [credentialKey("twilio", "auth_token")]: "test_token",
   [credentialKey("deepgram", "api_key")]: "dg-key",
@@ -58,17 +33,12 @@ setConfig("services", {
   stt: { provider: "deepgram" },
   tts: { provider: "deepgram" },
 });
-/**
- * Fires on each callback-URL resolution. Lets a test land a cancel inside the
- * async setup that runs after the call session and its lease already exist.
- */
-let onResolveCallbackUrl: (() => void) | null = null;
-mock.module("../inbound/cloud-callback-registration.js", () => ({
-  resolveCallbackUrl: async (fn: () => string) => {
-    onResolveCallbackUrl?.();
-    return fn();
-  },
-}));
+let cancelDuringSetup: AbortController | undefined;
+captureLogs((_level, args) => {
+  if (args.includes("Initiating outbound call")) {
+    cancelDuringSetup?.abort();
+  }
+});
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { AssistantConfig } from "../config/schema.js";
@@ -104,11 +74,25 @@ beforeEach(() => {
   resetTables();
   clearActiveCallLeases();
   twilioInitiateCallBehavior = "success";
-  twilioInitiateCallCount = 0;
-  twilioInitiateCallArgs = [];
+  mockHttp().on("/IncomingPhoneNumbers.json", ({ url }) => {
+    const number = new URL(url).searchParams.get("PhoneNumber");
+    return {
+      incoming_phone_numbers:
+        number &&
+        ["+12025550102", "+15550001111", "+15550003333"].includes(number)
+          ? [{ phone_number: number }]
+          : [],
+    };
+  });
+  mockHttp().on("/OutgoingCallerIds.json", () => ({ outgoing_caller_ids: [] }));
+  mockHttp().on("/Calls.json", () =>
+    twilioInitiateCallBehavior === "error"
+      ? new Response("Twilio unavailable", { status: 503 })
+      : { sid: "CA_test_123" },
+  );
   seedIngress(true);
   keys[credentialKey("deepgram", "api_key")] = "dg-key";
-  onResolveCallbackUrl = null;
+  cancelDuringSetup = undefined;
 });
 
 let ensuredConvIds = new Set<string>();
@@ -245,7 +229,7 @@ describe("resolveCallerIdentity — strict implicit-default policy", () => {
     );
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toContain("not eligible");
+      expect(result.error).toContain("not owned by or verified");
     }
   });
 
@@ -295,15 +279,15 @@ describe("startCall — pointer message regression", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(twilioInitiateCallCount).toBe(1);
-    expect(twilioInitiateCallArgs).toEqual([
-      {
-        from: "+15550001111",
-        to: "+15559876543",
-        webhookUrl: `https://test.example.com/webhooks/twilio/voice?callSessionId=${result.ok ? result.session.id : ""}`,
-        statusCallbackUrl: "https://test.example.com/webhooks/twilio/status",
-      },
-    ]);
+    expect(dials().length).toBe(1);
+    expect(
+      Object.fromEntries(new URLSearchParams(String(dials()[0].body))),
+    ).toMatchObject({
+      From: "+15550001111",
+      To: "+15559876543",
+      Url: `https://test.example.com/webhooks/twilio/voice?callSessionId=${result.ok ? result.session.id : ""}`,
+      StatusCallback: "https://test.example.com/webhooks/twilio/status",
+    });
     // Gateway reconcile triggers have been removed; the gateway reads
     // credentials and config via TTL caches.
     if (result.ok) {
@@ -338,7 +322,7 @@ describe("startCall — pointer message regression", () => {
       expect(result.status).toBe(503);
       expect(result.error).toContain("Public ingress");
     }
-    expect(twilioInitiateCallCount).toBe(0);
+    expect(dials().length).toBe(0);
 
     await new Promise((r) => setTimeout(r, 50));
 
@@ -365,7 +349,7 @@ describe("startCall — pointer message regression", () => {
       expect(result.error).toContain('speech-to-text provider "deepgram"');
     }
     // No Twilio call was placed and no call session was created.
-    expect(twilioInitiateCallCount).toBe(0);
+    expect(dials().length).toBe(0);
     expect(listActiveCallLeases()).toHaveLength(0);
 
     await new Promise((r) => setTimeout(r, 50));
@@ -388,7 +372,7 @@ describe("startCall — pointer message regression", () => {
     });
 
     expect(result.ok).toBe(false);
-    expect(twilioInitiateCallCount).toBe(1);
+    expect(dials().length).toBe(1);
     expect(listActiveCallLeases()).toHaveLength(0);
     // Allow async pointer write to flush
     await new Promise((r) => setTimeout(r, 50));
@@ -442,7 +426,7 @@ describe("startCall: a stopped turn never dials", () => {
       }),
     ).rejects.toThrow();
 
-    expect(twilioInitiateCallCount).toBe(0);
+    expect(dials().length).toBe(0);
     expect(listActiveCallLeases()).toHaveLength(0);
     expect(listCallSessions()).toHaveLength(0);
   });
@@ -453,7 +437,7 @@ describe("startCall: a stopped turn never dials", () => {
     const controller = new AbortController();
     // The callback-URL lookups run after the session, its voice conversation
     // and its lease exist, so this is the window the late recheck guards.
-    onResolveCallbackUrl = () => controller.abort();
+    cancelDuringSetup = controller;
 
     await expect(
       startCall({
@@ -464,7 +448,7 @@ describe("startCall: a stopped turn never dials", () => {
       }),
     ).rejects.toThrow();
 
-    expect(twilioInitiateCallCount).toBe(0);
+    expect(dials().length).toBe(0);
     expect(listActiveCallLeases()).toHaveLength(0);
 
     const sessions = listCallSessions();

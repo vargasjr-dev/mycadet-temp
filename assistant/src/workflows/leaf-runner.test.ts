@@ -33,11 +33,7 @@ import { RiskLevel } from "../tools/tool-types.js";
 // the code catalog, so only `activeProfile` needs seeding, and `memory.enabled`
 // defaults to true.
 
-// Persona path — identity system prompt. A sentinel marks the persona prompt
-// so tests can assert identity was assembled (vs. the anonymous task prompt).
-const PERSONA_IDENTITY_PROMPT = "PERSONA_IDENTITY_SYSTEM_PROMPT";
-const buildSystemPrompt = mock(() => PERSONA_IDENTITY_PROMPT);
-mock.module("../prompts/system-prompt.js", () => ({ buildSystemPrompt }));
+const PERSONA_IDENTITY_PROMPT = "<use_parallel_tool_calls>";
 
 // Persona path — memory-injection pipeline. The mock records construction and
 // `prepareMemory` calls, and prepends a sentinel `<memory>` block so tests can
@@ -159,7 +155,6 @@ function countConversations(): number {
 beforeEach(() => {
   sendMessage.mockClear();
   getConfiguredProvider.mockClear();
-  buildSystemPrompt.mockClear();
   lastResolveOpts = undefined;
   lastSendCall = undefined;
   responseQueue = [];
@@ -759,8 +754,9 @@ describe("runLeaf — persona path", () => {
     });
 
     // Identity system prompt assembled and handed to the provider.
-    expect(buildSystemPrompt).toHaveBeenCalledTimes(1);
-    expect(lastSendCall?.options.systemPrompt).toBe(PERSONA_IDENTITY_PROMPT);
+    expect(lastSendCall?.options.systemPrompt).toContain(
+      PERSONA_IDENTITY_PROMPT,
+    );
 
     // Memory pipeline ran (constructed, queried, and disposed) and its
     // injected block reached the provider as the user message's first block.
@@ -828,10 +824,9 @@ describe("runLeaf — persona path", () => {
 
     // Anonymous path is unchanged: minimal task prompt, no identity assembly,
     // no memory pipeline, no active-profile override.
-    expect(buildSystemPrompt).not.toHaveBeenCalled();
     expect(graphMemoryInstances).toBe(0);
     expect(prepareMemoryCalls).toBe(0);
-    expect(lastSendCall?.options.systemPrompt).not.toBe(
+    expect(lastSendCall?.options.systemPrompt).not.toContain(
       PERSONA_IDENTITY_PROMPT,
     );
     expect(lastResolveOpts?.overrideProfile).toBeUndefined();
@@ -857,8 +852,9 @@ describe("runLeaf — persona path", () => {
 
       // Identity is still assembled (the assistant's stable identity is not
       // private user content)…
-      expect(buildSystemPrompt).toHaveBeenCalledTimes(1);
-      expect(lastSendCall?.options.systemPrompt).toBe(PERSONA_IDENTITY_PROMPT);
+      expect(lastSendCall?.options.systemPrompt).toContain(
+        PERSONA_IDENTITY_PROMPT,
+      );
       // …but the memory pipeline never ran, so no private memory was injected.
       expect(graphMemoryInstances).toBe(0);
       expect(prepareMemoryCalls).toBe(0);
