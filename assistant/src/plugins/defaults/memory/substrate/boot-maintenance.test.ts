@@ -65,7 +65,9 @@ const jobs = (type: string) => queuedJobs().filter((j) => j.type === type);
 // Reconciliation may enqueue maintenance on a fresh embedding identity.
 // Give it an active job so only the catalog barrier adds new ones.
 function seedActiveMaintenance(live: boolean) {
-  if (live) enqueueMemoryJob("memory_v3_maintain", {});
+  if (live) {
+    enqueueMemoryJob("memory_v3_maintain", {});
+  }
 }
 const maintain = () => jobs("memory_v3_maintain");
 const reembeds = () => jobs("memory_v2_reembed");
