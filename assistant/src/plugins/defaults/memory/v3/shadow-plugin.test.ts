@@ -77,7 +77,7 @@ const realSkillStore = {
   ...(await import("../substrate/skill-store.js")),
 };
 
-import { mkdirSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getWorkspaceDir } from "../../../../util/layout.js";
@@ -529,9 +529,11 @@ beforeEach(() => {
 
   makeDb();
   rmSync(coreFile, { force: true });
-  if (statSync(versionFile, { throwIfNoEntry: false })?.isDirectory())
+  if (statSync(versionFile, { throwIfNoEntry: false })?.isDirectory()) {
     rmdirSync(versionFile);
-  else rmSync(versionFile, { force: true });
+  } else {
+    rmSync(versionFile, { force: true });
+  }
   resetShadowLanesForTests();
   // The injector memoizes one orchestration per (conversation, turn); clear it
   // so tests reusing the same ids observe fresh orchestrations.

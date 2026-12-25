@@ -1,6 +1,6 @@
 import {
-  seedHistory,
   persistSurface,
+  seedHistory,
 } from "../../__tests__/helpers/conversation-history.js";
 import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 useWorkspaceDatabase();
