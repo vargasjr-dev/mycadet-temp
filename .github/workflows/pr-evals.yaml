@@ -29,4 +29,6 @@ jobs:
         working-directory: evals
       - name: First-hour trial with Docker and a local inference fixture
         working-directory: evals
-        run: bun test integration/first-hour.test.ts
+        run: |
+          ip -4 addr show docker0
+          bun test integration/first-hour.test.ts

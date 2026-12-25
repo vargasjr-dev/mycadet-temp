@@ -1,4 +1,4 @@
-import { networkInterfaces } from "node:os";
+import { ollamaHost } from "../src/trial.js";
 import { expect, test } from "bun:test";
 
 // Exercise the real checkout CLI, Docker assistant and SSE replay. Only the
@@ -6,13 +6,13 @@ import { expect, test } from "bun:test";
 test(
   "evals run returns the Docker assistant's first reply",
   async () => {
-    const host = networkInterfaces().docker0?.find((a) => a.family === "IPv4");
-    if (!host)
+    const host = ollamaHost();
+    if (host === "host.docker.internal")
       throw new Error("This integration test requires a Linux Docker bridge");
     const reply = "I am the first-hour test assistant.";
     let received = false;
     const server = Bun.serve({
-      hostname: host.address,
+      hostname: host,
       port: 11434,
       async fetch(request) {
         if (request.method === "GET")

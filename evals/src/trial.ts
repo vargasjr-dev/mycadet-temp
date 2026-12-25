@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
-import { networkInterfaces, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
@@ -8,7 +8,17 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
-// Read the checkout's public CLI as a subprocess, including its replay support.
+// On Linux the default bridge can be down until Docker starts a container,
+// so it may be absent from os.networkInterfaces().
+export function ollamaHost() {
+  if (process.platform === "linux" && Bun.which("ip")) {
+    const { stdout } = Bun.spawnSync(["ip", "-4", "addr", "show", "docker0"]);
+    const address = /inet ([\d.]+)\//.exec(stdout.toString())?.[1];
+    if (address) return address;
+  }
+  return "host.docker.internal";
+}
+
 export async function runTrial(scenario: { id: string; prompt: string }) {
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
@@ -28,9 +38,6 @@ export async function runTrial(scenario: { id: string; prompt: string }) {
   try {
     await cadet("hatch", "--remote", "docker", "--name", name);
     hatched = true;
-    const host =
-      networkInterfaces().docker0?.find((a) => a.family === "IPv4")?.address ??
-      "host.docker.internal";
     await inference(
       "providers",
       "create",
@@ -38,7 +45,7 @@ export async function runTrial(scenario: { id: string; prompt: string }) {
       "--provider",
       "ollama",
       "--base-url",
-      `http://${host}:11434/v1`,
+      `http://${ollamaHost()}:11434/v1`,
     );
     await inference(
       "providers",
