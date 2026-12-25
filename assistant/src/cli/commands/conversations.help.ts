@@ -7,8 +7,8 @@ export const conversationsHelp: CliCommandHelp = {
   description: "Manage conversations",
   helpText: `
 Conversations with the assistant. Each conversation has a unique ID and a
-title. All subcommands communicate via IPC and require the assistant to be
-running.
+title. Listing and queuing retries use the local database. The assistant must
+be running to process queued retries.
 
 Examples:
   $ assistant conversations list
@@ -224,6 +224,15 @@ Examples:
       description: "List conversations (excludes archived by default)",
       options: [
         {
+          flags: "--channel <channel>",
+          description: "Filter by channel (e.g. telegram or slack)",
+        },
+        {
+          flags: "--status <status>",
+          description: "Use failed to show messages that exhausted retries",
+        },
+        { flags: "--json", description: "Output result as JSON" },
+        {
           flags: "--include-archived",
           description: "Include archived conversations in the output",
         },
@@ -240,7 +249,32 @@ include them.
 
 Examples:
   $ assistant conversations list
-  $ assistant conversations list --include-archived`,
+  $ assistant conversations list --include-archived
+  $ assistant conversations list --channel telegram --status failed
+
+With --status failed, list unresolved failures across all conversations,
+including archived ones. Each message ID is an inbound event ID, even when
+processing failed before a conversation message was saved.`,
+    },
+    {
+      name: "retry",
+      args: "<conversation-id>",
+      description: "Queue one failed channel message for retry",
+      options: [
+        {
+          flags: "--message <id>",
+          required: true,
+          description:
+            "Inbound event ID from conversations list --status failed",
+        },
+        { flags: "--json", description: "Output result as JSON" },
+      ],
+      helpText: `
+A retry may send a real reply after newer messages. Check the conversation
+before retrying. Use the full conversation and message IDs from the list.
+
+Examples:
+  $ assistant conversations retry <conversation-id> --message <id>`,
     },
     {
       name: "search",

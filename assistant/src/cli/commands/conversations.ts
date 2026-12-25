@@ -7,6 +7,7 @@ import {
   exitCodeFromIpcResult,
   exitFromIpcResult,
 } from "../../ipc/cli-client.js";
+import type { DeadLetterEvent } from "../../persistence/delivery-status.js";
 import { getObjectProperty } from "../../util/object.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { confirmPrompt } from "../lib/confirm-prompt.js";
@@ -232,23 +233,84 @@ export function registerConversationsCommand(program: Command): void {
       // -------------------------------------------------------------------
 
       subcommand(conversations, "list").action(
-        async (opts?: { includeArchived?: boolean }) => {
-          const result = await cliIpcCall<{
-            conversations: Array<{
-              id: string;
-              title: string | null;
-              updatedAt: number;
-              isProcessing: boolean;
-            }>;
-          }>("conversation_list_cli", {
-            body: { includeArchived: opts?.includeArchived ?? false },
-          });
-
-          if (!result.ok) {
-            return exitFromIpcResult(result);
+        async (
+          opts: {
+            includeArchived?: boolean;
+            channel?: string;
+            status?: string;
+          },
+          cmd: Command,
+        ) => {
+          const channel = opts.channel?.trim().toLowerCase();
+          if (opts.channel !== undefined && !channel) {
+            writeError(cmd, "Channel must be non-empty.");
+            process.exitCode = 1;
+            return;
           }
-
-          const all = result.result!.conversations;
+          if (opts.status !== undefined) {
+            if (opts.status !== "failed") {
+              writeError(cmd, "Only --status failed is supported.");
+              process.exitCode = 1;
+              return;
+            }
+            const { getDeadLetterEvents } =
+              await import("../../persistence/delivery-status.js");
+            const groups = new Map<string, DeadLetterEvent[]>();
+            for (const event of getDeadLetterEvents()) {
+              if (channel && event.sourceChannel !== channel) {
+                continue;
+              }
+              const messages = groups.get(event.conversationId) ?? [];
+              messages.push(event);
+              groups.set(event.conversationId, messages);
+            }
+            const conversations = Array.from(groups, ([id, messages]) => ({
+              id,
+              messages,
+            }));
+            if (shouldOutputJson(cmd)) {
+              writeOutput(cmd, { conversations });
+              return;
+            }
+            if (!groups.size) {
+              log.info("No failed messages");
+            }
+            for (const { id, messages } of conversations) {
+              log.info(`Conversation ${id}`);
+              for (const event of messages) {
+                const attempts =
+                  event.stage === "processing"
+                    ? event.processingAttempts
+                    : event.deliveryAttempts;
+                const retry = event.replayable
+                  ? "retryable"
+                  : "cannot retry (payload unavailable)";
+                log.info(
+                  `  ${event.id}  ${event.sourceChannel}  ${event.stage}  attempts: ${attempts}  ${retry}  ${event.lastProcessingError ?? "No error recorded"}`,
+                );
+              }
+            }
+            return;
+          }
+          const { listConversations } =
+            await import("../../persistence/conversation-queries.js");
+          const { isConversationProcessing } =
+            await import("../../persistence/conversation-crud.js");
+          const all = listConversations({
+            limit: Number.MAX_SAFE_INTEGER,
+            conversationType: "standard",
+            archiveStatus: opts.includeArchived ? "all" : "active",
+            originChannel: channel,
+          }).map(({ id, title, updatedAt }) => ({
+            id,
+            title,
+            updatedAt,
+            isProcessing: isConversationProcessing(id),
+          }));
+          if (shouldOutputJson(cmd)) {
+            writeOutput(cmd, { conversations: all });
+            return;
+          }
           if (all.length === 0) {
             log.info("No conversations");
           } else {
@@ -262,6 +324,39 @@ export function registerConversationsCommand(program: Command): void {
               );
             }
           }
+        },
+      );
+
+      subcommand(conversations, "retry").action(
+        async (id: string, opts: { message: string }, cmd: Command) => {
+          const conversationId = id.trim();
+          const message = opts.message.trim();
+          if (!conversationId || !message) {
+            writeError(
+              cmd,
+              "Conversation ID and message ID must be non-empty.",
+            );
+            process.exitCode = 1;
+            return;
+          }
+          const { replayDeadLetters } =
+            await import("../../persistence/delivery-status.js");
+          const replayed = replayDeadLetters([message], conversationId);
+          if (replayed !== 1) {
+            writeError(
+              cmd,
+              "No retryable message with that ID in this conversation. Check 'assistant conversations list --status failed'.",
+            );
+            process.exitCode = 1;
+            return;
+          }
+          if (shouldOutputJson(cmd)) {
+            writeOutput(cmd, { replayed });
+            return;
+          }
+          log.info(
+            `Queued message ${message} for retry in conversation ${conversationId}.`,
+          );
         },
       );
 

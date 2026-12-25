@@ -43,7 +43,6 @@ import {
   isDeduplicatedDeliveryOwnedBySibling,
   markDeliveryDelivered,
   markProcessed,
-  recordProcessingFailure,
 } from "../../../persistence/delivery-status.js";
 import { resolveGuardianName } from "../../../prompts/user-reference.js";
 import { getLogger } from "../../../util/logger.js";
@@ -53,6 +52,7 @@ import {
   getApprovalInfoByConversation,
   getChannelApprovalPrompt,
 } from "../../channel-approvals.js";
+import { reportProcessingFailure } from "../../channel-dead-letter-alert.js";
 import { createChannelReplySession } from "../../channel-reply-session.js";
 import { finalizeEventDelivery } from "../../finalize-event-delivery.js";
 import { deliverChannelReply } from "../../gateway-client.js";
@@ -361,7 +361,7 @@ export function processChannelMessageInBackground(
           // best-effort turn is simply lost.
           return;
         }
-        recordProcessingFailure(eventId, err);
+        reportProcessingFailure(eventId, err);
         return;
       }
 

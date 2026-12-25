@@ -2,6 +2,21 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCliRequests } from "../../__tests__/requests-mock.js";
+import {
+  createConversation,
+  setConversationOriginChannelIfUnset,
+} from "../../persistence/conversation-crud.js";
+import { initializeDb } from "../../persistence/db-init.js";
+import {
+  recordInbound,
+  storePayload,
+} from "../../persistence/delivery-crud.js";
+import {
+  getDeadLetterEvents,
+  markProcessed,
+  recordDeliveryFailure,
+  recordProcessingFailure,
+} from "../../persistence/delivery-status.js";
 const ipc = useCliRequests();
 
 import { Command } from "commander";
@@ -980,5 +995,72 @@ describe("Slack", () => {
       });
       expect(cliIpcCalls).toHaveLength(1);
     });
+  });
+});
+
+describe("conversation channel failures", () => {
+  beforeEach(async () => {
+    await initializeDb();
+  });
+  afterEach(() => {
+    expect(cliIpcCalls).toHaveLength(0);
+  });
+
+  test("groups matching inbound events, including unsaved messages", async () => {
+    const first = recordInbound("telegram", "chat", "first");
+    storePayload(first.eventId, { content: "hello" });
+    const fatal = Object.assign(new Error("bad request"), { status: 400 });
+    recordProcessingFailure(first.eventId, fatal);
+    const second = recordInbound("telegram", "chat", "second");
+    markProcessed(second.eventId);
+    recordDeliveryFailure(second.eventId, fatal);
+    const other = recordInbound("slack", "chat", "third");
+    recordProcessingFailure(other.eventId, fatal);
+    expect(
+      await runConversation([
+        "list",
+        "--channel",
+        "telegram",
+        "--status",
+        "failed",
+      ]),
+    ).toBe(0);
+    const output = loggerCalls.map((c) => c.msg).join("\n");
+    expect(output.split("Conversation " + first.conversationId)).toHaveLength(
+      2,
+    );
+    expect(output).toContain(first.eventId);
+    expect(output).toContain(second.eventId);
+    expect(output).toMatch(/processing.*retryable.*bad request/);
+    expect(output).toMatch(/delivery.*cannot retry/);
+    expect(output).not.toContain(other.eventId);
+  });
+  test("channel alone filters the ordinary list", async () => {
+    const slack = createConversation("Slack");
+    setConversationOriginChannelIfUnset(slack.id, "slack");
+    const other = createConversation("Other");
+    expect(
+      await runConversation(["list", "--channel", "slack", "--json"]),
+    ).toBe(0);
+    const output = loggerCalls.map((c) => c.msg).join("");
+    expect(output).toContain(slack.id);
+    expect(output).not.toContain(other.id);
+  });
+  test("rejects missing message and unsupported status", async () => {
+    expect(await runConversation(["retry", "conv"])).toBe(1);
+    expect(await runConversation(["list", "--status", "other"])).toBe(1);
+  });
+  test("only requeues a matching failure once", async () => {
+    const event = recordInbound("telegram", "retry", "msg");
+    storePayload(event.eventId, { content: "hello" });
+    recordProcessingFailure(event.eventId, { status: 400 });
+    const retry = (id: string) =>
+      runConversation(["retry", id, "--message", event.eventId]);
+    expect(await retry("wrong")).toBe(1);
+    expect(await retry(event.conversationId)).toBe(0);
+    expect(getDeadLetterEvents().some((row) => row.id === event.eventId)).toBe(
+      false,
+    );
+    expect(await retry(event.conversationId)).toBe(1);
   });
 });
