@@ -1,28 +1,12 @@
-/**
- * Tests for the memory worker control routes (start / stop / status).
- *
- * The route handlers run inside the daemon and manage the worker process. We
- * mock worker-control + the embedding backend so the tests assert handler
- * behaviour:
- *   - start spawns the worker and throws on failure.
- *   - stop signals the worker and reports its prior state.
- *   - status reports the worker process liveness + the embedding backend.
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import { useWorkerProcess } from "../../../../__tests__/helpers/worker-process.js";
 import { getMemoryWorkerPidPath } from "../../../../util/layout.js";
 
-class FakeSpawnError extends Error {}
-
-let spawnImpl: () => Promise<{ pid: number; alreadyRunning: boolean }>;
-let spawnArgs: Array<{ terminateOnTimeout?: boolean } | undefined> = [];
-let stopImpl: () => { status: "running" | "not_running"; pid?: number };
-let workerProbe: { status: "running" | "not_running"; pid?: number } = {
-  status: "not_running",
-};
+const worker = useWorkerProcess(getMemoryWorkerPidPath);
 import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
@@ -30,16 +14,6 @@ import { credentialKey } from "../../../../security/credential-key.js";
 function configure(provider: string, baseUrl?: string) {
   setConfig("memory", { embeddings: { provider, baseUrl } });
 }
-
-mock.module("../worker-control.js", () => ({
-  MemoryWorkerSpawnError: FakeSpawnError,
-  spawnMemoryWorkerProcess: async (opts: { terminateOnTimeout?: boolean }) => {
-    spawnArgs.push(opts);
-    return spawnImpl();
-  },
-  stopMemoryWorkerProcess: () => stopImpl(),
-  probeMemoryWorker: () => workerProbe,
-}));
 
 const { ROUTES, embeddingStatusSchema } =
   await import("./memory-worker-routes.js");
@@ -53,10 +27,6 @@ function handler(operationId: string) {
 }
 
 beforeEach(() => {
-  spawnArgs = [];
-  spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-  stopImpl = () => ({ status: "not_running" });
-  workerProbe = { status: "not_running" };
   clearEmbeddingBackendCache();
   useMemorySecureKeys({ [credentialKey("openai", "api_key")]: "test" });
   configure("openai");
@@ -64,49 +34,45 @@ beforeEach(() => {
 
 describe("memory_worker_start", () => {
   test("spawns as a daemon child and returns the PID", async () => {
-    spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-
     const res = await handler("memory_worker_start")();
 
-    expect(spawnArgs).toEqual([undefined]);
+    expect(worker.launches.map((c) => c.detached)).toEqual([false]);
     expect(res).toEqual({
-      pid: 4242,
+      pid: worker.pid,
       alreadyRunning: false,
       pidPath: getMemoryWorkerPidPath(),
     });
   });
 
   test("reports an already-running worker without re-spawning", async () => {
-    spawnImpl = async () => ({ pid: 99, alreadyRunning: true });
+    worker.running();
 
     const res = await handler("memory_worker_start")();
 
-    expect(res).toMatchObject({ pid: 99, alreadyRunning: true });
+    expect(res).toMatchObject({ pid: worker.pid, alreadyRunning: true });
+    expect(worker.launches).toHaveLength(0);
   });
 
   test("throws when the spawn fails", async () => {
-    spawnImpl = async () => {
-      throw new FakeSpawnError("worker exited during startup");
-    };
+    worker.exitEarly();
 
     await expect(handler("memory_worker_start")()).rejects.toThrow(
-      "worker exited during startup",
+      "exited during startup",
     );
   });
 });
 
 describe("memory_worker_stop", () => {
   test("reports a signalled running worker", async () => {
-    stopImpl = () => ({ status: "running", pid: 555 });
+    worker.running();
 
     const res = await handler("memory_worker_stop")();
+    expect(worker.signals).toEqual(["SIGTERM"]);
 
-    expect(res).toEqual({ workerWasRunning: true, pid: 555 });
+    expect(res).toEqual({ workerWasRunning: true, pid: worker.pid });
   });
 
   test("succeeds when no worker is running", async () => {
-    stopImpl = () => ({ status: "not_running" });
-
     const res = await handler("memory_worker_stop")();
 
     expect(res).toEqual({ workerWasRunning: false });
@@ -115,13 +81,13 @@ describe("memory_worker_stop", () => {
 
 describe("memory_worker_status", () => {
   test("reports a running worker with its PID and a resolved embedding backend", async () => {
-    workerProbe = { status: "running", pid: 321 };
+    worker.running();
 
     const res = await handler("memory_worker_status")();
 
     expect(res).toEqual({
       status: "running",
-      pid: 321,
+      pid: worker.pid,
       embedding: {
         enabled: true,
         degraded: false,
@@ -133,8 +99,6 @@ describe("memory_worker_status", () => {
   });
 
   test("reports not_running when the worker process is absent", async () => {
-    workerProbe = { status: "not_running" };
-
     const res = await handler("memory_worker_status")();
 
     expect(res).toMatchObject({ status: "not_running" });

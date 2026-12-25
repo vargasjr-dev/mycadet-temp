@@ -1,11 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useCliRequests } from "../../../__tests__/requests-mock.js";
+import {
+  type HttpRequestRecord,
+  mockHttp,
+  useCliRequests,
+} from "../../../__tests__/requests-mock.js";
 
 const ipc = useCliRequests();
 
@@ -13,31 +17,10 @@ const PNG_MAGIC = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00,
 ]);
 
-const handleRequestCalls: unknown[] = [];
-
-let handleRequestResult: {
-  ok: boolean;
-  status: number;
-  headers: Record<string, string>;
-  body: unknown;
-  bodyEncoding?: "base64";
-  account?: string | null;
-  hint?: string;
-} = {
-  ok: true,
-  status: 200,
-  headers: { "content-type": "application/json" },
-  body: { hello: "world" },
-  account: "user@example.com",
-};
-
-mock.module("../../../runtime/routes/oauth-commands-routes.js", () => ({
-  handleRequest: async (args: unknown) => {
-    handleRequestCalls.push(args);
-    return handleRequestResult;
-  },
-}));
-
+import { useOAuthConnections } from "../../../__tests__/helpers/oauth-connections.js";
+const { keys, seedProvider, app, connect } = useOAuthConnections();
+const requests: HttpRequestRecord[] = [];
+let response: Response;
 import { Command } from "commander";
 
 import { applyCommandHelp } from "../../lib/cli-command-help.js";
@@ -47,16 +30,32 @@ import { readBodyData, registerRequestCommand } from "./request.js";
 let tempDir: string;
 
 beforeEach(() => {
-  handleRequestCalls.length = 0;
+  requests.length = 0;
+  for (const provider of ["google", "slack_channel"]) {
+    seedProvider(
+      provider,
+      provider === "google"
+        ? "https://www.googleapis.com"
+        : "https://slack.com/api",
+    );
+    app(provider, provider, "client");
+    connect({
+      id: provider,
+      provider,
+      oauthAppId: provider,
+      accountInfo: "user@example.com",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+  }
+  keys["credential/slack_channel/app_token"] = "xapp-test";
+  mockHttp().on(/googleapis\.com|slack\.com/, (req) => {
+    requests.push(req);
+    return response.clone();
+  });
   process.exitCode = 0;
   tempDir = mkdtempSync(join(tmpdir(), "oauth-request-"));
-  handleRequestResult = {
-    ok: true,
-    status: 200,
-    headers: { "content-type": "application/json" },
-    body: { hello: "world" },
-    account: "user@example.com",
-  };
+  response = Response.json({ hello: "world" });
 });
 
 afterEach(() => {
@@ -150,12 +149,9 @@ describe("assistant oauth request", () => {
     ]);
 
     expect(ipc.calls()).toEqual([]);
-    expect(handleRequestCalls).toEqual([
+    expect(requests).toMatchObject([
       {
-        body: {
-          provider: "google",
-          url: "https://gmail.googleapis.com/gmail/v1/users/me/messages",
-        },
+        url: "https://gmail.googleapis.com/gmail/v1/users/me/messages",
       },
     ]);
     expect(stdout.toString("utf8")).toContain("hello");
@@ -246,16 +242,8 @@ describe("oauth request body encoding", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(handleRequestCalls).toHaveLength(1);
-    const call = z
-      .looseObject({ body: z.looseObject({ parsed_data: z.unknown() }) })
-      .parse(handleRequestCalls[0]);
-    expect(Buffer.isBuffer(call.body.parsed_data)).toBe(true);
-    expect(
-      Buffer.from(z.instanceof(Uint8Array).parse(call.body.parsed_data)).equals(
-        PNG_MAGIC,
-      ),
-    ).toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.body).toEqual(PNG_MAGIC);
   });
 
   test("forwards a multipart body to the route handler as a string", async () => {
@@ -273,17 +261,14 @@ describe("oauth request body encoding", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(handleRequestCalls).toEqual([
+    expect(requests).toMatchObject([
       {
-        body: {
-          provider: "google",
-          url: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
-          method: "POST",
-          headers: {
-            "Content-Type": "multipart/related; boundary=boundary",
-          },
-          parsed_data: MULTIPART_BODY,
+        url: "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
+        method: "POST",
+        headers: {
+          "content-type": "multipart/related; boundary=boundary",
         },
+        body: MULTIPART_BODY,
       },
     ]);
   });
@@ -305,17 +290,14 @@ describe("oauth request body encoding", () => {
     ]);
 
     expect(exitCode).toBe(0);
-    expect(handleRequestCalls).toEqual([
+    expect(requests).toMatchObject([
       {
-        body: {
-          provider: "google",
-          url: "https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media",
-          method: "POST",
-          headers: {
-            "Content-Type": "message/rfc822",
-          },
-          parsed_data: rfc822,
+        url: "https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media",
+        method: "POST",
+        headers: {
+          "content-type": "message/rfc822",
         },
+        body: rfc822,
       },
     ]);
   });
@@ -323,13 +305,9 @@ describe("oauth request body encoding", () => {
 
 describe("oauth request body output", () => {
   beforeEach(() => {
-    handleRequestResult = {
-      ok: true,
-      status: 200,
+    response = new Response(PNG_MAGIC, {
       headers: { "content-type": "application/octet-stream" },
-      body: PNG_MAGIC.toString("base64"),
-      bodyEncoding: "base64",
-    };
+    });
   });
 
   test("decodes a base64 envelope to raw bytes when writing a file", async () => {
@@ -380,13 +358,7 @@ describe("oauth request body output", () => {
     // The exit code follows the route's verdict, so a caller that only checks
     // the exit code sees a refused call as a failure; the body still prints,
     // since it carries the provider's own error code.
-    handleRequestResult = {
-      ok: false,
-      status: 200,
-      headers: { "content-type": "application/json" },
-      body: { ok: false, error: "not_in_channel" },
-      account: "user@example.com",
-    };
+    response = Response.json({ ok: false, error: "not_in_channel" });
     const { stdout, exitCode } = await runRequestCommand([
       "--provider",
       "slack_channel",
@@ -403,18 +375,12 @@ describe("oauth request body output", () => {
     // and it must do so on the write callback, because a bare exit after a
     // large piped write drops everything past the first 64 KB.
     const body = "x".repeat(200_000);
-    handleRequestResult = {
-      ok: true,
-      status: 200,
-      headers: { "content-type": "text/plain" },
-      body,
-      account: "user@example.com",
-    };
+    response = new Response(body);
     const { stdout, exitCode, exitCalls } = await runRequestCommand([
       "--provider",
       "google",
       "-s",
-      "https://api.google.com/v1/big",
+      "https://www.googleapis.com/v1/big",
     ]);
 
     expect(stdout.toString("utf8")).toBe(body + "\n");
@@ -424,20 +390,14 @@ describe("oauth request body output", () => {
 
   test("exits after writing an empty body to a file", async () => {
     const target = join(tempDir, "empty.bin");
-    handleRequestResult = {
-      ok: true,
-      status: 204,
-      headers: {},
-      body: null,
-      account: "user@example.com",
-    };
+    response = new Response(null, { status: 204 });
     const { exitCalls } = await runRequestCommand([
       "--provider",
       "google",
       "-s",
       "-o",
       target,
-      "https://api.google.com/v1/none",
+      "https://www.googleapis.com/v1/none",
     ]);
 
     expect(readFileSync(target)).toHaveLength(0);
@@ -449,14 +409,7 @@ describe("oauth request body output", () => {
     // write, and the diagnostics on stderr (the account line, a hint) may
     // still be in flight. The exit waits for the last of them.
     const target = join(tempDir, "body.json");
-    handleRequestResult = {
-      ok: false,
-      status: 200,
-      headers: { "content-type": "application/json" },
-      body: { ok: false, error: "not_in_channel" },
-      account: "user@example.com",
-      hint: "slack_channel answered HTTP 200 but reported ok: false",
-    };
+    response = Response.json({ ok: false, error: "not_in_channel" });
     const { stderr, exitCalls, heldStderrCallbacks } = await runRequestCommand(
       ["--provider", "slack_channel", "-o", target, "/chat.postMessage"],
       { holdStderr: true },
@@ -474,15 +427,9 @@ describe("oauth request body output", () => {
   });
 
   test("a stdout body waits for stderr diagnostics written before it", async () => {
-    handleRequestResult = {
-      ok: true,
-      status: 200,
-      headers: { "content-type": "application/json" },
-      body: { hello: "world" },
-      account: "user@example.com",
-    };
+    response = Response.json({ hello: "world" });
     const { stdout, exitCalls, heldStderrCallbacks } = await runRequestCommand(
-      ["--provider", "google", "https://api.google.com/v1/me"],
+      ["--provider", "google", "https://www.googleapis.com/v1/me"],
       { holdStderr: true },
     );
 
@@ -495,12 +442,7 @@ describe("oauth request body output", () => {
   });
 
   test("writes text bodies as UTF-8 and appends a newline on stdout", async () => {
-    handleRequestResult = {
-      ok: true,
-      status: 200,
-      headers: { "content-type": "text/plain" },
-      body: "hello café",
-    };
+    response = new Response("hello café");
 
     const { stdout, exitCode } = await runRequestCommand([
       "--provider",

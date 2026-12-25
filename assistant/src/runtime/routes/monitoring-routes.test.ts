@@ -1,29 +1,11 @@
-/**
- * Tests for the resource monitor control routes (start / stop / status).
- *
- * The route handlers run inside the daemon and own the monitor process. We mock
- * monitoring-control, the config loader, and the sample ring buffer so the
- * tests assert handler behaviour:
- *   - start spawns the worker and throws on spawn
- *     failure.
- *   - stop signals the monitor (a runtime pause — the daemon respawns it at
- *     the next boot).
- *   - status reports the monitor process and the latest sample.
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useWorkerProcess } from "../../__tests__/helpers/worker-process.js";
 import type { ResourceSample } from "../../monitoring/resource-sample-types.js";
 import { getMonitoringPidPath } from "../../util/layout.js";
 
-class FakeSpawnError extends Error {}
-
-let spawnImpl: () => Promise<{ pid: number; alreadyRunning: boolean }>;
-let spawnArgs: Array<{ terminateOnTimeout?: boolean } | undefined> = [];
-let stopImpl: () => { status: "running" | "not_running"; pid?: number };
-let monitoringProbe: { status: "running" | "not_running"; pid?: number } = {
-  status: "not_running",
-};
+const worker = useWorkerProcess(getMonitoringPidPath);
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -36,18 +18,6 @@ function persist(sample: Partial<ResourceSample>) {
   );
 }
 
-mock.module("../../monitoring/control.js", () => ({
-  MonitoringWorkerSpawnError: FakeSpawnError,
-  spawnMonitoringWorkerProcess: async (opts: {
-    terminateOnTimeout?: boolean;
-  }) => {
-    spawnArgs.push(opts);
-    return spawnImpl();
-  },
-  stopMonitoringWorkerProcess: () => stopImpl(),
-  probeMonitoringWorker: () => monitoringProbe,
-}));
-
 const { ROUTES } = await import("./monitoring-routes.js");
 
 function handler(operationId: string) {
@@ -59,61 +29,53 @@ function handler(operationId: string) {
 }
 
 beforeEach(() => {
-  spawnArgs = [];
-  spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-  stopImpl = () => ({ status: "not_running" });
-  monitoringProbe = { status: "not_running" };
   rmSync(join(getMonitoringDataDir(), "samples.jsonl"), { force: true });
 });
 
 describe("monitoring_start", () => {
   test("spawns as a daemon child", async () => {
-    spawnImpl = async () => ({ pid: 4242, alreadyRunning: false });
-
     const res = await handler("monitoring_start")();
 
-    expect(spawnArgs).toEqual([{ terminateOnTimeout: true }]);
+    expect(worker.launches.map((c) => c.detached)).toEqual([false]);
     expect(res).toEqual({
-      pid: 4242,
+      pid: worker.pid,
       alreadyRunning: false,
       pidPath: getMonitoringPidPath(),
     });
   });
 
   test("reports an already-running monitor without re-spawning", async () => {
-    spawnImpl = async () => ({ pid: 99, alreadyRunning: true });
+    worker.running();
 
     const res = await handler("monitoring_start")();
 
-    expect(res).toMatchObject({ pid: 99, alreadyRunning: true });
+    expect(res).toMatchObject({ pid: worker.pid, alreadyRunning: true });
+    expect(worker.launches).toHaveLength(0);
   });
 
   test("throws when the spawn fails", async () => {
-    spawnImpl = async () => {
-      throw new FakeSpawnError("monitor exited during startup");
-    };
+    worker.exitEarly();
 
     await expect(handler("monitoring_start")()).rejects.toThrow(
-      "monitor exited during startup",
+      "exited during startup",
     );
   });
 });
 
 describe("monitoring_stop", () => {
   test("reports a signalled running monitor", async () => {
-    stopImpl = () => ({ status: "running", pid: 555 });
+    worker.running();
 
     const res = await handler("monitoring_stop")();
+    expect(worker.signals).toEqual(["SIGTERM"]);
 
     expect(res).toEqual({
       monitoringWasRunning: true,
-      pid: 555,
+      pid: worker.pid,
     });
   });
 
   test("succeeds when no monitor is running", async () => {
-    stopImpl = () => ({ status: "not_running" });
-
     const res = await handler("monitoring_stop")();
 
     expect(res).toEqual({
@@ -124,20 +86,20 @@ describe("monitoring_stop", () => {
 
 describe("monitoring_status", () => {
   test("reports a running monitor with no sample yet", async () => {
-    monitoringProbe = { status: "running", pid: 321 };
+    worker.running();
     rmSync(join(getMonitoringDataDir(), "samples.jsonl"), { force: true });
 
     const res = await handler("monitoring_status")();
 
     expect(res).toMatchObject({
       status: "running",
-      pid: 321,
+      pid: worker.pid,
       latestSample: null,
     });
   });
 
   test("surfaces the most recent persisted sample", async () => {
-    monitoringProbe = { status: "running", pid: 321 };
+    worker.running();
     persist({
       ts: 1000,
       memory: {
@@ -206,7 +168,7 @@ describe("monitoring_status", () => {
   });
 
   test("normalizes a legacy sample that predates newer fields", async () => {
-    monitoringProbe = { status: "running", pid: 321 };
+    worker.running();
     // A record persisted by an older monitor: only the original fields.
     persist({
       ts: 500,
@@ -241,8 +203,6 @@ describe("monitoring_status", () => {
   });
 
   test("reports not_running when the monitor is down", async () => {
-    monitoringProbe = { status: "not_running" };
-
     const res = await handler("monitoring_status")();
 
     expect(res).toMatchObject({

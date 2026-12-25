@@ -34,7 +34,7 @@ import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hu
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { isObjectRecord } from "../../util/object.js";
-import type { BackgroundTool } from "../background-tool-registry.js";
+import { listBackgroundTools } from "../background-tool-registry.js";
 import {
   _resetCredentialMetadataCacheForTests,
   upsertCredentialMetadata,
@@ -453,40 +453,7 @@ describe("streaming stdout cap", () => {
 });
 
 // ---------------------------------------------------------------------------
-// bash background mode — folded from the root orphan suite. Shares the
-// wake mock above; the registry and script-proxy mocks are patched here
-// for these describes.
-// ---------------------------------------------------------------------------
-
-const registeredTools: BackgroundTool[] = [];
-const mockGenerateBackgroundToolId = mock(() => "bg-test1234");
-const mockIsBackgroundToolLimitReached = mock(() => false);
-
-// Snapshot the real registry functions BEFORE mock.module patches the
-// namespace in place — the union delegates to the captured values so the
-// real broadcast/cancel machinery keeps working.
-const realRegistryNs = await import("../background-tool-registry.js");
-const realRegisterBackgroundTool = realRegistryNs.registerBackgroundTool;
-const realRemoveBackgroundTool = realRegistryNs.removeBackgroundTool;
-const mockRegisterBackgroundTool = mock((tool: BackgroundTool) => {
-  registeredTools.push(tool);
-  return realRegisterBackgroundTool(tool);
-});
-const mockRemoveBackgroundTool = mock((id: string) => {
-  const idx = registeredTools.findIndex((t) => t.id === id);
-  if (idx !== -1) {
-    registeredTools.splice(idx, 1);
-  }
-  return realRemoveBackgroundTool(id);
-});
-mock.module("../background-tool-registry.js", () => ({
-  ...realRegistryNs,
-  registerBackgroundTool: mockRegisterBackgroundTool,
-  removeBackgroundTool: mockRemoveBackgroundTool,
-  generateBackgroundToolId: mockGenerateBackgroundToolId,
-  isBackgroundToolLimitReached: mockIsBackgroundToolLimitReached,
-}));
-
+// bash background mode
 const baseContext = {
   workingDir: process.env.CADET_WORKSPACE_DIR ?? "/tmp",
   conversationId: "conv-bg-test",
@@ -517,17 +484,11 @@ function waitForWake(
 describe("bash tool background mode", () => {
   beforeEach(() => {
     mockWakeAgentForOpportunity.mockClear();
-    mockRegisterBackgroundTool.mockClear();
-    mockRemoveBackgroundTool.mockClear();
-    mockGenerateBackgroundToolId.mockClear();
-    mockGenerateBackgroundToolId.mockReturnValue("bg-test1234");
-    mockIsBackgroundToolLimitReached.mockClear();
-    mockIsBackgroundToolLimitReached.mockReturnValue(false);
-    registeredTools.length = 0;
+    _clearRegistryForTesting();
   });
 
   afterEach(() => {
-    registeredTools.length = 0;
+    _clearRegistryForTesting();
   });
 
   test("background: true returns immediately with backgrounded payload", async () => {
@@ -539,7 +500,7 @@ describe("bash tool background mode", () => {
     expect(result.isError).toBe(false);
     const parsed = JSON.parse(result.content);
     expect(parsed.backgrounded).toBe(true);
-    expect(parsed.id).toBe("bg-test1234");
+    expect(parsed.id).toMatch(/^bg-[a-f0-9]{8}$/);
 
     // Wait for background process to settle so it doesn't leak into later tests.
     await waitForWake(mockWakeAgentForOpportunity);
@@ -551,9 +512,9 @@ describe("bash tool background mode", () => {
       baseContext,
     );
 
-    expect(mockRegisterBackgroundTool).toHaveBeenCalledTimes(1);
-    const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
-    expect(registered.id).toBe("bg-test1234");
+    expect(listBackgroundTools()).toHaveLength(1);
+    const registered = listBackgroundTools()[0]!;
+    expect(registered.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(registered.toolName).toBe("bash");
     expect(registered.conversationId).toBe("conv-bg-test");
     expect(registered.command).toBe("echo hello");
@@ -572,19 +533,19 @@ describe("bash tool background mode", () => {
     // Wait for the background process to complete and fire the wake.
     await waitForWake(mockWakeAgentForOpportunity);
 
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledWith("bg-test1234");
+    expect(listBackgroundTools()).toHaveLength(0);
     expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
 
     const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
     expect(wakeCall.conversationId).toBe("conv-bg-test");
     expect(wakeCall.source).toBe("background-tool");
-    expect(wakeCall.hint).toContain("bg-test1234");
+    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
     expect(wakeCall.persistTriggerAsEvent).toBe(true);
     // Command stdout is fenced as untrusted output, not inlined in the hint.
     expect(wakeCall.untrustedOutput?.content).toContain("bg_output_12345");
     expect(wakeCall.untrustedOutput?.source).toBe("tool_result");
     // Durable completion record stamped onto the persisted wake.
-    expect(wakeCall.backgroundToolCompletion?.id).toBe("bg-test1234");
+    expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("completed");
     expect(wakeCall.backgroundToolCompletion?.exitCode).toBe(0);
   });
@@ -598,16 +559,16 @@ describe("bash tool background mode", () => {
     // Wait for the background process to complete.
     await waitForWake(mockWakeAgentForOpportunity);
 
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledWith("bg-test1234");
+    expect(listBackgroundTools()).toHaveLength(0);
     expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
 
     const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
     expect(wakeCall.conversationId).toBe("conv-bg-test");
     expect(wakeCall.source).toBe("background-tool");
-    expect(wakeCall.hint).toContain("bg-test1234");
+    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
     // The command fails with exit code 1, so the hint should reflect failure
     expect(wakeCall.hint).toContain("exit=1");
-    expect(wakeCall.backgroundToolCompletion?.id).toBe("bg-test1234");
+    expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("failed");
     expect(wakeCall.backgroundToolCompletion?.exitCode).toBe(1);
   });
@@ -619,7 +580,7 @@ describe("bash tool background mode", () => {
     );
 
     // User presses Stop: cancel aborts the run and kills the process.
-    const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
+    const registered = listBackgroundTools()[0]!;
     registered.cancel();
 
     await waitForWake(mockWakeAgentForOpportunity);
@@ -628,11 +589,11 @@ describe("bash tool background mode", () => {
     // The wake must reflect the cancellation, not the generic "completed"
     // framing + SIGKILL-failed output the assistant used to receive — so it
     // matches the recorded/broadcast status and the inline card.
-    expect(wakeCall.hint).toContain("bg-test1234");
+    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
     expect(wakeCall.hint).toContain("cancelled");
     expect(wakeCall.hint).not.toContain("completed");
     expect(wakeCall.untrustedOutput?.content).toContain("cancelled");
-    expect(wakeCall.backgroundToolCompletion?.id).toBe("bg-test1234");
+    expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("cancelled");
   });
 
@@ -645,7 +606,7 @@ describe("bash tool background mode", () => {
     expect(result.isError).toBe(false);
     expect(result.content).toContain("foreground_test_789");
     // Background registry should not be touched for foreground commands
-    expect(mockRegisterBackgroundTool).not.toHaveBeenCalled();
+    expect(listBackgroundTools()).toHaveLength(0);
     expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
   });
 
@@ -668,9 +629,11 @@ describe("bash tool background mode", () => {
           context,
         );
         context.cronRunId = "cron-run-later";
-        expect(registeredTools[0]!.cronRunId).toBe(cronRunId ?? undefined);
+        expect(listBackgroundTools()[0]!.cronRunId).toBe(
+          cronRunId ?? undefined,
+        );
         if (outcome === "cancelled") {
-          registeredTools[0]!.cancel();
+          listBackgroundTools()[0]!.cancel();
         }
         await waitForWake(mockWakeAgentForOpportunity);
 
@@ -731,13 +694,12 @@ const isKill = (reason: string) => (c: LogCall) =>
 describe("shell observability logs", () => {
   beforeEach(() => {
     logCalls.length = 0;
-    registeredTools.length = 0;
-    mockGenerateBackgroundToolId.mockReturnValue("bg-obs-test");
+    _clearRegistryForTesting();
   });
 
   afterEach(() => {
     logCalls.length = 0;
-    registeredTools.length = 0;
+    _clearRegistryForTesting();
   });
 
   test("foreground exit emits structured 'Shell command exited' info log", async () => {
@@ -777,13 +739,15 @@ describe("shell observability logs", () => {
   }, 10_000);
 
   test("background mode emits an exit log with mode='background' and the bg invocationId", async () => {
-    await shellTool.execute(
+    const result = await shellTool.execute(
       { command: "echo bg-obs", activity: "test", background: true },
       observabilityContext,
     );
 
     const exit = await waitForLog(
-      (c) => isExit("background")(c) && c.fields.invocationId === "bg-obs-test",
+      (c) =>
+        isExit("background")(c) &&
+        c.fields.invocationId === JSON.parse(result.content).id,
       "background exit log",
     );
     expect(exit.fields.exitCode).toBe(0);

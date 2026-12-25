@@ -1,117 +1,44 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
-import { useTestEnv } from "../__tests__/helpers/test-env.js";
-
-// ── Module mocks (must precede imports) ───────────────────────────────────────
-
-// Track captured callbacks and deferred code promises for each McpOAuthProvider
-// instance so tests can drive the flow.
-let capturedOnAuthorizationUrl: ((url: string) => void) | undefined;
-let deferredCodeResolve: ((code: string) => void) | undefined;
-let deferredCodeReject: ((err: Error) => void) | undefined;
-
-const mockInvalidateCredentials = mock(async () => {});
-const mockStartCallbackServer = mock(async () => {
-  const codePromise = new Promise<string>((resolve, reject) => {
-    deferredCodeResolve = resolve;
-    deferredCodeReject = reject;
-  });
-  return { codePromise };
-});
-const mockStopCallbackServer = mock(() => {});
-
-const oauth = await import("./mcp-oauth-provider.js");
-mock.module("./mcp-oauth-provider.js", () => ({
-  ...oauth,
-  McpOAuthProvider: class {
-    constructor(
-      _serverId: string,
-      _serverUrl: string,
-      _interactive: boolean,
-      options: { onAuthorizationUrl?: (url: string) => void } = {},
-    ) {
-      capturedOnAuthorizationUrl = options.onAuthorizationUrl;
-    }
-    invalidateCredentials = mockInvalidateCredentials;
-    startCallbackServer = mockStartCallbackServer;
-    stopCallbackServer = mockStopCallbackServer;
-  },
-}));
-
+import { serveMcpOAuth } from "../__tests__/helpers/mcp-oauth.js";
 import { useMcpReloadSignal } from "../__tests__/helpers/mcp-reload.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import {
+  clearAllCallbacks,
+  consumeCallback,
+  consumeCallbackError,
+} from "../security/oauth-callback-registry.js";
+import { orchestrateMcpOAuthConnect } from "./mcp-auth-orchestrator.js";
 import { getMcpAuthState, setMcpAuthPending } from "./mcp-auth-state.js";
 const reloaded = useMcpReloadSignal();
 
-const mockFinishAuth = mock(async (_code: string) => {});
-let mockConnectCallCount = 0;
-
-mock.module("@modelcontextprotocol/sdk/client/index.js", () => ({
-  Client: class {
-    async connect() {
-      mockConnectCallCount++;
-      // Every connect fires onAuthorizationUrl and throws UnauthorizedError —
-      // the orchestrator never calls connect() a second time after finishAuth.
-      if (capturedOnAuthorizationUrl) {
-        capturedOnAuthorizationUrl("https://auth.example.com/oauth");
-      }
-      throw new UnauthorizedError("unauthorized");
-    }
-    async close() {}
-  },
-}));
-
-mock.module("@modelcontextprotocol/sdk/client/sse.js", () => ({
-  SSEClientTransport: class {
-    constructor(_url: URL, _opts: unknown) {}
-    finishAuth = mockFinishAuth;
-  },
-}));
-
-// ── Import SUT after mocks ─────────────────────────────────────────────────────
-
-const { orchestrateMcpOAuthConnect } =
-  await import("./mcp-auth-orchestrator.js");
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function resetMocks() {
-  capturedOnAuthorizationUrl = undefined;
-  deferredCodeResolve = undefined;
-  deferredCodeReject = undefined;
-  mockInvalidateCredentials.mockClear();
-  mockStartCallbackServer.mockClear();
-  mockStopCallbackServer.mockClear();
-
-  mockFinishAuth.mockClear();
+const server = "https://example.com";
+const keys = useMemorySecureKeys();
+let requests: ReturnType<typeof serveMcpOAuth>;
+function state() {
+  const pending = getMcpAuthState("test-server");
+  if (pending?.status !== "pending") {
+    throw new Error("Expected pending authorization");
+  }
+  return new URL(pending.authUrl).searchParams.get("state")!;
 }
-
-// ── Tests ──────────────────────────────────────────────────────────────────────
-
-useTestEnv("IS_CONTAINERIZED");
-// No stored MCP headers. Keep the real credential lookup local.
-useMemorySecureKeys();
-
+beforeEach(() => {
+  for (const key of Object.keys(keys)) {
+    delete keys[key];
+  }
+  requests = serveMcpOAuth(server);
+});
+afterEach(clearAllCallbacks);
 describe("orchestrateMcpOAuthConnect", () => {
-  beforeEach(() => {
-    resetMocks();
-    mockConnectCallCount = 0;
-  });
-
-  afterEach(() => {
-    resetMocks();
-    mockConnectCallCount = 0;
-  });
-
   test("happy path — returns auth_url and sets state to pending", async () => {
     const result = await orchestrateMcpOAuthConnect({
       serverId: "test-server",
       transport: { url: "https://example.com", type: "sse" },
     });
 
-    expect(result.auth_url).toBe("https://auth.example.com/oauth");
+    expect(result.auth_url).toStartWith(server + "/authorize?");
     expect(getMcpAuthState("test-server")).toMatchObject({
       status: "pending",
       authUrl: result.auth_url,
@@ -123,38 +50,43 @@ describe("orchestrateMcpOAuthConnect", () => {
   test("tail completion — codePromise resolves → state goes to complete", async () => {
     await orchestrateMcpOAuthConnect({
       serverId: "test-server",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
     // Resolve the code to trigger the background tail
-    deferredCodeResolve!("auth-code-123");
+    consumeCallback(state(), "auth-code-123");
 
     // Wait for fire-and-forget tail to settle
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    await waitFor(
+      () => getMcpAuthState("test-server")?.status === "complete" && reloaded(),
+    );
 
-    expect(mockFinishAuth).toHaveBeenCalledWith("auth-code-123");
+    expect(String(requests.exchange())).toContain("auth-code-123");
     // The orchestrator calls connect() exactly once (the initial attempt that triggers
     // UnauthorizedError). It does NOT reconnect after finishAuth to avoid the
     // "already started" error thrown by SSE/StreamableHTTP transports.
-    expect(mockConnectCallCount).toBe(1);
+    expect(requests.connects()).toBe(1);
     expect(getMcpAuthState("test-server")?.status).toBe("complete");
     // Daemon-side reload should be triggered after a successful completion.
     expect(reloaded()).toBe(true);
   });
 
   test("transport.finishAuth rejects → state goes to error", async () => {
-    mockFinishAuth.mockImplementationOnce(async () => {
-      throw new Error("exchange failed");
-    });
+    mockHttp().on("example.com/token", () =>
+      Response.json(
+        { error: "invalid_grant", error_description: "exchange failed" },
+        { status: 400 },
+      ),
+    );
 
     await orchestrateMcpOAuthConnect({
       serverId: "test-server",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
-    deferredCodeResolve!("auth-code-456");
+    consumeCallback(state(), "auth-code-456");
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    await waitFor(() => getMcpAuthState("test-server")?.status === "error");
 
     expect(getMcpAuthState("test-server")).toMatchObject({
       status: "error",
@@ -165,12 +97,12 @@ describe("orchestrateMcpOAuthConnect", () => {
   test("codePromise rejects (timeout/user deny) → state goes to error", async () => {
     await orchestrateMcpOAuthConnect({
       serverId: "test-server",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
-    deferredCodeReject!(new Error("MCP OAuth callback timed out"));
+    consumeCallbackError(state(), "MCP OAuth callback timed out");
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    await waitFor(() => getMcpAuthState("test-server")?.status === "error");
 
     expect(getMcpAuthState("test-server")).toMatchObject({
       status: "error",
@@ -181,14 +113,14 @@ describe("orchestrateMcpOAuthConnect", () => {
   test("re-start for same serverId while previous is pending → new state overwrites with a fresh attemptId", async () => {
     await orchestrateMcpOAuthConnect({
       serverId: "srv",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
     const firstAttemptId = getMcpAuthState("srv")?.attemptId;
     expect(firstAttemptId).toBeDefined();
     await orchestrateMcpOAuthConnect({
       serverId: "srv",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
     const secondAttemptId = getMcpAuthState("srv")?.attemptId;
@@ -202,17 +134,18 @@ describe("orchestrateMcpOAuthConnect", () => {
 
     await orchestrateMcpOAuthConnect({
       serverId: "test-server",
-      transport: { url: "https://example.com", type: "sse" },
+      transport: { url: "https://example.com", type: "streamable-http" },
     });
 
+    const previous = state();
     setMcpAuthPending(
       "test-server",
       "https://auth.example.com",
       "newer",
       "mcp:test-server:tokens",
     );
-    deferredCodeResolve!("auth-code-superseded");
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    consumeCallback(previous, "auth-code-superseded");
+    await waitFor(() => requests.exchange() !== undefined);
 
     // The set was attempted but returned false, so no reload should happen
     expect(getMcpAuthState("test-server")?.attemptId).toBe("newer");

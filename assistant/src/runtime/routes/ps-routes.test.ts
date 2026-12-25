@@ -1,58 +1,39 @@
-/**
- * Tests for the `ps` route handler (GET /v1/ps).
- *
- * The handler walks the daemon's descendant process tree. We mock the
- * process-tree util so the test is deterministic and asserts the wire-shape
- * mapping (native ProcTreeNode -> ProcessEntry) rather than the real table.
- */
-
+/** Exercise the real tree builder against a fixed OS process table. */
 import { ChildProcess } from "node:child_process";
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { ProcInfo, ProcTreeNode } from "../../util/process-tree.js";
+import * as processTable from "../../util/process-table.js";
 import { trackToolProcess } from "../../util/tool-process-context.js";
 
-let procsToReturn: ProcInfo[] = [];
-let listShouldThrow = false;
-
-mock.module("../../util/process-tree.js", () => ({
-  listProcesses: async () => {
-    if (listShouldThrow) {
-      throw new Error("no /proc and ps unavailable");
-    }
-    return procsToReturn;
-  },
-  buildProcessTree: (_procs: ProcInfo[], rootPid: number): ProcTreeNode => ({
-    pid: rootPid,
-    name: "daemon-main",
-    command: "bun run /app/daemon/main.ts",
-    origin: "workspace",
-    children: [
-      {
-        pid: 200,
-        name: "qdrant",
-        command: "qdrant",
-        origin: "workspace",
-        children: [],
-      },
-      {
-        pid: 300,
-        name: "memory-worker",
-        command: "bun run /app/plugins/defaults/memory/worker.ts",
-        origin: "plugin:default-memory",
-        children: [
-          {
-            pid: 400,
-            name: "embed-helper",
-            command: "embed-helper",
-            origin: "workspace",
-            children: [],
-          },
-        ],
-      },
-    ],
-  }),
-}));
+let unavailable = false;
+let restore: () => void;
+beforeEach(() => {
+  unavailable = false;
+  const table = spyOn(processTable, "listProcessTableAsync").mockImplementation(
+    async () => {
+      if (unavailable) {
+        throw new Error("no /proc and ps unavailable");
+      }
+      return [
+        { pid: process.pid, ppid: 1, command: "bun run /app/daemon/main.ts" },
+        { pid: process.pid + 1, ppid: process.pid, command: "qdrant" },
+        {
+          pid: process.pid + 2,
+          ppid: process.pid,
+          command: "bun run /app/plugins/defaults/memory/worker.ts",
+        },
+        {
+          pid: process.pid + 3,
+          ppid: process.pid + 2,
+          command: "embed-helper",
+        },
+        { pid: process.pid + 4, ppid: 1, command: "credential-executor" },
+      ];
+    },
+  );
+  restore = () => table.mockRestore();
+});
+afterEach(() => restore());
 
 const { ROUTES, psResponseSchema } = await import("./ps-routes.js");
 
@@ -70,13 +51,8 @@ type ProcessNode = Awaited<
 
 describe("ps route handler", () => {
   test("maps the process tree to running ProcessEntry nodes", async () => {
-    procsToReturn = [
-      { pid: process.pid, ppid: 1, command: "bun", origin: "workspace" },
-    ];
-    listShouldThrow = false;
-
     const child = new ChildProcess();
-    Object.defineProperty(child, "pid", { value: 300 });
+    Object.defineProperty(child, "pid", { value: process.pid + 2 });
     trackToolProcess(child, { toolName: "bash", conversationId: "conv-123" });
     let processes;
     try {
@@ -94,7 +70,7 @@ describe("ps route handler", () => {
     expect(root.status).toBe("running");
     expect(root.info).toBe(`pid ${process.pid}`);
     expect(root.children).toHaveLength(2);
-    expect(root.children?.[0]).toMatchObject({ pid: 200 });
+    expect(root.children?.[0]).toMatchObject({ pid: process.pid + 1 });
     expect(root.children?.[1]).toMatchObject({
       tool: { toolName: "bash", conversationId: "conv-123" },
       children: [{ tool: { toolName: "bash", conversationId: "conv-123" } }],
@@ -103,9 +79,6 @@ describe("ps route handler", () => {
   });
 
   test("includes the memory worker as a descendant with its own children", async () => {
-    procsToReturn = [];
-    listShouldThrow = false;
-
     const { processes } = await getHandler()();
     const names = JSON.stringify(processes);
 
@@ -114,9 +87,6 @@ describe("ps route handler", () => {
   });
 
   test("carries each node's plugin/workspace origin onto the wire shape", async () => {
-    procsToReturn = [];
-    listShouldThrow = false;
-
     const { processes } = await getHandler()();
     const root = processes[0];
     expect(root.origin).toBe("workspace");
@@ -140,9 +110,6 @@ describe("ps route handler", () => {
   });
 
   test("every node is reported as running with a pid info field", async () => {
-    procsToReturn = [];
-    listShouldThrow = false;
-
     const { processes } = await getHandler()();
     const walk = (n: {
       status: string;
@@ -160,7 +127,7 @@ describe("ps route handler", () => {
   });
 
   test("falls back to a lone assistant node when enumeration fails", async () => {
-    listShouldThrow = true;
+    unavailable = true;
 
     const { processes } = await getHandler()();
 

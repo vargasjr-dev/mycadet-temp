@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,11 +15,11 @@ import {
 import { ChannelReplyPayloadSchema } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-import {
-  installThresholdReaderMock,
-  resetThresholdReaderMock,
-  thresholdReaderMock,
-} from "../__tests__/gateway-threshold-reader-mock.js";
+import { useThresholdRequests } from "../__tests__/gateway-threshold-reader-mock.js";
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { toolInvocations } from "../persistence/schema/conversations.js";
+import { unregisterSkillTools } from "./registry.js";
+const { gateway, setThreshold } = useThresholdRequests();
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
@@ -125,70 +126,32 @@ async function registerTools() {
 beforeAll(() => registerTools());
 afterAll(() => __resetRegistryForTesting());
 
-// Mock the dynamic-skill predicate so isSensitiveTool's skill_load branch is
-// exercised without a real skill catalog: "dynamic-skill" is an inline-command
-// load, anything else is plain.
-/** Whether the owning skill of the tool under test reports as first-party. */
-let skillOwnerBundled = false;
-
-mock.module("../permissions/checker.js", () => ({
-  isDynamicSkillLoadInvocation: (
-    _name: string,
-    input: Record<string, unknown>,
-  ) => input?.skill === "dynamic-skill",
-  isToolOwnerSkillBundled: () => skillOwnerBundled,
-}));
-
-// The channel permission-matrix cell is a gateway IPC call; the shared mock
-// makes it per-test controllable and counts lookups.
-installThresholdReaderMock();
-
-// Capture tool-audit terminal calls so tests can assert on denied/error outcomes
-// the way they previously asserted on emitted lifecycle events.
-const auditCalls: {
-  denied: Array<
-    Parameters<
-      typeof import("../persistence/tool-audit.js").recordToolDenied
-    >[0]
-  >;
-  error: Array<
-    Parameters<typeof import("../persistence/tool-audit.js").recordToolError>[0]
-  >;
-  executed: Array<
-    Parameters<
-      typeof import("../persistence/tool-audit.js").recordToolExecuted
-    >[0]
-  >;
-  prompted: Array<unknown>;
-  decided: Array<{ entry: unknown; outcome: string }>;
-} = {
-  denied: [],
-  error: [],
-  executed: [],
-  prompted: [],
-  decided: [],
-};
-mock.module("../persistence/tool-audit.js", () => ({
-  recordToolDenied: (e: any) => auditCalls.denied.push(e),
-  recordToolError: (e: any) => auditCalls.error.push(e),
-  recordToolExecuted: (e: any) => auditCalls.executed.push(e),
-  recordToolPermissionPrompted: (e: any) => auditCalls.prompted.push(e),
-  recordToolPermissionDecided: (e: any, outcome: string) =>
-    auditCalls.decided.push({ entry: e, outcome }),
-}));
-
-function resetAuditCalls(): void {
-  auditCalls.denied.length = 0;
-  auditCalls.error.length = 0;
-  auditCalls.executed.length = 0;
-  auditCalls.prompted.length = 0;
-  auditCalls.decided.length = 0;
+beforeAll(() => {
+  const dir = join(testDir, "skills", "dynamic-skill");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    "---\nname: dynamic-skill\ndescription: Test inline expansion\n---\n!`echo hi`\n",
+  );
+});
+let expectedFailure: unknown;
+captureLogs((level, args) => {
+  if (level === "warn" && args.includes("Tool execution failed (expected)")) {
+    expectedFailure = args[0];
+  }
+});
+function audit(decision: string) {
+  return getDb()
+    .select()
+    .from(toolInvocations)
+    .all()
+    .filter((row) => row.decision === decision);
 }
-
 await initializeDb();
 
 function clearTables(): void {
   const db = getDb();
+  db.delete(toolInvocations).run();
   db.delete(scopedApprovalGrants).run();
   db.run("DELETE FROM messages");
   db.run("DELETE FROM conversations");
@@ -234,7 +197,7 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
 
   beforeEach(() => {
     clearTables();
-    resetAuditCalls();
+    expectedFailure = undefined;
   });
 
   test("untrusted actor + matching tool_signature grant -> allow", async () => {
@@ -263,7 +226,7 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
 
     expect(result.allowed).toBe(true);
     // No permission_denied should have been recorded
-    expect(auditCalls.denied.length).toBe(0);
+    expect(audit("denied").length).toBe(0);
   });
 
   test("untrusted actor + no matching grant -> deny with guardian_approval_required", async () => {
@@ -287,7 +250,7 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
     expect(result.result.content).toContain("guardian approval");
 
     // A permission_denied should have been recorded
-    expect(auditCalls.denied.length).toBe(1);
+    expect(audit("denied").length).toBe(1);
   });
 
   test("unverified_channel actor + matching grant -> allow", async () => {
@@ -615,11 +578,10 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
     expect(elapsed).toBeLessThan(2_000);
 
     // The recorded terminal should be an error with 'Cancelled', not a denial
-    expect(auditCalls.error.length).toBeGreaterThanOrEqual(1);
-    expect(auditCalls.denied.length).toBe(0);
-    const lastError = auditCalls.error[auditCalls.error.length - 1];
-    expect(lastError.errorMessage).toBe("Cancelled");
-    expect(lastError.isExpected).toBe(true);
+    expect(audit("error").length).toBeGreaterThanOrEqual(1);
+    expect(audit("denied").length).toBe(0);
+    expect(audit("error").at(-1)?.result).toContain("Cancelled");
+    expect(expectedFailure).toMatchObject({ isExpected: true });
   });
 
   test("trusted contact requires grant for sandboxed side-effect tools", async () => {
@@ -632,7 +594,7 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
     );
 
     expect(result.allowed).toBe(false);
-    expect(auditCalls.denied).toHaveLength(1);
+    expect(audit("denied")).toHaveLength(1);
   });
 });
 
@@ -848,21 +810,24 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     });
   }
 
-  function cell(threshold: string) {
-    return { ok: true, resolved: { threshold, scope: "channel" } } as const;
+  function setCell(threshold: string) {
+    gateway.on("resolve_channel_permission_threshold", {
+      resolved: { threshold, scope: "channel" },
+    });
   }
 
   beforeEach(() => {
     clearTables();
-    resetAuditCalls();
-    resetThresholdReaderMock();
-    skillOwnerBundled = false;
+    expectedFailure = undefined;
+    gateway.on("resolve_channel_permission_threshold", { resolved: null });
+    gateway.on("get_contact_threshold", () => null);
+    setThreshold("low");
   });
 
   test.each(["low", "medium", "high"])(
     "a %s cell lifts the floor — no scoped grant required",
     async (threshold) => {
-      thresholdReaderMock.cell = cell(threshold);
+      setCell(threshold);
 
       const result = await handler.checkPreExecutionGates(
         toolName,
@@ -879,12 +844,12 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
       // Not "approved via a grant" — the gate stepped out of the grant
       // mechanism entirely and handed off to the risk/threshold policy.
       expect(result.grantConsumed).toBeFalsy();
-      expect(auditCalls.denied.length).toBe(0);
+      expect(audit("denied").length).toBe(0);
     },
   );
 
   test("a none cell authorizes nothing — the floor stands", async () => {
-    thresholdReaderMock.cell = cell("none");
+    setCell("none");
 
     const result = await handler.checkPreExecutionGates(
       toolName,
@@ -904,7 +869,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   // Fail closed: an unreadable cell is indistinguishable from a strict one, so
   // a gateway outage must never widen what a channel actor may do.
   test("a failed cell lookup does not lift the floor", async () => {
-    thresholdReaderMock.cell = { ok: false };
+    gateway.on("resolve_channel_permission_threshold", () => undefined);
 
     const result = await handler.checkPreExecutionGates(
       toolName,
@@ -919,7 +884,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
 
   // The matrix is keyed by contact type, and "unknown" is the absence of one.
   test("an unknown actor stays fail-closed even under a full-access cell", async () => {
-    thresholdReaderMock.cell = cell("high");
+    setCell("high");
 
     const result = await handler.checkPreExecutionGates(
       toolName,
@@ -935,14 +900,14 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     }
     expect(result.result.content).toContain("verified channel identity");
     // Nothing to resolve: no cell can lift an absolute deny.
-    expect(thresholdReaderMock.cellLookups).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   // The cell says what the assistant may do in a room, not what a contact may
   // do to the owner's machine. `host_bash` is the same tool class as `bash`
   // and the same Full-access cell — only the reach differs.
   test("a full-access cell does not lift a host-reach tool", async () => {
-    thresholdReaderMock.cell = cell("high");
+    setCell("high");
 
     const result = await handler.checkPreExecutionGates(
       "host_bash",
@@ -958,7 +923,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     }
     expect(result.result.content).toContain("requires guardian approval");
     // Host reach is decided before the cell matters, so nothing is looked up.
-    expect(thresholdReaderMock.cellLookups).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   // Each of these is a way back out of the sandbox, so a cell that lifted any
@@ -966,7 +931,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   // would read as safe while leaving the path open.
   describe("what no cell lifts, even at Full access", () => {
     beforeEach(() => {
-      thresholdReaderMock.cell = cell("high");
+      setCell("high");
     });
 
     async function expectFloored(
@@ -986,7 +951,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
       }
       expect(result.result.content).toContain("requires guardian approval");
       // Excluded before the cell matters, so nothing is looked up.
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     }
 
     // Running code in the workspace is how you write everything else in it.
@@ -1025,21 +990,18 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     // Nothing reviewed an unvetted manifest, so the risk it claims about
     // itself must not be what decides whether a room may run it unattended.
     test("an unvetted skill shadowing a core side-effect tool", async () => {
-      skillOwnerBundled = false;
       await expectFloored("document_create", { title: "x" });
     });
 
     // A novel name is in no side-effect list, so without the unvetted check it
     // would not be gated at all — the case the shadowing guard alone misses.
     test("an unvetted skill tool with a name of its own", async () => {
-      skillOwnerBundled = false;
       await expectFloored("acme_send", { to: "someone" });
     });
 
     // Workspace-owned tools are dynamic-imported on-disk code with no
     // bundled tier — unvetted by definition, whatever the bundled flag says.
     test("a workspace-owned tool with a name of its own", async () => {
-      skillOwnerBundled = true;
       await expectFloored("ws_deploy", { target: "prod" });
     });
 
@@ -1080,13 +1042,13 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     beforeEach(() => {
       // A Full-access cell still cannot lift bash. These cases pass a
       // contact ceiling so the lift comes from the person, not the room.
-      thresholdReaderMock.cell = cell("high");
+      setCell("high");
     });
 
     test.each(["low", "medium", "high"] as const)(
       "a %s contact ceiling lifts sandbox bash — no scoped grant required",
       async (threshold) => {
-        thresholdReaderMock.contactThreshold = threshold;
+        gateway.on("get_contact_threshold", { threshold: threshold });
         const result = await handler.checkPreExecutionGates(
           "bash",
           { command: "ls" },
@@ -1100,14 +1062,16 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
           return;
         }
         expect(result.grantConsumed).toBeFalsy();
-        expect(auditCalls.denied.length).toBe(0);
+        expect(audit("denied").length).toBe(0);
         // Contact ceiling is already on the turn; the cell is not consulted.
-        expect(thresholdReaderMock.cellLookups).toBe(0);
+        expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(
+          0,
+        );
       },
     );
 
     test("a none contact ceiling leaves sandbox bash on the floor", async () => {
-      thresholdReaderMock.contactThreshold = "none";
+      gateway.on("get_contact_threshold", { threshold: "none" });
       const result = await handler.checkPreExecutionGates(
         "bash",
         { command: "ls" },
@@ -1121,7 +1085,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
         return;
       }
       expect(result.result.content).toContain("requires guardian approval");
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
 
     test("an unset contact ceiling leaves sandbox bash on the floor", async () => {
@@ -1134,11 +1098,11 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
       );
 
       expect(result.allowed).toBe(false);
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
 
     test("a high contact ceiling does not lift host_bash", async () => {
-      thresholdReaderMock.contactThreshold = "high";
+      gateway.on("get_contact_threshold", { threshold: "high" });
       const result = await handler.checkPreExecutionGates(
         "host_bash",
         { command: "ls" },
@@ -1152,11 +1116,11 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
         return;
       }
       expect(result.result.content).toContain("requires guardian approval");
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
 
     test("a high contact ceiling does not lift a control-plane write", async () => {
-      thresholdReaderMock.contactThreshold = "high";
+      gateway.on("get_contact_threshold", { threshold: "high" });
       const result = await handler.checkPreExecutionGates(
         "file_write",
         { path: "SOUL.md", content: "x" },
@@ -1170,12 +1134,12 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
         return;
       }
       expect(result.result.content).toContain("requires guardian approval");
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
 
     test("a high contact ceiling lifts an ordinary workspace write even when the cell is Strict", async () => {
-      thresholdReaderMock.cell = cell("none");
-      thresholdReaderMock.contactThreshold = "high";
+      setCell("none");
+      gateway.on("get_contact_threshold", { threshold: "high" });
 
       const result = await handler.checkPreExecutionGates(
         "file_write",
@@ -1190,12 +1154,12 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
         return;
       }
       expect(result.grantConsumed).toBeFalsy();
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
 
     test("a none contact ceiling leaves an ordinary workspace write on the floor even when the cell is Full access", async () => {
-      thresholdReaderMock.cell = cell("high");
-      thresholdReaderMock.contactThreshold = "none";
+      setCell("high");
+      gateway.on("get_contact_threshold", { threshold: "none" });
 
       const result = await handler.checkPreExecutionGates(
         "file_write",
@@ -1210,12 +1174,12 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
         return;
       }
       expect(result.result.content).toContain("requires guardian approval");
-      expect(thresholdReaderMock.cellLookups).toBe(0);
+      expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
     });
   });
 
   test("a public web_fetch is still lifted", async () => {
-    thresholdReaderMock.cell = cell("low");
+    setCell("low");
 
     const result = await handler.checkPreExecutionGates(
       "web_fetch",
@@ -1242,13 +1206,13 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     );
 
     expect(result.allowed).toBe(true);
-    expect(thresholdReaderMock.cellLookups).toBe(1);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(1);
   });
 
   // The room default is the owner's global setting collapsed — a Strict
   // global yields Strict rooms, so nothing lifts.
   test("a Strict global keeps unconfigured rooms on the floor", async () => {
-    thresholdReaderMock.roomDefault = "none";
+    setThreshold("none");
 
     const result = await handler.checkPreExecutionGates(
       "file_write",
@@ -1264,7 +1228,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   // An unreadable global lifts nothing — the default derives from it, so
   // without it the floor stands.
   test("an unreadable global keeps unconfigured rooms on the floor", async () => {
-    thresholdReaderMock.roomDefault = undefined;
+    setThreshold(undefined);
 
     const result = await handler.checkPreExecutionGates(
       "file_write",
@@ -1281,7 +1245,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   // workingDir the sink check cannot see where the write lands, and it must
   // fail closed rather than be skipped.
   test("a write with no workingDir stays floored at any cell", async () => {
-    thresholdReaderMock.cell = cell("high");
+    setCell("high");
 
     const result = await handler.checkPreExecutionGates(
       "file_write",
@@ -1292,13 +1256,13 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     );
 
     expect(result.allowed).toBe(false);
-    expect(thresholdReaderMock.cellLookups).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   // The exclusions are about provenance and reach, not about naming: an
   // ordinary workspace write is still delegable.
   test("an ordinary workspace file write is still lifted", async () => {
-    thresholdReaderMock.cell = cell("high");
+    setCell("high");
 
     const result = await handler.checkPreExecutionGates(
       "file_write",
@@ -1316,18 +1280,23 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   });
 
   test("a bundled skill's side-effect tool is still lifted", async () => {
-    thresholdReaderMock.cell = cell("high");
-    skillOwnerBundled = true;
+    setCell("high");
+    unregisterSkillTools("some-skill");
+    registerSkillTools("subagent", [fakeSkillTool]);
+    try {
+      const result = await handler.checkPreExecutionGates(
+        "document_create",
+        { title: "x" },
+        channelContext(),
+        "low",
+        Date.now(),
+      );
 
-    const result = await handler.checkPreExecutionGates(
-      "document_create",
-      { title: "x" },
-      channelContext(),
-      "low",
-      Date.now(),
-    );
-
-    expect(result.allowed).toBe(true);
+      expect(result.allowed).toBe(true);
+    } finally {
+      unregisterSkillTools("subagent");
+      registerSkillTools("some-skill", [fakeSkillTool, fakeTools.acme_send]);
+    }
   });
 
   test("a guardian never pays for the cell lookup", async () => {
@@ -1340,7 +1309,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     );
 
     expect(result.allowed).toBe(true);
-    expect(thresholdReaderMock.cellLookups).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 
   test("a turn with no channel coordinates skips the lookup", async () => {
@@ -1353,7 +1322,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
     );
 
     expect(result.allowed).toBe(false);
-    expect(thresholdReaderMock.cellLookups).toBe(0);
+    expect(gateway.callCount("resolve_channel_permission_threshold")).toBe(0);
   });
 });
 
@@ -1362,7 +1331,7 @@ describe("ToolApprovalHandler / unparseable tool args gate", () => {
 
   beforeEach(() => {
     clearTables();
-    resetAuditCalls();
+    expectedFailure = undefined;
   });
 
   test("input wrapped as { _raw } is rejected without executing", async () => {
@@ -1383,8 +1352,8 @@ describe("ToolApprovalHandler / unparseable tool args gate", () => {
     expect(result.result.content).toContain('{"command": "ls -');
     expect(result.result.content).toContain("Retry");
 
-    expect(auditCalls.error).toHaveLength(1);
-    expect(auditCalls.error[0].isExpected).toBe(true);
+    expect(audit("error")).toHaveLength(1);
+    expect(expectedFailure).toMatchObject({ isExpected: true });
   });
 
   test("long raw args are truncated in the error message", async () => {
@@ -1403,8 +1372,8 @@ describe("ToolApprovalHandler / unparseable tool args gate", () => {
     }
     expect(result.result.content).not.toContain(raw);
     expect(result.result.content).toContain("…");
-    expect(auditCalls.error).toHaveLength(1);
-    expect(auditCalls.error[0].input).toEqual({
+    expect(audit("error")).toHaveLength(1);
+    expect(JSON.parse(audit("error")[0].input)).toEqual({
       _raw: raw.slice(0, 200) + "…",
     });
   });

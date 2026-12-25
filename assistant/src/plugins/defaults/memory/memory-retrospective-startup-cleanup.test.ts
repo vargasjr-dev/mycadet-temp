@@ -8,9 +8,9 @@ import {
   test,
 } from "bun:test";
 
-import { z } from "zod";
-
+import { createJobTable } from "../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
+import { useTestDatabases } from "../../../__tests__/helpers/test-database.js";
 import type { MessageRole } from "../../../persistence/conversation-crud.js";
 
 // ---------------------------------------------------------------------------
@@ -35,14 +35,14 @@ type MessageRow = {
   metadata: string | null;
 };
 
-let mockConversations: ConvRow[] = [];
-let mockJobs: JobRow[] = [];
-let mockMessages: Record<string, MessageRow[]> = {};
+let conversations: ConvRow[] = [];
+let jobs: JobRow[] = [];
+let messages: Record<string, MessageRow[]> = {};
 
 function readMessageFixtures(
   conversationId: string,
 ): Awaited<ReturnType<typeof pluginApi.getMessages>> {
-  return (mockMessages[conversationId] ?? []).map((row, index) => ({
+  return (messages[conversationId] ?? []).map((row, index) => ({
     ...row,
     conversationId,
     id: `${conversationId}-${index}`,
@@ -53,101 +53,32 @@ function readMessageFixtures(
 }
 let deletedIds: string[] = [];
 
-const RETRO_SOURCES = ["memory-retrospective", "memory-retrospective-fork"];
-
-function isRetroSource(source: string | null): boolean {
-  return source !== null && RETRO_SOURCES.includes(source);
+const open = useTestDatabases();
+async function sweep(now?: number) {
+  const main = open("main");
+  main.exec(
+    "CREATE TABLE conversations(id TEXT PRIMARY KEY, source TEXT, last_message_at INTEGER, fork_parent_conversation_id TEXT, created_at INTEGER)",
+  );
+  for (const c of conversations) {
+    main.run("INSERT INTO conversations VALUES(?,?,?,?,?)", [
+      c.id,
+      c.source,
+      c.last_message_at,
+      c.fork_parent_conversation_id,
+      c.created_at,
+    ]);
+  }
+  const memory = open("memory");
+  createJobTable(memory);
+  for (const job of jobs) {
+    memory.run("INSERT INTO memory_jobs(type,status,payload) VALUES(?,?,?)", [
+      job.type,
+      job.status,
+      job.payload,
+    ]);
+  }
+  return sweepOrphanMemoryRetrospectiveConversations(now);
 }
-
-const makeFakeDb = () => ({
-  select: (cols?: Record<string, unknown>) => ({
-    from: (_table: { _: { name: string } } | unknown) => ({
-      where: (..._args: unknown[]) => ({
-        all: () => {
-          // Heuristic: tests only construct two query shapes — the jobs
-          // query and the conversations query. Distinguish by the first
-          // requested column shape.
-          const colKeys = cols ? Object.keys(cols) : [];
-          if (colKeys.includes("conversationId")) {
-            const rows = mockJobs
-              .filter(
-                (j) =>
-                  j.type === "memory_retrospective" &&
-                  (j.status === "pending" || j.status === "running"),
-              )
-              .map((j) => {
-                let convId: string | null = null;
-                try {
-                  const parsed = z
-                    .looseObject({ conversationId: z.unknown().optional() })
-                    .parse(JSON.parse(j.payload));
-                  if (typeof parsed.conversationId === "string") {
-                    convId = parsed.conversationId;
-                  }
-                } catch {
-                  // Ignore malformed payload
-                }
-                return { conversationId: convId };
-              });
-            // Record what the production sweep captured from this query — the
-            // orphan branch filters against it, mirroring how the real orphan
-            // query's notInArray receives the captured id list.
-            capturedActiveJobIds = new Set(
-              rows
-                .map((r) => r.conversationId)
-                .filter((id): id is string => typeof id === "string"),
-            );
-            return rows;
-          }
-          // The "all retros" query (used to compute the preserved
-          // dedup-baseline per source) requests id + source +
-          // forkParentConversationId + createdAt with only the source +
-          // isNotNull(forkParent) predicate.
-          if (
-            colKeys.includes("forkParentConversationId") &&
-            colKeys.includes("createdAt")
-          ) {
-            return mockConversations
-              .filter((c) => isRetroSource(c.source))
-              .filter((c) => c.fork_parent_conversation_id !== null)
-              .map((c) => ({
-                id: c.id,
-                source: c.source,
-                forkParentConversationId: c.fork_parent_conversation_id,
-                createdAt: c.created_at,
-              }));
-          }
-          // Otherwise, this is the orphan-candidate query. The production
-          // predicate compares `forkParentConversationId` (the source ID
-          // encoded on the background conversation row) against the set
-          // of source IDs extracted from active jobs.
-          return mockConversations
-            .filter((c) => isRetroSource(c.source))
-            .filter(
-              (c) =>
-                c.last_message_at !== null &&
-                c.last_message_at < injectedNowMinusOrphanAgeMs,
-            )
-            .filter(
-              (c) =>
-                c.fork_parent_conversation_id === null ||
-                !capturedActiveJobIds.has(c.fork_parent_conversation_id),
-            )
-            .map((c) => ({ id: c.id }));
-        },
-      }),
-    }),
-  }),
-});
-
-mock.module("../../../persistence/db-connection.js", () => ({
-  getDb: makeFakeDb,
-  getMemoryDb: makeFakeDb,
-}));
-
-let capturedActiveJobIds = new Set<string>();
-let injectedNowMinusOrphanAgeMs = 0;
-
 // The contract fns the code under test calls are stubbed per-test with spyOn
 // (restored in afterEach) rather than mock.module — a module mock here would
 // replace the plugin-api registry for every other test file sharing the
@@ -160,17 +91,15 @@ const ORPHAN_AGE_MS = 60 * 60 * 1000;
 
 describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   beforeEach(() => {
-    mockConversations = [];
-    mockJobs = [];
-    mockMessages = {};
+    conversations = [];
+    jobs = [];
+    messages = {};
     deletedIds = [];
-    capturedActiveJobIds = new Set();
-    injectedNowMinusOrphanAgeMs = 0;
     setConfig("memory", { retrospective: { keepSupersededRuns: false } });
     spyOn(pluginApi, "deleteConversation").mockImplementation(
       async (id: string) => {
         deletedIds.push(id);
-        mockConversations = mockConversations.filter((c) => c.id !== id);
+        conversations = conversations.filter((c) => c.id !== id);
       },
     );
     spyOn(pluginApi, "getMessages").mockImplementation(
@@ -180,15 +109,14 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   afterEach(() => {
     mock.restore();
-    mockConversations = [];
-    mockJobs = [];
-    mockMessages = {};
+    conversations = [];
+    jobs = [];
+    messages = {};
   });
 
   test("sweeps an old memory-retrospective orphan that has been superseded by a newer retro for the same source", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "old-orphan",
         source: "memory-retrospective",
@@ -206,7 +134,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(1);
     expect(deletedIds).toEqual(["old-orphan"]);
@@ -214,8 +142,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("does NOT sweep recent memory-retrospective conversations", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "fresh-bg",
         source: "memory-retrospective",
@@ -225,7 +152,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(0);
     expect(deletedIds).toEqual([]);
@@ -233,8 +160,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("does NOT sweep conversations of OTHER sources, even when old", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "auto-analysis-old",
         source: "auto-analysis",
@@ -244,7 +170,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(0);
   });
@@ -255,11 +181,10 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   // spaces — so the guard never matched and in-flight retros were swept.
   test("does NOT sweep a background conversation whose SOURCE has an active job (different identifier spaces)", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
     // The background conv has its own id, distinct from the source it forks
     // from. The active job's payload references the SOURCE, not the
     // background.
-    mockConversations = [
+    conversations = [
       {
         id: "background-conv-id",
         source: "memory-retrospective",
@@ -268,7 +193,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
         created_at: now - 2 * ORPHAN_AGE_MS,
       },
     ];
-    mockJobs = [
+    jobs = [
       {
         type: "memory_retrospective",
         status: "pending",
@@ -276,7 +201,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(0);
     expect(deletedIds).toEqual([]);
@@ -284,8 +209,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("sweeps a superseded background conversation whose source has NO active job, even when another unrelated job is pending", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "background-A",
         source: "memory-retrospective",
@@ -303,7 +227,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
     ];
     // Active job references a DIFFERENT source — neither retro above is
     // protected by the active-job guard.
-    mockJobs = [
+    jobs = [
       {
         type: "memory_retrospective",
         status: "pending",
@@ -311,7 +235,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(1);
     expect(deletedIds).toEqual(["background-A"]);
@@ -324,8 +248,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   // no dedup context and could re-save facts the prior pass already captured.
   test("PRESERVES the most-recent retro per source even when older than the orphan cutoff", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "successful-retro",
         source: "memory-retrospective",
@@ -335,14 +258,14 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(0);
     expect(deletedIds).toEqual([]);
   });
 
   test("running across an empty workspace returns swept=0 without errors", async () => {
-    const result = await sweepOrphanMemoryRetrospectiveConversations();
+    const result = await sweep();
     expect(result.swept).toBe(0);
     expect(deletedIds).toEqual([]);
   });
@@ -350,11 +273,10 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   test("keepSupersededRuns=true skips the sweep entirely — sweepable orphans are retained", async () => {
     setConfig("memory", { retrospective: { keepSupersededRuns: true } });
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
     // Same shape as the first test's sweepable orphan — with the flag off
     // this would be swept (older retro superseded by a newer one for the
     // same source).
-    mockConversations = [
+    conversations = [
       {
         id: "old-orphan",
         source: "memory-retrospective",
@@ -371,7 +293,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     ];
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(0);
     expect(deletedIds).toEqual([]);
@@ -421,8 +343,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("sweeps an orphan MOST-RECENT fork-kind row (no post-fork output) and preserves an older row WITH output as the dedup baseline", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "fork-with-output",
         source: "memory-retrospective-fork",
@@ -442,7 +363,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
         created_at: now - 2 * ORPHAN_AGE_MS,
       },
     ];
-    mockMessages = {
+    messages = {
       "fork-with-output": forkKindMessages({
         boundaryAt: now - 3 * ORPHAN_AGE_MS,
         withOutput: true,
@@ -453,7 +374,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       }),
     };
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(1);
     expect(deletedIds).toEqual(["fork-orphan"]);
@@ -461,8 +382,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("falls back to preserving the plain most-recent row when EVERY row is an orphan", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       {
         id: "older-orphan",
         source: "memory-retrospective-fork",
@@ -478,7 +398,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
         created_at: now - 2 * ORPHAN_AGE_MS,
       },
     ];
-    mockMessages = {
+    messages = {
       "older-orphan": forkKindMessages({
         boundaryAt: now - 3 * ORPHAN_AGE_MS,
         withOutput: false,
@@ -489,7 +409,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       }),
     };
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     // Current behavior preserved: the most-recent row survives even though
     // it has no output; the older orphan is swept.
@@ -504,10 +424,9 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
   // baseline phase, in the same synchronous block as the orphan query.
   test("protects a retrospective forked mid-sweep by a concurrent tick (active jobs re-read after the baseline awaits)", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
     // Source-A has two fork rows with messages so the baseline selector
     // performs awaited getMessages loads during the sweep.
-    mockConversations = [
+    conversations = [
       {
         id: "fork-with-output",
         source: "memory-retrospective-fork",
@@ -523,7 +442,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
         created_at: now - 2 * ORPHAN_AGE_MS,
       },
     ];
-    mockMessages = {
+    messages = {
       "fork-with-output": forkKindMessages({
         boundaryAt: now - 3 * ORPHAN_AGE_MS,
         withOutput: true,
@@ -542,14 +461,14 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       async (conversationId: string) => {
         if (!injected) {
           injected = true;
-          mockConversations.push({
+          conversations.push({
             id: "mid-sweep-fork",
             source: "memory-retrospective-fork",
             last_message_at: now - 2 * ORPHAN_AGE_MS,
             fork_parent_conversation_id: "source-B",
             created_at: now,
           });
-          mockJobs.push({
+          jobs.push({
             type: "memory_retrospective",
             status: "running",
             payload: JSON.stringify({ conversationId: "source-B" }),
@@ -559,7 +478,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       },
     );
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(deletedIds).not.toContain("mid-sweep-fork");
     expect(result.swept).toBe(1);
@@ -568,8 +487,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
 
   test("legacy-kind selection: ANY assistant message counts as output (no fork boundary required)", async () => {
     const now = Date.now();
-    injectedNowMinusOrphanAgeMs = now - ORPHAN_AGE_MS;
-    mockConversations = [
+    conversations = [
       // Older legacy retro that produced output — preserved.
       {
         id: "legacy-with-output",
@@ -588,7 +506,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
         created_at: now - 2 * ORPHAN_AGE_MS,
       },
     ];
-    mockMessages = {
+    messages = {
       "legacy-with-output": [
         // Legacy rows carry no forkSourceMessageId stamps — any assistant
         // message qualifies.
@@ -601,7 +519,7 @@ describe("sweepOrphanMemoryRetrospectiveConversations", () => {
       "legacy-orphan": [],
     };
 
-    const result = await sweepOrphanMemoryRetrospectiveConversations(now);
+    const result = await sweep(now);
 
     expect(result.swept).toBe(1);
     expect(deletedIds).toEqual(["legacy-orphan"]);

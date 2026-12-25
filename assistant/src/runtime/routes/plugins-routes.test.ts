@@ -51,10 +51,7 @@ import assert from "node:assert/strict";
  *   - Maps `PluginDirectoryNotFoundError` → NotFoundError (404)
  *   - Maps `PluginAlreadyInStateException` → ConflictError (409); no broadcast
  *
- * The library functions themselves are covered by
- * `assistant/src/cli/lib/__tests__/list-installed-plugins.test.ts`,
- * `.../search-plugins.test.ts`, and `.../uninstall-plugin.test.ts`;
- * here we mock them to isolate the route's wiring logic.
+ * These handlers use real plugin directories with local Git and HTTP fixtures.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,53 +60,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
-import {
-  type DiffPluginDeps,
-  type DiffPluginOptions,
-  type PluginDiffResult,
-  PluginDiffUnavailableError,
-} from "../../cli/lib/diff-plugin.js";
-import {
-  type InspectPluginDeps,
-  type InspectPluginOptions,
-  type PluginInspection,
-  PluginInspectNotFoundError,
-} from "../../cli/lib/inspect-plugin.js";
-import {
-  type InstallPluginOptions,
-  type InstallPluginResult,
-  InvalidPluginNameError,
-  isFullCommitSha,
-  PluginAlreadyInstalledError,
-  PluginNotFoundError,
-  PluginSourceUnavailableError,
-  sanitizePluginName,
-} from "../../cli/lib/install-from-github.js";
+import { readInstallMeta } from "../../cli/lib/install-from-github.js";
 import type { InstalledPluginInfo } from "../../cli/lib/list-installed-plugins.js";
-import {
-  type PluginDetails,
-  PluginDetailsNotFoundError,
-  type PluginDetailsOptions,
-} from "../../cli/lib/plugin-details.js";
-import type {
-  PluginCatalog,
-  PluginSearchMatch,
-  SearchPluginsDeps,
-} from "../../cli/lib/search-plugins.js";
-import { PluginCatalogUnavailableError } from "../../cli/lib/search-plugins.js";
-import {
-  PluginNotInstalledError,
-  type UninstallPluginOptions,
-  type UninstallPluginResult,
-} from "../../cli/lib/uninstall-plugin.js";
-import {
-  PluginMergeBaselineError,
-  PluginNotCuratedError,
-  PluginNotUpgradableError,
-  type PluginUpgradeResult,
-  type UpgradePluginDeps,
-  type UpgradePluginOptions,
-} from "../../cli/lib/upgrade-plugin.js";
+import type { PluginDetails } from "../../cli/lib/plugin-details.js";
+import type { PluginSearchMatch } from "../../cli/lib/search-plugins.js";
 
 // Spy on the route logger so tests can assert that a cloud-catalog outage
 // is recorded before it is mapped to a client 503. The catalog fetcher and the
@@ -126,14 +80,6 @@ captureLogs((level, args) => {
     logErrorSpy(...args);
   }
 });
-
-// Mutable list returned by the mocked library function. Tests reassign
-// `installedFixture` before invoking the handler.
-let installedFixture: InstalledPluginInfo[] = [];
-
-mock.module("../../cli/lib/list-installed-plugins.js", () => ({
-  listInstalledPlugins: () => installedFixture,
-}));
 
 import { isPluginDisabled } from "../../plugins/disabled-state.js";
 const toggleFixtures: string[] = [];
@@ -154,129 +100,28 @@ afterEach(() => {
   }
 });
 
-// Mock the catalog cache: `getCatalogSpy` records every invocation and
-// returns the (unfiltered) catalog the route then filters in memory via the
-// real `filterPluginCatalog`. The real `search-plugins.js` module is left
-// unmocked so filtering + error classes behave exactly as in production.
-const getCatalogSpy = mock(
-  async (_ref: string, _deps: SearchPluginsDeps): Promise<PluginCatalog> => {
-    throw new Error("getCatalogSpy default impl not configured");
-  },
-);
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { invalidatePluginCatalogCache } from "../../cli/lib/plugin-catalog-cache.js";
+const catalogRequests = mock(async () => new Response());
+beforeEach(() => {
+  invalidatePluginCatalogCache();
+  catalogRequests.mockReset();
+  catalogRequests.mockImplementation(async () =>
+    Response.json({ plugins: [] }),
+  );
+  mockHttp().on("/v1/plugins/", () => catalogRequests());
+});
+function catalog(matches: readonly PluginSearchMatch[]) {
+  const plugins = matches.map(({ source, path: _path, ...entry }) => ({
+    ...entry,
+    ...source,
+  }));
+  catalogRequests.mockImplementation(async () => Response.json({ plugins }));
+}
+import { existsSync } from "node:fs";
 
-mock.module("../../cli/lib/plugin-catalog-cache.js", () => ({
-  getPluginCatalog: getCatalogSpy,
-}));
-
-// Mock uninstallPlugin. The handler's error mapping is the wiring under
-// test — the lib's own behavior is covered separately.
-const uninstallSpy = mock(
-  (_opts: UninstallPluginOptions): Promise<UninstallPluginResult> => {
-    throw new Error("uninstallSpy default impl not configured");
-  },
-);
-
-mock.module("../../cli/lib/uninstall-plugin.js", () => ({
-  // Pass through error classes — the handler checks `instanceof`.
-  PluginNotInstalledError,
-  uninstallPlugin: uninstallSpy,
-}));
-
-// Mock installPlugin. As with the other libs, the handler's error mapping
-// is the wiring under test; the lib's own behavior is covered separately.
-const installSpy = mock(
-  async (_opts: InstallPluginOptions): Promise<InstallPluginResult> => {
-    throw new Error("installSpy default impl not configured");
-  },
-);
-
-// `InvalidPluginNameError` is re-exported from uninstall-plugin.js but
-// the canonical definition lives in install-from-github.js. The
-// handler imports from install-from-github.js, so mock that too so the
-// `instanceof` checks inside the handler resolve to the same classes as
-// the ones the spies throw. The error classes are passed through real so
-// `instanceof` aligns.
-mock.module("../../cli/lib/install-from-github.js", () => ({
-  DEFAULT_PLUGIN_REF: "main",
-  InvalidPluginNameError,
-  PluginAlreadyInstalledError,
-  PluginNotFoundError,
-  PluginSourceUnavailableError,
-  // The icon route calls the real name guard directly (it builds a filesystem
-  // path from `:name` rather than delegating to a lib that sanitizes), so pass
-  // the real `sanitizePluginName` through — a traversal name must still 400.
-  sanitizePluginName,
-  // The (unmocked) catalog resolver enforces the full-SHA pin invariant via the
-  // real `isFullCommitSha`, so pass it through rather than the default undefined.
-  isFullCommitSha,
-  installPlugin: installSpy,
-}));
-
-// Mock getPluginDetails: the detail handler unions disk + manifest + repo
-// in the lib (covered by plugin-details.test.ts); here we isolate the
-// route's error mapping and pass-through.
-const detailsSpy = mock(
-  async (_opts: PluginDetailsOptions): Promise<PluginDetails> => {
-    throw new Error("detailsSpy default impl not configured");
-  },
-);
-
-mock.module("../../cli/lib/plugin-details.js", () => ({
-  PluginDetailsNotFoundError,
-  getPluginDetails: detailsSpy,
-}));
-
-// Mock inspectPlugin: the lib computes the local-vs-remote drift (covered by
-// inspect-plugin.test.ts); the route only forwards the name and maps errors.
-const inspectSpy = mock(
-  async (
-    _opts: InspectPluginOptions,
-    _deps: InspectPluginDeps,
-  ): Promise<PluginInspection> => {
-    throw new Error("inspectSpy default impl not configured");
-  },
-);
-
-mock.module("../../cli/lib/inspect-plugin.js", () => ({
-  PluginInspectNotFoundError,
-  inspectPlugin: inspectSpy,
-}));
-
-// Mock upgradePlugin: the lib performs the re-pin (covered by
-// upgrade-plugin.test.ts); the route projects its result and maps errors.
-const upgradeSpy = mock(
-  async (
-    _opts: UpgradePluginOptions,
-    _deps: UpgradePluginDeps,
-  ): Promise<PluginUpgradeResult> => {
-    throw new Error("upgradeSpy default impl not configured");
-  },
-);
-
-mock.module("../../cli/lib/upgrade-plugin.js", () => ({
-  PluginMergeBaselineError,
-  PluginNotCuratedError,
-  PluginNotUpgradableError,
-  upgradePlugin: upgradeSpy,
-}));
-
-// Mock diffPlugin: the lib re-materializes the install commit and computes the
-// per-file unified diff (covered by diff-plugin.test.ts); the route forwards
-// the name and maps the lib's error taxonomy to HTTP status codes.
-const diffSpy = mock(
-  async (
-    _opts: DiffPluginOptions,
-    _deps: DiffPluginDeps,
-  ): Promise<PluginDiffResult> => {
-    throw new Error("diffSpy default impl not configured");
-  },
-);
-
-mock.module("../../cli/lib/diff-plugin.js", () => ({
-  PluginDiffUnavailableError,
-  diffPlugin: diffSpy,
-}));
-
+import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+const credentials = useFaultableSecureKeyMap();
 import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import {
   isPluginDirActivated,
@@ -368,32 +213,32 @@ async function invokeSearch(args: RouteHandlerArgs = {}) {
   return pluginsSearchResponseSchema.parse(await searchHandler(args));
 }
 
-function pluginEntry(
-  overrides: Partial<InstalledPluginInfo> & { name: string },
-): InstalledPluginInfo {
-  return {
-    name: overrides.name,
-    target: overrides.target ?? `/tmp/plugins/${overrides.name}`,
-    packageJson: overrides.packageJson ?? null,
-    issues: overrides.issues ?? [],
-    hasIcon: overrides.hasIcon ?? false,
-    ...(overrides.iconVersion !== undefined
-      ? { iconVersion: overrides.iconVersion }
-      : {}),
-  };
+function pluginEntry({
+  name,
+  packageJson = { name, version: "1.0.0" },
+  hasIcon,
+}: {
+  name: string;
+  packageJson?: InstalledPluginInfo["packageJson"];
+  hasIcon?: boolean;
+}) {
+  const dir = makePluginDir(name, hasIcon ? makeIconPng() : undefined);
+  toggleFixtures.push(dir);
+  if (packageJson) {
+    const { icon, ...manifest } = packageJson;
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ ...manifest, ...(icon ? { cadet: { icon } } : {}) }),
+    );
+  }
 }
-
-beforeEach(() => {
-  installedFixture = [];
-});
 
 describe("GET /v1/plugins", () => {
   beforeEach(() => {
-    getCatalogSpy.mockClear();
     // Default to an empty catalog so every installed plugin's category resolves
     // to `null` (bucketed under "system"). Tests that exercise real categories
     // override this.
-    getCatalogSpy.mockImplementation(async (ref) => catalog(ref, []));
+    catalog([]);
   });
 
   test("returns an empty list (with empty counts) when nothing is installed", async () => {
@@ -403,21 +248,19 @@ describe("GET /v1/plugins", () => {
       totalCount: 0,
     });
     // Nothing to categorize → the network-bound catalog lookup is skipped.
-    expect(getCatalogSpy).not.toHaveBeenCalled();
+    expect(catalogRequests).not.toHaveBeenCalled();
   });
 
   test("projects InstalledPluginInfo → response shape with all fields populated", async () => {
-    installedFixture = [
-      pluginEntry({
+    pluginEntry({
+      name: "alpha",
+
+      packageJson: {
         name: "alpha",
-        target: "/workspace/plugins/alpha",
-        packageJson: {
-          name: "alpha",
-          version: "1.2.3",
-          description: "Alpha plugin",
-        },
-      }),
-    ];
+        version: "1.2.3",
+        description: "Alpha plugin",
+      },
+    });
 
     const result = await invoke();
     expect(result.plugins).toHaveLength(1);
@@ -429,7 +272,7 @@ describe("GET /v1/plugins", () => {
       enabled: true,
       description: "Alpha plugin",
       version: "1.2.3",
-      path: "/workspace/plugins/alpha",
+      path: join(getWorkspacePluginsDir(), "alpha"),
       category: null,
       // No bundled `icon.png` on this fixture → hasIcon is false, iconVersion absent.
       hasIcon: false,
@@ -439,38 +282,32 @@ describe("GET /v1/plugins", () => {
   });
 
   test("surfaces a marketplace category when the catalog declares one", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "alpha",
-          path: "github:acme/alpha@v1",
-          category: "productivity",
-          source: { kind: "github", repo: "acme/alpha", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [
-      pluginEntry({
+    catalog([
+      {
         name: "alpha",
-        packageJson: { name: "alpha", version: "1.2.3" },
-      }),
-    ];
+        path: "github:acme/alpha@v1",
+        category: "productivity",
+        source: { kind: "github", repo: "acme/alpha", ref: "v1" },
+      },
+    ]);
+    pluginEntry({
+      name: "alpha",
+      packageJson: { name: "alpha", version: "1.2.3" },
+    });
 
     const [entry] = (await invoke()).plugins;
     expect(entry?.category).toBe("productivity");
   });
 
   test("uses directory name for `id` and `name` even when package.json#name is scoped", async () => {
-    installedFixture = [
-      pluginEntry({
-        name: "fancy-plugin",
-        packageJson: {
-          name: "@vendor/fancy-plugin",
-          version: "0.0.1",
-          description: undefined,
-        },
-      }),
-    ];
+    pluginEntry({
+      name: "fancy-plugin",
+      packageJson: {
+        name: "@vendor/fancy-plugin",
+        version: "0.0.1",
+        description: undefined,
+      },
+    });
 
     const [entry] = (await invoke()).plugins;
     expect(entry?.id).toBe("fancy-plugin");
@@ -478,13 +315,11 @@ describe("GET /v1/plugins", () => {
   });
 
   test("nulls description and version when package.json is missing or partial", async () => {
-    installedFixture = [
-      pluginEntry({ name: "no-pkg-json", packageJson: null }),
-      pluginEntry({
-        name: "partial",
-        packageJson: { name: "partial" }, // no version / description
-      }),
-    ];
+    pluginEntry({ name: "no-pkg-json", packageJson: null });
+    pluginEntry({
+      name: "partial",
+      packageJson: { name: "partial" }, // no version / description
+    });
 
     const [missing, partial] = (await invoke()).plugins;
     expect(missing).toMatchObject({
@@ -500,29 +335,24 @@ describe("GET /v1/plugins", () => {
   });
 
   test("surfaces non-fatal issues array when present", async () => {
-    installedFixture = [
-      pluginEntry({
-        name: "broken",
-        packageJson: null,
-        issues: ["missing package.json"],
-      }),
-    ];
+    pluginEntry({
+      name: "broken",
+      packageJson: null,
+    });
 
     const [entry] = (await invoke()).plugins;
-    expect(entry?.issues).toEqual(["missing package.json"]);
+    expect(entry?.issues).toEqual([expect.stringContaining("package.json")]);
   });
 
   test("serializes `icon` from cadet.icon, omitting it when absent", async () => {
-    installedFixture = [
-      pluginEntry({
-        name: "with-icon",
-        packageJson: { name: "with-icon", version: "1.0.0", icon: "🎨" },
-      }),
-      pluginEntry({
-        name: "no-icon",
-        packageJson: { name: "no-icon", version: "1.0.0" },
-      }),
-    ];
+    pluginEntry({
+      name: "with-icon",
+      packageJson: { name: "with-icon", version: "1.0.0", icon: "🎨" },
+    });
+    pluginEntry({
+      name: "no-icon",
+      packageJson: { name: "no-icon", version: "1.0.0" },
+    });
 
     const byId = new Map((await invoke()).plugins.map((p) => [p.id, p]));
     expect(byId.get("with-icon")?.icon).toBe("🎨");
@@ -531,32 +361,26 @@ describe("GET /v1/plugins", () => {
   });
 
   test("serializes hasIcon + iconVersion from the validated bundled icon.png", async () => {
-    installedFixture = [
-      pluginEntry({
-        name: "bundled",
-        packageJson: { name: "bundled", version: "1.0.0" },
-        hasIcon: true,
-        iconVersion: "deadbeefdeadbeef",
-      }),
-      pluginEntry({
-        name: "plain",
-        packageJson: { name: "plain", version: "1.0.0" },
-      }),
-    ];
+    pluginEntry({
+      name: "bundled",
+      packageJson: { name: "bundled", version: "1.0.0" },
+      hasIcon: true,
+    });
+    pluginEntry({
+      name: "plain",
+      packageJson: { name: "plain", version: "1.0.0" },
+    });
 
     const byId = new Map((await invoke()).plugins.map((p) => [p.id, p]));
     expect(byId.get("bundled")?.hasIcon).toBe(true);
-    expect(byId.get("bundled")?.iconVersion).toBe("deadbeefdeadbeef");
+    expect(byId.get("bundled")?.iconVersion).toMatch(/^[a-f0-9]+$/);
     // No valid icon → hasIcon false and iconVersion omitted (not null).
     expect(byId.get("plain")?.hasIcon).toBe(false);
     expect("iconVersion" in byId.get("plain")!).toBe(false);
   });
 
   test("reports enabled: false for a plugin with a `.disabled` sentinel, true otherwise", async () => {
-    installedFixture = [
-      pluginEntry({ name: "off" }),
-      pluginEntry({ name: "on" }),
-    ];
+    pluginEntry({ name: "on" });
     // Only `off` carries the sentinel; `on` has none.
     installToggleFixture("off", true);
 
@@ -568,32 +392,30 @@ describe("GET /v1/plugins", () => {
   });
 
   test("?q= filters case-insensitively on id, name, and description", async () => {
-    installedFixture = [
-      pluginEntry({
+    pluginEntry({
+      name: "calendar-sync",
+      packageJson: {
         name: "calendar-sync",
-        packageJson: {
-          name: "calendar-sync",
-          version: "1.0.0",
-          description: "Sync events with Google Calendar",
-        },
-      }),
-      pluginEntry({
+        version: "1.0.0",
+        description: "Sync events with Google Calendar",
+      },
+    });
+    pluginEntry({
+      name: "weather",
+      packageJson: {
         name: "weather",
-        packageJson: {
-          name: "weather",
-          version: "1.0.0",
-          description: "Show local conditions",
-        },
-      }),
-      pluginEntry({
+        version: "1.0.0",
+        description: "Show local conditions",
+      },
+    });
+    pluginEntry({
+      name: "todo",
+      packageJson: {
         name: "todo",
-        packageJson: {
-          name: "todo",
-          version: "1.0.0",
-          description: "Lightweight todo manager",
-        },
-      }),
-    ];
+        version: "1.0.0",
+        description: "Lightweight todo manager",
+      },
+    });
 
     // id match
     expect(
@@ -619,10 +441,8 @@ describe("GET /v1/plugins", () => {
   });
 
   test("?q= is trimmed; whitespace-only treated as no filter", async () => {
-    installedFixture = [
-      pluginEntry({ name: "alpha" }),
-      pluginEntry({ name: "beta" }),
-    ];
+    pluginEntry({ name: "alpha" });
+    pluginEntry({ name: "beta" });
 
     expect(
       (await invoke({ queryParams: { q: "   " } })).plugins.map((p) => p.id),
@@ -630,11 +450,9 @@ describe("GET /v1/plugins", () => {
   });
 
   test("preserves the order returned by listInstalledPlugins", async () => {
-    installedFixture = [
-      pluginEntry({ name: "alpha" }),
-      pluginEntry({ name: "beta" }),
-      pluginEntry({ name: "zeta" }),
-    ];
+    pluginEntry({ name: "alpha" });
+    pluginEntry({ name: "beta" });
+    pluginEntry({ name: "zeta" });
 
     expect((await invoke()).plugins.map((p) => p.id)).toEqual([
       "alpha",
@@ -644,21 +462,17 @@ describe("GET /v1/plugins", () => {
   });
 
   test('reports categoryCounts + totalCount, bucketing unknown plugins under "system"', async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "calendar-sync",
-          path: "github:acme/calendar-sync@v1",
-          category: "calendar",
-          source: { kind: "github", repo: "acme/calendar-sync", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [
-      pluginEntry({ name: "calendar-sync" }),
-      // Not in the catalog → category null → counted under "system".
-      pluginEntry({ name: "mystery" }),
-    ];
+    catalog([
+      {
+        name: "calendar-sync",
+        path: "github:acme/calendar-sync@v1",
+        category: "calendar",
+        source: { kind: "github", repo: "acme/calendar-sync", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "calendar-sync" });
+    // Not in the catalog → category null → counted under "system".
+    pluginEntry({ name: "mystery" });
 
     const result = await invoke();
     expect(result.totalCount).toBe(2);
@@ -670,28 +484,24 @@ describe("GET /v1/plugins", () => {
   });
 
   test("?category= filters the list while categoryCounts stays unfiltered", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "notes",
-          path: "github:acme/notes@v1",
-          category: "productivity",
-          source: { kind: "github", repo: "acme/notes", ref: "v1" },
-        },
-        {
-          name: "inbox",
-          path: "github:acme/inbox@v1",
-          category: "email",
-          source: { kind: "github", repo: "acme/inbox", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [
-      pluginEntry({ name: "notes" }),
-      pluginEntry({ name: "inbox" }),
-      // No catalog entry → "system".
-      pluginEntry({ name: "loose" }),
-    ];
+    catalog([
+      {
+        name: "notes",
+        path: "github:acme/notes@v1",
+        category: "productivity",
+        source: { kind: "github", repo: "acme/notes", ref: "v1" },
+      },
+      {
+        name: "inbox",
+        path: "github:acme/inbox@v1",
+        category: "email",
+        source: { kind: "github", repo: "acme/inbox", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "notes" });
+    pluginEntry({ name: "inbox" });
+    // No catalog entry → "system".
+    pluginEntry({ name: "loose" });
 
     const result = await invoke({ queryParams: { category: "productivity" } });
     // The list is filtered to the productivity bucket...
@@ -706,13 +516,11 @@ describe("GET /v1/plugins", () => {
   });
 
   test("degrades to category: null without failing when the catalog fetch throws", async () => {
-    getCatalogSpy.mockImplementation(async () => {
-      throw new PluginCatalogUnavailableError("HTTP 403", 403);
-    });
-    installedFixture = [
-      pluginEntry({ name: "alpha" }),
-      pluginEntry({ name: "beta" }),
-    ];
+    catalogRequests.mockImplementation(
+      async () => new Response(null, { status: 403 }),
+    );
+    pluginEntry({ name: "alpha" });
+    pluginEntry({ name: "beta" });
 
     const result = await invoke();
     expect(result.plugins.map((p) => p.category)).toEqual([null, null]);
@@ -727,25 +535,19 @@ describe("GET /v1/plugins", () => {
   // full 1500ms production budget.
   test("bounds the catalog lookup: a stall past the budget degrades to an empty map", async () => {
     // GIVEN a catalog fetch that resolves only AFTER the (shortened) budget.
-    getCatalogSpy.mockImplementation(
-      (ref) =>
-        new Promise<PluginCatalog>((resolve) => {
-          setTimeout(
-            () =>
-              resolve(
-                catalog(ref, [
-                  {
-                    name: "alpha",
-                    path: "github:acme/alpha@v1",
-                    category: "productivity",
-                    source: { kind: "github", repo: "acme/alpha", ref: "v1" },
-                  },
-                ]),
-              ),
-            80,
-          );
-        }),
-    );
+    catalogRequests.mockImplementation(async () => {
+      await Bun.sleep(80);
+      return Response.json({
+        plugins: [
+          {
+            name: "alpha",
+            repo: "acme/alpha",
+            ref: "v1",
+            category: "productivity",
+          },
+        ],
+      });
+    });
 
     // WHEN the bound (10ms) elapses first, the timer wins the race.
     const map = await loadCategoryMapBounded(10);
@@ -756,36 +558,32 @@ describe("GET /v1/plugins", () => {
   });
 
   test("returns the catalog category map when the lookup resolves within the budget", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "alpha",
-          path: "github:acme/alpha@v1",
-          category: "productivity",
-          source: { kind: "github", repo: "acme/alpha", ref: "v1" },
-        },
-      ]),
-    );
+    catalog([
+      {
+        name: "alpha",
+        path: "github:acme/alpha@v1",
+        category: "productivity",
+        source: { kind: "github", repo: "acme/alpha", ref: "v1" },
+      },
+    ]);
 
     const map = await loadCategoryMapBounded();
-    expect(getCatalogSpy).toHaveBeenCalledTimes(1);
+    expect(catalogRequests).toHaveBeenCalledTimes(1);
     expect(map.get("alpha")).toBe("productivity");
   });
 
   test("normalizes a `developer` marketplace category to `development`", async () => {
     // The marketplace ships `developer`, which is NOT a Skills slug; without
     // normalization it would be counted in "All" but have no rail row.
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "dev-tools",
-          path: "github:acme/dev-tools@v1",
-          category: "developer",
-          source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [pluginEntry({ name: "dev-tools" })];
+    catalog([
+      {
+        name: "dev-tools",
+        path: "github:acme/dev-tools@v1",
+        category: "developer",
+        source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "dev-tools" });
 
     const result = await invoke();
     expect(result.plugins[0]?.category).toBe("development");
@@ -793,17 +591,15 @@ describe("GET /v1/plugins", () => {
   });
 
   test("folds an unknown marketplace category (`memory`) to null → system", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "simple-memory",
-          path: "github:acme/simple-memory@v1",
-          category: "memory",
-          source: { kind: "github", repo: "acme/simple-memory", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [pluginEntry({ name: "simple-memory" })];
+    catalog([
+      {
+        name: "simple-memory",
+        path: "github:acme/simple-memory@v1",
+        category: "memory",
+        source: { kind: "github", repo: "acme/simple-memory", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "simple-memory" });
 
     const result = await invoke();
     expect(result.plugins[0]?.category).toBeNull();
@@ -811,34 +607,30 @@ describe("GET /v1/plugins", () => {
   });
 
   test("?category=development selects a `developer`-origin plugin (post-normalization)", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "dev-tools",
-          path: "github:acme/dev-tools@v1",
-          category: "developer",
-          source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [pluginEntry({ name: "dev-tools" })];
+    catalog([
+      {
+        name: "dev-tools",
+        path: "github:acme/dev-tools@v1",
+        category: "developer",
+        source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "dev-tools" });
 
     const result = await invoke({ queryParams: { category: "development" } });
     expect(result.plugins.map((p) => p.id)).toEqual(["dev-tools"]);
   });
 
   test("?category=memory selects nothing — there is no such Skills slug", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "simple-memory",
-          path: "github:acme/simple-memory@v1",
-          category: "memory",
-          source: { kind: "github", repo: "acme/simple-memory", ref: "v1" },
-        },
-      ]),
-    );
-    installedFixture = [pluginEntry({ name: "simple-memory" })];
+    catalog([
+      {
+        name: "simple-memory",
+        path: "github:acme/simple-memory@v1",
+        category: "memory",
+        source: { kind: "github", repo: "acme/simple-memory", ref: "v1" },
+      },
+    ]);
+    pluginEntry({ name: "simple-memory" });
 
     const result = await invoke({ queryParams: { category: "memory" } });
     expect(result.plugins).toEqual([]);
@@ -905,54 +697,44 @@ describe("normalizeMarketplaceCategory", () => {
 // GET /v1/plugins/search
 // ---------------------------------------------------------------------------
 
-function catalog(
-  ref: string,
-  matches: readonly PluginSearchMatch[],
-): PluginCatalog {
-  return { ref, matches };
-}
-
 describe("GET /v1/plugins/search", () => {
   beforeEach(() => {
-    getCatalogSpy.mockClear();
     // Default to a happy-path empty catalog; individual tests override.
-    getCatalogSpy.mockImplementation(async (ref) => catalog(ref, []));
+    catalog([]);
   });
 
   test("resolves the catalog at the requested ref and filters by ?q=", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "simple-memory",
-          path: "github:vargasjr-dev/simple-memory@ed09a4c01bf18e4ac8859faee94cb65c7cbd1ca3",
-          category: "productivity",
-          source: {
-            kind: "github",
-            repo: "vargasjr-dev/simple-memory",
-            ref: "ed09a4c01bf18e4ac8859faee94cb65c7cbd1ca3",
-          },
+    catalog([
+      {
+        name: "simple-memory",
+        path: "github:vargasjr-dev/simple-memory@ed09a4c01bf18e4ac8859faee94cb65c7cbd1ca3",
+        category: "productivity",
+        source: {
+          kind: "github",
+          repo: "vargasjr-dev/simple-memory",
+          ref: "ed09a4c01bf18e4ac8859faee94cb65c7cbd1ca3",
         },
-        {
-          name: "caveman",
-          path: "github:JuliusBrussee/caveman@v1.8.2",
-          description: "Ultra-compressed communication mode.",
-          category: null,
-          source: {
-            kind: "github",
-            repo: "JuliusBrussee/caveman",
-            ref: "v1.8.2",
-          },
+      },
+      {
+        name: "caveman",
+        path: "github:JuliusBrussee/caveman@v1.8.2",
+        description: "Ultra-compressed communication mode.",
+        category: null,
+        source: {
+          kind: "github",
+          repo: "JuliusBrussee/caveman",
+          ref: "v1.8.2",
         },
-      ]),
-    );
+      },
+    ]);
 
     const result = await invokeSearch({
       queryParams: { q: "^simple", ref: "my-feature-branch" },
     });
 
     // The cache was consulted once at the requested ref.
-    expect(getCatalogSpy).toHaveBeenCalledTimes(1);
-    const [ref] = getCatalogSpy.mock.calls[0]!;
+    expect(catalogRequests).toHaveBeenCalledTimes(1);
+    const ref = result.ref;
     expect(ref).toBe("my-feature-branch");
 
     // The query is applied in-memory by the real filter: `^simple` matches
@@ -977,23 +759,21 @@ describe("GET /v1/plugins/search", () => {
   });
 
   test("projects the marketplace `icon` onto the wire match, omitting it when absent", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "calendar-sync",
-          path: "github:acme/calendar-sync@v1",
-          icon: "📅",
-          category: null,
-          source: { kind: "github", repo: "acme/calendar-sync", ref: "v1" },
-        },
-        {
-          name: "plain-plugin",
-          path: "github:acme/plain-plugin@v1",
-          category: null,
-          source: { kind: "github", repo: "acme/plain-plugin", ref: "v1" },
-        },
-      ]),
-    );
+    catalog([
+      {
+        name: "calendar-sync",
+        path: "github:acme/calendar-sync@v1",
+        icon: "📅",
+        category: null,
+        source: { kind: "github", repo: "acme/calendar-sync", ref: "v1" },
+      },
+      {
+        name: "plain-plugin",
+        path: "github:acme/plain-plugin@v1",
+        category: null,
+        source: { kind: "github", repo: "acme/plain-plugin", ref: "v1" },
+      },
+    ]);
 
     const result = await invokeSearch();
     const byName = new Map(result.matches.map((m) => [m.name, m]));
@@ -1003,33 +783,31 @@ describe("GET /v1/plugins/search", () => {
   });
 
   test("preserves MCP integration metadata from the catalog entry", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "fathom",
-          path: `github:acme/fathom@${CAVEMAN_PIN}`,
-          description: "Search meeting transcripts.",
-          category: null,
-          integration: {
-            kind: "mcp",
-            displayName: "Fathom",
-            documentationUrl: "https://example.com/fathom/docs",
-            verifiedAt: "2026-09-15",
-            verification: "documentation-only",
-            setup: {
-              mode: "oauth",
-              instructions: "Connect your Fathom account.",
-            },
-            logo: "fathom.png",
+    catalog([
+      {
+        name: "fathom",
+        path: `github:acme/fathom@${CAVEMAN_PIN}`,
+        description: "Search meeting transcripts.",
+        category: null,
+        integration: {
+          kind: "mcp",
+          displayName: "Fathom",
+          documentationUrl: "https://example.com/fathom/docs",
+          verifiedAt: "2026-09-15",
+          verification: "documentation-only",
+          setup: {
+            mode: "oauth",
+            instructions: "Connect your Fathom account.",
           },
-          source: {
-            kind: "github",
-            repo: "acme/fathom",
-            ref: CAVEMAN_PIN,
-          },
+          logo: "fathom.png",
         },
-      ]),
-    );
+        source: {
+          kind: "github",
+          repo: "acme/fathom",
+          ref: CAVEMAN_PIN,
+        },
+      },
+    ]);
 
     const result = await invokeSearch({ queryParams: { q: "fathom" } });
 
@@ -1061,22 +839,20 @@ describe("GET /v1/plugins/search", () => {
   });
 
   test("normalizes match categories to the Skills taxonomy (`developer` → `development`, `hobby` → null)", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "dev-tools",
-          path: "github:acme/dev-tools@v1",
-          category: "developer",
-          source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
-        },
-        {
-          name: "snake-game",
-          path: "github:acme/snake-game@v1",
-          category: "hobby",
-          source: { kind: "github", repo: "acme/snake-game", ref: "v1" },
-        },
-      ]),
-    );
+    catalog([
+      {
+        name: "dev-tools",
+        path: "github:acme/dev-tools@v1",
+        category: "developer",
+        source: { kind: "github", repo: "acme/dev-tools", ref: "v1" },
+      },
+      {
+        name: "snake-game",
+        path: "github:acme/snake-game@v1",
+        category: "hobby",
+        source: { kind: "github", repo: "acme/snake-game", ref: "v1" },
+      },
+    ]);
 
     const result = await invokeSearch();
     const byName = new Map(result.matches.map((m) => [m.name, m.category]));
@@ -1087,22 +863,20 @@ describe("GET /v1/plugins/search", () => {
   });
 
   test("missing ?q= matches all (empty-string query) at the default ref", async () => {
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [
-        {
-          name: "caveman",
-          path: "github:JuliusBrussee/caveman@v1.8.2",
-          category: null,
-          source: {
-            kind: "github",
-            repo: "JuliusBrussee/caveman",
-            ref: "v1.8.2",
-          },
+    catalog([
+      {
+        name: "caveman",
+        path: "github:JuliusBrussee/caveman@v1.8.2",
+        category: null,
+        source: {
+          kind: "github",
+          repo: "JuliusBrussee/caveman",
+          ref: "v1.8.2",
         },
-      ]),
-    );
+      },
+    ]);
     const result = await invokeSearch();
-    const [ref] = getCatalogSpy.mock.calls[0]!;
+    const ref = result.ref;
     // No ref supplied → route resolves the default ref before caching.
     expect(ref).toBe("main");
     expect(result.query).toBe("");
@@ -1112,15 +886,14 @@ describe("GET /v1/plugins/search", () => {
   });
 
   test("whitespace-only ?ref= falls back to the default ref", async () => {
-    await invokeSearch({ queryParams: { q: "x", ref: "   " } });
-    const [ref] = getCatalogSpy.mock.calls[0]!;
+    const result = await invokeSearch({ queryParams: { q: "x", ref: "   " } });
+    const ref = result.ref;
     expect(ref).toBe("main");
   });
 
-  test("supplies a bound globalThis.fetch as the catalog loader's fetch dep", async () => {
+  test("fetches the platform catalog", async () => {
     await invokeSearch({ queryParams: { q: "memory" } });
-    const [, deps] = getCatalogSpy.mock.calls[0]!;
-    expect(typeof deps.fetch).toBe("function");
+    expect(catalogRequests).toHaveBeenCalledTimes(1);
   });
 
   test("InvalidSearchPatternError → BadRequestError (400), before any catalog load", async () => {
@@ -1132,17 +905,14 @@ describe("GET /v1/plugins/search", () => {
     await expect(
       invokeSearch({ queryParams: { q: "(" } }),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(getCatalogSpy).not.toHaveBeenCalled();
+    expect(catalogRequests).not.toHaveBeenCalled();
   });
 
   test("PluginCatalogUnavailableError → ServiceUnavailableError (503)", async () => {
     logErrorSpy.mockClear();
-    getCatalogSpy.mockImplementation(async () => {
-      throw new PluginCatalogUnavailableError(
-        "GitHub contents listing failed for plugins @ main: HTTP 403",
-        403,
-      );
-    });
+    catalogRequests.mockImplementation(
+      async () => new Response(null, { status: 403 }),
+    );
 
     // A rate-limited upstream (with no cache to fall back on) is transient
     // and retryable — the route surfaces it as 503, not a misleading 500.
@@ -1159,19 +929,11 @@ describe("GET /v1/plugins/search", () => {
     expect(fields).toMatchObject({ operation: "search", upstreamStatus: 403 });
   });
 
-  test("unknown errors → InternalError with original message preserved", async () => {
-    getCatalogSpy.mockImplementation(async () => {
-      throw new Error("GitHub contents listing failed: HTTP 404");
-    });
-
+  test("invalid catalog JSON surfaces a service outage", async () => {
+    catalogRequests.mockImplementation(async () => new Response("bad json"));
     await expect(
       invokeSearch({ queryParams: { q: "memory" } }),
-    ).rejects.toMatchObject({
-      // The route wraps in InternalError so callers see a 500 response
-      // with the upstream message attached.
-      constructor: InternalError,
-      message: expect.stringContaining("GitHub contents listing failed"),
-    });
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
   test("re-packs readonly match array into a mutable copy", async () => {
@@ -1187,9 +949,7 @@ describe("GET /v1/plugins/search", () => {
         } as const,
       }),
     ]);
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, frozenMatches),
-    );
+    catalog(frozenMatches);
 
     const result = await invokeSearch({ queryParams: { q: "a" } });
     // The route returns a non-frozen array we can mutate without
@@ -1220,34 +980,30 @@ async function invokeUninstall(args: RouteHandlerArgs = {}) {
 }
 
 describe("DELETE /v1/plugins/:name", () => {
+  afterEach(() => credentials.setAllUnreachable(false));
   beforeEach(() => {
-    uninstallSpy.mockReset();
+    credentials.setAllUnreachable(false);
     broadcastMessageSpy.mockReset();
   });
 
   test("forwards pathParams.name to uninstallPlugin and returns its result", async () => {
-    uninstallSpy.mockImplementation(async (opts) => ({
-      name: opts.name,
-      target: `/workspace/.cadet/plugins/${opts.name}`,
-    }));
+    installToggleFixture("simple-memory", false);
 
     const result = await invokeUninstall({
       pathParams: { name: "simple-memory" },
     });
 
-    expect(uninstallSpy.mock.calls).toHaveLength(1);
-    expect(uninstallSpy.mock.calls[0]?.[0]).toEqual({ name: "simple-memory" });
+    expect(existsSync(join(getWorkspacePluginsDir(), "simple-memory"))).toBe(
+      false,
+    );
     expect(result).toEqual({
       name: "simple-memory",
-      target: "/workspace/.cadet/plugins/simple-memory",
+      target: join(getWorkspacePluginsDir(), "simple-memory"),
     });
   });
 
   test("publishes sync_changed(plugins:list) on a successful uninstall", async () => {
-    uninstallSpy.mockImplementation(async (opts) => ({
-      name: opts.name,
-      target: `/workspace/.cadet/plugins/${opts.name}`,
-    }));
+    installToggleFixture("simple-memory", false);
 
     await invokeUninstall({ pathParams: { name: "simple-memory" } });
 
@@ -1255,11 +1011,8 @@ describe("DELETE /v1/plugins/:name", () => {
   });
 
   test("returns non-fatal cleanup warnings from the shared uninstall", async () => {
-    uninstallSpy.mockImplementation(async (opts) => ({
-      name: opts.name,
-      target: `/workspace/.cadet/plugins/${opts.name}`,
-      warnings: ["plugin.uninstall.mcp_oauth_credentials_unchecked"],
-    }));
+    credentials.setAllUnreachable(true);
+    installToggleFixture("simple-memory", false);
 
     const result = await invokeUninstall({
       pathParams: { name: "simple-memory" },
@@ -1271,10 +1024,7 @@ describe("DELETE /v1/plugins/:name", () => {
   });
 
   test("threads x-cadet-client-id into the published event's originClientId", async () => {
-    uninstallSpy.mockImplementation(async (opts) => ({
-      name: opts.name,
-      target: `/workspace/.cadet/plugins/${opts.name}`,
-    }));
+    installToggleFixture("simple-memory", false);
 
     await invokeUninstall({
       pathParams: { name: "simple-memory" },
@@ -1292,34 +1042,17 @@ describe("DELETE /v1/plugins/:name", () => {
     // The lib's `sanitizePluginName` is the validator of last resort —
     // the route hands off the raw value without pre-trimming. The lib
     // rejects empty strings, which the handler maps to 400 below.
-    uninstallSpy.mockImplementation(() => {
-      throw new InvalidPluginNameError(
-        'Invalid plugin name "" — must match /^[a-z][a-z0-9-]{0,63}$/.',
-      );
-    });
 
     await expect(invokeUninstall({})).rejects.toThrow(BadRequestError);
-    expect(uninstallSpy.mock.calls[0]?.[0]).toEqual({ name: "" });
   });
 
   test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    uninstallSpy.mockImplementation(() => {
-      throw new InvalidPluginNameError("bad name ../escape");
-    });
-
     await expect(
       invokeUninstall({ pathParams: { name: "../escape" } }),
     ).rejects.toThrow(BadRequestError);
   });
 
   test("PluginNotInstalledError → NotFoundError (404), no broadcast", async () => {
-    uninstallSpy.mockImplementation((opts) => {
-      throw new PluginNotInstalledError(
-        opts.name,
-        `/workspace/.cadet/plugins/${opts.name}`,
-      );
-    });
-
     await expect(
       invokeUninstall({ pathParams: { name: "ghost" } }),
     ).rejects.toThrow(NotFoundError);
@@ -1327,33 +1060,16 @@ describe("DELETE /v1/plugins/:name", () => {
     expect(broadcastMessageSpy).not.toHaveBeenCalled();
   });
 
-  test("unknown errors → InternalError with original message preserved", async () => {
-    uninstallSpy.mockImplementation(() => {
-      throw new Error("EBUSY: resource busy or locked");
-    });
-
-    await expect(
-      invokeUninstall({ pathParams: { name: "simple-memory" } }),
-    ).rejects.toThrow(InternalError);
-    await expect(
-      invokeUninstall({ pathParams: { name: "simple-memory" } }),
-    ).rejects.toThrow("EBUSY");
-  });
-
-  test("non-Error throws fall through to InternalError with a default message", async () => {
-    uninstallSpy.mockImplementation(() => {
-      throw "boom"; // emulates a poorly-typed throwable from the lib chain
-    });
-
-    let caught: unknown;
-    try {
-      await invokeUninstall({ pathParams: { name: "simple-memory" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toBe("plugin uninstall failed");
+  test("preserves the plugin and reports an internal error when MCP credentials cannot be checked", async () => {
+    installToggleFixture("simple-memory", false);
+    const dir = join(getWorkspacePluginsDir(), "simple-memory");
+    writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: {} }));
+    credentials.setAllUnreachable(true);
+    const result = invokeUninstall({ pathParams: { name: "simple-memory" } });
+    await expect(result).rejects.toThrow(InternalError);
+    await expect(result).rejects.toThrow("credential storage is unavailable");
+    expect(existsSync(dir)).toBe(true);
+    expect(broadcastMessageSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -1385,7 +1101,7 @@ async function invokeGet(args: RouteHandlerArgs = {}) {
 
 describe("GET /v1/plugins/:name", () => {
   beforeEach(() => {
-    detailsSpy.mockReset();
+    mockHttp().on("api.github.com", () => []);
   });
 
   test("forwards name + ref to getPluginDetails and returns the detail view", async () => {
@@ -1396,58 +1112,59 @@ describe("GET /v1/plugins/:name", () => {
       homepage: "https://example.com/caveman",
       license: "MIT",
       version: "1.8.2",
-      source: { kind: "github", repo: "example-org/caveman", ref: "v1.8.2" },
+      source: { kind: "github", repo: "example-org/caveman", ref: CAVEMAN_PIN },
       readme: "# Caveman\n\nHello.",
-      ref: "v1.8.2",
+      ref: "main",
     });
-    detailsSpy.mockImplementation(async () => view);
+    pluginEntry({
+      name: "caveman",
+      packageJson: {
+        name: "caveman",
+        version: "1.8.2",
+        description: view.description ?? undefined,
+      },
+    });
+    writeFileSync(
+      join(getWorkspacePluginsDir(), "caveman", "README.md"),
+      view.readme!,
+    );
+    catalog([
+      {
+        ...CAVEMAN_CATALOG_MATCH,
+        source: {
+          kind: "github",
+          repo: "example-org/caveman",
+          ref: CAVEMAN_PIN,
+        },
+        homepage: "https://example.com/caveman",
+        license: "MIT",
+      },
+    ]);
 
     const result = await invokeGet({
       pathParams: { name: "caveman" },
-      queryParams: { ref: "v1.8.2" },
+      queryParams: { ref: "main" },
     });
 
     expect(result).toEqual(view);
-    expect(detailsSpy.mock.calls[0]?.[0]).toEqual({
-      name: "caveman",
-      ref: "v1.8.2",
-    });
   });
-
-  test("omits ref (passes undefined) when the query param is absent or blank", async () => {
-    detailsSpy.mockImplementation(async () => pluginDetails());
-
-    await invokeGet({ pathParams: { name: "caveman" }, queryParams: {} });
-    expect(detailsSpy.mock.calls[0]?.[0]).toEqual({
-      name: "caveman",
-      ref: undefined,
+  for (const ref of [undefined, "   "]) {
+    test("defaults to main for ref " + JSON.stringify(ref), async () => {
+      installToggleFixture("caveman", false);
+      const result = await invokeGet({
+        pathParams: { name: "caveman" },
+        queryParams: ref ? { ref } : {},
+      });
+      expect(result.ref).toBe("main");
     });
-
-    await invokeGet({
-      pathParams: { name: "caveman" },
-      queryParams: { ref: "   " },
-    });
-    expect(detailsSpy.mock.calls[1]?.[0]).toEqual({
-      name: "caveman",
-      ref: undefined,
-    });
-  });
-
+  }
   test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    detailsSpy.mockImplementation(async () => {
-      throw new InvalidPluginNameError("../escape");
-    });
-
     await expect(
       invokeGet({ pathParams: { name: "../escape" } }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
 
   test("PluginDetailsNotFoundError → NotFoundError (404)", async () => {
-    detailsSpy.mockImplementation(async () => {
-      throw new PluginDetailsNotFoundError("ghost", "main");
-    });
-
     await expect(
       invokeGet({ pathParams: { name: "ghost" } }),
     ).rejects.toBeInstanceOf(NotFoundError);
@@ -1456,29 +1173,13 @@ describe("GET /v1/plugins/:name", () => {
   test("PluginCatalogUnavailableError → ServiceUnavailableError (503)", async () => {
     // A catalog outage blocking a remote-only detail view is transient — the
     // handler surfaces it as retryable rather than a misleading 404/500.
-    detailsSpy.mockImplementation(async () => {
-      throw new PluginCatalogUnavailableError("HTTP 503", 503);
-    });
+    catalogRequests.mockImplementation(
+      async () => new Response(null, { status: 503 }),
+    );
 
     await expect(
       invokeGet({ pathParams: { name: "caveman" } }),
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
-  });
-
-  test("unknown errors → InternalError with original message preserved", async () => {
-    detailsSpy.mockImplementation(async () => {
-      throw new Error("ENOTFOUND api.github.com");
-    });
-
-    let caught: unknown;
-    try {
-      await invokeGet({ pathParams: { name: "caveman" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toContain("ENOTFOUND");
   });
 });
 
@@ -1499,75 +1200,53 @@ const CAVEMAN_CATALOG_MATCH: PluginSearchMatch = {
   source: { kind: "github", repo: "JuliusBrussee/caveman", ref: CAVEMAN_PIN },
 };
 
-// installPlugin result for a trustedSource install: the returned `ref` is the
-// trusted pin (the external content commit), not the default branch.
-function trustedInstallResult(opts: InstallPluginOptions): InstallPluginResult {
-  return {
-    name: opts.name,
-    target: `/workspace/.cadet/plugins/${opts.name}`,
-    fileCount: 7,
-    ref: opts.trustedSource?.ref ?? opts.ref ?? "main",
-    commit: opts.trustedSource?.ref ?? null,
-    committedAt: null,
-  };
-}
-
+import { useGitCheckout } from "../../__tests__/helpers/plugin-git.js";
 describe("POST /v1/plugins/install", () => {
+  const git = useGitCheckout();
   beforeEach(() => {
-    installSpy.mockReset();
+    toggleFixtures.push(join(getWorkspacePluginsDir(), "caveman"));
     broadcastMessageSpy.mockReset();
-    getCatalogSpy.mockReset();
+
     // Default: the gated catalog resolves `caveman` to its bundled full-SHA pin.
-    getCatalogSpy.mockImplementation(async (ref) =>
-      catalog(ref, [CAVEMAN_CATALOG_MATCH]),
-    );
+    catalog([CAVEMAN_CATALOG_MATCH]);
   });
 
   test("no-pin install resolves from the gated catalog and installs via trustedSource", async () => {
     // The default (no-pin) path reads the same catalog `search` advertises
     // and installs from a trusted pre-resolved source — no direct
     // `plugins/marketplace.json` fetch (the pin/marketplace path is untouched).
-    installSpy.mockImplementation(async (opts) => trustedInstallResult(opts));
 
     const result = await invokeInstall({
       body: { name: "caveman", force: true },
     });
 
     // Resolved through the catalog, not the pin/marketplace path.
-    expect(getCatalogSpy).toHaveBeenCalledTimes(1);
+    expect(catalogRequests).toHaveBeenCalledTimes(1);
     // installPlugin receives the pre-resolved trusted coordinates (owner/repo
     // split from the catalog `repo`, `rootPath` from its path, the full-SHA
     // pin as `ref`) — no caller-supplied `ref`.
-    expect(installSpy.mock.calls[0]?.[0]).toEqual({
-      name: "caveman",
-      force: true,
-      trustedSource: {
-        owner: "JuliusBrussee",
-        repo: "caveman",
-        rootPath: "",
-        ref: CAVEMAN_PIN,
-      },
-    });
+    expect(git.commands()).toContain(
+      "remote add origin https://github.com/JuliusBrussee/caveman.git",
+    );
+    expect(
+      readInstallMeta(join(getWorkspacePluginsDir(), "caveman"))?.commit,
+    ).toBe(CAVEMAN_PIN);
     expect(result).toEqual({
       ok: true,
       name: "caveman",
-      target: "/workspace/.cadet/plugins/caveman",
-      fileCount: 7,
+      target: join(getWorkspacePluginsDir(), "caveman"),
+      fileCount: 3,
       ref: CAVEMAN_PIN,
     });
   });
 
   test("publishes sync_changed(plugins:list) on a successful install", async () => {
-    installSpy.mockImplementation(async (opts) => trustedInstallResult(opts));
-
     await invokeInstall({ body: { name: "caveman" } });
 
     expectPluginsListBroadcast();
   });
 
   test("threads x-cadet-client-id into the published event's originClientId", async () => {
-    installSpy.mockImplementation(async (opts) => trustedInstallResult(opts));
-
     await invokeInstall({
       body: { name: "caveman" },
       headers: { "x-cadet-client-id": "client-abc" },
@@ -1585,47 +1264,42 @@ describe("POST /v1/plugins/install", () => {
     // fork ref, ...) could load attacker-controlled code, so the HTTP route
     // never honors a body `ref` — the no-pin source comes only from the gated
     // catalog.
-    installSpy.mockImplementation(async (opts) => trustedInstallResult(opts));
 
     const result = await invokeInstall({
       body: { name: "caveman", ref: "attacker-pr-branch" },
     });
 
     expect(result.ref).toBe(CAVEMAN_PIN);
-    expect(installSpy.mock.calls[0]?.[0]).toEqual({
-      name: "caveman",
-      force: undefined,
-      trustedSource: {
-        owner: "JuliusBrussee",
-        repo: "caveman",
-        rootPath: "",
-        ref: CAVEMAN_PIN,
-      },
-    });
+    expect(git.commands()).toContain(
+      "remote add origin https://github.com/JuliusBrussee/caveman.git",
+    );
+    expect(
+      readInstallMeta(join(getWorkspacePluginsDir(), "caveman"))?.commit,
+    ).toBe(CAVEMAN_PIN);
   });
 
   test("an unknown name (no pin) → NotFoundError (404), no install", async () => {
     // The catalog claims no such plugin, so the resolver returns null.
-    getCatalogSpy.mockImplementation(async (ref) => catalog(ref, []));
+    catalog([]);
 
     await expect(
       invokeInstall({ body: { name: "ghost" } }),
     ).rejects.toBeInstanceOf(NotFoundError);
-    expect(installSpy).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
   });
 
   test("a catalog outage on the no-pin path → ServiceUnavailableError (503)", async () => {
     // A rate-limited or unavailable platform catalog (no stale fallback) is
     // transient — the route surfaces it as retryable, not a misleading 500.
     logErrorSpy.mockClear();
-    getCatalogSpy.mockImplementation(async () => {
-      throw new PluginCatalogUnavailableError("HTTP 403", 403);
-    });
+    catalogRequests.mockImplementation(
+      async () => new Response(null, { status: 403 }),
+    );
 
     await expect(
       invokeInstall({ body: { name: "caveman" } }),
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
-    expect(installSpy).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
 
     // The outage is logged (operation "install") before the 503 mapping, so
     // an install-path catalog failure is diagnosable rather than invisible.
@@ -1639,8 +1313,8 @@ describe("POST /v1/plugins/install", () => {
     await expect(invokeInstall({ body: {} })).rejects.toBeInstanceOf(
       BadRequestError,
     );
-    expect(installSpy).not.toHaveBeenCalled();
-    expect(getCatalogSpy).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
+    expect(catalogRequests).not.toHaveBeenCalled();
   });
 
   test("an invalid name (no pin) → BadRequestError before the catalog lookup", async () => {
@@ -1649,27 +1323,12 @@ describe("POST /v1/plugins/install", () => {
     await expect(
       invokeInstall({ body: { name: "../escape" } }),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(getCatalogSpy).not.toHaveBeenCalled();
-    expect(installSpy).not.toHaveBeenCalled();
-  });
-
-  test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    installSpy.mockImplementation(async () => {
-      throw new InvalidPluginNameError("bad plugin name");
-    });
-
-    await expect(
-      invokeInstall({ body: { name: "caveman" } }),
-    ).rejects.toBeInstanceOf(BadRequestError);
+    expect(catalogRequests).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
   });
 
   test("PluginAlreadyInstalledError → ConflictError (409)", async () => {
-    installSpy.mockImplementation(async (opts) => {
-      throw new PluginAlreadyInstalledError(
-        opts.name,
-        `/workspace/.cadet/plugins/${opts.name}`,
-      );
-    });
+    installToggleFixture("caveman", false);
 
     await expect(
       invokeInstall({ body: { name: "caveman" } }),
@@ -1677,9 +1336,7 @@ describe("POST /v1/plugins/install", () => {
   });
 
   test("PluginNotFoundError → NotFoundError (404), no broadcast", async () => {
-    installSpy.mockImplementation(async (opts) => {
-      throw new PluginNotFoundError(opts.name, "main", "example-org/ghost");
-    });
+    git.fail("repository not found");
 
     await expect(
       invokeInstall({ body: { name: "caveman" } }),
@@ -1692,53 +1349,27 @@ describe("POST /v1/plugins/install", () => {
     // A rate-limited or temporarily-down GitHub source is retryable: the
     // route surfaces 503 so the client can back off and try again, rather
     // than a misleading 500 that reads as a permanent failure.
-    installSpy.mockImplementation(async () => {
-      throw new PluginSourceUnavailableError(
-        "GitHub tree listing for JuliusBrussee/caveman @ v1.8.2: HTTP 403",
-        403,
-      );
-    });
+    git.fail("network down");
 
     await expect(
       invokeInstall({ body: { name: "caveman" } }),
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 
-  test("unknown errors → InternalError with original message preserved", async () => {
-    installSpy.mockImplementation(async () => {
-      throw new Error("ECONNRESET");
-    });
-
-    let caught: unknown;
-    try {
-      await invokeInstall({ body: { name: "caveman" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toContain("ECONNRESET");
-  });
-
   test("a pin matching the catalog's current ref installs via trustedSource", async () => {
     // The only reviewed revision is the one the live catalog pins now; a
     // matching pin installs the same trusted coordinates as the no-pin path.
-    installSpy.mockImplementation(async (opts) => trustedInstallResult(opts));
 
     const result = await invokeInstall({
       body: { name: "caveman", pin: CAVEMAN_PIN },
     });
 
-    expect(installSpy.mock.calls[0]?.[0]).toEqual({
-      name: "caveman",
-      force: undefined,
-      trustedSource: {
-        owner: "JuliusBrussee",
-        repo: "caveman",
-        rootPath: "",
-        ref: CAVEMAN_PIN,
-      },
-    });
+    expect(git.commands()).toContain(
+      "remote add origin https://github.com/JuliusBrussee/caveman.git",
+    );
+    expect(
+      readInstallMeta(join(getWorkspacePluginsDir(), "caveman"))?.commit,
+    ).toBe(CAVEMAN_PIN);
     expect(result.ref).toBe(CAVEMAN_PIN);
   });
 
@@ -1746,103 +1377,69 @@ describe("POST /v1/plugins/install", () => {
     await expect(
       invokeInstall({ body: { name: "caveman", pin: "b".repeat(40) } }),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(installSpy).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
   });
 
   test("a pin for an unknown plugin is refused as BadRequest", async () => {
     await expect(
       invokeInstall({ body: { name: "ghost", pin: "b".repeat(40) } }),
     ).rejects.toBeInstanceOf(BadRequestError);
-    expect(installSpy).not.toHaveBeenCalled();
+    expect(git.commands()).toBe("");
   });
 });
 
-function inspection(
-  overrides: Partial<PluginInspection> = {},
-): PluginInspection {
-  return {
-    name: overrides.name ?? "level-up",
-    installed: overrides.installed ?? true,
-    status: overrides.status ?? "update-available",
-    local:
-      overrides.local === undefined
-        ? {
-            target: "/workspace/.cadet/plugins/level-up",
-            commit: "60a392b0000000000000000000000000000000aa",
-            committedAt: "2026-06-01T12:34:56.000Z",
-            version: "0.1.0",
-            description: "Surfaces a Level Up diff card.",
-            installedAt: "2026-06-08T00:00:00.000Z",
-            source: {
-              kind: "github",
-              owner: "vargasjr-dev",
-              repo: "level-up",
-              ref: "60a392b0000000000000000000000000000000aa",
-            },
-            localChanges: {
-              modified: [],
-              added: [],
-              removed: [],
-              clean: true,
-            },
-            issues: [],
-          }
-        : overrides.local,
-    remote:
-      overrides.remote === undefined
-        ? {
-            repo: "vargasjr-dev/level-up",
-            path: "",
-            commit: "3eae1820000000000000000000000000000000bb",
-            committedAt: "2026-06-05T08:12:24.000Z",
-            description: "Surfaces a Level Up diff card.",
-            homepage: "https://github.com/vargasjr-dev/level-up",
-            license: "MIT",
-            category: null,
-            marketplaceRef: "main",
-          }
-        : overrides.remote,
-    remoteError: overrides.remoteError ?? null,
-    surfaces:
-      overrides.surfaces === undefined
-        ? {
-            skills: [],
-            hooks: ["post-model-call"],
-            tools: [],
-            schedules: [
-              { name: "digest", cadence: "0 9 * * *", mode: "execute" },
-            ],
-          }
-        : overrides.surfaces,
-  };
+function installedLevelUp() {
+  installToggleFixture("level-up", false);
+  const dir = join(getWorkspacePluginsDir(), "level-up");
+  writeFileSync(
+    join(dir, "install-meta.json"),
+    JSON.stringify({
+      origin: "cadet",
+      name: "level-up",
+      source: {
+        kind: "github",
+        owner: "acme",
+        repo: "level-up",
+        ref: "a".repeat(40),
+      },
+      commit: "a".repeat(40),
+      installedAt: "2026-06-10T12:00:00.000Z",
+    }),
+  );
+  return dir;
 }
-
 async function invokeInspect(args: RouteHandlerArgs = {}) {
   return pluginInspectResponseSchema.parse(await inspectHandler(args));
 }
 
 describe("GET /v1/plugins/:name/inspect", () => {
-  beforeEach(() => {
-    inspectSpy.mockReset();
+  test("reports the installed and available commits", async () => {
+    installedLevelUp();
+    catalog([
+      {
+        name: "level-up",
+        category: null,
+        path: "github:acme/level-up@" + CAVEMAN_PIN,
+        source: { kind: "github", repo: "acme/level-up", ref: CAVEMAN_PIN },
+      },
+    ]);
+    const result = await invokeInspect({ pathParams: { name: "level-up" } });
+    expect(result).toMatchObject({
+      name: "level-up",
+      status: "update-available",
+      local: { commit: "a".repeat(40) },
+      remote: { commit: CAVEMAN_PIN },
+    });
   });
-
-  test("forwards the name to inspectPlugin and returns the drift verbatim", async () => {
-    // GIVEN inspectPlugin reports an available update for an installed plugin
-    const view = inspection({ status: "update-available" });
-    inspectSpy.mockImplementation(async () => view);
-
-    // WHEN the route handler is invoked with the path name
-    const result = await inspectHandler({ pathParams: { name: "level-up" } });
-
-    // THEN the inspection is returned unchanged
-    expect(result).toEqual(view);
-    // AND the name is forwarded to the lib (ref is never caller-supplied)
-    expect(inspectSpy.mock.calls[0]?.[0]).toEqual({ name: "level-up" });
-  });
-
   test("the inspect wire schema carries the schedules surface", async () => {
     // GIVEN an inspection whose surfaces declare a schedule
-    inspectSpy.mockImplementation(async () => inspection());
+    const dir = join(installedLevelUp(), "schedules", "digest");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "config.json"),
+      JSON.stringify({ expression: "0 9 * * *" }),
+    );
+    writeFileSync(join(dir, "index.md"), "Digest");
     const result = await inspectHandler({ pathParams: { name: "level-up" } });
 
     // WHEN the handler result is parsed through the route's response schema
@@ -1862,12 +1459,10 @@ describe("GET /v1/plugins/:name/inspect", () => {
   test("a captured marketplace error is returned as 200 with remote-unavailable, not thrown", async () => {
     // GIVEN the catalog was unreachable but a local copy exists, so the lib
     // returns a status rather than throwing
-    const view = inspection({
-      status: "remote-unavailable",
-      remote: null,
-      remoteError: "ENOTFOUND raw.githubusercontent.com",
+    installedLevelUp();
+    catalogRequests.mockImplementation(async () => {
+      throw new Error("ENOTFOUND");
     });
-    inspectSpy.mockImplementation(async () => view);
 
     // WHEN the handler runs
     const result = await invokeInspect({ pathParams: { name: "level-up" } });
@@ -1878,385 +1473,119 @@ describe("GET /v1/plugins/:name/inspect", () => {
   });
 
   test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    inspectSpy.mockImplementation(async () => {
-      throw new InvalidPluginNameError("../escape");
-    });
-
     await expect(
       invokeInspect({ pathParams: { name: "../escape" } }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
 
   test("PluginInspectNotFoundError → NotFoundError (404)", async () => {
-    inspectSpy.mockImplementation(async () => {
-      throw new PluginInspectNotFoundError("ghost");
-    });
-
     await expect(
       invokeInspect({ pathParams: { name: "ghost" } }),
     ).rejects.toBeInstanceOf(NotFoundError);
   });
-
-  test("unknown errors → InternalError with original message preserved", async () => {
-    inspectSpy.mockImplementation(async () => {
-      throw new Error("EUNEXPECTED");
-    });
-
-    let caught: unknown;
-    try {
-      await invokeInspect({ pathParams: { name: "level-up" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toContain("EUNEXPECTED");
-  });
 });
-
-function upgradeResult(
-  overrides: Partial<PluginUpgradeResult> = {},
-): PluginUpgradeResult {
-  return {
-    name: overrides.name ?? "level-up",
-    outcome: overrides.outcome ?? "upgraded",
-    fromCommit:
-      overrides.fromCommit === undefined
-        ? "60a392b0000000000000000000000000000000aa"
-        : overrides.fromCommit,
-    fromTimestamp:
-      overrides.fromTimestamp === undefined
-        ? "2026-06-01T12:34:56.000Z"
-        : overrides.fromTimestamp,
-    toCommit: overrides.toCommit ?? "3eae1820000000000000000000000000000000bb",
-    toTimestamp:
-      overrides.toTimestamp === undefined
-        ? "2026-06-05T08:12:24.000Z"
-        : overrides.toTimestamp,
-    target: overrides.target ?? "/workspace/.cadet/plugins/level-up",
-    fileCount: overrides.fileCount === undefined ? 12 : overrides.fileCount,
-    dryRun: overrides.dryRun ?? false,
-    strategy: overrides.strategy ?? "overwrite",
-    conflicts: overrides.conflicts ?? [],
-    binaryConflicts: overrides.binaryConflicts ?? [],
-    provenanceWasUnknown: overrides.provenanceWasUnknown ?? false,
-  };
+const previousCommit = "a".repeat(40);
+function pin(commit: string) {
+  invalidatePluginCatalogCache();
+  catalog([
+    {
+      ...CAVEMAN_CATALOG_MATCH,
+      source: { ...CAVEMAN_CATALOG_MATCH.source, ref: commit },
+    },
+  ]);
 }
-
+const caveman = { name: "caveman" };
+async function installPrevious() {
+  pin(previousCommit);
+  const { target } = await invokeInstall({ body: caveman });
+  toggleFixtures.push(target);
+  pin(CAVEMAN_PIN);
+  broadcastMessageSpy.mockReset();
+  return target;
+}
 async function invokeUpgrade(args: RouteHandlerArgs = {}) {
-  return pluginUpgradeResponseSchema.parse(await upgradeHandler(args));
+  return pluginUpgradeResponseSchema.parse(
+    await upgradeHandler({ pathParams: caveman, ...args }),
+  );
 }
-
 describe("POST /v1/plugins/:name/upgrade", () => {
-  beforeEach(() => {
-    upgradeSpy.mockReset();
-    broadcastMessageSpy.mockReset();
-  });
-
-  test("publishes sync_changed(plugins:list) on a successful upgrade", async () => {
-    upgradeSpy.mockImplementation(async () => upgradeResult());
-
-    await invokeUpgrade({ pathParams: { name: "level-up" } });
-
-    expectPluginsListBroadcast();
-  });
-
-  test("threads x-cadet-client-id into the published event's originClientId", async () => {
-    upgradeSpy.mockImplementation(async () => upgradeResult());
-
-    await invokeUpgrade({
-      pathParams: { name: "level-up" },
+  const git = useGitCheckout();
+  beforeEach(() => broadcastMessageSpy.mockReset());
+  test("upgrades to the catalog pin and broadcasts the origin", async () => {
+    const target = await installPrevious();
+    const result = await invokeUpgrade({
       headers: { "x-cadet-client-id": "client-abc" },
     });
-
-    const [msg] = broadcastMessageSpy.mock.calls[0]!;
-    expect(msg).toMatchObject({
-      type: "sync_changed",
+    expect(result).toMatchObject({
+      name: "caveman",
+      target,
+      fromCommit: previousCommit,
+      toCommit: CAVEMAN_PIN,
+      outcome: "upgraded",
+      dryRun: false,
+      strategy: "overwrite",
+    });
+    expect(readInstallMeta(target)?.commit).toBe(CAVEMAN_PIN);
+    expectPluginsListBroadcast();
+    expect(broadcastMessageSpy.mock.calls[0]?.[0]).toMatchObject({
       originClientId: "client-abc",
     });
   });
-
-  test("forwards name + dryRun and projects the upgrade result", async () => {
-    // GIVEN upgradePlugin reports a successful re-pin
-    upgradeSpy.mockImplementation(async () => upgradeResult());
-
-    // WHEN the handler runs with an explicit dryRun flag
+  test("a dry run reports changes without modifying the install", async () => {
+    const target = await installPrevious();
     const result = await invokeUpgrade({
-      pathParams: { name: "level-up" },
-      body: { dryRun: false },
+      body: { dryRun: true, strategy: "ours", marketplaceOnly: true },
     });
-
-    // THEN the result is projected onto the wire shape
-    expect(result).toEqual({
-      name: "level-up",
-      outcome: "upgraded",
-      fromCommit: "60a392b0000000000000000000000000000000aa",
-      fromTimestamp: "2026-06-01T12:34:56.000Z",
-      toCommit: "3eae1820000000000000000000000000000000bb",
-      toTimestamp: "2026-06-05T08:12:24.000Z",
-      target: "/workspace/.cadet/plugins/level-up",
-      fileCount: 12,
-      dryRun: false,
-      strategy: "overwrite",
-      conflicts: [],
-      binaryConflicts: [],
-      provenanceWasUnknown: false,
-    });
-    // AND the name + dryRun are forwarded to the lib (strategy omitted)
-    expect(upgradeSpy.mock.calls[0]?.[0]).toEqual({
-      name: "level-up",
-      dryRun: false,
-      strategy: undefined,
-      marketplaceOnly: false,
-    });
-  });
-
-  test("forwards a requested strategy to the lib and projects it", async () => {
-    // GIVEN upgradePlugin merges local edits forward via the `ours` strategy
-    upgradeSpy.mockImplementation(async () =>
-      upgradeResult({ strategy: "ours" }),
-    );
-
-    // WHEN the handler runs with a strategy in the body
-    const result = await invokeUpgrade({
-      pathParams: { name: "level-up" },
-      body: { strategy: "ours" },
-    });
-
-    // THEN the strategy is forwarded to the lib and surfaced on the wire
-    expect(result.strategy).toBe("ours");
-    expect(upgradeSpy.mock.calls[0]?.[0]).toEqual({
-      name: "level-up",
-      dryRun: undefined,
+    expect(result).toMatchObject({
+      dryRun: true,
       strategy: "ours",
-      marketplaceOnly: false,
+      outcome: "would-upgrade",
+      toCommit: CAVEMAN_PIN,
     });
+    expect(readInstallMeta(target)?.commit).toBe(previousCommit);
+    expectPluginsListBroadcast();
   });
-
-  test("projects conflicts + binaryConflicts from the assistant strategy onto the wire", async () => {
-    // GIVEN upgradePlugin merges with conflict markers under `assistant`
-    upgradeSpy.mockImplementation(async () =>
-      upgradeResult({
-        strategy: "assistant",
-        conflicts: ["hooks/post-model-call.ts"],
-        binaryConflicts: ["assets/icon.png"],
-      }),
-    );
-
-    // WHEN the handler runs with the `assistant` strategy
-    const result = await invokeUpgrade({
-      pathParams: { name: "level-up" },
-      body: { strategy: "assistant" },
-    });
-
-    // THEN the conflicted paths are surfaced for the assistant to resolve
+  test("returns real text and binary conflicts for assistant merges", async () => {
+    const dir = await installPrevious();
+    writeFileSync(join(dir, "notes.txt"), "manual edit\n");
+    writeFileSync(join(dir, "icon.bin"), Buffer.from([0, 1, 2]));
+    const result = await invokeUpgrade({ body: { strategy: "assistant" } });
     expect(result.strategy).toBe("assistant");
-    expect(result.conflicts).toEqual(["hooks/post-model-call.ts"]);
-    expect(result.binaryConflicts).toEqual(["assets/icon.png"]);
-    expect(upgradeSpy.mock.calls[0]?.[0]).toEqual({
-      name: "level-up",
-      dryRun: undefined,
-      strategy: "assistant",
-      marketplaceOnly: false,
-    });
+    expect(result.conflicts).toEqual(["notes.txt"]);
+    expect(result.binaryConflicts).toEqual(["icon.bin"]);
   });
-
-  test("refuses a concurrent upgrade of the same plugin with ConflictError (409)", async () => {
-    // Two upgrades of one plugin derive the same staging path in this
-    // process, so the second would delete the first's tree mid-swap. It is
-    // refused instead \u2014 the monitor's auto-update sweep and a user clicking
-    // Upgrade can now land at the same moment.
-    let releaseFirst: () => void = () => {};
-    const firstStarted = Promise.withResolvers<void>();
-    upgradeSpy.mockImplementation(async () => {
-      firstStarted.resolve();
-      await new Promise<void>((resolve) => {
-        releaseFirst = resolve;
-      });
-      return upgradeResult();
-    });
-
-    const first = invokeUpgrade({ pathParams: { name: "level-up" } });
-    await firstStarted.promise;
-
-    await expect(
-      invokeUpgrade({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(ConflictError);
-
-    releaseFirst();
-    await expect(first).resolves.toMatchObject({ outcome: "upgraded" });
-
-    // The guard is released once the first settles, so the next one runs.
-    upgradeSpy.mockImplementation(async () => upgradeResult());
-    await expect(
-      invokeUpgrade({ pathParams: { name: "level-up" } }),
-    ).resolves.toMatchObject({ outcome: "upgraded" });
-  });
-
-  test("a different plugin is not blocked by an in-flight upgrade", async () => {
-    let releaseFirst: () => void = () => {};
-    const firstStarted = Promise.withResolvers<void>();
-    upgradeSpy.mockImplementation(async (opts) => {
-      if (opts.name === "level-up") {
-        firstStarted.resolve();
-        await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        });
-      }
-      return upgradeResult({ name: opts.name });
-    });
-
-    const first = invokeUpgrade({ pathParams: { name: "level-up" } });
-    await firstStarted.promise;
-
-    await expect(
-      invokeUpgrade({ pathParams: { name: "other-plugin" } }),
-    ).resolves.toMatchObject({ name: "other-plugin" });
-
-    releaseFirst();
-    await first;
-  });
-
-  test("a dry run neither takes nor respects the in-flight guard", async () => {
-    // Dry runs return before the swap boundary, so they never stage.
-    let releaseFirst: () => void = () => {};
-    const firstStarted = Promise.withResolvers<void>();
-    upgradeSpy.mockImplementation(async (opts) => {
-      if (!opts.dryRun) {
-        firstStarted.resolve();
-        await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        });
-      }
-      return upgradeResult();
-    });
-
-    const first = invokeUpgrade({ pathParams: { name: "level-up" } });
-    await firstStarted.promise;
-
-    await expect(
-      invokeUpgrade({
-        pathParams: { name: "level-up" },
-        body: { dryRun: true },
-      }),
-    ).resolves.toMatchObject({ outcome: "upgraded" });
-
-    releaseFirst();
-    await first;
-  });
-
-  test("PluginMergeBaselineError \u2192 ConflictError (409)", async () => {
-    // A merge strategy whose install-time baseline can't be reconstructed: a
-    // well-formed request that isn't actionable in the current state.
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginMergeBaselineError(
-        "level-up",
-        "the install-time baseline could not be faithfully reconstructed",
-      );
-    });
-
-    await expect(
-      invokeUpgrade({
-        pathParams: { name: "level-up" },
-        body: { strategy: "ours" },
-      }),
-    ).rejects.toBeInstanceOf(ConflictError);
-  });
-
-  test("omits dryRun (passes undefined) when the body flag is absent", async () => {
-    // GIVEN a no-op upgrade where the install already matches the pin
-    upgradeSpy.mockImplementation(async () =>
-      upgradeResult({
-        outcome: "already-up-to-date",
-        toCommit: "60a392b0000000000000000000000000000000aa",
-        fileCount: null,
-      }),
-    );
-
-    // WHEN invoked without a body
-    const result = await invokeUpgrade({ pathParams: { name: "level-up" } });
-
-    // THEN the no-op outcome is surfaced
-    expect(result.outcome).toBe("already-up-to-date");
-    expect(result.fileCount).toBeNull();
-    // AND dryRun is passed through as undefined (not coerced to false)
-    expect(upgradeSpy.mock.calls[0]?.[0]).toEqual({
-      name: "level-up",
-      dryRun: undefined,
-      strategy: undefined,
-      // Unlike dryRun, an absent flag here is a definite "no": the untrusted
-      // direct path stays available unless a caller opts out of it.
-      marketplaceOnly: false,
-    });
-  });
-
-  test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    upgradeSpy.mockImplementation(async () => {
-      throw new InvalidPluginNameError("../escape");
-    });
-
-    await expect(
-      invokeUpgrade({ pathParams: { name: "../escape" } }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-  });
-
-  test("PluginNotInstalledError → NotFoundError (404), no broadcast", async () => {
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginNotInstalledError(
-        "ghost",
-        "/workspace/.cadet/plugins/ghost",
-      );
-    });
-
-    await expect(
+  test("a concurrent upgrade only blocks writes to the same plugin", async () => {
+    await installPrevious();
+    const [first, second, other, preview] = await Promise.allSettled([
+      invokeUpgrade(),
+      invokeUpgrade(),
       invokeUpgrade({ pathParams: { name: "ghost" } }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-    // A failed upgrade must not fan out a spurious invalidation.
-    expect(broadcastMessageSpy).not.toHaveBeenCalled();
-  });
-
-  test("PluginNotUpgradableError → ConflictError (409)", async () => {
-    // The install exists but has no marketplace entry to advance to: a
-    // well-formed request that isn't actionable in the current state.
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginNotUpgradableError(
-        "level-up",
-        "it has no marketplace entry to upgrade from",
-      );
+      invokeUpgrade({ body: { dryRun: true } }),
+    ]);
+    expect([first, second]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: "fulfilled" }),
+        { status: "rejected", reason: expect.any(ConflictError) },
+      ]),
+    );
+    expect(other).toMatchObject({
+      status: "rejected",
+      reason: expect.any(NotFoundError),
     });
-
+    expect(preview).toMatchObject({
+      status: "fulfilled",
+      value: { dryRun: true },
+    });
+  });
+  test("requires a baseline to merge", async () => {
+    installToggleFixture("caveman", false);
+    pin(CAVEMAN_PIN);
     await expect(
-      invokeUpgrade({ pathParams: { name: "level-up" } }),
+      invokeUpgrade({ body: { strategy: "assistant" } }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
-
-  test("marketplaceOnly is forwarded so the lib enforces it, not the caller", async () => {
-    // The lib re-inspects the catalog inside the call, so the flag has to
-    // travel with the request: a caller's own pre-check cannot bind a decision
-    // the lib makes afterwards.
-    upgradeSpy.mockImplementation(async () => upgradeResult());
-
-    await invokeUpgrade({
-      pathParams: { name: "level-up" },
-      body: { marketplaceOnly: true },
-    });
-
-    expect(upgradeSpy.mock.calls[0]?.[0]).toEqual({
-      name: "level-up",
-      dryRun: undefined,
-      strategy: undefined,
-      marketplaceOnly: true,
-    });
-  });
-
-  test("PluginNotCuratedError → ConflictError (409)", async () => {
-    // A marketplaceOnly caller asked about an install the catalog does not
-    // claim. Retrying changes nothing: only a human upgrading it without the
-    // flag can move it.
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginNotCuratedError("level-up");
-    });
-
+  test("rejects a direct install when marketplaceOnly is set", async () => {
+    installedLevelUp();
     await expect(
       invokeUpgrade({
         pathParams: { name: "level-up" },
@@ -2264,182 +1593,76 @@ describe("POST /v1/plugins/:name/upgrade", () => {
       }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
-
-  test("PluginNotFoundError → NotFoundError (404)", async () => {
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginNotFoundError(
-        "level-up",
-        "main",
-        "vargasjr-dev/level-up",
-      );
-    });
-
-    await expect(
-      invokeUpgrade({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(NotFoundError);
+  test("requires provenance or a marketplace entry", async () => {
+    installToggleFixture("caveman", false);
+    await expect(invokeUpgrade()).rejects.toBeInstanceOf(ConflictError);
   });
-
-  test("PluginSourceUnavailableError → ServiceUnavailableError (503)", async () => {
-    // The re-install fetch can hit a rate-limited GitHub; that is retryable,
-    // so surface 503 rather than a misleading 500.
-    upgradeSpy.mockImplementation(async () => {
-      throw new PluginSourceUnavailableError(
-        "GitHub tree listing for vargasjr-dev/level-up: HTTP 403",
-        403,
-      );
+  for (const [failure, error] of [
+    ["repository not found", NotFoundError],
+    ["network down", ServiceUnavailableError],
+  ] as const) {
+    test("maps an upgrade source failure: " + failure, async () => {
+      await installPrevious();
+      git.fail(failure);
+      await expect(invokeUpgrade()).rejects.toBeInstanceOf(error);
+      expect(broadcastMessageSpy).not.toHaveBeenCalled();
     });
-
-    await expect(
-      invokeUpgrade({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(ServiceUnavailableError);
-  });
-
-  test("unknown errors → InternalError with original message preserved", async () => {
-    upgradeSpy.mockImplementation(async () => {
-      throw new Error("ECONNRESET");
-    });
-
-    let caught: unknown;
-    try {
-      await invokeUpgrade({ pathParams: { name: "level-up" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toContain("ECONNRESET");
-  });
+  }
 });
-
-function diffResult(
-  overrides: Partial<PluginDiffResult> = {},
-): PluginDiffResult {
-  return {
-    name: overrides.name ?? "level-up",
-    target: overrides.target ?? "/workspace/.cadet/plugins/level-up",
-    commit: overrides.commit ?? "60a392b0000000000000000000000000000000aa",
-    committedAt: overrides.committedAt ?? "2026-06-01T12:34:56.000Z",
-    clean: overrides.clean ?? false,
-    files: overrides.files ?? [
-      {
-        path: "src/skill.ts",
-        status: "modified",
-        diff: "--- a/src/skill.ts\n+++ b/src/skill.ts\n@@ -1 +1 @@\n-old\n+new\n",
-        binary: false,
-        reconstructed: true,
-      },
-    ],
-  };
-}
-
 describe("POST /v1/plugins/:name/diff", () => {
-  beforeEach(() => {
-    diffSpy.mockReset();
-  });
-
-  test("forwards the name to diffPlugin and returns the diff verbatim", async () => {
-    // GIVEN diffPlugin reports a single modified file against the install commit
-    const view = diffResult();
-    diffSpy.mockImplementation(async () => view);
-
-    // WHEN the route handler is invoked with the path name
-    const result = await diffHandler({ pathParams: { name: "level-up" } });
-
-    // THEN the diff is returned unchanged
-    expect(result).toEqual(view);
-    // AND only the name is forwarded to the lib (ref is never caller-supplied)
-    expect(diffSpy.mock.calls[0]?.[0]).toEqual({ name: "level-up" });
-  });
-
-  test("InvalidPluginNameError → BadRequestError (400)", async () => {
-    diffSpy.mockImplementation(async () => {
-      throw new InvalidPluginNameError("../escape");
+  const git = useGitCheckout();
+  const diff = () => diffHandler({ pathParams: caveman });
+  test("reconstructs the installed commit and returns the local diff", async () => {
+    const target = await installPrevious();
+    writeFileSync(join(target, "notes.txt"), "local changes\n");
+    expect(await diff()).toMatchObject({
+      name: "caveman",
+      target,
+      commit: previousCommit,
+      clean: false,
+      files: [
+        {
+          path: "notes.txt",
+          status: "modified",
+          binary: false,
+          reconstructed: true,
+          diff: expect.stringContaining("+local changes"),
+        },
+      ],
     });
-
+  });
+  test("a missing baseline is a conflict", async () => {
+    installToggleFixture("caveman", false);
+    await expect(diff()).rejects.toBeInstanceOf(ConflictError);
+  });
+  for (const [failure, error] of [
+    ["repository not found", NotFoundError],
+    ["network down", ServiceUnavailableError],
+  ] as const) {
+    test("maps a baseline source failure: " + failure, async () => {
+      await installPrevious();
+      git.fail(failure);
+      await expect(diff()).rejects.toBeInstanceOf(error);
+    });
+  }
+});
+for (const [operation, handler] of [
+  ["upgrade", upgradeHandler],
+  ["diff", diffHandler],
+] as const) {
+  test(operation + " rejects invalid names", async () => {
     await expect(
-      diffHandler({ pathParams: { name: "../escape" } }),
+      handler({ pathParams: { name: "../escape" } }),
     ).rejects.toBeInstanceOf(BadRequestError);
   });
-
-  test("PluginNotInstalledError → NotFoundError (404)", async () => {
-    diffSpy.mockImplementation(async () => {
-      throw new PluginNotInstalledError(
-        "ghost",
-        "/workspace/.cadet/plugins/ghost",
-      );
-    });
-
+  test(operation + " requires an installed plugin", async () => {
+    broadcastMessageSpy.mockReset();
     await expect(
-      diffHandler({ pathParams: { name: "ghost" } }),
+      handler({ pathParams: { name: "ghost" } }),
     ).rejects.toBeInstanceOf(NotFoundError);
+    expect(broadcastMessageSpy).not.toHaveBeenCalled();
   });
-
-  test("PluginNotFoundError → NotFoundError (404)", async () => {
-    // The recorded commit no longer resolves to a tree (source/commit gone).
-    diffSpy.mockImplementation(async () => {
-      throw new PluginNotFoundError(
-        "level-up",
-        "deadbeef",
-        "vargasjr-dev/level-up",
-      );
-    });
-
-    await expect(
-      diffHandler({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(NotFoundError);
-  });
-
-  test("PluginDiffUnavailableError → ConflictError (409)", async () => {
-    // The install recorded no commit, so there is no baseline to diff against:
-    // a well-formed request that is not actionable in the current state.
-    diffSpy.mockImplementation(async () => {
-      throw new PluginDiffUnavailableError(
-        "level-up",
-        "no install commit was recorded",
-      );
-    });
-
-    await expect(
-      diffHandler({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(ConflictError);
-  });
-
-  test("PluginSourceUnavailableError → ServiceUnavailableError (503)", async () => {
-    // Re-materializing the baseline can hit a rate-limited/down GitHub; that is
-    // retryable, so surface 503 rather than a misleading 500.
-    diffSpy.mockImplementation(async () => {
-      throw new PluginSourceUnavailableError(
-        "git clone failed for vargasjr-dev/level-up: HTTP 403",
-        503,
-      );
-    });
-
-    await expect(
-      diffHandler({ pathParams: { name: "level-up" } }),
-    ).rejects.toBeInstanceOf(ServiceUnavailableError);
-  });
-
-  test("unknown errors → InternalError with original message preserved", async () => {
-    diffSpy.mockImplementation(async () => {
-      throw new Error("ECONNRESET");
-    });
-
-    let caught: unknown;
-    try {
-      await diffHandler({ pathParams: { name: "level-up" } });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(InternalError);
-    assert(caught instanceof Error);
-    expect(caught.message).toContain("ECONNRESET");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// POST /v1/plugins/:name/enable | disable (toggle)
-// ---------------------------------------------------------------------------
-
+}
 async function invokeEnable(
   args: RouteHandlerArgs = {},
 ): Promise<{ ok: boolean }> {

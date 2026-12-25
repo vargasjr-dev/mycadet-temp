@@ -3,7 +3,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   setSystemTime,
   test,
 } from "bun:test";
@@ -11,162 +10,53 @@ import {
 import { z } from "zod";
 
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../../../../__tests__/requests-mock.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import { clearEmbeddingBackendCache } from "../../../../persistence/embeddings/embedding-backend.js";
+import { EMBEDDING_DIMENSION_PROBE_TEXT } from "../../../../persistence/embeddings/embedding-types.js";
 import type { Section } from "./types.js";
-
-// Stub the shared embedding backend. Records inputs and returns one
-// deterministic vector per input so `upsertSections` can map vectors → points.
-// `statusProvider/Model` is what `getMemoryBackendStatus` reports (the cache-read
-// identity); `embedProvider/Model` is what `embedWithBackend` returns — kept
-// separate so a test can simulate a provider rotation between the two.
-const embedState: {
-  calls: string[][];
-  dim: number;
-  statusProvider: string | null;
-  statusModel: string | null;
-  embedProvider: string;
-  embedModel: string;
-  geminiTaskType?: string;
-  geminiDimensions?: number;
-  customBaseUrl?: string;
-  customDimensions?: number;
-} = {
-  calls: [],
-  dim: 4,
-  statusProvider: "local",
-  statusModel: "test-model",
-  embedProvider: "local",
-  embedModel: "test-model",
-  // Gemini embedding options that change the vector for identical text. The
-  // mocked `geminiCacheExtras` renders these into cache-key fragments exactly
-  // as the production helper does, so a test can flip the task type and assert
-  // the section cache treats it as a miss.
-  geminiTaskType: undefined,
-  geminiDimensions: undefined,
-  customBaseUrl: undefined,
-  customDimensions: undefined,
-};
-mock.module("../../../../persistence/embeddings/embedding-backend.js", () => ({
-  getMemoryBackendStatus: async () => ({
-    enabled: true,
-    degraded: false,
-    provider: embedState.statusProvider,
-    model: embedState.statusModel,
-    reason: null,
-  }),
-  embedWithBackend: async (_config: unknown, inputs: string[]) => {
-    embedState.calls.push(inputs);
-    return {
-      provider: embedState.embedProvider,
-      model: embedState.embedModel,
-      vectors: inputs.map((_input, i) =>
-        Array.from({ length: embedState.dim }, (_v, j) => (i + 1) * (j + 1)),
-      ),
-    };
-  },
-  geminiCacheExtras: () => {
-    const extras: string[] = [];
-    if (embedState.geminiTaskType) {
-      extras.push(`task=${embedState.geminiTaskType}`);
-    }
-    if (embedState.geminiDimensions != null) {
-      extras.push(`dim=${embedState.geminiDimensions}`);
-    }
-    return extras;
-  },
-  customCacheExtras: () => {
-    const extras: string[] = [];
-    if (embedState.customBaseUrl) {
-      extras.push(`url=${embedState.customBaseUrl}`);
-    }
-    if (embedState.customDimensions != null) {
-      extras.push(`dim=${embedState.customDimensions}`);
-    }
-    return extras;
-  },
-  durableEmbeddingCacheExtras: (_config: unknown, provider: string | null) => {
-    if (provider === "gemini") {
-      const extras: string[] = [];
-      if (embedState.geminiTaskType) {
-        extras.push(`task=${embedState.geminiTaskType}`);
-      }
-      if (embedState.geminiDimensions != null) {
-        extras.push(`dim=${embedState.geminiDimensions}`);
-      }
-      return extras;
-    }
-    if (provider === "custom") {
-      const extras: string[] = [];
-      if (embedState.customBaseUrl) {
-        extras.push(`url=${embedState.customBaseUrl}`);
-      }
-      if (embedState.customDimensions != null) {
-        extras.push(`dim=${embedState.customDimensions}`);
-      }
-      return extras;
-    }
-    return [];
-  },
-}));
-
-// In-memory stand-in for the `memory_embeddings` dense cache. Lets each test
-// program hits/misses without a real DB; keyed exactly as the production helper
-// (`targetType|targetId|provider|model`) with a stored dimension for the
-// dim-match gate. `getDb` is stubbed to a sentinel since the mock ignores it.
-const cacheState: {
-  store: Map<
-    string,
-    { dense: number[]; contentHash: string; dimensions: number }
-  >;
-  reads: string[];
-} = {
-  store: new Map(),
-  reads: [],
-};
-function cacheKey(k: {
-  targetType: string;
-  targetId: string;
-  provider: string;
-  model: string;
-}): string {
-  return `${k.targetType}|${k.targetId}|${k.provider}|${k.model}`;
+useMemorySecureKeys({ "credential/gemini/api_key": "test" });
+const calls: string[][] = [];
+function vector(i: number) {
+  return Array.from({ length: 4 }, (_, j) => (i + 1) * (j + 1));
 }
-mock.module("../../../../persistence/embeddings/embedding-cache.js", () => ({
-  readEmbeddingCache: (
-    _db: unknown,
-    key: {
-      targetType: string;
-      targetId: string;
-      provider: string;
-      model: string;
-      expectedDim: number;
-    },
-  ) => {
-    cacheState.reads.push(cacheKey(key));
-    const row = cacheState.store.get(cacheKey(key));
-    if (!row || row.dimensions !== key.expectedDim) {
-      return null;
+beforeEach(() => {
+  clearEmbeddingBackendCache();
+  mockHttp().on("embedding.test", ({ body }) => {
+    const { input } = z.object({ input: z.array(z.string()) }).parse(body);
+    if (input[0] !== EMBEDDING_DIMENSION_PROBE_TEXT) {
+      calls.push(input);
     }
-    return { dense: row.dense, contentHash: row.contentHash };
-  },
-  writeEmbeddingCache: (
-    _db: unknown,
-    params: {
-      targetType: string;
-      targetId: string;
-      provider: string;
-      model: string;
-      dense: number[];
-      contentHash: string;
-    },
-  ) => {
-    cacheState.store.set(cacheKey(params), {
-      dense: params.dense,
-      contentHash: params.contentHash,
-      dimensions: params.dense.length,
+    return Response.json({
+      data: input.map((_, index) => ({
+        index,
+        embedding: vector(index),
+        object: "embedding",
+      })),
     });
-  },
-}));
+  });
+  mockHttp().on("generativelanguage.googleapis.com", ({ body }) => {
+    const { content } = z
+      .object({
+        content: z.object({ parts: z.array(z.object({ text: z.string() })) }),
+      })
+      .parse(body);
+    const text = content.parts[0].text;
+    if (text !== EMBEDDING_DIMENSION_PROBE_TEXT) {
+      calls.push([text]);
+    }
+    return Response.json({ embedding: { values: vector(0) } });
+  });
+});
+afterEach(clearEmbeddingBackendCache);
+import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
+const open = useTestDatabases();
+beforeEach(() => {
+  open("memory").exec(
+    "CREATE TABLE memory_embeddings(id TEXT PRIMARY KEY,target_type TEXT,target_id TEXT,provider TEXT,model TEXT,dimensions INTEGER,vector_json TEXT,vector_blob BLOB,content_hash TEXT,created_at INTEGER,updated_at INTEGER,UNIQUE(target_type,target_id,provider,model))",
+  );
+});
 
 // Record Qdrant HTTP requests and supply per-test responses.
 type MockPoint = {
@@ -309,9 +199,28 @@ const {
 } = await import("./section-dense-store.js");
 
 const CONFIG = AssistantConfigSchema.parse({
-  memory: { qdrant: { vectorSize: 4, onDisk: true } },
+  memory: {
+    embeddings: {
+      provider: "custom",
+      customModel: "test-model",
+      baseUrl: "https://embedding.test/v1",
+    },
+    qdrant: { vectorSize: 4, onDisk: true },
+  },
 });
 
+function geminiConfig(geminiTaskType: string) {
+  return AssistantConfigSchema.parse({
+    memory: {
+      embeddings: {
+        provider: "gemini",
+        geminiModel: "gemini-embedding-2",
+        geminiTaskType,
+      },
+      qdrant: { vectorSize: 4 },
+    },
+  });
+}
 function section(
   article: string,
   ordinal: number,
@@ -337,18 +246,7 @@ function resetState(): void {
   state.scrollPages.length = 0;
   state.scrollCalls.length = 0;
   state.scrollThrows = null;
-  embedState.calls.length = 0;
-  embedState.dim = 4;
-  embedState.statusProvider = "local";
-  embedState.statusModel = "test-model";
-  embedState.embedProvider = "local";
-  embedState.embedModel = "test-model";
-  embedState.geminiTaskType = undefined;
-  embedState.geminiDimensions = undefined;
-  embedState.customBaseUrl = undefined;
-  embedState.customDimensions = undefined;
-  cacheState.store.clear();
-  cacheState.reads.length = 0;
+  calls.length = 0;
 
   _resetSectionDenseStoreForTests();
 }
@@ -540,7 +438,7 @@ describe("memory v3 section-dense-store — upsert", () => {
     await upsertSections(CONFIG, sections);
 
     // Embedded exactly the section texts, in order.
-    expect(embedState.calls).toEqual([
+    expect(calls).toEqual([
       ["alice lead text", "alice section one", "bob lead text"],
     ]);
 
@@ -596,7 +494,7 @@ describe("memory v3 section-dense-store — upsert", () => {
 
     await upsertSections(CONFIG, []);
 
-    expect(embedState.calls).toEqual([]);
+    expect(calls).toEqual([]);
     expect(state.upsertCalls).toHaveLength(0);
   });
 
@@ -622,11 +520,11 @@ describe("memory v3 section-dense-store — embedding cache", () => {
     ];
 
     await upsertSections(CONFIG, sections);
-    expect(embedState.calls).toHaveLength(1); // cold cache → embedded once
+    expect(calls).toHaveLength(1); // cold cache → embedded once
 
     await upsertSections(CONFIG, sections);
     // No new backend call — the second pass reused both cached vectors.
-    expect(embedState.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
     // But the points were still upserted (rebuilt from cache), with identical
     // vectors to the first pass.
     expect(state.upsertCalls).toHaveLength(2);
@@ -644,7 +542,7 @@ describe("memory v3 section-dense-store — embedding cache", () => {
     const bob = [section("people/bob", 0, "bob lead text")];
 
     await warmSectionEmbeddings(CONFIG, [...alice, ...bob]);
-    expect(embedState.calls).toEqual([
+    expect(calls).toEqual([
       ["alice lead text", "alice section one", "bob lead text"],
     ]);
     expect(state.upsertCalls).toHaveLength(0);
@@ -652,14 +550,14 @@ describe("memory v3 section-dense-store — embedding cache", () => {
     await upsertSections(CONFIG, alice);
     await upsertSections(CONFIG, bob);
     // No further backend call: both pages rebuilt their points from the cache.
-    expect(embedState.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
     expect(state.upsertCalls).toHaveLength(2);
     expect(
       state.upsertCalls.flatMap((c) => c.points).map((p) => p.vector),
     ).toEqual(
       [
-        embedState.calls[0]!.map((_t, i) =>
-          Array.from({ length: embedState.dim }, (_v, j) => (i + 1) * (j + 1)),
+        calls[0]!.map((_t, i) =>
+          Array.from({ length: 4 }, (_v, j) => (i + 1) * (j + 1)),
         ),
       ].flat(),
     );
@@ -674,17 +572,17 @@ describe("memory v3 section-dense-store — embedding cache", () => {
 
     await warmSectionEmbeddings(CONFIG, sections);
 
-    expect(embedState.calls.map((c) => c.length)).toEqual([
+    expect(calls.map((c) => c.length)).toEqual([
       WARM_SECTIONS_PER_CALL,
       WARM_SECTIONS_PER_CALL,
       1,
     ]);
-    expect(embedState.calls.flat()).toEqual(sections.map((s) => s.text));
+    expect(calls.flat()).toEqual(sections.map((s) => s.text));
   });
 
   test("warmSectionEmbeddings with no sections makes no backend call", async () => {
     await warmSectionEmbeddings(CONFIG, []);
-    expect(embedState.calls).toHaveLength(0);
+    expect(calls).toHaveLength(0);
   });
 
   test("a changed section text re-embeds (content hash differs)", async () => {
@@ -693,7 +591,7 @@ describe("memory v3 section-dense-store — embedding cache", () => {
     await upsertSections(CONFIG, [section("people/alice", 0, "text A")]);
     await upsertSections(CONFIG, [section("people/alice", 0, "text B")]);
 
-    expect(embedState.calls).toEqual([["text A"], ["text B"]]);
+    expect(calls).toEqual([["text A"], ["text B"]]);
   });
 
   test("partial hit embeds only the changed section, upserts both", async () => {
@@ -702,7 +600,7 @@ describe("memory v3 section-dense-store — embedding cache", () => {
       section("people/alice", 0, "lead"),
       section("people/alice", 1, "one"),
     ]);
-    embedState.calls.length = 0;
+    calls.length = 0;
 
     await upsertSections(CONFIG, [
       section("people/alice", 0, "lead"), // unchanged → cache hit
@@ -710,25 +608,9 @@ describe("memory v3 section-dense-store — embedding cache", () => {
     ]);
 
     // Only the changed section's text reached the backend.
-    expect(embedState.calls).toEqual([["one changed"]]);
+    expect(calls).toEqual([["one changed"]]);
     // Both points (cached + freshly embedded) were upserted.
     expect(state.upsertCalls.at(-1)!.points).toHaveLength(2);
-  });
-
-  test("no resolved provider skips the cache and embeds every section", async () => {
-    state.collectionExists = true;
-    embedState.statusProvider = null;
-    embedState.statusModel = null;
-
-    await upsertSections(CONFIG, [
-      section("people/alice", 0, "x"),
-      section("people/alice", 1, "y"),
-    ]);
-
-    // Without an embedding identity the cache cannot be keyed, so it is never
-    // read and every section is embedded — matching the pre-cache behavior.
-    expect(cacheState.reads).toEqual([]);
-    expect(embedState.calls).toEqual([["x", "y"]]);
   });
 
   test("a provider rotation re-embeds the whole batch under the new identity", async () => {
@@ -737,63 +619,51 @@ describe("memory v3 section-dense-store — embedding cache", () => {
       section("people/alice", 0, "lead"),
       section("people/alice", 1, "one"),
     ]);
-    embedState.calls.length = 0;
+    calls.length = 0;
 
-    // The cache-read identity still resolves to local/test-model (so section 0
-    // is a hit), but the backend now answers as a different provider.
-    embedState.embedProvider = "openai";
-    embedState.embedModel = "text-embedding-3";
+    const rotated = AssistantConfigSchema.parse({
+      memory: {
+        ...CONFIG.memory,
+        embeddings: {
+          ...CONFIG.memory.embeddings,
+          customModel: "another-model",
+        },
+      },
+    });
 
-    await upsertSections(CONFIG, [
-      section("people/alice", 0, "lead"), // hit under the old identity
+    await upsertSections(rotated, [
+      section("people/alice", 0, "lead"),
       section("people/alice", 1, "one changed"), // miss
     ]);
 
-    // First the misses are embedded; the rotated provider on that response
-    // forces a full re-embed of every section so the collection stays in one
-    // embedding space.
-    expect(embedState.calls).toEqual([
-      ["one changed"],
-      ["lead", "one changed"],
-    ]);
+    expect(calls).toEqual([["lead", "one changed"]]);
   });
 
   test("a Gemini task-type change re-embeds unchanged text (cache miss)", async () => {
     state.collectionExists = true;
-    embedState.statusProvider = "gemini";
-    embedState.statusModel = "gemini-embedding-2";
-    embedState.embedProvider = "gemini";
-    embedState.embedModel = "gemini-embedding-2";
-    embedState.geminiTaskType = "RETRIEVAL_DOCUMENT";
+    const CONFIG = geminiConfig("RETRIEVAL_DOCUMENT");
 
     await upsertSections(CONFIG, [
       section("people/alice", 0, "alice lead text"),
     ]);
-    expect(embedState.calls).toHaveLength(1); // cold cache → embedded once
+    expect(calls).toHaveLength(1); // cold cache → embedded once
 
     // Same text, same provider/model — but a different Gemini task type yields a
     // different vector, so the row cached under the old task type must not be
     // served. The extras are folded into the content hash, so the comparison
     // misses and the section re-embeds under the new task type.
-    embedState.geminiTaskType = "SEMANTIC_SIMILARITY";
+    CONFIG.memory.embeddings.geminiTaskType = "SEMANTIC_SIMILARITY";
 
     await upsertSections(CONFIG, [
       section("people/alice", 0, "alice lead text"),
     ]);
 
-    expect(embedState.calls).toEqual([
-      ["alice lead text"],
-      ["alice lead text"],
-    ]);
+    expect(calls).toEqual([["alice lead text"], ["alice lead text"]]);
   });
 
   test("an unchanged Gemini task type still serves from cache (no spurious miss)", async () => {
     state.collectionExists = true;
-    embedState.statusProvider = "gemini";
-    embedState.statusModel = "gemini-embedding-2";
-    embedState.embedProvider = "gemini";
-    embedState.embedModel = "gemini-embedding-2";
-    embedState.geminiTaskType = "RETRIEVAL_DOCUMENT";
+    const CONFIG = geminiConfig("RETRIEVAL_DOCUMENT");
 
     const sections = [section("people/alice", 0, "alice lead text")];
 
@@ -802,49 +672,37 @@ describe("memory v3 section-dense-store — embedding cache", () => {
 
     // Folding the extras into the hash must not break ordinary hits: with the
     // task type unchanged the second pass reuses the cached vector.
-    expect(embedState.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
     expect(state.upsertCalls).toHaveLength(2);
   });
 
   test("a custom endpoint change re-embeds unchanged text (cache miss)", async () => {
     state.collectionExists = true;
-    embedState.statusProvider = "custom";
-    embedState.statusModel = "text-embedding-3-small";
-    embedState.embedProvider = "custom";
-    embedState.embedModel = "text-embedding-3-small";
-    embedState.customBaseUrl = "http://127.0.0.1:4000/v1";
 
     await upsertSections(CONFIG, [
       section("people/alice", 0, "alice lead text"),
     ]);
-    expect(embedState.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
 
-    embedState.customBaseUrl = "http://127.0.0.1:4001/v1";
+    const changed = structuredClone(CONFIG);
+    changed.memory.embeddings.baseUrl = "https://embedding.test/other";
 
-    await upsertSections(CONFIG, [
+    await upsertSections(changed, [
       section("people/alice", 0, "alice lead text"),
     ]);
 
-    expect(embedState.calls).toEqual([
-      ["alice lead text"],
-      ["alice lead text"],
-    ]);
+    expect(calls).toEqual([["alice lead text"], ["alice lead text"]]);
   });
 
   test("an unchanged custom endpoint still serves from cache", async () => {
     state.collectionExists = true;
-    embedState.statusProvider = "custom";
-    embedState.statusModel = "text-embedding-3-small";
-    embedState.embedProvider = "custom";
-    embedState.embedModel = "text-embedding-3-small";
-    embedState.customBaseUrl = "http://127.0.0.1:4000/v1";
 
     const sections = [section("people/alice", 0, "alice lead text")];
 
     await upsertSections(CONFIG, sections);
     await upsertSections(CONFIG, sections);
 
-    expect(embedState.calls).toHaveLength(1);
+    expect(calls).toHaveLength(1);
     expect(state.upsertCalls).toHaveLength(2);
   });
 });

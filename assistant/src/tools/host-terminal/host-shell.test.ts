@@ -46,39 +46,10 @@ setHubClientsForTesting({
   listClientsByCapability: () => [],
 });
 
-type RegisteredTool = {
-  id: string;
-  toolName: string;
-  conversationId: string;
-  command: string;
-  startedAt: number;
-  cronRunId?: string;
-  cancel: (reason?: string) => void;
-};
-
-let latestRegistered: RegisteredTool | undefined;
-const mockRegisterBackgroundTool = mock((entry: RegisteredTool) => {
-  latestRegistered = entry;
-  registrations.push(entry);
-});
-const mockRemoveBackgroundTool = mock(() => {});
-let bgIdCounter = 0;
-const mockGenerateBackgroundToolId = mock(
-  () => `bg-test-${String(++bgIdCounter).padStart(4, "0")}`,
-);
-const mockIsBackgroundToolLimitReached = mock(() => false);
-
-const registrations: RegisteredTool[] = [];
-mock.module("../background-tool-registry.js", () => ({
-  registerBackgroundTool: mockRegisterBackgroundTool,
-  removeBackgroundTool: mockRemoveBackgroundTool,
-  recordCompletedBackgroundTool: () => {},
-  generateBackgroundToolId: mockGenerateBackgroundToolId,
-  isBackgroundToolLimitReached: mockIsBackgroundToolLimitReached,
-  MAX_BACKGROUND_TOOLS: 20,
-  CONVERSATION_ABORT_REASON: "conversation_user_abort",
-}));
-
+import {
+  _clearRegistryForTesting,
+  listBackgroundTools,
+} from "../background-tool-registry.js";
 // Background tests drive a fake child process. The execution suite uses real spawn.
 type FakeChild = EventEmitter & {
   pid: number | undefined;
@@ -195,16 +166,11 @@ function deferred<T>() {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  bgIdCounter = 0;
+  _clearRegistryForTesting();
   broadcasts.length = 0;
-  latestRegistered = undefined;
+
   mockWakeAgentForOpportunity.mockClear();
   mockBroadcastMessage.mockClear();
-  mockRegisterBackgroundTool.mockClear();
-  mockRemoveBackgroundTool.mockClear();
-  mockGenerateBackgroundToolId.mockClear();
-  mockIsBackgroundToolLimitReached.mockClear();
-  mockIsBackgroundToolLimitReached.mockReturnValue(false);
   latestChild = undefined;
   mockProxyAvailable = false;
   mockProxyRequestImpl = () => Promise.resolve({ content: "", isError: false });
@@ -251,7 +217,7 @@ describe("host_bash background lifecycle events — proxy path", () => {
     expect(started).toHaveLength(1);
     expect(started[0]).toMatchObject({
       type: "background_tool_started",
-      id: "bg-test-0001",
+      id: expect.stringMatching(/^bg-[a-f0-9]{8}$/),
       toolName: "host_bash",
       conversationId: "conv-xyz",
       command: "echo bg-proxy",
@@ -262,7 +228,7 @@ describe("host_bash background lifecycle events — proxy path", () => {
     expect(completed).toHaveLength(1);
     expect(completed[0]).toMatchObject({
       type: "background_tool_completed",
-      id: "bg-test-0001",
+      id: started[0]!.id,
       conversationId: "conv-xyz",
       status: "completed",
       output: "proxy output",
@@ -323,8 +289,8 @@ describe("host_bash background lifecycle events — proxy path", () => {
     expect(completedEvents()).toHaveLength(0);
 
     // Cancel via the registry callback, then let request() resolve.
-    expect(latestRegistered).toBeDefined();
-    latestRegistered!.cancel("user cancelled");
+    expect(listBackgroundTools()[0]).toBeDefined();
+    listBackgroundTools()[0]!.cancel("user cancelled");
     d.resolve({ content: "Aborted", isError: true });
     await flush();
 
@@ -352,7 +318,7 @@ describe("host_bash background lifecycle events — direct spawn path", () => {
     expect(started).toHaveLength(1);
     expect(started[0]).toMatchObject({
       type: "background_tool_started",
-      id: "bg-test-0001",
+      id: expect.stringMatching(/^bg-[a-f0-9]{8}$/),
       toolName: "host_bash",
       conversationId: "conv-xyz",
       command: "echo bg-local",
@@ -367,7 +333,7 @@ describe("host_bash background lifecycle events — direct spawn path", () => {
     expect(completed).toHaveLength(1);
     expect(completed[0]).toMatchObject({
       type: "background_tool_completed",
-      id: "bg-test-0001",
+      id: started[0]!.id,
       status: "completed",
       exitCode: 0,
     });
@@ -411,11 +377,11 @@ describe("host_bash background lifecycle events — direct spawn path", () => {
     );
 
     expect(startedEvents()).toHaveLength(1);
-    expect(latestRegistered).toBeDefined();
+    expect(listBackgroundTools()[0]).toBeDefined();
 
     // Avoid signalling a real process group; force the child.kill() fallback.
     latestChild!.pid = undefined;
-    latestRegistered!.cancel("user cancelled");
+    listBackgroundTools()[0]!.cancel("user cancelled");
     // A cancel SIGKILLs the child, which then closes with a null exit code.
     latestChild!.emit("close", null);
     await flush();
@@ -488,15 +454,10 @@ function setupMockProxy(result: ToolExecutionResult) {
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
-  bgIdCounter = 0;
+  _clearRegistryForTesting();
   mockWakeAgentForOpportunity.mockClear();
-  mockRegisterBackgroundTool.mockClear();
-  mockRemoveBackgroundTool.mockClear();
-  mockGenerateBackgroundToolId.mockClear();
-  mockIsBackgroundToolLimitReached.mockClear();
-  mockIsBackgroundToolLimitReached.mockReturnValue(false);
   latestChild = undefined;
-  registrations.length = 0;
+
   mockProxyAvailable = false;
   mockProxyRequestImpl = () => Promise.resolve({ content: "", isError: false });
 });
@@ -519,7 +480,7 @@ describe("host_bash background mode — proxy path", () => {
       { command: "sleep 30", background: true },
       makeBgContext(),
     );
-    registrations[0]!.cancel("conversation_user_abort");
+    listBackgroundTools()[0]!.cancel("conversation_user_abort");
     pending.resolve({ content: "Aborted", isError: true });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
@@ -544,12 +505,12 @@ describe("host_bash background mode — proxy path", () => {
           context,
         );
         context.cronRunId = "cron-run-later";
-        const ownedCommand = mockRegisterBackgroundTool.mock.calls[0]![0];
+        const ownedCommand = listBackgroundTools()[0]!;
         expect(ownedCommand.cronRunId).toBe(cronRunId ?? undefined);
         const cancelled =
           outcome === "cancelled" || outcome === "cancelled-rejection";
         if (cancelled) {
-          const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
+          const registered = listBackgroundTools()[0]!;
           registered.cancel();
         }
         if (outcome === "rejected" || outcome === "cancelled-rejection") {
@@ -594,7 +555,9 @@ describe("host_bash background mode — proxy path", () => {
       content: "proxy output",
       isError: false,
     };
-    setupMockProxy(proxyResult);
+    mockProxyAvailable = true;
+    const pending = Promise.withResolvers<ToolExecutionResult>();
+    mockProxyRequestImpl = () => pending.promise;
 
     const ctx = makeBgContext({});
 
@@ -603,11 +566,13 @@ describe("host_bash background mode — proxy path", () => {
       ctx,
     );
 
-    expect(mockRegisterBackgroundTool).toHaveBeenCalledTimes(1);
-    const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
+    expect(listBackgroundTools()).toHaveLength(1);
+    const registered = listBackgroundTools()[0]!;
     expect(registered.toolName).toBe("host_bash");
     expect(registered.conversationId).toBe("conv-xyz");
     expect(registered.command).toBe("echo bg-proxy");
+    pending.resolve(proxyResult);
+    await flush();
   });
 
   test("calls wakeAgentForOpportunity on proxy success", async () => {
@@ -632,7 +597,7 @@ describe("host_bash background mode — proxy path", () => {
     const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
     expect(wakeCall.conversationId).toBe("conv-xyz");
     expect(wakeCall.hint).toBe(
-      "Background host command completed (id=bg-test-0001):",
+      "Background host command completed (id=" + startedEvents()[0]!.id + "):",
     );
     expect(wakeCall.persistTriggerAsEvent).toBe(true);
     // Command output is fenced as untrusted output, not inlined in the hint.
@@ -659,7 +624,7 @@ describe("host_bash background mode — proxy path", () => {
         completedAt: z.number(),
       })
       .parse(wakeCall.backgroundToolCompletion);
-    expect(completion.id).toBe("bg-test-0001");
+    expect(completion.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(completion.status).toBe("completed");
     expect(completion.exitCode).toBeNull();
   });
@@ -729,8 +694,7 @@ describe("host_bash background mode — proxy path", () => {
     // Flush microtasks
     await new Promise((r) => setTimeout(r, 10));
 
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledTimes(1);
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledWith(parsed.id);
+    expect(listBackgroundTools().some((t) => t.id === parsed.id)).toBe(false);
   });
 });
 
@@ -744,7 +708,7 @@ describe("host_bash background mode — direct execution path", () => {
       { command: "sleep 30", background: true },
       makeBgContext(),
     );
-    registrations[0]!.cancel("conversation_user_abort");
+    listBackgroundTools()[0]!.cancel("conversation_user_abort");
     latestChild!.emit("close", null, "SIGKILL");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
@@ -764,10 +728,10 @@ describe("host_bash background mode — direct execution path", () => {
           context,
         );
         context.cronRunId = "cron-run-later";
-        const ownedCommand = mockRegisterBackgroundTool.mock.calls[0]![0];
+        const ownedCommand = listBackgroundTools()[0]!;
         expect(ownedCommand.cronRunId).toBe(cronRunId ?? undefined);
         if (outcome === "cancelled") {
-          const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
+          const registered = listBackgroundTools()[0]!;
           registered.cancel();
         }
         if (outcome === "spawn-error") {
@@ -809,8 +773,8 @@ describe("host_bash background mode — direct execution path", () => {
       ctx,
     );
 
-    expect(mockRegisterBackgroundTool).toHaveBeenCalledTimes(1);
-    const registered = mockRegisterBackgroundTool.mock.calls[0]![0];
+    expect(listBackgroundTools()).toHaveLength(1);
+    const registered = listBackgroundTools()[0]!;
     expect(registered.toolName).toBe("host_bash");
     expect(registered.conversationId).toBe("conv-xyz");
     expect(registered.command).toBe("echo bg-local");
@@ -860,7 +824,7 @@ describe("host_bash background mode — direct execution path", () => {
         completedAt: z.number(),
       })
       .parse(wakeCall.backgroundToolCompletion);
-    expect(completion.id).toBe("bg-test-0001");
+    expect(completion.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(completion.status).toBe("completed");
     expect(completion.exitCode).toBe(0);
   });
@@ -916,8 +880,7 @@ describe("host_bash background mode — direct execution path", () => {
 
     await new Promise((r) => setTimeout(r, 10));
 
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledTimes(1);
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledWith(parsed.id);
+    expect(listBackgroundTools().some((t) => t.id === parsed.id)).toBe(false);
   });
 
   test("removes background tool from registry on spawn error", async () => {
@@ -934,8 +897,7 @@ describe("host_bash background mode — direct execution path", () => {
 
     await new Promise((r) => setTimeout(r, 10));
 
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledTimes(1);
-    expect(mockRemoveBackgroundTool).toHaveBeenCalledWith(parsed.id);
+    expect(listBackgroundTools().some((t) => t.id === parsed.id)).toBe(false);
   });
 });
 

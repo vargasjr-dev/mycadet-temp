@@ -12,15 +12,7 @@
  * - Voice webhook TwiML relay URL generation
  * - Handler-level idempotency concurrency (concurrent duplicates, failure-retry)
  */
-import {
-  afterAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
@@ -37,75 +29,12 @@ import { generateStreamTwiML } from "./twilio-routes.js";
 
 const mockSecureKeyStore = useMemorySecureKeys();
 let mockAvailableNumbers = [{ phoneNumber: "+15556667777" }];
-let mockProvisionedNumber = { phoneNumber: "+15556667777" };
-let updatePhoneNumberWebhookCalls: Array<{
-  accountSid: string;
-  authToken: string;
-  phoneNumber: string;
-  urls: {
-    voiceUrl: string;
-    statusCallbackUrl: string;
-  };
-}> = [];
+let webhooks: URLSearchParams[] = [];
 let mockTwilioApiValidationStatus = 200;
 let mockTwilioApiValidationBody = JSON.stringify({ sid: "AC_test" });
 const originalFetch = globalThis.fetch;
 
-const twilioConfigSchema = z.object({
-  accountSid: z.string().optional(),
-  phoneNumber: z.string().optional(),
-});
-
-function readMockTwilioAccountSid(): string | undefined {
-  return (
-    twilioConfigSchema.parse(loadRawConfig().twilio ?? {}).accountSid ??
-    mockSecureKeyStore[credentialKey("twilio", "account_sid")]
-  );
-}
-
-function readMockTwilioAuthToken(): string | undefined {
-  return mockSecureKeyStore[credentialKey("twilio", "auth_token")];
-}
-
 const gateway = useGatewayRequests();
-
-mock.module("./twilio-rest.js", () => ({
-  fetchMessageStatus: async () => ({ status: "delivered" }),
-  getPhoneNumberSid: async () => "PN_test",
-  getTwilioCredentials: () => ({
-    accountSid: readMockTwilioAccountSid() ?? "",
-    authToken: readMockTwilioAuthToken() ?? "",
-  }),
-  hasTwilioCredentials: () =>
-    Boolean(readMockTwilioAccountSid() && readMockTwilioAuthToken()),
-  listIncomingPhoneNumbers: async () => [],
-  provisionPhoneNumber: async (
-    _accountSid: string,
-    _authToken: string,
-    phoneNumber: string,
-  ) => ({
-    ...mockProvisionedNumber,
-    phoneNumber,
-  }),
-  releasePhoneNumber: async () => {},
-  searchAvailableNumbers: async () => mockAvailableNumbers,
-  updatePhoneNumberWebhooks: async (
-    accountSid: string,
-    authToken: string,
-    phoneNumber: string,
-    urls: {
-      voiceUrl: string;
-      statusCallbackUrl: string;
-    },
-  ) => {
-    updatePhoneNumberWebhookCalls.push({
-      accountSid,
-      authToken,
-      phoneNumber,
-      urls,
-    });
-  },
-}));
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -250,8 +179,8 @@ describe("twilio webhook routes", () => {
       [credentialKey("twilio", "auth_token")]: "test-auth-token",
     });
     mockAvailableNumbers = [{ phoneNumber: "+15556667777" }];
-    mockProvisionedNumber = { phoneNumber: "+15556667777" };
-    updatePhoneNumberWebhookCalls = [];
+
+    webhooks = [];
     mockTwilioApiValidationStatus = 200;
     mockTwilioApiValidationBody = JSON.stringify({ sid: "AC_validated" });
 
@@ -271,6 +200,38 @@ describe("twilio webhook routes", () => {
               : url.url;
 
         if (urlStr.startsWith("https://api.twilio.com/")) {
+          const parsed = new URL(urlStr);
+          const form = new URLSearchParams(String(init?.body ?? ""));
+          function number(phone_number: string) {
+            return {
+              phone_number,
+              friendly_name: "Test",
+              capabilities: { voice: true },
+              sid: "PN_test",
+            };
+          }
+          if (parsed.pathname.includes("/AvailablePhoneNumbers/")) {
+            return Response.json({
+              available_phone_numbers: mockAvailableNumbers.map((n) =>
+                number(n.phoneNumber),
+              ),
+            });
+          }
+          if (parsed.pathname.endsWith("/IncomingPhoneNumbers.json")) {
+            if (init?.method === "POST") {
+              return Response.json(number(form.get("PhoneNumber")!));
+            }
+            const requested = parsed.searchParams.get("PhoneNumber");
+            return Response.json({
+              incoming_phone_numbers: requested ? [number(requested)] : [],
+            });
+          }
+          if (
+            parsed.pathname.endsWith("/IncomingPhoneNumbers/PN_test.json") &&
+            init?.method === "POST"
+          ) {
+            webhooks.push(form);
+          }
           return new Response(mockTwilioApiValidationBody, {
             status: mockTwilioApiValidationStatus,
           });
@@ -1133,7 +1094,7 @@ describe("twilio webhook routes", () => {
         publicBaseUrl: "https://numbers.example.com",
       });
       mockAvailableNumbers = [{ phoneNumber: "+15557778888" }];
-      mockProvisionedNumber = { phoneNumber: "+15557778888" };
+
       setConfig("twilio", { accountSid: "AC_existing" });
 
       const result = await handleProvisionTwilioNumber({
@@ -1143,8 +1104,11 @@ describe("twilio webhook routes", () => {
       expect(result.success).toBe(true);
       expect(result.hasCredentials).toBe(true);
       expect(result.phoneNumber).toBe("+15557778888");
-      expect(updatePhoneNumberWebhookCalls).toHaveLength(1);
-      expect(updatePhoneNumberWebhookCalls[0]!.urls).toEqual({
+      expect(webhooks).toHaveLength(1);
+      expect({
+        voiceUrl: webhooks[0].get("VoiceUrl"),
+        statusCallbackUrl: webhooks[0].get("StatusCallback"),
+      }).toEqual({
         voiceUrl: "https://numbers.example.com/webhooks/twilio/voice",
         statusCallbackUrl: "https://numbers.example.com/webhooks/twilio/status",
       });
@@ -1163,7 +1127,7 @@ describe("twilio webhook routes", () => {
       expect(result.success).toBe(true);
       expect(result.hasCredentials).toBe(true);
       expect(result.phoneNumber).toBe("+15558889999");
-      expect(updatePhoneNumberWebhookCalls).toHaveLength(1);
+      expect(webhooks).toHaveLength(1);
     });
   });
 });

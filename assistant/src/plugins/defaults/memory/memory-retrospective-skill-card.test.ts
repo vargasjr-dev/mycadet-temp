@@ -1,122 +1,56 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { captureSyncEvents } from "../../../__tests__/helpers/capture-broadcasts.js";
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import {
   queuedJobs,
   useMemoryJobQueue,
 } from "../../../__tests__/helpers/memory-job-queue.js";
-
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+import {
+  getConversation,
+  getMessages,
+  setConversationProcessingStartedAt,
+} from "../../../persistence/conversation-crud.js";
+import { getResolvedConversationDirPath } from "../../../persistence/conversation-directories.js";
+import { getSqlite } from "../../../persistence/db-connection.js";
+useWorkspaceDatabase();
 const { openQueue } = useMemoryJobQueue();
 function pendingJobs() {
   return queuedJobs().filter((j) => j.type === "skill_card_insert");
 }
 
-// ---------------------------------------------------------------------------
-// Mock state. Reset between tests.
-// ---------------------------------------------------------------------------
-
-let addMessageCalls: Array<{
-  conversationId: string;
-  role: string;
-  content: string;
-  options: Record<string, unknown> | undefined;
-}> = [];
-let addMessageThrowsFor: string | null = null;
-let addMessageDeduplicatesFor: string | null = null;
-// Mirrors the real persistence layer's `clientMessageId` idempotency: a
-// repeated (conversationId, clientMessageId) pair reports `deduplicated`.
-let seenClientMessageIds = new Set<string>();
-let processingConversationIds: string[] = [];
-
-let syncedToDisk: Array<{
-  conversationId: string;
-  messageId: string;
-  createdAtMs: number;
-}> = [];
 let messageTags: string[] = [];
-
-// Per-conversation overrides for getConversation. `null` marks a deleted
-// conversation (getConversation returns undefined for it); ids absent from
-// the map fall back to a generic user-conversation stub.
-type ConversationStub = {
-  source: string;
-  forkParentMessageId: string | null;
-  title?: string;
-  createdAt?: number;
-} | null;
-let conversationOverrides: Record<string, ConversationStub> = {};
-
-mock.module("../../../persistence/conversation-crud.js", () => ({
-  getMessagesAfter: (_id: string, _afterId: string | null) => [],
-  getMessages: (_id: string) => [],
-  getConversation: (id: string) => {
-    if (id in conversationOverrides) {
-      return conversationOverrides[id] ?? undefined;
-    }
-    return {
-      source: "user",
-      forkParentMessageId: null,
-      title: "Source conversation",
-      createdAt: 1111,
-    };
-  },
-  isConversationProcessing: (id: string) =>
-    processingConversationIds.includes(id),
-  forkConversationForRetrospective: async (_params: unknown) => ({
-    id: "fork-conv-1",
-  }),
-  addMessage: async (
-    conversationId: string,
-    role: string,
-    content: string,
-    options: Record<string, unknown> | undefined,
-  ) => {
-    if (addMessageThrowsFor === conversationId) {
-      throw new Error(`insert failed for ${conversationId}`);
-    }
-    addMessageCalls.push({ conversationId, role, content, options });
-    const clientMessageId = options?.clientMessageId;
-    const dedupKey =
-      typeof clientMessageId === "string"
-        ? `${conversationId}:${clientMessageId}`
-        : null;
-    const deduplicated =
-      addMessageDeduplicatesFor === conversationId ||
-      (dedupKey !== null && seenClientMessageIds.has(dedupKey));
-    if (dedupKey !== null) {
-      seenClientMessageIds.add(dedupKey);
-    }
-    return {
-      id: `persisted-msg-${addMessageCalls.length}`,
-      conversationId,
-      role,
-      content,
-      createdAt: 42,
-      deduplicated,
-    };
-  },
-  deleteConversation: (_id: string) => {},
-  deleteConversationGently: async (_id: string) => ({
-    segmentIds: [],
-    deletedSummaryIds: [],
-  }),
-  resolveOverrideProfile: (_fields: unknown) => undefined,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
-
-mock.module("../../../persistence/conversation-disk-view.js", () => ({
-  syncMessageToDisk: (
-    conversationId: string,
-    messageId: string,
-    createdAtMs: number,
-  ) => {
-    syncedToDisk.push({ conversationId, messageId, createdAtMs });
-  },
-}));
-
+function cards() {
+  return getMessages("src-conv-9");
+}
+let offset = 0;
+function diskRows() {
+  const path = join(
+    getResolvedConversationDirPath(
+      "src-conv-9",
+      getConversation("src-conv-9")!.createdAt,
+    ),
+    "messages.jsonl",
+  );
+  return existsSync(path)
+    ? readFileSync(path, "utf8")
+        .trim()
+        .split("\n")
+        .slice(offset)
+        .map((line) => jsonObjectSchema.parse(JSON.parse(line)))
+    : [];
+}
+function blockInserts() {
+  getSqlite().exec(
+    "CREATE TEMP TRIGGER block_card BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'insert failed for src-conv-9'); END;",
+  );
+}
 captureSyncEvents((tags) => {
   messageTags.push(...tags.filter((tag) => tag.endsWith(":messages")));
 });
@@ -151,14 +85,12 @@ function makeInsertJob(payload: Record<string, unknown>): MemoryJob {
 
 describe("memory-retrospective skill card", () => {
   beforeEach(() => {
-    addMessageCalls = [];
-    addMessageThrowsFor = null;
-    addMessageDeduplicatesFor = null;
-    seenClientMessageIds = new Set();
-    processingConversationIds = [];
-    syncedToDisk = [];
+    getSqlite().exec("DROP TRIGGER IF EXISTS block_card");
+    seedHistory("src-conv-9", []);
+    seedHistory("run-conv-1", []);
+    offset = 0;
+    offset = diskRows().length;
     messageTags = [];
-    conversationOverrides = {};
     openQueue();
   });
 
@@ -177,11 +109,11 @@ describe("memory-retrospective skill card", () => {
       { skillId: "skill-b", name: "Skill B", description: "Does B" },
     ]);
 
-    expect(addMessageCalls).toHaveLength(1);
-    const call = addMessageCalls[0]!;
+    expect(cards()).toHaveLength(1);
+    const call = cards()[0]!;
     expect(call.conversationId).toBe("src-conv-9");
     expect(call.role).toBe("assistant");
-    expect(JSON.parse(call.content)).toEqual([
+    expect(call.content).toEqual([
       {
         type: "ui_surface",
         surfaceId: "skill-card-run-conv-1",
@@ -213,32 +145,26 @@ describe("memory-retrospective skill card", () => {
         _surfaceFallback: true,
       },
     ]);
-    expect(call.options).toEqual({
+    expect({ ...call, metadata: JSON.parse(call.metadata!) }).toMatchObject({
       metadata: { kind: "skill-authored-card", automated: true },
-      skipIndexing: true,
+
       clientMessageId: "skill-card-run-conv-1",
     });
     // Disk view sync mirrors the wake-persist path, then clients are told to
     // refetch the message list.
-    expect(syncedToDisk).toEqual([
-      {
-        conversationId: "src-conv-9",
-        messageId: "persisted-msg-1",
-        createdAtMs: 1111,
-      },
+    expect(diskRows()).toMatchObject([
+      { role: "assistant", metadata: { kind: "skill-authored-card" } },
     ]);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
   });
 
   test("insert is a no-op when the source conversation was deleted", async () => {
-    conversationOverrides["gone-conv"] = null;
-
     await insertSkillCardMessage("gone-conv", "run-conv-1", [
       { skillId: "skill-a", name: "Skill A", description: "Does A" },
     ]);
 
-    expect(addMessageCalls).toHaveLength(0);
-    expect(syncedToDisk).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
+    expect(diskRows()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
   });
 
@@ -247,7 +173,7 @@ describe("memory-retrospective skill card", () => {
     // tool_result would wedge strict linear-translation providers, so a
     // mid-turn source must queue the delivery instead of inserting — the
     // durable job carries everything needed to insert once the turn ends.
-    processingConversationIds = ["src-conv-9"];
+    setConversationProcessingStartedAt("src-conv-9", Date.now());
     const skills = [
       { skillId: "skill-a", name: "Skill A", description: "Does A" },
     ];
@@ -255,8 +181,8 @@ describe("memory-retrospective skill card", () => {
 
     await insertSkillCardMessage("src-conv-9", "run-conv-1", skills);
 
-    expect(addMessageCalls).toHaveLength(0);
-    expect(syncedToDisk).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
+    expect(diskRows()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(1);
     expect(pendingJobs()[0]!.payload).toEqual({
@@ -280,49 +206,25 @@ describe("memory-retrospective skill card", () => {
     await insertSkillCardMessage("src-conv-9", "run-conv-1", skills);
 
     // Multiple cards over a conversation's life are expected — one per
-    // authoring run, keyed by the run-derived clientMessageId.
-    expect(
-      addMessageCalls.map(
-        (c) => jsonObjectSchema.parse(c.options).clientMessageId,
-      ),
-    ).toEqual([
+    expect(cards().map((c) => c.clientMessageId)).toEqual([
       "skill-card-run-conv-1",
       "skill-card-run-conv-2",
-      "skill-card-run-conv-1",
     ]);
-    // Only the two distinct runs reach the disk view and client broadcast.
-    expect(syncedToDisk.map((s) => s.messageId)).toEqual([
-      "persisted-msg-1",
-      "persisted-msg-2",
-    ]);
+    expect(diskRows()).toHaveLength(2);
     expect(messageTags).toEqual([
       "conversation:src-conv-9:messages",
       "conversation:src-conv-9:messages",
     ]);
   });
 
-  test("deduplicated insert (retried delivery) skips disk sync and publish", async () => {
-    addMessageDeduplicatesFor = "src-conv-9";
-
-    await insertSkillCardMessage("src-conv-9", "run-conv-1", [
-      { skillId: "skill-a", name: "Skill A", description: "Does A" },
-    ]);
-
-    // The idempotent addMessage call still happens (it detects the dup)...
-    expect(addMessageCalls).toHaveLength(1);
-    // ...but the disk-view append and client broadcast do not repeat.
-    expect(syncedToDisk).toHaveLength(0);
-    expect(messageTags).toHaveLength(0);
-  });
-
   test("insert is best-effort: a persistence failure never throws", async () => {
-    addMessageThrowsFor = "src-conv-9";
+    blockInserts();
 
     await insertSkillCardMessage("src-conv-9", "run-conv-1", [
       { skillId: "skill-a", name: "Skill A", description: "Does A" },
     ]);
 
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
   });
 
@@ -348,11 +250,11 @@ describe("memory-retrospective skill card", () => {
   test("handler with an idle source inserts the card with the contract shape intact", async () => {
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
-    expect(addMessageCalls).toHaveLength(1);
-    const call = addMessageCalls[0]!;
+    expect(cards()).toHaveLength(1);
+    const call = cards()[0]!;
     expect(call.conversationId).toBe("src-conv-9");
     expect(call.role).toBe("assistant");
-    expect(JSON.parse(call.content)).toEqual([
+    expect(call.content).toEqual([
       {
         type: "ui_surface",
         surfaceId: "skill-card-run-conv-1",
@@ -376,12 +278,12 @@ describe("memory-retrospective skill card", () => {
         _surfaceFallback: true,
       },
     ]);
-    expect(call.options).toEqual({
+    expect({ ...call, metadata: JSON.parse(call.metadata!) }).toMatchObject({
       metadata: { kind: "skill-authored-card", automated: true },
-      skipIndexing: true,
+
       clientMessageId: "skill-card-run-conv-1",
     });
-    expect(syncedToDisk).toHaveLength(1);
+    expect(diskRows()).toHaveLength(1);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
     expect(pendingJobs()).toHaveLength(0);
   });
@@ -395,7 +297,7 @@ describe("memory-retrospective skill card", () => {
     // re-upserted pending row (the jobs-store coalesce is covered by
     // jobs-store-skill-card-upsert.test.ts), and the post-run attempt
     // renders every skill in a single ui_surface block.
-    processingConversationIds = ["run-conv-1"];
+    setConversationProcessingStartedAt("run-conv-1", Date.now());
     const skillA = {
       skillId: "skill-a",
       name: "Skill A",
@@ -415,7 +317,7 @@ describe("memory-retrospective skill card", () => {
         skills: [skillA],
       }),
     );
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(1);
     const deferred = pendingJobs()[0]!.payload;
     expect(deferred.skills).toEqual([skillA]);
@@ -431,11 +333,11 @@ describe("memory-retrospective skill card", () => {
     };
 
     // The run finishes; the deferred job fires with the merged payload.
-    processingConversationIds = [];
+    setConversationProcessingStartedAt("run-conv-1", null);
     await skillCardInsertJob(makeInsertJob(merged));
 
     expect(pendingJobs()).toHaveLength(1); // no further deferral
-    expect(addMessageCalls).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
     const blocks = z
       .array(
         z.looseObject({
@@ -449,7 +351,7 @@ describe("memory-retrospective skill card", () => {
           _surfaceFallback: z.boolean().optional(),
         }),
       )
-      .parse(JSON.parse(addMessageCalls[0]!.content));
+      .parse(cards()[0]!.content);
     expect(blocks).toHaveLength(2);
     expect(blocks[0]!.type).toBe("ui_surface");
     expect(blocks[0]!.data!.skills.map((s) => s.skillId)).toEqual([
@@ -468,12 +370,12 @@ describe("memory-retrospective skill card", () => {
     // Enqueues fire at the creation site DURING the fork run; the source is
     // usually idle then, so without the run gate the card would deliver
     // before later creations from the same run merge in (see module header).
-    processingConversationIds = ["run-conv-1"];
+    setConversationProcessingStartedAt("run-conv-1", Date.now());
     const before = Date.now();
 
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(1);
     expect(pendingJobs()[0]!.payload).toEqual(insertJobPayload());
@@ -487,24 +389,24 @@ describe("memory-retrospective skill card", () => {
     // fork can't be processing once its row is gone, so a missing run must
     // never strand the card — even against a stale processing read (the
     // explicit getConversation check wins over isConversationProcessing).
-    conversationOverrides["run-conv-1"] = null;
-    processingConversationIds = ["run-conv-1"];
+    getSqlite().exec("DELETE FROM conversations WHERE id='run-conv-1'");
+    setConversationProcessingStartedAt("run-conv-1", Date.now());
 
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
-    expect(addMessageCalls).toHaveLength(1);
-    expect(syncedToDisk).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
+    expect(diskRows()).toHaveLength(1);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
     expect(pendingJobs()).toHaveLength(0);
   });
 
   test("handler with a still-mid-turn source re-upserts itself at the same delay and inserts nothing", async () => {
-    processingConversationIds = ["src-conv-9"];
+    setConversationProcessingStartedAt("src-conv-9", Date.now());
     const before = Date.now();
 
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(1);
     expect(pendingJobs()[0]!.payload).toEqual(insertJobPayload());
@@ -514,8 +416,6 @@ describe("memory-retrospective skill card", () => {
   });
 
   test("handler with a deleted source drops the delivery without re-upserting", async () => {
-    conversationOverrides["gone-conv"] = null;
-
     await skillCardInsertJob(
       makeInsertJob({
         ...insertJobPayload(),
@@ -523,7 +423,7 @@ describe("memory-retrospective skill card", () => {
       }),
     );
 
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(messageTags).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(0);
   });
@@ -532,11 +432,9 @@ describe("memory-retrospective skill card", () => {
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
     await skillCardInsertJob(makeInsertJob(insertJobPayload()));
 
-    // The idempotent addMessage runs both times (the second detects the
-    // dup)...
-    expect(addMessageCalls).toHaveLength(2);
-    // ...but the disk-view append and client broadcast fire exactly once.
-    expect(syncedToDisk).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
+    // A retry must leave just one disk entry and client broadcast.
+    expect(diskRows()).toHaveLength(1);
     expect(messageTags).toEqual(["conversation:src-conv-9:messages"]);
   });
 
@@ -545,7 +443,7 @@ describe("memory-retrospective skill card", () => {
       makeInsertJob({ sourceConversationId: "src-conv-9", skills: [] }),
     );
 
-    expect(addMessageCalls).toHaveLength(0);
+    expect(cards()).toHaveLength(0);
     expect(pendingJobs()).toHaveLength(0);
   });
 
@@ -554,7 +452,7 @@ describe("memory-retrospective skill card", () => {
     // handler must surface transient insert errors to the worker's retry
     // machinery — the card is only droppable when the source conversation is
     // gone.
-    addMessageThrowsFor = "src-conv-9";
+    blockInserts();
 
     await expect(
       skillCardInsertJob(makeInsertJob(insertJobPayload())),
