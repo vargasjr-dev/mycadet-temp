@@ -478,61 +478,44 @@ export function replayDeadLetters(
   const now = Date.now();
   let count = 0;
   for (const id of eventIds) {
-    const existing = db
-      .select({
-        id: channelInboundEvents.id,
-        processingStatus: channelInboundEvents.processingStatus,
-        deliveryStatus: channelInboundEvents.deliveryStatus,
-      })
-      .from(channelInboundEvents)
-      .where(
-        and(
-          eq(channelInboundEvents.id, id),
-          // A conversation retry must own the event and still have its payload.
-          conversationId === undefined
-            ? undefined
-            : and(
-                eq(channelInboundEvents.conversationId, conversationId),
-                isNotNull(channelInboundEvents.rawPayload),
-              ),
-          or(
-            eq(channelInboundEvents.processingStatus, "dead_letter"),
-            and(
-              eq(channelInboundEvents.processingStatus, "processed"),
-              eq(channelInboundEvents.deliveryStatus, "dead_letter"),
-            ),
+    // Check eligibility in the write itself. Another CLI process can race
+    // this one, and only the process that requeues the event should succeed.
+    const target = and(
+      eq(channelInboundEvents.id, id),
+      conversationId === undefined
+        ? undefined
+        : and(
+            eq(channelInboundEvents.conversationId, conversationId),
+            isNotNull(channelInboundEvents.rawPayload),
           ),
-        ),
+    );
+    const reset = {
+      lastProcessingError: null,
+      retryAfter: now,
+      updatedAt: now,
+    };
+    const processing = db
+      .update(channelInboundEvents)
+      .set({ ...reset, processingStatus: "failed", processingAttempts: 0 })
+      .where(
+        and(target, eq(channelInboundEvents.processingStatus, "dead_letter")),
       )
-      .get();
-    if (!existing) {
+      .run();
+    if (processing.changes) {
+      count++;
       continue;
     }
-
-    if (existing.processingStatus === "dead_letter") {
-      db.update(channelInboundEvents)
-        .set({
-          processingStatus: "failed",
-          processingAttempts: 0,
-          lastProcessingError: null,
-          retryAfter: now,
-          updatedAt: now,
-        })
-        .where(eq(channelInboundEvents.id, id))
-        .run();
-    } else {
-      db.update(channelInboundEvents)
-        .set({
-          deliveryStatus: "failed",
-          deliveryAttempts: 0,
-          lastProcessingError: null,
-          retryAfter: now,
-          updatedAt: now,
-        })
-        .where(eq(channelInboundEvents.id, id))
-        .run();
-    }
-    count++;
+    count += db
+      .update(channelInboundEvents)
+      .set({ ...reset, deliveryStatus: "failed", deliveryAttempts: 0 })
+      .where(
+        and(
+          target,
+          eq(channelInboundEvents.processingStatus, "processed"),
+          eq(channelInboundEvents.deliveryStatus, "dead_letter"),
+        ),
+      )
+      .run().changes;
   }
   return count;
 }

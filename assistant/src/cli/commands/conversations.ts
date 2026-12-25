@@ -253,14 +253,13 @@ export function registerConversationsCommand(program: Command): void {
               process.exitCode = 1;
               return;
             }
-            const result = await cliIpcCall<{ events: DeadLetterEvent[] }>(
-              "channel_dead_letters",
-              {},
-            );
-            if (!result.ok) return exitFromIpcResult(result);
+            const { getDeadLetterEvents } =
+              await import("../../persistence/delivery-status.js");
             const groups = new Map<string, DeadLetterEvent[]>();
-            for (const event of result.result!.events) {
-              if (channel && event.sourceChannel !== channel) continue;
+            for (const event of getDeadLetterEvents()) {
+              if (channel && event.sourceChannel !== channel) {
+                continue;
+              }
               const messages = groups.get(event.conversationId) ?? [];
               messages.push(event);
               groups.set(event.conversationId, messages);
@@ -273,7 +272,9 @@ export function registerConversationsCommand(program: Command): void {
               writeOutput(cmd, { conversations });
               return;
             }
-            if (!groups.size) log.info("No failed messages");
+            if (!groups.size) {
+              log.info("No failed messages");
+            }
             for (const { id, messages } of conversations) {
               log.info(`Conversation ${id}`);
               for (const event of messages) {
@@ -291,29 +292,25 @@ export function registerConversationsCommand(program: Command): void {
             }
             return;
           }
-          const result = await cliIpcCall<{
-            conversations: Array<{
-              id: string;
-              title: string | null;
-              updatedAt: number;
-              isProcessing: boolean;
-            }>;
-          }>("conversation_list_cli", {
-            body: {
-              includeArchived: opts.includeArchived ?? false,
-              ...(channel && { channel }),
-            },
-          });
-
-          if (!result.ok) {
-            return exitFromIpcResult(result);
-          }
-
+          const { listConversations } =
+            await import("../../persistence/conversation-queries.js");
+          const { isConversationProcessing } =
+            await import("../../persistence/conversation-crud.js");
+          const all = listConversations({
+            limit: Number.MAX_SAFE_INTEGER,
+            conversationType: "standard",
+            archiveStatus: opts.includeArchived ? "all" : "active",
+            originChannel: channel,
+          }).map(({ id, title, updatedAt }) => ({
+            id,
+            title,
+            updatedAt,
+            isProcessing: isConversationProcessing(id),
+          }));
           if (shouldOutputJson(cmd)) {
-            writeOutput(cmd, result.result);
+            writeOutput(cmd, { conversations: all });
             return;
           }
-          const all = result.result!.conversations;
           if (all.length === 0) {
             log.info("No conversations");
           } else {
@@ -342,14 +339,10 @@ export function registerConversationsCommand(program: Command): void {
             process.exitCode = 1;
             return;
           }
-          const result = await cliIpcCall<{ replayed: number }>(
-            "channel_replay_dead_letters",
-            {
-              body: { conversationId, eventIds: [message] },
-            },
-          );
-          if (!result.ok) return exitFromIpcResult(result);
-          if (result.result!.replayed !== 1) {
+          const { replayDeadLetters } =
+            await import("../../persistence/delivery-status.js");
+          const replayed = replayDeadLetters([message], conversationId);
+          if (replayed !== 1) {
             writeError(
               cmd,
               "No retryable message with that ID in this conversation. Check 'assistant conversations list --status failed'.",
@@ -358,7 +351,7 @@ export function registerConversationsCommand(program: Command): void {
             return;
           }
           if (shouldOutputJson(cmd)) {
-            writeOutput(cmd, result.result);
+            writeOutput(cmd, { replayed });
             return;
           }
           log.info(

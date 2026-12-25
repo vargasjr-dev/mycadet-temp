@@ -7,8 +7,8 @@ export const conversationsHelp: CliCommandHelp = {
   description: "Manage conversations",
   helpText: `
 Conversations with the assistant. Each conversation has a unique ID and a
-title. All subcommands communicate via IPC and require the assistant to be
-running.
+title. Listing and queuing retries use the local database. The assistant must
+be running to process queued retries.
 
 Examples:
   $ assistant conversations list

@@ -30,18 +30,7 @@ export function handleReplayDeadLetters({ body = {} }: RouteHandlerArgs) {
     throw new BadRequestError("eventIds array is required");
   }
 
-  const { conversationId } = body;
-  if (
-    conversationId !== undefined &&
-    (typeof conversationId !== "string" ||
-      !conversationId.trim() ||
-      eventIds.length !== 1)
-  ) {
-    throw new BadRequestError(
-      "A conversation retry requires a conversation ID and one event ID",
-    );
-  }
-  const replayed = replayDeadLetters(eventIds, conversationId);
+  const replayed = replayDeadLetters(eventIds);
   return { replayed };
 }
 
