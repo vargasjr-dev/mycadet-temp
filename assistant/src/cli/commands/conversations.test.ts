@@ -982,3 +982,76 @@ describe("Slack", () => {
     });
   });
 });
+
+describe("conversation channel failures", () => {
+  test("lists only matching failures grouped by conversation and identifies unsaved events", async () => {
+    const event = {
+      conversationId: "conv",
+      sourceChannel: "telegram",
+      stage: "processing",
+      processingAttempts: 3,
+      lastProcessingError: "timeout",
+      replayable: true,
+    };
+    cliIpcResponse = {
+      ok: true,
+      result: {
+        events: [
+          { ...event, id: "event-1", messageId: null },
+          {
+            ...event,
+            id: "event-2",
+            stage: "delivery",
+            deliveryAttempts: 2,
+            replayable: false,
+          },
+          { ...event, id: "unrelated", sourceChannel: "slack" },
+        ],
+      },
+    };
+    expect(
+      await runConversation([
+        "list",
+        "--channel",
+        "telegram",
+        "--status",
+        "failed",
+      ]),
+    ).toBe(0);
+    expect(lastIpcCall()?.method).toBe("channel_dead_letters");
+    const output = loggerCalls.map((c) => c.msg).join("\n");
+    expect(output.match(/Conversation conv/g)).toHaveLength(1);
+    expect(output).toMatch(/event-1.*processing.*3.*retryable.*timeout/);
+    expect(output).toMatch(/event-2.*delivery.*2.*cannot retry/);
+    expect(output).not.toContain("unrelated");
+  });
+  test("channel alone filters the ordinary list", async () => {
+    cliIpcResponse = { ok: true, result: { conversations: [] } };
+    expect(await runConversation(["list", "--channel", "slack"])).toBe(0);
+    expect(lastIpcCall()).toMatchObject({
+      method: "conversation_list_cli",
+      params: { body: { channel: "slack" } },
+    });
+  });
+  test("rejects missing message and unsupported status without IPC", async () => {
+    expect(await runConversation(["retry", "conv"])).toBe(1);
+    expect(await runConversation(["list", "--status", "other"])).toBe(1);
+    expect(lastIpcCall()).toBeNull();
+  });
+  test("retries just the selected event in its conversation", async () => {
+    cliIpcResponse = { ok: true, result: { replayed: 1 } };
+    expect(
+      await runConversation(["retry", "conv", "--message", "event-1"]),
+    ).toBe(0);
+    expect(lastIpcCall()).toMatchObject({
+      method: "channel_replay_dead_letters",
+      params: { body: { conversationId: "conv", eventIds: ["event-1"] } },
+    });
+  });
+  test("reports a retry that queued nothing", async () => {
+    cliIpcResponse = { ok: true, result: { replayed: 0 } };
+    expect(await runConversation(["retry", "conv", "--message", "gone"])).toBe(
+      1,
+    );
+  });
+});

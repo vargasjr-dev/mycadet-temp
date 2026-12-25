@@ -403,6 +403,10 @@ describe("command-registry", () => {
       });
     });
 
+    test("retrying a conversation message can send a reply", () => {
+      expect(getAssistantPath("conversations retry").baseRisk).toBe("high");
+    });
+
     // ── oauth subcommand ──────────────────────────────────────────────────
     describe("oauth", () => {
       const oauthSpec = assistantSubs.oauth;

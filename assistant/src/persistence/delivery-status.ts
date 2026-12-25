@@ -470,7 +470,10 @@ export function getChannelEventOrigin(
  * Reset dead-lettered events back to 'failed' so the sweep can retry
  * them. Resets attempt counter and sets an immediate retry_after.
  */
-export function replayDeadLetters(eventIds: string[]): number {
+export function replayDeadLetters(
+  eventIds: string[],
+  conversationId?: string,
+): number {
   const db = getDb();
   const now = Date.now();
   let count = 0;
@@ -485,6 +488,13 @@ export function replayDeadLetters(eventIds: string[]): number {
       .where(
         and(
           eq(channelInboundEvents.id, id),
+          // A conversation retry must own the event and still have its payload.
+          conversationId === undefined
+            ? undefined
+            : and(
+                eq(channelInboundEvents.conversationId, conversationId),
+                isNotNull(channelInboundEvents.rawPayload),
+              ),
           or(
             eq(channelInboundEvents.processingStatus, "dead_letter"),
             and(

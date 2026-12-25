@@ -1242,6 +1242,17 @@ describe("channel-delivery-store", () => {
     ]);
   });
 
+  test("conversation retries require a matching, replayable failure", () => {
+    const event = recordInbound("telegram", "chat-1", "msg-1");
+    recordProcessingFailure(event.eventId, { status: 400 });
+    const ids = [event.eventId];
+    expect(replayDeadLetters(ids, event.conversationId)).toBe(0);
+    storePayload(event.eventId, { content: "hello" });
+    expect(replayDeadLetters(ids, "another-conversation")).toBe(0);
+    expect(replayDeadLetters(ids, event.conversationId)).toBe(1);
+    expect(replayDeadLetters(ids, event.conversationId)).toBe(0);
+  });
+
   test("replayDeadLetters resets dead-lettered events to failed for retry", () => {
     const r1 = recordInbound("telegram", "chat-1", "msg-1");
     const r2 = recordInbound("telegram", "chat-1", "msg-2");

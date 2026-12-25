@@ -64,7 +64,9 @@ describe("channel dead-letter alert", () => {
     expect(alert?.conversationId).toBe(event.conversationId);
     expect(alert?.requestedTitle).toBe("Couldn't answer a message on Telegram");
     expect(alert?.requestedMessage).not.toContain("secret detail");
-    expect(alert?.requestedMessage).toContain("assistant conversations list --status failed");
+    expect(alert?.requestedMessage).toContain(
+      "assistant conversations list --status failed",
+    );
   });
 
   test("a reply that cannot be delivered says so", async () => {

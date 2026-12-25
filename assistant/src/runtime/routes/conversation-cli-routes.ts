@@ -49,6 +49,7 @@ function handleListCli({ body = {} }: RouteHandlerArgs) {
   const rows = listConversations({
     limit,
     conversationType: "standard",
+    originChannel: request.channel,
     archiveStatus: includeArchived ? "all" : "active",
   });
   return {
@@ -336,6 +337,7 @@ async function handleSlackDetachCli({ body = {} }: RouteHandlerArgs) {
 const listCliRequestSchema = z.object({
   limit: z.number().int().positive().optional(),
   includeArchived: z.boolean().optional(),
+  channel: z.string().trim().min(1).optional(),
 });
 
 const createCliRequestSchema = z.object({
