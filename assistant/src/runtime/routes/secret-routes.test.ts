@@ -1,3 +1,20 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import { _resetSyncAvatarStateForTests } from "../../avatar/sync-avatar.js";
+import { findConversation } from "../../daemon/conversation-registry.js";
+import { getWorkspacePromptPath } from "../../util/layout.js";
+function registerIdle() {
+  residents.register("idle", { hasInFlightWork: () => false, dispose() {} });
+}
+const patches = () =>
+  mockHttp()
+    .calls()
+    .filter((c) => c.method === "PATCH")
+    .map((c) => c.body);
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+const residents = useConversationRegistry();
 import {
   finishMigrations,
   resetReadinessForTest,
@@ -6,15 +23,7 @@ beforeEach(() => {
   finishMigrations();
 });
 afterEach(resetReadinessForTest);
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
@@ -67,10 +76,6 @@ beforeEach(() => {
 // inline fake did.
 const { store: secureKeyStore, setWritesFail } = useFaultableSecureKeyMap();
 
-let providerRefreshCalls = 0;
-let identitySyncCalls = 0;
-let avatarSyncCalls = 0;
-
 const CLOUD_BASE_URL = "https://test-cloud.mycadet.ai";
 const ASSISTANT_API_KEY_PATH = credentialKey("cadet", "assistant_api_key");
 const MANAGED_PROVIDERS = [
@@ -82,27 +87,6 @@ const MANAGED_PROVIDERS = [
   "together",
   "typesafe",
 ] as const;
-
-// Live platform registration (`cadet login` against a running assistant)
-// must re-enqueue the name and avatar syncs that no-op'd at startup.
-mock.module("../../cloud/sync-identity.js", () => ({
-  syncWorkspaceIdentityToPlatform: () => {
-    identitySyncCalls++;
-  },
-}));
-mock.module("../../avatar/sync-avatar.js", () => ({
-  syncAvatarToCloud: () => {
-    avatarSyncCalls++;
-  },
-}));
-
-// secret-routes evicts conversations after a credential change so the next turn
-// rebuilds against the new providers; count the calls to assert that happens.
-mock.module("../../daemon/conversation-store.js", () => ({
-  evictConversationsForReload: () => {
-    providerRefreshCalls++;
-  },
-}));
 
 // A delete looks up the provider connections that resolve their auth through
 // the credential, so the inference schema has to exist. No connection is
@@ -251,9 +235,10 @@ describe("secret routes cloud proxy registry sync", () => {
     secureKeyStore.clear();
     setWritesFail(false);
     setConfig("cloud", { baseUrl: CLOUD_BASE_URL });
-    providerRefreshCalls = 0;
-    identitySyncCalls = 0;
-    avatarSyncCalls = 0;
+    registerIdle();
+    _resetSyncAvatarStateForTests();
+    mockHttp().on({ method: "PATCH" }, () => Response.json({}));
+
     getDb()
       .delete(providerConnections)
       .where(eq(providerConnections.name, "openrouter-connection"))
@@ -312,11 +297,12 @@ describe("secret routes cloud proxy registry sync", () => {
     expect(secureKeyStore.get(credentialKey("fireworks", "api_key"))).toBe(
       "fw-key",
     );
-    expect(providerRefreshCalls).toBe(1);
+    expect(findConversation("idle")).toBeUndefined();
 
+    registerIdle();
     await deleteApiKey("fireworks");
 
-    expect(providerRefreshCalls).toBe(2);
+    expect(findConversation("idle")).toBeUndefined();
   });
 
   test("deleting a cadet credential is rejected without touching the vault", async () => {
@@ -337,13 +323,13 @@ describe("secret routes cloud proxy registry sync", () => {
     expect(secureKeyStore.get(ASSISTANT_API_KEY_PATH)).toBe("ast-managed-key");
     expect(getCloudAssistantId()).toBe("asst-1");
     expect(listCredentialMetadata()).toEqual([]);
-    expect(providerRefreshCalls).toBe(0);
+    expect(findConversation("idle")).toBeDefined();
   });
 
   test("cloud proxy credential writes notify live-conversation refresh listeners", async () => {
     await addCredential("cadet:assistant_api_key", "ast-managed-key");
 
-    expect(providerRefreshCalls).toBe(1);
+    expect(findConversation("idle")).toBeUndefined();
   });
 
   /**
@@ -371,7 +357,7 @@ describe("secret routes cloud proxy registry sync", () => {
     await addCredential("openrouter:api_key", "openrouter-key");
 
     // THEN the provider refresh runs once.
-    expect(providerRefreshCalls).toBe(1);
+    expect(findConversation("idle")).toBeUndefined();
   });
 
   /**
@@ -384,21 +370,29 @@ describe("secret routes cloud proxy registry sync", () => {
     await addCredential("openrouter:api_key", "openrouter-key");
 
     // THEN the provider refresh does not run.
-    expect(providerRefreshCalls).toBe(0);
+    expect(findConversation("idle")).toBeDefined();
   });
 
   test("storing a cloud registration credential enqueues name and avatar syncs", async () => {
+    setCloudAssistantId("asst-1");
+    const identity = getWorkspacePromptPath("IDENTITY.md");
+    mkdirSync(dirname(identity), { recursive: true });
+    writeFileSync(identity, "- **Name:** Jarvis");
     await addCredential("cadet:assistant_api_key", "value");
 
-    expect(identitySyncCalls).toBe(1);
-    expect(avatarSyncCalls).toBe(1);
+    await waitFor(() => patches().length >= 2);
+    expect(patches()).toContainEqual(
+      expect.objectContaining({ name: "Jarvis" }),
+    );
+    expect(patches()).toContainEqual(
+      expect.objectContaining({ avatar_base64: null }),
+    );
   });
 
   test("unrelated credentials do not enqueue platform syncs", async () => {
     await addCredential("openrouter:api_key", "openrouter-key");
 
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
+    expect(patches()).toEqual([]);
   });
 
   test("a failed cloud credential write does not enqueue platform syncs", async () => {
@@ -408,8 +402,7 @@ describe("secret routes cloud proxy registry sync", () => {
       addCredential("cadet:assistant_api_key", "ast-managed-key"),
     ).rejects.toThrow("Failed to store credential");
 
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
+    expect(patches()).toEqual([]);
   });
 
   test("unknown cadet credentials are rejected without persisting or binding identity", async () => {
@@ -430,8 +423,7 @@ describe("secret routes cloud proxy registry sync", () => {
     expect(getCloudAssistantId()).toBe("existing-asst");
     expect(getCloudOrganizationId()).toBe("existing-org");
     expect(getCloudUserId()).toBe("existing-user");
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
+    expect(patches()).toEqual([]);
   });
 
   test("an unknown cadet credential does not delete leftover vault copies", async () => {
@@ -446,8 +438,7 @@ describe("secret routes cloud proxy registry sync", () => {
     expect(secureKeyStore.get(key)).toBe("leftover-asst");
     expect(getCloudAssistantId()).toBe("asst-1");
     expect(listCredentialMetadata()).toEqual([]);
-    expect(identitySyncCalls).toBe(0);
-    expect(avatarSyncCalls).toBe(0);
+    expect(patches()).toEqual([]);
   });
 
   test("storing cadet:assistant_api_key enables cloud proxy", async () => {
@@ -481,7 +472,6 @@ describe("secrets_add api_key transcript scrub", () => {
     secureKeyStore.clear();
     transcript = seedSecret(API_KEY_VALUE);
     anthropicKeyValid = true;
-    providerRefreshCalls = 0;
   });
 
   test("a successful api_key set scrubs the stored value", async () => {
@@ -545,7 +535,6 @@ describe("secrets_add credential transcript scrub", () => {
     secureKeyStore.clear();
     transcript = seedSecret(CREDENTIAL_VALUE);
     anthropicKeyValid = true;
-    providerRefreshCalls = 0;
   });
 
   test("a successful credential set scrubs the stored value", async () => {

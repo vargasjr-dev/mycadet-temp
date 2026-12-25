@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { beforeEach, mock } from "bun:test";
 
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
-import { useFirstMessage } from "../__tests__/helpers/first-message.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import {
   computeNextRunAt,
@@ -167,124 +166,65 @@ describe("recurrence engine — rrule display helpers", () => {
   });
 });
 
-// Default the warm-pool gate to OPEN — these tests probe disk-pressure
-// behavior, not the pre-first-message guard.
-
-const mockInsertPendingHeartbeatRun = mock(() => "run-1");
-const mockStartHeartbeatRun = mock(() => true);
-const mockCompleteHeartbeatRun = mock(() => true);
-const mockSkipHeartbeatRun = mock(() => true);
-const mockMarkStaleRunsAsMissed = mock(() => 0);
-const mockMarkStaleRunningAsError = mock(() => 0);
-
-const createdConversations: Array<{ conversationType: string }> = [];
-
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { insertPendingHeartbeatRun } from "../heartbeat/heartbeat-run-store.js";
+import { getDb } from "../persistence/db-connection.js";
+import { conversations } from "../persistence/schema/conversations.js";
+import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
+useWorkspaceDatabase();
 const mockProcessMessage = mock(() => Promise.resolve({ messageId: "msg-1" }));
-
-const emittedNotificationSignals: Array<{ sourceEventName?: string }> = [];
-
-const { HeartbeatService } = await import("../heartbeat/heartbeat-service.js");
-
-describe("HeartbeatService disk pressure gate", () => {
-  const lockDisk = useDiskPressure();
-  beforeEach(async () => {
-    await lockDisk();
-    // Null active hours disable the time-of-day guard so runs are gated by
-    // disk pressure alone, independent of the wall clock.
-    setConfig("heartbeat", {
-      intervalMs: 60_000,
-      activeHoursStart: null,
-      activeHoursEnd: null,
-    });
-    createdConversations.length = 0;
-    mockInsertPendingHeartbeatRun.mockClear();
-    mockStartHeartbeatRun.mockClear();
-    mockCompleteHeartbeatRun.mockClear();
-    mockSkipHeartbeatRun.mockClear();
-    mockMarkStaleRunsAsMissed.mockClear();
-    mockMarkStaleRunsAsMissed.mockImplementation(() => 0);
-    mockMarkStaleRunningAsError.mockClear();
-    mockMarkStaleRunningAsError.mockImplementation(() => 0);
-    mockProcessMessage.mockClear();
-    emittedNotificationSignals.length = 0;
-  });
-
-  test("skips without creating heartbeat rows, conversations, or notifications", async () => {
-    const service = new HeartbeatService();
-
-    const ran = await service.runOnce();
-
-    expect(ran).toBe(false);
-    expect(mockInsertPendingHeartbeatRun).not.toHaveBeenCalled();
-    expect(mockStartHeartbeatRun).not.toHaveBeenCalled();
-    expect(mockCompleteHeartbeatRun).not.toHaveBeenCalled();
-    expect(mockSkipHeartbeatRun).not.toHaveBeenCalled();
-    expect(createdConversations).toHaveLength(0);
-    expect(mockProcessMessage).not.toHaveBeenCalled();
-    expect(emittedNotificationSignals).toHaveLength(0);
-  });
-
-  test("allows forced user-initiated heartbeat runs while locked", async () => {
-    const service = new HeartbeatService();
-
-    const ran = await service.runOnce({ force: true });
-
-    expect(ran).toBe(true);
-    expect(mockStartHeartbeatRun).toHaveBeenCalled();
-    expect(mockCompleteHeartbeatRun).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ status: "ok" }),
-    );
-    expect(createdConversations).toHaveLength(1);
-    expect(mockProcessMessage).toHaveBeenCalledTimes(1);
-  });
-
-  test("start recovery skips missed-run notifications while locked", async () => {
-    mockMarkStaleRunsAsMissed.mockImplementationOnce(() => 1);
-    const service = new HeartbeatService();
-
-    service.start();
-    await service.stop();
-
-    expect(mockMarkStaleRunsAsMissed).toHaveBeenCalledTimes(1);
-    expect(emittedNotificationSignals).toHaveLength(0);
-  });
-});
-
-useFirstMessage();
-mock.module("../heartbeat/heartbeat-run-store.js", () => ({
-  insertPendingHeartbeatRun: mockInsertPendingHeartbeatRun,
-  startHeartbeatRun: mockStartHeartbeatRun,
-  completeHeartbeatRun: mockCompleteHeartbeatRun,
-  skipHeartbeatRun: mockSkipHeartbeatRun,
-  supersedePendingRun: mock(() => true),
-  markStaleRunsAsMissed: mockMarkStaleRunsAsMissed,
-  markStaleRunningAsError: mockMarkStaleRunningAsError,
-  countCompletedHeartbeatRuns: mock(() => 10),
-  countCompletedRunsToday: mock(() => 0),
-  countRecentConsecutiveRuns: mock(() => 0),
-  getLastHeartbeatRunAt: mock(() => null),
-}));
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  getConversation: () => null,
-  getMessages: () => [],
-  createConversation: (opts: { conversationType: string }) => {
-    createdConversations.push(opts);
-    return { id: "conv-1", ...opts };
-  },
-  // runBackgroundJob (loaded transitively via heartbeat-service) imports
-  // addMessage. Disk-pressure short-circuits before addMessage ever runs,
-  // but the mock module must still expose every name the real module does.
-  addMessage: () => Promise.resolve({ id: "mock-msg-id" }),
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
 mock.module("../daemon/process-message.js", () => ({
   processMessage: mockProcessMessage,
 }));
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (opts: { sourceEventName?: string }) => {
-    emittedNotificationSignals.push({ sourceEventName: opts.sourceEventName });
-  },
-}));
+const { HeartbeatService } = await import("../heartbeat/heartbeat-service.js");
+describe("HeartbeatService disk pressure gate", () => {
+  const lockDisk = useDiskPressure();
+  const runs = () => getDb().select().from(heartbeatRuns).all();
+  const chats = () => getDb().select().from(conversations).all();
+  beforeEach(async () => {
+    await lockDisk();
+    setConfig("heartbeat", {
+      intervalMs: 60000,
+      activeHoursStart: null,
+      activeHoursEnd: null,
+    });
+    getDb().delete(heartbeatRuns).run();
+    seedHistory("standard", [{ id: "first", role: "user", content: "hello" }]);
+    clearSignals();
+    mockProcessMessage.mockClear();
+  });
+  test("skips without creating heartbeat rows, conversations, or notifications", async () => {
+    const before = chats();
+    expect(await new HeartbeatService().runOnce()).toBe(false);
+    expect(runs()).toEqual([]);
+    expect(chats()).toEqual(before);
+    expect(mockProcessMessage).not.toHaveBeenCalled();
+    expect(recordedSignals()).toEqual([]);
+  });
+  test("allows forced user-initiated heartbeat runs while locked", async () => {
+    expect(await new HeartbeatService().runOnce({ force: true })).toBe(true);
+    expect(runs()).toContainEqual(expect.objectContaining({ status: "ok" }));
+    expect(chats()).toContainEqual(
+      expect.objectContaining({
+        id: runs().find((r) => r.status === "ok")?.conversationId,
+        conversationType: "background",
+      }),
+    );
+    expect(mockProcessMessage).toHaveBeenCalledTimes(1);
+  });
+  test("start recovery skips missed-run notifications while locked", async () => {
+    const id = insertPendingHeartbeatRun(Date.now() - 86400000);
+    const service = new HeartbeatService();
+    service.start();
+    await service.stop();
+    expect(runs()).toContainEqual(
+      expect.objectContaining({ id, status: "missed" }),
+    );
+    expect(recordedSignals()).toEqual([]);
+  });
+});

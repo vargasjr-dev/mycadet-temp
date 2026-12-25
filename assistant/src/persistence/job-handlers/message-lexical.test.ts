@@ -7,7 +7,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -43,7 +42,7 @@ import {
   getMessages,
   updateMessageContent,
 } from "../conversation-crud.js";
-import { getDb, getMemoryDb } from "../db-connection.js";
+import { getDb, getMemoryDb, getMemorySqlite } from "../db-connection.js";
 import { initializeDb } from "../db-init.js";
 import { generateSparseEmbedding } from "../embeddings/embedding-backend.js";
 import type { SparseEmbedding } from "../embeddings/embedding-types.js";
@@ -263,35 +262,12 @@ describe("purgeConversationLexicalJob", () => {
 //     jobs (the fork-exclusion regression);
 //   - wiping a conversation enqueues one `purge_conversation_lexical` job.
 //
-// The heavy segment indexer (`indexMessageNow`) is stubbed to a no-op so these
-// tests exercise only the lexical enqueue seam, not the embedding/extraction
-// machinery. Memory config is real (default-enabled), flipped on disk for the
-// disabled case.
-
-// Stub the segment indexer so the persist path's memory indexing runs cheaply.
-// The lexical enqueue is a separate call on the persist path and still fires.
-// Other exports are provided so any transitive importer of this module
-// resolves. `throwFromIndex` lets a test simulate a transient segment-indexing
-// failure to prove the lexical enqueue survives it.
 const metadataConversationSchema = z.looseObject({
   conversationId: z.string().optional(),
 });
 const metadataMessageSchema = z.looseObject({
   messageId: z.string().optional(),
 });
-
-let throwFromIndex = false;
-mock.module("../../plugins/defaults/memory/indexer.js", () => ({
-  MIN_SEGMENT_CHARS: 50,
-  indexMessageNow: async () => {
-    if (throwFromIndex) {
-      throw new Error("simulated segment-indexing failure");
-    }
-    return { indexedSegments: 0, enqueuedJobs: 0 };
-  },
-  enqueueBackfillJob: () => "",
-  enqueueRebuildIndexJob: () => "",
-}));
 
 await initializeDb();
 
@@ -374,7 +350,7 @@ describe("messages lexical-index dual-write", () => {
     // Restore the default-enabled config so a disabled-case test cannot leak
     // into later tests sharing this process.
     setMemoryEnabled(true);
-    throwFromIndex = false;
+    getMemorySqlite()!.exec("DROP TRIGGER IF EXISTS temp.reject_segment");
   });
 
   test("addMessage enqueues one index_message_lexical job for the persisted message", async () => {
@@ -391,12 +367,14 @@ describe("messages lexical-index dual-write", () => {
     // transient segment-indexing failure must not leave the message missing
     // from the lexical index. `addMessage` catches the indexing throw as
     // non-fatal.
-    throwFromIndex = true;
+    getMemorySqlite()!.exec(
+      "CREATE TEMP TRIGGER reject_segment BEFORE INSERT ON memory_segments BEGIN SELECT RAISE(ABORT,'segment write failed'); END",
+    );
     const conv = createConversation("Segment failure thread");
     const message = await addMessage(
       conv.id,
       "user",
-      "index me despite failure",
+      "Index this message despite the segment write failure so lexical search still finds the original text.",
     );
 
     expect(lexicalJobMessageIds()).toContain(message.id);

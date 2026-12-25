@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -32,27 +32,18 @@ async function browserFetch(
 // Mocks — must be set up before importing the module under test
 // ---------------------------------------------------------------------------
 
-// Track registerPendingCallback calls
-const pendingCallbacks: Map<
-  string,
-  { resolve: (code: string) => void; reject: (error: Error) => void }
-> = new Map();
-
-mock.module("./oauth-callback-registry.js", () => ({
-  registerPendingCallback: (
-    state: string,
-    resolve: (code: string) => void,
-    reject: (error: Error) => void,
-  ) => {
-    pendingCallbacks.set(state, { resolve, reject });
-  },
-  consumeCallback: () => true,
-  consumeCallbackError: () => true,
-  clearAllCallbacks: () => {
-    pendingCallbacks.clear();
-  },
-}));
-
+import {
+  clearAllCallbacks,
+  consumeCallback,
+  consumeCallbackError,
+} from "./oauth-callback-registry.js";
+function callbackState(url: string) {
+  const state = new URL(url).searchParams.get("state");
+  if (!state) {
+    throw new Error("Missing OAuth state");
+  }
+  return state;
+}
 // Track token exchange request
 let lastTokenRequestBody: URLSearchParams | null = null;
 let lastTokenRequestHeaders = new Headers();
@@ -133,7 +124,7 @@ useTestEnv("IS_CLOUD");
 
 beforeEach(() => {
   setPublicBaseUrl("");
-  pendingCallbacks.clear();
+  clearAllCallbacks();
   lastTokenRequestBody = null;
   lastTokenRequestHeaders = new Headers();
   lastTokenRequestRawBody = null;
@@ -183,10 +174,9 @@ describe("OAuth2 gateway transport", () => {
       );
 
       // Resolve the pending callback to complete the flow
-      const entries = Array.from(pendingCallbacks.entries());
-      expect(entries.length).toBe(1);
-      const [, { resolve }] = entries[0];
-      resolve("auth-code-from-gateway");
+      const state = callbackState(capturedAuthUrl);
+
+      expect(consumeCallback(state, "auth-code-from-gateway")).toBe(true);
 
       const result = await flowPromise;
       expect(result.tokens.accessToken).toBe("test-access-token");
@@ -232,26 +222,23 @@ describe("OAuth2 gateway transport", () => {
     test("uses gateway transport when explicitly specified", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
-      let capturedAuthUrl = "";
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
         {
-          openUrl: (url) => {
-            capturedAuthUrl = url;
-          },
+          openUrl: opened.resolve,
         },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
       expect(capturedAuthUrl).toContain(
         encodeURIComponent("https://gw.example.com"),
       );
 
-      const entries = Array.from(pendingCallbacks.entries());
-      expect(entries.length).toBe(1);
-      entries[0][1].resolve("explicit-gateway-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "explicit-gateway-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.tokens.accessToken).toBe("test-access-token");
@@ -311,24 +298,24 @@ describe("OAuth2 gateway transport", () => {
     test("success: register callback, consume with code, exchange for tokens", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
       // A callback should be registered
-      const entries = Array.from(pendingCallbacks.entries());
-      expect(entries.length).toBe(1);
+      const state = callbackState(capturedAuthUrl);
 
       // Simulate gateway delivering the authorization code
-      const [state, { resolve }] = entries[0];
+
       expect(typeof state).toBe("string");
       expect(state.length).toBeGreaterThan(0);
 
-      resolve("gateway-auth-code");
+      expect(consumeCallback(state, "gateway-auth-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.tokens.accessToken).toBe("test-access-token");
@@ -340,20 +327,25 @@ describe("OAuth2 gateway transport", () => {
     test("error: register callback, consume with error, rejects", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      expect(entries.length).toBe(1);
+      const state = callbackState(capturedAuthUrl);
 
       // Simulate the gateway delivering an error (e.g. user denied access)
-      const [, { reject }] = entries[0];
-      reject(new Error("OAuth2 authorization denied: access_denied"));
+
+      expect(
+        consumeCallbackError(
+          state,
+          "OAuth2 authorization denied: access_denied",
+        ),
+      ).toBe(true);
 
       await expect(flowPromise).rejects.toThrow(
         "OAuth2 authorization denied: access_denied",
@@ -368,16 +360,17 @@ describe("OAuth2 gateway transport", () => {
         body: { error: "invalid_grant" },
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("code-that-fails-exchange");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "code-that-fails-exchange")).toBe(true);
 
       await expect(flowPromise).rejects.toThrow("OAuth2 token exchange failed");
     });
@@ -541,22 +534,19 @@ describe("OAuth2 gateway transport", () => {
         clientSecret: "test-client-secret",
       };
 
-      let capturedAuthUrl = "";
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(configWithSecret, {
-        openUrl: (url) => {
-          capturedAuthUrl = url;
-        },
+        openUrl: opened.resolve,
       });
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
       // Auth URL must include PKCE challenge params despite having a client secret
       expect(capturedAuthUrl).toContain("code_challenge=");
       expect(capturedAuthUrl).toContain("code_challenge_method=S256");
 
-      const entries = Array.from(pendingCallbacks.entries());
-      expect(entries.length).toBe(1);
-      entries[0][1].resolve("pkce-with-secret-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "pkce-with-secret-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.tokens.accessToken).toBe("test-access-token");
@@ -575,14 +565,15 @@ describe("OAuth2 gateway transport", () => {
         tokenEndpointAuthMethod: "client_secret_basic",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(configWithSecret, {
-        openUrl: () => {},
+        openUrl: opened.resolve,
       });
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("basic-auth-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "basic-auth-code")).toBe(true);
 
       await flowPromise;
 
@@ -611,14 +602,15 @@ describe("OAuth2 gateway transport", () => {
         clientSecret: "test-client-secret",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(configWithSecret, {
-        openUrl: () => {},
+        openUrl: opened.resolve,
       });
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("post-auth-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "post-auth-code")).toBe(true);
 
       await flowPromise;
 
@@ -636,14 +628,15 @@ describe("OAuth2 gateway transport", () => {
     test("sends client_id in body without Basic Auth when no clientSecret", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(BASE_OAUTH_CONFIG, {
-        openUrl: () => {},
+        openUrl: opened.resolve,
       });
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("public-client-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "public-client-code")).toBe(true);
 
       await flowPromise;
 
@@ -661,24 +654,22 @@ describe("OAuth2 gateway transport", () => {
     test("authorize URL joins scopes with space when scopeSeparator is ' '", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
-      let capturedAuthUrl = "";
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
         {
-          openUrl: (url) => {
-            capturedAuthUrl = url;
-          },
+          openUrl: opened.resolve,
         },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
       // URLSearchParams encodes spaces as '+' in query strings (application/x-www-form-urlencoded)
       expect(capturedAuthUrl).toContain("scope=read+write");
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("space-separator-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "space-separator-code")).toBe(true);
       await flowPromise;
     });
 
@@ -690,24 +681,22 @@ describe("OAuth2 gateway transport", () => {
         scopeSeparator: ",",
       };
 
-      let capturedAuthUrl = "";
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         commaConfig,
         {
-          openUrl: (url) => {
-            capturedAuthUrl = url;
-          },
+          openUrl: opened.resolve,
         },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
       // Comma-encoded scopes
       expect(capturedAuthUrl).toContain("scope=read%2Cwrite");
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("comma-separator-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "comma-separator-code")).toBe(true);
       await flowPromise;
     });
 
@@ -730,16 +719,17 @@ describe("OAuth2 gateway transport", () => {
         scopeSeparator: ",",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         commaConfig,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("comma-token-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "comma-token-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.grantedScopes).toEqual(["read", "write", "issues:create"]);
@@ -764,16 +754,17 @@ describe("OAuth2 gateway transport", () => {
         scopeSeparator: ",",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         commaConfig,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("comma-whitespace-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "comma-whitespace-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.grantedScopes).toEqual(["read", "write"]);
@@ -798,16 +789,17 @@ describe("OAuth2 gateway transport", () => {
       };
 
       // BASE_OAUTH_CONFIG uses the default " " separator.
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("github-style-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "github-style-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.grantedScopes).toEqual([
@@ -831,16 +823,17 @@ describe("OAuth2 gateway transport", () => {
         },
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("space-token-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "space-token-code")).toBe(true);
 
       const result = await flowPromise;
       expect(result.grantedScopes).toEqual(["read", "write", "admin"]);
@@ -857,16 +850,17 @@ describe("OAuth2 gateway transport", () => {
         tokenExchangeBodyFormat: "json",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         jsonConfig,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("json-body-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "json-body-code")).toBe(true);
 
       await flowPromise;
 
@@ -888,16 +882,17 @@ describe("OAuth2 gateway transport", () => {
     test("sends form-encoded body by default (tokenExchangeBodyFormat omitted)", async () => {
       setPublicBaseUrl("https://gw.example.com");
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         BASE_OAUTH_CONFIG,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("form-body-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "form-body-code")).toBe(true);
 
       await flowPromise;
 
@@ -922,16 +917,17 @@ describe("OAuth2 gateway transport", () => {
         tokenExchangeBodyFormat: "form",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         formConfig,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("explicit-form-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "explicit-form-code")).toBe(true);
 
       await flowPromise;
 
@@ -957,16 +953,17 @@ describe("OAuth2 gateway transport", () => {
         tokenExchangeBodyFormat: "json",
       };
 
+      const opened = Promise.withResolvers<string>();
       const flowPromise = startOAuth2Flow(
         jsonBasicConfig,
-        { openUrl: () => {} },
+        { openUrl: opened.resolve },
         { callbackTransport: "gateway" },
       );
 
-      await new Promise((r) => setTimeout(r, 10));
+      const capturedAuthUrl = await opened.promise;
 
-      const entries = Array.from(pendingCallbacks.entries());
-      entries[0][1].resolve("json-basic-code");
+      const state = callbackState(capturedAuthUrl);
+      expect(consumeCallback(state, "json-basic-code")).toBe(true);
 
       await flowPromise;
 

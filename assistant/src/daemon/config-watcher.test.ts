@@ -1,3 +1,7 @@
+import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeyMap();
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+const registry = useConversationRegistry();
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -108,19 +112,6 @@ mock.module("node:fs", () => {
   };
 });
 
-mock.module("../providers/registry.js", () => ({
-  getProvider: () => undefined,
-  listProviders: () => [],
-  getProviderRoutingSource: () => undefined,
-  initializeProviders: async () => {},
-  // Required by `providers/inference/connections.ts` and
-  // `providers/connection-resolution.ts`, both loaded transitively when
-  // ConfigWatcher's deps resolve. Without these, the import chain throws
-  // "Export named '...' not found in module 'registry.ts'".
-  clearConnectionProviderCache: () => {},
-  resolveProviderFromConnection: async () => null,
-}));
-
 let mcpReloadCallCount = 0;
 mock.module("./mcp-reload-service.js", () => ({
   reloadMcpServers: async () => {
@@ -131,15 +122,9 @@ mock.module("./mcp-reload-service.js", () => ({
 // The watcher reacts to file changes by calling these directly; capture the
 // reaction counts so tests can assert dispatch without driving real eviction
 // or client broadcasts.
-let evictCallCount = 0;
+let staleMarks = 0;
 let identityCallCount = 0;
 let themeCallCount = 0;
-
-mock.module("./conversation-store.js", () => ({
-  evictConversationsForReload: () => {
-    evictCallCount++;
-  },
-}));
 
 captureSyncEvents((tags) => {
   if (tags.includes("assistant:self:identity")) {
@@ -225,7 +210,13 @@ beforeEach(() => {
   capturedWatchers.length = 0;
   capturedFileWatches.length = 0;
   inoMap.clear();
-  evictCallCount = 0;
+  staleMarks = 0;
+  registry.register("active", {
+    hasInFlightWork: () => true,
+    markStale() {
+      staleMarks++;
+    },
+  });
   identityCallCount = 0;
   themeCallCount = 0;
   mcpReloadCallCount = 0;
@@ -241,14 +232,14 @@ describe("ConfigWatcher workspace file handlers", () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "SOUL.md");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("IDENTITY.md change evicts conversations", async () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "IDENTITY.md");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("IDENTITY.md change broadcasts the identity update", async () => {
@@ -272,7 +263,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "ui/theme.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(themeCallCount).toBe(1);
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("mcp.json change reloads MCP servers without evicting conversations", async () => {
@@ -280,7 +271,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "mcp.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(mcpReloadCallCount).toBe(1);
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("config.json change calls refreshConfigFromSources", async () => {
@@ -293,7 +284,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(refreshCalled).toBe(true);
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("config.json change evicts conversations when config actually changed", async () => {
@@ -301,7 +292,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("config.json change reloads MCP when tools.mcpGlobalMaxTools changes", async () => {
@@ -315,7 +306,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(mcpReloadCallCount).toBe(1);
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("config.json change does not reload MCP when the global max is unchanged", async () => {
@@ -329,7 +320,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(mcpReloadCallCount).toBe(0);
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("config.json change is suppressed when suppressConfigReload is true", async () => {
@@ -343,7 +334,7 @@ describe("ConfigWatcher workspace file handlers", () => {
     simulateFileChange(WORKSPACE_DIR, "config.json");
     await new Promise((r) => setTimeout(r, WAIT_MS));
     expect(refreshCalled).toBe(false);
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 });
 
@@ -369,7 +360,7 @@ describe("ConfigWatcher watcher lifecycle", () => {
     simulateFileChange(WORKSPACE_DIR, "SOUL.md");
     watcher.stop();
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("multiple rapid changes to the same workspace file are coalesced to one eviction", async () => {
@@ -378,7 +369,7 @@ describe("ConfigWatcher watcher lifecycle", () => {
     simulateFileChange(WORKSPACE_DIR, "SOUL.md");
     simulateFileChange(WORKSPACE_DIR, "SOUL.md");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("changes to different files each trigger their own handler", async () => {
@@ -386,7 +377,7 @@ describe("ConfigWatcher watcher lifecycle", () => {
     simulateFileChange(WORKSPACE_DIR, "SOUL.md");
     simulateFileChange(WORKSPACE_DIR, "IDENTITY.md");
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(2);
+    expect(staleMarks).toBe(2);
   });
 });
 
@@ -400,7 +391,7 @@ describe("ConfigWatcher per-file polling listener", () => {
     expect(fw).toBeDefined();
     fw!.listener({ ino: 2, mtimeMs: 1_001 }, { ino: 1, mtimeMs: 1_000 });
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("mtime change is treated as a file change (in-place edit)", async () => {
@@ -411,7 +402,7 @@ describe("ConfigWatcher per-file polling listener", () => {
     // Same inode, different mtime — what an `echo >> file` produces.
     fw!.listener({ ino: 1, mtimeMs: 2_000 }, { ino: 1, mtimeMs: 1_000 });
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("identical curr/prev does NOT fire (the early-return guard)", async () => {
@@ -423,7 +414,7 @@ describe("ConfigWatcher per-file polling listener", () => {
     expect(fw).toBeDefined();
     fw!.listener({ ino: 1, mtimeMs: 1_000 }, { ino: 1, mtimeMs: 1_000 });
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 });
 
@@ -435,7 +426,7 @@ describe("ConfigWatcher users directory watcher", () => {
     simulateFileChange(USERS_DIR, "alice.md");
 
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 
   test("non-.md files in users/ do NOT trigger eviction", async () => {
@@ -445,7 +436,7 @@ describe("ConfigWatcher users directory watcher", () => {
     simulateFileChange(USERS_DIR, "README");
 
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("null filename in users/ does not trigger eviction", async () => {
@@ -455,7 +446,7 @@ describe("ConfigWatcher users directory watcher", () => {
     usersWatcher!.callback("change", null);
 
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(0);
+    expect(staleMarks).toBe(0);
   });
 
   test("multiple rapid changes to the same persona file are debounced", async () => {
@@ -465,7 +456,7 @@ describe("ConfigWatcher users directory watcher", () => {
     simulateFileChange(USERS_DIR, "bob.md");
 
     await new Promise((r) => setTimeout(r, WAIT_MS));
-    expect(evictCallCount).toBe(1);
+    expect(staleMarks).toBe(1);
   });
 });
 

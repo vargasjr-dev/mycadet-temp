@@ -1,3 +1,20 @@
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+useGuardianDeliveryRequests(() => [
+  {
+    channelType: "telegram",
+    contactId: "binding-1",
+    address: "tg-guardian-1",
+    externalChatId: "guardian-chat",
+    principalId: "principal-1",
+    status: "active",
+  },
+]);
 /**
  * Tests for the confirmation to guardian-request promotion, including the
  * in-flight race (a confirmation resolved while the fire-and-forget gateway
@@ -5,7 +22,7 @@
  * the deadline, which is derived from the approval-window resolver rather
  * than restated as a constant.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -19,18 +36,10 @@ import { createGuardianRequestForConfirmation } from "./confirmation-guardian-re
 
 const gateway = useGatewayRequests();
 useGuardianRequests();
-const bridgeCalls: Array<Record<string, unknown>> = [];
+
 let confirmationPending = true;
 
 const registry = useConversationRegistry();
-
-mock.module("../runtime/confirmation-request-guardian-bridge.js", () => ({
-  bridgeConfirmationRequestToGuardian: async (
-    params: Record<string, unknown>,
-  ) => {
-    bridgeCalls.push(params);
-  },
-}));
 
 // Deliberately not 300_000, the resolver's default. A fixture on the default
 // passes whether the deadline is read from the resolver or restated as a
@@ -62,7 +71,7 @@ describe("createGuardianRequestForConfirmation", () => {
       hasPendingConfirmation: () => confirmationPending,
     });
     setConfig("timeouts", { permissionTimeoutSec: APPROVAL_WINDOW_MS / 1000 });
-    bridgeCalls.length = 0;
+    clearSignals();
     confirmationPending = true;
   });
 
@@ -76,7 +85,7 @@ describe("createGuardianRequestForConfirmation", () => {
       guardianPrincipalId: "principal-1",
     });
     expect(gateway.callCount("guardian_requests_expire")).toBe(0);
-    expect(bridgeCalls).toHaveLength(1);
+    expect(recordedSignals("guardian.question")).toHaveLength(1);
   });
 
   test("takes the row deadline from the approval-window resolver", async () => {
@@ -125,6 +134,6 @@ describe("createGuardianRequestForConfirmation", () => {
     expect(
       gateway.calls("guardian_requests_expire").map((call) => call.params),
     ).toEqual([{ id: "req-conf-1" }]);
-    expect(bridgeCalls).toHaveLength(0);
+    expect(recordedSignals("guardian.question")).toHaveLength(0);
   });
 });

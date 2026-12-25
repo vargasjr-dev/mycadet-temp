@@ -22,7 +22,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
 import type {
   Message,
@@ -34,6 +42,7 @@ import type {
 import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import { initializeDb } from "../../../../persistence/db-init.js";
 import type { ToolDefinition } from "../llm-helpers.js";
 
 // ---------------------------------------------------------------------------
@@ -59,26 +68,15 @@ mock.module("../substrate/skill-store.js", () => ({
   listAlwaysCandidateSkillSlugs: () => [],
 }));
 
-// Stub `computeInjectionScores` so tier-2 tests can dictate scores
-// without spinning up a real bun:sqlite db in the memory singleton slot.
-// Real production wiring is covered by the splitTier2 unit tests in
-// page-index.test.ts and the score-formula tests in injection-events.test.ts.
-const scoresStub = new Map<string, number>();
-mock.module("./injection-events.js", () => ({
-  computeInjectionScores: (
-    slugs: readonly string[],
-    _now: number,
-  ): Map<string, number> => {
-    const out = new Map<string, number>();
-    for (const slug of slugs) {
-      const score = scoresStub.get(slug);
-      if (score !== undefined && score > 0) {
-        out.set(slug, score);
-      }
-    }
-    return out;
-  },
-}));
+import { getMemorySqlite } from "../../../../persistence/db-connection.js";
+import { recordInjectionEvents } from "./injection-events.js";
+
+beforeAll(async () => {
+  await initializeDb();
+}, 30000);
+function inject(slug: string, count: number) {
+  recordInjectionEvents(Array<string>(count).fill(slug), Date.now());
+}
 
 // Provider stub. Each test sets `providerStub` to control the response;
 // `null` simulates "no configured provider available".
@@ -122,7 +120,7 @@ beforeEach(() => {
   providerStub = null;
   providerCalls.length = 0;
   warnLogs.length = 0;
-  scoresStub.clear();
+  getMemorySqlite()?.run("DELETE FROM memory_v2_injection_events");
   invalidatePageIndex();
 });
 
@@ -959,9 +957,9 @@ describe("runRouter — tier 2 (highest EMA)", () => {
   });
 
   test("tier2_size=2 produces 2 batches (tier 2 + rest)", async () => {
-    scoresStub.set("alpha", 1.0);
-    scoresStub.set("bravo", 5.0);
-    scoresStub.set("delta", 4.0);
+    inject("alpha", 1);
+    inject("bravo", 5);
+    inject("delta", 4);
 
     providerStub = makeProvider(toolUseResponse([1]));
     await runRouter({
@@ -994,8 +992,8 @@ describe("runRouter — tier 2 (highest EMA)", () => {
     await stamp("echo", 1000);
     invalidatePageIndex();
 
-    scoresStub.set("charlie", 2.0);
-    scoresStub.set("delta", 3.0);
+    inject("charlie", 2);
+    inject("delta", 3);
     // echo has no score → ineligible for tier 2.
 
     providerStub = makeProvider(toolUseResponse([1]));
@@ -1024,7 +1022,7 @@ describe("runRouter — tier 2 (highest EMA)", () => {
   test("score=0 pages stay in rest even when tier2_size is large", async () => {
     // Only one page has a positive score; tier2_size=100 should NOT pull in
     // zero-score pages.
-    scoresStub.set("bravo", 5.0);
+    inject("bravo", 5);
 
     providerStub = makeProvider(toolUseResponse([1]));
     await runRouter({
@@ -1039,8 +1037,8 @@ describe("runRouter — tier 2 (highest EMA)", () => {
   });
 
   test("sourceBySlug tags each selection with its batch tier", async () => {
-    scoresStub.set("bravo", 5.0);
-    scoresStub.set("delta", 3.0);
+    inject("bravo", 5);
+    inject("delta", 3);
 
     providerStub = makeProvider(toolUseResponse([1]));
     const result = await runRouter({

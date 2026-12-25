@@ -217,15 +217,6 @@ describe("plugin source watch", () => {
 
 describe("compilePluginApps", () => {
   test("builds only apps that have a src/ entry point", async () => {
-    const built: string[] = [];
-    const { mock } = await import("bun:test");
-    mock.module("../bundler/app-compiler.js", () => ({
-      compileApp: (appDir: string) => {
-        built.push(appDir);
-        return Promise.resolve({ ok: true });
-      },
-    }));
-
     const { compilePluginApps } = await import("./plugin-source-watch.js");
 
     const pluginDir = join(PLUGINS_DIR, "with-apps");
@@ -235,13 +226,20 @@ describe("compilePluginApps", () => {
       join(pluginDir, "apps", "multi", "src", "main.tsx"),
       "export default 1;",
     );
+    writeFileSync(
+      join(pluginDir, "apps", "multi", "src", "index.html"),
+      "<html><head></head><body></body></html>",
+    );
     // Single-file app (index.html, no src/) → skipped.
     mkdirSync(join(pluginDir, "apps", "single"), { recursive: true });
     writeFileSync(join(pluginDir, "apps", "single", "index.html"), "<div/>");
 
     await compilePluginApps(pluginDir);
 
-    expect(built).toEqual([join(pluginDir, "apps", "multi")]);
+    expect(
+      existsSync(join(pluginDir, "apps", "multi", "dist", "main.js")),
+    ).toBe(true);
+    expect(existsSync(join(pluginDir, "apps", "single", "dist"))).toBe(false);
   });
 
   test("no-ops when the plugin bundles no apps", async () => {

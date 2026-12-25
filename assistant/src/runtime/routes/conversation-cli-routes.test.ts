@@ -1,76 +1,21 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useApprovalCardRequests } from "../../__tests__/helpers/approval-card-requests.js";
+import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
 import { useGatewayRequests } from "../../__tests__/requests-mock.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import {
   addMessage,
   createConversation,
 } from "../../persistence/conversation-crud.js";
 import { initializeDb } from "../../persistence/db-init.js";
-
-type SlackReplyCall = {
-  chatId: string;
-  text: string;
-  options?: Record<string, unknown>;
-};
-
-type MockBinding = {
-  conversationId: string;
-  sourceChannel: string;
-  externalChatId: string;
-  externalThreadId?: string | null;
-  createdAt: number;
-  updatedAt: number;
-};
-
-const slackReplyCalls: SlackReplyCall[] = [];
-const bindingCalls: string[] = [];
-
-let slackReplyError: Error | null = null;
-let mockBinding: MockBinding | null = null;
-
+import { upsertBinding } from "../../persistence/external-conversation-store.js";
+await initializeDb();
 const gateway = useGatewayRequests();
-
-const actualSlackSend = await import("../../messaging/providers/slack/send.js");
-mock.module("../../messaging/providers/slack/send.js", () => ({
-  ...actualSlackSend,
-  updateSlackMessage: async () => ({ ok: true, ts: "ts" }),
-  sendSlackReply: async (
-    chatId: string,
-    text: string,
-    options?: Record<string, unknown>,
-  ) => {
-    slackReplyCalls.push({ chatId, text, options });
-    if (slackReplyError) {
-      throw slackReplyError;
-    }
-    return { ok: true, ts: "1700000000.000200" };
-  },
-  sendSlackStreamOp: async () => ({ ok: true, ts: "1700000000.000200" }),
-  sendSlackReaction: async () => {},
-  sendSlackAgentSessionStatus: async () => {},
-  sendSlackAttachments: async () => ({
-    allFailed: false,
-    failureCount: 0,
-  }),
-}));
-
-mock.module("../../persistence/external-conversation-store.js", () => ({
-  upsertBinding: () => {},
-  upsertOutboundBinding: () => {},
-  updateExternalChatName: () => {},
-  getBindingByConversation: (conversationId: string) => {
-    bindingCalls.push(conversationId);
-    return mockBinding;
-  },
-  getBindingByChannelChat: () => null,
-  getBindingByChannelChatThread: () => null,
-  deleteBindingByChannelChat: () => {},
-  deleteBindingByChannelChatThread: () => {},
-  getBindingsForConversations: () => new Map(),
-}));
-
+const calls = useApprovalCardRequests();
+const replies = () => calls("/chat.postMessage").map((c) => c.body);
 const { ROUTES: CONVERSATION_CLI_ROUTES } =
   await import("./conversation-cli-routes.js");
 
@@ -84,31 +29,31 @@ if (!slackDetachRouteCandidate) {
 const slackDetachRoute = slackDetachRouteCandidate;
 
 beforeEach(() => {
-  slackReplyCalls.length = 0;
-  bindingCalls.length = 0;
+  mockHttp().on("slack.com/api/chat.postMessage", () =>
+    Response.json({ ok: true, ts: "1700000000.000200" }),
+  );
 
   gateway.on("detach_slack_active_thread", {
     detached: true,
     channelId: "C123",
     threadTs: "1700000000.000100",
   });
-  slackReplyError = null;
-  mockBinding = null;
 });
 async function callSlackDetachRoute(body: Record<string, unknown>) {
   return slackDetachRoute.handler({ body });
 }
 
-function makeBinding(overrides: Partial<MockBinding> = {}): MockBinding {
-  return {
+function bind(
+  overrides: { sourceChannel?: string; externalThreadId?: null } = {},
+) {
+  seedHistory("conv-1", []);
+  upsertBinding({
     conversationId: "conv-1",
     sourceChannel: "slack",
     externalChatId: "C123",
     externalThreadId: "1700000000.000100",
-    createdAt: 1,
-    updatedAt: 2,
     ...overrides,
-  };
+  });
 }
 
 async function expectRouteError(
@@ -137,7 +82,7 @@ describe("conversation_slack_detach_cli route", () => {
       threadTs: "1700000000.000100",
       source: "explicit",
     });
-    expect(bindingCalls).toHaveLength(0);
+
     expect(gateway.calls()).toEqual([
       {
         method: "detach_slack_active_thread",
@@ -148,17 +93,17 @@ describe("conversation_slack_detach_cli route", () => {
         timeoutMs: 5000,
       },
     ]);
-    expect(slackReplyCalls).toEqual([
+    expect(replies()).toMatchObject([
       {
-        chatId: "C123",
+        channel: "C123",
         text: "Muted this Slack thread. I won't respond to further replies here unless you mention me again.",
-        options: { threadTs: "1700000000.000100" },
+        thread_ts: "1700000000.000100",
       },
     ]);
   });
 
   test("resolves Slack identifiers from a conversation binding", async () => {
-    mockBinding = makeBinding();
+    bind();
 
     const result = await callSlackDetachRoute({ conversationId: "conv-1" });
 
@@ -169,7 +114,7 @@ describe("conversation_slack_detach_cli route", () => {
       source: "conversation_binding",
       conversationId: "conv-1",
     });
-    expect(bindingCalls).toEqual(["conv-1"]);
+
     expect(gateway.calls()[0]).toMatchObject({
       method: "detach_slack_active_thread",
       params: {
@@ -177,11 +122,11 @@ describe("conversation_slack_detach_cli route", () => {
         threadTs: "1700000000.000100",
       },
     });
-    expect(slackReplyCalls).toEqual([
+    expect(replies()).toMatchObject([
       {
-        chatId: "C123",
+        channel: "C123",
         text: "Muted this Slack thread. I won't respond to further replies here unless you mention me again.",
-        options: { threadTs: "1700000000.000100" },
+        thread_ts: "1700000000.000100",
       },
     ]);
   });
@@ -199,7 +144,7 @@ describe("conversation_slack_detach_cli route", () => {
     });
 
     expect(result).toMatchObject({ detached: false });
-    expect(slackReplyCalls).toHaveLength(0);
+    expect(replies()).toHaveLength(0);
   });
 
   test("returns NOT_FOUND when no conversation binding exists", async () => {
@@ -208,14 +153,14 @@ describe("conversation_slack_detach_cli route", () => {
   });
 
   test("rejects non-Slack conversation bindings", async () => {
-    mockBinding = makeBinding({ sourceChannel: "telegram" });
+    bind({ sourceChannel: "telegram" });
 
     await expectRouteError({ conversationId: "conv-1" }, "BAD_REQUEST");
     expect(gateway.calls()).toHaveLength(0);
   });
 
   test("rejects Slack bindings that are not thread-bound", async () => {
-    mockBinding = makeBinding({ externalThreadId: null });
+    bind({ externalThreadId: null });
 
     await expectRouteError({ conversationId: "conv-1" }, "BAD_REQUEST");
     expect(gateway.calls()).toHaveLength(0);
@@ -228,18 +173,20 @@ describe("conversation_slack_detach_cli route", () => {
       { channelId: "C123", threadTs: "1700000000.000100" },
       "BAD_GATEWAY",
     );
-    expect(slackReplyCalls).toHaveLength(0);
+    expect(replies()).toHaveLength(0);
   });
 
   test("reports a gateway error when the confirmation message cannot be sent", async () => {
-    slackReplyError = new Error("Slack bot token not configured");
+    mockHttp().on("slack.com/api/chat.postMessage", () =>
+      Response.json({ ok: false, error: "not_in_channel" }),
+    );
 
     await expectRouteError(
       { channelId: "C123", threadTs: "1700000000.000100" },
       "BAD_GATEWAY",
     );
     expect(gateway.calls()).toHaveLength(1);
-    expect(slackReplyCalls).toHaveLength(1);
+    expect(replies()).toHaveLength(1);
   });
 });
 
@@ -256,7 +203,6 @@ function exportHandler() {
 describe("conversation export", () => {
   let conversationId: string;
   beforeAll(async () => {
-    await initializeDb();
     const conversation = await createConversation("Export me");
     conversationId = conversation.id;
     await addMessage(

@@ -1,3 +1,7 @@
+import { afterEach } from "bun:test";
+afterEach(() => {
+  getSqlite().exec("DROP TRIGGER IF EXISTS temp.reject_post");
+});
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
@@ -131,20 +135,19 @@ mock.module("./deliveries-store.js", () => ({
   ) => existingDeliveries[channel],
 }));
 
-// The post-acknowledgement row write is observed, never performed: the
-// broadcaster's contract is when it calls this and with what.
-let recordedPosts: Array<Record<string, unknown>> = [];
-let recordDeliveredChannelPostImpl: (
-  post: Record<string, unknown>,
-) => Promise<{ messageId: string }> = async () => ({ messageId: "row-1" });
+import { eq } from "drizzle-orm";
 
-mock.module("./delivered-post-record.js", () => ({
-  recordDeliveredChannelPost: async (post: Record<string, unknown>) => {
-    recordedPosts.push(post);
-    return recordDeliveredChannelPostImpl(post);
-  },
-}));
-
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import {
+  channelOutboundPosts,
+  messages,
+} from "../persistence/schema/conversations.js";
+useWorkspaceDatabase();
+function posts() {
+  return getDb().select().from(channelOutboundPosts).all();
+}
 // Mock conversation-crud so deep-link fallback tests can control which
 // conversation ids resolve to real rows.
 let knownConversations: Set<string> = new Set();
@@ -160,7 +163,6 @@ let threadPlacement: { isPinned: boolean; groupId: string | null } = {
   isPinned: false,
   groupId: null,
 };
-let persistedSeed = true;
 const realConversationCrud =
   await import("../persistence/conversation-crud.js");
 mock.module("../persistence/conversation-crud.js", () => ({
@@ -170,7 +172,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
     (knownConversations.has(id) ? { id } : undefined),
   getDisplayMetaForConversations: (ids: string[]) =>
     new Map(ids.map((id) => [id, threadPlacement])),
-  getMessageById: () => (persistedSeed ? { id: "msg-new" } : null),
 }));
 
 // Mock destination-resolver so platform channel tests get a destination
@@ -273,7 +274,6 @@ beforeEach(() => {
   pairingInputs = [];
   persistedThreads = new Map();
   threadPlacement = { isPinned: false, groupId: null };
-  persistedSeed = true;
   existingDeliveries = {};
   onPairing = async () => {};
   onGuardianRead = async () => {};
@@ -281,8 +281,8 @@ beforeEach(() => {
   updateDeliveryStatusImpl = () => {};
   destinationBindingContexts = {};
   destinationGuardianPrincipalId = undefined;
-  recordedPosts = [];
-  recordDeliveredChannelPostImpl = async () => ({ messageId: "row-1" });
+  getDb().delete(channelOutboundPosts).run();
+  seedHistory("conv-home", []);
 });
 
 // ── Tests ───────────────────────────────────────────────────────────────
@@ -590,7 +590,7 @@ describe("NotificationBroadcaster completion delivery", () => {
         ),
       );
       expect(pairedChannels).toEqual([]);
-      expect(recordedPosts).toEqual([]);
+      expect(posts()).toEqual([]);
       for (const { sends } of transports) {
         expect(sends).toEqual([]);
       }
@@ -678,7 +678,7 @@ describe("NotificationBroadcaster completion delivery", () => {
         ),
       );
       expect(pairedChannels).toEqual([]);
-      expect(recordedPosts).toEqual([]);
+      expect(posts()).toEqual([]);
       for (const { sends } of transports) {
         expect(sends).toEqual([]);
       }
@@ -952,18 +952,25 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
 
     expect(sends.length).toBe(1);
     expect(results[0]?.status).toBe("sent");
-    expect(recordedPosts).toHaveLength(1);
-    expect(recordedPosts[0]).toEqual({
+    expect(posts()).toHaveLength(1);
+    const post = posts()[0];
+    expect(post).toMatchObject({
       conversationId: "conv-home",
-      channel: "slack",
+      sourceChannel: "slack",
       externalChatId: "D0123456789",
-      text: "Two items need your eyes today.",
       providerMessageId: "1756800000.000100",
     });
+    expect(
+      getDb()
+        .select()
+        .from(messages)
+        .where(eq(messages.id, post.messageId))
+        .get()?.content,
+    ).toContain("Two items need your eyes today.");
     const sent = patches.find((p) => p.status === "sent");
     expect(sent?.patch).toEqual({
       messageId: "1756800000.000100",
-      canonicalMessageId: "row-1",
+      canonicalMessageId: post.messageId,
     });
   });
 
@@ -988,7 +995,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     );
 
     expect(results[0]?.status).toBe("failed");
-    expect(recordedPosts).toHaveLength(0);
+    expect(posts()).toHaveLength(0);
   });
 
   test("a successful send whose row write fails still reads as sent, without a row reference", async () => {
@@ -999,9 +1006,9 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     destinationBindingContexts = {
       slack: { sourceChannel: "slack", externalChatId: "D0123456789" },
     };
-    recordDeliveredChannelPostImpl = async () => {
-      throw new Error("messages table is locked");
-    };
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER reject_post BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'row write failed'); END",
+    );
     const patches: Array<{
       status: string;
       patch?: { messageId?: string; canonicalMessageId?: string };
@@ -1039,7 +1046,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       makeDecision({ renderedCopy: {} }),
     );
 
-    expect(recordedPosts).toHaveLength(0);
+    expect(posts()).toHaveLength(0);
   });
 });
 

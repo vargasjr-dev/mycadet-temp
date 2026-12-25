@@ -1,3 +1,9 @@
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { channelOutboundPosts } from "../persistence/schema/conversations.js";
+function posts() {
+  return getDb().select().from(channelOutboundPosts).all();
+}
 import {
   afterEach,
   beforeAll,
@@ -1026,13 +1032,6 @@ mock.module("../persistence/conversation-crud.js", () => ({
     persistedSeqByConversation.get(id) ?? null,
 }));
 
-const recordedOutboundPosts: Array<Record<string, string>> = [];
-mock.module("../persistence/delivery-crud.js", () => ({
-  recordOutboundPost: (post: Record<string, string>) => {
-    recordedOutboundPosts.push(post);
-  },
-}));
-
 let nextDeliveryTs: string | null = null;
 useChannelDeliveries(async () => ({
   ok: true,
@@ -1119,7 +1118,7 @@ describe("outbound assistant Slack metadata persistence", () => {
     persistedRows.length = 0;
     setConfig("ui", {});
     nextDeliveryTs = null;
-    recordedOutboundPosts.length = 0;
+    getDb().delete(channelOutboundPosts).run();
     state = createEventHandlerState();
     state.turnStartedAt = 1_700_000_000_000;
   });
@@ -1246,6 +1245,15 @@ describe("outbound assistant Slack metadata persistence", () => {
       readSlackMetadataFromMessageMetadata(JSON.stringify(persisted.metadata)),
     ).toBeNull();
 
+    getSqlite().run("delete from messages where id=?", [persisted.id]);
+    seedHistory(conversationId, [
+      {
+        id: persisted.id,
+        role: "assistant",
+        content: persisted.content,
+        metadata: JSON.stringify(persisted.metadata),
+      },
+    ]);
     nextDeliveryTs = "1772678280.000200";
     await deliverReplyViaCallback(
       conversationId,
@@ -1268,13 +1276,15 @@ describe("outbound assistant Slack metadata persistence", () => {
     expect(view!.timestampTimezoneLabel).toBe("MT");
     expect(view!.speakerTimezoneLabel).toBeUndefined();
     // And the post is in the outbound index, exactly as any channel's is.
-    expect(recordedOutboundPosts).toContainEqual({
-      sourceChannel: "slack",
-      externalChatId: channelId,
-      providerMessageId: "1772678280.000200",
-      messageId: persisted.id,
-      conversationId,
-    });
+    expect(posts()).toContainEqual(
+      expect.objectContaining({
+        sourceChannel: "slack",
+        externalChatId: channelId,
+        providerMessageId: "1772678280.000200",
+        messageId: persisted.id,
+        conversationId,
+      }),
+    );
   });
 
   test("stamps no threadId for top-level Slack replies", async () => {
@@ -1424,6 +1434,15 @@ describe("outbound assistant Slack metadata persistence", () => {
     );
 
     const persisted = lastAssistantPersisted();
+    getSqlite().run("delete from messages where id=?", [persisted.id]);
+    seedHistory(conversationId, [
+      {
+        id: persisted.id,
+        role: "assistant",
+        content: persisted.content,
+        metadata: JSON.stringify(persisted.metadata),
+      },
+    ]);
     nextDeliveryTs = "1234567890123456789";
     await deliverReplyViaCallback(
       conversationId,
@@ -1470,10 +1489,11 @@ describe("outbound assistant Slack metadata persistence", () => {
     expect(metaAfter.additionalMessageIds).toEqual(["8888888888888888888"]);
     // Both ids also land in the channel_outbound_posts resolution index,
     // written by the same reconciliation so envelope and index cannot drift.
-    expect(recordedOutboundPosts.map((post) => post.providerMessageId)).toEqual(
-      ["1234567890123456789", "8888888888888888888"],
-    );
-    expect(recordedOutboundPosts[0].messageId).toBe(persisted.id);
+    expect(posts().map((post) => post.providerMessageId)).toEqual([
+      "1234567890123456789",
+      "8888888888888888888",
+    ]);
+    expect(posts()[0].messageId).toBe(persisted.id);
 
     // A redelivery reporting an already-recorded id changes nothing.
     nextDeliveryTs = "8888888888888888888";

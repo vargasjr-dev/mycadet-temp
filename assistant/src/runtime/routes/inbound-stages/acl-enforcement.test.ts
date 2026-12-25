@@ -1,3 +1,7 @@
+import { setConversationKey } from "../../../persistence/conversation-key-store.js";
+import { buildScopedConversationKey } from "../../../persistence/delivery-crud.js";
+
+const inboundKey = buildScopedConversationKey("telegram", "chat-1");
 /**
  * Unit tests for `enforceIngressAcl` consuming the gateway trust verdict.
  *
@@ -25,7 +29,9 @@ import { getObjectProperty } from "../../../util/object.js";
 // quietly returning an empty result on a verdict-only path.
 const open = useTestDatabases();
 beforeEach(() => {
-  open("main");
+  open("main").exec(
+    "CREATE TABLE conversation_keys(id TEXT PRIMARY KEY,conversation_key TEXT UNIQUE,conversation_id TEXT,created_at INTEGER)",
+  );
 });
 const gateway = useGatewayRequests();
 
@@ -46,10 +52,6 @@ mock.module("../../access-request-helper.js", () => ({
 
 // The deny lanes resolve the originating conversation read-only through this
 // entrypoint; default to "no bound conversation" and let tests opt into one.
-let inboundConversationIdForTest: string | null = null;
-mock.module("../../../persistence/delivery-crud.js", () => ({
-  findInboundConversationId: () => inboundConversationIdForTest,
-}));
 
 // Gateway-backed verification-session client: track challenge minting so the
 // callback exemption (LUM-2673) can assert no session is created for button
@@ -117,8 +119,6 @@ beforeEach(() => {
   deliverReplyCalls.length = 0;
   accessRequestCalls.length = 0;
   approvalHandshakeForTest = false;
-
-  inboundConversationIdForTest = null;
 });
 
 describe("enforceIngressAcl — verdict-sourced member resolution", () => {
@@ -334,7 +334,7 @@ describe("enforceIngressAcl — present stranger verdict enters the stranger lan
   });
 
   test("access request pins to the bound inbound conversation when one exists", async () => {
-    inboundConversationIdForTest = "conv-origin-1";
+    setConversationKey(inboundKey, "conv-origin-1");
     const strangerVerdict: TrustVerdict = {
       trustClass: "unknown",
       canonicalSenderId: "stranger-1",

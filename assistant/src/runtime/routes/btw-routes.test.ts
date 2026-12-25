@@ -23,25 +23,15 @@ useWorkspaceDatabase();
 
 const mockAddMessage = mock(() => {});
 
-const MOCK_TOOLS = [
-  {
-    name: "test_tool",
-    description: "A test tool",
-    input_schema: { type: "object", properties: {} },
-  },
-];
+import { afterEach } from "bun:test";
 
-mock.module("../../tools/registry.js", () => ({
-  getAllToolDefinitions: () => MOCK_TOOLS,
-}));
-
-const MOCK_SYSTEM_PROMPT = "You are a helpful assistant.";
-const mockBuildSystemPrompt = mock(() => MOCK_SYSTEM_PROMPT);
-
-mock.module("../../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: mockBuildSystemPrompt,
-}));
-
+import { buildSystemPrompt } from "../../prompts/system-prompt.js";
+import {
+  __clearRegistryForTesting,
+  registerTool,
+} from "../../tools/registry.js";
+import { RiskLevel } from "../../tools/tool-types.js";
+afterEach(__clearRegistryForTesting);
 // Mock getOrCreateConversation from conversation-store so the handler
 // never touches DaemonServer.
 const mockGetOrCreateConversation = mock(async (_id: string) =>
@@ -258,7 +248,17 @@ describe("POST /v1/btw", () => {
   // -- Provider receives correct args --
 
   test("provider receives session messages + btw user message, system prompt, tools, and tool_choice none", async () => {
-    mockBuildSystemPrompt.mockClear();
+    registerTool({
+      name: "test_tool",
+      description: "A test tool",
+      defaultRiskLevel: RiskLevel.Low,
+      executionTarget: "sandbox",
+      input_schema: { type: "object", properties: {}, required: [] },
+      category: "",
+      async execute() {
+        return { content: "ok", isError: false };
+      },
+    });
 
     const provider = makeMockProvider();
     const session = makeMockSession(provider);
@@ -288,17 +288,16 @@ describe("POST /v1/btw", () => {
       content: [{ type: "text", text: "my question" }],
     });
 
-    expect(options!.tools).toEqual(MOCK_TOOLS);
-    expect(options!.systemPrompt).toBe(MOCK_SYSTEM_PROMPT);
-    // Persona is resolved internally now; btw-routes no longer plumbs
-    // it through to buildSystemPrompt.
-    expect(mockBuildSystemPrompt).toHaveBeenCalledWith({
-      excludeBootstrap: true,
-      excludeCustomPrefix: true,
-      // The side-chain forces `tool_choice: none`, so the prompt must not
-      // carry guidance about handing work to subagents it cannot spawn.
-      canSpawnSubagents: false,
-    });
+    expect(options!.tools).toContainEqual(
+      expect.objectContaining({ name: "test_tool" }),
+    );
+    expect(options!.systemPrompt).toEqual(
+      buildSystemPrompt({
+        excludeBootstrap: true,
+        excludeCustomPrefix: true,
+        canSpawnSubagents: false,
+      }),
+    );
     expect(options!.config!.tool_choice).toEqual({ type: "none" });
     expect(options!.config!.callSite).toBe("identityIntro");
     expect(options!.config!.modelIntent).toBeUndefined();

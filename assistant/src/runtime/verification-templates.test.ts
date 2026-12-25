@@ -7,38 +7,18 @@
  * 2. Call session mode metadata is persisted correctly for guardian verification calls.
  * 3. Channel verification reply templates are non-empty and deterministic.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
-
 // ---------------------------------------------------------------------------
 // Test isolation: in-memory SQLite via temp directory
 // ---------------------------------------------------------------------------
-
-// Track whether processMessage is called (guards against agent loop invocation).
-// The real processMessage is now a direct import inside inbound-message-handler,
-// so we mock the module to intercept it.
-let _processMessageCalled = false;
-
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: async (..._args: unknown[]) => {
-    _processMessageCalled = true;
-    return { messageId: "mock-msg" };
-  },
-  processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-  // Re-export other functions as pass-through stubs; only processMessage
-  // is imported by inbound-message-handler.
-  resolveTurnChannel: () => "telegram",
-  resolveTurnInterface: () => "telegram",
-  prepareConversationForMessage: async () => ({}),
-}));
-
-// ---------------------------------------------------------------------------
-// Imports (after mocks)
-// ---------------------------------------------------------------------------
-
+import { getSqlite } from "../persistence/db-connection.js";
+function messageCount() {
+  return getSqlite().query("SELECT COUNT(*) AS count FROM messages").get();
+}
 import { useVerificationSessionRequests } from "../__tests__/helpers/verification-sessions-ipc-sim.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { handleChannelInbound } from "./routes/inbound-message-handler.js";
@@ -168,7 +148,7 @@ describe("Verification control messages are deterministic (guard)", () => {
     await initializeDb();
   }, 30_000);
 
-  test("handleChannelInbound does not call processMessage for /start gv_<token> bootstrap commands", async () => {
+  test("handleChannelInbound does not append messages for /start gv_<token> bootstrap commands", async () => {
     const { createHash, randomBytes } = await import("node:crypto");
 
     const { createOutboundSession } =
@@ -187,7 +167,7 @@ describe("Verification control messages are deterministic (guard)", () => {
       bootstrapTokenHash,
     });
 
-    _processMessageCalled = false;
+    const before = messageCount();
 
     // Track channel replies (the handler delivers the verification code via fetch)
     const deliveredReplies: Array<{ chatId: string; text: string }> = [];
@@ -249,8 +229,8 @@ describe("Verification control messages are deterministic (guard)", () => {
       expect(body.verificationOutcome).toBe("bootstrap_bound");
       expect(body.accepted).toBe(true);
 
-      // processMessage must NOT have been called — deterministic handling
-      expect(_processMessageCalled).toBe(false);
+      // Deterministic handling leaves the transcript untouched.
+      expect(messageCount()).toEqual(before);
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -286,7 +266,7 @@ describe("Verification control messages are deterministic (guard)", () => {
       bootstrapTokenHash,
     });
 
-    _processMessageCalled = false;
+    const before = messageCount();
 
     const req = new Request("http://localhost/channels/inbound", {
       method: "POST",
@@ -326,6 +306,6 @@ describe("Verification control messages are deterministic (guard)", () => {
     expect(body.denied).toBe(true);
     expect(body.reason).toBe("member_blocked");
     expect(body.verificationOutcome).toBeUndefined();
-    expect(_processMessageCalled).toBe(false);
+    expect(messageCount()).toEqual(before);
   });
 });

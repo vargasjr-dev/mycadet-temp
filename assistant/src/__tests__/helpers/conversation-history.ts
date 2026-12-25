@@ -58,3 +58,22 @@ export function seedSecret(value: string) {
     return row.content;
   };
 }
+
+export function persistSurface(conversationId: string, surfaceId: string) {
+  seedHistory(conversationId, [
+    {
+      id: crypto.randomUUID(),
+      role: "assistant",
+      content: [
+        {
+          type: "ui_surface",
+          surfaceId,
+          surfaceType: "skill_card",
+          display: "inline",
+          title: "Saved",
+          data: {},
+        },
+      ],
+    },
+  ]);
+}

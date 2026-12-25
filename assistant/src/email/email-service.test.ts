@@ -16,7 +16,7 @@
  * bucket, so without the invalidation the channel badge serves the
  * pre-write verdict for the rest of the TTL.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
@@ -45,20 +45,7 @@ let cloudStatusResponse:
 
 let cloudFetchCalls: string[];
 
-let invalidatedChannels: string[];
-
-// ---------------------------------------------------------------------------
-// Mocks — must be declared before importing the modules under test
-// ---------------------------------------------------------------------------
-
-mock.module("../daemon/handlers/config-channels.js", () => ({
-  getReadinessService: () => ({
-    invalidateChannel: (channel: string) => {
-      invalidatedChannels.push(channel);
-    },
-  }),
-}));
-
+import { getReadinessService } from "../daemon/handlers/config-channels.js";
 import { NotFoundError, UnauthorizedError } from "../runtime/routes/errors.js";
 import { credentialKey } from "../security/credential-key.js";
 import { getEmailStatus } from "./cloud.js";
@@ -120,7 +107,7 @@ beforeEach(() => {
   };
   cloudStatusResponse = { ok: true, status: 200, body: cloudStatusBody };
   cloudFetchCalls = [];
-  invalidatedChannels = [];
+  getReadinessService().invalidateChannel("email");
 });
 
 describe("resolveConfiguredEmailService", () => {
@@ -235,17 +222,31 @@ describe("getEmailStatus", () => {
 });
 
 describe("invalidateEmailReadinessForCredentialChange", () => {
-  test("invalidates the email channel for each provider credential", async () => {
-    await invalidateEmailReadinessForCredentialChange("resend");
-    await invalidateEmailReadinessForCredentialChange("mailgun");
-
-    expect(invalidatedChannels).toEqual(["email", "email"]);
-  });
-
-  test("ignores services outside the email provider catalog", async () => {
+  async function remoteChecks(refresh = false) {
+    return (await getReadinessService().getReadiness("email", refresh))[0]
+      .remoteChecks;
+  }
+  test.each(["resend", "mailgun"])(
+    "refreshes the cached email check when %s is configured",
+    async (service) => {
+      emailAddressListResult = { ok: true, addresses: [] };
+      const before = await remoteChecks(true);
+      expect(before).toBeDefined();
+      storedKeys[credentialKey(service, "api_key")] = "sk-value";
+      expect(await remoteChecks()).toEqual(before);
+      await invalidateEmailReadinessForCredentialChange(service);
+      expect(await remoteChecks()).toBeUndefined();
+      expect(await remoteChecks(true)).toContainEqual(
+        expect.objectContaining({ message: expect.stringContaining(service) }),
+      );
+    },
+  );
+  test("unrelated credentials leave email readiness cached", async () => {
+    emailAddressListResult = { ok: true, addresses: [] };
+    const before = await remoteChecks(true);
+    expect(before).toBeDefined();
     await invalidateEmailReadinessForCredentialChange("telegram");
     await invalidateEmailReadinessForCredentialChange("slack_channel");
-
-    expect(invalidatedChannels).toEqual([]);
+    expect(await remoteChecks()).toEqual(before);
   });
 });

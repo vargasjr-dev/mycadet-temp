@@ -644,31 +644,18 @@ mock.module("../calls/call-domain.js", () => ({
   },
 }));
 
-// Track Telegram deliveries via mock of the direct send module
-const telegramDeliverCalls: Array<{
-  chatId: string;
-  text: string;
-  assistantId?: string;
-}> = [];
-const actualTelegramSend =
-  await import("../messaging/providers/telegram-bot/send.js");
-const realSendTelegramReply = actualTelegramSend.sendTelegramReply;
-mock.module("../messaging/providers/telegram-bot/send.js", () => ({
-  ...actualTelegramSend,
-  sendTelegramReply: async (chatId: string, text: string) => {
-    if (!channelGuardianSuiteActive) {
-      return realSendTelegramReply(chatId, text);
-    }
-    telegramDeliverCalls.push({ chatId, text });
-    return { messageIds: [] };
-  },
-  sendTelegramAttachments: async () => ({
-    allFailed: false,
-    failureCount: 0,
-    totalCount: 0,
-  }),
-  sendTelegramTypingIndicator: async () => true,
-}));
+import { useTelegramRequests } from "../__tests__/helpers/telegram-requests.js";
+const telegramDeliverCalls: Array<{ chatId: string; text: string }> = [];
+useTelegramRequests(async (method, body) => {
+  if (method === "sendMessage") {
+    telegramDeliverCalls.push({
+      chatId: String(body.chat_id),
+      text: String(body.text),
+    });
+  }
+  return { message_id: telegramDeliverCalls.length };
+});
+
 // Gateway relay mock — the revoke path relays the ACL downgrade over IPC and
 // validates the response; return a well-formed mark_channel_revoked result.
 // The gateway owns the revoke and dual-writes the local assistant row to

@@ -2,7 +2,10 @@ import {
   clearSignals,
   recordedSignals,
 } from "../../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { credentialKey } from "../../security/credential-key.js";
 useWorkspaceDatabase();
 import type { SQLQueryBindings } from "bun:sqlite";
 import {
@@ -1874,47 +1877,16 @@ describe("Slack DM cold-start backfill", () => {
 });
 
 describe("Slack thread backfill", () => {
-  beforeAll(() => {
-    mock.module("../../messaging/providers/slack/download.js", () => ({
-      downloadSlackFile: downloadSlackFileMock,
-    }));
-    mock.module("../../messaging/providers/slack/adapter.js", () => ({
-      slackProvider: {
-        resolveConnection: async () => ({}),
-        getThreadRepliesPage: async () => ({ messages: [], hasMore: false }),
-        getHistory: async () => [],
-      },
-      withSlackBotToken: async (
-        _account: string | undefined,
-        fn: (token: string) => Promise<unknown>,
-      ) => fn("test-slack-token"),
-      resolveSlackBotUserId: async (
-        _account: string | undefined,
-        botId: string,
-      ) => {
-        if (botId === "B_ASSISTANT") {
-          return "U_BOT";
-        }
-        if (botId === "B_OTHER") {
-          return "U_OTHER_BOT";
-        }
-        return null;
-      },
-    }));
-  });
-  type DownloadedSlackFile = {
-    filename: string;
-    mimeType: string;
-    data: string;
-  };
-
-  const downloadSlackFileMock = mock(
-    async (
-      _file: unknown,
-      _token: string,
-    ): Promise<DownloadedSlackFile | null> => null,
-  );
-
+  const downloadPath = "files.slack.com/files-pri/T/F/download";
+  function serveDiagram(bytes: Buffer) {
+    mockHttp().on(
+      downloadPath,
+      () =>
+        new Response(new Uint8Array(bytes), {
+          headers: { "Content-Type": "image/png" },
+        }),
+    );
+  }
   // Spy on backfillThreadWindowPage so the stub is scoped to this test file
   // only. Existing tests drive the message array through `backfillThreadMock`;
   // page metadata defaults to "complete" unless a test overrides the page spy.
@@ -1964,8 +1936,10 @@ describe("Slack thread backfill", () => {
     backfillThreadMock.mockImplementation(async () => []);
     backfillDmMock.mockReset();
     backfillDmMock.mockImplementation(async () => []);
-    downloadSlackFileMock.mockReset();
-    downloadSlackFileMock.mockResolvedValue(null);
+    useMemorySecureKeys({
+      [credentialKey("slack_channel", "bot_token")]: "test-slack-token",
+    });
+
     setConfiguredSlackBotUserId("U_BOT");
     setConfiguredUserTimezone(undefined);
   }
@@ -2756,11 +2730,7 @@ describe("Slack thread backfill", () => {
       seedSlackRow(conv.id, "1234.0", undefined, "parent already here");
 
       const imageBase64 = Buffer.from("fake image bytes").toString("base64");
-      downloadSlackFileMock.mockResolvedValue({
-        filename: "diagram.png",
-        mimeType: "image/png",
-        data: imageBase64,
-      });
+      serveDiagram(Buffer.from(imageBase64, "base64"));
       backfillThreadMock.mockImplementation(async () => [
         makeBackfillMessage({
           id: "1234.1",
@@ -2788,8 +2758,18 @@ describe("Slack thread backfill", () => {
         excludeChannelTs: "1234.2",
       });
 
-      expect(downloadSlackFileMock).toHaveBeenCalledTimes(1);
-      expect(downloadSlackFileMock.mock.calls[0]?.[1]).toBe("test-slack-token");
+      expect(
+        mockHttp()
+          .calls()
+          .filter((c) => c.url.includes(downloadPath)),
+      ).toHaveLength(1);
+      expect(
+        new Headers(
+          mockHttp()
+            .calls()
+            .find((c) => c.url.includes(downloadPath))?.headers,
+        ).get("authorization"),
+      ).toBe("Bearer test-slack-token");
 
       const imageRow = readMessagesByConversation(conv.id).find((row) =>
         row.content.includes("uploaded the diagram"),
@@ -2839,11 +2819,7 @@ describe("Slack thread backfill", () => {
       const conv = createTestConversation();
 
       seedSlackRow(conv.id, "1234.0", undefined, "parent already here");
-      downloadSlackFileMock.mockResolvedValue({
-        filename: "bot-diagram.png",
-        mimeType: "image/png",
-        data: Buffer.from("bot image bytes").toString("base64"),
-      });
+      serveDiagram(Buffer.from("bot image bytes"));
       backfillThreadMock.mockImplementation(async () => [
         makeBackfillMessage({
           id: "1234.1",
@@ -2872,7 +2848,11 @@ describe("Slack thread backfill", () => {
         excludeChannelTs: "1234.2",
       });
 
-      expect(downloadSlackFileMock).toHaveBeenCalledTimes(1);
+      expect(
+        mockHttp()
+          .calls()
+          .filter((c) => c.url.includes(downloadPath)),
+      ).toHaveLength(1);
       const botRow = readMessagesByConversation(conv.id).find((row) =>
         row.content.includes("bot posted a diagram"),
       );
@@ -4627,8 +4607,6 @@ describe("Slack thread backfill", () => {
 });
 
 describe("inbound routing and trust", () => {
-  beforeAll(() => {});
-
   // Guardian resolution: serve a cadet anchor so guardian access requests can
   // bind a principal (creation requires one for decisionable kinds).
   interface GatewayGuardian {
@@ -4653,7 +4631,6 @@ describe("inbound routing and trust", () => {
       deliverReplyCalls.push({ url, payload });
     },
   );
-  beforeAll(() => {});
 
   describe("introduction nudge on first admit", () => {
     function resetState(): void {
