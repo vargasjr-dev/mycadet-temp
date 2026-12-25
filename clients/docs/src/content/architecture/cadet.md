@@ -42,5 +42,3 @@ flowchart LR
   click Assistant href "/docs/architecture/assistant" _self
   click CES href "/docs/architecture/credential-vault" _self
 ```
-
-[← Back to the Cadet ecosystem](/docs/architecture)

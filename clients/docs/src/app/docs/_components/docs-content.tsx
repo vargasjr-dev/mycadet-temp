@@ -1,11 +1,13 @@
-import { type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { CopyPageButton } from "@/app/docs/_components/copy-page-button";
+
+export type DocsBreadcrumb = string | ReactElement;
 
 interface DocsContentProps {
   id?: string;
   title: string;
-  breadcrumb: string;
+  breadcrumb: DocsBreadcrumb;
   /** Small accent-colored label rendered above the title. Replaces the
    *  breadcrumb when present. */
   eyebrow?: string;
@@ -44,7 +46,9 @@ export function DocsContent({
   children,
 }: DocsContentProps) {
   const showCopyButton = copyPagePath !== null;
-  const resolvedEyebrow = eyebrow ?? deriveEyebrow(breadcrumb);
+  const resolvedEyebrow =
+    eyebrow ??
+    (typeof breadcrumb === "string" ? deriveEyebrow(breadcrumb) : null);
 
   return (
     <div className="docs-main min-w-0 flex-1" id={id}>

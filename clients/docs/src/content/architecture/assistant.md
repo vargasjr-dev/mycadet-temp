@@ -76,5 +76,3 @@ flowchart LR
   click Gateway href "/docs/architecture/gateway" _self
   click CES href "/docs/architecture/credential-vault" _self
 ```
-
-[← Back to the Cadet diagram](/docs/architecture/cadet)

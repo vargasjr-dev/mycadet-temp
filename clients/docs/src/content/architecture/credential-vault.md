@@ -57,5 +57,3 @@ flowchart LR
 
   click Assistant href "/docs/architecture/assistant" _self
 ```
-
-[← Back to the Cadet diagram](/docs/architecture/cadet)
