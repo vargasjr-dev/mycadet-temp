@@ -1,7 +1,7 @@
-import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useGuardianRequests } from "../../../__tests__/guardian-gateway-sim.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import { mockHttp } from "../../../__tests__/requests-mock.js";
 
 useWorkspaceDatabase();
