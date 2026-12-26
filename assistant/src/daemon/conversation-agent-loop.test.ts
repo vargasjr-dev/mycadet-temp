@@ -21,7 +21,6 @@ import {
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { AgentLoop } from "../agent/loop.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { mergeMessageMetadata } from "../persistence/message-metadata.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import {
   MEMORY_POINTER_PREFIX,
@@ -106,129 +105,12 @@ function serveProviders() {
   });
 }
 beforeEach(serveProviders);
-// ---------------------------------------------------------------------------
-// Daemon-surface mocks: keep a real turn hermetic and fast. The agent loop is
-// deliberately NOT mocked: it is part of what this test exercises.
-// ---------------------------------------------------------------------------
-
-// Rows written for restart and abort tests, so a fresh `Conversation` can
-// `loadFromDb` what the live one persisted. Other conversations persist
-// nothing.
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { getMessages } from "../persistence/conversation-crud.js";
 const RESTART_CONVERSATION_ID = "conv-restart";
-interface StoredRow {
-  id: string;
-  conversationId: string;
-  role: string;
-  content: unknown[];
-  createdAt: number;
-  metadata: string | null;
-  clientMessageId: string | null;
-  finalized: number;
-}
-const storedRows: StoredRow[] = [];
-function storeRow(
-  conversationId: string,
-  role: string,
-  content: unknown[],
-  metadata: Record<string, unknown> | undefined,
-): { id: string } {
-  const id = `row-${storedRows.length + 1}`;
-  storedRows.push({
-    id,
-    conversationId,
-    role,
-    content,
-    createdAt: Date.parse("2026-03-19T12:00:00.000Z") + storedRows.length,
-    metadata: metadata ? JSON.stringify(metadata) : null,
-    clientMessageId: null,
-    finalized: 1,
-  });
-  return { id };
-}
-function findStoredRow(id: string): StoredRow | undefined {
-  return storedRows.find((row) => row.id === id);
-}
-function writeStoredContent(
-  messageId: string,
-  newContent: string,
-  metadataUpdates?: Record<string, unknown>,
-): void {
-  const row = findStoredRow(messageId);
-  if (!row) {
-    return;
-  }
-  row.content = JSON.parse(newContent);
-  if (metadataUpdates) {
-    row.metadata = mergeMessageMetadata(row.metadata, metadataUpdates);
-  }
-}
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationHistoryStrippedAt: () => {},
-  provenanceFromTrustContext: () => ({
-    source: "user",
-    trustContext: undefined,
-  }),
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: (conversationId: string) =>
-    storedRows.filter((row) => row.conversationId === conversationId),
-  getConversation: () => ({
-    id: "conv-1",
-    createdAt: Date.parse("2026-03-19T12:00:00.000Z"),
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    contextCompactedAt: null,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-  }),
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown> },
-  ) =>
-    conversationId === RESTART_CONVERSATION_ID ||
-    conversationId === "conv-abort"
-      ? storeRow(conversationId, role, JSON.parse(content), options?.metadata)
-      : { id: "msg-1" },
-  updateConversationUsage: () => {},
-  updateConversationTitle: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => ({ segmentIds: [], deletedSummaryIds: [] }),
-  deleteLastExchange: () => 0,
-  getMessageById: () => null,
-  getLastUserTimestampBefore: () => 0,
-  setLastNotifiedInferenceProfile: () => {},
-  resolveOverrideProfile: () => undefined,
-  updateMessageMetadata: (
-    messageId: string,
-    updates: Record<string, unknown>,
-  ) => {
-    const row = findStoredRow(messageId);
-    if (row) {
-      row.metadata = mergeMessageMetadata(row.metadata, updates);
-    }
-  },
-  reserveMessage: mock(
-    async (
-      conversationId: string,
-      role: string,
-      metadata?: Record<string, unknown>,
-    ) =>
-      conversationId === RESTART_CONVERSATION_ID ||
-      conversationId === "conv-abort"
-        ? storeRow(conversationId, role, [], metadata)
-        : { id: "msg-reserve" },
-  ),
-  updateMessageContent: mock(writeStoredContent),
-  finalizeMessageContent: writeStoredContent,
-}));
-
+beforeEach(() => {
+  seedHistory("conv-abort", []);
+});
 // A GPT-5.6 model id from `PROMPT_CACHE_BREAKPOINT_MODEL_IDS`: explicit
 // prompt-cache mode only engages for those.
 const EXPLICIT_CACHE_MODEL = "gpt-5.6-sol";
@@ -328,6 +210,7 @@ const TURN1_POINTER = wrapMemoryPointerBlock(
 
 beforeAll(async () => {
   clearConversations();
+  seedHistory("conv-1", []);
   resetPluginRegistryAndRegisterDefaults();
   // Stand in for the memory-v3 pointer injector on the OPENING turn only:
   // the real one needs live lanes and a selector, but the render pipeline
@@ -685,6 +568,7 @@ describe("prompt cache stability across daemon restart", () => {
       textResponse("ok"),
       textResponse("ok2"),
     ]);
+    seedHistory(RESTART_CONVERSATION_ID, []);
     const live = new Conversation(
       RESTART_CONVERSATION_ID,
       provider,
@@ -767,7 +651,6 @@ function makeConversation(): Conversation {
 
 describe("abort tool result persistence", () => {
   beforeEach(() => {
-    storedRows.length = 0;
     spyOn(AgentLoop.prototype, "run").mockImplementation(async (options) => {
       const { messages, onEvent } = options;
       // Prime the assistant row anchor — production code emits this from
@@ -855,7 +738,7 @@ describe("abort tool result persistence", () => {
       attachments: [],
     });
 
-    const ids = storedRows
+    const ids = getMessages("conv-abort")
       .filter((row) => row.conversationId === "conv-abort")
       .flatMap((row) =>
         z

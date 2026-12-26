@@ -61,43 +61,18 @@ describe("deriveIngressIdempotencyKey", () => {
   });
 });
 
-const addMessageCalls: Array<{
-  conversationId: string;
-  role: string;
-  content: string;
-  metadata?: Record<string, unknown>;
-  skipIndexing?: boolean;
-}> = [];
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useMemoryJobQueue } from "../__tests__/helpers/memory-job-queue.js";
+import { getMessages } from "../persistence/conversation-crud.js";
+const { openQueue, queuedMessages } = useMemoryJobQueue();
+function saved() {
+  return getMessages("conv-display-content").map((m) => ({
+    ...m,
+    metadata: m.metadata ? JSON.parse(m.metadata) : undefined,
+  }));
+}
 
 const registry = useConversationRegistry();
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  addMessage: async (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown>; skipIndexing?: boolean },
-  ) => {
-    addMessageCalls.push({
-      conversationId,
-      role,
-      content,
-      metadata: options?.metadata,
-      skipIndexing: options?.skipIndexing,
-    });
-    return { id: `persisted-${addMessageCalls.length}` };
-  },
-  getConversation: () => null,
-  provenanceFromTrustContext: () => ({}),
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationOriginInterfaceIfUnset: () => {},
-  extractImageSourcePaths: () => undefined,
-  extractAttachmentStoredPaths: () => undefined,
-  updateMessageMetadata: () => {},
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-}));
 
 function makeTestConversation() {
   const messages: Message[] = [];
@@ -202,9 +177,9 @@ async function expectEmptyDisplayContentHonored(modelContent: string) {
     sourceInterface: "slack",
   });
 
-  expect(result.messageId).toBe("persisted-1");
-  expect(addMessageCalls).toHaveLength(2);
-  expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([]);
+  expect(result.messageId).toBe(saved()[0]!.id);
+  expect(saved()).toHaveLength(2);
+  expect(saved()[0]!.content).toEqual([]);
   expect(conversation.getMessages()[0]).toEqual({
     role: "user",
     content: [{ type: "text", text: modelContent }],
@@ -223,11 +198,9 @@ async function expectOmittedDisplayContentPersistsModelContent(
     sourceInterface: "slack",
   });
 
-  expect(result.messageId).toBe("persisted-1");
-  expect(addMessageCalls).toHaveLength(2);
-  expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([
-    { type: "text", text: modelContent },
-  ]);
+  expect(result.messageId).toBe(saved()[0]!.id);
+  expect(saved()).toHaveLength(2);
+  expect(saved()[0]!.content).toEqual([{ type: "text", text: modelContent }]);
   expect(conversation.getMessages()[0]).toEqual({
     role: "user",
     content: [{ type: "text", text: modelContent }],
@@ -238,7 +211,8 @@ async function expectOmittedDisplayContentPersistsModelContent(
 
 describe("processMessage displayContent", () => {
   beforeEach(() => {
-    addMessageCalls.length = 0;
+    openQueue();
+    seedHistory("conv-display-content", []);
   });
 
   test("persists displayContent while keeping content in the in-memory turn", async () => {
@@ -253,9 +227,9 @@ describe("processMessage displayContent", () => {
       sourceInterface: "slack",
     });
 
-    expect(result.messageId).toBe("persisted-1");
-    expect(addMessageCalls).toHaveLength(1);
-    expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([
+    expect(result.messageId).toBe(saved()[0]!.id);
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.content).toEqual([
       { type: "text", text: displayContent },
     ]);
     expect(conversation.getMessages()).toEqual([
@@ -276,9 +250,9 @@ describe("processMessage displayContent", () => {
       sourceInterface: "slack",
     });
 
-    expect(result.messageId).toBe("persisted-1");
-    expect(addMessageCalls).toHaveLength(1);
-    expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([]);
+    expect(result.messageId).toBe(saved()[0]!.id);
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.content).toEqual([]);
     expect(conversation.getMessages()).toEqual([
       { role: "user", content: [{ type: "text", text: modelContent }] },
     ]);
@@ -294,11 +268,9 @@ describe("processMessage displayContent", () => {
       sourceInterface: "slack",
     });
 
-    expect(result.messageId).toBe("persisted-1");
-    expect(addMessageCalls).toHaveLength(1);
-    expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([
-      { type: "text", text: modelContent },
-    ]);
+    expect(result.messageId).toBe(saved()[0]!.id);
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.content).toEqual([{ type: "text", text: modelContent }]);
   });
 
   test("persists attachment blocks without wrapped text when displayContent is empty", async () => {
@@ -320,8 +292,8 @@ describe("processMessage displayContent", () => {
       displayContent: "",
     });
 
-    expect(addMessageCalls).toHaveLength(1);
-    const persistedBlocks = JSON.parse(addMessageCalls[0]!.content);
+    expect(saved()).toHaveLength(1);
+    const persistedBlocks = saved()[0]!.content;
     const [stored] = getDb().select().from(attachments).all();
     if (!stored) {
       throw new Error("Missing stored PDF");
@@ -340,7 +312,9 @@ describe("processMessage displayContent", () => {
         },
       },
     ]);
-    expect(addMessageCalls[0]!.content).not.toContain("<external_content");
+    expect(JSON.stringify(saved()[0]!.content)).not.toContain(
+      "<external_content",
+    );
     const inMemoryMessage = conversation.getMessages()[0]!;
     expect(inMemoryMessage.role).toBe("user");
     expect(inMemoryMessage.content[0]).toEqual({
@@ -382,8 +356,8 @@ describe("processMessage displayContent", () => {
 
     // The upload is preserved as inline base64 rather than dropped, so it
     // survives a reload even though the attachment row could not be written.
-    expect(addMessageCalls).toHaveLength(1);
-    const persistedBlocks = JSON.parse(addMessageCalls[0]!.content);
+    expect(saved()).toHaveLength(1);
+    const persistedBlocks = saved()[0]!.content;
     expect(persistedBlocks).toEqual([
       { type: "text", text: "here is a file" },
       {
@@ -415,8 +389,8 @@ describe("processMessage displayContent", () => {
 
     // A rejected attachment must NOT reach messages.content — only the text
     // block is persisted, no base64 file block.
-    expect(addMessageCalls).toHaveLength(1);
-    expect(JSON.parse(addMessageCalls[0]!.content)).toEqual([
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.content).toEqual([
       { type: "text", text: "here is a file" },
     ]);
   });
@@ -443,7 +417,8 @@ describe("processMessage displayContent", () => {
 
 describe("processMessage skipUserMessageIndexing", () => {
   beforeEach(() => {
-    addMessageCalls.length = 0;
+    openQueue();
+    seedHistory("conv-display-content", []);
   });
 
   test("threads skipIndexing to the initial user-message save", async () => {
@@ -453,9 +428,9 @@ describe("processMessage skipUserMessageIndexing", () => {
       skipUserMessageIndexing: true,
     });
 
-    expect(addMessageCalls).toHaveLength(1);
-    expect(addMessageCalls[0]!.role).toBe("user");
-    expect(addMessageCalls[0]!.skipIndexing).toBe(true);
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0]!.role).toBe("user");
+    expect(queuedMessages()).not.toContain(saved()[0]!.id);
     // The turn itself still runs — only the save's indexing is skipped.
     expect(conversation.runAgentLoop).toHaveBeenCalledTimes(1);
   });
@@ -465,8 +440,8 @@ describe("processMessage skipUserMessageIndexing", () => {
 
     await processMessage("conv-display-content", "ordinary message", {});
 
-    expect(addMessageCalls).toHaveLength(1);
-    expect(addMessageCalls[0]!.skipIndexing).toBeUndefined();
+    expect(saved()).toHaveLength(1);
+    expect(queuedMessages()).toContain(saved()[0]!.id);
   });
 });
 
@@ -478,7 +453,8 @@ describe("processMessage author", () => {
   };
 
   beforeEach(() => {
-    addMessageCalls.length = 0;
+    openQueue();
+    seedHistory("conv-display-content", []);
   });
 
   test("a relayed message names its author on the user row", async () => {
@@ -488,10 +464,8 @@ describe("processMessage author", () => {
       author,
     });
 
-    expect(addMessageCalls[0]!.role).toBe("user");
-    expect(addMessageCalls[0]!.metadata?.provenanceContactId).toBe(
-      "contact-alice",
-    );
+    expect(saved()[0]!.role).toBe("user");
+    expect(saved()[0]!.metadata?.provenanceContactId).toBe("contact-alice");
   });
 
   test("a message nobody relayed names no author", async () => {
@@ -499,7 +473,7 @@ describe("processMessage author", () => {
 
     await processMessage("conv-display-content", "kickoff prompt body", {});
 
-    expect(addMessageCalls[0]!.metadata?.provenanceContactId).toBeUndefined();
+    expect(saved()[0]!.metadata?.provenanceContactId).toBeUndefined();
   });
 
   test("a relayed slash command names its author on the user row, not the reply", async () => {
@@ -509,13 +483,11 @@ describe("processMessage author", () => {
       author,
     });
 
-    expect(addMessageCalls).toHaveLength(2);
-    expect(addMessageCalls[0]!.role).toBe("user");
-    expect(addMessageCalls[0]!.metadata?.provenanceContactId).toBe(
-      "contact-alice",
-    );
-    expect(addMessageCalls[1]!.role).toBe("assistant");
-    expect(addMessageCalls[1]!.metadata?.provenanceContactId).toBeUndefined();
+    expect(saved()).toHaveLength(2);
+    expect(saved()[0]!.role).toBe("user");
+    expect(saved()[0]!.metadata?.provenanceContactId).toBe("contact-alice");
+    expect(saved()[1]!.role).toBe("assistant");
+    expect(saved()[1]!.metadata?.provenanceContactId).toBeUndefined();
   });
 });
 

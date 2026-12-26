@@ -22,6 +22,10 @@ import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
 import { usePersonaFile } from "../__tests__/helpers/persona-file.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -199,40 +203,6 @@ mock.module("../credential-health/credential-health-service.js", () => ({
 //
 // `notifyUnhealthyCredentials` dynamically imports `emitNotificationSignal`.
 // Track calls so tests can assert which credentials were notified about.
-const emittedNotificationSignals: Array<{
-  sourceEventName?: string;
-  sourceChannel?: string;
-  sourceContextId: string;
-  dedupeKey: string;
-  attentionHints?: Record<string, unknown>;
-  contextPayload: Record<string, unknown>;
-  conversationAffinityHint?: Record<string, string>;
-  conversationMetadata?: Record<string, unknown>;
-}> = [];
-
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (opts: {
-    sourceEventName?: string;
-    sourceChannel?: string;
-    sourceContextId: string;
-    dedupeKey: string;
-    attentionHints?: Record<string, unknown>;
-    contextPayload: Record<string, unknown>;
-    conversationAffinityHint?: Record<string, string>;
-    conversationMetadata?: Record<string, unknown>;
-  }) => {
-    emittedNotificationSignals.push({
-      sourceEventName: opts.sourceEventName,
-      sourceChannel: opts.sourceChannel,
-      sourceContextId: opts.sourceContextId,
-      dedupeKey: opts.dedupeKey,
-      attentionHints: opts.attentionHints,
-      contextPayload: opts.contextPayload,
-      conversationAffinityHint: opts.conversationAffinityHint,
-      conversationMetadata: opts.conversationMetadata,
-    });
-  },
-}));
 
 // Mock conversation title service
 
@@ -309,7 +279,7 @@ describe("HeartbeatService", () => {
     setPersona(null);
     mockCredentialHealthReport = null;
     mockCheckAllCredentialsFail = false;
-    emittedNotificationSignals.length = 0;
+    clearSignals();
     loggerWarnCalls.length = 0;
 
     // Default processMessage mock: capture calls for assertions.
@@ -962,7 +932,7 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // No notification signals should have been emitted for unreachable
-      expect(emittedNotificationSignals).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
 
     test("unreachable credentials do not block provider tools in heartbeat prompt", async () => {
@@ -1054,13 +1024,9 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // Should have emitted a notification for missing_token
-      expect(emittedNotificationSignals).toHaveLength(1);
-      expect(emittedNotificationSignals[0].contextPayload.status).toBe(
-        "missing_token",
-      );
-      expect(emittedNotificationSignals[0].contextPayload.provider).toBe(
-        "google",
-      );
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].contextPayload.status).toBe("missing_token");
+      expect(recordedSignals()[0].contextPayload.provider).toBe("google");
 
       // Prompt should include <credential-status> blocking google
       expect(processMessageCalls).toHaveLength(1);
@@ -1117,13 +1083,9 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // Only the revoked credential should trigger a notification
-      expect(emittedNotificationSignals).toHaveLength(1);
-      expect(emittedNotificationSignals[0].contextPayload.provider).toBe(
-        "slack",
-      );
-      expect(emittedNotificationSignals[0].contextPayload.status).toBe(
-        "revoked",
-      );
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].contextPayload.provider).toBe("slack");
+      expect(recordedSignals()[0].contextPayload.status).toBe("revoked");
 
       // Only slack (revoked = hard failure) should appear in credential-status
       expect(processMessageCalls).toHaveLength(1);
@@ -1524,7 +1486,7 @@ describe("HeartbeatService", () => {
 
       await service.runOnce();
 
-      const failSignals = emittedNotificationSignals.filter(
+      const failSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(failSignals).toHaveLength(1);
@@ -1543,7 +1505,7 @@ describe("HeartbeatService", () => {
       const service = createService();
       service.start();
 
-      const missedSignals = emittedNotificationSignals.filter(
+      const missedSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(missedSignals).toHaveLength(1);
@@ -1564,7 +1526,7 @@ describe("HeartbeatService", () => {
       const service = createService();
       service.start();
 
-      const missedSignals = emittedNotificationSignals.filter(
+      const missedSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(missedSignals).toHaveLength(0);

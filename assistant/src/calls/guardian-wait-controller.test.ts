@@ -1,3 +1,9 @@
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 /**
  * Tests for GuardianWaitController — the transport-agnostic access-request
  * wait orchestrator.
@@ -18,27 +24,14 @@ import {
   describe,
   expect,
   jest,
-  mock,
   spyOn,
   test,
 } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 
-// ── Module mocks (must come before source imports) ───────────────────
-
 const sim = useGuardianRequests();
-let onSignal: (() => void) | undefined;
-let emitSignalCalls: Array<Record<string, unknown>> = [];
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: (params: Record<string, unknown>) => {
-    emitSignalCalls.push(params);
-    onSignal?.();
-    return Promise.resolve();
-  },
-}));
 
-// ── Source imports (after mocks) ─────────────────────────────────────
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -145,8 +138,8 @@ function optIntoCallback(controller: GuardianWaitController): void {
 beforeEach(() => {
   jest.useFakeTimers();
   nowValue = 1_000_000;
-  emitSignalCalls = [];
-  onSignal = undefined;
+  clearSignals();
+
   sessionId = createCallSession({
     conversationId: getOrCreateConversation("waiting").conversationId,
     provider: "twilio",
@@ -254,7 +247,7 @@ describe("GuardianWaitController", () => {
       expect(controller.getResolution()).toBe("timeout");
 
       // Timeout without opt-in emits no callback handoff.
-      expect(emitSignalCalls).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
 
     test("heartbeats and speech stop after resolution", () => {
@@ -490,8 +483,8 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
-      expect(emitSignalCalls).toHaveLength(1);
-      expect(emitSignalCalls[0].dedupeKey).toBe(
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].dedupeKey).toBe(
         `access-request-callback-handoff:${REQUEST_ID}`,
       );
       expect(timeouts).toHaveLength(1);
@@ -507,11 +500,11 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
-      expect(emitSignalCalls).toHaveLength(1);
+      expect(recordedSignals()).toHaveLength(1);
 
       // Transport closes right after the timeout resolved the wait.
       controller.dispose("transport_closed");
-      expect(emitSignalCalls).toHaveLength(1);
+      expect(recordedSignals()).toHaveLength(1);
       expect(timeouts).toHaveLength(1);
     });
 
@@ -523,20 +516,20 @@ describe("GuardianWaitController", () => {
       controller.start(START_PARAMS);
       optIntoCallback(controller);
 
-      const emitted = new Promise<void>((resolve) => {
-        onSignal = resolve;
-      });
       controller.dispose("transport_closed");
-      await emitted;
-      expect(emitSignalCalls).toHaveLength(1);
-      expect(emitSignalCalls[0].contextPayload).toMatchObject({
+      // Let the pending gateway read settle without advancing the fake timeout.
+      for (let turn = 0; turn < 50 && !recordedSignals().length; turn++) {
+        await Promise.resolve();
+      }
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].contextPayload).toMatchObject({
         reason: "transport_closed",
         callbackOptIn: true,
         callerName: "Bob",
       });
 
       jest.advanceTimersByTime(10_000);
-      expect(emitSignalCalls).toHaveLength(1);
+      expect(recordedSignals()).toHaveLength(1);
       expect(timeouts).toHaveLength(0);
     });
 
@@ -546,7 +539,7 @@ describe("GuardianWaitController", () => {
       controller.start(START_PARAMS);
 
       controller.dispose("transport_closed");
-      expect(emitSignalCalls).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
 
     test("plain teardown never emits the handoff", () => {
@@ -556,7 +549,7 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       controller.dispose();
-      expect(emitSignalCalls).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
   });
 
@@ -594,7 +587,7 @@ describe("GuardianWaitController", () => {
       controller.dispose("transport_closed");
       expect(controller.getState()).toBe("resolved");
       expect(controller.getResolution()).toBe("approved");
-      expect(emitSignalCalls).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
   });
 });

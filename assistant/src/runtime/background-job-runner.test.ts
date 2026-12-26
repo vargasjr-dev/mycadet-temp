@@ -1,10 +1,13 @@
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 /**
  * Tests for `runBackgroundJob()`.
  *
- * Strategy: stub `bootstrapConversation`, `processMessage`, and
- * `emitNotificationSignal` via `mock.module()` and inspect the recorded
- * calls. We do NOT exercise the real conversation runtime here — the unit
- * under test is the wrapper's contract:
+ * Exercise the wrapper with stubbed conversation execution and real notification storage.
  *  - bootstrap is called once
  *  - processMessage is awaited (or raced against a timeout)
  *  - failure paths emit `activity.failed` (unless suppressed)
@@ -27,12 +30,6 @@ import { _resetPreFirstMessageGateCacheForTests } from "./pre-first-message-gate
 
 const capturedStringSchema = z.string();
 
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: (params: Record<string, unknown>) => {
-    emitCalls.push(params);
-    return emitImpl(params);
-  },
-}));
 let bootstrapCalls = 0;
 let bootstrapLastArgs: Record<string, unknown> | null = null;
 let bootstrapError: Error | null = null;
@@ -78,17 +75,6 @@ mock.module("../daemon/process-message.js", () => ({
   },
 }));
 
-const emitCalls: Array<Record<string, unknown>> = [];
-let emitImpl: (
-  params: Record<string, unknown>,
-) => Promise<unknown> = async () => ({
-  signalId: "sig-1",
-  deduplicated: false,
-  dispatched: true,
-  reason: "ok",
-  deliveryResults: [],
-});
-
 function setReceived(value: boolean) {
   _resetPreFirstMessageGateCacheForTests();
   getSqlite().exec("DELETE FROM messages");
@@ -128,19 +114,12 @@ beforeEach(() => {
   bootstrapLastArgs = null;
   bootstrapError = null;
   processMessageCalls.length = 0;
-  emitCalls.length = 0;
+  clearSignals();
   getSqlite().exec("DROP TRIGGER IF EXISTS fail_sandwich");
   setReceived(true);
   seedHistory(STUB_CONVERSATION_ID, []);
 
   processMessageImpl = async () => ({ messageId: "msg-1" });
-  emitImpl = async () => ({
-    signalId: "sig-1",
-    deduplicated: false,
-    dispatched: true,
-    reason: "ok",
-    deliveryResults: [],
-  });
 });
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -171,7 +150,7 @@ describe("runBackgroundJob", () => {
     // No requestOrigin set on baseOpts → none threaded to processMessage, so no
     // origin-scoped permission grant can fire for an ordinary background job.
     expect(processMessageCalls[0].options?.requestOrigin).toBeUndefined();
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("threads requestOrigin into processMessage options when set", async () => {
@@ -239,8 +218,8 @@ describe("runBackgroundJob", () => {
     expect(result.error?.message).toBe("boom");
     expect(result.conversationId).toBe(STUB_CONVERSATION_ID);
 
-    expect(emitCalls).toHaveLength(1);
-    const emitted = emitCalls[0];
+    expect(recordedSignals()).toHaveLength(1);
+    const emitted = recordedSignals()[0];
     expect(emitted.sourceEventName).toBe("activity.failed");
     expect(emitted.sourceChannel).toBe("assistant_tool");
     expect(emitted.sourceContextId).toBe(STUB_CONVERSATION_ID);
@@ -281,16 +260,16 @@ describe("runBackgroundJob", () => {
     // the failure class without parsing the error message.
     expect(result.turnFailure?.failureCode).toBe("PROVIDER_BILLING");
 
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].sourceEventName).toBe("activity.failed");
-    expect(jsonObjectSchema.parse(emitCalls[0].contextPayload).errorKind).toBe(
-      "model_provider",
-    );
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0].sourceEventName).toBe("activity.failed");
+    expect(
+      jsonObjectSchema.parse(recordedSignals()[0].contextPayload).errorKind,
+    ).toBe("model_provider");
     // A provider-scoped failure code keys the notification on the cause and
     // the resolved provider scope, not the job. Unpinned call sites inherit
     // the balanced anchor, so every job failing on this code through that
     // route collapses into one notification per UTC day.
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:PROVIDER_BILLING:balanced:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -303,8 +282,8 @@ describe("runBackgroundJob", () => {
 
     await runBackgroundJob(baseOpts({ overrideProfile: "balanced" }));
 
-    expect(emitCalls).toHaveLength(1);
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:PROVIDER_BILLING:balanced:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -325,12 +304,12 @@ describe("runBackgroundJob", () => {
 
     expect(result.ok).toBe(false);
     expect(result.turnFailure?.userMessage).toBe("You're out of credits.");
-    expect(emitCalls).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
     // The carried connection outranks the call site's recomputed profile.
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:PROVIDER_BILLING:conn-a:\d{4}-\d{2}-\d{2}$/,
     );
-    expect(emitCalls[0].contextPayload).toMatchObject({
+    expect(recordedSignals()[0].contextPayload).toMatchObject({
       failureSummary: "You're out of credits.",
       errorCategory: "credits_exhausted",
       connectionName: "conn-a",
@@ -349,8 +328,8 @@ describe("runBackgroundJob", () => {
 
     expect(result.ok).toBe(false);
     expect(result.turnFailure?.failureCode).toBe("CONTEXT_TOO_LARGE");
-    expect(emitCalls).toHaveLength(1);
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:test-job:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -364,8 +343,8 @@ describe("runBackgroundJob", () => {
 
     expect(result.ok).toBe(false);
     expect(result.errorKind).toBe("model_provider");
-    expect(emitCalls).toHaveLength(1);
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:cause:model_provider:balanced:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -379,13 +358,13 @@ describe("runBackgroundJob", () => {
     expect(result.ok).toBe(false);
     expect(result.errorKind).toBe("timeout");
     expect(result.error?.message).toContain("timed out after 50ms");
-    expect(emitCalls).toHaveLength(1);
-    expect(emitCalls[0].sourceEventName).toBe("activity.failed");
-    expect(jsonObjectSchema.parse(emitCalls[0].contextPayload).errorKind).toBe(
-      "timeout",
-    );
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0].sourceEventName).toBe("activity.failed");
+    expect(
+      jsonObjectSchema.parse(recordedSignals()[0].contextPayload).errorKind,
+    ).toBe("timeout");
     // A timeout is job-specific, so it keeps the per-job dedupe key.
-    expect(capturedStringSchema.parse(emitCalls[0].dedupeKey)).toMatch(
+    expect(capturedStringSchema.parse(recordedSignals()[0].dedupeKey)).toMatch(
       /^activity-failed:test-job:\d{4}-\d{2}-\d{2}$/,
     );
   });
@@ -402,7 +381,7 @@ describe("runBackgroundJob", () => {
     expect(result.ok).toBe(false);
     expect(result.errorKind).toBe("exception");
     expect(result.error?.message).toBe("suppressed");
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("onConversationCreated fires synchronously after bootstrap, BEFORE processMessage", async () => {
@@ -501,7 +480,7 @@ describe("runBackgroundJob", () => {
       skipUserMessageIndexing: true,
     });
     expect(addMessageCountAtProcessMessageStart).toBe(2);
-    expect(emitCalls).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("non-empty sandwich prompt still seeds all three sandwich messages before processMessage", async () => {
@@ -554,7 +533,7 @@ describe("runBackgroundJob", () => {
       expect(result.conversationId).toBe("");
       expect(bootstrapCalls).toBe(0);
       expect(processMessageCalls).toHaveLength(0);
-      expect(emitCalls).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
 
     test("gate closed but allowPreFirstUserMessage=true: runs normally", async () => {
@@ -578,8 +557,8 @@ describe("runBackgroundJob presence suppression", () => {
   });
 
   function emittedHint(): Record<string, unknown> {
-    expect(emitCalls).toHaveLength(1);
-    return jsonObjectSchema.parse(emitCalls[0].attentionHints);
+    expect(recordedSignals()).toHaveLength(1);
+    return jsonObjectSchema.parse(recordedSignals()[0].attentionHints);
   }
 
   test("a carried turn failure lets a focused conversation suppress the alert", async () => {

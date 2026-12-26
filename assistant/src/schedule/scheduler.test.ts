@@ -1,3 +1,10 @@
+import { routingDecision } from "../__tests__/helpers/notifications.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
@@ -208,22 +215,6 @@ const mockProcessMessage = mock((conversationId: string, message: string) =>
 mock.module("../daemon/process-message.js", () => ({
   processMessage: mockProcessMessage,
 }));
-const notifySignalCalls: Array<Record<string, unknown>> = [];
-const mockEmitNotificationSignal = mock(
-  async (payload: Record<string, unknown>) => {
-    notifySignalCalls.push(payload);
-    return {
-      signalId: "sig-1",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [],
-    };
-  },
-);
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: mockEmitNotificationSignal,
-}));
 
 interface CapturedCall {
   scheduleId: string;
@@ -354,9 +345,9 @@ beforeEach(() => {
   runBackgroundJobOptions.length = 0;
   producerCalls.length = 0;
   producerSawText.length = 0;
-  notifySignalCalls.length = 0;
+  clearSignals();
   mockProcessMessage.mockClear();
-  mockEmitNotificationSignal.mockClear();
+
   clearLifecycleQuiesce();
   getSqlite().exec("DROP TRIGGER IF EXISTS arm_on_claim");
   const db = getDb();
@@ -388,7 +379,7 @@ describe("scheduler disk pressure gate", () => {
 
     expect(processed).toBe(0);
     expect(mockProcessMessage).not.toHaveBeenCalled();
-    expect(mockEmitNotificationSignal).not.toHaveBeenCalled();
+    expect(recordedSignals()).toHaveLength(0);
 
     const row = getSqlite()
       .query<
@@ -452,7 +443,7 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     expect(scriptRuns).toHaveLength(1);
     expect(scriptRuns[0].status).toBe("ok");
     // Notify mode fired through the notification pipeline.
-    expect(mockEmitNotificationSignal).toHaveBeenCalledTimes(1);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("completes a one-shot script schedule after a successful run", async () => {
@@ -498,7 +489,7 @@ describe("runDueSchedulesOnce (the schedule worker's tick)", () => {
     expect(result.completed).toBe(0);
     // Nothing executed and nothing was lost: no notification fired, and the
     // one-shot is back in the queue with a near-future retry time.
-    expect(mockEmitNotificationSignal).not.toHaveBeenCalled();
+    expect(recordedSignals()).toHaveLength(0);
     const row = getSqlite()
       .query<
         { status: string; next_run_at: number },
@@ -1177,8 +1168,8 @@ describe("scheduler RRULE execution", () => {
 
     await runDueSchedulesOnce();
 
-    expect(notifySignalCalls).toHaveLength(1);
-    expect(notifySignalCalls[0]).toMatchObject({
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]).toMatchObject({
       sourceEventName: "schedule.notify",
       sourceContextId: schedule.id,
       contextPayload: {
@@ -1186,9 +1177,8 @@ describe("scheduler RRULE execution", () => {
         label: "One-shot notify",
         message: "Notify about this",
       },
-      routingIntent: "multi_channel",
-      routingHints: { channel: "slack" },
     });
+    expect(routingDecision().channels).toEqual(["cadet", "platform"]);
 
     const after = getSchedule(schedule.id);
     expect(after).not.toBeNull();
@@ -1233,8 +1223,8 @@ describe("scheduler RRULE execution", () => {
 
     await runDueSchedulesOnce();
 
-    expect(notifySignalCalls).toHaveLength(1);
-    expect(notifySignalCalls[0]).toMatchObject({
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]).toMatchObject({
       sourceEventName: "schedule.notify",
       sourceContextId: schedule.id,
       contextPayload: {
@@ -1242,9 +1232,8 @@ describe("scheduler RRULE execution", () => {
         label: "Recurring notify",
         message: "Recurring notification",
       },
-      routingIntent: "single_channel",
-      routingHints: { preferred: "email" },
     });
+    expect(routingDecision().channels).toEqual(["cadet"]);
 
     // Schedule should remain enabled and have a future nextRunAt (not fired/disabled)
     const after = getSchedule(schedule.id);
@@ -1255,7 +1244,7 @@ describe("scheduler RRULE execution", () => {
     expect(after!.status).toBe("active");
   });
 
-  test("one-shot notify mode passes routing intent and hints to notifier", async () => {
+  test("one-shot notify mode delivers to every connected channel", async () => {
     const schedule = await createSchedule({
       name: "Routing test",
       message: "Check routing",
@@ -1271,13 +1260,11 @@ describe("scheduler RRULE execution", () => {
 
     await runDueSchedulesOnce();
 
-    expect(notifySignalCalls).toHaveLength(1);
-    expect(notifySignalCalls[0].routingIntent).toBe("all_channels");
-    expect(notifySignalCalls[0].routingHints).toEqual({
-      requestedByUser: true,
-      channelMentions: ["telegram", "slack"],
-      priority: "high",
-    });
+    expect(recordedSignals()).toHaveLength(1);
+    expect(routingDecision().channels).toEqual(["cadet", "platform"]);
+    expect(routingDecision().reasoningSummary).toContain(
+      "routing_intent=all_channels",
+    );
 
     // Should be marked as fired
     const after = getSchedule(schedule.id);

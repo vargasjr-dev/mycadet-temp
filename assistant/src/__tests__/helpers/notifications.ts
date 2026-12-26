@@ -8,7 +8,7 @@ import { createDelivery } from "../../notifications/deliveries-store.js";
 import { createEvent } from "../../notifications/events-store.js";
 import type { NotificationDeliveryStatus } from "../../notifications/types.js";
 import type { AttentionState } from "../../persistence/conversation-attention-store.js";
-import { getDb } from "../../persistence/db-connection.js";
+import { getDb, getSqlite } from "../../persistence/db-connection.js";
 import { conversations } from "../../persistence/schema/conversations.js";
 import {
   conversationAssistantAttentionState,
@@ -143,4 +143,28 @@ export function recordedSignals(event?: string) {
       attentionHints: fields.parse(JSON.parse(row.attentionHintsJson)),
       contextPayload: fields.parse(JSON.parse(row.payloadJson)),
     }));
+}
+
+/** Simulate an unavailable notification store without bypassing the producer's error handling. */
+export function blockSignalInserts() {
+  const db = getSqlite();
+  db.exec(
+    "CREATE TEMP TRIGGER block_notifications BEFORE INSERT ON notification_events BEGIN SELECT RAISE(ABORT,'notification write failed'); END",
+  );
+  return () => {
+    db.exec("DROP TRIGGER IF EXISTS block_notifications");
+  };
+}
+export function signalDeliveries() {
+  return getDb().select().from(notificationDeliveries).all();
+}
+export function routingDecision() {
+  const decision = getDb().select().from(notificationDecisions).all().at(-1);
+  if (!decision) {
+    throw new Error("Missing notification decision");
+  }
+  return {
+    ...decision,
+    channels: z.array(z.string()).parse(JSON.parse(decision.selectedChannels)),
+  };
 }
