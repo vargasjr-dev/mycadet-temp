@@ -21,9 +21,10 @@ mock.module("@/components/avatar-renderer", () => ({
 }));
 
 import { WorkflowDetailPanel } from "@/domains/chat/components/workflow-detail-panel";
-import type {
-  WorkflowEntry,
-  WorkflowLeaf,
+import {
+  useWorkflowStore,
+  type WorkflowEntry,
+  type WorkflowLeaf,
 } from "@/domains/chat/workflow-store";
 
 const noop = () => {};
@@ -55,7 +56,10 @@ function leafMap(leaves: WorkflowLeaf[]): Map<number, WorkflowLeaf> {
   return new Map(leaves.map((leaf) => [leaf.seq, leaf]));
 }
 
+const originalResumeRun = useWorkflowStore.getState().resumeRun;
+
 afterEach(() => {
+  useWorkflowStore.setState({ resumeRun: originalResumeRun });
   cleanup();
 });
 afterAll(() => {
@@ -357,20 +361,18 @@ describe("WorkflowDetailPanel", () => {
   });
 
   test("offers Resume only for an interrupted run, once per click", async () => {
-    const resumed: string[] = [];
     let finish = () => {};
-    const onResume = (runId: string) => {
-      resumed.push(runId);
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    };
+    const resumeRun = mock((_runId: string) =>
+      new Promise<"resumed">((resolve) => {
+        finish = () => resolve("resumed");
+      }),
+    );
+    useWorkflowStore.setState({ resumeRun });
     const panel = (status: WorkflowEntry["status"]) => (
       <WorkflowDetailPanel
         entry={makeEntry({ runId: "run-cut", status })}
         onClose={noop}
         onStop={noop}
-        onResume={onResume}
       />
     );
     const { rerender } = render(panel("interrupted"));
@@ -379,7 +381,7 @@ describe("WorkflowDetailPanel", () => {
 
     fireEvent.click(button());
     fireEvent.click(button());
-    expect(resumed).toEqual(["run-cut"]);
+    expect(resumeRun.mock.calls).toEqual([["run-cut"]]);
 
     await act(async () => finish());
     expect(button().hasAttribute("disabled")).toBe(false);

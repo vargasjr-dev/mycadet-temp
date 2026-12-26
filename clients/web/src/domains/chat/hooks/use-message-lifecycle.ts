@@ -30,7 +30,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 export interface UseMessageLifecycleParams {
-  assistantId: string | null;
+  assistantId: string;
   activeConversationId: string | null;
   conversationExistsOnServer: boolean;
   latestPageOldestTimestamp: number | null;
@@ -99,9 +99,6 @@ export function useMessageLifecycle({
   });
 
   useBusSubscription("sse.event", (envelope) => {
-    if (!assistantId) {
-      return;
-    }
     const event = envelope.message;
     if (event.type !== "sync_changed") {
       return;

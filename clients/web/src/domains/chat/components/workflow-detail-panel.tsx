@@ -26,11 +26,11 @@ import {
   WorkflowStatusBadge,
 } from "@/domains/chat/components/workflow-status-badge";
 import { WorkflowSubagentRow } from "@/domains/chat/components/workflow-subagent-row";
-import type { WorkflowEntry } from "@/domains/chat/workflow-store";
+import { useWorkflowStore, type WorkflowEntry } from "@/domains/chat/workflow-store";
 import { subagentTraits } from "@/utils/avatar-subagent";
 import { isActiveStatus } from "@/utils/workflow-status";
 import { useBundledAvatarComponents } from "@/utils/use-bundled-avatar-components";
-import { Button, Typography } from "@mycadet/design-library";
+import { Button, toast, Typography } from "@mycadet/design-library";
 import { useTranslation } from "@/i18n";
 
 // ---------------------------------------------------------------------------
@@ -41,8 +41,6 @@ export interface WorkflowDetailPanelProps {
   entry: WorkflowEntry;
   onClose: () => void;
   onStop?: (runId: string) => void;
-  /** Resume a run that an assistant restart interrupted. */
-  onResume?: (runId: string) => Promise<void>;
   onRequestJournal?: (runId: string) => void;
 }
 
@@ -54,7 +52,6 @@ export function WorkflowDetailPanel({
   entry,
   onClose,
   onStop,
-  onResume,
   onRequestJournal,
 }: WorkflowDetailPanelProps) {
   const { t } = useTranslation("chat");
@@ -70,7 +67,12 @@ export function WorkflowDetailPanel({
   const handleResume = async () => {
     setResumingRunId(entry.runId);
     try {
-      await onResume?.(entry.runId);
+      const outcome = await useWorkflowStore.getState().resumeRun(entry.runId);
+      if (outcome === "needs_approval") {
+        toast.info(t("workflowDetailPanel.resumeNeedsApproval"));
+      } else if (outcome === "failed") {
+        toast.error(t("workflowDetailPanel.resumeFailed"));
+      }
     } finally {
       setResumingRunId((id) => (id === entry.runId ? null : id));
     }
@@ -192,7 +194,7 @@ export function WorkflowDetailPanel({
             onStop={() => onStop(entry.runId)}
             ariaLabel={t("workflowDetailPanel.stopWorkflow")}
           />
-        ) : entry.status === "interrupted" && onResume ? (
+        ) : entry.status === "interrupted" ? (
           <Button
             variant="outlined"
             leftIcon={<Play />}
