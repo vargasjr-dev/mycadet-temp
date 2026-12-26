@@ -40,6 +40,9 @@ interface CompiledRoute {
 // ---------------------------------------------------------------------------
 
 export class HttpRouter {
+  // TODO:
+  // - RouteDefinition, HTTPRouteDefinition, AdaptedRoute, CompiledRoute are redundant. Commit to `RouteDefinition`, delete the rest
+  // - That will allow us to delete `compiledRoutes` and this class' `constructor`
   private compiledRoutes: CompiledRoute[] = [];
 
   constructor() {
@@ -48,17 +51,7 @@ export class HttpRouter {
     }
   }
 
-  /**
-   * Resolve the request-logging metadata for an incoming request without
-   * invoking the handler. Returns the matched route's logging config plus
-   * a stable counter key derived from operationId (or method+endpoint as
-   * a fallback when operationId is not set).
-   *
-   * Called by the HTTP server *before* `withRequestLogging` so the
-   * middleware can decide whether to suppress the per-request success log.
-   * Returns `null` when no route matches or the matched route opts out of
-   * custom logging — both cases mean "use the default log-every-request".
-   */
+  // TODO: This method is only used in `RuntimeHttpServer`, should move there
   findLoggingMetadata(
     method: string,
     endpoint: string,
@@ -158,22 +151,6 @@ export class HttpRouter {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Trust class
-// ---------------------------------------------------------------------------
-
-/**
- * Refuses a caller on a route that does not admit its trust class, with the
- * same 404 an unmatched path gets so it cannot probe which routes exist. It
- * runs ahead of path decoding and the scope check so neither can answer 400 or
- * 403 first.
- *
- * A trust-exempt profile (see {@link isTrustCheckedScopeProfile}) counts as
- * the guardian with no lookup, so guardian, service and local callers never
- * wait on the gateway here. A trust-checked one is read fresh, matching the
- * gateway's per-request ACL read on the IPC path, so a revoked contact is
- * refused on its next request.
- */
 async function enforceTrustClass(
   endpoint: string,
   policy: RoutePolicy | null,

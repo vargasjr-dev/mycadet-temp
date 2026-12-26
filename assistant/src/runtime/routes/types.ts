@@ -184,24 +184,7 @@ export class RouteResponse {
 export interface RouteDefinition {
   operationId: string;
   endpoint: string;
-  method: string;
-  /**
-   * Scope, principal-type, and trust-class policy for this route.
-   *
-   * `null` means the route is intentionally unprotected — health
-   * probes, public capability-token endpoints, and the like.
-   *
-   * A `RoutePolicy` object declares the scopes a caller must hold
-   * and which principal types are allowed. Both the HTTP server
-   * (`enforcePolicy()`) and the gateway IPC proxy (via the route
-   * schema served from `get_route_schema`) read this field.
-   *
-   * Its optional `allowedTrustClasses` names whose turn may call the
-   * route; absent means guardian only.
-   *
-   * Required so the type system catches every new route — there is
-   * no separate registry to forget to update.
-   */
+  method: string; // TODO: Switch to HTTP Method enum we have else where
   policy: RoutePolicy | null;
   handler: (args: RouteHandlerArgs) => unknown | Promise<unknown>;
   summary?: string;
@@ -210,78 +193,18 @@ export interface RouteDefinition {
   pathParams?: RoutePathParam[];
   queryParams?: RouteQueryParam[];
   requestBody?: RouteRequestBody;
-  /**
-   * When true, the HTTP adapter skips JSON parsing for POST/PUT/PATCH/DELETE
-   * and delivers the request bytes untouched in `rawBody`, whatever the
-   * Content-Type. `body` stays undefined.
-   */
   rawRequestBody?: boolean;
   responseBody?: RouteResponseBody;
-  /**
-   * HTTP status code for the success response. Defaults to "200".
-   * Use "201" for resource creation, "204" for no-content responses.
-   * When "204", the HTTP adapter returns an empty body regardless of
-   * what the handler returns.
-   *
-   * Can be a static string or a function that computes the status from
-   * request metadata (e.g. returning "206" when a Range header is present).
-   */
   responseStatus?: string | ((args: ResponseHeaderArgs) => string);
-  /**
-   * When true, the HTTP adapter verifies the caller is the bound guardian
-   * before invoking the handler. The IPC adapter excludes these routes
-   * entirely — they will migrate to the gateway which owns guardian
-   * binding long-term.
-   */
   requireGuardian?: boolean;
-  /**
-   * When true, the route is unauthenticated — served pre-auth on HTTP
-   * and excluded from IPC registration. Public routes use capability
-   * tokens (unguessable IDs) instead of caller auth. Long-term these
-   * will be served directly by the gateway (ATL-314).
-   */
   isPublic?: boolean;
-  /**
-   * Response headers for this route. Can be:
-   * - A static map of header name → value
-   * - A function that computes headers from path/query params + request headers
-   *
-   * When omitted, the adapter defaults to application/json for object results.
-   */
   responseHeaders?:
     | Record<string, string>
     | ((args: ResponseHeaderArgs) => Record<string, string>);
-  /**
-   * Additional HTTP response descriptions for the OpenAPI spec (e.g. 404,
-   * 409). Carried through to the spec generator so error variants are
-   * documented even though the handler communicates them via thrown
-   * RouteError subclasses rather than explicit Response objects.
-   */
   additionalResponses?: Record<string, { description: string }>;
-  /**
-   * Per-route request-log control. Routes that opt in can suppress the
-   * per-request INFO log line after a confirmed run of successful
-   * responses — useful for high-frequency probes like `/v1/health` where
-   * the first few responses confirm the route works and every line after
-   * that is just noise. Non-success responses (status >= 400) always log.
-   */
   logging?: RouteLoggingConfig;
 }
 
-/**
- * Logging behavior for a single route. Currently only the success-suppression
- * counter is supported; new knobs (sampling, periodic summary lines) can be
- * added here as separate fields without changing call sites.
- */
 export interface RouteLoggingConfig {
-  /**
-   * After this many successful (status < 400) responses, suppress the
-   * per-request INFO log line for further successful responses on the
-   * same route (keyed by `operationId`, so all path-param variants
-   * share a single counter).
-   *
-   * Counters are process-local and reset on restart. Warning (4xx) and
-   * error (5xx) log lines are always emitted regardless of this setting.
-   */
   silenceSuccessAfter?: number;
 }

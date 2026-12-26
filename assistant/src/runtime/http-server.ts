@@ -1,11 +1,5 @@
-/**
- * Optional HTTP server that exposes the canonical runtime API.
- *
- * Runs in the same process as the Assistant. Always started on the
- * configured port (default: 7821).
- */
 import type { StopTask } from "@mycadet/shared/lifecycle";
-import type { ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket } from "bun";
 
 import {
   activeMediaStreamSessions,
@@ -46,7 +40,6 @@ import {
 } from "./auth/middleware.js";
 import { httpError } from "./http-errors.js";
 import { HttpRouter } from "./http-router.js";
-import type { RuntimeHttpServerOptions } from "./http-types.js";
 import {
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
@@ -73,7 +66,6 @@ import {
 
 const log = getLogger("runtime-http");
 
-/** Global hard cap on request body size (512 MB, accommodates app package uploads). */
 const MAX_REQUEST_BODY_BYTES = 512 * 1024 * 1024;
 
 function dbMigrationUnavailableForEndpoint(endpoint: string): Response | null {
@@ -92,94 +84,37 @@ function dbMigrationUnavailableForPath(path: string): Response | null {
   return dbMigrationUnavailableResponse();
 }
 
-/**
- * Router endpoint for a request path, or null when the path names no route.
- * The `/v1/` prefix is the API's canonical spelling and is stripped here;
- * bare paths match the route table directly under their own name (so
- * `/x/<path>` serves the user-route namespace and `/pages/:appId` the share
- * surface). Unmatched bare paths 404 naturally in the matcher — a bare path
- * can never reach a route it doesn't name.
- */
 function routerEndpointForPath(path: string): string | null {
   if (path.startsWith("/v1/")) {
-    // Strip trailing slashes so routes match regardless of whether the caller
-    // includes one (e.g. cloud proxy paths use the cloud's trailing-slash
-    // convention, so the gateway may forward paths with a trailing /).
     return path.slice("/v1/".length).replace(/\/$/, "");
   }
   return path.slice(1).replace(/\/$/, "");
 }
 
-/**
- * WebSocket data attached to `/v1/calls/media-stream` connections.
- * The `wsType` discriminator routes frames to the media-stream call
- * session instead of the other WebSocket handlers.
- */
 interface MediaStreamWebSocketData {
   wsType: "media-stream";
   callSessionId: string;
-  /** Bound at open time so the close handler tears down the exact session
-   *  that owns *this* socket, avoiding races with reconnects. */
   session?: MediaStreamCallSession;
 }
 
-/**
- * WebSocket data attached to `/v1/stt/stream` connections.
- * The `wsType` discriminator routes frames to the STT streaming
- * session orchestrator instead of the other WebSocket handlers.
- *
- * `provider` is optional compatibility metadata from the client/gateway.
- * The runtime is config-authoritative — it always resolves the streaming
- * transcriber from `services.stt.provider` in the assistant config.
- */
 interface SttStreamWebSocketData {
   wsType: "stt-stream";
-  /** Optional requested provider — metadata only; runtime uses config. */
   provider?: string;
   mimeType: string;
   sampleRate?: number;
-  /** The session ID for tracking in the active sessions registry. */
   sessionId: string;
-  /** Bound at open time so the close handler tears down the exact session. */
   session?: SttStreamSession;
 }
 
-/**
- * WebSocket data attached to `/v1/live-voice` connections. The `wsType`
- * discriminator routes frames to the live voice protocol shell instead of
- * the other WebSocket handlers.
- */
 interface LiveVoiceWebSocketData {
   wsType: "live-voice";
-  /**
-   * The guardian the gateway admitted this socket for, when it named one.
-   *
-   * The runtime cannot work this out for itself: the gateway dials with a
-   * service token, so every socket arrives as the same caller, and any
-   * identity resolved here would be a second reading of a binding that can
-   * change between the admission and the read. Absent when the gateway
-   * admitted nobody, which the session reads as a turn with no actor.
-   *
-   * Trusted because it arrives on this dial, which only the gateway can make
-   * (see {@link requireForwardedIdentity}), and never from a client header.
-   */
   guardianPrincipalId?: string;
 }
 
-/**
- * WebSocket data for `/v1/desktop/stream`: raw RFB bytes to the assistant
- * desktop.
- */
 interface DesktopStreamWebSocketData {
   wsType: "desktop-stream";
-  /** Bound at open time so message/close handlers reach this socket's pump. */
   bridge?: DesktopStreamBridge;
 }
-
-type RuntimeUpgradeServer = Pick<
-  ReturnType<typeof Bun.serve>,
-  "requestIP" | "upgrade"
->;
 
 type AllWebSocketData =
   | MediaStreamWebSocketData
@@ -212,8 +147,6 @@ export class RuntimeHttpServer {
 
   private readonly router = new HttpRouter();
 
-  constructor(private readonly options: RuntimeHttpServerOptions = {}) {}
-
   /** The bound port, including the ephemeral port assigned when tests request zero. */
   get actualPort(): number {
     if (!this.server?.port) {
@@ -223,7 +156,7 @@ export class RuntimeHttpServer {
   }
 
   async start(): Promise<StopTask | void> {
-    const port = this.options.port ?? getRuntimeHttpPort();
+    const port = getRuntimeHttpPort();
     log.info({ port }, "Assistant startup: starting runtime HTTP server");
     try {
       this.listen(port);
@@ -723,7 +656,7 @@ export class RuntimeHttpServer {
    */
   private upgradeRuntimeStream(
     req: Request,
-    server: RuntimeUpgradeServer,
+    server: Server<AllWebSocketData>,
     label: string,
     parse: (query: URLSearchParams) => AllWebSocketData | Response,
   ): Response {
@@ -794,7 +727,7 @@ export class RuntimeHttpServer {
   /** Handle WebSocket upgrade for `/v1/live-voice`. */
   private handleLiveVoiceUpgrade(
     req: Request,
-    server: RuntimeUpgradeServer,
+    server: Server<AllWebSocketData>,
   ): Response {
     return this.upgradeRuntimeStream(req, server, "live voice", (query) => {
       const guardianPrincipalId = query.get("guardianPrincipalId")?.trim();

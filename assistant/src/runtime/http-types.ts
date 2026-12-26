@@ -148,20 +148,8 @@ export interface SendMessageDeps {
   }>;
 }
 
-export interface RuntimeHttpServerOptions {
-  port?: number;
-}
-
-/**
- * Structured attachment metadata returned on a history row. Canonical wire
- * shape lives in `@mycadet/assistant-api`; aliased here so route modules can
- * keep importing the runtime-local name.
- */
+// TODO: delete, use `ConversationMessageAttachment` directly
 export type RuntimeAttachmentMetadata = ConversationMessageAttachment;
 
-/**
- * The daemon's history-row payload. Canonical wire contract lives in
- * `@mycadet/assistant-api` (`responses/conversation-message.ts`) so the
- * producer and every consumer (web, CLI, evals) derive from one source.
- */
+// TODO: delete, use `ConversationMessage` directly
 export type RuntimeMessagePayload = ConversationMessage;
