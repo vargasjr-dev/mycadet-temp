@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { rubricSchema } from "./grading.js";
+import { opus } from "./profile.js";
 import { readReply, verifyHistory, runTrial } from "./trial.js";
 
 async function* events(...messages: object[]) {
@@ -133,7 +134,8 @@ test("a world returns its evidence and the runner retains partial traces", async
       { ...scenario, rubric },
       {
         name: "test",
-        async run(input) {
+        async run(input, profile) {
+          expect(profile).toBe(opus);
           expect(input).toEqual(scenario);
           return {
             receipt: { accepted: true, messageId: echo.messageId },
@@ -154,10 +156,12 @@ test("a world returns its evidence and the runner retains partial traces", async
         },
       },
       directory,
+      opus,
     );
     expect(grade?.score).toBe(0);
     expect(await record()).toMatchObject({
       grade,
+      profile: { id: "opus-5.6", model: "claude-opus-5-6" },
       status: "completed",
       events,
       reply: delta.text,

@@ -12,7 +12,7 @@ export const scenarioSchema = z.strictObject({
 });
 export type Scenario = z.infer<typeof scenarioSchema>;
 
-export async function loadScenarios(directory: string) {
+export async function loadScenarios(directory: string, filter?: string) {
   const files = (await readdir(directory))
     .filter((file) => file.endsWith(".yaml"))
     .sort();
@@ -29,5 +29,10 @@ export async function loadScenarios(directory: string) {
     ids.add(value.id);
     scenarios.push(value);
   }
-  return scenarios;
+  if (filter === undefined) return scenarios;
+  const query = filter.trim().toLowerCase();
+  if (!query) throw new Error("The scenario filter cannot be empty.");
+  const selected = scenarios.filter((scenario) => scenario.id.includes(query));
+  if (!selected.length) throw new Error(`No scenario IDs match "${filter}".`);
+  return selected;
 }
