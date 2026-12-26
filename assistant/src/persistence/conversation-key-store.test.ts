@@ -33,7 +33,7 @@ import {
 } from "../runtime/assistant-stream-state.js";
 import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { ROUTES } from "../runtime/routes/conversation-management-routes.js";
-import { routeDefinitionsToHTTPRoutes } from "../runtime/routes/http-adapter.js";
+import { handleHttpRoute } from "../runtime/routes/http-adapter.js";
 import { setConversationOriginChannelIfUnset } from "./conversation-crud.js";
 import { getOrCreateConversation } from "./conversation-key-store.js";
 import { _resetFirstConversationSeenForTesting } from "./conversation-key-store.js";
@@ -106,10 +106,9 @@ describe("POST /v1/conversations/:id/cancel", () => {
         cancelled = true;
       },
     });
-    const [httpRoute] = routeDefinitionsToHTTPRoutes([cancelRoute]);
     const url = new URL(`http://localhost/v1/conversations/${directId}/cancel`);
 
-    const response = await httpRoute.handler({
+    const response = await handleHttpRoute(cancelRoute, {
       req: new Request(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -495,8 +494,8 @@ describe("SSE assistant-events endpoint", async () => {
   });
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   }
 

@@ -4,10 +4,6 @@
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
 import type { AssistantEvent } from "../api/index.js";
-import type {
-  ConversationMessage,
-  ConversationMessageAttachment,
-} from "../api/responses/conversation-message.js";
 import type { InterfaceId } from "../channels/types.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import type { Conversation } from "../daemon/conversation.js";
@@ -147,9 +143,3 @@ export interface SendMessageDeps {
     filePath?: string;
   }>;
 }
-
-// TODO: delete, use `ConversationMessageAttachment` directly
-export type RuntimeAttachmentMetadata = ConversationMessageAttachment;
-
-// TODO: delete, use `ConversationMessage` directly
-export type RuntimeMessagePayload = ConversationMessage;

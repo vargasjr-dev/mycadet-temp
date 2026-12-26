@@ -124,8 +124,8 @@ describe("runtime call routes — HTTP layer", () => {
   });
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   }
 

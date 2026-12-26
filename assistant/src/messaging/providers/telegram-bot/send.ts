@@ -10,8 +10,8 @@ import type {
   ChannelDeliveryResult,
 } from "@mycadet/gateway-client";
 
+import type { ConversationMessageAttachment } from "../../../api/responses/conversation-message.js";
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
-import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
 import { getObjectProperty } from "../../../util/object.js";
 import { type AcknowledgedSend, acknowledgedSend } from "../send-result.js";
@@ -297,7 +297,7 @@ export type TelegramAttachmentResult = {
  */
 export async function sendTelegramAttachments(
   chatId: string,
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
   opts?: TelegramSendOptions,
 ): Promise<TelegramAttachmentResult> {
   const failures: string[] = [];

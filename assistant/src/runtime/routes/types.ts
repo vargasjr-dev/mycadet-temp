@@ -2,6 +2,7 @@
  * Transport-agnostic route definition served by both the HTTP and IPC servers.
  */
 
+import type { HTTPMethod } from "@mycadet/shared/fetch";
 import type { z } from "zod";
 
 import type { RoutePolicy } from "../auth/route-policy.js";
@@ -184,7 +185,7 @@ export class RouteResponse {
 export interface RouteDefinition {
   operationId: string;
   endpoint: string;
-  method: string; // TODO: Switch to HTTP Method enum we have else where
+  method: HTTPMethod;
   policy: RoutePolicy | null;
   handler: (args: RouteHandlerArgs) => unknown | Promise<unknown>;
   summary?: string;

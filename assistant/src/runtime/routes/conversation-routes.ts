@@ -23,6 +23,7 @@ import {
   BackgroundToolCompletionSchema,
   type ConversationContentBlock,
   type ConversationMessage,
+  type ConversationMessageAttachment,
   ConversationMessageSchema,
 } from "../../api/responses/conversation-message.js";
 import { GUARDIAN_TERMINAL_REASON_SUPERSEDED } from "../../api/responses/notification-inbox.js";
@@ -156,8 +157,6 @@ import {
 } from "../guardian-reply-router.js";
 import type {
   ApprovalConversationGenerator,
-  RuntimeAttachmentMetadata,
-  RuntimeMessagePayload,
   SendMessageDeps,
 } from "../http-types.js";
 import {
@@ -203,7 +202,7 @@ type ContentOrderRewrite = (contentOrder: string[]) => string[];
 
 interface AlignedAttachments {
   /** Hydrated rows, reordered to match the inline file-block order. */
-  attachments: RuntimeAttachmentMetadata[];
+  attachments: ConversationMessageAttachment[];
   /**
    * Resolves a content-walk attachment ref index to its hydrated DB row,
    * mirroring the inline placement `rewriteContentOrder` encodes. Refs with no
@@ -211,7 +210,7 @@ interface AlignedAttachments {
    * `renderHistoryContent` emits no `attachment` block for them — the row still
    * ships via the flat `attachments` array.
    */
-  refIndexToAttachment: Map<number, RuntimeAttachmentMetadata>;
+  refIndexToAttachment: Map<number, ConversationMessageAttachment>;
   rewriteContentOrder: ContentOrderRewrite;
 }
 
@@ -224,8 +223,8 @@ interface AlignedAttachments {
  * would ship every image twice in the same response.
  */
 function toAttachmentBlockRef(
-  a: RuntimeAttachmentMetadata,
-): RuntimeAttachmentMetadata {
+  a: ConversationMessageAttachment,
+): ConversationMessageAttachment {
   const { data: _data, thumbnailData: _thumbnailData, ...meta } = a;
   return meta;
 }
@@ -242,9 +241,9 @@ function toAttachmentBlockRef(
  */
 function alignAttachments(
   attachmentRefs: HistoryAttachmentRef[],
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
 ): AlignedAttachments {
-  const refIndexToAttachment = new Map<number, RuntimeAttachmentMetadata>();
+  const refIndexToAttachment = new Map<number, ConversationMessageAttachment>();
   const identity: ContentOrderRewrite = (contentOrder) => contentOrder;
   const stripAttachmentEntries: ContentOrderRewrite = (contentOrder) =>
     contentOrder.filter((entry) => !ATTACHMENT_ENTRY_RE.test(entry));
@@ -399,7 +398,7 @@ function isHiddenMessage(metadata: string | null): boolean {
 function buildSlackHistoryMessage(
   slackMeta: SlackMessageMetadata | null,
   opts?: { role?: string; assistantDisplayName?: string },
-): RuntimeMessagePayload["slackMessage"] | undefined {
+): ConversationMessage["slackMessage"] | undefined {
   if (!slackMeta) {
     return undefined;
   }
@@ -766,7 +765,7 @@ function extractNotificationDiscriminators(
  */
 function buildQueuedMessagePayloads(
   conversationId: string,
-): RuntimeMessagePayload[] {
+): ConversationMessage[] {
   const conversation = findConversation(conversationId);
   if (!conversation) {
     return [];
@@ -785,7 +784,7 @@ function buildQueuedMessagePayloads(
     .filter((item) => !isEchoSuppressedUserMessage(item.metadata))
     .map((item, index) => {
       const text = item.displayContent ?? item.content;
-      const attachments: RuntimeAttachmentMetadata[] = item.attachments.map(
+      const attachments: ConversationMessageAttachment[] = item.attachments.map(
         (a, idx) => ({
           id: a.id ?? `${item.requestId}:attachment:${idx}`,
           filename: a.filename,
@@ -1088,7 +1087,7 @@ export async function handleListMessages({
   );
   const pendingQuestions = collectPendingQuestions(resolvedConversationId);
 
-  const messages: RuntimeMessagePayload[] = await Promise.all(
+  const messages: ConversationMessage[] = await Promise.all(
     parsed.map(async (m) => {
       const mergedMessageIds = m.id ? (mergedIdMap.get(m.id) ?? []) : [];
 
@@ -1098,7 +1097,7 @@ export async function handleListMessages({
       // thumbnails for inline display on history restore. Merged messages
       // (consecutive assistant merge) are queried too so their attachments
       // aren't lost before DB compaction relinks them.
-      let msgAttachments: RuntimeAttachmentMetadata[] = [];
+      let msgAttachments: ConversationMessageAttachment[] = [];
       if (m.id) {
         // A tombstone can sit between live blocks in one consolidated reply.
         // Hydrate only the files belonging to surviving source messages.

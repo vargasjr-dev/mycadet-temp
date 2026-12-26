@@ -3,6 +3,7 @@ import { ChannelDeliveryResult } from "@mycadet/gateway-client";
 import { containsNoResponseMarker } from "@mycadet/service-contracts/no-response";
 import { stripNoResponseMarkers } from "@mycadet/service-contracts/no-response";
 
+import type { ConversationMessageAttachment } from "../api/responses/conversation-message.js";
 import { stripCadetLinks } from "../daemon/assistant-attachments.js";
 import type { RenderedHistoryContent } from "../daemon/handlers/shared.js";
 import { renderHistoryContent } from "../daemon/handlers/shared.js";
@@ -20,7 +21,6 @@ import { isReactionMessageMetadata } from "../persistence/conversation-types.js"
 import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
 import { deliverChannelReply } from "./gateway-client.js";
-import type { RuntimeAttachmentMetadata } from "./http-types.js";
 import { makeSentMessageIdReconciler } from "./outbound-post-reconciliation.js";
 
 const log = getLogger("channel-reply-delivery");
@@ -32,7 +32,7 @@ type DeliverRenderedReplyParams = {
   chatId: string;
   textSegments: string[];
   fallbackText?: string;
-  attachments?: RuntimeAttachmentMetadata[];
+  attachments?: ConversationMessageAttachment[];
   assistantId?: string;
   interSegmentDelayMs?: number;
   /** Skip segments already delivered on a previous attempt. */
@@ -107,7 +107,7 @@ function toDeliverableTextSegments(
  */
 function hasRealDeliverableReply(
   rendered: RenderedHistoryContent,
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
 ): boolean {
   if (
     toDeliverableTextSegments(rendered.textSegments, rendered.text).length > 0
@@ -125,7 +125,7 @@ function hasRealDeliverableReply(
  */
 function hasDeliverableReply(
   rendered: RenderedHistoryContent,
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
 ): boolean {
   return (
     hasRealDeliverableReply(rendered, attachments) ||
@@ -329,7 +329,7 @@ const NO_REPLY_CONTENT: RenderedHistoryContent = {
  */
 function readPersistedAssistantReply(msg: PersistedMessage): {
   rendered: RenderedHistoryContent;
-  replyAttachments: RuntimeAttachmentMetadata[];
+  replyAttachments: ConversationMessageAttachment[];
 } {
   if (isReactionMessageMetadata(parseMessageMetadata(msg.metadata))) {
     return { rendered: NO_REPLY_CONTENT, replyAttachments: [] };
@@ -344,7 +344,7 @@ function readPersistedAssistantReply(msg: PersistedMessage): {
   );
 
   const linked = getAttachmentMetadataForMessage(msg.id);
-  const replyAttachments: RuntimeAttachmentMetadata[] = linked.map((a) => ({
+  const replyAttachments: ConversationMessageAttachment[] = linked.map((a) => ({
     id: a.id,
     filename: a.originalFilename,
     mimeType: a.mimeType,

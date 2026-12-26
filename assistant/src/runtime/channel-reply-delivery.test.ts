@@ -16,6 +16,7 @@ import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
+import type { ConversationMessageAttachment } from "../api/responses/conversation-message.js";
 import { REACTION_MESSAGE_KIND } from "../persistence/conversation-types.js";
 import { getDb } from "../persistence/db-connection.js";
 import { getSqlite } from "../persistence/db-connection.js";
@@ -26,7 +27,6 @@ import {
   messageAttachments,
 } from "../persistence/schema/conversations.js";
 import { getObjectProperty } from "../util/object.js";
-import type { RuntimeAttachmentMetadata } from "./http-types.js";
 
 type DeliveryCall = {
   callbackUrl: string;
@@ -477,7 +477,7 @@ describe("channel-reply-delivery", () => {
   });
 
   it("sends non-empty text segments as separate messages and puts attachments on the last segment", async () => {
-    const attachments: RuntimeAttachmentMetadata[] = [
+    const attachments: ConversationMessageAttachment[] = [
       {
         id: "att-1",
         filename: "file.txt",
@@ -534,7 +534,7 @@ describe("channel-reply-delivery", () => {
   });
 
   it("delivers a screenshot-only reply attachment", async () => {
-    const screenshot: RuntimeAttachmentMetadata = {
+    const screenshot: ConversationMessageAttachment = {
       id: "final-screenshot",
       filename: "computer-use-click.png",
       mimeType: "image/png",
@@ -559,7 +559,7 @@ describe("channel-reply-delivery", () => {
   });
 
   it("delivers the final screenshot with an unrelated PDF", async () => {
-    const attachments: RuntimeAttachmentMetadata[] = [
+    const attachments: ConversationMessageAttachment[] = [
       {
         id: "final-screenshot",
         filename: "computer-use-click.png",
@@ -1070,7 +1070,7 @@ describe("channel-reply-delivery", () => {
 
   it("updates a live-delivered message when skipped text has attachments", async () => {
     const seenTs: string[] = [];
-    const attachments: RuntimeAttachmentMetadata[] = [
+    const attachments: ConversationMessageAttachment[] = [
       {
         id: "attachment-1",
         filename: "report.txt",

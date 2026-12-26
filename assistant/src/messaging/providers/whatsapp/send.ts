@@ -7,8 +7,8 @@
 
 import type { ApprovalUIMetadata } from "@mycadet/gateway-client";
 
+import type { ConversationMessageAttachment } from "../../../api/responses/conversation-message.js";
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
-import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
 import { type AcknowledgedSend, acknowledgedSend } from "../send-result.js";
 import {
@@ -172,7 +172,7 @@ export type AttachmentResult = {
 
 export async function sendWhatsAppAttachments(
   to: string,
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
 ): Promise<AttachmentResult> {
   const failures: string[] = [];
 

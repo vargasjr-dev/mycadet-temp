@@ -39,7 +39,7 @@ import {
   buildAuthContextFromForwardedIdentity,
 } from "./auth/middleware.js";
 import { httpError } from "./http-errors.js";
-import { HttpRouter } from "./http-router.js";
+import { dispatchRoute, matchRoute } from "./http-router.js";
 import {
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
@@ -84,13 +84,6 @@ function dbMigrationUnavailableForPath(path: string): Response | null {
   return dbMigrationUnavailableResponse();
 }
 
-function routerEndpointForPath(path: string): string | null {
-  if (path.startsWith("/v1/")) {
-    return path.slice("/v1/".length).replace(/\/$/, "");
-  }
-  return path.slice(1).replace(/\/$/, "");
-}
-
 interface MediaStreamWebSocketData {
   wsType: "media-stream";
   callSessionId: string;
@@ -132,7 +125,7 @@ function virtualDesktopEnabled(): boolean {
 }
 
 export class RuntimeHttpServer {
-  private server: ReturnType<typeof Bun.serve> | null = null;
+  private server: Server<AllWebSocketData> | null = null;
 
   /**
    * Live voice handlers, one per open `/v1/live-voice` socket, keyed by the
@@ -145,8 +138,6 @@ export class RuntimeHttpServer {
     LiveVoiceConnection
   >();
 
-  private readonly router = new HttpRouter();
-
   /** The bound port, including the ephemeral port assigned when tests request zero. */
   get actualPort(): number {
     if (!this.server?.port) {
@@ -155,8 +146,7 @@ export class RuntimeHttpServer {
     return this.server.port;
   }
 
-  async start(): Promise<StopTask | void> {
-    const port = getRuntimeHttpPort();
+  async start(port = getRuntimeHttpPort()): Promise<StopTask | void> {
     log.info({ port }, "Assistant startup: starting runtime HTTP server");
     try {
       this.listen(port);
@@ -478,51 +468,42 @@ export class RuntimeHttpServer {
 
   private async handleRequest(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: Server<AllWebSocketData>,
   ): Promise<Response> {
     if (isShuttingDown()) {
       return new Response("Assistant is shutting down", { status: 503 });
     }
     server.timeout(req, 1800);
-    // Skip request logging entirely for the bare-bones liveness/readiness
-    // probes Bun's load balancer hits — these don't go through the
-    // declarative router and would just clutter logs unconditionally.
-    const url = new URL(req.url);
-    if (
-      (url.pathname === "/healthz" || url.pathname === "/readyz") &&
-      req.method === "GET"
-    ) {
-      return this.routeRequest(req, server);
-    }
-    // Ask the router for any per-route logging policy *before* dispatching,
-    // so the middleware can decide whether to suppress the success log
-    // line for noisy probes (e.g. macOS app polling /v1/health every few
-    // seconds). Only `/v1/*` paths are registered with the declarative
-    // router; for everything else `meta` stays undefined and the middleware
-    // falls back to its default log-every-request behavior.
-    let meta;
-    if (url.pathname.startsWith("/v1/")) {
-      const endpoint = url.pathname.slice("/v1/".length).replace(/\/$/, "");
-      meta = this.router.findLoggingMetadata(req.method, endpoint) ?? undefined;
-    }
-    return withRequestLogging(req, () => this.routeRequest(req, server), meta);
-  }
-
-  private async routeRequest(
-    req: Request,
-    server: ReturnType<typeof Bun.serve>,
-  ): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
-
     if (path === "/healthz" && req.method === "GET") {
       return handleHealth();
     }
-
     if (path === "/readyz" && req.method === "GET") {
       return handleReadyz();
     }
 
+    const versioned = path.startsWith("/v1/");
+    const endpoint = versioned ? path.slice("/v1/".length) : path.slice(1);
+    const match = matchRoute(req.method, endpoint);
+    const meta =
+      versioned && match?.route.logging
+        ? { counterKey: match.route.operationId, config: match.route.logging }
+        : undefined;
+    return withRequestLogging(
+      req,
+      () => this.routeRequest(req, server, url, match),
+      meta,
+    );
+  }
+
+  private async routeRequest(
+    req: Request,
+    server: Server<AllWebSocketData>,
+    url: URL,
+    match: ReturnType<typeof matchRoute>,
+  ): Promise<Response> {
+    const path = url.pathname;
     const migrationResponse = dbMigrationUnavailableForPath(path);
     if (migrationResponse) {
       return migrationResponse;
@@ -610,21 +591,11 @@ export class RuntimeHttpServer {
     if (!authResult.ok) {
       return authResult.response;
     }
-    const authContext = authResult.context;
-
-    // Every remaining path dispatches through the router, so a route's policy
-    // is enforced wherever it is served from.
-    const endpoint = routerEndpointForPath(path);
-    if (endpoint === null) {
-      return httpError("NOT_FOUND", "Not found", 404);
-    }
-
-    const routerResponse = await this.router.dispatch(
-      endpoint,
+    const routerResponse = await dispatchRoute(
+      match,
       req,
       url,
-      server,
-      authContext,
+      authResult.context,
     );
     return routerResponse ?? httpError("NOT_FOUND", "Not found", 404);
   }
@@ -683,7 +654,7 @@ export class RuntimeHttpServer {
 
   private handleMediaStreamUpgrade(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: Server<AllWebSocketData>,
   ): Response {
     return this.upgradeRuntimeStream(req, server, "media-stream", (query) => {
       const callSessionId = query.get("callSessionId");
@@ -701,7 +672,7 @@ export class RuntimeHttpServer {
   /** Handle WebSocket upgrade for `/v1/stt/stream`. */
   private handleSttStreamUpgrade(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: Server<AllWebSocketData>,
   ): Response {
     return this.upgradeRuntimeStream(req, server, "STT stream", (query) => {
       // provider is optional compatibility metadata; the runtime resolves
@@ -744,7 +715,7 @@ export class RuntimeHttpServer {
    */
   private handleDesktopStreamUpgrade(
     req: Request,
-    server: ReturnType<typeof Bun.serve>,
+    server: Server<AllWebSocketData>,
   ): Response {
     return this.upgradeRuntimeStream(
       req,

@@ -7,14 +7,7 @@
  * probe route that opts into contacts covers the admitted path, which no
  * shipped route takes yet.
  */
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -62,7 +55,7 @@ const GUARDIAN_ROUTES = REAL_ROUTES.filter(
 );
 
 const { resolveScopeProfile } = await import("./auth/scopes.js");
-const { HttpRouter } = await import("./http-router.js");
+const { dispatchRoute, matchRoute } = await import("./http-router.js");
 import type { AuthContext } from "./auth/types.js";
 
 function context(
@@ -113,30 +106,7 @@ function concretePath(route: RouteDefinition): string {
     .join("/");
 }
 
-let server: ReturnType<typeof Bun.serve>;
-let router: InstanceType<typeof HttpRouter>;
-
-beforeAll(() => {
-  server = Bun.serve({ port: 0, fetch: () => new Response("unused") });
-  // The router compiles the table once at construction.
-  const routes = actualRoutes.ROUTES;
-  const original = routes.splice(
-    0,
-    routes.length,
-    ...REAL_ROUTES,
-    stub(PROBE),
-    stub(CONTACT_ONLY_PROBE),
-  );
-  try {
-    router = new HttpRouter();
-  } finally {
-    routes.splice(0, routes.length, ...original);
-  }
-});
-
-afterAll(() => {
-  server.stop(true);
-});
+const routes = [...REAL_ROUTES, stub(PROBE), stub(CONTACT_ONLY_PROBE)];
 
 beforeEach(() => {
   reached = undefined;
@@ -165,11 +135,10 @@ async function dispatch(
     headers: { "content-type": "application/json" },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  const response = await router.dispatch(
-    endpoint,
+  const response = await dispatchRoute(
+    matchRoute(method, endpoint, routes),
     req,
     url,
-    server,
     authContext,
   );
   if (!response) {
@@ -177,6 +146,64 @@ async function dispatch(
   }
   return response;
 }
+
+describe("route matching", () => {
+  test("a UUID route leaves literal siblings available and keeps their logging policy", () => {
+    const byId: RouteDefinition = {
+      ...PROBE,
+      endpoint: "items/:id",
+      pathParams: [{ name: "id", type: "uuid" }],
+    };
+    const search: RouteDefinition = {
+      ...PROBE,
+      endpoint: "items/search",
+      operationId: "items_search",
+      logging: { silenceSuccessAfter: 5 },
+    };
+    const table = [byId, search];
+    expect(matchRoute("POST", "items/search/", table)?.route).toBe(search);
+    expect(matchRoute("POST", `items/${UUID}`, table)?.captures).toEqual({
+      id: UUID,
+    });
+    expect(matchRoute("GET", "items/search", table)).toBeNull();
+  });
+
+  test("a catch-all captures nested paths and decodes each parameter once", async () => {
+    const route: RouteDefinition = {
+      ...PROBE,
+      endpoint: "files/:owner/:path*",
+      handler: ({ pathParams }) => pathParams,
+    };
+    const endpoint = "files/a%20b/folder/100%2525";
+    const url = new URL(`http://localhost/v1/${endpoint}`);
+    const response = await dispatchRoute(
+      matchRoute("POST", endpoint, [route]),
+      new Request(url, { method: "POST" }),
+      url,
+      GUARDIAN,
+    );
+    expect(await response?.json()).toEqual({
+      owner: "a b",
+      path: "folder/100%25",
+    });
+  });
+
+  test("malformed path escapes return 400 without calling the handler", async () => {
+    const endpoint = "items/%ZZ";
+    const url = new URL(`http://localhost/v1/${endpoint}`);
+    const match = matchRoute("POST", endpoint, [
+      stub({ ...PROBE, endpoint: "items/:id" }),
+    ]);
+    const response = await dispatchRoute(
+      match,
+      new Request(url, { method: "POST" }),
+      url,
+      GUARDIAN,
+    );
+    expect(response?.status).toBe(400);
+    expect(reached).toBeUndefined();
+  });
+});
 
 describe("contact-role tokens", () => {
   test("POST /v1/messages is a 404", async () => {
