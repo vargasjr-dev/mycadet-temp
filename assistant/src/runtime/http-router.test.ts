@@ -538,6 +538,48 @@ describe("dispatchRoute subject header", () => {
 });
 
 describe("dispatchRoute identity headers", () => {
+  test("anonymous dispatch requires an explicitly public route without access checks", async () => {
+    const url = new URL("http://localhost/v1/test");
+    const req = new Request(url, { method: "POST" });
+    for (const route of [
+      echoRoute(),
+      { ...PROBE, isPublic: true },
+      { ...echoRoute(), isPublic: true, requireGuardian: true },
+    ]) {
+      const response = await dispatchRoute(
+        { route, captures: {} },
+        req,
+        url,
+        null,
+      );
+      expect(response.status).toBe(401);
+    }
+  });
+
+  test("public handlers receive no caller-supplied identity", async () => {
+    const route = { ...echoRoute(), isPublic: true };
+    const url = new URL(`http://localhost/v1/${route.endpoint}`);
+    const req = new Request(url, {
+      method: route.method,
+      headers: {
+        "x-cadet-actor-principal-id": "spoofed",
+        "x-cadet-principal-type": "actor",
+        "x-cadet-subject": "actor:self:spoofed",
+      },
+    });
+    const response = await dispatchRoute(
+      { route, captures: {} },
+      req,
+      url,
+      null,
+    );
+    expect(await response.json()).toMatchObject({
+      actorPrincipalId: null,
+      principalType: null,
+      subject: null,
+    });
+  });
+
   test("drops spoofed actor identity for a service principal", async () => {
     const result = await invokeEcho({
       requestHeaders: {

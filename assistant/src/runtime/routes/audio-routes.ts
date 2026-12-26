@@ -10,39 +10,7 @@
 
 import { getAudio } from "../../calls/audio-store.js";
 import { NotFoundError } from "./errors.js";
-import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
-
-/**
- * Handle GET /v1/audio/:audioId.
- *
- * Returns the audio with its stored Content-Type. For complete audio,
- * returns a Uint8Array. For in-progress streaming entries, returns a
- * ReadableStream<Uint8Array>.
- */
-export function handleGetAudio({
-  pathParams,
-}: RouteHandlerArgs): Uint8Array | ReadableStream<Uint8Array> {
-  const audioId = pathParams?.audioId;
-  if (!audioId) {
-    throw new NotFoundError("Audio not found");
-  }
-
-  const entry = getAudio(audioId);
-  if (!entry) {
-    throw new NotFoundError("Audio not found");
-  }
-
-  if (entry.type === "buffer") {
-    return new Uint8Array(entry.buffer);
-  }
-
-  // Streaming — in-progress synthesis
-  return entry.stream;
-}
-
-// ---------------------------------------------------------------------------
-// Route definitions
-// ---------------------------------------------------------------------------
+import { type RouteDefinition, RouteResponse } from "./types.js";
 
 export const ROUTES: RouteDefinition[] = [
   {
@@ -56,19 +24,21 @@ export const ROUTES: RouteDefinition[] = [
       "Retrieve a previously stored audio segment by ID. " +
       "Unauthenticated — the audioId is an unguessable UUID capability token.",
     tags: ["audio"],
-    responseHeaders: ({ pathParams }) => {
-      const entry = pathParams?.audioId
-        ? getAudio(pathParams.audioId)
-        : undefined;
-      const contentType = entry?.contentType ?? "application/octet-stream";
-      const headers: Record<string, string> = {
-        "Content-Type": contentType,
-      };
-      if (entry?.type === "buffer") {
-        headers["Content-Length"] = entry.buffer.length.toString();
+    handler: ({ pathParams }) => {
+      const id = pathParams?.audioId;
+      const entry = id && getAudio(id);
+      if (!entry) {
+        throw new NotFoundError("Audio not found");
       }
-      return headers;
+
+      const headers = { "Content-Type": entry.contentType };
+      if (entry.type === "stream") {
+        return new RouteResponse(entry.stream, headers);
+      }
+      return new RouteResponse(new Uint8Array(entry.buffer), {
+        ...headers,
+        "Content-Length": String(entry.buffer.length),
+      });
     },
-    handler: handleGetAudio,
   },
 ];

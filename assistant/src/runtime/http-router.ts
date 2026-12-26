@@ -10,7 +10,11 @@ import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
 import { RouteError } from "./routes/errors.js";
 import { ROUTES } from "./routes/index.js";
-import { type RouteDefinition, RouteResponse } from "./routes/types.js";
+import {
+  IDENTITY_HEADERS,
+  type RouteDefinition,
+  RouteResponse,
+} from "./routes/types.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
 const log = getLogger("http-router");
@@ -74,21 +78,28 @@ export async function dispatchRoute(
   match: ReturnType<typeof matchRoute>,
   req: Request,
   url: URL,
-  authContext: AuthContext,
+  authContext: AuthContext | null,
 ): Promise<Response> {
   if (!match) {
     return httpError("NOT_FOUND", "Not found", 404);
   }
   const { route, captures } = match;
-  const trustDenied = await enforceTrustClass(
-    route.endpoint,
-    route.policy,
-    authContext,
-  );
-  if (trustDenied) {
-    return trustDenied;
+  if (
+    !authContext &&
+    (!route.isPublic || route.policy || route.requireGuardian)
+  ) {
+    return httpError("UNAUTHORIZED", "Missing identity headers", 401);
   }
-
+  if (authContext) {
+    const trustDenied = await enforceTrustClass(
+      route.endpoint,
+      route.policy,
+      authContext,
+    );
+    if (trustDenied) {
+      return trustDenied;
+    }
+  }
   const pathParams: Record<string, string> = {};
   try {
     for (const [key, value] of Object.entries(captures)) {
@@ -102,13 +113,14 @@ export async function dispatchRoute(
     );
   }
 
-  const policyDenied = enforcePolicy(route.endpoint, route.policy, authContext);
+  const policyDenied =
+    authContext && enforcePolicy(route.endpoint, route.policy, authContext);
   if (policyDenied) {
     return policyDenied;
   }
 
   try {
-    if (route.requireGuardian) {
+    if (route.requireGuardian && authContext) {
       const guardianError = await requireBoundGuardian(authContext);
       if (guardianError) {
         return guardianError;
@@ -144,13 +156,16 @@ export async function dispatchRoute(
 
     // Only the verified context may supply identity, including when no actor is bound.
     const headers = Object.fromEntries(req.headers);
-    if (authContext.actorPrincipalId) {
-      headers["x-cadet-actor-principal-id"] = authContext.actorPrincipalId;
-    } else {
-      delete headers["x-cadet-actor-principal-id"];
+    for (const name of IDENTITY_HEADERS) {
+      delete headers[name];
     }
-    headers["x-cadet-principal-type"] = authContext.principalType;
-    headers["x-cadet-subject"] = authContext.subject;
+    if (authContext) {
+      if (authContext.actorPrincipalId) {
+        headers["x-cadet-actor-principal-id"] = authContext.actorPrincipalId;
+      }
+      headers["x-cadet-principal-type"] = authContext.principalType;
+      headers["x-cadet-subject"] = authContext.subject;
+    }
 
     const args = { pathParams, queryParams, headers };
     const result = await route.handler({
