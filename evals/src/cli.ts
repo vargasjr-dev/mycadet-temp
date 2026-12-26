@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Command, Option } from "commander";
 
+import { formatGrade } from "./report.js";
 import { loadScenarios } from "./scenarios.js";
 import { runTrial } from "./trial.js";
 import { bare } from "./worlds/bare.js";
@@ -17,16 +18,18 @@ const program = new Command()
 
 program
   .command("run")
-  .description("Run all registered scenarios")
+  .argument("[id]", "Run just this scenario, for example greeting")
+  .description("Run one scenario by ID or all registered scenarios")
   .addOption(
     new Option("--world <world>", "Where to run each trial")
       .choices(worlds.map((w) => w.name))
       .default(bare.name),
   )
-  .action(async (options: { world: string }) => {
+  .action(async (id: string | undefined, options: { world: string }) => {
     const world = worlds.find((w) => w.name === options.world)!;
     const scenarios = await loadScenarios(
       resolve(import.meta.dir, "../benchmarks/personal-intelligence"),
+      id,
     );
     if (!scenarios.length) {
       console.log("No scenarios registered. 0 trials run.");
@@ -34,9 +37,18 @@ program
     }
     const directory = resolve(import.meta.dir, "../runs", crypto.randomUUID());
     await mkdir(directory, { recursive: true, mode: 0o700 });
-    console.log(`Trial records: ${directory}`);
+    if (id !== undefined) {
+      console.log(`Running ${id} in ${world.name}`);
+      console.log(`Evidence: ${resolve(directory, id + ".json")}`);
+    } else {
+      console.log(`Trial records: ${directory}`);
+    }
     for (const scenario of scenarios) {
       const grade = await runTrial(scenario, world, directory);
+      if (id !== undefined) {
+        console.log(formatGrade(id, grade));
+        return;
+      }
       console.log(
         `${scenario.id}  ${grade ? grade.score + "/100" : "ungraded"}`,
       );

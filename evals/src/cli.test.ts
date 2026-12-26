@@ -22,7 +22,14 @@ test("invoking evals without a verb shows help", () => {
 test("unsupported verbs and options fail", () => {
   expect(evals("unknown").status).toBe(1);
   expect(evals("run", "--source", ".").status).toBe(1);
-  expect(evals("run", "extra").status).toBe(1);
+  expect(evals("run", "one", "two").status).toBe(1);
+});
+
+test("an unknown scenario fails before starting a world", () => {
+  const result = evals("run", "missing-id");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('Unknown scenario "missing-id"');
+  expect(result.stdout).toBe("");
 });
 
 test("world selection defaults to bare and rejects unknown worlds", () => {
