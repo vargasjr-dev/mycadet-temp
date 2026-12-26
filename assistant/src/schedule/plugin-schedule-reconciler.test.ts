@@ -1,6 +1,6 @@
 import {
-  clearSignals,
   blockSignalInserts,
+  clearSignals,
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
+import { getConversationPersistedSeq } from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { llmUsageEvents } from "../persistence/schema/infrastructure.js";
@@ -13,87 +17,36 @@ beforeEach(() => {
   seedCloud();
 });
 
-let mockDbMessages: Array<{
-  id: string;
-  role: string;
-  content: unknown;
-  createdAt: number;
-  metadata?: string | null;
-}> = [];
-let mockConversation: Record<string, unknown> | null = null;
-
-let failNextProcessingWrite = false;
-mock.module("../persistence/conversation-crud.js", () => ({
-  setConversationProcessingStartedAt: () => {
-    if (failNextProcessingWrite) {
-      failNextProcessingWrite = false;
-      throw new Error("database is locked (SQLITE_BUSY)");
-    }
-  },
-  isConversationProcessing: () => false,
-  setConversationOriginChannelIfUnset: () => {},
-  setConversationOriginInterfaceIfUnset: () => {},
-  updateConversationContextWindow: () => {},
-  deleteMessageById: () => {},
-  provenanceFromTrustContext: (ctx?: { trustClass?: string }) =>
-    ctx
-      ? { provenanceTrustClass: ctx.trustClass }
-      : { provenanceTrustClass: "unknown" },
-  getConversationOriginInterface: () => null,
-  getConversationOriginChannel: () => null,
-  getMessages: () => mockDbMessages,
-  selectSightFrameCaptureTimes: () => new Map<string, number>(),
-  getConversation: () =>
-    mockConversation ?? {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    },
-  createConversation: () => ({ id: "conv-1" }),
-  addMessage: async (
-    convId: string,
-    role: string,
-    content: string,
-    options?: {
-      id?: string;
-      metadata?: Record<string, unknown>;
-      insertPrecondition?: () => boolean;
-    },
-  ) => {
-    await beforeMessageInsert?.(options?.id);
-    if (options?.insertPrecondition && !options.insertPrecondition()) {
-      throw new Error("Message insert cancelled");
-    }
-    for (const needle of addMessageShouldThrowForContent) {
-      if (content.includes(needle)) {
-        throw new Error(`Simulated addMessage failure for content: ${needle}`);
-      }
-    }
-    const id = options?.id ?? `msg-${Date.now()}-${capturedAddMessages.length}`;
-    capturedAddMessages.push({
-      id,
-      role,
-      content,
-      metadata: options?.metadata,
-    });
-    addMessageCalls.push({ convId, role, content });
-    return { id };
-  },
-  updateConversationUsage: () => {},
-  updateConversationTitle: () => {},
-  setConversationHistoryStrippedAt: () => {},
-  getMessageById: (id: string) =>
-    capturedAddMessages.find((message) => message.id === id) ?? null,
-  getLastUserTimestampBefore: () => 0,
-  reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-  updateMessageContent: mock(() => {}),
-  recordConversationPersistedSeq: (id: string, seq: number) => {
-    capturedPersistedSeqs.push({ id, seq });
-  },
-}));
+beforeEach(() => {
+  seedHistory("conv-1", []);
+});
+afterEach(() => {
+  unlock();
+  getSqlite().exec("DROP TRIGGER IF EXISTS block_message");
+});
+function failInsertContaining(value: string) {
+  getSqlite().exec(
+    "CREATE TEMP TRIGGER block_message BEFORE INSERT ON messages WHEN instr(new.content,'" +
+      value +
+      "')>0 BEGIN SELECT RAISE(ABORT,'insert failed');END",
+  );
+}
+function persistedMessages() {
+  return getSqlite()
+    .query<
+      { id: string; role: string; content: string; metadata: string | null },
+      []
+    >(
+      "SELECT id,role,content,metadata FROM messages WHERE conversation_id='conv-1' ORDER BY rowid",
+    )
+    .all()
+    .map((row) => ({
+      ...row,
+      metadata: row.metadata
+        ? z.record(z.string(), z.unknown()).parse(JSON.parse(row.metadata))
+        : undefined,
+    }));
+}
 
 import { rmSync, writeFileSync } from "node:fs";
 import { afterAll } from "bun:test";
@@ -159,14 +112,9 @@ function textBlocks(content: ReadonlyArray<{ type: string; text?: string }>) {
 }
 
 describe("loadFromDb with historyStrippedAt", () => {
-  beforeEach(() => {
-    mockDbMessages = [];
-    mockConversation = null;
-  });
-
   test("tags harness output without treating it as assistant speech", async () => {
     const source = { messageId: "a", timestamp: new Date(0).toISOString() };
-    mockDbMessages = [
+    seedHistory("conv-1", [
       {
         id: "u",
         role: "user",
@@ -190,7 +138,7 @@ describe("loadFromDb with historyStrippedAt", () => {
           { ...source, type: "deleted", deletedAt: 4, text: "Previous reply" },
         ],
       },
-    ];
+    ]);
     const conversation = makeConversation();
     await conversation.loadFromDb();
     const rows = conversation.getMessages();
@@ -206,16 +154,8 @@ describe("loadFromDb with historyStrippedAt", () => {
 
   test("strips injection prefixes from pre-strip user content", async () => {
     const historyStrippedAt = 1000;
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      historyStrippedAt,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+
+    seedHistory("conv-1", [
       {
         id: "m1",
         role: "user",
@@ -246,9 +186,13 @@ describe("loadFromDb with historyStrippedAt", () => {
         ],
         createdAt: 1500,
       },
-    ];
+    ]);
 
     const conversation = makeConversation();
+    getSqlite().run(
+      "UPDATE conversations SET history_stripped_at=? WHERE id='conv-1'",
+      [historyStrippedAt],
+    );
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
 
@@ -263,16 +207,8 @@ describe("loadFromDb with historyStrippedAt", () => {
 
   test("skips metadata rehydration for pre-strip messages", async () => {
     const historyStrippedAt = 1000;
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      historyStrippedAt,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+
+    seedHistory("conv-1", [
       {
         id: "m1",
         role: "user",
@@ -303,9 +239,13 @@ describe("loadFromDb with historyStrippedAt", () => {
         content: [{ type: "text", text: "Tail reply" }],
         createdAt: 1600,
       },
-    ];
+    ]);
 
     const conversation = makeConversation();
+    getSqlite().run(
+      "UPDATE conversations SET history_stripped_at=? WHERE id='conv-1'",
+      [historyStrippedAt],
+    );
     await conversation.loadFromDb();
     const messages = conversation.getMessages();
 
@@ -316,16 +256,7 @@ describe("loadFromDb with historyStrippedAt", () => {
   });
 
   test("leaves messages untouched when historyStrippedAt is null", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      historyStrippedAt: null,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [
+    seedHistory("conv-1", [
       {
         id: "m1",
         role: "user",
@@ -338,7 +269,7 @@ describe("loadFromDb with historyStrippedAt", () => {
         ],
         createdAt: 500,
       },
-    ];
+    ]);
 
     const conversation = makeConversation();
     await conversation.loadFromDb();
@@ -531,15 +462,6 @@ function makeCallSiteConversation(
 
 describe("processMessage callSite threading", () => {
   test("threads options.callSite='heartbeatAgent' down to agentLoop.run()", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
 
     const conversation = makeCallSiteConversation();
@@ -555,15 +477,6 @@ describe("processMessage callSite threading", () => {
   });
 
   test("defaults to 'mainAgent' when not supplied", async () => {
-    mockConversation = {
-      id: "conv-1",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
 
     const conversation = makeCallSiteConversation();
@@ -578,15 +491,6 @@ describe("processMessage callSite threading", () => {
   });
 
   test("does not pin default maxTokens when maxResponseTokens is absent", async () => {
-    mockConversation = {
-      id: "conv-store-default",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
     clearAllActiveConversations();
 
@@ -596,15 +500,6 @@ describe("processMessage callSite threading", () => {
   });
 
   test("preserves explicit maxResponseTokens at conversation creation", async () => {
-    mockConversation = {
-      id: "conv-store-explicit",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
     clearAllActiveConversations();
 
@@ -616,15 +511,6 @@ describe("processMessage callSite threading", () => {
   });
 
   test("applies clientTimezone in the create and reuse transport metadata path", async () => {
-    mockConversation = {
-      id: "conv-store-client-timezone",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
     clearAllActiveConversations();
 
@@ -653,15 +539,6 @@ describe("processMessage callSite threading", () => {
   });
 
   test("applies clientOs in the create and reuse transport metadata path", async () => {
-    mockConversation = {
-      id: "conv-store-client-os",
-      contextSummary: null,
-      contextCompactedMessageCount: 0,
-      totalInputTokens: 0,
-      totalOutputTokens: 0,
-      totalEstimatedCost: 0,
-    };
-    mockDbMessages = [];
     clearCaptured();
     clearAllActiveConversations();
 
@@ -889,12 +766,6 @@ describe("terminal provider ordering error", () => {
 // Mocks — must precede the Conversation import so Bun applies them at load time.
 // ---------------------------------------------------------------------------
 
-const addMessageCalls: Array<{
-  convId: string;
-  role: string;
-  content: string;
-}> = [];
-
 // Mock skill catalog — "start-the-day" and "browser" are available
 
 // Avoid real workspace-git initialization on /tmp — on CI runners,
@@ -941,7 +812,6 @@ function makeConversationConversationSlashUnknown(): Conversation {
 describe("Conversation slash command — passthrough for unknown tokens", () => {
   beforeEach(() => {
     agentLoopRunCalled = false;
-    addMessageCalls.length = 0;
   });
 
   test("unknown slash-like input passes through to agent loop", async () => {
@@ -1325,24 +1195,6 @@ describe("Conversation queue — slash-like messages pass through to agent loop"
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 setConfig("timeouts", { permissionTimeoutSec: 1 });
 
-const capturedAddMessages: Array<{
-  id: string;
-  role: string;
-  content: string;
-  metadata?: Record<string, unknown>;
-}> = [];
-
-/** Snapshot↔stream anchor advances recorded via `recordConversationPersistedSeq`. */
-const capturedPersistedSeqs: Array<{ id: string; seq: number }> = [];
-
-/**
- * Content substrings that should cause `addMessage` to throw — used to
- * simulate a mid-batch persist failure (e.g. a DB error on a specific
- * tail message while its siblings succeed).
- */
-const addMessageShouldThrowForContent = new Set<string>();
-let beforeMessageInsert: ((requestId?: string) => Promise<void>) | undefined;
-
 const mockStampTurnOutcome = mock(() => {});
 
 const emitAssistantReplyNotificationMock = mock<
@@ -1498,14 +1350,10 @@ async function resolveRunConversationQueue(index: number) {
 }
 
 beforeEach(() => {
-  mockDbMessages = [];
-  mockConversation = null;
-  capturedAddMessages.length = 0;
+  getSqlite().exec("DELETE FROM messages");
   turnCommitCalls.length = 0;
   turnCommitHangForever = false;
   linkAttachmentShouldThrow = false;
-  addMessageShouldThrowForContent.clear();
-  beforeMessageInsert = undefined;
 });
 
 afterAll(() => {
@@ -1671,12 +1519,12 @@ describe("Conversation message queue", () => {
       requesterExternalUserId: "guardian-principal",
     });
 
-    capturedAddMessages.length = 0;
+    getSqlite().exec("DELETE FROM messages");
     await resolveRunConversationQueue(0);
     await p1;
     await new Promise((r) => setTimeout(r, 20));
 
-    const exchange = capturedAddMessages.filter((m) =>
+    const exchange = persistedMessages().filter((m) =>
       m.content.includes("definitely-not-a-command"),
     );
     expect(exchange.length).toBeGreaterThan(0);
@@ -2082,7 +1930,7 @@ describe("Conversation message queue", () => {
           test(`queued dispatch stays tracked during persistence (owner=${cronRunId}, batch=${batchSize}, cancel=${cancel}, claimed=${claimed})`, async () => {
             const conversation = makeConversationConversationQueue();
             await conversation.loadFromDb();
-            const persistedBefore = capturedAddMessages.length;
+            const persistedBefore = persistedMessages().length;
             const entered = Promise.withResolvers<void>();
             const release = Promise.withResolvers<void>();
             const acquire =
@@ -2135,7 +1983,7 @@ describe("Conversation message queue", () => {
               cronRunId === null && (cancel === "stop" || cancel === "signal");
             if (cancel && !preserved) {
               expect(pendingRuns).toHaveLength(0);
-              expect(capturedAddMessages).toHaveLength(persistedBefore);
+              expect(persistedMessages()).toHaveLength(persistedBefore);
               expect(conversation.isProcessing()).toBe(false);
               expect(conversation.currentTurnCronRunId).toBeUndefined();
               expect(conversation.getQueueDepth()).toBe(0);
@@ -2168,7 +2016,7 @@ describe("Conversation message queue", () => {
                 batchSize,
               );
               if (preserved) {
-                expect(capturedAddMessages.length).toBe(
+                expect(persistedMessages().length).toBe(
                   persistedBefore + batchSize,
                 );
                 expect(
@@ -2193,13 +2041,6 @@ describe("Conversation message queue", () => {
       const conversation = makeConversationConversationQueue();
       await conversation.loadFromDb();
       const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      beforeMessageInsert = async (requestId) => {
-        if (requestId === "queued-tail") {
-          entered.resolve();
-          await release.promise;
-        }
-      };
       const events: AssistantEvent[] = [];
       conversation.setProcessing(true);
       for (const requestId of ["queued-head", "queued-tail"]) {
@@ -2208,7 +2049,16 @@ describe("Conversation message queue", () => {
           requestId,
           clientMessageId: `client-${requestId}`,
           cronRunId: "run-scheduled",
-          onEvent: (event) => events.push(event),
+          onEvent: (event) => {
+            events.push(event);
+            if (
+              event.type === "user_message_echo" &&
+              event.requestId === "queued-head"
+            ) {
+              lockWrites();
+              entered.resolve();
+            }
+          },
         });
       }
       conversation.setProcessing(false);
@@ -2232,7 +2082,7 @@ describe("Conversation message queue", () => {
           events.filter((event) => event.type === "generation_cancelled"),
         ).toHaveLength(2);
       } finally {
-        release.resolve();
+        unlock();
         await drain;
       }
       expect(
@@ -2240,7 +2090,7 @@ describe("Conversation message queue", () => {
           .filter((event) => event.type === "message_queued_deleted")
           .map((event) => event.requestId),
       ).toEqual(["queued-tail"]);
-      expect(capturedAddMessages.map((message) => message.id)).toEqual([
+      expect(persistedMessages().map((message) => message.id)).toEqual([
         "queued-head",
       ]);
       expect(conversation.getQueueDepth()).toBe(0);
@@ -2256,7 +2106,7 @@ describe("Conversation message queue", () => {
       test(`${cancel} preserves an accepted queued prompt after persistence (batch=${batchSize})`, async () => {
         const conversation = makeConversationConversationQueue();
         await conversation.loadFromDb();
-        const persistedBefore = capturedAddMessages.length;
+        const persistedBefore = persistedMessages().length;
         const entered = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const persist = conversation.persistUserMessage.bind(conversation);
@@ -2284,7 +2134,7 @@ describe("Conversation message queue", () => {
         const drain = conversation.drainQueue();
         try {
           await entered.promise;
-          expect(capturedAddMessages.length).toBe(persistedBefore + 1);
+          expect(persistedMessages().length).toBe(persistedBefore + 1);
           conversation.abort(createAbortReason(cancel, "test"));
           expect(conversation.abortController?.signal.aborted).toBe(false);
         } finally {
@@ -2298,7 +2148,7 @@ describe("Conversation message queue", () => {
         expect(
           events.some((event) => event.type === "message_queued_deleted"),
         ).toBe(false);
-        expect(capturedAddMessages.length).toBe(persistedBefore + batchSize);
+        expect(persistedMessages().length).toBe(persistedBefore + batchSize);
         expect(conversation.pendingQueuedDispatches.size).toBe(0);
         conversation.abort(createAbortReason(cancel, "test:active-turn"));
         expect(conversation.abortController?.signal.aborted).toBe(true);
@@ -2428,7 +2278,7 @@ describe("Conversation message queue", () => {
   // only the row that reported it claims the surface, which is what stops an
   // attended Mac from suppressing the push for a button tapped on the phone.
   test("[experimental] only a queued send that reported its own OS claims that surface", async () => {
-    capturedAddMessages.length = 0;
+    getSqlite().exec("DELETE FROM messages");
     const conversation = makeConversationConversationQueue();
     await conversation.loadFromDb();
 
@@ -2460,14 +2310,14 @@ describe("Conversation message queue", () => {
     await resolveRunConversationQueue(1);
     await waitForPendingRun(3);
 
-    const macRow = capturedAddMessages.find(
+    const macRow = persistedMessages().find(
       (m) => m.role === "user" && m.content.includes("from-the-mac"),
     );
     expect(macRow).toBeDefined();
     expect(macRow!.metadata?.client).toEqual({ os: "macos" });
     expect(macRow!.metadata?.clientOsFromRequest).toBe(true);
 
-    const surfaceActionRow = capturedAddMessages.find(
+    const surfaceActionRow = persistedMessages().find(
       (m) => m.role === "user" && m.content.includes("User action on card"),
     );
     expect(surfaceActionRow).toBeDefined();
@@ -2690,7 +2540,7 @@ describe("Conversation message queue", () => {
     await waitForPendingRun(2);
     await waitForCondition(() => conversation.getQueueDepth() === 0);
     expect(
-      capturedAddMessages.some((m) =>
+      persistedMessages().some((m) =>
         m.content.includes("hermes-local-review"),
       ),
     ).toBe(true);
@@ -2937,11 +2787,9 @@ describe("Conversation message queue", () => {
     });
 
     // The repair row is the only write naming the abandoned call.
-    addMessageShouldThrowForContent.add("toolu-durable-repair");
+    failInsertContaining("toolu-durable-repair");
 
-    await expect(conversation.drainQueue()).rejects.toThrow(
-      "Simulated addMessage failure",
-    );
+    await expect(conversation.drainQueue()).rejects.toThrow("insert failed");
 
     // Armed for the drain that follows, the prompt still queued behind it, and
     // neither the prompt nor a half-repair in what a reload would read.
@@ -2949,7 +2797,7 @@ describe("Conversation message queue", () => {
     expect(conversation.getQueueDepth()).toBe(1);
     expect(conversation.messages).toHaveLength(1);
     expect(
-      capturedAddMessages.some((m) =>
+      persistedMessages().some((m) =>
         m.content.includes("the interrupting prompt"),
       ),
     ).toBe(false);
@@ -3091,7 +2939,7 @@ describe("Batched drain", () => {
 
   test("stamps coalesced heads `batched` pointing at the batch-final turn", async () => {
     mockStampTurnOutcome.mockClear();
-    const addMessagesBefore = capturedAddMessages.length;
+    const addMessagesBefore = persistedMessages().length;
     const conversation = makeConversationConversationQueue();
     await conversation.loadFromDb();
 
@@ -3119,7 +2967,7 @@ describe("Batched drain", () => {
     await p1;
     await waitForPendingRun(2);
 
-    const batchUserIds = capturedAddMessages
+    const batchUserIds = persistedMessages()
       .slice(addMessagesBefore)
       .filter(
         (m) =>
@@ -3402,7 +3250,7 @@ describe("Batched drain", () => {
   });
 
   test("attachments are preserved across a batched drain", async () => {
-    capturedAddMessages.length = 0;
+    getSqlite().exec("DELETE FROM messages");
     const conversation = makeConversationConversationQueue();
     await conversation.loadFromDb();
 
@@ -3451,7 +3299,7 @@ describe("Batched drain", () => {
 
     // Two persisted user rows in the DB (one per batched message), each with
     // its own imageSourcePaths metadata keyed by the right filename.
-    const userRows = capturedAddMessages.filter(
+    const userRows = persistedMessages().filter(
       (m) => m.role === "user" && m.content.includes('"image"'),
     );
     expect(userRows).toHaveLength(2);
@@ -3585,7 +3433,7 @@ describe("Batched drain", () => {
 describe("Batched drain correctness fixes", () => {
   beforeEach(() => {
     pendingRuns = [];
-    capturedAddMessages.length = 0;
+    getSqlite().exec("DELETE FROM messages");
   });
 
   test("surface-action messages are not batched with regular passthroughs", async () => {
@@ -3629,7 +3477,7 @@ describe("Batched drain correctness fixes", () => {
     await waitForPendingRun(2);
 
     // The second run is the surface-action single-message run.
-    const surfaceUserRowsAfterRun2 = capturedAddMessages.filter(
+    const surfaceUserRowsAfterRun2 = persistedMessages().filter(
       (m) => m.role === "user" && m.content.includes("surface action response"),
     );
     expect(surfaceUserRowsAfterRun2).toHaveLength(1);
@@ -3706,7 +3554,7 @@ describe("Batched drain correctness fixes", () => {
     });
     expect(conversation.getQueueDepth()).toBe(3);
 
-    const persistedUserRowCountBefore = capturedAddMessages.filter(
+    const persistedUserRowCountBefore = persistedMessages().filter(
       (m) => m.role === "user",
     ).length;
 
@@ -3720,7 +3568,7 @@ describe("Batched drain correctness fixes", () => {
     // Either way, msg-4 must NOT persist.
     await new Promise((r) => setTimeout(r, 30));
 
-    const userRowsAfter = capturedAddMessages
+    const userRowsAfter = persistedMessages()
       .slice(persistedUserRowCountBefore)
       .filter((m) => m.role === "user");
     const contents = userRowsAfter.map((r) => r.content).join("||");
@@ -3762,7 +3610,7 @@ describe("Batched drain correctness fixes", () => {
     // tail (msg-mid) but succeed for msg-head and msg-tail. This simulates
     // a middle tail persist failure — currentRequestId should end up as
     // msg-tail's requestId (the LAST successful persist), not msg-mid's.
-    addMessageShouldThrowForContent.add("msg-mid-unique-marker");
+    failInsertContaining("msg-mid-unique-marker");
 
     conversation.enqueueMessage({
       content: "msg-head",
@@ -3822,7 +3670,7 @@ describe("Batched drain correctness fixes", () => {
     // failed mid tail — it already received an error event and persisting
     // the assistant reply for a user message that has no DB row would
     // desync the client.
-    addMessageShouldThrowForContent.add("fanout-mid-marker");
+    failInsertContaining("fanout-mid-marker");
 
     conversation.enqueueMessage({
       content: "fanout-head",
@@ -3962,7 +3810,7 @@ describe("Batched drain correctness fixes", () => {
         () => emitAssistantReplyNotificationMock.mock.calls.length >= 2,
       );
 
-      const genuineRow = capturedAddMessages.find((m) =>
+      const genuineRow = persistedMessages().find((m) =>
         m.content.includes("batch-prompt-genuine"),
       );
       expect(genuineRow?.id).toBeDefined();
@@ -4658,8 +4506,7 @@ describe("MessageQueue byte budget", () => {
 describe("persisted-seq anchor advance on user_message_echo", () => {
   beforeEach(() => {
     pendingRuns = [];
-    capturedAddMessages.length = 0;
-    capturedPersistedSeqs.length = 0;
+    getSqlite().exec("DELETE FROM messages");
   });
 
   test("drained message advances the anchor to its echo's stamped seq", async () => {
@@ -4705,10 +4552,7 @@ describe("persisted-seq anchor advance on user_message_echo", () => {
     // served after this point carries the row AND an anchor at (not below)
     // the echo's seq, so clients comparing the anchor against their fold
     // watermark no longer classify the fetch as stale.
-    expect(capturedPersistedSeqs).toContainEqual({
-      id: "conv-1",
-      seq: echoSeq,
-    });
+    expect(getConversationPersistedSeq("conv-1")).toBe(echoSeq);
 
     await resolveRunConversationQueue(1);
     await new Promise((r) => setTimeout(r, 10));
@@ -4728,7 +4572,7 @@ describe("persisted-seq anchor advance on user_message_echo", () => {
       requestId: "req-1",
     });
     await waitForPendingRun(1);
-    const advancesAfterFirstDrain = capturedPersistedSeqs.length;
+    const advancesAfterFirstDrain = getConversationPersistedSeq("conv-1");
 
     conversation.enqueueMessage({
       content: '[Subagent "research" completed]',
@@ -4750,7 +4594,7 @@ describe("persisted-seq anchor advance on user_message_echo", () => {
     // No echo event exists for the suppressed row, so there is no seq the
     // anchor could truthfully advance to — it must stay where it was.
     expect(eventsNotif.some((e) => e.type === "user_message_echo")).toBe(false);
-    expect(capturedPersistedSeqs.length).toBe(advancesAfterFirstDrain);
+    expect(getConversationPersistedSeq("conv-1")).toBe(advancesAfterFirstDrain);
 
     await resolveRunConversationQueue(1);
     await new Promise((r) => setTimeout(r, 10));
@@ -4760,7 +4604,7 @@ describe("persisted-seq anchor advance on user_message_echo", () => {
 describe("subagent notification user_message_echo suppression", () => {
   beforeEach(() => {
     pendingRuns = [];
-    capturedAddMessages.length = 0;
+    getSqlite().exec("DELETE FROM messages");
   });
 
   test("drained subagent-notification message persists and wakes the agent but emits no user_message_echo", async () => {
@@ -4803,7 +4647,7 @@ describe("subagent notification user_message_echo suppression", () => {
     // It is still persisted (so the orchestrator LLM sees it in the transcript)
     // and still wakes the agent (a run was created for the drained message)...
     expect(
-      capturedAddMessages.some((m) => m.content.includes("Subagent")),
+      persistedMessages().some((m) => m.content.includes("Subagent")),
     ).toBe(true);
     expect(pendingRuns.length).toBe(2);
     // ...but no user_message_echo is broadcast, so the client never renders it
@@ -4878,7 +4722,7 @@ describe("subagent notification user_message_echo suppression", () => {
 
     // Persisted with the hidden flag so the transcript filter keeps it out
     // of the rendered history...
-    const persisted = capturedAddMessages.find((m) =>
+    const persisted = persistedMessages().find((m) =>
       m.content.includes("channel_setup"),
     );
     expect(persisted?.metadata?.hidden).toBe(true);
@@ -4926,7 +4770,7 @@ describe("subagent notification user_message_echo suppression", () => {
     // Still persisted (so the orchestrator LLM sees it) and still wakes the
     // agent...
     expect(
-      capturedAddMessages.some((m) => m.content.includes("ACP agent")),
+      persistedMessages().some((m) => m.content.includes("ACP agent")),
     ).toBe(true);
     expect(pendingRuns.length).toBe(2);
     // ...but no user_message_echo, so the client never renders a live bubble.
@@ -4970,7 +4814,7 @@ describe("subagent notification user_message_echo suppression", () => {
     // Still persisted (so the orchestrator LLM sees it) and still wakes the
     // agent...
     expect(
-      capturedAddMessages.some((m) => m.content.includes("background_event")),
+      persistedMessages().some((m) => m.content.includes("background_event")),
     ).toBe(true);
     expect(pendingRuns.length).toBe(2);
     // ...but no user_message_echo, so the client never renders a live bubble.
@@ -5201,6 +5045,7 @@ describe("Conversation.waitForIdle", () => {
 
   function makeConversation(): Conversation {
     conversationSeq += 1;
+    seedHistory(`conv-wait-for-idle-${conversationSeq}`, []);
     return new Conversation(
       `conv-wait-for-idle-${conversationSeq}`,
       makeProvider(),
@@ -5320,7 +5165,7 @@ describe("Conversation.waitForIdle", () => {
 
     const waiter = observe(conversation.waitForIdle({ timeoutMs: 60_000 }));
 
-    failNextProcessingWrite = true;
+    lockWrites();
     expect(() => conversation.setProcessing(false)).not.toThrow();
     await flushMicrotasks();
 
@@ -5336,14 +5181,13 @@ describe("Conversation.setProcessing persistence failure", () => {
   let conversation: Conversation;
 
   beforeEach(() => {
-    failNextProcessingWrite = false;
     conversation = makeConversation();
   });
 
   test("reverts the in-memory flag and re-throws when the DB write fails", () => {
     expect(conversation.isProcessing()).toBe(false);
 
-    failNextProcessingWrite = true;
+    lockWrites();
     expect(() => conversation.setProcessing(true)).toThrow(
       "database is locked",
     );
@@ -5357,7 +5201,7 @@ describe("Conversation.setProcessing persistence failure", () => {
     conversation.setProcessing(true);
     expect(conversation.isProcessing()).toBe(true);
 
-    failNextProcessingWrite = true;
+    lockWrites();
     expect(() => conversation.setProcessing(false)).not.toThrow();
 
     // The queue gate is the in-memory flag, so a failed advisory write must
