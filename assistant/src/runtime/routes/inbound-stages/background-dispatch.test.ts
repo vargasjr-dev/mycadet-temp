@@ -8,13 +8,74 @@ import {
   test,
 } from "bun:test";
 
+import { hasDeliverableAssistantText } from "@mycadet/service-contracts/no-response";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { useChannelDeliveries } from "../../../__tests__/helpers/channel-deliveries.js";
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
+import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
 import * as guardianReader from "../../../contacts/guardian-delivery-reader.js";
+import { CONVERSATION_BUSY_MESSAGE } from "../../../daemon/conversation-messaging.js";
+import {
+  clearConversations,
+  setConversation,
+} from "../../../daemon/conversation-registry.js";
+import type { TrustContext } from "../../../daemon/trust-context-types.js";
 import { slackTransport } from "../../../messaging/providers/slack/transport.js";
+import { getDb } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
+import { storeStreamedReplyTs } from "../../../persistence/delivery-crud.js";
+import { channelInboundEvents } from "../../../persistence/schema/conversations.js";
 import * as approvals from "../../channel-approvals.js";
+import type { MessageProcessor } from "../../http-types.js";
+import {
+  isBoundGuardianActor,
+  processChannelMessageInBackground,
+  shouldShowActivityImmediately,
+} from "./background-dispatch.js";
+import { __resetChannelTurnAdmissionForTests } from "./channel-turn-admission.js";
+
+function seedEvent(
+  id: string,
+  conversationId: string,
+  messageId: string,
+  linkUserMessage = false,
+) {
+  seedHistory(conversationId, [
+    { id: messageId, role: "user", content: "hello" },
+  ]);
+  getDb()
+    .insert(channelInboundEvents)
+    .values({
+      id,
+      conversationId,
+      sourceChannel: "slack",
+      externalChatId: conversationId,
+      externalMessageId: id,
+      messageId: linkUserMessage ? messageId : null,
+      rawPayload: "{}",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    .run();
+}
+function payload(id: string) {
+  return z
+    .record(z.string(), z.unknown())
+    .parse(
+      JSON.parse(
+        getDb()
+          .select()
+          .from(channelInboundEvents)
+          .where(eq(channelInboundEvents.id, id))
+          .get()?.rawPayload ?? "{}",
+      ),
+    );
+}
+let payloadAtCompletion: unknown;
+useMemorySecureKeys();
 
 const deliveredChannelReplies: Array<{
   callbackUrl: string;
@@ -27,22 +88,13 @@ const deferredRetryEvents: string[] = [];
 const deliveredEvents: string[] = [];
 const deliveryFailureEvents: string[] = [];
 const deliveredSegmentCounts: Array<{ eventId: string; count: number }> = [];
-const operationOrder: string[] = [];
-const storedReplyMessageIds: Array<{
-  eventId: string;
-  replyMessageId: string;
-}> = [];
-const storedStreamedReplyTs: Array<{
-  eventId: string;
-  messageTs: string;
-}> = [];
 const replyDeliveryCalls: Array<{
   messageId?: string;
   startFromSegment?: number;
   messageTs?: string;
 }> = [];
 let siblingDeliveryStatuses: string[] = [];
-let siblingStreamedReplyTs: string | undefined;
+
 let deliverChannelReplyImpl: (
   callbackUrl: string,
   payload: Record<string, unknown>,
@@ -57,19 +109,6 @@ mock.module("../../../persistence/delivery-channels.js", () => ({
   },
 }));
 
-mock.module("../../../persistence/delivery-crud.js", () => ({
-  linkMessage: () => {},
-  storeReplyMessageId: (eventId: string, replyMessageId: string) => {
-    operationOrder.push("store-reply-id");
-    storedReplyMessageIds.push({ eventId, replyMessageId });
-  },
-  storeStreamedReplyTs: (eventId: string, messageTs: string) => {
-    operationOrder.push("store-streamed-ts");
-    storedStreamedReplyTs.push({ eventId, messageTs });
-  },
-  getSiblingStreamedReplyTs: () => siblingStreamedReplyTs,
-}));
-
 mock.module("../../../persistence/delivery-status.js", () => ({
   isDeduplicatedDeliveryOwnedBySibling: () =>
     siblingDeliveryStatuses.some((status) => status !== "pending"),
@@ -77,22 +116,20 @@ mock.module("../../../persistence/delivery-status.js", () => ({
     deliveredEvents.push(eventId);
   },
   markProcessed: (eventId: string) => {
-    operationOrder.push("mark-processed");
+    payloadAtCompletion = payload(eventId);
     markedProcessedEvents.push(eventId);
   },
   recordDeliveryFailure: (eventId: string) => {
     deliveryFailureEvents.push(eventId);
   },
   recordProcessingFailure: (eventId: string) => {
-    operationOrder.push("processing-failure");
+    payloadAtCompletion = payload(eventId);
     processingFailureEvents.push(eventId);
   },
   markRetryableFailure: (eventId: string) => {
-    operationOrder.push("retryable-failure");
     retryableFailureEvents.push(eventId);
   },
   deferRetryUntilIdle: (eventId: string) => {
-    operationOrder.push("defer-retry");
     deferredRetryEvents.push(eventId);
   },
   getSiblingEventDeliveryStatuses: () => siblingDeliveryStatuses,
@@ -170,23 +207,6 @@ mock.module("../../channel-reply-delivery.js", () => ({
   },
 }));
 
-import { hasDeliverableAssistantText } from "@mycadet/service-contracts/no-response";
-
-import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
-import { CONVERSATION_BUSY_MESSAGE } from "../../../daemon/conversation-messaging.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../../../daemon/conversation-registry.js";
-import type { TrustContext } from "../../../daemon/trust-context-types.js";
-import type { MessageProcessor } from "../../http-types.js";
-import {
-  isBoundGuardianActor,
-  processChannelMessageInBackground,
-  shouldShowActivityImmediately,
-} from "./background-dispatch.js";
-import { __resetChannelTurnAdmissionForTests } from "./channel-turn-admission.js";
-
 await initializeDb();
 beforeEach(() => {
   __resetChannelTurnAdmissionForTests();
@@ -204,12 +224,10 @@ beforeEach(() => {
   deliveredEvents.length = 0;
   deliveryFailureEvents.length = 0;
   deliveredSegmentCounts.length = 0;
-  operationOrder.length = 0;
-  storedReplyMessageIds.length = 0;
-  storedStreamedReplyTs.length = 0;
+  payloadAtCompletion = undefined;
   replyDeliveryCalls.length = 0;
   siblingDeliveryStatuses = [];
-  siblingStreamedReplyTs = undefined;
+
   deliverChannelReplyImpl = async () => ({ ok: true });
   deliverReplyViaCallbackImpl = async () => {};
 });
@@ -317,6 +335,11 @@ describe("processChannelMessageInBackground — reply delivery", () => {
       throw new Error("fetch failed");
     };
 
+    seedEvent(
+      "evt-delivery-failure",
+      conversationId,
+      "user-msg-delivery-failure",
+    );
     processChannelMessageInBackground({
       processMessage,
       conversationId,
@@ -334,12 +357,9 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     expect(markedProcessedEvents).toEqual(["evt-delivery-failure"]);
     expect(processingFailureEvents).toEqual([]);
-    expect(storedReplyMessageIds).toEqual([
-      {
-        eventId: "evt-delivery-failure",
-        replyMessageId: "assistant-msg-delivery-failure",
-      },
-    ]);
+    expect(payload("evt-delivery-failure").replyMessageId).toBe(
+      "assistant-msg-delivery-failure",
+    );
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-delivery-failure", startFromSegment: 0 },
     ]);
@@ -356,6 +376,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
       assistantMessageId: "assistant-msg-fast-path",
     });
 
+    seedEvent("evt-fast-path", conversationId, "user-msg-fast-path");
     processChannelMessageInBackground({
       processMessage,
       conversationId,
@@ -372,12 +393,9 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     await flush();
 
     expect(markedProcessedEvents).toEqual(["evt-fast-path"]);
-    expect(storedReplyMessageIds).toEqual([
-      {
-        eventId: "evt-fast-path",
-        replyMessageId: "assistant-msg-fast-path",
-      },
-    ]);
+    expect(payload("evt-fast-path").replyMessageId).toBe(
+      "assistant-msg-fast-path",
+    );
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-fast-path", startFromSegment: 0 },
     ]);
@@ -394,6 +412,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
       assistantMessageId: "assistant-msg-order",
     });
 
+    seedEvent("evt-order", "conv-order", "user-msg-order");
     processChannelMessageInBackground({
       processMessage,
       conversationId: "conv-order",
@@ -409,10 +428,9 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     await flush();
 
-    expect(operationOrder.indexOf("store-reply-id")).toBeGreaterThanOrEqual(0);
-    expect(operationOrder.indexOf("store-reply-id")).toBeLessThan(
-      operationOrder.indexOf("mark-processed"),
-    );
+    expect(payloadAtCompletion).toMatchObject({
+      replyMessageId: "assistant-msg-order",
+    });
   });
 
   test("suppresses reply delivery when a deduplicated redelivery's prior attempt already delivered", async () => {
@@ -541,7 +559,8 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // persisted reply would duplicate the already-visible streamed message, so
     // recovery must reuse the recorded `ts` to edit that message in place.
     siblingDeliveryStatuses = ["pending"];
-    siblingStreamedReplyTs = streamTs;
+    seedEvent("evt-original", conversationId, "user-msg-dedup", true);
+    storeStreamedReplyTs("evt-original", streamTs);
     const processMessage: MessageProcessor = async () => ({
       messageId: "user-msg-dedup",
       deduplicated: true,
@@ -647,6 +666,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
       return { messageId: "user-msg-streamed" };
     };
 
+    seedEvent("evt-streamed", conversationId, "user-msg-streamed");
     processChannelMessageInBackground({
       processMessage,
       conversationId,
@@ -685,9 +705,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     ]);
     // The stream `ts` is durably recorded the moment the stream opens, so a
     // crash before delivery finalizes leaves a breadcrumb for recovery.
-    expect(storedStreamedReplyTs).toEqual([
-      { eventId: "evt-streamed", messageTs: streamTs },
-    ]);
+    expect(payload("evt-streamed").slackStreamMessageTs).toBe(streamTs);
     expect(deliveredEvents).toEqual(["evt-streamed"]);
   });
 
@@ -828,6 +846,11 @@ describe("processChannelMessageInBackground — reply delivery", () => {
       throw new Error("processing failed after streamed text");
     };
 
+    seedEvent(
+      "evt-stream-processing-failure",
+      conversationId,
+      "user-msg-stream-processing-failure",
+    );
     processChannelMessageInBackground({
       processMessage,
       conversationId,
@@ -846,11 +869,13 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     expect(slackStreamOps().map((op) => op.action)).toEqual(["start", "stop"]);
     expect(replyDeliveryCalls).toEqual([]);
-    expect(storedStreamedReplyTs).toEqual([
-      { eventId: "evt-stream-processing-failure", messageTs: streamTs },
-    ]);
+    expect(payload("evt-stream-processing-failure").slackStreamMessageTs).toBe(
+      streamTs,
+    );
     expect(processingFailureEvents).toEqual(["evt-stream-processing-failure"]);
-    expect(operationOrder).toEqual(["store-streamed-ts", "processing-failure"]);
+    expect(payloadAtCompletion).toMatchObject({
+      slackStreamMessageTs: streamTs,
+    });
   });
 });
 

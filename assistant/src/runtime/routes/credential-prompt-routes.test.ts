@@ -10,27 +10,30 @@ import {
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
-import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
-import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import {
   dropAcpConnectCardRaised,
   markAcpConnectCardRaised,
 } from "../../acp/acp-connect-card-state.js";
 import { resolveChannelCapabilities } from "../../daemon/conversation-runtime-assembly.js";
-import type { SlackChannelConfigResult } from "../../daemon/handlers/config-slack-channel.js";
 import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
 import { getConnectionByProvider } from "../../oauth/oauth-store.js";
 import type { SecretPromptResult } from "../../permissions/secret-prompt-types.js";
-import * as secureKeysModule from "../../security/secure-keys.js";
 import { credentialBroker } from "../../tools/credentials/broker.js";
 import {
   listCredentialMetadata,
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
+import {
+  credentialPromptResponseSchema,
+  ROUTES,
+} from "./credential-prompt-routes.js";
 
 useCredentialRecords();
 
-useWorkspaceDatabase();
+const { seedProvider, keys: vault } = useOAuthConnections();
 
 // ---------------------------------------------------------------------------
 // Mutable mock state (closed over by the mock factories below)
@@ -41,8 +44,6 @@ let secretResult: SecretPromptResult = {
   value: "secret-value",
   delivery: "store",
 };
-let slackConfigResult: SlackChannelConfigResult;
-let slackConfigArgs: Array<(string | undefined)[]>;
 
 let transientInjections: Array<{
   service: string;
@@ -66,21 +67,6 @@ mock.module("../../daemon/handlers/shared.js", () => ({
 // The REAL secure-keys module pinned to a live memory backend; the set spy
 // is pass-through so the write assertions observe the real keys (real
 // credentialKey format: "credential/<service>/<field>").
-useMemorySecureKeyMap();
-const setSpy = spyOn(secureKeysModule, "setSecureKeyAsync");
-
-mock.module("../../daemon/handlers/config-slack-channel.js", () => ({
-  setSlackChannelConfig: mock(
-    async (
-      botToken?: string,
-      appToken?: string,
-      userToken?: string,
-    ): Promise<SlackChannelConfigResult> => {
-      slackConfigArgs.push([botToken, appToken, userToken]);
-      return slackConfigResult;
-    },
-  ),
-}));
 
 beforeEach(() => {
   const inject = spyOn(credentialBroker, "injectTransient").mockImplementation(
@@ -98,12 +84,6 @@ afterEach(() => {
 
 const registry = useConversationRegistry();
 
-import { setConfig } from "../../__tests__/helpers/set-config.js";
-import {
-  credentialPromptResponseSchema,
-  ROUTES,
-} from "./credential-prompt-routes.js";
-
 const promptRoute = ROUTES.find((r) => r.operationId === "credentials_prompt");
 
 /** Seed the real workspace config's one-time-send gate. */
@@ -111,28 +91,27 @@ function setAllowOneTimeSend(enabled: boolean): void {
   setConfig("secretDetection", { allowOneTimeSend: enabled });
 }
 
-function slackResult(
-  overrides: Partial<SlackChannelConfigResult>,
-): SlackChannelConfigResult {
-  return {
-    success: true,
-    hasBotToken: false,
-    hasAppToken: false,
-    hasUserToken: false,
-    connected: false,
-    threadMode: "mention_only",
-    ...overrides,
-  };
+function connectSlack(user?: string) {
+  vault["credential/slack_channel/app_token"] = "xapp-test";
+  mockHttp().on("slack.com/api/auth.test", () =>
+    Response.json({
+      ok: true,
+      team_id: "T1",
+      team: "Acme",
+      user_id: "U1",
+      user,
+    }),
+  );
 }
-
 describe("credentials/prompt route", () => {
   beforeEach(() => {
     capturedSecretParams = undefined;
     secretResult = { value: "secret-value", delivery: "store" };
     setAllowOneTimeSend(true);
-    slackConfigResult = slackResult({});
-    slackConfigArgs = [];
-    setSpy.mockClear();
+    seedProvider("discord_channel");
+    seedProvider("slack_channel");
+    setConfig("slack", {});
+    removeManualTokenConnection("slack_channel");
     transientInjections = [];
     removeManualTokenConnection("discord_channel");
   });
@@ -214,9 +193,7 @@ describe("credentials/prompt route", () => {
 
     // THEN the value is written to secure storage
     expect(result.ok).toBe(true);
-    expect(setSpy.mock.calls).toEqual([
-      ["credential/discord_channel/bot_token", "secret-value"],
-    ]);
+    expect(vault["credential/discord_channel/bot_token"]).toBe("secret-value");
 
     // AND the manual token connection is synced for the service
     expect(getConnectionByProvider("discord_channel")).toBeDefined();
@@ -259,7 +236,7 @@ describe("credentials/prompt route", () => {
 
     // GIVEN a Slack channel token, whose status line owns the outcome summary
     secretResult = { value: "secret-value", delivery: "store" };
-    slackConfigResult = slackResult({ connected: true, teamName: "Acme" });
+    connectSlack();
     const slack = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
@@ -282,11 +259,7 @@ describe("credentials/prompt route", () => {
      * to the CLI via `message`.
      */
     // GIVEN the Slack channel config reports a successful connection
-    slackConfigResult = slackResult({
-      connected: true,
-      teamName: "Acme",
-      botUsername: "acmebot",
-    });
+    connectSlack("acmebot");
 
     // WHEN a slack_channel bot_token is submitted
     const result = credentialPromptResponseSchema.parse(
@@ -299,9 +272,12 @@ describe("credentials/prompt route", () => {
       }),
     );
 
-    // THEN the token is routed through the Slack channel config, not secure storage
-    expect(slackConfigArgs).toEqual([["secret-value", undefined, undefined]]);
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(
+      mockHttp()
+        .calls()
+        .find((call) => call.url.endsWith("/auth.test"))?.headers.Authorization,
+    ).toBe("Bearer secret-value");
+    expect(vault["credential/slack_channel/bot_token"]).toBe("secret-value");
 
     // AND the connection status is surfaced as the response message
     expect(result.ok).toBe(true);
@@ -317,9 +293,7 @@ describe("credentials/prompt route", () => {
      * to provide the remaining token.
      */
     // GIVEN the Slack channel config reports an incomplete connection
-    slackConfigResult = slackResult({
-      warning: "Slack channel connection incomplete; provide the app token.",
-    });
+    secretResult = { value: "xapp-test", delivery: "store" };
 
     // WHEN a slack_channel app_token is submitted
     const result = credentialPromptResponseSchema.parse(
@@ -335,7 +309,7 @@ describe("credentials/prompt route", () => {
     // THEN the warning is surfaced as the response message
     expect(result.ok).toBe(true);
     expect(result.message).toContain(
-      "Slack channel connection incomplete; provide the app token.",
+      "App token stored but bot token is missing",
     );
   });
 
@@ -345,7 +319,9 @@ describe("credentials/prompt route", () => {
      * rather than silently storing an unusable token.
      */
     // GIVEN the Slack channel config rejects the token
-    slackConfigResult = slackResult({ success: false, error: "invalid_auth" });
+    mockHttp().on("slack.com/api/auth.test", () =>
+      Response.json({ ok: false, error: "invalid_auth" }),
+    );
 
     // WHEN a slack_channel bot_token is submitted
     const result = credentialPromptResponseSchema.parse(
@@ -360,7 +336,7 @@ describe("credentials/prompt route", () => {
 
     // THEN the route returns the configuration error
     expect(result.ok).toBe(false);
-    expect(result.error).toBe("invalid_auth");
+    expect(result.error).toContain("invalid_auth");
   });
 
   test("injects a one-time credential without persisting it", async () => {
@@ -383,7 +359,7 @@ describe("credentials/prompt route", () => {
     expect(transientInjections).toEqual([
       { service: "stripe", field: "api_key", value: "secret-value" },
     ]);
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(vault).toEqual({});
 
     // AND the response message notes the value was not saved
     expect(result.ok).toBe(true);
@@ -435,7 +411,7 @@ describe("credentials/prompt route", () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain("must be saved to secure storage");
     expect(transientInjections).toEqual([]);
-    expect(slackConfigArgs).toEqual([]);
+    expect(mockHttp().calls()).toEqual([]);
   });
 
   test("omitting allowed-tools/-domains forwards undefined so an existing policy is preserved", async () => {
@@ -487,7 +463,7 @@ describe("credentials/prompt route", () => {
     expect(result.error).toBe("Cancelled by the user");
 
     // AND nothing was written to secure storage
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(vault).toEqual({});
   });
 
   test("reports a timeout as a failure, not a cancel", async () => {
@@ -627,7 +603,7 @@ describe("credentials/prompt route", () => {
     expect(listCredentialMetadata()[0]).toBeUndefined();
 
     // AND nothing was written to secure storage yet
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(vault).toEqual({});
   });
 
   test("reports a superseded prompt as a failure, not a cancel", async () => {
@@ -718,7 +694,7 @@ describe("credentials/prompt route", () => {
 
     // AND no secure prompt was issued and nothing was stored
     expect(capturedSecretParams).toBeUndefined();
-    expect(setSpy).not.toHaveBeenCalled();
+    expect(vault).toEqual({});
   });
 
   test("still prompts when NO Connect card has been raised (proactive prompt must not dead-end)", async () => {

@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
@@ -30,6 +31,7 @@ import { migrateCreateSubagentsTable } from "../persistence/migrations/311-creat
 import { migrateAddSubagentParentToolUseId } from "../persistence/migrations/356-add-subagent-parent-tool-use-id.js";
 import { migrateAddSubagentBudgetStopReason } from "../persistence/migrations/377-add-subagent-budget-stop-reason.js";
 import { resetTestTables } from "../persistence/raw-query.js";
+import { conversations } from "../persistence/schema/conversations.js";
 import {
   getSubagentRecordById,
   getSubagentRecordByLabel,
@@ -3168,7 +3170,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
   /** Records `setTrustContext` on the most recent FakeConversation. */
   let lastTrustContext: unknown;
   /** Options the most recent `bootstrapConversation` call received. */
-  let lastBootstrapOptions: Record<string, unknown> | undefined;
 
   class FakeConversation {
     messages: Message[];
@@ -3291,7 +3292,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
    * hold spawn setup open and cancel the turn while it is in flight, which is the
    * window `spawn`'s post-setup signal recheck exists to close.
    */
-  let bootstrapGate: Promise<void> | undefined;
 
   beforeAll(() => {
     setLlmConfig(makeLlmFixture());
@@ -3300,15 +3300,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
     migrateAddSubagentBudgetStopReason(getDb());
     mock.module("../daemon/conversation.js", () => ({
       Conversation: FakeConversation,
-    }));
-    mock.module("../persistence/conversation-bootstrap.js", () => ({
-      bootstrapConversation: async (opts: Record<string, unknown>) => {
-        lastBootstrapOptions = opts;
-        if (bootstrapGate) {
-          await bootstrapGate;
-        }
-        return { id: `conv-${Math.random()}` };
-      },
     }));
   });
   function makeConfig(overrides: Record<string, unknown> = {}) {
@@ -3440,9 +3431,14 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const config = makeConfig();
       await manager.spawnAndAwait(config, () => {});
 
-      expect(lastBootstrapOptions?.parentConversationId).toBe(
-        config.parentConversationId,
-      );
+      const [child] = manager.getChildrenOf(config.parentConversationId);
+      expect(
+        getDb()
+          .select()
+          .from(conversations)
+          .where(eq(conversations.id, child.conversationId))
+          .get()?.parentConversationId,
+      ).toBe(config.parentConversationId);
     });
 
     test("resolves to the child's final assistant text", async () => {
@@ -3715,7 +3711,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
   describe("SubagentManager.spawn cancellation", () => {
     beforeEach(() => {
       runLoopInvoked = false;
-      bootstrapGate = undefined;
     });
 
     test("an already-cancelled turn spawns nothing at all", async () => {
@@ -3744,10 +3739,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
       const controller = new AbortController();
-      let openGate: () => void = () => {};
-      bootstrapGate = new Promise<void>((resolve) => {
-        openGate = resolve;
-      });
 
       const parentConversationId = "parent-cancelled-mid-setup";
       const manager = new SubagentManager();
@@ -3762,7 +3753,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       // Stop the turn while the child conversation is still being built, then let
       // setup finish.
       controller.abort();
-      openGate();
+
       // The child is terminal before its loop can start, so the caller hears the
       // cancellation rather than an id it would report as a pending subagent.
       await expect(spawning).rejects.toBeInstanceOf(
@@ -3813,7 +3804,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
 
     beforeEach(() => {
       clearConversations();
-      bootstrapGate = undefined;
+
       teardownOrder = [];
       resetTestTables("subagents");
     });

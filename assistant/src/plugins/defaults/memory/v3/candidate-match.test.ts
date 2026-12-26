@@ -1,3 +1,5 @@
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 /**
  * Tests for `candidate-match.ts` — `nearestExistingSkills`, the skill-catalog
  * ANN shortlist.
@@ -15,43 +17,16 @@
  *     persistent transient error degrades to `[]` after the budget; a
  *     non-transient error degrades immediately without retry.
  *
- * The logger is stubbed so the default-scorer failure path stays quiet; the
- * ranking tests never reach it because they inject a fake scorer.
  */
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import { z } from "zod";
+
+import { embeddingConfig } from "../../../../__tests__/helpers/embedding-requests.js";
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
+import { mockHttp } from "../../../../__tests__/requests-mock.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { ScoredSlug } from "./candidate-match.js";
-
-// Spread the real logger module so we override ONLY `getLogger`. The matcher's
-// import graph transitively reaches CLI modules that import `getCliLogger` from
-// this same module (candidate-match → config/skills → … → cli/program), so a
-// mock that dropped `getCliLogger` would crash module evaluation with
-// "export 'getCliLogger' not found in '../util/logger.js'".
-
-// `simBatch` is the matcher's DEFAULT scorer (used only when the caller does not
-// inject `scoreSlugs`). The retry tests below drive this default path, so the
-// real `simBatch` is replaced by a programmable stub whose behavior each test
-// sets via `simBatchImpl`. The ranking tests inject their own `scoreSlugs` and
-// never touch this stub.
-let simBatchImpl: (
-  text: string,
-  slugs: readonly string[],
-) => Promise<Map<string, number>> = async () => new Map();
-const realSim = await import("../substrate/sim.js");
-mock.module("../substrate/sim.js", () => ({
-  ...realSim,
-  simBatch: (text: string, slugs: readonly string[]) =>
-    simBatchImpl(text, slugs),
-}));
 
 const {
   nearestExistingSkills,
@@ -230,93 +205,46 @@ describe("nearestExistingSkills — threshold sanity", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Default-scorer retry. These tests do NOT inject `scoreSlugs`, so the matcher
-// uses its real `scoreSlugsWithSimBatch` path, which calls the (stubbed)
-// `simBatch`. `simBatch` embeds via `embedWithBackend` ONCE with no retry, so a
-// transient provider blip would throw and degrade the shortlist to `[]` —
-// silently hiding an existing skill. The matcher wraps `simBatch` in a bounded
-// retry mirroring `embedWithRetry`'s policy and degrades to `[]` ONLY after the
-// budget is exhausted.
-// ---------------------------------------------------------------------------
-
-// A 429 / 5xx-shaped transient error (recognized by `isTransientEmbeddingError`
-// via its `status` field) versus a non-transient one (no status, non-matching
-// message) that must NOT be retried.
-const transientError = () =>
-  Object.assign(new Error("rate limited"), { status: 429 });
-const persistentError = () => new Error("qdrant collection not found");
-
-// A config stub — the stubbed `simBatch` ignores it, but `nearestExistingSkills`
-// reads `opts.config ?? getConfig()`, and passing one keeps the test off the
-// real config loader.
-const fakeConfig = AssistantConfigSchema.parse({});
-
+// Exercise the default scorer through the embedding client and Qdrant.
 describe("nearestExistingSkills — default scorer retries transient failures", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
+  const config = AssistantConfigSchema.parse({ memory: embeddingConfig });
+
+  useQdrantRequests({
+    collectionExists: () => ({ exists: true }),
+    query: () => ({
+      points: [{ score: 1, payload: { slug: "skills/deploy-web" } }],
+    }),
   });
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-  async function scoreWithRetries() {
-    const result = nearestExistingSkills("ship the web app to prod", {
-      config: fakeConfig,
-      loadCatalog: catalog("deploy-web"),
-    });
-    // Let the rejected scorer schedule each backoff before advancing the clock.
-    for (let retry = 0; retry < 4; retry++) {
-      await Promise.resolve();
-      await Promise.resolve();
-      jest.runOnlyPendingTimers();
-    }
-    return result;
-  }
-  test("a transient error that succeeds on retry yields the hit, not []", async () => {
+  function score(failures: number, status: number) {
+    const goal = "ship the web app " + status;
     let calls = 0;
-    simBatchImpl = async (_text, slugs) => {
-      calls++;
-      if (calls === 1) {
-        throw transientError();
+    mockHttp().on("embedding.test/v1/embeddings", ({ body }) => {
+      const { input } = z.object({ input: z.array(z.string()) }).parse(body);
+      if (input[0] === goal && ++calls <= failures) {
+        return Response.json(
+          { error: { message: "embedding rejected" } },
+          { status, headers: { "retry-after-ms": "1" } },
+        );
       }
-      // Second attempt succeeds: the skill's capability page scores high.
-      return new Map(
-        slugs
-          .filter((s) => s === "skills/deploy-web")
-          .map((s) => [s, 0.95] as const),
-      );
-    };
-
-    const result = await scoreWithRetries();
-
-    expect(result).toEqual([{ skillId: "deploy-web", score: 0.95 }]);
-    expect(calls).toBe(2);
-  });
-
-  test("a persistent transient error degrades to [] after the retry budget", async () => {
-    let calls = 0;
-    simBatchImpl = async () => {
-      calls++;
-      throw transientError();
-    };
-
-    const result = await scoreWithRetries();
-
-    expect(result).toEqual([]);
-    // 1 initial attempt + EMBED_MAX_RETRIES (3) retries = 4 calls.
+      return {
+        data: [{ index: 0, embedding: [1, 0, 0], object: "embedding" }],
+      };
+    });
+    return nearestExistingSkills(goal, {
+      config,
+      loadCatalog: catalog("deploy-web"),
+    }).then((hits) => ({ calls, hits }));
+  }
+  // The embedding client makes three HTTP attempts for each invocation of the scorer.
+  test("a transient failure succeeds on retry", async () => {
+    const { calls, hits } = await score(3, 429);
     expect(calls).toBe(4);
+    expect(hits).toMatchObject([{ skillId: "deploy-web" }]);
   });
-
-  test("a non-transient error is NOT retried — degrades to [] immediately", async () => {
-    let calls = 0;
-    simBatchImpl = async () => {
-      calls++;
-      throw persistentError();
-    };
-
-    const result = await scoreWithRetries();
-
-    expect(result).toEqual([]);
-    // No retry on a non-transient failure: exactly one attempt.
-    expect(calls).toBe(1);
+  test("stops after three retries", async () => {
+    expect(await score(Infinity, 503)).toEqual({ calls: 12, hits: [] });
+  }, 15000);
+  test("does not retry a bad request", async () => {
+    expect(await score(10, 400)).toEqual({ calls: 1, hits: [] });
   });
 });

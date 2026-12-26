@@ -1,8 +1,17 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+
+import type { Message } from "@mycadet/plugin-api";
+
 import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../__tests__/helpers/embedding-requests.js";
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
+import { AssistantConfig } from "../../../../config/schema.js";
 import { generateBm25QueryEmbedding } from "../substrate/sparse-bm25.js";
+
 const embedCalls = useEmbeddingRequests();
 /**
  * Tests for the v2 routing wired into `ConversationGraphMemory.prepareMemory`.
@@ -19,53 +28,8 @@ const embedCalls = useEmbeddingRequests();
  * `bun test` invocation, since `mock.module` is process-global. Avoiding
  * the mock keeps the suite hermetic in either order.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
-
-import type { Message } from "@mycadet/plugin-api";
-
-import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
-import { AssistantConfig } from "../../../../config/schema.js";
 
 // ---------------------------------------------------------------------------
-// Module mocks (must precede the dynamic imports below)
-// ---------------------------------------------------------------------------
-
-// Stub the v1 retriever so we don't reach Qdrant. Both modes return zero
-// nodes — the v1 injection branch becomes a no-op, isolating the assertion
-// to "did the v2 routing fire?". Tracked via `mock()` so tests can also
-// assert that v1 retrieval is *not* called when v2 is enabled.
-const loadContextMemoryMock = mock(async () => ({
-  nodes: [],
-  serendipityNodes: [],
-  latencyMs: 1,
-  metrics: null,
-  queryVector: undefined,
-  sparseVector: undefined,
-  userQueryVector: undefined,
-  userQuerySparseVector: undefined,
-}));
-const retrieveForTurnMock = mock(async () => ({
-  nodes: [],
-  latencyMs: 1,
-  metrics: null,
-  queryVector: undefined,
-  sparseVector: undefined,
-}));
-mock.module("../v1/graph/retriever.js", () => ({
-  loadContextMemory: loadContextMemoryMock,
-  retrieveForTurn: retrieveForTurnMock,
-}));
-
 // Programmable embedding + Qdrant state. Mirrors the pattern in
 // `memory/v2/__tests__/injection.test.ts` so we drive the real
 // `injectMemoryV2Block` end-to-end without a live backend.
@@ -120,15 +84,6 @@ beforeAll(() => {
     `---\nedges: []\nref_files: []\n---\nAlice prefers VS Code as her editor.`,
   );
 });
-
-afterAll(() => {
-  mock.restore();
-});
-
-// ---------------------------------------------------------------------------
-// Dynamic imports — must come AFTER the mock.module() calls above so the
-// bindings resolve through the stubs.
-// ---------------------------------------------------------------------------
 
 const { ConversationGraphMemory, getLiveGraphMemory } =
   await import("./conversation-graph-memory.js");
@@ -244,8 +199,6 @@ beforeEach(() => {
   db.run("DELETE FROM memory_v3_injected_sections");
   qdrantState.queryResponses.dense.length = 0;
   qdrantState.queryResponses.sparse.length = 0;
-  loadContextMemoryMock.mockClear();
-  retrieveForTurnMock.mockClear();
 
   sparseQueries.length = 0;
   _resetMemoryV2QdrantForTests();
@@ -301,9 +254,7 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (per-turn path)",
       routingMessages,
     );
 
-    expect(retrieveForTurnMock).toHaveBeenCalledWith(
-      expect.objectContaining({ userLastMessage: callerText }),
-    );
+    expect(embedCalls).toContainEqual([callerText]);
     expect(result.runMessages).toEqual(messages);
   });
 
@@ -341,9 +292,6 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (per-turn path)",
     expect(firstBlock.text.endsWith("\n</memory>")).toBe(true);
     // No nested wrapper.
     expect(firstBlock.text.match(/<memory>/g)?.length).toBe(1);
-
-    // v1 retrieval is fully bypassed when v2 is enabled.
-    expect(retrieveForTurnMock).not.toHaveBeenCalled();
   });
 
   test("reinjectCachedMemory after v2 injection wraps exactly once (no double-wrap)", async () => {
@@ -490,7 +438,6 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (per-turn path)",
     expect(JSON.stringify(result.runMessages)).not.toContain(
       "memory/concepts/",
     );
-    expect(retrieveForTurnMock).not.toHaveBeenCalled();
   });
 });
 
@@ -524,9 +471,6 @@ describe("ConversationGraphMemory.prepareMemory — v2 routing (context-load pat
       throw new Error("unexpected block type");
     }
     expect(firstBlock.text.match(/<memory>/g)?.length).toBe(1);
-
-    // v1 retrieval is fully bypassed when v2 is enabled.
-    expect(loadContextMemoryMock).not.toHaveBeenCalled();
   });
 
   test("config off → v2 not run on first turn either", async () => {
@@ -555,7 +499,7 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
   // writes) must not run even though the flag is on. This covers every
   // `prepareMemory` caller, including ones without their own v3 guard (the
   // persona workflow-leaf runner).
-  test("per-turn: v3 live with v2.enabled=true → v2 not routed, v1 fallback taken", async () => {
+  test("per-turn: v3 live with v2.enabled=true → no v2 activation or v1 embedding", async () => {
     stageTurn([{ slug: "alice-vscode", denseScore: 0.9 }]);
 
     const memory = makeMemory();
@@ -572,9 +516,6 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
     expect(result.mode).toBe("per-turn");
     expect(result.injectedBlockText).toBeNull();
     expect(result.runMessages).toEqual(messages);
-    // Dispatch falls through to the v1 retriever (its stub returns zero
-    // nodes) instead of routing into the v2 engine.
-    expect(retrieveForTurnMock).toHaveBeenCalled();
     // The v2 activation pipeline embeds its hybrid queries through the
     // embedding backend; zero calls proves the pipeline never started.
     expect(embedCalls).toHaveLength(0);
@@ -582,7 +523,7 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
     expect(await hydrateActivationState("conv-test-1")).toBeNull();
   });
 
-  test("context-load: v3 live with v2.enabled=true → v2 not routed, v1 fallback taken", async () => {
+  test("context-load: v3 live with v2.enabled=true → no v2 activation or v1 embedding", async () => {
     stageTurn([{ slug: "alice-vscode", denseScore: 0.9 }]);
 
     const memory = new ConversationGraphMemory("conv-test-v3-cl");
@@ -598,7 +539,7 @@ describe("ConversationGraphMemory.prepareMemory — v3-live suppresses the v2 en
 
     expect(result.mode).toBe("context-load");
     expect(result.injectedBlockText).toBeNull();
-    expect(loadContextMemoryMock).toHaveBeenCalled();
+
     expect(embedCalls).toHaveLength(0);
     expect(await hydrateActivationState("conv-test-v3-cl")).toBeNull();
   });
@@ -620,10 +561,9 @@ describe("ConversationGraphMemory.prepareMemory — memory.enabled gate", () => 
     );
 
     expect(result.mode).toBe("none");
+    expect(embedCalls).toHaveLength(0);
     expect(result.injectedBlockText).toBeNull();
     expect(result.runMessages).toEqual(messages);
-    expect(retrieveForTurnMock).not.toHaveBeenCalled();
-    expect(loadContextMemoryMock).not.toHaveBeenCalled();
   });
 
   test("memory.enabled=false short-circuits context-load path: mode=none, no injection, v2/v1 not called", async () => {
@@ -641,10 +581,9 @@ describe("ConversationGraphMemory.prepareMemory — memory.enabled gate", () => 
     );
 
     expect(result.mode).toBe("none");
+    expect(embedCalls).toHaveLength(0);
     expect(result.injectedBlockText).toBeNull();
     expect(result.runMessages).toEqual(messages);
-    expect(loadContextMemoryMock).not.toHaveBeenCalled();
-    expect(retrieveForTurnMock).not.toHaveBeenCalled();
   });
 });
 

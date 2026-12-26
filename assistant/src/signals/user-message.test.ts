@@ -1,3 +1,15 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+
+import { z } from "zod";
+
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
+import { initializeDb } from "../persistence/db-init.js";
+
+useMemorySecureKeys();
 /**
  * Where the CLI signal path sends a message once the interrupt has answered.
  *
@@ -8,62 +20,45 @@
  * it, so running the message there would persist a user row after it. Every
  * outcome but `released` takes the queue.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { z } from "zod";
-
-import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
-import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
-import { initializeDb } from "../persistence/db-init.js";
 
 // ---------------------------------------------------------------------------
 // Mocks
 // ---------------------------------------------------------------------------
 
-type Outcome = "released" | "declined" | "busy";
-let interruptOutcome: Outcome = "released";
 let conversationProcessing = false;
-/** What the conversation reads as once the interrupt has answered. */
-let processingAfterInterrupt: boolean | null = null;
-
-/**
- * What the synchronous gate answers. `eligible` is the only value that reaches
- * `interruptRunningTurn`; everything else queues without a handover, which is
- * what the wrong-actor path does.
- */
-let interruptEligibility: "eligible" | "other_actor" = "eligible";
-
+let lockAvailable = true;
+let running: ReturnType<typeof registry.register>;
 /** Held open by the acknowledgement-timing test to stall the handover. */
 let interruptGate: Promise<void> = Promise.resolve();
-
-mock.module("../daemon/conversation-interrupt.js", () => ({
-  classifyInterruptEligibility: () => interruptEligibility,
-  interruptRunningTurn: async () => {
-    await interruptGate;
-    if (processingAfterInterrupt !== null) {
-      conversationProcessing = processingAfterInterrupt;
-    }
-    return interruptOutcome;
-  },
-}));
 
 const enqueued: string[] = [];
 const drainKicks: string[] = [];
 
 const registry = useConversationRegistry();
 beforeEach(() => {
-  registry.register(getOrCreateConversation("conv-key").conversationId, {
-    isProcessing: () => conversationProcessing,
-    enqueueMessage: ({ content }: { content: string }) => {
-      enqueued.push(content);
-      return { queued: true, requestId: "req-1" };
+  running = registry.register(
+    getOrCreateConversation("conv-key").conversationId,
+    {
+      isProcessing: () => conversationProcessing,
+
+      messages: [],
+      denyAllPendingConfirmations: () => {},
+      waitForIdle: async () => {
+        await interruptGate;
+        conversationProcessing = false;
+        return true;
+      },
+      acquireProcessingFenced: async () => (lockAvailable ? 1 : null),
+      releaseProcessing: () => true,
+      enqueueMessage: ({ content }: { content: string }) => {
+        enqueued.push(content);
+        return { queued: true, requestId: "req-1" };
+      },
+      kickDrainQueue: async (_reason?: string, origin?: string) => {
+        drainKicks.push(origin ?? "");
+      },
     },
-    kickDrainQueue: async (_reason?: string, origin?: string) => {
-      drainKicks.push(origin ?? "");
-    },
-  });
+  );
 });
 
 const backgroundDispatches: string[] = [];
@@ -124,27 +119,18 @@ async function settleHandover(): Promise<void> {
 }
 
 beforeEach(() => {
-  interruptOutcome = "released";
-  interruptEligibility = "eligible";
+  running.abortController = new AbortController();
+  lockAvailable = true;
   interruptGate = Promise.resolve();
   conversationProcessing = false;
-  processingAfterInterrupt = null;
   enqueued.length = 0;
   drainKicks.length = 0;
   backgroundDispatches.length = 0;
   backgroundDispatchError = null;
 });
 
-afterEach(() => {
-  // `mock.module` is process-wide, so leave the stub on the answer an idle
-  // conversation gives, which is what every other file expects.
-  interruptOutcome = "released";
-});
-
 describe("CLI signal send after an interrupt", () => {
   test("runs the message when the interrupt hands the conversation over", async () => {
-    interruptOutcome = "released";
-
     await sendSignal("run it");
 
     expect(backgroundDispatches).toEqual(["run it"]);
@@ -156,9 +142,8 @@ describe("CLI signal send after an interrupt", () => {
     // conversation was busy at the check, the interrupted turn then ended, so
     // `isProcessing()` reads false while the history still carries a
     // `tool_use` nothing answered.
-    interruptOutcome = "busy";
+    lockAvailable = false;
     conversationProcessing = true;
-    processingAfterInterrupt = false;
 
     await sendSignal("what time is it");
     await settleHandover();
@@ -176,9 +161,7 @@ describe("CLI signal send after an interrupt", () => {
     // land on the queue rather than be lost to an internal error.
     const { CONVERSATION_BUSY_MESSAGE } =
       await import("../daemon/conversation-messaging.js");
-    interruptOutcome = "released";
     conversationProcessing = true;
-    processingAfterInterrupt = false;
     backgroundDispatchError = new Error(CONVERSATION_BUSY_MESSAGE);
 
     await sendSignal("answer me");
@@ -205,9 +188,7 @@ describe("CLI signal send after an interrupt", () => {
     // Once accepted, the message is this handler's responsibility. The queue is
     // the one place that survives, so even an unrecognised failure lands there
     // rather than being dropped.
-    interruptOutcome = "released";
     conversationProcessing = true;
-    processingAfterInterrupt = false;
     backgroundDispatchError = new Error("disk on fire");
 
     await sendSignal("still deliver me");
@@ -222,7 +203,6 @@ describe("CLI signal send after an interrupt", () => {
     // Awaiting it here made the CLI report a failure for a send that went on to
     // land, so the acknowledgement has to be written first.
     conversationProcessing = true;
-    processingAfterInterrupt = false;
     let releaseHandover = () => {};
     interruptGate = new Promise<void>((resolve) => {
       releaseHandover = resolve;
@@ -268,8 +248,8 @@ describe("CLI signal send after an interrupt", () => {
     expect(backgroundDispatches).toEqual(["answer me"]);
   });
 
-  test("queues on `declined`, which is what the wrong-actor path answers", async () => {
-    interruptEligibility = "other_actor";
+  test("queues when the running work has no abort controller", async () => {
+    running.abortController = null;
     conversationProcessing = true;
 
     await sendSignal("hello");

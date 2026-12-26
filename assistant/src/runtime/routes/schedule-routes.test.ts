@@ -7,7 +7,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
@@ -15,6 +14,7 @@ import {
 import { z } from "zod";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
+import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import type { AssistantEventEnvelope } from "../../api/index.js";
 import * as guardianReader from "../../contacts/guardian-delivery-reader.js";
 import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
@@ -55,7 +55,14 @@ import {
   upsertDeclaredSchedule,
 } from "../../schedule/schedule-store.js";
 import { runDueSchedulesOnce } from "../../schedule/scheduler.js";
+import { fileWriteTool } from "../../tools/filesystem/write.js";
+import {
+  __clearRegistryForTesting,
+  registerTool,
+} from "../../tools/registry.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
+import { getWorkspaceWorkflowsDir } from "../../util/layout.js";
+import { listRuns } from "../../workflows/journal-store.js";
 import * as agentWake from "../agent-wake.js";
 import { assistantEventHub } from "../assistant-event-hub.js";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.js";
@@ -67,6 +74,8 @@ import {
   scheduleUsageSummarySchema,
 } from "./schedule-routes.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
+
+useMemorySecureKeys();
 
 await initializeDb();
 
@@ -2328,19 +2337,9 @@ describe("POST /schedules/reassign-profile", () => {
   });
 });
 
-// Capture workflow-mode run-now dispatch. `handleRunScheduleNow`'s workflow
-// branch calls `getWorkflowRunManager().start(...)`; stub the singleton so the
-// trigger is observable without spinning up the real engine.
-const workflowStartCalls: Array<Record<string, unknown>> = [];
-mock.module("../../workflows/run-manager.js", () => ({
-  getWorkflowRunManager: () => ({
-    start: (opts: Record<string, unknown>) => {
-      workflowStartCalls.push(opts);
-      return { runId: "wf-run-1" };
-    },
-  }),
-}));
-
+function workflowRuns() {
+  return listRuns({ limit: 10 });
+}
 describe("PATCH /schedules/:id — workflow-mode name validation", () => {
   beforeEach(clearTables);
 
@@ -2546,7 +2545,17 @@ describe("POST /schedules — workflow mode does not require a message", () => {
 describe("POST /schedules/:id/run — workflow mode triggers the workflow", () => {
   beforeEach(() => {
     clearTables();
-    workflowStartCalls.length = 0;
+    getDb().run("DELETE FROM workflow_runs");
+    const dir = getWorkspaceWorkflowsDir();
+    mkdirSync(dir, { recursive: true });
+    for (const name of ["triage-inbox", "send-report"]) {
+      writeFileSync(
+        join(dir, name + ".workflow.ts"),
+        'export const meta = {name:"' +
+          name +
+          '",description:"Test schedule"};\nreturn "completed";',
+      );
+    }
   });
 
   test("starts the saved workflow instead of running a message turn", async () => {
@@ -2572,18 +2581,17 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
 
     // The workflow was launched with the read-only baseline manifest and
     // guardian trust, forwarding name + args — not a message turn.
-    expect(workflowStartCalls).toHaveLength(1);
-    const call = workflowStartCalls[0]!;
+    expect(workflowRuns()).toHaveLength(1);
+    const call = workflowRuns()[0]!;
     expect(call.name).toBe("triage-inbox");
     expect(call.args).toEqual({ scope: "unread" });
-    expect(call.manifest).toEqual({
+    expect(call.capabilities).toEqual({
       tools: [],
       hostFunctions: [],
       persona: false,
     });
     expect(
-      z.looseObject({ trustClass: z.string() }).parse(call.trustContext)
-        .trustClass,
+      z.looseObject({ trustClass: z.string() }).parse(call.trust).trustClass,
     ).toBe("guardian");
     // No wakeConversationId → completion summary targets the creating
     // conversation so the run's result is actually delivered.
@@ -2593,12 +2601,14 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
     const runs = getScheduleRuns(schedule.id);
     expect(runs).toHaveLength(1);
     expect(runs[0].status).toBe("ok");
-    expect(runs[0].output).toContain("wf-run-1");
+    expect(runs[0].output).toContain(call.id);
     // Response is the standard schedule list.
     expect(Array.isArray(result.schedules)).toBe(true);
   });
 
+  afterAll(__clearRegistryForTesting);
   test("fires with the schedule's stored side-effecting manifest", async () => {
+    registerTool(fileWriteTool);
     const schedule = await createSchedule({
       name: "Side-effecting workflow",
       cronExpression: "0 9 * * *",
@@ -2617,8 +2627,8 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
       pathParams: { id: schedule.id },
     });
 
-    expect(workflowStartCalls).toHaveLength(1);
-    expect(workflowStartCalls[0]!.manifest).toEqual({
+    expect(workflowRuns()).toHaveLength(1);
+    expect(workflowRuns()[0]!.capabilities).toEqual({
       tools: ["file_write"],
       hostFunctions: ["notify"],
       persona: true,
@@ -2640,8 +2650,8 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
       pathParams: { id: schedule.id },
     });
 
-    expect(workflowStartCalls).toHaveLength(1);
-    expect(workflowStartCalls[0]!.manifest).toEqual({
+    expect(workflowRuns()).toHaveLength(1);
+    expect(workflowRuns()[0]!.capabilities).toEqual({
       tools: [],
       hostFunctions: [],
       persona: false,
@@ -2665,7 +2675,7 @@ describe("POST /schedules/:id/run — workflow mode triggers the workflow", () =
         pathParams: { id: schedule.id },
       }),
     ).rejects.toThrow("workflowName");
-    expect(workflowStartCalls).toHaveLength(0);
+    expect(workflowRuns()).toHaveLength(0);
   });
 });
 
