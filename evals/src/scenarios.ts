@@ -3,8 +3,11 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-export const scenarioSchema = z.object({
+import { rubricSchema } from "./grading.js";
+
+export const scenarioSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  rubric: rubricSchema.optional(),
   prompt: z.string().refine((value) => value.trim().length > 0),
 });
 export type Scenario = z.infer<typeof scenarioSchema>;
