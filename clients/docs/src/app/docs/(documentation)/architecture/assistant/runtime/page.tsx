@@ -3,19 +3,21 @@ import { createMetadata } from "@/lib/metadata";
 
 import { ArchitectureBreadcrumb } from "../../architecture-breadcrumb";
 
+const path = "/docs/architecture/assistant/runtime";
+
 export const metadata = createMetadata({
-  title: "How the Runtime Server Works | Cadet Docs",
+  title: "How the Assistant Runtime Server Works | Cadet Docs",
   description:
     "How the Assistant handles HTTP requests and WebSocket streams from the Gateway.",
-  path: "/docs/architecture/assistant/runtime",
+  path,
 });
 
 export default function RuntimeArchitecturePage() {
   return (
     <MarkdownDoc
       file="architecture/assistant/runtime"
-      title="How the Runtime Server Works"
-      breadcrumb={<ArchitectureBreadcrumb current="Runtime" />}
+      title="How the Assistant Runtime Server Works"
+      breadcrumb={<ArchitectureBreadcrumb path={path} />}
     />
   );
 }

@@ -1,43 +1,38 @@
+import type { Route } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 
-type ArchitecturePage =
-  | "Architecture"
-  | "Cadet"
-  | "Gateway"
-  | "Assistant"
-  | "Runtime"
-  | "Credential Vault";
+export function ArchitectureBreadcrumb({ path }: { path: Route }) {
+  const segments = path.split("/").filter(Boolean);
+  const crumbs = segments.map((segment, index) => ({
+    href: "/" + segments.slice(0, index + 1).join("/"),
+    label: segment
+      .split("-")
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(" "),
+  }));
 
-export function ArchitectureBreadcrumb({
-  current,
-}: {
-  current: ArchitecturePage;
-}) {
+  // Cadet components have short URLs directly under /docs/architecture.
+  if (segments[2] && segments[2] !== "cadet") {
+    crumbs.splice(2, 0, { href: "/docs/architecture/cadet", label: "Cadet" });
+  }
+
   return (
     <nav aria-label="Breadcrumb" className="text-balance [&_a:hover]:underline">
-      <Link href="/docs">Docs</Link>
-      <span aria-hidden="true"> / </span>
-      {current !== "Architecture" && (
-        <>
-          <Link href="/docs/architecture">Architecture</Link>
-          <span aria-hidden="true"> / </span>
-        </>
-      )}
-      {current !== "Architecture" && current !== "Cadet" && (
-        <>
-          <Link href="/docs/architecture/cadet">Cadet</Link>
-          <span aria-hidden="true"> / </span>
-        </>
-      )}
-      {current === "Runtime" && (
-        <>
-          <Link href="/docs/architecture/assistant">Assistant</Link>
-          <span aria-hidden="true"> / </span>
-        </>
-      )}
-      <span aria-current="page" className="whitespace-nowrap">
-        {current}
-      </span>
+      {crumbs.map(({ href, label }) => (
+        <Fragment key={href}>
+          {href === path ? (
+            <span aria-current="page" className="whitespace-nowrap">
+              {label}
+            </span>
+          ) : (
+            <>
+              <Link href={{ pathname: href }}>{label}</Link>
+              <span aria-hidden="true"> / </span>
+            </>
+          )}
+        </Fragment>
+      ))}
     </nav>
   );
 }

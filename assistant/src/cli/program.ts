@@ -25,7 +25,6 @@ import { registerContactsCommand } from "./commands/contacts.js";
 import { registerConversationsCommand } from "./commands/conversations.js";
 import { registerCredentialsCommand } from "./commands/credentials.js";
 import { registerDbCommand } from "./commands/db/index.js";
-import { registerDefaultAction } from "./commands/default-action.js";
 import { registerDomainCommand } from "./commands/domain.js";
 import { registerEmailCommand } from "./commands/email.js";
 import { registerGatewayCommand } from "./commands/gateway.js";
@@ -85,8 +84,6 @@ Examples:
   $ assistant config list        List all configuration values
   $ assistant keys list          List stored API keys`,
   );
-
-  registerDefaultAction(program);
 
   registerAppsCommand(program);
   registerAttachmentCommand(program);

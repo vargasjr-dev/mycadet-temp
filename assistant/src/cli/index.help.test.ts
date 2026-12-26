@@ -8,6 +8,8 @@
  * semantic discovery. This test fails loudly in that case, standing in for the
  * old `buildCliProgramTree()` fallback that used to catch such gaps at runtime.
  */
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { CLI_COMMAND_HELP } from "./index.help.js";
@@ -26,4 +28,14 @@ describe("CLI declarative help coverage", () => {
 
     expect(missing).toEqual([]);
   });
+});
+
+test("bare assistant prints help without launching a workspace", () => {
+  const cli = resolve(import.meta.dir, "../cli.ts");
+  const output = execFileSync(process.execPath, [cli], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  expect(output).toContain("Usage: assistant");
+  expect(output).toContain("Commands:");
 });
