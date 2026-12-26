@@ -50,10 +50,9 @@ function pathPattern(route: RouteDefinition): RegExp {
 export function matchRoute(
   method: string,
   endpoint: string,
-  routes: readonly RouteDefinition[] = ROUTES,
 ) {
   const path = endpoint.replace(/\/$/, "");
-  for (const route of routes) {
+  for (const route of ROUTES) {
     if (route.method !== method) {
       continue;
     }
@@ -108,6 +107,8 @@ export async function dispatchRoute(
     return policyDenied;
   }
 
+  // TODO: Let's delete `withErrorHandling` outright. `handleHttpRoute` already does 
+  //       try/catch logic, so we can just move withErrorHandling's error logic there
   return withErrorHandling(endpoint, () =>
     handleHttpRoute(route, { req, url, authContext, params }),
   );

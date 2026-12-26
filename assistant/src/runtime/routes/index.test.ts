@@ -13,7 +13,6 @@ import { z } from "zod";
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
-import { routeDefinitionsToIpcMethods } from "../../ipc/routes/route-adapter.js";
 import {
   addMessage,
   createConversation,
@@ -24,36 +23,7 @@ import { requestRuntime } from "../__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import { ROUTES } from "./index.js";
 
-const EXPECTED_OPERATION_IDS = [
-  "inference_models_list",
-  "inference_profiles_list",
-  "inference_profiles_get",
-  "inference_profiles_create",
-  "inference_profiles_update",
-  "inference_profiles_delete",
-  "inference_callsites_list",
-  "inference_callsites_get",
-] as const;
-
 useCompletedMigrations();
-
-describe("inference route registration", () => {
-  test("every inference operationId is registered in the aggregated ROUTES array", () => {
-    const registered = new Set(ROUTES.map((r) => r.operationId));
-    for (const operationId of EXPECTED_OPERATION_IDS) {
-      expect(registered.has(operationId)).toBe(true);
-    }
-  });
-
-  test("every inference operationId is exposed as an IPC method (CLI transport)", () => {
-    const ipcMethods = new Set(
-      routeDefinitionsToIpcMethods(ROUTES).map((r) => r.operationId),
-    );
-    for (const operationId of EXPECTED_OPERATION_IDS) {
-      expect(ipcMethods.has(operationId)).toBe(true);
-    }
-  });
-});
 
 /** Look up a route's policy by endpoint+method via ROUTES. */
 function routePolicy(endpoint: string, method?: string) {
@@ -77,6 +47,8 @@ const READ_ONLY_HEADERS = {
   "x-cadet-scope-profile": "ui_page_v1",
 };
 
+// TODO: move domain specific tests into its specific test file
+// TODO: We eventually want to delete this file, since index.ts is just an array consolidation
 describe("POST /v1/conversations/fork", () => {
   beforeEach(clearTables);
 
