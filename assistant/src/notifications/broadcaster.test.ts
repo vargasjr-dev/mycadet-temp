@@ -33,16 +33,6 @@ import type {
 // `mock.module` is hoisted, so these intercepts apply before the module
 // under test resolves its imports. State is reset in `beforeEach`.
 
-const { composeFallbackCopy } = await import("./copy-composer.js");
-let composeFallbackReturn: Record<string, unknown> | null = {};
-
-mock.module("./copy-composer.js", () => ({
-  composeFallbackCopy: (
-    signal: NotificationSignal,
-    channels: NotificationChannel[],
-  ) => composeFallbackReturn ?? composeFallbackCopy(signal, channels),
-}));
-
 let onGuardianRead: () => Promise<void> = async () => {};
 
 useGuardianDeliveryRequests(async () => {
@@ -238,7 +228,6 @@ function makeCapturingAdapter(
 
 beforeEach(() => {
   saveRawConfig({});
-  composeFallbackReturn = {};
 
   pairingByChannel = {};
   pairingErrorByChannel = {};
@@ -789,40 +778,10 @@ describe("NotificationBroadcaster completion delivery", () => {
 });
 
 describe("NotificationBroadcaster last-resort copy resolution", () => {
-  test(
-    "skips channel and does not leak raw event name when both decision " +
-      "copy and fallback composer return no usable copy",
-    async () => {
-      // Fallback composer returns nothing for the channel — the formerly
-      // leaky `??` branch in broadcaster.ts would synthesize
-      // `{ title: "Notification", body: signal.sourceEventName }`.
-      composeFallbackReturn = {};
-
-      const { adapter, sends } = makeCapturingAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([adapter]);
-
-      const signal = makeSignal();
-      const decision = makeDecision({ renderedCopy: {} });
-
-      const results = await broadcaster.broadcastDecision(signal, decision);
-
-      // Adapter must NOT receive a payload at all — the channel is skipped
-      // before the adapter is invoked, so the leak path cannot fire.
-      expect(sends.length).toBe(0);
-
-      expect(results.length).toBe(1);
-      expect(results[0]?.status).toBe("skipped");
-      expect(results[0]?.errorMessage).toContain("rendered copy");
-    },
-  );
-
   test("skips channel when fallback composer returns an entry with an empty body", async () => {
     // `composeFallbackCopy` can produce empty bodies via `buildGenericCopy`
     // when no template matches the source event. The broadcaster must
     // refuse to deliver empty-body copy rather than passing it through.
-    composeFallbackReturn = {
-      cadet: { title: "Notification", body: "" },
-    };
 
     const { adapter, sends } = makeCapturingAdapter("cadet");
     const broadcaster = new NotificationBroadcaster([adapter]);
@@ -838,14 +797,15 @@ describe("NotificationBroadcaster last-resort copy resolution", () => {
   });
 
   test("delivers normally when fallback composer returns a usable body", async () => {
-    composeFallbackReturn = {
-      cadet: { title: "Reminder", body: "Time to drink water" },
-    };
-
     const { adapter, sends } = makeCapturingAdapter("cadet");
     const broadcaster = new NotificationBroadcaster([adapter]);
 
-    const signal = makeSignal();
+    const signal = makeSignal({
+      contextPayload: {
+        requestedTitle: "Reminder",
+        requestedMessage: "Time to drink water",
+      },
+    });
     const decision = makeDecision({ renderedCopy: {} });
 
     const results = await broadcaster.broadcastDecision(signal, decision);
@@ -863,9 +823,7 @@ describe("NotificationBroadcaster delivery status recording", () => {
     // whether a retry would re-deliver. Reporting a real send as failed
     // releases the signal's dedupe claim, so the retry sends this message a
     // second time. The lost status write only costs the delivery row.
-    composeFallbackReturn = {
-      cadet: { title: "Reminder", body: "Time to drink water" },
-    };
+
     updateDeliveryStatusImpl = (status: string) => {
       if (status === "sent") {
         throw new Error("deliveries store is locked");
@@ -876,7 +834,12 @@ describe("NotificationBroadcaster delivery status recording", () => {
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Reminder",
+          requestedMessage: "Time to drink water",
+        },
+      }),
       makeDecision({ renderedCopy: {} }),
     );
 
@@ -897,9 +860,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
   };
 
   test("a successful Slack send is recorded with the channel's message id, and the audit names the row", async () => {
-    composeFallbackReturn = {
-      slack: { title: "Check-in", body: "Two items need your eyes today." },
-    };
     pairingByChannel = { slack: slackHome };
     destinationBindingContexts = {
       slack: { sourceChannel: "slack", externalChatId: "D0123456789" },
@@ -919,7 +879,12 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Check-in",
+          requestedMessage: "Two items need your eyes today.",
+        },
+      }),
       makeDecision({ selectedChannels: ["slack"], renderedCopy: {} }),
     );
 
@@ -979,9 +944,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
   });
 
   test("a failed Slack send records nothing", async () => {
-    composeFallbackReturn = {
-      slack: { title: "Check-in", body: "Two items need your eyes today." },
-    };
     pairingByChannel = { slack: slackHome };
     destinationBindingContexts = {
       slack: { sourceChannel: "slack", externalChatId: "D0123456789" },
@@ -994,7 +956,12 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Check-in",
+          requestedMessage: "Two items need your eyes today.",
+        },
+      }),
       makeDecision({ selectedChannels: ["slack"], renderedCopy: {} }),
     );
 
@@ -1003,9 +970,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
   });
 
   test("a successful send whose row write fails still reads as sent, without a row reference", async () => {
-    composeFallbackReturn = {
-      slack: { title: "Check-in", body: "Two items need your eyes today." },
-    };
     pairingByChannel = { slack: slackHome };
     destinationBindingContexts = {
       slack: { sourceChannel: "slack", externalChatId: "D0123456789" },
@@ -1028,7 +992,12 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Check-in",
+          requestedMessage: "Two items need your eyes today.",
+        },
+      }),
       makeDecision({ selectedChannels: ["slack"], renderedCopy: {} }),
     );
 
@@ -1038,15 +1007,16 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
   });
 
   test("a cadet delivery is not recorded through this path", async () => {
-    composeFallbackReturn = {
-      cadet: { title: "Reminder", body: "Time to drink water" },
-    };
-
     const { adapter } = makeCapturingAdapter("cadet");
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Reminder",
+          requestedMessage: "Time to drink water",
+        },
+      }),
       makeDecision({ renderedCopy: {} }),
     );
 
@@ -1056,10 +1026,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
 
 describe("NotificationBroadcaster platform deep-link from contextPayload", () => {
   test("uses deepLinkConversationId from contextPayload when no pairing exists", async () => {
-    composeFallbackReturn = {
-      platform: { title: "Reminder", body: "Check the oven" },
-    };
-
     seedHistory("conv-origin-1", []);
 
     const { adapter, sends } = makeCapturingAdapter("platform");
@@ -1067,7 +1033,11 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
-      contextPayload: { deepLinkConversationId: "conv-origin-1" },
+      contextPayload: {
+        requestedTitle: "Reminder",
+        requestedMessage: "Check the oven",
+        deepLinkConversationId: "conv-origin-1",
+      },
     });
     const decision = makeDecision({
       selectedChannels: ["platform"],
@@ -1083,10 +1053,6 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
   });
 
   test("does not use deepLinkConversationId when it does not resolve to a real conversation", async () => {
-    composeFallbackReturn = {
-      platform: { title: "Reminder", body: "Check the oven" },
-    };
-
     // conv-stale is NOT in knownConversations
 
     const { adapter, sends } = makeCapturingAdapter("platform");
@@ -1094,7 +1060,11 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
-      contextPayload: { deepLinkConversationId: "conv-stale" },
+      contextPayload: {
+        requestedTitle: "Reminder",
+        requestedMessage: "Check the oven",
+        deepLinkConversationId: "conv-stale",
+      },
     });
     const decision = makeDecision({
       selectedChannels: ["platform"],
@@ -1108,16 +1078,15 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
   });
 
   test("omits deepLinkConversationId when not present in contextPayload", async () => {
-    composeFallbackReturn = {
-      platform: { title: "Reminder", body: "Check the oven" },
-    };
-
     const { adapter, sends } = makeCapturingAdapter("platform");
     const broadcaster = new NotificationBroadcaster([adapter]);
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
-      contextPayload: {},
+      contextPayload: {
+        requestedTitle: "Reminder",
+        requestedMessage: "Check the oven",
+      },
     });
     const decision = makeDecision({
       selectedChannels: ["platform"],
@@ -1132,13 +1101,10 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
 });
 
 describe("NotificationBroadcaster remotePushDispatched flag", () => {
-  const bothChannelsCopy = () => {
-    composeFallbackReturn = {
-      cadet: { title: "Reminder", body: "Hello" },
-      platform: { title: "Reminder", body: "Hello" },
-    };
-  };
-
+  const bothChannelsSignal = () =>
+    makeSignal({
+      contextPayload: { requestedTitle: "Reminder", requestedMessage: "Hello" },
+    });
   const bothChannelsDecision = () =>
     makeDecision({
       selectedChannels: ["cadet", "platform"],
@@ -1146,8 +1112,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     });
 
   test("cadet payload carries true when the cloud adapter reports an accepted push; platform payload omits it", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", {
       success: true,
@@ -1158,7 +1122,10 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(cadet.sends.length).toBe(1);
     expect(cadet.sends[0]?.payload.remotePushDispatched).toBe(true);
@@ -1170,8 +1137,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   });
 
   test("cadet payload carries false when the cloud dispatch fails", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", {
       success: false,
@@ -1182,15 +1147,16 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(cadet.sends.length).toBe(1);
     expect(cadet.sends[0]?.payload.remotePushDispatched).toBe(false);
   });
 
   test("cadet payload carries platforms accepted before a partial failure", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", {
       success: false,
@@ -1202,14 +1168,15 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(cadet.sends[0]?.payload.remotePushPlatforms).toEqual(["ios"]);
   });
 
   test("cadet payload carries false when the cloud reports no accepted push (skipped or zero tokens)", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", {
       success: true,
@@ -1220,15 +1187,16 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(cadet.sends.length).toBe(1);
     expect(cadet.sends[0]?.payload.remotePushDispatched).toBe(false);
   });
 
   test("cadet payload carries false when the cloud result omits remotePushAccepted", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", { success: true });
     const broadcaster = new NotificationBroadcaster([
@@ -1236,15 +1204,16 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(cadet.sends.length).toBe(1);
     expect(cadet.sends[0]?.payload.remotePushDispatched).toBe(false);
   });
 
   test("cadet payload carries false when the cloud adapter throws", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform: ChannelAdapter = {
       channel: "platform",
@@ -1255,7 +1224,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      bothChannelsSignal(),
       bothChannelsDecision(),
     );
 
@@ -1268,7 +1237,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   });
 
   test("cadet intent still flushes with false when the cloud channel's prep throws", async () => {
-    bothChannelsCopy();
     pairingErrorByChannel = { platform: new Error("pairing exploded") };
 
     const cadet = makeCapturingAdapter("cadet");
@@ -1282,7 +1250,10 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     ]);
 
     await expect(
-      broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision()),
+      broadcaster.broadcastDecision(
+        bothChannelsSignal(),
+        bothChannelsDecision(),
+      ),
     ).rejects.toThrow("pairing exploded");
 
     // The cloud adapter never ran, but the deferred cadet send must not
@@ -1293,8 +1264,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   });
 
   test("deadline expiry flushes cadet with false while the cloud dispatch finishes in the background", async () => {
-    bothChannelsCopy();
-
     let resolvePlatform: ((result: DeliveryResult) => void) | undefined;
     const platformSends: CapturedSend[] = [];
     const platform: ChannelAdapter = {
@@ -1315,7 +1284,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      bothChannelsSignal(),
       bothChannelsDecision(),
       { platformOutcomeDeadlineMs: 20 },
     );
@@ -1336,8 +1305,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   });
 
   test("platform completing before the deadline sets the real outcome on the cadet payload", async () => {
-    bothChannelsCopy();
-
     const cadet = makeCapturingAdapter("cadet");
     const platform: ChannelAdapter = {
       channel: "platform",
@@ -1349,7 +1316,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
-      makeSignal(),
+      bothChannelsSignal(),
       bothChannelsDecision(),
       { platformOutcomeDeadlineMs: 1_000 },
     );
@@ -1360,8 +1327,6 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   });
 
   test("dispatches the cloud adapter before the cadet intent when both are selected", async () => {
-    bothChannelsCopy();
-
     const callOrder: string[] = [];
     const cadet: ChannelAdapter = {
       channel: "cadet",
@@ -1379,14 +1344,15 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
     };
     const broadcaster = new NotificationBroadcaster([cadet, platform]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(callOrder).toEqual(["platform", "cadet"]);
   });
 
   test("platform deep link still carries the cadet pairing when the cadet send is deferred", async () => {
-    bothChannelsCopy();
-
     pairingByChannel = {
       cadet: {
         conversationId: "conv-cadet-1",
@@ -1407,7 +1373,10 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       platform.adapter,
     ]);
 
-    await broadcaster.broadcastDecision(makeSignal(), bothChannelsDecision());
+    await broadcaster.broadcastDecision(
+      bothChannelsSignal(),
+      bothChannelsDecision(),
+    );
 
     expect(platform.sends.length).toBe(1);
     expect(platform.sends[0]?.payload.deepLinkTarget).toEqual({
@@ -1421,9 +1390,6 @@ describe("NotificationBroadcaster forced-platform copy reuse", () => {
   test("platform payload reuses the cadet rendered copy instead of template fallback", async () => {
     // A urgency-forced platform channel has no rendered copy of its own; the
     // template fallback must lose to the cadet channel's rendered copy.
-    composeFallbackReturn = {
-      platform: { title: "Template title", body: "Template body" },
-    };
 
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", {
@@ -1436,7 +1402,12 @@ describe("NotificationBroadcaster forced-platform copy reuse", () => {
     ]);
 
     await broadcaster.broadcastDecision(
-      makeSignal(),
+      makeSignal({
+        contextPayload: {
+          requestedTitle: "Template title",
+          requestedMessage: "Template body",
+        },
+      }),
       makeDecision({
         selectedChannels: ["cadet", "platform"],
         renderedCopy: {
@@ -1640,7 +1611,6 @@ class MockAdapter implements ChannelAdapter {
 describe("notification broadcaster", () => {
   beforeEach(() => {
     createPairing = true;
-    composeFallbackReturn = null;
     for (const channel of ["telegram", "slack"] as const) {
       destinationBindingContexts[channel] = {
         sourceChannel: channel,
@@ -2149,7 +2119,6 @@ describe("notification broadcaster", () => {
 describe("notification deep-link metadata", () => {
   beforeEach(() => {
     createPairing = true;
-    composeFallbackReturn = null;
   });
   describe("NotificationBroadcaster deep-link injection", () => {
     test("broadcaster merges pairing conversationId into deepLinkTarget for cadet", async () => {

@@ -20,7 +20,6 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   afterAll,
@@ -76,7 +75,6 @@ import { computeCorrectedOverflowTarget } from "../plugins/defaults/compaction/c
 import {
   createContextWindowManager,
   disposeContextWindowManager,
-  getContextWindowManager,
 } from "../plugins/defaults/compaction/manager-store.js";
 import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import { ContextWindowResult } from "../plugins/defaults/compaction/window-manager.js";
@@ -7141,27 +7139,9 @@ describe("runAgentLoopImpl — subagent call site default", () => {
  * to be fixed in subsequent PRs (PR 2 for tests 1–5, PR 3 for tests 6–7).
  * Tests 2, 8, 9, and 10 are now active and passing against current code.
  *
- * Zero-leak except four deliberate controls: the token estimator, overflow
- * reducer, and overflow policy are the tests' staging inputs (per-test token
- * counts and ladder behavior), and the compaction manager store hands the
- * loop the per-test ladder stub. Everything else runs for real — crud,
- * usage, request logs, and the disk view land in the per-process test DB,
- * observed via pass-through spies on the real module namespaces.
+ * Register each conversation’s manager in the compaction store. The tests script
+ * the recovery ladder and provider responses while the loop estimates real messages.
  */
-
-const tokenEstimatorModule: unknown = createRequire(import.meta.url)(
-  "../context/token-estimator.js",
-);
-const tokenEstimatorRealSnapshot = {
-  ...z.looseObject({}).parse(tokenEstimatorModule),
-};
-// ── Module mocks (must precede imports of the module under test) ─────
-
-// The real AgentLoop resolves the per-conversation ContextWindowManager from
-// the compaction store keyed by conversationId. These overflow tests build
-// fake conversations whose manager is a canned stub, so register each stub in a
-// map the mocked store reads from.
-const fakeContextWindowManagers = new Map<string, unknown>();
 
 // Seed the workspace config for real: a short turn-boundary commit wait and
 // no second-pass retitling keep the loop teardown fast and deterministic.
@@ -7171,15 +7151,6 @@ setConfig("workspaceGit", { turnCommitMaxWaitMs: 10 });
 setConfig("conversations", { skipAutoRetitling: true });
 
 // ── Overflow recovery mocks ──────────────────────────────────────────
-
-// Token estimator — controllable per-test via mockEstimateTokens.
-// Can be a number (constant), a no-arg function, or a function that
-// receives the messages array for dynamic behavior based on content.
-// Both the calibrated entry point (`estimatePromptTokens`, which backs the
-// loop's budget gate and the convergence path) and the raw entry point
-// (`estimatePromptTokensRaw`, used by the pre-send calibration capture) are
-// stubbed so either call site can drive the test.
-let mockEstimateTokens: number | ((msgs?: Message[]) => number) = 1000;
 
 // Reducer: by default returns the input untouched and marks exhausted
 let mockReducerStepFn:
@@ -7300,16 +7271,6 @@ function makeOverflowLadderStub(stubOpts: { maxInputTokens?: number } = {}): {
   };
 }
 
-// Policy: default to fail_gracefully
-let mockOverflowAction: string = "fail_gracefully";
-
-afterAll(() => {
-  mock.module(
-    "../context/token-estimator.js",
-    () => tokenEstimatorRealSnapshot,
-  );
-});
-
 // Observation hooks: pass-through spies on the REAL module namespaces — the
 // real writes still land in the per-process test DB and the calls are recorded.
 const recordUsageMock = spyOn(conversationUsage, "recordUsage");
@@ -7385,7 +7346,8 @@ function makeCtxConversationAgentLoopOverflow(
     toolExecutor,
   });
 
-  const contextWindowManager = new ContextWindowManager({
+  const contextWindowManager = createContextWindowManager({
+    conversationId,
     provider,
     config: ContextWindowConfigSchema.parse({ maxInputTokens: 200_000 }),
   });
@@ -7504,7 +7466,7 @@ function makeCtxConversationAgentLoopOverflow(
 
     ...ctxOverrides,
   });
-  fakeContextWindowManagers.set(conversationId, ctx.contextWindowManager);
+
   return ctx;
 }
 
@@ -7567,9 +7529,7 @@ function buildLongConversation(messageCount: number): Message[] {
 beforeEach(() => {
   setConfig("llm", {});
   conversationCrud.ensureConversationExists(TEST_CONV_ID, "cadet");
-  mockEstimateTokens = 1000;
   mockReducerStepFn = null;
-  mockOverflowAction = "fail_gracefully";
   recordUsageMock.mockClear();
   setAgentLoopExitReasonOnLatestLogMock.mockClear();
   addMessageMock.mockClear();
@@ -7580,6 +7540,7 @@ beforeEach(() => {
 });
 
 describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
+  afterEach(() => disposeContextWindowManager(TEST_CONV_ID));
   test("usage update context max follows active main-agent profile budget", async () => {
     // GIVEN an active main-agent profile that narrows the context budget
     // (complete — provider + model — so it is a usable selection winner)
@@ -7703,12 +7664,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     const events: AssistantEvent[] = [];
     let reducerCalled = false;
 
-    // GIVEN the estimator reports 185k and the context manager's compaction
-    // is a no-op, so the first call proceeds to the provider without any
-    // up-front reduction.
-    mockEstimateTokens = 185_000;
-
-    // AND the reduction ladder successfully compacts on its first rung
+    // The reduction ladder successfully compacts on its first rung
     mockReducerStepFn = (msgs: Message[]) => {
       reducerCalled = true;
       return {
@@ -7766,19 +7722,11 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
   });
 
   // ── Test 3 ────────────────────────────────────────────────────────
-  // When the provider rejection reveals the actual token count (e.g.,
-  // "242201 tokens > 200000"), the overflow reducer's `targetTokens`
-  // should be a budget below the actual limit, not below the estimator's
-  // inaccurate budget. With a preflightBudget of 190k but an actual count
-  // of 242k (1.31x the estimate of 185k), the target is adjusted downward
-  // based on the observed mismatch (190k / 1.31 ≈ 145k) so the reducer
-  // converges toward the real ceiling rather than the optimistic estimate.
+  // Scale the preflight budget by the ratio of estimated to actual tokens.
   test("forced compaction targets a lower budget when estimation has been inaccurate", async () => {
     const events: AssistantEvent[] = [];
     let capturedTargetTokens: number | undefined;
-
-    // Estimator says 185k (below 190k budget = 200k * 0.95)
-    mockEstimateTokens = 185_000;
+    let estimate = 0;
 
     // Reducer captures the targetTokens from the config
     mockReducerStepFn = (msgs: Message[], cfg: unknown) => {
@@ -7788,6 +7736,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         "targetTokens" in cfg &&
         typeof cfg.targetTokens === "number"
       ) {
+        estimate = estimatePromptTokens(msgs);
         capturedTargetTokens = cfg.targetTokens;
       }
       return {
@@ -7817,8 +7766,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
       };
     };
 
-    // The provider rejects the first call with a context_too_large error
-    // (actual tokens 242201, far above the 185k estimate); after forced
+    // The provider reports more tokens than the local estimate. After forced
     // compaction re-targets a lower budget, the rerun recovers with text.
     const { provider, calls } = createMockProvider([
       new Error("prompt is too long: 242201 tokens > 200000 maximum"),
@@ -7826,6 +7774,12 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     ]);
 
     const ctx = makeCtxConversationAgentLoopOverflow({
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "x".repeat(700_000) }],
+        },
+      ],
       loopProvider: provider,
     });
 
@@ -7834,18 +7788,12 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     // The reducer should have been called with a corrected target
     expect(capturedTargetTokens).toBeDefined();
 
-    // preflightBudget = 200_000 * 0.95 = 190_000
-    // estimationErrorRatio = 242201 / 185000 ≈ 1.309
-    // correctedTarget = floor(190000 / 1.309) ≈ 145_130
-    // The corrected target must be LESS than the uncorrected preflightBudget
     const preflightBudget = 190_000;
-    expect(capturedTargetTokens!).toBeLessThan(preflightBudget);
-
-    // Verify the approximate corrected value (190000 / (242201/185000))
-    const expectedCorrectedTarget = Math.floor(
-      preflightBudget / (242201 / 185_000),
+    expect(estimate).toBeGreaterThan(100_000);
+    expect(estimate).toBeLessThan(preflightBudget);
+    expect(capturedTargetTokens).toBe(
+      Math.floor(preflightBudget / (242201 / estimate)),
     );
-    expect(capturedTargetTokens!).toBe(expectedCorrectedTarget);
 
     // Should recover without conversation_error
     const conversationError = events.find(
@@ -7866,9 +7814,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
       const events: AssistantEvent[] = [];
       const longHistory = buildLongConversation(75);
       let reducerCalled = false;
-
-      // Estimator says ~195k — just above budget so preflight reducer runs
-      mockEstimateTokens = 195_000;
 
       // Reducer reduces to under budget
       mockReducerStepFn = (msgs: Message[]) => {
@@ -8042,23 +7987,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     const events: AssistantEvent[] = [];
     let compactionCalled = false;
 
-    // estimatePromptTokens is called:
-    // 1. During preflight budget check (low value, below budget)
-    // 2. During onCheckpoint mid-loop check (high value, above 85% threshold)
-    // Budget = 200_000 * 0.95 = 190_000
-    // Mid-loop threshold = 190_000 * 0.85 = 161_500
-    let estimateCallCount = 0;
-    mockEstimateTokens = () => {
-      estimateCallCount++;
-      // First call: preflight check — below budget
-      if (estimateCallCount === 1) {
-        return 100_000;
-      }
-      // Subsequent calls: mid-loop check — above 85% threshold
-      return 170_000;
-    };
-
-    // A tool round trips the mid-loop budget gate (170k > 161_500); the
+    // One large tool result crosses the mid-loop threshold. The
     // gate compacts in place (productive) and the loop continues, so the
     // post-compaction provider call completes the turn with plain text.
     const { provider, calls } = createMockProvider([
@@ -8067,6 +7996,12 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     ]);
 
     const ctx = makeCtxConversationAgentLoopOverflow({
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "x".repeat(450_000) }],
+        },
+      ],
       loopProvider: provider,
       loopTools: [
         {
@@ -8079,7 +8014,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         },
       ],
       toolExecutor: async () => ({
-        content: "file1.ts\nfile2.ts",
+        content: "x".repeat(230_000),
         isError: false,
       }),
       contextWindowManager: {
@@ -8140,30 +8075,10 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
 
     // Budget = 200_000 * 0.95 = 190_000
     // Mid-loop threshold = 190_000 * 0.85 = 161_500
-    // Simulate token growth: preflight = 50k, then each checkpoint call
-    // returns a growing estimate. By tool call 3, we exceed the threshold.
-    let estimateCallCount = 0;
-    mockEstimateTokens = () => {
-      estimateCallCount++;
-      // First call: preflight — well below budget
-      if (estimateCallCount === 1) {
-        return 50_000;
-      }
-      // Checkpoint calls grow with each tool round
-      if (estimateCallCount === 2) {
-        return 100_000;
-      } // tool 1
-      if (estimateCallCount === 3) {
-        return 140_000;
-      } // tool 2
-      // Tool 3: exceeds 161_500 threshold
-      return 175_000;
-    };
-
     let contextTooLargeEmitted = false;
 
     // Each tool round produces a large result; the estimate grows with each
-    // checkpoint until tool round 3 trips the mid-loop gate (175k > 161_500).
+    // checkpoint until tool round 3 trips the mid-loop gate.
     // Compaction runs in place (productive) and the loop continues, so the
     // following plain-text provider call completes the turn. The provider
     // never rejects with context_too_large.
@@ -8187,7 +8102,7 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         },
       ],
       toolExecutor: async () => ({
-        content: "x".repeat(10_000),
+        content: "x".repeat(230_000),
         isError: false,
       }),
       contextWindowManager: {
@@ -8256,7 +8171,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     // GIVEN an estimate below the mid-loop threshold, so only the provider's
     // rejection — not the proactive gate — drives recovery
     const events: AssistantEvent[] = [];
-    mockEstimateTokens = 100_000;
 
     // AND a ladder that reduces on the first rung and reports exhaustion on
     // the second without ever applying the terminal auto-compress tier
@@ -8325,7 +8239,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
   test("single-rung recovery succeeds and the turn continues in place", async () => {
     // GIVEN an estimate below the mid-loop threshold
     const events: AssistantEvent[] = [];
-    mockEstimateTokens = 100_000;
 
     // AND a ladder rung that reduces without reporting exhaustion
     let reducerCallCount = 0;
@@ -8384,7 +8297,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
   test("multi-rung escalation recovers when a later rung fits", async () => {
     // GIVEN an estimate below the mid-loop threshold
     const events: AssistantEvent[] = [];
-    mockEstimateTokens = 100_000;
 
     // AND a ladder that reduces further on each successive rung
     let reducerCallCount = 0;
@@ -8451,7 +8363,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
   test("budget_yield_unrecovered: classified error emitted, persisted, and stamped", async () => {
     // GIVEN an estimate below the mid-loop threshold
     const events: AssistantEvent[] = [];
-    mockEstimateTokens = 100_000;
 
     // AND a ladder whose terminal rung applies `auto_compress_latest_turn` and
     // reports exhaustion — the signal that distinguishes
@@ -8473,9 +8384,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
         estimatedTokens: terminal ? 60_000 : 80_000,
       };
     };
-
-    // AND an overflow policy that permits the terminal auto-compress rung
-    mockOverflowAction = "auto_compress_latest_turn";
 
     // AND a provider that rejects every call with a context-overflow error
     const { provider } = createMockProvider([
@@ -8533,71 +8441,6 @@ describe("session-agent-loop overflow recovery (JARVIS-110)", () => {
     expect(assistantPersistCall).toBeDefined();
   });
 });
-
-// Snapshot the real factory BEFORE registering: the loop suite's own
-// budget-gate describes build real managers through this binding, so the
-// mocked store only swaps the per-conversation LOOKUP (the ladder stubs the
-// overflow describes register), never the constructor.
-const realCreateContextWindowManager = createContextWindowManager;
-const realGetContextWindowManager = getContextWindowManager;
-const realDisposeContextWindowManager = disposeContextWindowManager;
-mock.module("../plugins/defaults/compaction/manager-store.js", () => ({
-  createContextWindowManager: (
-    ...args: Parameters<typeof createContextWindowManager>
-  ) => realCreateContextWindowManager(...args),
-  // The overflow describes register ladder stubs in the map; every other
-  // suite (and the real managers the loop suite constructs) resolve through
-  // the real registry.
-  getContextWindowManager: (conversationId: string) =>
-    fakeContextWindowManagers.get(conversationId) ??
-    realGetContextWindowManager(conversationId),
-  disposeContextWindowManager: (conversationId: string) => {
-    if (fakeContextWindowManagers.has(conversationId)) {
-      fakeContextWindowManagers.delete(conversationId);
-      return;
-    }
-    realDisposeContextWindowManager(conversationId);
-  },
-}));
-mock.module("../context/token-estimator.js", () => ({
-  ...tokenEstimatorRealSnapshot,
-  estimatePromptTokens: (msgs: Message[]) =>
-    typeof mockEstimateTokens === "function"
-      ? mockEstimateTokens(msgs)
-      : mockEstimateTokens,
-  estimatePromptTokensRaw: (msgs: Message[]) =>
-    typeof mockEstimateTokens === "function"
-      ? mockEstimateTokens(msgs)
-      : mockEstimateTokens,
-  // The loop's budget gate calls this calibrated wrapper directly, so it
-  // must honor `mockEstimateTokens` too — otherwise the real implementation
-  // (which sums tool tokens onto the real calibrated estimate) ignores the
-  // per-test value and the overflow scenarios below never trigger.
-  estimatePromptTokensWithTools: (history: Message[]) =>
-    typeof mockEstimateTokens === "function"
-      ? mockEstimateTokens(history)
-      : mockEstimateTokens,
-  // `estimatePromptTokensWithTools` folds tool tokens in via this helper; 0
-  // keeps the stubbed value unchanged.
-  estimateToolsTokens: () => 0,
-  // Conversation agent loop now calls this helper to canonicalize the
-  // provider key shared with the calibration system. The tests here
-  // don't exercise that path, so a passthrough mock is fine.
-  getCalibrationProviderKey: (provider: {
-    name: string;
-    tokenEstimationProvider?: string;
-  }) => provider.tokenEstimationProvider ?? provider.name,
-}));
-mock.module(
-  "../plugins/defaults/compaction/context-overflow-reducer.js",
-  () => ({
-    createInitialReducerState: makeInitialReducerState,
-    reduceContextOverflow: runMockReducer,
-  }),
-);
-mock.module("../plugins/defaults/compaction/overflow-policy.js", () => ({
-  resolveOverflowAction: () => mockOverflowAction,
-}));
 
 type Context = Conversation;
 

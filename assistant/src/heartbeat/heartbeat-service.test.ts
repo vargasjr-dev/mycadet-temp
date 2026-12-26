@@ -35,11 +35,12 @@ import type {
   CredentialHealthResult,
 } from "../credential-health/credential-health-service.js";
 import { getConversation } from "../persistence/conversation-crud.js";
-import { getSqlite } from "../persistence/db-connection.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
 import {
   clearLifecycleQuiesce,
   setLifecycleQuiesce,
 } from "../persistence/lifecycle-quiesce.js";
+import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
 import { GUARDIAN_PERSONA_TEMPLATE } from "../prompts/persona-resolver.js";
 import {
   setBroadcastOverrideForTesting,
@@ -47,6 +48,10 @@ import {
 } from "../runtime/assistant-event-hub.js";
 import { _resetPreFirstMessageGateCacheForTests } from "../runtime/pre-first-message-gate.js";
 import { getObjectProperty, isObjectRecord } from "../util/object.js";
+import {
+  insertPendingHeartbeatRun,
+  listHeartbeatRuns,
+} from "./heartbeat-run-store.js";
 
 // Seed the heartbeat config for real. Active hours are pinned null so the
 // scheduling guard is time-of-day independent; maxConsecutiveRuns defaults to
@@ -99,31 +104,25 @@ function setReceived(yes: boolean) {
   );
 }
 beforeEach(() => setReceived(true));
-// ── Heartbeat run store mock ───────────────────────────────────────
-const mockInsertPendingHeartbeatRun = mock(() => "mock-run-id");
-const mockStartHeartbeatRun = mock(() => true);
-const mockCompleteHeartbeatRun = mock(() => true);
-const mockSkipHeartbeatRun = mock(() => true);
-const mockSupersedePendingRun = mock(() => true);
-const mockMarkStaleRunsAsMissed = mock(() => 0);
-const mockMarkStaleRunningAsError = mock(() => 0);
-const mockListHeartbeatRuns = mock(() => []);
-const mockCountCompletedHeartbeatRuns = mock(() => 10);
-mock.module("./heartbeat-run-store.js", () => ({
-  insertPendingHeartbeatRun: mockInsertPendingHeartbeatRun,
-  startHeartbeatRun: mockStartHeartbeatRun,
-  completeHeartbeatRun: mockCompleteHeartbeatRun,
-  skipHeartbeatRun: mockSkipHeartbeatRun,
-  supersedePendingRun: mockSupersedePendingRun,
-  markStaleRunsAsMissed: mockMarkStaleRunsAsMissed,
-  markStaleRunningAsError: mockMarkStaleRunningAsError,
-  listHeartbeatRuns: mockListHeartbeatRuns,
-  countCompletedHeartbeatRuns: mockCountCompletedHeartbeatRuns,
-  countCompletedRunsToday: mock(() => 0),
-  countRecentConsecutiveRuns: mock(() => 0),
-  getLastHeartbeatRunAt: mock(() => null),
-}));
-
+beforeEach(() => {
+  getDb().delete(heartbeatRuns).run();
+});
+function runs() {
+  return getDb().select().from(heartbeatRuns).all();
+}
+function seedRun(status: "running" | "ok", time: number) {
+  getDb()
+    .insert(heartbeatRuns)
+    .values({
+      id: crypto.randomUUID(),
+      scheduledFor: time,
+      createdAt: time,
+      startedAt: time,
+      finishedAt: status === "ok" ? time : null,
+      status,
+    })
+    .run();
+}
 // ── Heartbeat config seeding ────────────────────────────────────────
 //
 // The service reads `getConfig().heartbeat` lazily on every call, so tests
@@ -290,25 +289,6 @@ describe("HeartbeatService", () => {
       processMessageCalls.push({ conversationId, content, options });
       return { messageId: "msg-1" };
     });
-
-    mockInsertPendingHeartbeatRun.mockClear();
-    mockInsertPendingHeartbeatRun.mockImplementation(() => "mock-run-id");
-    mockStartHeartbeatRun.mockClear();
-    mockStartHeartbeatRun.mockImplementation(() => true);
-    mockCompleteHeartbeatRun.mockClear();
-    mockCompleteHeartbeatRun.mockImplementation(() => true);
-    mockSkipHeartbeatRun.mockClear();
-    mockSkipHeartbeatRun.mockImplementation(() => true);
-    mockSupersedePendingRun.mockClear();
-    mockSupersedePendingRun.mockImplementation(() => true);
-    mockMarkStaleRunsAsMissed.mockClear();
-    mockMarkStaleRunsAsMissed.mockImplementation(() => 0);
-    mockMarkStaleRunningAsError.mockClear();
-    mockMarkStaleRunningAsError.mockImplementation(() => 0);
-    mockListHeartbeatRuns.mockClear();
-    mockListHeartbeatRuns.mockImplementation(() => []);
-    mockCountCompletedHeartbeatRuns.mockClear();
-    mockCountCompletedHeartbeatRuns.mockImplementation(() => 10);
 
     heartbeatConfig = defaultHeartbeatSeed();
     setHeartbeatConfig();
@@ -1294,9 +1274,10 @@ describe("HeartbeatService", () => {
       const service = createService();
       await service.runOnce();
 
-      expect(mockStartHeartbeatRun).toHaveBeenCalledTimes(1);
-      expect(mockCompleteHeartbeatRun).toHaveBeenCalledTimes(1);
-      expect(mockCompleteHeartbeatRun).toHaveBeenCalledWith("mock-run-id", {
+      expect(listHeartbeatRuns()).toHaveLength(1);
+      expect(listHeartbeatRuns()[0]).toMatchObject({
+        startedAt: expect.any(Number),
+        finishedAt: expect.any(Number),
         status: "ok",
         conversationId: processMessageCalls[0].conversationId,
       });
@@ -1316,30 +1297,33 @@ describe("HeartbeatService", () => {
 
       await service.runOnce();
 
-      expect(mockStartHeartbeatRun).toHaveBeenCalledTimes(1);
-      expect(mockCompleteHeartbeatRun).toHaveBeenCalledTimes(1);
-      expect(mockCompleteHeartbeatRun).toHaveBeenCalledWith("mock-run-id", {
+      expect(listHeartbeatRuns()).toHaveLength(1);
+      expect(listHeartbeatRuns()[0]).toMatchObject({
+        startedAt: expect.any(Number),
+        finishedAt: expect.any(Number),
         status: "error",
         conversationId: failedId,
         error: "LLM timeout",
       });
     });
 
-    test("active-hours skip calls skipHeartbeatRun", async () => {
+    test("records a skip outside active hours", async () => {
       setHeartbeatConfig({ activeHoursStart: 9, activeHoursEnd: 17 });
 
       const service = createService({ getCurrentHour: () => 3 });
       service.start();
       await service.runOnce();
 
-      expect(mockSkipHeartbeatRun).toHaveBeenCalledWith(
-        "mock-run-id",
-        "outside_active_hours",
+      expect(runs()).toContainEqual(
+        expect.objectContaining({
+          status: "skipped",
+          skipReason: "outside_active_hours",
+        }),
       );
       service.stop();
     });
 
-    test("overlap skip calls skipHeartbeatRun", async () => {
+    test("records a skip when runs overlap", async () => {
       let resolveFirst: () => void;
       const firstPromise = new Promise<void>((r) => {
         resolveFirst = r;
@@ -1358,14 +1342,12 @@ describe("HeartbeatService", () => {
 
       // Start service so the second runOnce has a pending row
       service.start();
-      mockSkipHeartbeatRun.mockClear();
 
       // Second run should be skipped due to overlap
       await service.runOnce();
 
-      expect(mockSkipHeartbeatRun).toHaveBeenCalledWith(
-        "mock-run-id",
-        "overlap",
+      expect(runs()).toContainEqual(
+        expect.objectContaining({ status: "skipped", skipReason: "overlap" }),
       );
 
       resolveFirst!();
@@ -1373,73 +1355,36 @@ describe("HeartbeatService", () => {
       service.stop();
     });
 
-    test("start() calls markStaleRunsAsMissed and markStaleRunningAsError", () => {
+    test("resetTimer supersedes the pending run before inserting its replacement", () => {
       const service = createService();
       service.start();
-
-      expect(mockMarkStaleRunsAsMissed).toHaveBeenCalledTimes(1);
-      expect(mockMarkStaleRunningAsError).toHaveBeenCalledTimes(1);
-      service.stop();
-    });
-
-    test("scheduleNextRun supersedes old pending row before creating new one", () => {
-      const service = createService();
-      service.start();
-
-      // start() called scheduleNextRun which set _pendingRunId.
-      // Calling resetTimer triggers another scheduleNextRun which
-      // should supersede the existing pending row before inserting
-      // a new one.
-      const callOrder: string[] = [];
-      mockSupersedePendingRun.mockImplementation(() => {
-        callOrder.push("supersede");
-        return true;
-      });
-      mockInsertPendingHeartbeatRun.mockImplementation(() => {
-        callOrder.push("insert");
-        return "mock-run-id";
-      });
-
-      service.resetTimer();
-
-      // resetTimer's scheduleNextRun should supersede then insert
-      expect(callOrder.filter((c) => c === "supersede").length).toBeGreaterThan(
-        0,
+      const [first] = runs();
+      expect(first.status).toBe("pending");
+      getSqlite().exec(
+        "CREATE UNIQUE INDEX one_pending ON heartbeat_runs(status) WHERE status='pending'",
       );
-      const firstSupersede = callOrder.indexOf("supersede");
-      const firstInsert = callOrder.indexOf("insert");
-      expect(firstSupersede).toBeLessThan(firstInsert);
-
-      service.stop();
+      try {
+        service.resetTimer();
+        expect(runs()).toContainEqual(
+          expect.objectContaining({ id: first.id, status: "superseded" }),
+        );
+        expect(runs().filter((r) => r.status === "pending")).toHaveLength(1);
+      } finally {
+        getSqlite().exec("DROP INDEX one_pending");
+        service.stop();
+      }
     });
-
-    test("resetTimer() supersedes pending row", () => {
-      const service = createService();
-      service.start();
-
-      mockSupersedePendingRun.mockClear();
-      service.resetTimer();
-
-      // resetTimer calls scheduleNextRun which supersedes existing pending
-      expect(mockSupersedePendingRun).toHaveBeenCalled();
-      service.stop();
-    });
-
     test("force run creates its own pending row, does not consume scheduled one", async () => {
       const service = createService();
       service.start();
 
-      // Clear to track only the force run's calls
-      mockInsertPendingHeartbeatRun.mockClear();
+      const [pending] = runs();
 
       await service.runOnce({ force: true });
 
-      // Force run should have called insertPendingHeartbeatRun for itself
-      // (at least once for its own row, plus the scheduleNextRun in finally)
-      expect(mockInsertPendingHeartbeatRun).toHaveBeenCalled();
-
-      // The scheduled pending row (from start()) should NOT have been consumed
-      // by the force run — force creates its own
+      const completed = listHeartbeatRuns().find((row) => row.status === "ok");
+      expect(completed).toBeDefined();
+      expect(completed?.id).not.toBe(pending.id);
       service.stop();
     });
 
@@ -1449,13 +1394,11 @@ describe("HeartbeatService", () => {
 
       // Now disable config and call runOnce — should skip the pending row
       setHeartbeatConfig({ enabled: false });
-      mockSkipHeartbeatRun.mockClear();
 
       await service.runOnce();
 
-      expect(mockSkipHeartbeatRun).toHaveBeenCalledWith(
-        "mock-run-id",
-        "disabled",
+      expect(runs()).toContainEqual(
+        expect.objectContaining({ status: "skipped", skipReason: "disabled" }),
       );
       service.stop();
     });
@@ -1464,10 +1407,9 @@ describe("HeartbeatService", () => {
       const service = createService();
       service.start();
 
-      mockSupersedePendingRun.mockClear();
       await service.stop();
 
-      expect(mockSupersedePendingRun).toHaveBeenCalledWith("mock-run-id");
+      expect(runs()).toMatchObject([{ status: "superseded" }]);
     });
 
     // Note: the heartbeat-specific behavior on timeout is the trivial
@@ -1499,15 +1441,18 @@ describe("HeartbeatService", () => {
     });
 
     test("start() emits activity.failed notification when stale rows exist", () => {
-      mockMarkStaleRunsAsMissed.mockImplementation(() => 2);
-      mockMarkStaleRunningAsError.mockImplementation(() => 1);
-
+      const stale = Date.now() - 3600000;
+      insertPendingHeartbeatRun(stale);
+      insertPendingHeartbeatRun(stale);
+      seedRun("running", stale);
       const service = createService();
       service.start();
 
       const missedSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
+      expect(runs().filter((r) => r.status === "missed")).toHaveLength(2);
+      expect(runs().filter((r) => r.status === "error")).toHaveLength(1);
       expect(missedSignals).toHaveLength(1);
       const signal = missedSignals[0]!;
       expect(signal.dedupeKey).toContain("activity-failed:heartbeat-missed:");
@@ -1520,9 +1465,6 @@ describe("HeartbeatService", () => {
     });
 
     test("start() does not emit notification when counts are 0", () => {
-      mockMarkStaleRunsAsMissed.mockImplementation(() => 0);
-      mockMarkStaleRunningAsError.mockImplementation(() => 0);
-
       const service = createService();
       service.start();
 
@@ -1565,8 +1507,6 @@ describe("HeartbeatService", () => {
     });
 
     test("executeRun passes completed run count to buildPrompt", async () => {
-      mockCountCompletedHeartbeatRuns.mockImplementation(() => 0);
-
       const service = createService();
       await service.runOnce();
 
@@ -1575,7 +1515,9 @@ describe("HeartbeatService", () => {
     });
 
     test("executeRun omits nudge when enough runs have completed", async () => {
-      mockCountCompletedHeartbeatRuns.mockImplementation(() => 5);
+      for (let i = 1; i <= 5; i++) {
+        seedRun("ok", Date.now() - i * 86400000);
+      }
 
       const service = createService();
       await service.runOnce();
@@ -1694,37 +1636,6 @@ const backgroundJobStub = {
   },
 };
 
-// Stub the heartbeat-run-store so the tests don't need a populated SQLite
-// schema. Each function is a no-op that returns sensible defaults.
-let heartbeatRunIdCounter = 0;
-let lastRunAtFromHistory: number | null = null;
-const skipHeartbeatRunCalls: Array<{ runId: string; reason: string }> = [];
-const completeHeartbeatRunCalls: Array<{
-  runId: string;
-  result: { status: string; error?: string };
-}> = [];
-const runStoreStub = {
-  insertPendingHeartbeatRun: () => `heartbeat-run-${++heartbeatRunIdCounter}`,
-  startHeartbeatRun: () => true,
-  completeHeartbeatRun: (
-    runId: string,
-    result: { status: string; error?: string },
-  ) => {
-    completeHeartbeatRunCalls.push({ runId, result });
-    return true;
-  },
-  skipHeartbeatRun: (runId: string, reason: string) => {
-    skipHeartbeatRunCalls.push({ runId, reason });
-  },
-  supersedePendingRun: () => {},
-  markStaleRunsAsMissed: () => 0,
-  markStaleRunningAsError: () => 0,
-  countCompletedHeartbeatRuns: () => 10,
-  countCompletedRunsToday: () => 0,
-  countRecentConsecutiveRuns: () => 0,
-  getLastHeartbeatRunAt: () => lastRunAtFromHistory,
-};
-
 const { HeartbeatConfigSchema } =
   await import("../config/schemas/heartbeat.js");
 // LLM spend per conversation, read by the service through its
@@ -1745,7 +1656,7 @@ function serviceWithSpend() {
 describe("heartbeat with stubbed background jobs", () => {
   beforeAll(() => {
     mock.module("../runtime/background-job-runner.js", () => backgroundJobStub);
-    mock.module("./heartbeat-run-store.js", () => runStoreStub);
+
     mockCheckAllCredentialsFail = false;
     mockCredentialHealthReport = null;
     setPersona(null);
@@ -1760,9 +1671,6 @@ describe("heartbeat with stubbed background jobs", () => {
     broadcastedMessages.length = 0;
     onBroadcast = null;
     runBackgroundJobCalls.length = 0;
-    skipHeartbeatRunCalls.length = 0;
-    completeHeartbeatRunCalls.length = 0;
-    lastRunAtFromHistory = null;
 
     conversationSpendUsd.clear();
     seedHeartbeat();
@@ -1811,7 +1719,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
     test("lastRunAt rehydrates from run history when unset in memory", async () => {
       const historicalRunAt = Date.now() - 60 * 60 * 1000;
-      lastRunAtFromHistory = historicalRunAt;
+      seedRun("ok", historicalRunAt);
 
       const service = new HeartbeatService();
       expect(service.lastRunAt).toBe(historicalRunAt);
@@ -1822,7 +1730,6 @@ describe("heartbeat with stubbed background jobs", () => {
     });
 
     test("lastRunAt is null when no run has ever executed", () => {
-      lastRunAtFromHistory = null;
       const service = new HeartbeatService();
       expect(service.lastRunAt).toBeNull();
     });
@@ -1899,14 +1806,8 @@ describe("heartbeat with stubbed background jobs", () => {
 
       await service.runOnce({ force: true });
 
-      expect(completeHeartbeatRunCalls).toEqual([
-        {
-          runId: expect.any(String),
-          result: expect.objectContaining({
-            status: "error",
-            error: "LLM call failed",
-          }),
-        },
+      expect(listHeartbeatRuns()).toMatchObject([
+        { status: "error", error: "LLM call failed" },
       ]);
     });
 
@@ -1919,7 +1820,6 @@ describe("heartbeat with stubbed background jobs", () => {
       // silent miss (the same `if (runId)` guard the existing "disabled"
       // branch uses).
       service.start();
-      skipHeartbeatRunCalls.length = 0;
 
       try {
         // A non-forced runOnce simulates the interval timer firing.
@@ -1928,9 +1828,7 @@ describe("heartbeat with stubbed background jobs", () => {
         expect(result).toBe(false);
         expect(runBackgroundJobCalls).toHaveLength(0);
         expect(
-          skipHeartbeatRunCalls.some(
-            (c) => c.reason === "pre_first_user_message",
-          ),
+          runs().some((c) => c.skipReason === "pre_first_user_message"),
         ).toBe(true);
       } finally {
         await service.stop();
@@ -1945,9 +1843,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       expect(runBackgroundJobCalls).toHaveLength(1);
       expect(
-        skipHeartbeatRunCalls.some(
-          (c) => c.reason === "pre_first_user_message",
-        ),
+        runs().some((c) => c.skipReason === "pre_first_user_message"),
       ).toBe(false);
     });
 
@@ -1955,16 +1851,13 @@ describe("heartbeat with stubbed background jobs", () => {
       setLifecycleQuiesce();
       const service = new HeartbeatService();
       service.start();
-      skipHeartbeatRunCalls.length = 0;
 
       try {
         const result = await service.runOnce({ force: false });
 
         expect(result).toBe(false);
         expect(runBackgroundJobCalls).toHaveLength(0);
-        expect(skipHeartbeatRunCalls.some((c) => c.reason === "quiesced")).toBe(
-          true,
-        );
+        expect(runs().some((c) => c.skipReason === "quiesced")).toBe(true);
       } finally {
         await service.stop();
         clearLifecycleQuiesce();
@@ -1979,9 +1872,7 @@ describe("heartbeat with stubbed background jobs", () => {
         await service.runOnce({ force: true });
 
         expect(runBackgroundJobCalls).toHaveLength(1);
-        expect(skipHeartbeatRunCalls.some((c) => c.reason === "quiesced")).toBe(
-          false,
-        );
+        expect(runs().some((c) => c.skipReason === "quiesced")).toBe(false);
       } finally {
         clearLifecycleQuiesce();
       }
@@ -1998,9 +1889,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
         expect(runBackgroundJobCalls).toHaveLength(2);
         expect(
-          skipHeartbeatRunCalls.some(
-            (c) => c.reason === "max_consecutive_runs",
-          ),
+          runs().some((c) => c.skipReason === "max_consecutive_runs"),
         ).toBe(true);
       });
 
@@ -2053,9 +1942,7 @@ describe("heartbeat with stubbed background jobs", () => {
           });
           expect(await service.runOnce({ force: false })).toBe(true);
           expect(
-            skipHeartbeatRunCalls.some(
-              (c) => c.reason === "max_consecutive_runs",
-            ),
+            runs().some((c) => c.skipReason === "max_consecutive_runs"),
           ).toBe(false);
         } finally {
           await service.stop();
@@ -2071,9 +1958,7 @@ describe("heartbeat with stubbed background jobs", () => {
         }
         expect(runBackgroundJobCalls).toHaveLength(5);
         expect(
-          skipHeartbeatRunCalls.some(
-            (c) => c.reason === "max_consecutive_runs",
-          ),
+          runs().some((c) => c.skipReason === "max_consecutive_runs"),
         ).toBe(false);
       });
 
@@ -2091,9 +1976,7 @@ describe("heartbeat with stubbed background jobs", () => {
         // The third auto run trips the cap.
         expect(await service.runOnce({ force: false })).toBe(false);
         expect(
-          skipHeartbeatRunCalls.some(
-            (c) => c.reason === "max_consecutive_runs",
-          ),
+          runs().some((c) => c.skipReason === "max_consecutive_runs"),
         ).toBe(true);
       });
 
@@ -2130,8 +2013,8 @@ describe("heartbeat with stubbed background jobs", () => {
       await serviceWithSpend().runOnce({ force: true });
 
       // THEN the run is recorded as an error naming the spend and the limit
-      expect(completeHeartbeatRunCalls).toHaveLength(1);
-      const { result } = completeHeartbeatRunCalls[0]!;
+      expect(listHeartbeatRuns()).toHaveLength(1);
+      const result = listHeartbeatRuns()[0]!;
       expect(result.status).toBe("error");
       expect(result.error).toContain("$2.50");
       expect(result.error).toContain("$1.00");
@@ -2143,7 +2026,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       await serviceWithSpend().runOnce({ force: true });
 
-      expect(completeHeartbeatRunCalls[0]?.result.status).toBe("ok");
+      expect(listHeartbeatRuns()[0]?.status).toBe("ok");
     });
 
     test("without a limit a run is never stopped for spend", async () => {
@@ -2152,7 +2035,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       await serviceWithSpend().runOnce({ force: true });
 
-      expect(completeHeartbeatRunCalls[0]?.result.status).toBe("ok");
+      expect(listHeartbeatRuns()[0]?.status).toBe("ok");
     });
 
     test("a run that already failed keeps its own failure", async () => {
@@ -2169,7 +2052,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       await serviceWithSpend().runOnce({ force: true });
 
-      expect(completeHeartbeatRunCalls[0]?.result).toMatchObject({
+      expect(listHeartbeatRuns()[0]).toMatchObject({
         status: "error",
         error: "LLM call failed",
       });

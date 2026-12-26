@@ -10,32 +10,27 @@
  * `setSubagentAllowedTools`, `kickDrainQueue`, `maybeCompact`,
  * `contextWindowManager.estimateInputTokens`, and a scripted `agentLoop.run()`.
  *
- * The wake's side effects flow through the daemon boundary, so the
- * instrumentation is captured at that boundary: event emission and the
- * ui_surface card through the event hub, and tail
- * persistence via the `addMessage` module mock. Each double registers itself
- * in `wakeConvRegistry` keyed by `conversationId` so those module mocks can
- * route captured calls back to the originating conversation's probe arrays.
+ * Capture events at the event hub and inspect persisted messages and
+ * notification signals in the workspace database.
  */
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { beforeAll } from "bun:test";
 
 import { z } from "zod";
 
 import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
+import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import { AgentLoop } from "../agent/loop.js";
 import { AgentLoopRunOptions } from "../agent/loop.js";
 import { desktopAutomationLease } from "../desktop/desktop-automation-lease.js";
@@ -62,10 +57,7 @@ import { hasPendingAgentWake } from "./agent-wake-queue.js";
 
 // ── Per-conversation capture registry ────────────────────────────────
 //
-// Daemon broadcasts and persisted messages
-// are process-global, so each test double registers itself here keyed by
-// `conversationId`. The mocks look up the originating conversation's probe
-// and record the captured frame / persisted message.
+// Route captured frames to the probe for the originating conversation.
 
 /** Captured client wire frame (output of the event→wire translator). */
 interface CapturedFrame {
@@ -169,29 +161,6 @@ interface WakeConversationProbe {
 }
 
 const wakeConvRegistry = new Map<string, WakeConversationProbe>();
-const backgroundNotificationCalls: Array<{
-  conversationId: string;
-  assistantMessageId?: string;
-  userMessageId?: string;
-  recoverOnly?: boolean;
-  persistedIds: string[];
-  pendingWake: boolean;
-}> = [];
-mock.module("../notifications/background-result-producer.js", () => ({
-  emitBackgroundResultNotification: async (params: {
-    conversationId: string;
-    assistantMessageId?: string;
-    userMessageId?: string;
-    recoverOnly?: boolean;
-  }) => {
-    backgroundNotificationCalls.push({
-      ...params,
-      persistedIds: wakeRows(params.conversationId).map((row) => row.id),
-      pendingWake: hasPendingAgentWake(params.conversationId),
-    });
-  },
-}));
-
 function wakeRows(id: string) {
   return getSqlite()
     .query<
@@ -571,7 +540,6 @@ function makeWakeConversation(options: {
 let wakeSightFrameCaptureTimes = new Map<string, number>();
 
 beforeEach(() => {
-  backgroundNotificationCalls.length = 0;
   __resetWakeChainForTests();
   wakeSightFrameCaptureTimes = new Map();
   wakeConvRegistry.clear();
@@ -3782,6 +3750,18 @@ describe("wakeAgentForOpportunity", () => {
 });
 
 describe("background command completion notification wiring", () => {
+  const presence = useClientPresence();
+  useGuardianDeliveryRequests(async () => [
+    {
+      principalId: "guardian-1",
+      channelType: "cadet",
+      contactId: "cadet:self",
+      address: "cadet:self",
+      status: "active",
+    },
+  ]);
+  beforeEach(() => clearSignals());
+
   for (const status of ["completed", "failed", "cancelled"] as const) {
     test.each([
       "no_tool_calls",
@@ -3826,24 +3806,26 @@ describe("background command completion notification wiring", () => {
           },
           { resolveTarget: async () => conversation },
         );
-        expect(backgroundNotificationCalls).toHaveLength(1);
-        expect(backgroundNotificationCalls[0].pendingWake).toBe(false);
-        expect(backgroundNotificationCalls[0].recoverOnly).toBe(
-          reason !== "no_tool_calls",
-        );
+        expect(hasPendingAgentWake(conversation.conversationId)).toBe(false);
+        // The wake launches notification delivery asynchronously. Presence is the last external lookup.
+        await waitFor(() => presence.reads.length > 0, { timeoutMs: 3000 });
+        const signals = recordedSignals("activity.complete");
+        if (reason === "no_tool_calls" && status === "completed") {
+          expect(signals).toMatchObject([
+            {
+              sourceContextId: conversation.conversationId,
+              dedupeKey: "activity.complete:conv-command-result:tool:tool-123",
+            },
+          ]);
+        } else {
+          expect(signals).toHaveLength(0);
+        }
         const rows = wakeRows(conversation.conversationId);
         expect(
           rows.filter((r) => r.metadata?.includes("turnOutcome")),
         ).toHaveLength(reason === "no_tool_calls" ? 0 : 1);
         if (reason === "no_tool_calls") {
-          expect(backgroundNotificationCalls[0]).toMatchObject({
-            userMessageId: rows[0].id,
-            assistantMessageId: rows[1].id,
-          });
-          expect(backgroundNotificationCalls[0].persistedIds).toEqual([
-            rows[0].id,
-            rows[1].id,
-          ]);
+          expect(rows.map((row) => row.role)).toEqual(["user", "assistant"]);
         }
       },
     );

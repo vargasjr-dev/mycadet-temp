@@ -7,7 +7,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -16,40 +15,34 @@ import {
   useMemoryJobQueue,
 } from "../../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
-
-const { openQueue } = useMemoryJobQueue();
-
-// ── Controllable store mock ────────────────────────────────────────────────────
-let mockNodes: Array<{
-  id: string;
-  content: string;
-  type: string;
-  fidelity: string;
-  created: number;
-}> = [];
-
-const mockDeleteNode = mock(() => {});
-const mockUpdateNode = mock(() => {});
-const mockRecordNodeEdit = mock(() => {});
-
-mock.module("./store.js", () => ({
-  queryNodes: () => mockNodes,
-  deleteNode: mockDeleteNode,
-  updateNode: mockUpdateNode,
-  recordNodeEdit: mockRecordNodeEdit,
-}));
-
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
-
-// ── Import handlers after mocks are set up ─────────────────────────────────────
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import { getMemoryDb } from "../../../../persistence/db-connection.js";
+import { initializeDb } from "../../../../persistence/db-init.js";
+import {
+  memoryGraphNodeEdits,
+  memoryGraphNodes,
+} from "../../../../persistence/schema/memory-graph.js";
+import { getNode } from "./store.js";
 import {
   handleDeleteMemory,
   handleListMemory,
   handleRemember,
   handleUpdateMemory,
 } from "./tool-handlers.js";
+
+const { openQueue } = useMemoryJobQueue();
+
+beforeAll(async () => {
+  await initializeDb();
+});
+function seedNodes(nodes: Array<typeof memoryGraphNodes.$inferInsert>) {
+  getMemoryDb()!.insert(memoryGraphNodes).values(nodes).run();
+}
+function edits() {
+  return getMemoryDb()!.select().from(memoryGraphNodeEdits).all();
+}
+let tmpWorkspace: string;
+let previousWorkspaceEnv: string | undefined;
 
 // ── Config helpers ─────────────────────────────────────────────────────────────
 const configV2On = AssistantConfigSchema.parse({
@@ -69,13 +62,25 @@ const configV3Only = AssistantConfigSchema.parse({
 function node(
   id: string,
   content: string,
-  overrides: Partial<(typeof mockNodes)[0]> = {},
+  overrides: Partial<typeof memoryGraphNodes.$inferInsert> = {},
 ) {
   return {
     id,
     content,
     type: "semantic",
-    fidelity: "vivid",
+    fidelity: "vivid" as const,
+    lastAccessed: Date.now(),
+    lastConsolidated: Date.now(),
+    lastReinforced: Date.now(),
+    emotionalCharge: JSON.stringify({
+      valence: 0,
+      intensity: 0.3,
+      decayCurve: "linear",
+      decayRate: 0.05,
+      originalIntensity: 0.3,
+    }),
+    confidence: 0.8,
+    significance: 0.5,
     created: Date.now(),
     ...overrides,
   };
@@ -85,8 +90,7 @@ function node(
 
 describe("handleDeleteMemory", () => {
   beforeEach(() => {
-    mockNodes = [];
-    mockDeleteNode.mockClear();
+    getMemoryDb()!.delete(memoryGraphNodes).run();
   });
 
   test("returns error when content is empty", () => {
@@ -102,64 +106,63 @@ describe("handleDeleteMemory", () => {
   });
 
   test("passes the gate when v3 is live with the v2 flag off", () => {
-    mockNodes = [node("1", "User prefers TypeScript")];
+    seedNodes([node("1", "User prefers TypeScript")]);
     const result = handleDeleteMemory(
       { content: "User prefers TypeScript" },
       configV3Only,
     );
     expect(result.success).toBe(true);
-    expect(mockDeleteNode).toHaveBeenCalledWith("1");
+    expect(getNode("1")?.fidelity).toBe("gone");
   });
 
   test("returns error when no node matches", () => {
-    mockNodes = [node("1", "Something else entirely")];
+    seedNodes([node("1", "Something else entirely")]);
     const result = handleDeleteMemory({ content: "TypeScript" }, configV2On);
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/No memory found/);
   });
 
   test("deletes exact-match node", () => {
-    mockNodes = [node("1", "User prefers TypeScript")];
+    seedNodes([node("1", "User prefers TypeScript")]);
     const result = handleDeleteMemory(
       { content: "User prefers TypeScript" },
       configV2On,
     );
     expect(result.success).toBe(true);
-    expect(mockDeleteNode).toHaveBeenCalledWith("1");
+    expect(getNode("1")?.fidelity).toBe("gone");
     expect(result.message).toMatch(/Deleted/);
   });
 
   test("exact match takes priority over substring match", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User prefers TypeScript"),
       node("2", "User prefers TypeScript over JavaScript"),
-    ];
+    ]);
     const result = handleDeleteMemory(
       { content: "User prefers TypeScript" },
       configV2On,
     );
     expect(result.success).toBe(true);
-    expect(mockDeleteNode).toHaveBeenCalledWith("1");
+    expect(getNode("1")?.fidelity).toBe("gone");
   });
 
   test("returns error when multiple nodes match", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User likes TypeScript"),
       node("2", "User uses TypeScript at work"),
-    ];
+    ]);
     const result = handleDeleteMemory({ content: "TypeScript" }, configV2On);
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/Multiple memories match/);
-    expect(mockDeleteNode).not.toHaveBeenCalled();
+    expect(getMemoryDb()!.select().from(memoryGraphNodes).all()).toHaveLength(
+      2,
+    );
   });
 });
 
 describe("handleUpdateMemory", () => {
   beforeEach(() => {
-    mockNodes = [];
-    mockUpdateNode.mockClear();
-    mockRecordNodeEdit.mockClear();
-    openQueue();
+    getMemoryDb()!.delete(memoryGraphNodes).run();
   });
 
   test("returns error when inputs are missing", () => {
@@ -183,7 +186,7 @@ describe("handleUpdateMemory", () => {
   });
 
   test("returns error when no node matches old_content", () => {
-    mockNodes = [node("1", "Something else")];
+    seedNodes([node("1", "Something else")]);
     const result = handleUpdateMemory(
       { old_content: "TypeScript", new_content: "JavaScript" },
       "cli",
@@ -194,7 +197,7 @@ describe("handleUpdateMemory", () => {
   });
 
   test("updates matching node and re-embeds", () => {
-    mockNodes = [node("1", "User prefers TypeScript")];
+    seedNodes([node("1", "User prefers TypeScript")]);
     const result = handleUpdateMemory(
       {
         old_content: "User prefers TypeScript",
@@ -204,8 +207,14 @@ describe("handleUpdateMemory", () => {
       configV2On,
     );
     expect(result.success).toBe(true);
-    expect(mockRecordNodeEdit).toHaveBeenCalledTimes(1);
-    expect(mockUpdateNode).toHaveBeenCalledWith("1", {
+    expect(edits()).toMatchObject([
+      {
+        nodeId: "1",
+        previousContent: "User prefers TypeScript",
+        newContent: "User prefers TypeScript and Bun",
+      },
+    ]);
+    expect(getNode("1")).toMatchObject({
       content: "User prefers TypeScript and Bun",
     });
     expect(queuedJobs()).toContainEqual(
@@ -217,10 +226,10 @@ describe("handleUpdateMemory", () => {
   });
 
   test("returns error when multiple nodes match", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User likes TypeScript"),
       node("2", "User uses TypeScript daily"),
-    ];
+    ]);
     const result = handleUpdateMemory(
       { old_content: "TypeScript", new_content: "Rust" },
       "cli",
@@ -228,14 +237,14 @@ describe("handleUpdateMemory", () => {
     );
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/Multiple memories match/);
-    expect(mockUpdateNode).not.toHaveBeenCalled();
+    expect(edits()).toEqual([]);
   });
 
   test("returns error when new_content already exists on another node", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User prefers TypeScript"),
       node("2", "User prefers Rust"),
-    ];
+    ]);
     const result = handleUpdateMemory(
       {
         old_content: "User prefers TypeScript",
@@ -246,13 +255,13 @@ describe("handleUpdateMemory", () => {
     );
     expect(result.success).toBe(false);
     expect(result.message).toMatch(/already exists/);
-    expect(mockUpdateNode).not.toHaveBeenCalled();
+    expect(edits()).toEqual([]);
   });
 });
 
 describe("handleListMemory", () => {
   beforeEach(() => {
-    mockNodes = [];
+    getMemoryDb()!.delete(memoryGraphNodes).run();
   });
 
   test("returns empty when concept-page memory is inactive", () => {
@@ -263,38 +272,38 @@ describe("handleListMemory", () => {
   });
 
   test("passes the gate when v3 is live with the v2 flag off", () => {
-    mockNodes = [node("1", "User prefers TypeScript")];
+    seedNodes([node("1", "User prefers TypeScript")]);
     const result = handleListMemory({}, configV3Only);
     expect(result.success).toBe(true);
     expect(result.nodes).toHaveLength(1);
   });
 
   test("returns all active nodes", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User prefers TypeScript"),
       node("2", "User works at Acme Corp"),
-    ];
+    ]);
     const result = handleListMemory({}, configV2On);
     expect(result.success).toBe(true);
     expect(result.nodes).toHaveLength(2);
     expect(result.total).toBe(2);
-    expect(result.nodes[0]!.id).toBe("1");
+    expect(result.nodes.map((n) => n.id).sort()).toEqual(["1", "2"]);
   });
 
   test("filters by search substring (case-insensitive)", () => {
-    mockNodes = [
+    seedNodes([
       node("1", "User prefers TypeScript"),
       node("2", "User works at Acme Corp"),
       node("3", "The sky is typescript-blue"),
-    ];
+    ]);
     const result = handleListMemory({ search: "typescript" }, configV2On);
     expect(result.success).toBe(true);
     expect(result.nodes).toHaveLength(2);
-    expect(result.nodes.map((n) => n.id)).toEqual(["1", "3"]);
+    expect(result.nodes.map((n) => n.id).sort()).toEqual(["1", "3"]);
   });
 
   test("returns no results when search matches nothing", () => {
-    mockNodes = [node("1", "User prefers TypeScript")];
+    seedNodes([node("1", "User prefers TypeScript")]);
     const result = handleListMemory({ search: "Python" }, configV2On);
     expect(result.success).toBe(true);
     expect(result.nodes).toHaveLength(0);
@@ -302,8 +311,8 @@ describe("handleListMemory", () => {
   });
 
   test("respects limit", () => {
-    mockNodes = Array.from({ length: 10 }, (_, i) =>
-      node(String(i), `Memory ${i}`),
+    seedNodes(
+      Array.from({ length: 10 }, (_, i) => node(String(i), `Memory ${i}`)),
     );
     const result = handleListMemory({ limit: 3 }, configV2On);
     expect(result.nodes).toHaveLength(3);
@@ -316,8 +325,8 @@ describe("handleListMemory", () => {
     const bulk = Array.from({ length: 501 }, (_, i) =>
       node(String(i), `Bulk memory ${i}`),
     );
-    const late = node("late", "User speaks Kinyarwanda");
-    mockNodes = [...bulk, late];
+    const late = node("late", "User speaks Kinyarwanda", { significance: 0.1 });
+    seedNodes([...bulk, late]);
     const result = handleListMemory({ search: "kinyarwanda" }, configV2On);
     expect(result.success).toBe(true);
     expect(result.nodes).toHaveLength(1);
@@ -325,9 +334,9 @@ describe("handleListMemory", () => {
   });
 
   test("includes required fields on each node", () => {
-    mockNodes = [
+    seedNodes([
       node("42", "Test content", { type: "episodic", fidelity: "clear" }),
-    ];
+    ]);
     const result = handleListMemory({}, configV2On);
     const n = result.nodes[0]!;
     expect(n.id).toBe("42");
