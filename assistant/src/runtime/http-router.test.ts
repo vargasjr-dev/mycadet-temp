@@ -17,8 +17,8 @@ let verdict: string | null;
 const { isContactTrustClass } = await import("./trust-class.js");
 const { CONTACT_ALLOWED, enforcePolicy } =
   await import("./auth/route-policy.js");
-const actualRoutes = await import("./routes/index.js");
-type RouteDefinition = (typeof actualRoutes.ROUTES)[number];
+const { ROUTES } = await import("./routes/index.js");
+import type { RouteDefinition } from "./routes/types.js";
 
 let reached: string | undefined;
 const stub = (route: RouteDefinition): RouteDefinition => ({
@@ -49,8 +49,7 @@ const CONTACT_ONLY_PROBE: RouteDefinition = {
   policy: { ...PROBE.policy!, allowedTrustClasses: ["trusted_contact"] },
 };
 
-const REAL_ROUTES = actualRoutes.ROUTES.map(stub);
-const GUARDIAN_ROUTES = REAL_ROUTES.filter(
+const GUARDIAN_ROUTES = ROUTES.filter(
   (route) => !route.policy?.allowedTrustClasses?.some(isContactTrustClass),
 );
 
@@ -106,8 +105,6 @@ function concretePath(route: RouteDefinition): string {
     .join("/");
 }
 
-const routes = [...REAL_ROUTES, stub(PROBE), stub(CONTACT_ONLY_PROBE)];
-
 beforeEach(() => {
   reached = undefined;
   verdict = "trusted_contact";
@@ -126,9 +123,14 @@ beforeEach(() => {
 
 async function dispatch(
   method: string,
-  endpoint: string,
+  target: string | RouteDefinition,
   authContext: AuthContext,
 ): Promise<Response> {
+  const endpoint = typeof target === "string" ? target : target.endpoint;
+  const match =
+    typeof target === "string"
+      ? matchRoute(method, target)
+      : { route: target, captures: {} };
   const url = new URL(`http://127.0.0.1/v1/${endpoint}`);
   const req = new Request(url, {
     method,
@@ -136,7 +138,7 @@ async function dispatch(
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
   const response = await dispatchRoute(
-    matchRoute(method, endpoint, routes),
+    match && { ...match, route: stub(match.route) },
     req,
     url,
     authContext,
@@ -148,59 +150,48 @@ async function dispatch(
 }
 
 describe("route matching", () => {
-  test("a UUID route leaves literal siblings available and keeps their logging policy", () => {
-    const byId: RouteDefinition = {
-      ...PROBE,
-      endpoint: "items/:id",
-      pathParams: [{ name: "id", type: "uuid" }],
-    };
-    const search: RouteDefinition = {
-      ...PROBE,
-      endpoint: "items/search",
-      operationId: "items_search",
-      logging: { silenceSuccessAfter: 5 },
-    };
-    const table = [byId, search];
-    expect(matchRoute("POST", "items/search/", table)?.route).toBe(search);
-    expect(matchRoute("POST", `items/${UUID}`, table)?.captures).toEqual({
+  test("matches UUIDs and literal siblings with an optional trailing slash", () => {
+    expect(
+      matchRoute("GET", "conversations/unread-count/")?.route.operationId,
+    ).toBe("getUnreadConversationCount");
+    expect(matchRoute("GET", `conversations/${UUID}`)?.captures).toEqual({
       id: UUID,
     });
-    expect(matchRoute("GET", "items/search", table)).toBeNull();
+    expect(matchRoute("GET", "conversations/not-a-uuid")).toBeNull();
+  });
+
+  test("matches the method and retains the route logging policy", () => {
+    expect(matchRoute("GET", "health/")?.route.logging).toEqual({
+      silenceSuccessAfter: 5,
+    });
+    expect(matchRoute("DELETE", "health")).toBeNull();
   });
 
   test("a catch-all captures nested paths and decodes each parameter once", async () => {
-    const route: RouteDefinition = {
-      ...PROBE,
-      endpoint: "files/:owner/:path*",
-      handler: ({ pathParams }) => pathParams,
-    };
-    const endpoint = "files/a%20b/folder/100%2525";
+    const endpoint = "apps/a%20b/asset/folder/100%2525";
     const url = new URL(`http://localhost/v1/${endpoint}`);
+    const match = matchRoute("GET", endpoint);
+    if (!match) {
+      throw new Error("Missing app asset route");
+    }
     const response = await dispatchRoute(
-      matchRoute("POST", endpoint, [route]),
-      new Request(url, { method: "POST" }),
+      {
+        ...match,
+        route: { ...match.route, handler: ({ pathParams }) => pathParams },
+      },
+      new Request(url),
       url,
       GUARDIAN,
     );
     expect(await response?.json()).toEqual({
-      owner: "a b",
+      appId: "a b",
       path: "folder/100%25",
     });
   });
 
   test("malformed path escapes return 400 without calling the handler", async () => {
-    const endpoint = "items/%ZZ";
-    const url = new URL(`http://localhost/v1/${endpoint}`);
-    const match = matchRoute("POST", endpoint, [
-      stub({ ...PROBE, endpoint: "items/:id" }),
-    ]);
-    const response = await dispatchRoute(
-      match,
-      new Request(url, { method: "POST" }),
-      url,
-      GUARDIAN,
-    );
-    expect(response?.status).toBe(400);
+    const response = await dispatch("GET", "apps/id/asset/%ZZ", GUARDIAN);
+    expect(response.status).toBe(400);
     expect(reached).toBeUndefined();
   });
 });
@@ -259,7 +250,7 @@ describe("contact-role tokens", () => {
     "a route admitting contacts serves a %s",
     async (trustClass) => {
       verdict = trustClass;
-      const response = await dispatch("POST", "trust-probe", CONTACT);
+      const response = await dispatch("POST", PROBE, CONTACT);
 
       expect(response.status).toBe(200);
       expect(reached).toBe("trust_probe");
@@ -273,7 +264,7 @@ describe("contact-role tokens", () => {
     "a route admitting contacts refuses a principal resolving %s",
     async (trustClass) => {
       verdict = trustClass;
-      const response = await dispatch("POST", "trust-probe", CONTACT);
+      const response = await dispatch("POST", PROBE, CONTACT);
 
       expect(response.status).toBe(404);
       expect(reached).toBeUndefined();
@@ -281,18 +272,18 @@ describe("contact-role tokens", () => {
   );
 
   test("a revoked contact is refused on its next request", async () => {
-    expect((await dispatch("POST", "trust-probe", CONTACT)).status).toBe(200);
+    expect((await dispatch("POST", PROBE, CONTACT)).status).toBe(200);
 
     verdict = "unknown";
     reached = undefined;
-    expect((await dispatch("POST", "trust-probe", CONTACT)).status).toBe(404);
+    expect((await dispatch("POST", PROBE, CONTACT)).status).toBe(404);
     expect(reached).toBeUndefined();
     expect(gateway.calls("resolve_inbound_trust")).toHaveLength(2);
   });
 
   test("a failed trust lookup refuses", async () => {
     verdict = null;
-    const response = await dispatch("POST", "trust-probe", CONTACT);
+    const response = await dispatch("POST", PROBE, CONTACT);
 
     expect(response.status).toBe(404);
     expect(reached).toBeUndefined();
@@ -301,7 +292,7 @@ describe("contact-role tokens", () => {
   test("a contact token naming no actor principal refuses without a lookup", async () => {
     const response = await dispatch(
       "POST",
-      "trust-probe",
+      PROBE,
       context("svc:gateway:self", "contact_client_v1", "svc_gateway"),
     );
 
@@ -319,7 +310,7 @@ describe("other tokens", () => {
   });
 
   test("a guardian token reaches a route admitting guardians and contacts", async () => {
-    const response = await dispatch("POST", "trust-probe", GUARDIAN);
+    const response = await dispatch("POST", PROBE, GUARDIAN);
 
     expect(response.status).toBe(200);
     expect(reached).toBe("trust_probe");
@@ -327,7 +318,7 @@ describe("other tokens", () => {
   });
 
   test("a guardian token gets 404 from a contact-only route, without a lookup", async () => {
-    const response = await dispatch("POST", "contact-only-probe", GUARDIAN);
+    const response = await dispatch("POST", CONTACT_ONLY_PROBE, GUARDIAN);
 
     expect(response.status).toBe(404);
     const body = z
@@ -339,7 +330,7 @@ describe("other tokens", () => {
   });
 
   test("a contact token reaches a contact-only route", async () => {
-    const response = await dispatch("POST", "contact-only-probe", CONTACT);
+    const response = await dispatch("POST", CONTACT_ONLY_PROBE, CONTACT);
 
     expect(response.status).toBe(200);
     expect(reached).toBe("contact_only_probe");
@@ -353,7 +344,7 @@ describe("other tokens", () => {
     "a %s token gets what the scope policy alone decides on every route",
     async (_label, ctx) => {
       const drift: string[] = [];
-      for (const route of REAL_ROUTES) {
+      for (const route of ROUTES) {
         reached = undefined;
         const response = await dispatch(route.method, concretePath(route), ctx);
         const denied = enforcePolicy(route.endpoint, route.policy, ctx);
@@ -367,4 +358,14 @@ describe("other tokens", () => {
       expect(gateway.calls("resolve_inbound_trust")).toHaveLength(0);
     },
   );
+});
+
+describe("shared route table tags", () => {
+  test("every route declares a non-empty tags array", () => {
+    const untagged = ROUTES.filter(
+      (r) => !Array.isArray(r.tags) || r.tags.length === 0,
+    ).map((r) => `${r.method} ${r.endpoint} (${r.operationId})`);
+
+    expect(untagged).toEqual([]);
+  });
 });

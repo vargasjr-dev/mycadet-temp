@@ -1,4 +1,6 @@
 import { mapGatewayIpcConnectError } from "../../ipc/gateway-ipc-errors.js";
+import { ConfigError, ProviderNotConfiguredError } from "../../util/errors.js";
+import { getLogger } from "../../util/logger.js";
 import { isObjectRecord } from "../../util/object.js";
 import { requireBoundGuardian } from "../auth/require-bound-guardian.js";
 import type { AuthContext } from "../auth/types.js";
@@ -6,6 +8,8 @@ import { httpError } from "../http-errors.js";
 import { RouteError } from "./errors.js";
 import type { ResponseHeaderArgs, RouteDefinition } from "./types.js";
 import { RouteResponse } from "./types.js";
+
+const log = getLogger("runtime-http");
 
 function resolveResponseHeaders(
   spec: RouteDefinition["responseHeaders"],
@@ -188,6 +192,19 @@ export async function handleHttpRoute(
       headers: responseHeaders,
     });
   } catch (err) {
+    const { endpoint } = route;
+    if (err instanceof ProviderNotConfiguredError) {
+      log.warn({ err, endpoint }, "No LLM provider configured");
+      return httpError(
+        "UNPROCESSABLE_ENTITY",
+        `No API key configured for ${err.requestedProvider}. Run \`keys set ${err.requestedProvider} <key>\` or configure it from the Settings page under API Keys.`,
+        422,
+      );
+    }
+    if (err instanceof ConfigError) {
+      log.warn({ err, endpoint }, "Runtime HTTP config error");
+      return httpError("UNPROCESSABLE_ENTITY", err.message, 422);
+    }
     const mapped = mapGatewayIpcConnectError(err);
     if (mapped instanceof RouteError) {
       return httpError(
@@ -197,6 +214,9 @@ export async function handleHttpRoute(
         mapped.details,
       );
     }
-    throw mapped;
+    log.error({ err: mapped, endpoint }, "Runtime HTTP handler error");
+    const message =
+      mapped instanceof Error ? mapped.message : "Internal server error";
+    return httpError("INTERNAL_ERROR", message, 500);
   }
 }
