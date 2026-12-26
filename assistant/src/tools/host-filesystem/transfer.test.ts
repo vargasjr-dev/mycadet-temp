@@ -1,78 +1,25 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../../runtime/assistant-event-hub.js";
+import { useHostTransfers } from "../../__tests__/helpers/host-transfers.js";
+import { HostTransferProxy } from "../../daemon/host-transfer-proxy.js";
 import type { ToolContext } from "../types.js";
+import { hostFileTransferTool } from "./transfer.js";
 
-// ---------------------------------------------------------------------------
-// Singleton mock — must precede the tool import so bun's module mock applies.
-// ---------------------------------------------------------------------------
-
-let mockProxyAvailable = false;
-const toSandboxCalls: Array<{ sourcePath: string; destPath: string }> = [];
-const toHostCalls: Array<{ sourcePath: string; destPath: string }> = [];
-
-mock.module("../../daemon/host-transfer-proxy.js", () => ({
-  HostTransferProxy: {
-    get instance() {
-      return {
-        isAvailable: () => mockProxyAvailable,
-        requestToSandbox: (args: {
-          sourcePath: string;
-          destPath: string;
-          overwrite?: boolean;
-          conversationId: string;
-        }) => {
-          toSandboxCalls.push({
-            sourcePath: args.sourcePath,
-            destPath: args.destPath,
-          });
-          return Promise.resolve({ content: "ok", isError: false });
-        },
-        requestToHost: (args: {
-          sourcePath: string;
-          destPath: string;
-          overwrite: boolean;
-          conversationId: string;
-        }) => {
-          toHostCalls.push({
-            sourcePath: args.sourcePath,
-            destPath: args.destPath,
-          });
-          return Promise.resolve({ content: "ok", isError: false });
-        },
-      };
-    },
-  },
-}));
-
-// Mirror read/write/edit test files: stub the event hub so the multi-client
-// guard at line ~100 of transfer.ts is exercised against an isolated stub
-// rather than the live process-wide singleton.
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
-  listClientsByCapability: () => [],
-});
-
-const { hostFileTransferTool } = await import("./transfer.js");
-
+const host = useHostTransfers();
 const testDirs: string[] = [];
 
 afterEach(() => {
-  mockProxyAvailable = false;
-  toSandboxCalls.length = 0;
-  toHostCalls.length = 0;
   for (const dir of testDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -252,48 +199,76 @@ describe("host_file_transfer local mode to_host", () => {
 // ---------------------------------------------------------------------------
 
 describe("host_file_transfer managed mode", () => {
-  test("relative path is pre-resolved before proxy call", async () => {
-    mockProxyAvailable = true;
+  test("writes host bytes relative to the working directory", async () => {
+    host.connect();
     const workingDir = makeTempDir();
     const srcDir = makeTempDir();
     const srcFile = join(srcDir, "source.txt");
     writeFileSync(srcFile, "content");
 
-    await hostFileTransferTool.execute(
+    const pending = hostFileTransferTool.execute(
       {
         source_path: srcFile,
         dest_path: "relative/file.txt",
         direction: "to_sandbox",
       },
-      makeContext(workingDir),
+      { ...makeContext(workingDir), sourceActorPrincipalId: "actor-1" },
     );
 
-    expect(toSandboxCalls.length).toBe(1);
-    expect(toSandboxCalls[0].destPath).toBe(
-      join(workingDir, "relative", "file.txt"),
+    const request = await host.waitForRequest(pending);
+    expect(request).toMatchObject({
+      direction: "to_sandbox",
+      sourcePath: srcFile,
+      targetClientId: "client-A",
+    });
+    const data = readFileSync(srcFile);
+    const hash = createHash("sha256").update(data).digest("hex");
+    expect(
+      await HostTransferProxy.instance.receiveTransferContent(
+        request.transferId,
+        data,
+        hash,
+      ),
+    ).toEqual({ accepted: true });
+    expect((await pending).isError).toBe(false);
+    expect(readFileSync(join(workingDir, "relative", "file.txt"), "utf8")).toBe(
+      "content",
     );
   });
 
-  test("to_host relative source is pre-resolved before proxy call", async () => {
-    mockProxyAvailable = true;
+  test("serves sandbox bytes from a relative source path", async () => {
+    host.connect();
     const workingDir = makeTempDir();
     writeFileSync(join(workingDir, "doc.md"), "content");
 
-    await hostFileTransferTool.execute(
+    const pending = hostFileTransferTool.execute(
       {
         source_path: "doc.md",
         dest_path: "/Users/someone/Desktop/doc.md",
         direction: "to_host",
       },
-      makeContext(workingDir),
+      { ...makeContext(workingDir), sourceActorPrincipalId: "actor-1" },
     );
 
-    expect(toHostCalls.length).toBe(1);
-    expect(toHostCalls[0].sourcePath).toBe(join(workingDir, "doc.md"));
+    const request = await host.waitForRequest(pending);
+    expect(request).toMatchObject({
+      direction: "to_host",
+      destPath: "/Users/someone/Desktop/doc.md",
+      targetClientId: "client-A",
+    });
+    const proxy = HostTransferProxy.instance;
+    expect(
+      proxy.getTransferContent(request.transferId)?.buffer.toString(),
+    ).toBe("content");
+    proxy.resolveTransferResult(request.requestId, {
+      isError: false,
+      bytesWritten: 7,
+    });
+    expect((await pending).isError).toBe(false);
   });
 
   test("out-of-bounds path rejected before proxy call", async () => {
-    mockProxyAvailable = true;
+    host.connect();
     const workingDir = makeTempDir();
     const srcDir = makeTempDir();
     const srcFile = join(srcDir, "source.txt");
@@ -305,12 +280,12 @@ describe("host_file_transfer managed mode", () => {
         dest_path: "/etc/passwd",
         direction: "to_sandbox",
       },
-      makeContext(workingDir),
+      { ...makeContext(workingDir), sourceActorPrincipalId: "actor-1" },
     );
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("Invalid destination path");
-    expect(toSandboxCalls.length).toBe(0);
+    expect(host.requests.length).toBe(0);
   });
 });
 
@@ -320,7 +295,6 @@ describe("host_file_transfer managed mode", () => {
 
 describe("host_file_transfer cross-client guards", () => {
   test("returns 'no client' error on web transport when proxy unavailable and no targetClientId", async () => {
-    // mockProxyAvailable defaults to false.
     const workingDir = makeTempDir();
     const srcDir = makeTempDir();
     const srcFile = join(srcDir, "source.txt");
@@ -340,7 +314,7 @@ describe("host_file_transfer cross-client guards", () => {
       "The Cadet desktop app is needed to access files on your computer",
     );
     expect(result.content).toContain("https://mycadet.ai/downloads");
-    expect(toSandboxCalls.length).toBe(0);
+    expect(host.requests.length).toBe(0);
   });
 
   test("returns 'specified client disconnected' error when targetClientId set but proxy unavailable on web", async () => {
@@ -363,7 +337,7 @@ describe("host_file_transfer cross-client guards", () => {
     expect(result.content).toContain(
       'target client "abc-123" is no longer connected',
     );
-    expect(toSandboxCalls.length).toBe(0);
+    expect(host.requests.length).toBe(0);
   });
 
   test("rejects when target_client_id is set but transport metadata is missing (legacy/backwards-compat path)", async () => {
@@ -392,7 +366,7 @@ describe("host_file_transfer cross-client guards", () => {
       'target client "abc-123" is no longer connected',
     );
     expect(existsSync(destFile)).toBe(false);
-    expect(toSandboxCalls.length).toBe(0);
+    expect(host.requests.length).toBe(0);
   });
 
   test("does NOT reject on macos transport with a stale target_client_id when proxy unavailable (regression: Devin-flagged scope drift fix)", async () => {
