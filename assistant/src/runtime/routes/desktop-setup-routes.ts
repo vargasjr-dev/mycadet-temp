@@ -13,27 +13,23 @@ const statusSchema = z.object({
   stage: z.enum(["packages", "chrome", "checking"]).optional(),
 });
 
-// POST and its wire schema support released clients; both methods only read readiness.
-const methods: RouteDefinition["method"][] = ["GET", "POST"];
-export const ROUTES: RouteDefinition[] = methods.map((method) => ({
-  operationId:
-    method === "GET" ? "desktop_setup_status" : "desktop_setup_install",
-  endpoint: "desktop/setup",
-  method,
-  policy: { requiredScopes: [], allowedPrincipalTypes: GATEWAY_PRINCIPALS },
-  handler: () => {
-    if (!isVirtualDesktopEnabled()) {
-      throw new NotFoundError(
-        "Virtual desktop is available only on enabled cloud-hosted assistants",
-      );
-    }
-    const status = desktopDependencies.getStatus();
-    return { ...status, automationActive: desktopAutomationLease.isActive };
+export const ROUTES: RouteDefinition[] = [
+  {
+    operationId: "desktop_setup_status",
+    endpoint: "desktop/setup",
+    method: "GET",
+    policy: { requiredScopes: [], allowedPrincipalTypes: GATEWAY_PRINCIPALS },
+    handler: () => {
+      if (!isVirtualDesktopEnabled()) {
+        throw new NotFoundError(
+          "Virtual desktop is available only on enabled cloud-hosted assistants",
+        );
+      }
+      const status = desktopDependencies.getStatus();
+      return { ...status, automationActive: desktopAutomationLease.isActive };
+    },
+    summary: "Get virtual desktop setup status",
+    tags: ["desktop"],
+    responseBody: statusSchema,
   },
-  summary:
-    method === "GET"
-      ? "Get virtual desktop setup status"
-      : "Check virtual desktop readiness (legacy POST)",
-  tags: ["desktop"],
-  responseBody: statusSchema,
-}));
+];

@@ -138,15 +138,8 @@ export class RuntimeHttpServer {
     LiveVoiceConnection
   >();
 
-  /** The bound port, including the ephemeral port assigned when tests request zero. */
-  get actualPort(): number {
-    if (!this.server?.port) {
-      throw new Error("Runtime HTTP server is not listening");
-    }
-    return this.server.port;
-  }
-
-  async start(port = getRuntimeHttpPort()): Promise<StopTask | void> {
+  async start(): Promise<StopTask | void> {
+    const port = getRuntimeHttpPort();
     log.info({ port }, "Assistant startup: starting runtime HTTP server");
     try {
       this.listen(port);
@@ -466,14 +459,11 @@ export class RuntimeHttpServer {
     }
   }
 
-  private async handleRequest(
-    req: Request,
-    server: Server<AllWebSocketData>,
-  ): Promise<Response> {
+  async handleRequest(req: Request): Promise<Response> {
     if (isShuttingDown()) {
       return new Response("Assistant is shutting down", { status: 503 });
     }
-    server.timeout(req, 1800);
+    this.server?.timeout(req, 1800);
     const url = new URL(req.url);
     const path = url.pathname;
     if (path === "/healthz" && req.method === "GET") {
@@ -492,14 +482,13 @@ export class RuntimeHttpServer {
         : undefined;
     return withRequestLogging(
       req,
-      () => this.routeRequest(req, server, url, match),
+      () => this.routeRequest(req, url, match),
       meta,
     );
   }
 
   private async routeRequest(
     req: Request,
-    server: Server<AllWebSocketData>,
     url: URL,
     match: ReturnType<typeof matchRoute>,
   ): Promise<Response> {
@@ -509,41 +498,22 @@ export class RuntimeHttpServer {
       return migrationResponse;
     }
 
-    // WebSocket upgrade for Twilio Media Streams — before auth check because
-    // Twilio WebSocket connections don't use bearer tokens; restricted to
-    // private-network peers with a gateway service token.
     if (
-      path.startsWith("/v1/calls/media-stream") &&
+      this.server &&
       req.headers.get("upgrade")?.toLowerCase() === "websocket"
     ) {
-      return this.handleMediaStreamUpgrade(req, server);
-    }
-
-    // WebSocket upgrade for STT streaming — private-network restrictions
-    // and explicit gateway-service token verification before upgrade.
-    if (
-      path === "/v1/stt/stream" &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ) {
-      return this.handleSttStreamUpgrade(req, server);
-    }
-
-    // WebSocket upgrade for live voice — same private-network restrictions
-    // and gateway-service token verification as STT streaming.
-    if (
-      path === "/v1/live-voice" &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ) {
-      return this.handleLiveVoiceUpgrade(req, server);
-    }
-
-    // WebSocket upgrade for the assistant desktop RFB stream, under the same
-    // private-network restrictions and gateway-service token verification.
-    if (
-      path === "/v1/desktop/stream" &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ) {
-      return this.handleDesktopStreamUpgrade(req, server);
+      if (path.startsWith("/v1/calls/media-stream")) {
+        return this.handleMediaStreamUpgrade(req, this.server);
+      }
+      if (path === "/v1/stt/stream") {
+        return this.handleSttStreamUpgrade(req, this.server);
+      }
+      if (path === "/v1/live-voice") {
+        return this.handleLiveVoiceUpgrade(req, this.server);
+      }
+      if (path === "/v1/desktop/stream") {
+        return this.handleDesktopStreamUpgrade(req, this.server);
+      }
     }
 
     // Twilio webhook endpoints — before auth check because Twilio

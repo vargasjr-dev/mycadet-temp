@@ -60,13 +60,13 @@ import {
   getSchedule,
   upsertDeclaredSchedule,
 } from "../../schedule/schedule-store.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
 import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../assistant-event-hub.js";
 import { enforcePolicy } from "../auth/route-policy.js";
 import type { AuthContext, Scope } from "../auth/types.js";
-import { RuntimeHttpServer } from "../http-server.js";
 import { buildConversationDetailResponse } from "../services/conversation-serializer.js";
 import {
   createConversationResponseSchema,
@@ -1022,27 +1022,16 @@ describe("PUT /v1/conversations/:id/enabledplugins", () => {
 await initializeDb();
 
 describe("conversation HTTP responses include inferenceProfile", () => {
-  let server: RuntimeHttpServer | null = null;
+  beforeEach(clearTables);
 
-  beforeEach(async () => {
-    await server?.stop();
-    server = null;
-    clearTables();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
-    resetDbForTesting();
-  });
+  afterAll(resetDbForTesting);
 
   test("GET /v1/conversations includes inferenceProfile for pinned conversations and omits it when unset", async () => {
     const pinned = createConversation("Pinned-profile conversation");
     const unset = createConversation("Default-profile conversation");
     await setConversationInferenceProfile(pinned.id, "quality-optimized");
 
-    await startServer();
-
-    const response = await fetch(url("/conversations"), {
+    const response = await requestRuntime("/v1/conversations", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -1070,9 +1059,7 @@ describe("conversation HTTP responses include inferenceProfile", () => {
     const conv = createConversation("Detail-profile conversation");
     await setConversationInferenceProfile(conv.id, "balanced");
 
-    await startServer();
-
-    const response = await fetch(url(`/conversations/${conv.id}`), {
+    const response = await requestRuntime(`/v1/conversations/${conv.id}`, {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -1097,18 +1084,6 @@ describe("conversation HTTP responses include inferenceProfile", () => {
     db.run("DELETE FROM conversation_keys");
     db.run("DELETE FROM messages");
     db.run("DELETE FROM conversations");
-  }
-
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-  }
-
-  function url(pathname: string): string {
-    if (!server) {
-      throw new Error("server not started");
-    }
-    return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
   }
 });
 

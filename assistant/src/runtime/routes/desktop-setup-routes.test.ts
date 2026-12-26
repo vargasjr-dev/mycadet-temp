@@ -41,25 +41,27 @@ afterEach(() => {
 });
 
 describe("desktop setup route feature gate", () => {
-  for (const route of ROUTES) {
-    test(`${route.method} refuses non-containerized assistants`, () => {
-      process.env.IS_CONTAINERIZED = "false";
-      expect(() => route.handler({})).toThrow(NotFoundError);
-      expect(status).not.toHaveBeenCalled();
-    });
+  const [route] = ROUTES;
+  test("only exposes GET", () => {
+    expect(ROUTES.map((entry) => entry.method)).toEqual(["GET"]);
+  });
+  test(`${route.method} refuses non-containerized assistants`, () => {
+    process.env.IS_CONTAINERIZED = "false";
+    expect(() => route.handler({})).toThrow(NotFoundError);
+    expect(status).not.toHaveBeenCalled();
+  });
 
-    test(`${route.method} rejects self-hosted Docker assistants without inspecting dependencies`, () => {
-      process.env.IS_CLOUD = "false";
-      expect(() => route.handler({})).toThrow(NotFoundError);
-      expect(status).not.toHaveBeenCalled();
-    });
+  test(`${route.method} rejects self-hosted Docker assistants without inspecting dependencies`, () => {
+    process.env.IS_CLOUD = "false";
+    expect(() => route.handler({})).toThrow(NotFoundError);
+    expect(status).not.toHaveBeenCalled();
+  });
 
-    test(`${route.method} serves setup for enabled platform containers`, () => {
-      expect(route.handler({})).toEqual({
-        state: "ready",
-        automationActive: false,
-      });
-      expect(status).toHaveBeenCalledTimes(1);
+  test(`${route.method} serves setup for enabled platform containers`, () => {
+    expect(route.handler({})).toEqual({
+      state: "ready",
+      automationActive: false,
     });
-  }
+    expect(status).toHaveBeenCalledTimes(1);
+  });
 });

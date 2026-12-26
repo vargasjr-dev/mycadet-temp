@@ -124,6 +124,12 @@ function firstMatch(
   return null;
 }
 
+test("desktop setup only registers a GET proxy", () => {
+  const setup = ROUTES.filter((route) => route.path === "/desktop/setup");
+  const methods = setup.flatMap(expandRoute).map((route) => route.method);
+  expect([...new Set(methods)]).toEqual(["get"]);
+});
+
 describe("registration-order invariants within the flat table", () => {
   test("flat POST /v1/contacts still hits the control-plane handler", () => {
     const matched = firstMatch("POST", "/contacts");

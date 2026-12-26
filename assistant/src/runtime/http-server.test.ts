@@ -59,12 +59,16 @@ import { rawRun, resetTestTables } from "../persistence/raw-query.js";
 import type { Message } from "../providers/types.js";
 import { openBunWebSocket } from "../util/bun-websocket.js";
 import {
+  requestRuntime,
+  startTestRuntime,
+} from "./__tests__/runtime-request.js";
+import {
   actorIdentityHeaders,
   gatewayIdentityHeaders,
   upgradeHeaders,
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer, startRuntimeHttpServer } from "./http-server.js";
+import { startRuntimeHttpServer } from "./http-server.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
 
@@ -263,9 +267,6 @@ beforeEach(() => {
 });
 
 describe("standalone approval endpoints — HTTP layer", () => {
-  let server: RuntimeHttpServer;
-  let port: number;
-
   beforeEach(() => {
     const db = getDb();
     db.run("DELETE FROM messages");
@@ -273,24 +274,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
     db.run("DELETE FROM conversation_keys");
     pendingInteractions.clear();
   });
-
-  async function startServer(
-    session: Conversation,
-    conversationId = "conv-1",
-  ): Promise<void> {
-    registry.register(conversationId, session);
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  afterEach(async () => {
-    await server?.stop();
-  });
-
-  function url(path: string): string {
-    return `http://127.0.0.1:${port}/v1/${path}`;
-  }
 
   // ── POST /v1/confirm ─────────────────────────────────────────────────
 
@@ -306,7 +289,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session);
+      registry.register("conv-1", session);
 
       // Manually register a pending interaction
       pendingInteractions.register("req-abc", {
@@ -321,7 +304,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "req-abc", decision: "allow" }),
@@ -338,9 +321,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
     });
 
     test("returns 404 for unknown requestId", async () => {
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "nonexistent", decision: "allow" }),
@@ -351,7 +334,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
     test("returns 404 for already-resolved requestId", async () => {
       const session = makeIdleSession();
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("req-once", {
         conversationId: "conv-1",
@@ -359,7 +342,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       // First resolution succeeds
-      const res1 = await fetch(url("confirm"), {
+      const res1 = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "req-once", decision: "allow" }),
@@ -367,7 +350,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(res1.status).toBe(200);
 
       // Second resolution fails (already consumed)
-      const res2 = await fetch(url("confirm"), {
+      const res2 = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "req-once", decision: "deny" }),
@@ -376,9 +359,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
     });
 
     test("returns 400 for missing requestId", async () => {
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ decision: "allow" }),
@@ -389,7 +372,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
     test("returns 400 for invalid decision", async () => {
       const session = makeIdleSession();
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("req-1", {
         conversationId: "conv-1",
@@ -403,7 +386,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "req-1", decision: "maybe" }),
@@ -421,7 +404,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("req-host-access", {
         conversationId: "conv-1",
@@ -435,7 +418,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -456,7 +439,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
     test("rejects legacy approval verbs (only allow/deny are accepted)", async () => {
       const session = makeIdleSession();
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("req-v2-invalid", {
         conversationId: "conv-1",
@@ -470,7 +453,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      const res = await fetch(url("confirm"), {
+      const res = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -502,14 +485,14 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("secret-req-1", {
         conversationId: "conv-1",
         kind: "secret",
       });
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -538,10 +521,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
        * conversation — so the standalone prompt completes instead of only
        * timing out.
        */
-      // GIVEN a running server
-      await startServer(makeIdleSession());
-
-      // AND a conversation-less secret interaction whose resolver is captured
+      // GIVEN a conversation-less secret interaction whose resolver is captured
       let resolved: unknown;
       pendingInteractions.register("standalone-secret-1", {
         kind: "secret",
@@ -551,7 +531,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       // WHEN the secret is submitted for that requestId
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -577,9 +557,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
     });
 
     test("returns 404 for unknown requestId", async () => {
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "nonexistent", value: "test" }),
@@ -589,9 +569,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
     });
 
     test("returns 400 for missing requestId", async () => {
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ value: "test" }),
@@ -601,9 +581,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
     });
 
     test("returns 400 for invalid delivery", async () => {
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -627,14 +607,14 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("secret-cancel-1", {
         conversationId: "conv-1",
         kind: "secret",
       });
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "secret-cancel-1" }),
@@ -661,14 +641,14 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("secret-legacy-cancel-1", {
         conversationId: "conv-1",
         kind: "secret",
       });
 
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -695,10 +675,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
        * so its real approval endpoint still finds an intact pending interaction
        * rather than one consumed and resolved with a SecretPromptResult.
        */
-      // GIVEN a running server
-      await startServer(makeIdleSession());
+      registry.register("conv-1", makeIdleSession());
 
-      // AND a pending confirmation interaction whose resolver would be corrupted
+      // A pending confirmation must survive a response for a different prompt kind.
       let resolverCalled = false;
       pendingInteractions.register("confirm-not-secret", {
         conversationId: "conv-1",
@@ -709,7 +688,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       // WHEN that confirmation's requestId is posted to /v1/secret
-      const res = await fetch(url("secret"), {
+      const res = await requestRuntime("/v1/secret", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -749,10 +728,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(session, conversationId);
+      registry.register(conversationId, session);
 
       // Send a message that triggers a confirmation_request
-      const res = await fetch(url("messages"), {
+      const res = await requestRuntime("/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({
@@ -773,7 +752,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(interaction.confirmationDetails?.toolName).toBe("shell_command");
 
       // Now resolve it via the confirm endpoint
-      const confirmRes = await fetch(url("confirm"), {
+      const confirmRes = await requestRuntime("/v1/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
         body: JSON.stringify({ requestId: "auto-req-1", decision: "allow" }),
@@ -791,7 +770,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
   describe("GET /v1/pending-interactions", () => {
     test("returns full secret prompt metadata for a registered secret", async () => {
       const session = makeIdleSession();
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("secret-meta-1", {
         conversationId: "conv-meta",
@@ -809,8 +788,8 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      const res = await fetch(
-        url("pending-interactions?conversationId=conv-meta"),
+      const res = await requestRuntime(
+        "/v1/pending-interactions?conversationId=conv-meta",
         {
           method: "GET",
           headers: { ...AUTH_HEADERS },
@@ -841,7 +820,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
   describe("getByConversation", () => {
     test("returns all pending interactions for a conversation", async () => {
       const session = makeIdleSession();
-      await startServer(session);
+      registry.register("conv-1", session);
 
       pendingInteractions.register("req-a", {
         conversationId: "conv-x",
@@ -888,23 +867,12 @@ const conversationSummarySchema = z.looseObject({
 });
 
 describe("conversation lineage in HTTP reads", () => {
-  let server: RuntimeHttpServer | null = null;
-
-  beforeEach(async () => {
-    await server?.stop();
-    server = null;
-    clearTables();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
-  });
+  beforeEach(clearTables);
 
   test("GET /v1/conversations returns forkParent for surviving parents", async () => {
     const { child, parent } = seedForkedConversation();
-    await startServer();
 
-    const response = await fetch(url("/conversations"), {
+    const response = await requestRuntime("/v1/conversations", {
       headers: AUTH_HEADERS,
     });
     expect(response.status).toBe(200);
@@ -931,9 +899,8 @@ describe("conversation lineage in HTTP reads", () => {
 
   test("GET /v1/conversations/:id returns forkParent for surviving parents", async () => {
     const { child, parent } = seedForkedConversation();
-    await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`), {
+    const response = await requestRuntime(`/v1/conversations/${child.id}`, {
       headers: AUTH_HEADERS,
     });
     expect(response.status).toBe(200);
@@ -958,11 +925,13 @@ describe("conversation lineage in HTTP reads", () => {
   test("GET /v1/conversations/:id includes pin metadata when present", async () => {
     const conversation = createConversation("Pinned conversation");
     batchSetConversationPlacement([{ id: conversation.id, isPinned: true }]);
-    await startServer();
 
-    const response = await fetch(url(`/conversations/${conversation.id}`), {
-      headers: AUTH_HEADERS,
-    });
+    const response = await requestRuntime(
+      `/v1/conversations/${conversation.id}`,
+      {
+        headers: AUTH_HEADERS,
+      },
+    );
     expect(response.status).toBe(200);
 
     const body = z
@@ -983,9 +952,8 @@ describe("conversation lineage in HTTP reads", () => {
       parentTitle: "Original parent title",
     });
     updateConversationTitle(parent.id, "Renamed parent title", 0);
-    await startServer();
 
-    const response = await fetch(url(`/conversations/${child.id}`), {
+    const response = await requestRuntime(`/v1/conversations/${child.id}`, {
       headers: AUTH_HEADERS,
     });
     expect(response.status).toBe(200);
@@ -1010,9 +978,8 @@ describe("conversation lineage in HTTP reads", () => {
       "DELETE FROM conversations WHERE id = ?",
       parent.id,
     );
-    await startServer();
 
-    const listResponse = await fetch(url("/conversations"), {
+    const listResponse = await requestRuntime("/v1/conversations", {
       headers: AUTH_HEADERS,
     });
     expect(listResponse.status).toBe(200);
@@ -1027,9 +994,12 @@ describe("conversation lineage in HTTP reads", () => {
     expect(listedChild).toBeDefined();
     expect(listedChild?.forkParent).toBeUndefined();
 
-    const detailResponse = await fetch(url(`/conversations/${child.id}`), {
-      headers: AUTH_HEADERS,
-    });
+    const detailResponse = await requestRuntime(
+      `/v1/conversations/${child.id}`,
+      {
+        headers: AUTH_HEADERS,
+      },
+    );
     expect(detailResponse.status).toBe(200);
     const detailBody = z
       .looseObject({
@@ -1068,24 +1038,9 @@ describe("conversation lineage in HTTP reads", () => {
 
     return { parent, child };
   }
-
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-  }
-
-  function url(pathname: string): string {
-    if (!server) {
-      throw new Error("server not started");
-    }
-    return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
-  }
 });
 
 describe("Runtime attachment metadata", () => {
-  let server: RuntimeHttpServer;
-  let port: number;
-
   beforeEach(async () => {
     const db = getDb();
     db.run("DELETE FROM message_attachments");
@@ -1093,18 +1048,6 @@ describe("Runtime attachment metadata", () => {
     db.run("DELETE FROM messages");
     db.run("DELETE FROM conversations");
     db.run("DELETE FROM conversation_keys");
-
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  });
-
-  afterEach(async () => {
-    await server?.stop();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
   });
 
   test("GET /messages includes attachment metadata for assistant messages", async () => {
@@ -1123,8 +1066,8 @@ describe("Runtime attachment metadata", () => {
     const stored = await uploadAttachment("chart.png", "image/png", "iVBORw==");
     linkAttachmentToMessage(assistantMsg.id, stored.id, 0);
 
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/messages?conversationKey=${conversationKey}`,
+    const res = await requestRuntime(
+      `/v1/messages?conversationKey=${conversationKey}`,
       { headers: AUTH_HEADERS },
     );
     const body = z
@@ -1175,8 +1118,8 @@ describe("Runtime attachment metadata", () => {
       JSON.stringify([{ type: "text", text: "No attachments here" }]),
     );
 
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/messages?conversationKey=${conversationKey}`,
+    const res = await requestRuntime(
+      `/v1/messages?conversationKey=${conversationKey}`,
       { headers: AUTH_HEADERS },
     );
     const body = z
@@ -1203,10 +1146,9 @@ describe("Runtime attachment metadata", () => {
       "JVBERA==",
     );
 
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/attachments/${stored.id}`,
-      { headers: AUTH_HEADERS },
-    );
+    const res = await requestRuntime(`/v1/attachments/${stored.id}`, {
+      headers: AUTH_HEADERS,
+    });
     const body = z
       .looseObject({
         id: z.string(),
@@ -1234,10 +1176,9 @@ describe("Runtime attachment metadata", () => {
       "c2hhcmVk",
     );
 
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/attachments/${stored.id}`,
-      { headers: AUTH_HEADERS },
-    );
+    const res = await requestRuntime(`/v1/attachments/${stored.id}`, {
+      headers: AUTH_HEADERS,
+    });
     const body = z
       .looseObject({ id: z.string(), filename: z.string() })
       .parse(await res.json());
@@ -1248,10 +1189,9 @@ describe("Runtime attachment metadata", () => {
   });
 
   test("GET /attachments/:id returns 404 for nonexistent attachment", async () => {
-    const res = await fetch(
-      `http://127.0.0.1:${port}/v1/attachments/nonexistent-id`,
-      { headers: AUTH_HEADERS },
-    );
+    const res = await requestRuntime(`/v1/attachments/nonexistent-id`, {
+      headers: AUTH_HEADERS,
+    });
     const body = z
       .looseObject({
         error: z.looseObject({
@@ -1268,8 +1208,6 @@ describe("Runtime attachment metadata", () => {
 
 describe("WhatsApp channel ingress attachment resolution", () => {
   const WHATSAPP_USER_ID = "whatsapp-user-123";
-  let ingressServer: RuntimeHttpServer;
-  let ingressPort: number;
 
   function resetIngressTables(): void {
     resetTestTables(
@@ -1336,14 +1274,6 @@ describe("WhatsApp channel ingress attachment resolution", () => {
     resetIngressTables();
     ensureWhatsAppContact();
     noopProcessMessage.mockClear();
-
-    ingressServer = new RuntimeHttpServer();
-    await ingressServer.start(0);
-    ingressPort = ingressServer.actualPort;
-  });
-
-  afterEach(async () => {
-    await ingressServer?.stop();
   });
 
   test("inbound handler accepts request with valid gateway-uploaded attachment IDs", async () => {
@@ -1360,19 +1290,16 @@ describe("WhatsApp channel ingress attachment resolution", () => {
       "JVBERi0x",
     );
 
-    const res = await fetch(
-      `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
-      {
-        method: "POST",
-        headers: {
-          ...gatewayIdentityHeaders,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(
-          makeInboundBody({ attachmentIds: [img.id, doc.id] }),
-        ),
+    const res = await requestRuntime(`/v1/channels/inbound`, {
+      method: "POST",
+      headers: {
+        ...gatewayIdentityHeaders,
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify(
+        makeInboundBody({ attachmentIds: [img.id, doc.id] }),
+      ),
+    });
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(res.status).toBe(200);
@@ -1384,21 +1311,18 @@ describe("WhatsApp channel ingress attachment resolution", () => {
     // the missing ID and returns a 400.
     const valid = await uploadAttachment("ok.jpg", "image/jpeg", "base64ok");
 
-    const res = await fetch(
-      `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
-      {
-        method: "POST",
-        headers: {
-          ...gatewayIdentityHeaders,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(
-          makeInboundBody({
-            attachmentIds: [valid.id, "nonexistent-whatsapp-att"],
-          }),
-        ),
+    const res = await requestRuntime(`/v1/channels/inbound`, {
+      method: "POST",
+      headers: {
+        ...gatewayIdentityHeaders,
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify(
+        makeInboundBody({
+          attachmentIds: [valid.id, "nonexistent-whatsapp-att"],
+        }),
+      ),
+    });
     const body = z
       .looseObject({
         error: z
@@ -1423,19 +1347,16 @@ describe("WhatsApp channel ingress attachment resolution", () => {
     // WhatsApp allows sending images/documents without caption text.
     const img = await uploadAttachment("photo.jpg", "image/jpeg", "/9j/4AAQ");
 
-    const res = await fetch(
-      `http://127.0.0.1:${ingressPort}/v1/channels/inbound`,
-      {
-        method: "POST",
-        headers: {
-          ...gatewayIdentityHeaders,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(
-          makeInboundBody({ content: "", attachmentIds: [img.id] }),
-        ),
+    const res = await requestRuntime(`/v1/channels/inbound`, {
+      method: "POST",
+      headers: {
+        ...gatewayIdentityHeaders,
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify(
+        makeInboundBody({ content: "", attachmentIds: [img.id] }),
+      ),
+    });
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(res.status).toBe(200);
@@ -1643,8 +1564,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     setConfig("memory", { enabled: false });
   });
 
-  let server: RuntimeHttpServer;
-  let port: number;
   beforeEach(() => {
     const db = getDb();
     db.run("DELETE FROM messages");
@@ -1669,31 +1588,23 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   afterEach(async () => {
     conversations?.mockRestore();
     conversations = undefined;
-    await server?.stop();
   });
 
-  async function startServer(
+  async function stubConversation(
     conversationFactory: () => Conversation,
   ): Promise<void> {
     const store = await import("../daemon/conversation-store.js");
     conversations = spyOn(store, "getOrCreateConversation").mockImplementation(
       async () => conversationFactory(),
     );
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  function messagesUrl(): string {
-    return `http://127.0.0.1:${port}/v1/messages`;
   }
 
   // ── Idle conversation: immediate processing ─────────────────────────
 
   test("returns 202 with accepted: true and messageId when conversation is idle", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -1715,7 +1626,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   test("publishes events to assistantEventHub when conversation is idle", async () => {
     const publishedEvents: AssistantEventEnvelope[] = [];
 
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
     // Subscribe on the module-level singleton that the route handler publishes to
     const { assistantEventHub: routeEventHub } =
@@ -1727,7 +1638,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       },
     });
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -1778,9 +1689,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -1832,7 +1743,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    const send = globalThis.fetch;
     serveApproval(() => [
       {
         type: "tool_use",
@@ -1845,9 +1755,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
         },
       },
     ]);
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await send(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -1899,9 +1809,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -1953,9 +1863,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2007,9 +1917,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2058,9 +1968,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2084,10 +1994,10 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
 
   test("returns 202 with queued: true when conversation is busy (not 409)", async () => {
     const conversation = makeHangingConversation();
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
     // First message starts the agent loop and makes the conversation busy
-    const res1 = await fetch(messagesUrl(), {
+    const res1 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2106,7 +2016,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     await new Promise((r) => setTimeout(r, 30));
 
     // Second message should be queued, not rejected
-    const res2 = await fetch(messagesUrl(), {
+    const res2 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2128,9 +2038,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   // ── Validation ──────────────────────────────────────────────────────
 
   test("returns 400 when sourceChannel is missing", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ conversationKey: "conv-val", content: "Hello" }),
@@ -2139,9 +2049,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   });
 
   test("returns 400 when content is empty", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2155,9 +2065,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   });
 
   test("accepts message when conversationKey is omitted (cadet channel mints fresh)", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2178,9 +2088,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   });
 
   test("two empty-handed cadet sends each mint distinct conversations", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res1 = await fetch(messagesUrl(), {
+    const res1 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2192,7 +2102,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(res1.status).toBe(202);
     const body1 = sendMessageResponseSchema.parse(await res1.json());
 
-    const res2 = await fetch(messagesUrl(), {
+    const res2 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2210,9 +2120,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
   });
 
   test("two empty-handed phone sends share the default channel thread", async () => {
-    await startServer(() => makeCompletingConversation());
+    await stubConversation(() => makeCompletingConversation());
 
-    const res1 = await fetch(messagesUrl(), {
+    const res1 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2224,7 +2134,7 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(res1.status).toBe(202);
     const body1 = sendMessageResponseSchema.parse(await res1.json());
 
-    const res2 = await fetch(messagesUrl(), {
+    const res2 = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2272,13 +2182,13 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       expiresAt: Date.now() + 5 * 60 * 1000,
     });
 
-    await startServer(() => conversation);
+    await stubConversation(() => conversation);
 
     // Step 2: Send a non-approval message to trigger auto-deny of the
     // pending confirmation. "do something else" is not an approval phrase,
     // so tryConsumeGuardianReply won't consume it, and the
     // auto-deny path will fire.
-    const res = await fetch(messagesUrl(), {
+    const res = await requestRuntime("/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -2301,15 +2211,14 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
 });
 
 describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
-  let server: RuntimeHttpServer;
+  let server: Awaited<ReturnType<typeof startTestRuntime>>;
   let baseUrl: string;
   const originalContainerized = process.env.IS_CONTAINERIZED;
   const originalPlatform = process.env.IS_CLOUD;
 
   beforeEach(async () => {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    baseUrl = `127.0.0.1:${server.actualPort}`;
+    server = await startTestRuntime();
+    baseUrl = `127.0.0.1:${server.port}`;
     process.env.IS_CLOUD = "true";
   });
 
@@ -2373,12 +2282,11 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream", async () => {
   const originalPlatform = process.env.IS_CLOUD;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const server = new RuntimeHttpServer();
+  const server = await startTestRuntime();
   try {
-    await server.start(0);
     process.env.IS_CLOUD = "false";
     process.env.IS_CONTAINERIZED = "true";
-    const baseUrl = `127.0.0.1:${server.actualPort}`;
+    const baseUrl = `127.0.0.1:${server.port}`;
     const ws = openBunWebSocket(`ws://${baseUrl}/v1/desktop/stream`, {
       headers: gatewayIdentityHeaders,
     });
@@ -2399,19 +2307,19 @@ test("self-hosted containers cannot stream", async () => {
 });
 
 describe("Live voice through the shared runtime upgrade", () => {
-  let runtime: RuntimeHttpServer;
+  let listener: Awaited<ReturnType<typeof startTestRuntime>>;
   beforeEach(async () => {
-    runtime = new RuntimeHttpServer();
-    await runtime.start(0);
+    listener = await startTestRuntime();
   });
   afterEach(async () => {
-    await runtime.stop();
+    await listener.stop();
   });
 
   function upgrade(
     identity: Record<string, string>,
     guardianPrincipalId?: string,
   ) {
+    const { runtime } = listener;
     const server = runtime["server"];
     assert(server);
     spyOn(server, "requestIP").mockReturnValue({
@@ -2478,10 +2386,7 @@ const PROXY_GRANT_IDENTITY = {
 };
 
 describe("GET /pages/:appId enforces its route policy", () => {
-  let server: InstanceType<typeof RuntimeHttpServer>;
-  let port = 0;
-
-  beforeAll(async () => {
+  beforeAll(() => {
     // Real store row + real dist/index.html in the per-process workspace.
     seedApp({ id: APP_ID, name: "Test App" });
     const appDir = getAppDirPath(APP_ID);
@@ -2490,20 +2395,12 @@ describe("GET /pages/:appId enforces its route policy", () => {
       join(appDir, "dist", "index.html"),
       '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
     );
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
   });
-
-  afterAll(async () => {
-    await server?.stop();
-  });
-
   function fetchPage(
     identity: Record<string, string>,
     appId = APP_ID,
   ): Promise<Response> {
-    return fetch(`http://127.0.0.1:${port}/pages/${appId}`, {
+    return requestRuntime(`/pages/${appId}`, {
       headers: identity,
     });
   }
@@ -2532,7 +2429,7 @@ describe("GET /pages/:appId enforces its route policy", () => {
   });
 
   test("refuses a request with no token at all", async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/pages/${APP_ID}`);
+    const response = await requestRuntime(`/pages/${APP_ID}`);
 
     expect(response.status).toBe(401);
   });

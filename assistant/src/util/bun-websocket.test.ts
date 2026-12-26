@@ -27,13 +27,13 @@ const deepgram = useProviderSocket("api.deepgram.com", (socket, data) => {
     },
   });
 });
+import { startTestRuntime } from "../runtime/__tests__/runtime-request.js";
 import {
   actorIdentityHeaders,
   gatewayIdentityHeaders,
   upgradeHeaders,
   waitForClose,
 } from "../runtime/__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer } from "../runtime/http-server.js";
 
 type JsonFrame = Record<string, unknown>;
 
@@ -131,7 +131,7 @@ function closeClient(ws: WebSocket): void {
 useCompletedMigrations();
 
 describe("RuntimeHttpServer live voice WebSocket shell", () => {
-  let server: RuntimeHttpServer;
+  let server: Awaited<ReturnType<typeof startTestRuntime>>;
   let baseUrl: string;
   let wsBaseUrl: string;
   let clients: WebSocket[];
@@ -150,10 +150,9 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
     });
     audioChunks.length = 0;
     clients = [];
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    baseUrl = `http://127.0.0.1:${server.actualPort}`;
-    wsBaseUrl = `ws://127.0.0.1:${server.actualPort}`;
+    server = await startTestRuntime();
+    baseUrl = `http://127.0.0.1:${server.port}`;
+    wsBaseUrl = `ws://127.0.0.1:${server.port}`;
   });
 
   afterEach(async () => {

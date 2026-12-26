@@ -1400,17 +1400,6 @@ export function buildSchema(): Record<string, unknown> {
             },
           },
         },
-        post: {
-          summary: "Install desktop components",
-          operationId: "desktopSetupInstall",
-          security: [{ BearerAuth: [] }],
-          responses: {
-            "200": {
-              description:
-                "Current status of the shared background installation",
-            },
-          },
-        },
       },
       "/v1/desktop/stream": {
         get: {

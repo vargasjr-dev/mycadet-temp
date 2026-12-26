@@ -23,6 +23,7 @@ import { eq } from "drizzle-orm";
 import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
 import { recoverRestingTrustContext } from "../daemon/conversation-resting-trust.js";
+import { requestRuntime } from "../runtime/__tests__/runtime-request.js";
 import { buildAssistantEvent } from "../runtime/assistant-event.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import {
@@ -31,7 +32,6 @@ import {
   getCurrentSeq,
   stampAndBuffer,
 } from "../runtime/assistant-stream-state.js";
-import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { ROUTES } from "../runtime/routes/conversation-management-routes.js";
 import { handleHttpRoute } from "../runtime/routes/http-adapter.js";
 import { setConversationOriginChannelIfUnset } from "./conversation-crud.js";
@@ -484,8 +484,6 @@ const AUTH_HEADERS = {
 
 describe("SSE assistant-events endpoint", async () => {
   useCompletedMigrations();
-  let server: RuntimeHttpServer;
-  let port: number;
 
   beforeEach(() => {
     const db = getDb();
@@ -493,56 +491,37 @@ describe("SSE assistant-events endpoint", async () => {
     db.run("DELETE FROM conversations");
   });
 
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  async function stopServer(): Promise<void> {
-    await server?.stop();
-  }
-
   function eventsUrl(params = ""): string {
-    return `http://127.0.0.1:${port}/v1/events${params ? `?${params}` : ""}`;
+    return `/v1/events${params ? `?${params}` : ""}`;
   }
 
   // ── Auth ──────────────────────────────────────────────────────────────────
 
   test("401 when bearer token is missing", async () => {
-    await startServer();
-
-    const res = await fetch(eventsUrl("conversationKey=test-noauth"));
+    const res = await requestRuntime(eventsUrl("conversationKey=test-noauth"));
     expect(res.status).toBe(401);
     // Consume body to prevent resource leak
     await res.body?.cancel();
-
-    await stopServer();
   });
 
   test("401 when bearer token is wrong", async () => {
-    await startServer();
-
-    const res = await fetch(eventsUrl("conversationKey=test-badauth"), {
-      headers: { Authorization: "Bearer wrong-token" },
-    });
+    const res = await requestRuntime(
+      eventsUrl("conversationKey=test-badauth"),
+      {
+        headers: { Authorization: "Bearer wrong-token" },
+      },
+    );
     expect(res.status).toBe(401);
     await res.body?.cancel();
-
-    await stopServer();
   });
 
   // ── Validation ────────────────────────────────────────────────────────────
 
   test("200 when conversationKey is omitted (unfiltered subscription)", async () => {
-    await startServer();
-
-    const res = await fetch(eventsUrl(), { headers: AUTH_HEADERS });
+    const res = await requestRuntime(eventsUrl(), { headers: AUTH_HEADERS });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     await res.body?.cancel();
-
-    await stopServer();
   });
 
   // ── Happy path ────────────────────────────────────────────────────────────
