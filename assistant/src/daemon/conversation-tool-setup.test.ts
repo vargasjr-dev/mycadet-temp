@@ -1,3 +1,11 @@
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import {
+  getConversationToolSurface,
+  hashConversationToolSurface,
+} from "../persistence/conversation-tool-surface.js";
+import { getSqlite } from "../persistence/db-connection.js";
+useWorkspaceDatabase();
 import {
   afterAll,
   afterEach,
@@ -1827,41 +1835,6 @@ describe("createProxyApprovalCallback", () => {
 describe("Subagent tool gating", () => {
   // Controls the skill tools the projection reports per resolver call.
 
-  // Records every wire tool surface the resolver persists (conversation id +
-  // tool names + the hash it already knew), and lets a test make the write fail.
-  type RecordedSurface = {
-    tools: ToolDefinition[];
-    delegateIndependentTasks: boolean | null;
-  };
-  let recordedSurfaces: Array<{
-    conversationId: string;
-    toolNames: string[];
-    delegateIndependentTasks: boolean | null;
-    knownHash: string | undefined;
-  }> = [];
-  let recordSurfaceThrows: Error | null = null;
-  beforeAll(() => {
-    mock.module("../persistence/conversation-tool-surface.js", () => ({
-      recordConversationToolSurface: (
-        conversationId: string,
-        surface: RecordedSurface,
-        knownHash?: string,
-      ) => {
-        recordedSurfaces.push({
-          conversationId,
-          toolNames: surface.tools.map((t) => t.name),
-          delegateIndependentTasks: surface.delegateIndependentTasks,
-          knownHash,
-        });
-        if (recordSurfaceThrows) {
-          throw recordSurfaceThrows;
-        }
-        return `hash:${surface.tools.map((t) => t.name).join(",")}`;
-      },
-      hashConversationToolSurface: (surface: RecordedSurface) =>
-        `hash:${surface.tools.map((t) => t.name).join(",")}`,
-    }));
-  });
   const EMPTY_HISTORY: Message[] = [];
 
   function makeToolDef(name: string): ToolDefinition {
@@ -2790,8 +2763,16 @@ describe("Subagent tool gating", () => {
 
   describe("createResolveToolsCallback: wire tool surface record and replay", () => {
     beforeEach(() => {
-      recordedSurfaces = [];
-      recordSurfaceThrows = null;
+      getSqlite().exec("DELETE FROM conversation_tool_surfaces");
+      for (const id of [
+        "conv-live",
+        "conv-captured-on",
+        "conv-captured-off",
+        "conv-override",
+        "conv-unbuilt",
+      ]) {
+        seedHistory(id, []);
+      }
     });
 
     test("the resolver itself never records: out-of-band callers read it too", () => {
@@ -2803,7 +2784,9 @@ describe("Subagent tool gating", () => {
       // reads clientless; recording here would overwrite the sent surface.
       resolve(EMPTY_HISTORY);
 
-      expect(recordedSurfaces).toEqual([]);
+      expect(
+        getSqlite().query("select * from conversation_tool_surfaces").all(),
+      ).toEqual([]);
       expect(ctx.recordedToolSurfaceHash).toBeUndefined();
     });
 
@@ -2818,23 +2801,11 @@ describe("Subagent tool gating", () => {
       record(sent);
       record(sent);
 
-      // Every provider call records; the persistence layer dedupes on the hash
-      // handed back from the previous call.
-      expect(recordedSurfaces).toEqual([
-        {
-          conversationId: "conv-live",
-          toolNames: ["remember", "web_search"],
-          delegateIndependentTasks: true,
-          knownHash: undefined,
-        },
-        {
-          conversationId: "conv-live",
-          toolNames: ["remember", "web_search"],
-          delegateIndependentTasks: true,
-          knownHash: "hash:remember,web_search",
-        },
-      ]);
-      expect(ctx.recordedToolSurfaceHash).toBe("hash:remember,web_search");
+      const surface = { tools: sent, delegateIndependentTasks: true };
+      expect(getConversationToolSurface("conv-live")).toMatchObject(surface);
+      expect(ctx.recordedToolSurfaceHash).toBe(
+        hashConversationToolSurface(surface),
+      );
     });
 
     test("the recorder records the state the prompt build captured, never a re-derivation", () => {
@@ -2871,9 +2842,14 @@ describe("Subagent tool gating", () => {
       )(sent);
 
       expect(
-        recordedSurfaces.map((r) => [
-          r.conversationId,
-          r.delegateIndependentTasks,
+        [
+          "conv-captured-on",
+          "conv-captured-off",
+          "conv-override",
+          "conv-unbuilt",
+        ].map((id) => [
+          id,
+          getConversationToolSurface(id)?.delegateIndependentTasks,
         ]),
       ).toEqual([
         ["conv-captured-on", true],
@@ -2884,20 +2860,23 @@ describe("Subagent tool gating", () => {
     });
 
     test("a failed record is swallowed and still counts as recorded", () => {
-      recordSurfaceThrows = new Error("no such table");
       const record = createWireToolSurfaceRecorder(
         makeProjectionCtx({ conversationId: "conv-live" }),
       );
-
-      expect(() => record([makeToolDef("remember")])).not.toThrow();
-      record([makeToolDef("remember")]);
-
-      // The second call carries the hash from the failed first one, so a
-      // persistent failure is retried once per distinct surface, not per call.
-      expect(recordedSurfaces.map((r) => r.knownHash)).toEqual([
-        undefined,
-        "hash:remember",
-      ]);
+      const sent = [makeToolDef("remember")];
+      const db = getSqlite();
+      db.exec(
+        "CREATE TEMP TRIGGER block_surface BEFORE INSERT ON conversation_tool_surfaces BEGIN SELECT RAISE(ABORT,'failed');END",
+      );
+      try {
+        expect(() => record(sent)).not.toThrow();
+      } finally {
+        db.exec("DROP TRIGGER block_surface");
+      }
+      record(sent);
+      expect(getConversationToolSurface("conv-live")).toBeNull();
+      record([makeToolDef("other")]);
+      expect(getConversationToolSurface("conv-live")).toBeTruthy();
     });
 
     test("the recorder skips arrays that are not the conversation's own surface", () => {
@@ -2923,7 +2902,9 @@ describe("Subagent tool gating", () => {
         }),
       )(tools);
 
-      expect(recordedSurfaces).toEqual([]);
+      expect(
+        getSqlite().query("select * from conversation_tool_surfaces").all(),
+      ).toEqual([]);
     });
 
     test("replays wireToolReplay verbatim on the wire while execution still derives from the fork's own context", () => {

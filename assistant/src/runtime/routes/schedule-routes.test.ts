@@ -14,6 +14,7 @@ import {
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import type { AssistantEventEnvelope } from "../../api/index.js";
 import * as guardianReader from "../../contacts/guardian-delivery-reader.js";
 import { SYNC_TAGS } from "../../daemon/message-types/sync.js";
@@ -35,6 +36,10 @@ import {
 } from "../../persistence/lifecycle-quiesce.js";
 import { recordUsageEvent } from "../../persistence/llm-usage-store.js";
 import { rawRun } from "../../persistence/raw-query.js";
+import {
+  populateCacheAtBoot,
+  resetPluginCacheForTests,
+} from "../../plugins/mtime-cache.js";
 import { LEGACY_DEFER_CREATED_BY } from "../../schedule/defer-provenance.js";
 import { resolveDefaultScheduleInferenceProfile } from "../../schedule/inference-profile.js";
 import {
@@ -62,43 +67,6 @@ import {
   scheduleUsageSummarySchema,
 } from "./schedule-routes.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
-
-const getOrCreateCalls: Array<{
-  conversationId: string;
-  options?: Record<string, unknown>;
-}> = [];
-const processCalls: Array<Record<string, unknown>> = [];
-let fakeConversation: {
-  taskRunId?: string;
-  processMessage: (options: Record<string, unknown>) => Promise<string>;
-};
-
-function resetConversationMock() {
-  getOrCreateCalls.length = 0;
-  processCalls.length = 0;
-  fakeConversation = {
-    taskRunId: "stale-task-run",
-    async processMessage(options: Record<string, unknown>) {
-      processCalls.push(options);
-      return "message-id";
-    },
-  };
-}
-
-mock.module("../../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async (
-    conversationId: string,
-    options?: Record<string, unknown>,
-  ) => {
-    getOrCreateCalls.push({ conversationId, options });
-    return fakeConversation;
-  },
-}));
-
-import {
-  populateCacheAtBoot,
-  resetPluginCacheForTests,
-} from "../../plugins/mtime-cache.js";
 
 await initializeDb();
 
@@ -227,9 +195,9 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 }
 
 describe("schedule run-now trust propagation", () => {
+  const registry = useConversationRegistry();
   beforeEach(() => {
     clearTables();
-    resetConversationMock();
   });
 
   test("manual run-now executes plain schedules with guardian trust", async () => {
@@ -238,6 +206,25 @@ describe("schedule run-now trust propagation", () => {
       cronExpression: "* * * * *",
       message: "scan my inbox",
       syntax: "cron",
+      reuseConversation: true,
+    });
+    const { id } = createConversation("Previous schedule run");
+    await completeScheduleRun(await createScheduleRun(schedule.id, id), {
+      status: "ok",
+    });
+    const processCalls: unknown[] = [];
+    const trust: unknown[] = [];
+    const fakeConversation = registry.register(id, {
+      taskRunId: "stale-task-run",
+      isStale: () => false,
+      isProcessing: () => false,
+      setTrustContext(ctx) {
+        trust.push(ctx);
+      },
+      async processMessage(options) {
+        processCalls.push(options);
+        return "message-id";
+      },
     });
 
     const route = findRoute("schedules/:id/run", "POST");
@@ -248,14 +235,16 @@ describe("schedule run-now trust propagation", () => {
     );
 
     expect(result.schedules).toBeDefined();
-    expect(getOrCreateCalls).toHaveLength(1);
-    expect(getOrCreateCalls[0].options?.trustContext).toEqual({
+    expect(trust).toHaveLength(1);
+    expect(trust[0]).toEqual({
       sourceChannel: "cadet",
       trustClass: "guardian",
     });
     expect(processCalls).toHaveLength(1);
-    expect(processCalls[0].content).toBe("scan my inbox");
-    expect(processCalls[0].isInteractive).toBe(false);
+    expect(processCalls[0]).toMatchObject({
+      content: "scan my inbox",
+      isInteractive: false,
+    });
     expect(fakeConversation.taskRunId).toBeUndefined();
   });
 });

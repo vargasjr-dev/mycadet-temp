@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 
 import { ChannelReplyPayloadSchema } from "@mycadet/gateway-client";
 import { z } from "zod";
@@ -9,8 +17,14 @@ import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { REACTION_MESSAGE_KIND } from "../persistence/conversation-types.js";
+import { getDb } from "../persistence/db-connection.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import {
+  attachments,
+  channelOutboundPosts,
+  messageAttachments,
+} from "../persistence/schema/conversations.js";
 import { getObjectProperty } from "../util/object.js";
 import type { RuntimeAttachmentMetadata } from "./http-types.js";
 
@@ -37,16 +51,33 @@ function storedMessages() {
     >("SELECT id,metadata FROM messages")
     .all();
 }
-const attachmentsByMessageId = new Map<
-  string,
-  Array<{
+function attach(
+  messageId: string,
+  files: Array<{
     id: string;
-    originalFilename?: string;
-    mimeType?: string;
-    sizeBytes?: number;
-    kind?: string;
-  }>
->();
+    originalFilename: string;
+    mimeType: string;
+    sizeBytes: number;
+    kind: string;
+  }>,
+) {
+  for (const [position, file] of files.entries()) {
+    getDb()
+      .insert(attachments)
+      .values({ ...file, createdAt: Date.now(), dataBase64: "AA==" })
+      .run();
+    getDb()
+      .insert(messageAttachments)
+      .values({
+        id: crypto.randomUUID(),
+        attachmentId: file.id,
+        messageId,
+        position,
+        createdAt: Date.now(),
+      })
+      .run();
+  }
+}
 await initializeDb();
 function metadataWrites() {
   return getSqlite()
@@ -87,6 +118,7 @@ let renderedHistoryContent: RenderedHistoryStub = {
 const renderedHistoryContentQueue: RenderedHistoryStub[] = [];
 
 let deliveryFailAtIndex = -1;
+let releaseOnNextDelivery = false;
 
 const editCalls: { callbackUrl: string; target: Record<string, unknown> }[] =
   [];
@@ -98,6 +130,10 @@ useChannelDeliveries(
       deliveryCalls.length === deliveryFailAtIndex
     ) {
       throw new Error("Simulated delivery failure (502)");
+    }
+    if (releaseOnNextDelivery) {
+      unlock();
+      releaseOnNextDelivery = false;
     }
     deliveryCalls.push({ callbackUrl, payload });
     const queued = deliveryTsQueue.shift();
@@ -114,25 +150,34 @@ useChannelDeliveries(
   },
 );
 
-// The reconciler writes the outbound-posts index through delivery-crud;
-// observe each index write to interleave competing metadata changes.
-const recordedOutboundPosts: Array<Record<string, string>> = [];
-/** Runs after each index write: a seam to observe or interleave a deletion before the envelope stamp. */
-let onRecordOutboundPost: ((post: Record<string, string>) => void) | null =
-  null;
-mock.module("../persistence/delivery-crud.js", () => ({
-  recordOutboundPost: (post: Record<string, string>) => {
-    recordedOutboundPosts.push(post);
-    onRecordOutboundPost?.(post);
-  },
-}));
-
-mock.module("../persistence/attachments-store.js", () => ({
-  getAttachmentMetadataForMessage: (messageId: string) =>
-    attachmentsByMessageId.get(messageId) ?? [],
-  getFilePathForAttachment: () => null,
-}));
-
+function outboundPosts() {
+  return getDb().select().from(channelOutboundPosts).all();
+}
+let onRecordOutboundPost:
+  | ((post: { providerMessageId: string }) => void)
+  | null = null;
+beforeEach(() => {
+  const db = getSqlite();
+  const prepare = db.prepare.bind(db);
+  const observer = spyOn(db, "prepare").mockImplementation((sql, ...args) => {
+    if (
+      /^insert into "channel_outbound_posts"/i.test(sql) &&
+      onRecordOutboundPost
+    ) {
+      // The insert runs synchronously. Observe its committed row before reconciliation resumes.
+      queueMicrotask(() => {
+        const post = outboundPosts().at(-1);
+        if (post) {
+          onRecordOutboundPost?.(post);
+        }
+      });
+    }
+    return prepare(sql, ...args);
+  });
+  restoreObserver = () => observer.mockRestore();
+});
+let restoreObserver: (() => void) | undefined;
+afterEach(() => restoreObserver?.());
 /**
  * Renders keyed by a row's raw string content, consulted ahead of the queue.
  * The queue and the shared default are argument-blind, so a suite that mixes
@@ -192,12 +237,13 @@ describe("channel-reply-delivery", () => {
     deliveryCalls.length = 0;
     deliveryFailAtIndex = -1;
 
-    attachmentsByMessageId.clear();
+    getDb().delete(attachments).run();
 
     nextDeliveryTs = null;
     deliveryTsQueue.length = 0;
-    recordedOutboundPosts.length = 0;
+    getDb().delete(channelOutboundPosts).run();
     onRecordOutboundPost = null;
+    releaseOnNextDelivery = false;
     renderedHistoryContentQueue.length = 0;
     renderedHistoryContentByContent.clear();
     renderMetadataCalls.length = 0;
@@ -553,7 +599,7 @@ describe("channel-reply-delivery", () => {
         content: '[{"type":"text","text":"ignored"}]',
       },
     );
-    attachmentsByMessageId.set("msg-assistant", [
+    attach("msg-assistant", [
       {
         id: "att-2",
         originalFilename: "log.txt",
@@ -869,7 +915,7 @@ describe("channel-reply-delivery", () => {
         content: '[{"type":"text","text":"<no_response/>"}]',
       },
     );
-    attachmentsByMessageId.set("msg-current-silent", [
+    attach("msg-current-silent", [
       {
         id: "att-silent",
         originalFilename: "chart.png",
@@ -1236,7 +1282,7 @@ describe("channel-reply-delivery", () => {
       { id: "msg-old", role: "assistant", content: '"old reply"' },
       { id: "msg-new", role: "assistant", content: '"new reply"' },
     );
-    attachmentsByMessageId.set("msg-old", [
+    attach("msg-old", [
       {
         id: "att-old",
         originalFilename: "old.txt",
@@ -1245,7 +1291,7 @@ describe("channel-reply-delivery", () => {
         kind: "uploaded",
       },
     ]);
-    attachmentsByMessageId.set("msg-new", [
+    attach("msg-new", [
       {
         id: "att-new",
         originalFilename: "new.txt",
@@ -1391,8 +1437,8 @@ describe("channel-reply-delivery", () => {
       expect(envelope.threadId).toBeUndefined();
       // Slack's own field survived the stamp.
       expect(envelope.timestampTimezone).toBe("America/New_York");
-      expect(recordedOutboundPosts).toHaveLength(1);
-      expect(recordedOutboundPosts[0]).toMatchObject({
+      expect(outboundPosts()).toHaveLength(1);
+      expect(outboundPosts()[0]).toMatchObject({
         sourceChannel: "slack",
         externalChatId: "C123",
         providerMessageId: "1700000123.000456",
@@ -1452,7 +1498,7 @@ describe("channel-reply-delivery", () => {
       );
 
       expect(metadataWrites().length).toBe(0);
-      expect(recordedOutboundPosts.length).toBe(0);
+      expect(outboundPosts().length).toBe(0);
     });
 
     it("does NOT write again when the row already names the ts", async () => {
@@ -1492,7 +1538,7 @@ describe("channel-reply-delivery", () => {
       );
 
       expect(metadataWrites().length).toBe(0);
-      expect(recordedOutboundPosts.length).toBe(0);
+      expect(outboundPosts().length).toBe(0);
     });
 
     it("stamps a reply reserved with Slack's pre-send envelope and converges it onto the neutral one", async () => {
@@ -1533,8 +1579,8 @@ describe("channel-reply-delivery", () => {
         "assistant-presend",
       );
 
-      expect(recordedOutboundPosts).toHaveLength(1);
-      expect(recordedOutboundPosts[0]).toMatchObject({
+      expect(outboundPosts()).toHaveLength(1);
+      expect(outboundPosts()[0]).toMatchObject({
         sourceChannel: "slack",
         externalChatId: "C321",
         providerMessageId: "1700000321.000111",
@@ -1599,7 +1645,7 @@ describe("channel-reply-delivery", () => {
       );
 
       expect(metadataWrites().length).toBe(0);
-      expect(recordedOutboundPosts.length).toBe(0);
+      expect(outboundPosts().length).toBe(0);
     });
 
     it("records every segment of a split reply: the first as messageId, the rest as additional posts, all in the index", async () => {
@@ -1619,9 +1665,10 @@ describe("channel-reply-delivery", () => {
       const envelope = envelopeOf("msg-multi");
       expect(envelope.messageId).toBe("1700000500.000111");
       expect(envelope.additionalMessageIds).toEqual(["1700000500.000222"]);
-      expect(
-        recordedOutboundPosts.map((post) => post.providerMessageId),
-      ).toEqual(["1700000500.000111", "1700000500.000222"]);
+      expect(outboundPosts().map((post) => post.providerMessageId)).toEqual([
+        "1700000500.000111",
+        "1700000500.000222",
+      ]);
     });
 
     it("composes with caller-supplied onMessageTs without losing either side-effect", async () => {
@@ -1705,10 +1752,9 @@ describe("channel-reply-delivery", () => {
       // Exhaust the initial attempt plus every `withSqliteRetry` retry, so the
       // first segment's stamp is genuinely swallowed.
       onRecordOutboundPost = () => {
-        if (recordedOutboundPosts.length === 1) {
+        if (outboundPosts().length === 1) {
           lockWrites();
-        } else {
-          unlock();
+          releaseOnNextDelivery = true;
         }
       };
 
@@ -1724,9 +1770,10 @@ describe("channel-reply-delivery", () => {
       expect(envelopeOf("msg-lost").messageId).toBe("1700000900.000556");
       // Both posts still reached the index, which does not depend on the
       // envelope write.
-      expect(
-        recordedOutboundPosts.map((post) => post.providerMessageId),
-      ).toEqual(["1700000900.000555", "1700000900.000556"]);
+      expect(outboundPosts().map((post) => post.providerMessageId)).toEqual([
+        "1700000900.000555",
+        "1700000900.000556",
+      ]);
     });
 
     it("commits the reconciliation write before posting the next segment", async () => {

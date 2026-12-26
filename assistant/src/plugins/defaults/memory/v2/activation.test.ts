@@ -1,7 +1,10 @@
+import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
 import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../__tests__/helpers/embedding-requests.js";
+import { getOrCreateRerankBackend } from "./rerank-local.js";
+import { _resetRerankCacheForTests } from "./reranker.js";
 const embedCalls = useEmbeddingRequests({
   dimension: () => (state.dimensionAvailable ? 3 : 1),
 });
@@ -20,7 +23,7 @@ const embedCalls = useEmbeddingRequests({
  * Embedding and Qdrant requests use HTTP fixtures.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import {
@@ -92,11 +95,6 @@ class QdrantResponses {
 
 useQdrantRequests(new QdrantResponses());
 
-// Reranker mock — keeps the activation tests hermetic when rerank.enabled is
-// flipped on by an integration case. Tests stage `rerankState.scores` to
-// program the boost outcome. The activation pipeline now passes both the
-// user-channel and assistant-channel queries into a single rerank call, so
-// `rerankState.calls` records the full `queries` array per invocation.
 const rerankState: {
   scores: Map<string, number> | null;
   calls: Array<{ queries: string[]; candidates: string[] }>;
@@ -104,31 +102,6 @@ const rerankState: {
   scores: null,
   calls: [],
 };
-mock.module("./reranker.js", () => ({
-  rerankCandidates: async (
-    queries: readonly string[],
-    candidates: readonly string[],
-  ): Promise<Array<Map<string, number>>> => {
-    rerankState.calls.push({
-      queries: [...queries],
-      candidates: [...candidates],
-    });
-    return queries.map(() => {
-      if (rerankState.scores === null) {
-        return new Map();
-      }
-      const out = new Map<string, number>();
-      for (const slug of candidates) {
-        const v = rerankState.scores.get(slug);
-        if (v !== undefined) {
-          out.set(slug, v);
-        }
-      }
-      return out;
-    });
-  },
-  _resetRerankCacheForTests: () => {},
-}));
 
 // Static `import type` is fine — types erase, so they don't run module-init
 // code that would race the mocks above.
@@ -232,8 +205,28 @@ function stageHybridResponse(
   });
 }
 
-beforeEach(resetState);
-afterEach(resetState);
+let restoreWorker: (() => void) | undefined;
+beforeEach(() => {
+  resetState();
+  _resetRerankCacheForTests();
+  const dtype = AssistantConfigSchema.parse({}).memory.v2.rerank.dtype;
+  const worker = spyOn(
+    getOrCreateRerankBackend("test-model", dtype),
+    "score",
+  ).mockImplementation(async (queries, passages) => {
+    const slugs = passages.map((p) => p.split("\n")[0]);
+    rerankState.calls.push({
+      queries: [...new Set(queries)],
+      candidates: [...new Set(slugs)],
+    });
+    return slugs.map((slug) => rerankState.scores?.get(slug) ?? 0);
+  });
+  restoreWorker = () => worker.mockRestore();
+});
+afterEach(() => {
+  restoreWorker?.();
+  resetState();
+});
 
 // ---------------------------------------------------------------------------
 // selectCandidates
@@ -616,6 +609,9 @@ describe("computeOwnActivation", () => {
       ["lexical", 0.05],
       ["semantic", 0.95],
     ]);
+    for (const slug of rerankState.scores.keys()) {
+      seedConceptPage(slug, slug);
+    }
 
     const config = AssistantConfigSchema.parse({
       memory: {
@@ -687,6 +683,9 @@ describe("computeOwnActivation", () => {
       ["b", 0.5],
       ["c", 0.5],
     ]);
+    for (const slug of rerankState.scores.keys()) {
+      seedConceptPage(slug, slug);
+    }
 
     const config = AssistantConfigSchema.parse({
       memory: {
@@ -744,6 +743,9 @@ describe("computeOwnActivation", () => {
       ["winner", 0.5],
       ["loser", 0.5],
     ]);
+    for (const slug of rerankState.scores.keys()) {
+      seedConceptPage(slug, slug);
+    }
 
     const config = AssistantConfigSchema.parse({
       memory: {
@@ -815,6 +817,9 @@ describe("computeOwnActivation", () => {
     stageHybridResponse([{ slug: "a", denseScore: 0.4 }]); // assistant — fused 0.4
     stageHybridResponse([]); // now
     rerankState.scores = new Map([["a", 0.8]]);
+    for (const slug of rerankState.scores.keys()) {
+      seedConceptPage(slug, slug);
+    }
 
     const config = AssistantConfigSchema.parse({
       memory: {
