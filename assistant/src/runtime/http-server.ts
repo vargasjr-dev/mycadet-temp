@@ -5,10 +5,6 @@ import {
   activeMediaStreamSessions,
   MediaStreamCallSession,
 } from "../calls/media-stream-server.js";
-import {
-  handleStatusCallback,
-  handleVoiceWebhook,
-} from "../calls/twilio-routes.js";
 import { getRuntimeHttpPort, RUNTIME_HTTP_ADDRESS } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
 import {
@@ -46,18 +42,11 @@ import {
 } from "./middleware/auth.js";
 import { withRequestLogging } from "./middleware/request-logger.js";
 import {
-  cloneRequestWithBody,
-  GATEWAY_ONLY_BLOCKED_SUBPATHS,
-  GATEWAY_SUBPATH_MAP,
-  TWILIO_GATEWAY_WEBHOOK_RE,
-  TWILIO_WEBHOOK_RE,
-  validateTwilioWebhook,
-} from "./middleware/twilio-validation.js";
-import {
   dbMigrationUnavailableResponse,
   handleHealth,
   handleReadyz,
 } from "./routes/identity-routes.js";
+import { GONE_ROUTES } from "./routes/index.js";
 
 const log = getLogger("runtime-http");
 
@@ -511,11 +500,9 @@ export class RuntimeHttpServer {
       }
     }
 
-    // Twilio webhook endpoints — before auth check because Twilio
-    // webhook POSTs don't include bearer tokens.
-    const twilioResponse = await this.handleTwilioWebhook(req, path);
-    if (twilioResponse) {
-      return twilioResponse;
+    const gone = GONE_ROUTES.get(`${req.method} ${path}`);
+    if (gone) {
+      return httpError("GONE", gone, 410);
     }
 
     // Matching also accepts unversioned paths and trailing slashes. Only
@@ -658,50 +645,6 @@ export class RuntimeHttpServer {
       "desktop stream",
       () => ({ wsType: "desktop-stream" }) satisfies DesktopStreamWebSocketData,
     );
-  }
-
-  private async handleTwilioWebhook(
-    req: Request,
-    path: string,
-  ): Promise<Response | null> {
-    const twilioMatch = path.match(TWILIO_WEBHOOK_RE);
-    const gatewayTwilioMatch = !twilioMatch
-      ? path.match(TWILIO_GATEWAY_WEBHOOK_RE)
-      : null;
-    const resolvedTwilioSubpath = twilioMatch
-      ? twilioMatch[1]
-      : gatewayTwilioMatch
-        ? GATEWAY_SUBPATH_MAP[gatewayTwilioMatch[1]]
-        : null;
-    if (!resolvedTwilioSubpath || req.method !== "POST") {
-      return null;
-    }
-
-    const twilioSubpath = resolvedTwilioSubpath;
-
-    if (GATEWAY_ONLY_BLOCKED_SUBPATHS.has(twilioSubpath)) {
-      return httpError(
-        "GONE",
-        "Direct webhook access disabled. Use the gateway.",
-        410,
-      );
-    }
-
-    const validation = await validateTwilioWebhook(req);
-    if (validation instanceof Response) {
-      return validation;
-    }
-
-    const validatedReq = cloneRequestWithBody(req, validation.body);
-
-    if (twilioSubpath === "voice-webhook") {
-      return await handleVoiceWebhook(validatedReq);
-    }
-    if (twilioSubpath === "status") {
-      return await handleStatusCallback(validatedReq);
-    }
-
-    return null;
   }
 }
 

@@ -19,7 +19,10 @@ import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 // keys configured, no keychain access.
 useMemorySecureKeyMap();
 
-import { startTestRuntime } from "../__tests__/runtime-request.js";
+import {
+  requestRuntime,
+  startTestRuntime,
+} from "../__tests__/runtime-request.js";
 import { isPrivateAddress } from "./auth.js";
 
 // ---------------------------------------------------------------------------
@@ -41,10 +44,6 @@ const GATEWAY_AUTH_HEADERS = {
   "x-cadet-principal-type": "svc_gateway",
   "x-cadet-scope-profile": "gateway_ingress_v1",
 };
-
-function makeFormBody(params: Record<string, string>): string {
-  return new URLSearchParams(params).toString();
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -130,65 +129,58 @@ describe("gateway-only ingress enforcement", () => {
     });
   });
 
-  // ── Direct Twilio webhook routes blocked in gateway_only mode ──────
-
-  describe("direct webhook routes are blocked", () => {
-    test("POST /webhooks/twilio/voice returns 410", async () => {
-      const res = await fetch(
-        `http://127.0.0.1:${port}/webhooks/twilio/voice`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: makeFormBody({ CallSid: "CA123", AccountSid: "AC_test" }),
+  describe("Twilio webhook ingress", () => {
+    test.each([
+      "/webhooks/twilio/voice",
+      "/webhooks/twilio/status",
+      "/v1/calls/twilio/voice-webhook",
+      "/v1/calls/twilio/status",
+    ])("POST %s directs callers to the gateway", async (path) => {
+      const response = await requestRuntime(path, {
+        method: "POST",
+        body: new URLSearchParams({
+          CallSid: "CA123",
+          CallStatus: "completed",
+        }),
+      });
+      expect(response.status).toBe(410);
+      expect(await response.json()).toMatchObject({
+        error: {
+          code: "GONE",
+          message: "Direct webhook access disabled. Use the gateway.",
         },
-      );
-      expect(res.status).toBe(410);
-      const body = errorResponseSchema.parse(await res.json());
-      expect(body.error.code).toBe("GONE");
-      expect(body.error.message).toContain("Direct webhook access disabled");
+      });
     });
 
-    test("POST /webhooks/twilio/status returns 410", async () => {
-      const res = await fetch(
-        `http://127.0.0.1:${port}/webhooks/twilio/status`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: makeFormBody({ CallSid: "CA123", CallStatus: "completed" }),
-        },
+    test("unknown callbacks use normal authentication and routing", async () => {
+      const path = "/v1/calls/twilio/unknown";
+      expect((await requestRuntime(path, { method: "POST" })).status).toBe(401);
+      expect(
+        (await requestRuntime(path, { method: "POST", headers: AUTH_HEADERS }))
+          .status,
+      ).toBe(404);
+      expect((await requestRuntime("/webhooks/twilio/status")).status).toBe(
+        401,
       );
-      expect(res.status).toBe(410);
-      const body = errorResponseSchema.parse(await res.json());
-      expect(body.error.code).toBe("GONE");
     });
 
-    test("POST /v1/calls/twilio/voice-webhook returns 410", async () => {
-      const res = await fetch(
-        `http://127.0.0.1:${port}/v1/calls/twilio/voice-webhook`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: makeFormBody({ CallSid: "CA123" }),
-        },
-      );
-      expect(res.status).toBe(410);
-      const body = errorResponseSchema.parse(await res.json());
-      expect(body.error.code).toBe("GONE");
-    });
-
-    test("POST /v1/calls/twilio/status returns 410", async () => {
-      const res = await fetch(
-        `http://127.0.0.1:${port}/v1/calls/twilio/status`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: makeFormBody({ CallSid: "CA123", CallStatus: "completed" }),
-        },
-      );
-      expect(res.status).toBe(410);
-      const body = errorResponseSchema.parse(await res.json());
-      expect(body.error.code).toBe("GONE");
-    });
+    test.each(["voice-webhook", "status"])(
+      "internal %s requires the gateway identity",
+      async (endpoint) => {
+        const path = `/v1/internal/twilio/${endpoint}`;
+        expect((await requestRuntime(path, { method: "POST" })).status).toBe(
+          401,
+        );
+        expect(
+          (
+            await requestRuntime(path, {
+              method: "POST",
+              headers: AUTH_HEADERS,
+            })
+          ).status,
+        ).toBe(403);
+      },
+    );
   });
 
   // ── Internal forwarding routes still work ─────

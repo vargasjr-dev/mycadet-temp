@@ -3,7 +3,7 @@
  *
  * Tests handler-level behavior by calling route handlers directly (not via HTTP
  * server). Gateway-only blocking of direct webhook routes is covered in the
- * dedicated `gateway-only-enforcement.test.ts` suite.
+ * `runtime/middleware/auth.test.ts` suite.
  *
  * Tests:
  * - Duplicate callback replay (idempotency)
@@ -67,9 +67,8 @@ import {
   updateCallSession,
 } from "./call-store.js";
 import {
+  handleInternalStatusCallback,
   handleInternalVoiceWebhook,
-  handleStatusCallback,
-  handleVoiceWebhook,
 } from "./twilio-routes.js";
 
 const cesSession = startTestCesRecordServer();
@@ -128,34 +127,21 @@ function createTestSession(
   return session;
 }
 
-function makeStatusRequest(params: Record<string, string>): Request {
-  return new Request("http://127.0.0.1/v1/calls/twilio/status", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(params).toString(),
-  });
+async function forwardStatus(params: Record<string, string>) {
+  return handleInternalStatusCallback({ body: { params } });
 }
 
-function makeVoiceRequest(
-  sessionId: string,
-  params: Record<string, string>,
-): Request {
-  return new Request(
-    `http://127.0.0.1/v1/calls/twilio/voice-webhook?callSessionId=${sessionId}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(params).toString(),
+function makeVoiceRequest(sessionId: string, params: Record<string, string>) {
+  return {
+    body: {
+      params,
+      originalUrl: `https://ingress.example.com/webhooks/twilio/voice?callSessionId=${sessionId}`,
     },
-  );
+  };
 }
 
-function makeInboundVoiceRequest(params: Record<string, string>): Request {
-  return new Request("http://127.0.0.1/v1/calls/twilio/voice-webhook", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(params).toString(),
-  });
+function makeInboundVoiceRequest(params: Record<string, string>) {
+  return { body: { params } };
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────
@@ -250,8 +236,6 @@ describe("twilio webhook routes", () => {
   });
 
   // ── Callback idempotency / replay tests ───────────────────────────
-  // These call handleStatusCallback directly (bypassing the HTTP server)
-  // since direct routes are blocked by gateway-only mode.
 
   describe("callback idempotency", () => {
     test("replaying the same status callback does not create duplicate events", async () => {
@@ -263,12 +247,12 @@ describe("twilio webhook routes", () => {
       };
 
       // First callback — should process
-      const res1 = await handleStatusCallback(makeStatusRequest(params));
-      expect(res1.status).toBe(200);
+      const res1 = await forwardStatus(params);
+      expect(res1.body).toBeNull();
 
       // Second callback (replay) — should return 200 but not create new events
-      const res2 = await handleStatusCallback(makeStatusRequest(params));
-      expect(res2.status).toBe(200);
+      const res2 = await forwardStatus(params);
+      expect(res2.body).toBeNull();
 
       // Verify only one event was recorded
       const events = getCallEvents(session.id);
@@ -282,22 +266,18 @@ describe("twilio webhook routes", () => {
       const session = createTestSession("conv-idem-2", "CA_idem_2");
 
       // First: ringing
-      await handleStatusCallback(
-        makeStatusRequest({
-          CallSid: "CA_idem_2",
-          CallStatus: "ringing",
-          Timestamp: "T1",
-        }),
-      );
+      await forwardStatus({
+        CallSid: "CA_idem_2",
+        CallStatus: "ringing",
+        Timestamp: "T1",
+      });
 
       // Second: in-progress (different status)
-      await handleStatusCallback(
-        makeStatusRequest({
-          CallSid: "CA_idem_2",
-          CallStatus: "in-progress",
-          Timestamp: "T2",
-        }),
-      );
+      await forwardStatus({
+        CallSid: "CA_idem_2",
+        CallStatus: "in-progress",
+        Timestamp: "T2",
+      });
 
       const events = getCallEvents(session.id);
       expect(events.length).toBe(2);
@@ -312,9 +292,9 @@ describe("twilio webhook routes", () => {
       };
 
       // Process three times
-      await handleStatusCallback(makeStatusRequest(params));
-      await handleStatusCallback(makeStatusRequest(params));
-      await handleStatusCallback(makeStatusRequest(params));
+      await forwardStatus(params);
+      await forwardStatus(params);
+      await forwardStatus(params);
 
       const events = getCallEvents(session.id);
       const endedEvents = events.filter((e) => e.eventType === "call_ended");
@@ -323,10 +303,9 @@ describe("twilio webhook routes", () => {
   });
 
   // ── Unknown status + malformed payload tests ──────────────────────
-  // Call handleStatusCallback directly since direct routes are blocked.
 
   describe("unknown status and malformed payloads", () => {
-    test("unknown Twilio status returns 200 but does not record event", async () => {
+    test("unknown Twilio status returns an empty response without recording an event", async () => {
       const session = createTestSession("conv-unknown-1", "CA_unknown_1");
       const params = {
         CallSid: "CA_unknown_1",
@@ -334,36 +313,32 @@ describe("twilio webhook routes", () => {
         Timestamp: "T1",
       };
 
-      const res = await handleStatusCallback(makeStatusRequest(params));
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
 
       const events = getCallEvents(session.id);
       expect(events.length).toBe(0);
     });
 
-    test("missing CallSid returns 200 (graceful handling)", async () => {
-      const res = await handleStatusCallback(
-        makeStatusRequest({ CallStatus: "completed" }),
-      );
-      expect(res.status).toBe(200);
+    test("missing CallSid returns an empty response (graceful handling)", async () => {
+      const res = await forwardStatus({ CallStatus: "completed" });
+      expect(res.body).toBeNull();
     });
 
-    test("missing CallStatus returns 200 (graceful handling)", async () => {
-      const res = await handleStatusCallback(
-        makeStatusRequest({ CallSid: "CA_no_status" }),
-      );
-      expect(res.status).toBe(200);
+    test("missing CallStatus returns an empty response (graceful handling)", async () => {
+      const res = await forwardStatus({ CallSid: "CA_no_status" });
+      expect(res.body).toBeNull();
     });
 
-    test("CallSid not matching any session returns 200 without error", async () => {
+    test("CallSid not matching any session returns an empty response without error", async () => {
       const params = {
         CallSid: "CA_nonexistent_session",
         CallStatus: "completed",
         Timestamp: "T1",
       };
 
-      const res = await handleStatusCallback(makeStatusRequest(params));
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
     });
   });
 
@@ -373,19 +348,14 @@ describe("twilio webhook routes", () => {
         "conv-status-init-1",
         "CA_status_init_1",
       );
-      const params = new URLSearchParams({
+      const params = {
         CallSid: "CA_status_init_1",
         CallStatus: "initiated",
         Timestamp: "2025-01-21T10:00:00Z",
-      });
+      };
 
-      const req = new Request("http://127.0.0.1/v1/calls/twilio/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-      });
-      const res = await handleStatusCallback(req);
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
 
       const updated = getCallSession(session.id);
       expect(updated).not.toBeNull();
@@ -401,19 +371,14 @@ describe("twilio webhook routes", () => {
         "conv-status-answered-1",
         "CA_status_answered_1",
       );
-      const params = new URLSearchParams({
+      const params = {
         CallSid: "CA_status_answered_1",
         CallStatus: "answered",
         Timestamp: "2025-01-21T10:05:00Z",
-      });
+      };
 
-      const req = new Request("http://127.0.0.1/v1/calls/twilio/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-      });
-      const res = await handleStatusCallback(req);
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
 
       const updated = getCallSession(session.id);
       expect(updated).not.toBeNull();
@@ -438,24 +403,19 @@ describe("twilio webhook routes", () => {
         status: "in_progress",
         startedAt: Date.now() - 20_000,
       });
-      const params = new URLSearchParams({
+      const params = {
         CallSid: "CA_status_complete_1",
         CallStatus: "completed",
         Timestamp: "2025-01-21T10:10:00Z",
-      });
+      };
 
       let fired = 0;
       registerCallCompletionNotifier("conv-status-complete-1", () => {
         fired += 1;
       });
 
-      const req = new Request("http://127.0.0.1/v1/calls/twilio/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-      });
-      const res = await handleStatusCallback(req);
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
 
       const updated = getCallSession(session.id);
       expect(updated).not.toBeNull();
@@ -488,18 +448,13 @@ describe("twilio webhook routes", () => {
         },
       );
 
-      const params = new URLSearchParams({
+      const params = {
         CallSid: "CA_status_lease_fail",
         CallStatus: "completed",
         Timestamp: "2025-01-21T10:12:00Z",
-      });
-      const req = new Request("http://127.0.0.1/v1/calls/twilio/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-      });
+      };
 
-      await expect(handleStatusCallback(req)).rejects.toThrow(
+      await expect(forwardStatus(params)).rejects.toThrow(
         "Simulated recordCallEvent failure",
       );
 
@@ -527,24 +482,19 @@ describe("twilio webhook routes", () => {
         startedAt: Date.now() - 20_000,
         endedAt: Date.now() - 5_000,
       });
-      const params = new URLSearchParams({
+      const params = {
         CallSid: "CA_status_complete_2",
         CallStatus: "completed",
         Timestamp: "2025-01-21T10:15:00Z",
-      });
+      };
 
       let fired = 0;
       registerCallCompletionNotifier("conv-status-complete-2", () => {
         fired += 1;
       });
 
-      const req = new Request("http://127.0.0.1/v1/calls/twilio/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: params.toString(),
-      });
-      const res = await handleStatusCallback(req);
-      expect(res.status).toBe(200);
+      const res = await forwardStatus(params);
+      expect(res.body).toBeNull();
       expect(fired).toBe(0);
 
       unregisterCallCompletionNotifier("conv-status-complete-2");
@@ -552,17 +502,16 @@ describe("twilio webhook routes", () => {
   });
 
   // ── TwiML stream URL generation ─────────────────────────────────────
-  // Call handleVoiceWebhook directly since direct routes are blocked.
 
   describe("voice webhook TwiML stream URL", () => {
     test("TwiML stream URL uses placeholder for gateway resolution", async () => {
       const session = createTestSession("conv-twiml-1", "CA_twiml_1");
       const req = makeVoiceRequest(session.id, { CallSid: "CA_twiml_1" });
 
-      const res = await handleVoiceWebhook(req);
+      const res = await handleInternalVoiceWebhook(req);
 
-      expect(res.status).toBe(200);
-      const twiml = await res.text();
+      expect(res.headers["Content-Type"]).toBe("text/xml");
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain(
         `wss://__CADET_PUBLIC_BASE_URL__/webhooks/twilio/media-stream/${session.id}`,
       );
@@ -576,16 +525,15 @@ describe("twilio webhook routes", () => {
       );
       const req = makeVoiceRequest(session.id, { CallSid: "CA_twiml_3" });
 
-      const res = await handleVoiceWebhook(req);
+      const res = await handleInternalVoiceWebhook(req);
 
-      expect(res.status).toBe(200);
-      const twiml = await res.text();
+      expect(res.headers["Content-Type"]).toBe("text/xml");
+      const twiml = z.string().parse(res.body);
       expect(twiml).not.toContain("welcomeGreeting=");
     });
   });
 
   // ── Handler-level idempotency concurrency tests ─────────────────
-  // Call handleStatusCallback directly since direct routes are blocked.
 
   describe("handler-level idempotency concurrency", () => {
     test("two concurrent identical status callbacks produce exactly one event", async () => {
@@ -598,13 +546,13 @@ describe("twilio webhook routes", () => {
 
       // Fire two identical callbacks concurrently
       const [res1, res2] = await Promise.all([
-        handleStatusCallback(makeStatusRequest(params)),
-        handleStatusCallback(makeStatusRequest(params)),
+        forwardStatus(params),
+        forwardStatus(params),
       ]);
 
       // Both should return 200 (one processes, one is deduplicated)
-      expect(res1.status).toBe(200);
-      expect(res2.status).toBe(200);
+      expect(res1.body).toBeNull();
+      expect(res2.body).toBeNull();
 
       // Only one event should be recorded despite two concurrent requests
       const events = getCallEvents(session.id);
@@ -624,14 +572,14 @@ describe("twilio webhook routes", () => {
 
       // Fire three identical callbacks concurrently
       const [res1, res2, res3] = await Promise.all([
-        handleStatusCallback(makeStatusRequest(params)),
-        handleStatusCallback(makeStatusRequest(params)),
-        handleStatusCallback(makeStatusRequest(params)),
+        forwardStatus(params),
+        forwardStatus(params),
+        forwardStatus(params),
       ]);
 
-      expect(res1.status).toBe(200);
-      expect(res2.status).toBe(200);
-      expect(res3.status).toBe(200);
+      expect(res1.body).toBeNull();
+      expect(res2.body).toBeNull();
+      expect(res3.body).toBeNull();
 
       const events = getCallEvents(session.id);
       const endedEvents = events.filter((e) => e.eventType === "call_ended");
@@ -664,13 +612,10 @@ describe("twilio webhook routes", () => {
         },
       );
 
-      // Call handleStatusCallback directly so we can catch the re-thrown error
-      const directReq = makeStatusRequest(params);
-
       // The handler should claim → throw in recordCallEvent → catch releases claim → re-throw
       let handlerThrew = false;
       try {
-        await handleStatusCallback(directReq);
+        await forwardStatus(params);
       } catch (err) {
         handlerThrew = true;
         expect(err).toHaveProperty("message", "Simulated side-effect failure");
@@ -682,8 +627,8 @@ describe("twilio webhook routes", () => {
       expect(eventsAfterFailure.length).toBe(0);
 
       // Retry — should succeed because the catch block released the claim
-      const retryRes = await handleStatusCallback(makeStatusRequest(params));
-      expect(retryRes.status).toBe(200);
+      const retryRes = await forwardStatus(params);
+      expect(retryRes.body).toBeNull();
 
       // Now exactly one event should exist from the successful retry
       const eventsAfterRetry = getCallEvents(session.id);
@@ -702,8 +647,8 @@ describe("twilio webhook routes", () => {
       };
 
       // First request processes successfully and finalizes the claim
-      const res1 = await handleStatusCallback(makeStatusRequest(params));
-      expect(res1.status).toBe(200);
+      const res1 = await forwardStatus(params);
+      expect(res1.body).toBeNull();
 
       const events1 = getCallEvents(session.id);
       expect(events1.filter((e) => e.eventType === "call_ended").length).toBe(
@@ -711,8 +656,8 @@ describe("twilio webhook routes", () => {
       );
 
       // Second request (retry) — should be deduplicated, no new events
-      const res2 = await handleStatusCallback(makeStatusRequest(params));
-      expect(res2.status).toBe(200);
+      const res2 = await forwardStatus(params);
+      expect(res2.body).toBeNull();
 
       const events2 = getCallEvents(session.id);
       expect(events2.filter((e) => e.eventType === "call_ended").length).toBe(
@@ -733,10 +678,10 @@ describe("twilio webhook routes", () => {
         To: "+14155550111",
       });
 
-      const res = await handleVoiceWebhook(req);
+      const res = await handleInternalVoiceWebhook(req);
 
-      expect(res.status).toBe(200);
-      const twiml = await res.text();
+      expect(res.headers["Content-Type"]).toBe("text/xml");
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain("<Stream");
       expect(twiml).toContain('<Parameter name="callSessionId"');
 
@@ -756,15 +701,19 @@ describe("twilio webhook routes", () => {
       };
 
       // First call — creates the session
-      const res1 = await handleVoiceWebhook(makeInboundVoiceRequest(params));
-      expect(res1.status).toBe(200);
+      const res1 = await handleInternalVoiceWebhook(
+        makeInboundVoiceRequest(params),
+      );
+      expect(res1.headers["Content-Type"]).toBe("text/xml");
 
       const session1 = getCallSessionByCallSid("CA_inbound_replay_1");
       expect(session1).not.toBeNull();
 
       // Second call (replay) — reuses the same session
-      const res2 = await handleVoiceWebhook(makeInboundVoiceRequest(params));
-      expect(res2.status).toBe(200);
+      const res2 = await handleInternalVoiceWebhook(
+        makeInboundVoiceRequest(params),
+      );
+      expect(res2.headers["Content-Type"]).toBe("text/xml");
 
       const session2 = getCallSessionByCallSid("CA_inbound_replay_1");
       expect(session2).not.toBeNull();
@@ -777,8 +726,9 @@ describe("twilio webhook routes", () => {
         To: "+14155550111",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(400);
+      await expect(handleInternalVoiceWebhook(req)).rejects.toMatchObject({
+        statusCode: 400,
+      });
     });
 
     test("inbound webhook creates session with internal scope assistantId", async () => {
@@ -788,9 +738,9 @@ describe("twilio webhook routes", () => {
         To: "+14155550111",
       });
 
-      const res = await handleVoiceWebhook(req);
+      const res = await handleInternalVoiceWebhook(req);
 
-      expect(res.status).toBe(200);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
       const session = getCallSessionByCallSid("CA_inbound_assist_1");
       expect(session).not.toBeNull();
       // Session was created for the inbound call.
@@ -806,10 +756,10 @@ describe("twilio webhook routes", () => {
         CallSid: "CA_outbound_compat_1",
       });
 
-      const res = await handleVoiceWebhook(req);
+      const res = await handleInternalVoiceWebhook(req);
 
-      expect(res.status).toBe(200);
-      const twiml = await res.text();
+      expect(res.headers["Content-Type"]).toBe("text/xml");
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain("<Stream");
       expect(twiml).toContain(`/webhooks/twilio/media-stream/${session.id}`);
     });
@@ -837,10 +787,10 @@ describe("twilio webhook routes", () => {
           CallSid: `CA_stt_${provider}_1`,
         });
 
-        const res = await handleVoiceWebhook(req);
-        expect(res.status).toBe(200);
+        const res = await handleInternalVoiceWebhook(req);
+        expect(res.headers["Content-Type"]).toBe("text/xml");
 
-        const twiml = await res.text();
+        const twiml = z.string().parse(res.body);
         expect(twiml).toContain("<Stream");
         expect(twiml).not.toContain("transcriptionProvider=");
         // callSessionId is in the URL path, not as a query param
@@ -857,10 +807,10 @@ describe("twilio webhook routes", () => {
           To: "+14155550111",
         });
 
-        const res = await handleVoiceWebhook(req);
-        expect(res.status).toBe(200);
+        const res = await handleInternalVoiceWebhook(req);
+        expect(res.headers["Content-Type"]).toBe("text/xml");
 
-        const twiml = await res.text();
+        const twiml = z.string().parse(res.body);
         expect(twiml).toContain("<Stream");
         expect(twiml).not.toContain("transcriptionProvider=");
       });
@@ -872,10 +822,10 @@ describe("twilio webhook routes", () => {
         CallSid: "CA_stt_token_1",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(200);
+      const res = await handleInternalVoiceWebhook(req);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
 
-      const twiml = await res.text();
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain('<Parameter name="token"');
       expect(twiml).toContain('<Parameter name="callSessionId"');
     });
@@ -896,9 +846,9 @@ describe("twilio webhook routes", () => {
         To: "+14155550111",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(200);
-      expect(await res.text()).toContain("<Stream");
+      const res = await handleInternalVoiceWebhook(req);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
+      expect(z.string().parse(res.body)).toContain("<Stream");
 
       // Routing and its inputs are resolved at stream start, not TwiML time.
       expect(gateway.callCount("get_channel_admission_policy")).toBe(0);
@@ -922,10 +872,10 @@ describe("twilio webhook routes", () => {
         To: "+14155550111",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(200);
+      const res = await handleInternalVoiceWebhook(req);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
 
-      const twiml = await res.text();
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain("<Say>");
       expect(twiml).toContain("<Hangup/>");
       expect(twiml).toContain("speech-to-text provider");
@@ -961,10 +911,10 @@ describe("twilio webhook routes", () => {
         CallSid: "CA_preflight_out_1",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(200);
+      const res = await handleInternalVoiceWebhook(req);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
 
-      const twiml = await res.text();
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain("<Say>");
       expect(twiml).toContain("<Hangup/>");
       expect(twiml).not.toContain("<Stream");
@@ -986,10 +936,10 @@ describe("twilio webhook routes", () => {
         CallSid: "CA_preflight_ready_1",
       });
 
-      const res = await handleVoiceWebhook(req);
-      expect(res.status).toBe(200);
+      const res = await handleInternalVoiceWebhook(req);
+      expect(res.headers["Content-Type"]).toBe("text/xml");
 
-      const twiml = await res.text();
+      const twiml = z.string().parse(res.body);
       expect(twiml).toContain("<Stream");
       expect(twiml).not.toContain("<Say>");
 
