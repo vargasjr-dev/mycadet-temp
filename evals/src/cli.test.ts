@@ -22,13 +22,13 @@ test("invoking evals without a verb shows help", () => {
 test("unsupported verbs and options fail", () => {
   expect(evals("unknown").status).toBe(1);
   expect(evals("run", "--source", ".").status).toBe(1);
-  expect(evals("run", "one", "two").status).toBe(1);
+  expect(evals("run", "greeting").status).toBe(1);
 });
 
-test("an unknown scenario fails before starting a world", () => {
-  const result = evals("run", "missing-id");
+test("a filter with no matches fails before starting a world", () => {
+  const result = evals("run", "--filter", "missing-id");
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain('Unknown scenario "missing-id"');
+  expect(result.stderr).toContain('No scenario IDs match "missing-id"');
   expect(result.stdout).toBe("");
 });
 
@@ -40,4 +40,17 @@ test("world selection defaults to bare and rejects unknown worlds", () => {
     expect(evals("run", "--world", world, "--help").status).toBe(0);
   }
   expect(evals("run", "--world", "other").status).toBe(1);
+});
+
+test("accepts only one profile and checks Opus prerequisites before hatch", () => {
+  expect(evals("run", "--profile", "typo").stderr).toContain("Unknown profile");
+  expect(
+    evals("run", "--profile", "opus-5.6", "--profile", "ollama-qwen").stderr,
+  ).toContain("only one profile");
+  expect(evals("run", "--profile", "opus-5.6").stderr).toContain(
+    "ANTHROPIC_API_KEY",
+  );
+  expect(
+    evals("run", "--profile", "opus-5.6", "--world", "firecracker").stderr,
+  ).toContain("offline");
 });

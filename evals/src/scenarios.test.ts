@@ -18,8 +18,14 @@ test("discovers YAML in filename order and rejects ambiguous or unsafe ids", asy
       { id: "a", prompt: "Hello" },
     ]);
     await expect(loadScenarios(dir, "0002-a.yaml")).rejects.toThrow(
-      "Unknown scenario",
+      "No scenario IDs match",
     );
+    await add("0004-ab.yaml", "ab");
+    expect((await loadScenarios(dir, "A")).map((s) => s.id)).toEqual([
+      "a",
+      "ab",
+    ]);
+    await expect(loadScenarios(dir, " ")).rejects.toThrow("empty");
     await add("0003-c.yaml", "a");
     await expect(loadScenarios(dir, "a")).rejects.toThrow("Duplicate");
     await expect(loadScenarios(dir)).rejects.toThrow("Duplicate");

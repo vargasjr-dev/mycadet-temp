@@ -6,12 +6,14 @@ const exec = promisify(execFile);
 export interface CadetProfile {
   id: string;
   model: string;
+  provider: "ollama" | "anthropic";
   setup(cleanup: AsyncDisposableStack): Promise<string[]>;
 }
 
 export const qwen: CadetProfile = {
   id: "ollama-qwen",
   model: "qwen3.5:4b",
+  provider: "ollama",
   async setup(cleanup) {
     const docker = async (...args: string[]) =>
       (await exec("docker", args, { timeout: 1_800_000 })).stdout.trim();
@@ -69,3 +71,14 @@ export const qwen: CadetProfile = {
     ];
   },
 };
+
+export const opus: CadetProfile = {
+  id: "opus-5.6",
+  model: "claude-opus-5-6",
+  provider: "anthropic",
+  async setup() {
+    return ["--remote", "docker"];
+  },
+};
+
+export const profiles = [qwen, opus];
