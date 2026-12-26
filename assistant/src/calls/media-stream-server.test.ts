@@ -1,3 +1,18 @@
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+useGuardianDeliveryRequests(() => [
+  {
+    contactId: "guardian",
+    channelType: "cadet",
+    status: "active",
+    address: "guardian",
+    principalId: "guardian",
+    displayName: "Alex",
+  },
+]);
 import { eq } from "drizzle-orm";
 
 import { _internal as grants } from "../approvals/scoped-approval-grants.js";
@@ -267,38 +282,13 @@ mock.module("./call-speech-output.js", () => ({
 // CallSetupFlow (and, for name capture, a real GuardianWaitController).
 import { setConfig } from "../__tests__/helpers/set-config.js";
 const verify = "verification_sessions_validate_consume";
-// Guardian access-request notifier (name-capture sub-flow).
-type MockNotifyResult =
-  | { notified: true; created: boolean; requestId: string }
-  | { notified: false; reason: string };
-let mockNotifyResult: MockNotifyResult = {
-  notified: true,
-  created: true,
-  requestId: "req-1",
-};
-const mockNotifyGuardianOfAccessRequest = jest.fn(async () => mockNotifyResult);
-mock.module("../runtime/access-request-helper.js", () => ({
-  notifyGuardianOfAccessRequest: mockNotifyGuardianOfAccessRequest,
-}));
-
 // Gateway guardian-request client polled by the guardian wait controller.
 const guardianRequests = useGuardianRequests();
-function seedAccessRequest(status: "pending" | "approved" | "denied") {
-  guardianRequests.seedRequest({ id: "req-1", kind: "access_request", status });
+function decideAccessRequest(status: "approved" | "denied") {
+  const [request] = guardianRequests.requests.values();
+  expect(request.status).toBe("pending");
+  guardianRequests.seedRequest({ ...request, status });
 }
-// Wait-state helpers: no heartbeats in tests; capture callback handoffs.
-const mockEmitCallbackHandoff = jest.fn(
-  (args: { callbackHandoffNotified: boolean }) => ({
-    callbackHandoffNotified: args.callbackHandoffNotified,
-    notified: false,
-  }),
-);
-mock.module("./access-request-wait.js", () => ({
-  classifyWaitUtterance: jest.fn(() => "neutral"),
-  scheduleNextHeartbeat: jest.fn(() => null),
-  emitAccessRequestCallbackHandoff: mockEmitCallbackHandoff,
-}));
-
 // ---------------------------------------------------------------------------
 // Now import the module under test.
 // ---------------------------------------------------------------------------
@@ -486,9 +476,7 @@ beforeEach(() => {
       result: "redeemed",
     },
   });
-  mockNotifyGuardianOfAccessRequest.mockClear();
-  mockNotifyResult = { notified: true, created: true, requestId: "req-1" };
-  mockEmitCallbackHandoff.mockClear();
+  clearSignals();
   setConfig("calls", {
     userConsultTimeoutSeconds: 1,
     accessRequestPollIntervalMs: 50,
@@ -2422,13 +2410,12 @@ describe("setup flows over the media-stream transport", () => {
       );
       expect(session.getSetupFlow()?.getState()).toBe("capturing_name");
 
-      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
-      expect(mockNotifyGuardianOfAccessRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ actorDisplayName: "Casey Example" }),
-      );
+      expect(
+        [...guardianRequests.requests.values()][0]?.questionText,
+      ).toContain("Casey Example");
       // The transcript notifier fires for caller turns during setup.
       expect(transcripts).toContainEqual([
         "conv-call-name-ok",
@@ -2450,7 +2437,7 @@ describe("setup flows over the media-stream transport", () => {
       );
 
       // The guardian approves; the wait poll picks it up.
-      seedAccessRequest("approved");
+      decideAccessRequest("approved");
       await sleep(90);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
@@ -2472,11 +2459,10 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
-      seedAccessRequest("denied");
+      decideAccessRequest("denied");
       await sleep(90);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
@@ -2507,15 +2493,17 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
 
       await sleep(1100);
 
-      expect(mockEmitCallbackHandoff).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: "timeout" }),
-      );
+      expect(
+        recordedSignals().some(
+          (event) =>
+            event.sourceEventName === "ingress.access_request.callback_handoff",
+        ),
+      ).toBe(false);
       expect(speakSystemPrompt).toHaveBeenCalledWith(
         expect.anything(),
         expect.stringContaining("Sorry, I can't get ahold of Alex right now."),
@@ -2532,14 +2520,13 @@ describe("setup flows over the media-stream transport", () => {
       session.destroy();
     });
 
-    test("disconnect mid-wait disposes the flow, emits the callback handoff, and finalizes once", async () => {
+    test("disconnect mid-wait disposes the flow, skips the callback without consent, and finalizes once", async () => {
       const { session } = setupCall({
         callId: "call-name-drop",
         outcome: nameCaptureOutcome(),
       });
       await session.whenSetupSettled();
 
-      seedAccessRequest("pending");
       deliverTranscript(session, "Casey Example");
       await sleep();
       expect(session.getSetupFlow()?.getState()).toBe(
@@ -2548,9 +2535,12 @@ describe("setup flows over the media-stream transport", () => {
 
       session.handleTransportClosed(1006, "network dropped");
 
-      expect(mockEmitCallbackHandoff).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: "transport_closed" }),
-      );
+      expect(
+        recordedSignals().some(
+          (event) =>
+            event.sourceEventName === "ingress.access_request.callback_handoff",
+        ),
+      ).toBe(false);
       expect(updateCallSession).toHaveBeenCalledWith(
         "call-name-drop",
         expect.objectContaining({ status: "failed" }),
@@ -2559,7 +2549,7 @@ describe("setup flows over the media-stream transport", () => {
       expect(session.getSetupFlow()).toBeNull();
 
       // A late approval must not resurrect the torn-down call.
-      seedAccessRequest("approved");
+      decideAccessRequest("approved");
       await sleep(90);
       expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
         false,
@@ -2680,12 +2670,12 @@ describe("setup flows over the media-stream transport", () => {
       await session.whenSetupSettled();
 
       const callGrant = seedGrant({ callSessionId: "call-guard-deny-hangup" });
-      seedAccessRequest("pending");
+
       deliverTranscript(session, "Casey Example");
       await sleep();
 
       const releaseSpeech = gateNextSpeech();
-      seedAccessRequest("denied");
+      decideAccessRequest("denied");
       await sleep(90);
 
       expect(updateCallSession).toHaveBeenCalledWith(

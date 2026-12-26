@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import { z } from "zod";
 import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useMessageTurns } from "../__tests__/helpers/message-turns.js";
 import {
   clearSignals,
   recordedSignals,
@@ -17,7 +18,10 @@ import { getMessages } from "../persistence/conversation-crud.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { getDb } from "../persistence/db-connection.js";
 import { conversations } from "../persistence/schema/conversations.js";
+import type { TurnFailure } from "../persistence/turn-outcome.js";
 import { _resetPreFirstMessageGateCacheForTests } from "./pre-first-message-gate.js";
+
+const registerTurn = useMessageTurns();
 
 useMemorySecureKeys();
 /**
@@ -60,24 +64,13 @@ let processMessageImpl: (
   options: Record<string, unknown> | undefined,
 ) => Promise<{
   messageId: string;
-  turnFailure?: { failureCode?: string };
+  turnFailure?: TurnFailure;
 }> = async () => ({ messageId: "msg-1" });
 const processMessageCalls: Array<{
   conversationId: string;
   content: string;
   options: Record<string, unknown> | undefined;
 }> = [];
-
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: async (
-    conversationId: string,
-    content: string,
-    options: Record<string, unknown> | undefined,
-  ) => {
-    processMessageCalls.push({ conversationId, content, options });
-    return processMessageImpl(conversationId, content, options);
-  },
-}));
 
 function setReceived(value: boolean) {
   _resetPreFirstMessageGateCacheForTests();
@@ -100,13 +93,18 @@ const TRUST_CONTEXT: TrustContext = {
   trustClass: "guardian",
 };
 
-function baseOpts(overrides: Record<string, unknown> = {}) {
+function registerJob(id: string) {
+  registerTurn(id, async (id, content, options) => {
+    processMessageCalls.push({ conversationId: id, content, options });
+    return processMessageImpl(id, content, options);
+  });
+}
+function baseOpts(
+  overrides: Record<string, unknown> & {
+    onConversationCreated?: (id: string) => void;
+  } = {},
+) {
   return {
-    onConversationCreated: (id: string) => {
-      if (focusJob) {
-        presence.focusedConversationId = id;
-      }
-    },
     jobName: "test-job",
     source: "test-source",
     prompt: "do the test",
@@ -115,6 +113,13 @@ function baseOpts(overrides: Record<string, unknown> = {}) {
     timeoutMs: 5_000,
     origin: "heartbeat" as const,
     ...overrides,
+    onConversationCreated: (id: string) => {
+      registerJob(id);
+      if (focusJob) {
+        presence.focusedConversationId = id;
+      }
+      overrides.onConversationCreated?.(id);
+    },
   };
 }
 
@@ -201,21 +206,21 @@ describe("runBackgroundJob", () => {
     expect(opts?.toolGateMode).toBeUndefined();
   });
 
-  test("threads skipPromptIndexing as skipUserMessageIndexing when set", async () => {
+  test("threads skipPromptIndexing as skipIndexing when set", async () => {
     await runBackgroundJob(baseOpts({ skipPromptIndexing: true }));
 
     expect(processMessageCalls).toHaveLength(1);
     expect(processMessageCalls[0].options).toMatchObject({
-      skipUserMessageIndexing: true,
+      skipIndexing: true,
     });
   });
 
-  test("omits skipUserMessageIndexing when skipPromptIndexing is unset (prompts index by default)", async () => {
+  test("omits skipIndexing when skipPromptIndexing is unset (prompts index by default)", async () => {
     await runBackgroundJob(baseOpts());
 
     expect(processMessageCalls).toHaveLength(1);
     const opts = processMessageCalls[0].options;
-    expect(opts?.skipUserMessageIndexing).toBeUndefined();
+    expect(opts?.skipIndexing).toBeUndefined();
   });
 
   test("generic exception: returns ok=false with errorKind=exception and emits activity.failed with dedupeKey", async () => {
@@ -490,7 +495,7 @@ describe("runBackgroundJob", () => {
     expect(processMessageCalls).toHaveLength(1);
     expect(processMessageCalls[0].content).toBe("TRUSTED_POST");
     expect(processMessageCalls[0].options).toMatchObject({
-      skipUserMessageIndexing: true,
+      skipIndexing: true,
     });
     expect(addMessageCountAtProcessMessageStart).toBe(2);
     expect(recordedSignals()).toHaveLength(0);

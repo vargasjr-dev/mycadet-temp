@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useAcpQueryLimits } from "../../__tests__/helpers/acp-query-limits.js";
 import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
@@ -1853,5 +1854,56 @@ describe("GET /v1/acp/sessions — eventLog", () => {
     expect(session?.contextSize).toBeUndefined();
     expect(session?.costAmount).toBeUndefined();
     expect(session?.costCurrency).toBeUndefined();
+  });
+});
+
+describe("Session history query limits", () => {
+  const capturedLimits = useAcpQueryLimits();
+  describe("GET /v1/acp/sessions — SQL pad amount", () => {
+    test("pads SQL limit by the conversation-filtered in-memory count, not the global one", async () => {
+      // Many in-memory sessions for an unrelated conversation, plus one
+      // that matches the target conversation.
+      for (let i = 0; i < 25; i++) {
+        fakeInMemorySessions.push(
+          makeInMemoryState(`other-${i}`, "conv-other"),
+        );
+      }
+      fakeInMemorySessions.push(makeInMemoryState("target-mem", "conv-target"));
+
+      const handler = getSessionsHandler();
+      await handler({
+        queryParams: { conversationId: "conv-target", limit: "10" },
+      });
+
+      expect(capturedLimits).toHaveLength(1);
+      // pad = filtered in-memory count (1), not global (26).
+      expect(capturedLimits[0]).toBe(11);
+    });
+
+    test("pads by zero when no in-memory sessions match the target conversation", async () => {
+      for (let i = 0; i < 10; i++) {
+        fakeInMemorySessions.push(
+          makeInMemoryState(`other-${i}`, "conv-other"),
+        );
+      }
+
+      const handler = getSessionsHandler();
+      await handler({
+        queryParams: { conversationId: "conv-target", limit: "5" },
+      });
+
+      expect(capturedLimits).toEqual([5]);
+    });
+
+    test("pads by the full in-memory count when no conversation filter is supplied", async () => {
+      for (let i = 0; i < 4; i++) {
+        fakeInMemorySessions.push(makeInMemoryState(`sess-${i}`, `conv-${i}`));
+      }
+
+      const handler = getSessionsHandler();
+      await handler({ queryParams: { limit: "20" } });
+
+      expect(capturedLimits).toEqual([24]);
+    });
   });
 });

@@ -16,7 +16,6 @@
  *   (h) closed→closed transition emits nothing
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mock } from "bun:test";
 
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -286,11 +285,6 @@ describe("CompactionCircuit", () => {
  */
 
 // ---------------------------------------------------------------------------
-// Mocks — must precede Conversation import
-// ---------------------------------------------------------------------------
-
-// Seed the real workspace config with the non-default values these tests
-// depend on instead of mocking the loader.
 setConfig("llm", {
   profiles: {
     // Disable the catalog default so resolution lands on llm.default.
@@ -298,10 +292,6 @@ setConfig("llm", {
     "cost-optimized": { source: "cloud", status: "disabled" },
   },
   callSites: {
-    // This file's blanket assistant-feature-flags mock forces the
-    // override-or-default resolution flag ON, so the windows the
-    // gate-sizing tests depend on live in call-site tweaks (which apply
-    // under both resolution semantics) rather than llm.default.
     mainAgent: {
       contextWindow: { maxInputTokens: 100000 },
     },
@@ -332,19 +322,6 @@ let mockCompactResult: ContextWindowResult = {
   summaryText: "",
 };
 
-// Config payloads handed to the manager's updateConfig — runCompaction calls
-// it with the (possibly sizing-threaded) resolved context-window config
-// before delegating to the manager.
-const updateConfigCalls: Array<{ maxInputTokens?: number }> = [];
-
-// ---------------------------------------------------------------------------
-// Import Conversation AFTER mocks
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function makeProvider(counts?: number[]) {
   const pending = counts ? [...counts] : null;
   return {
@@ -369,7 +346,7 @@ function makeConversation(
   counts?: number[],
 ): Conversation {
   seedHistory(id, []);
-  return new Conversation(
+  const conversation = new Conversation(
     id,
     makeProvider(counts),
     "system prompt",
@@ -379,6 +356,9 @@ function makeConversation(
     "/tmp",
     { maxTokens: 4096 },
   );
+  conversation.contextWindowManager.maybeCompact = async () =>
+    mockCompactResult;
+  return conversation;
 }
 
 // ---------------------------------------------------------------------------
@@ -649,25 +629,20 @@ describe("maybeCompact gate sizing", () => {
     };
     const conversation = makeConversation([], "conv-compact-sizing");
 
-    updateConfigCalls.length = 0;
     await conversation.maybeCompact();
+    expect(conversation.contextWindowManager.maxInputTokens).toBe(100000);
     await conversation.maybeCompact({ callSite: "memoryRetrospective" });
 
-    expect(updateConfigCalls.map((cfg) => cfg.maxInputTokens)).toEqual([
-      100000, 50000,
-    ]);
+    expect(conversation.contextWindowManager.maxInputTokens).toBe(50000);
   });
 
   test("forceCompact keeps mainAgent sizing", async () => {
     mockCompactResult = { ...mockCompactResult, compacted: false };
     const conversation = makeConversation([], "conv-compact-force-sizing");
 
-    updateConfigCalls.length = 0;
     await conversation.forceCompact();
 
-    expect(updateConfigCalls.map((cfg) => cfg.maxInputTokens)).toEqual([
-      100000,
-    ]);
+    expect(conversation.contextWindowManager.maxInputTokens).toBe(100000);
   });
 });
 
@@ -727,34 +702,6 @@ describe("computeSummaryQualitySignals", () => {
     expect(computeSummaryQualitySignals(clean).hadMemoryEcho).toBe(false);
   });
 });
-
-mock.module("../plugins/defaults/compaction/window-manager.js", () => ({
-  ContextWindowManager: class {
-    estimateInputTokens() {
-      return 0;
-    }
-    get tokenCountInputs() {
-      return { systemPrompt: "", tools: undefined };
-    }
-    nonPersistedPrefixCount = 0;
-    constructor() {}
-    updateConfig(cfg: { maxInputTokens?: number }) {
-      updateConfigCalls.push(cfg);
-    }
-    shouldCompact() {
-      return { needed: false, estimatedTokens: 0 };
-    }
-    async maybeCompact(): Promise<ContextWindowResult> {
-      return mockCompactResult;
-    }
-    resetOverflowRecovery() {}
-  },
-  createContextSummaryMessage: () => ({
-    role: "user",
-    content: [{ type: "text", text: "summary" }],
-  }),
-  getSummaryFromContextMessage: () => null,
-}));
 
 /**
  * Tests for cascading approval decisions to matching pending confirmations.

@@ -1,3 +1,4 @@
+import { useMessageTurns } from "../__tests__/helpers/message-turns.js";
 import { routingDecision } from "../__tests__/helpers/notifications.js";
 import {
   clearSignals,
@@ -5,6 +6,10 @@ import {
   seedSignalAt,
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { resetReadinessForTest } from "../daemon/daemon-readiness.js";
+
+const registerTurn = useMessageTurns();
+
 useMemorySecureKeys();
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -156,6 +161,7 @@ mock.module("../runtime/background-job-runner.js", () => ({
     // Mirror the real runner's contract: fire the SSE callback synchronously
     // BEFORE the job's processMessage finishes, with the bootstrap-returned
     // conversation id.
+    registerTurn(conv.id, (id, message) => processMessageImpl(id, message));
     opts.onConversationCreated?.(conv.id);
     processedMessages.push({ conversationId: conv.id, message: opts.prompt });
     onRunBackgroundJobPrompt?.({
@@ -209,13 +215,6 @@ let processMessageImpl: (
   conversationId: string,
   message: string,
 ) => Promise<ProcessMessageResult> = captureProcessedMessage;
-
-const mockProcessMessage = mock((conversationId: string, message: string) =>
-  processMessageImpl(conversationId, message),
-);
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: mockProcessMessage,
-}));
 
 function scheduleResults() {
   return recordedSignals("schedule.result");
@@ -320,7 +319,6 @@ beforeEach(() => {
   runBackgroundJobOptions.length = 0;
 
   clearSignals();
-  mockProcessMessage.mockClear();
 
   clearLifecycleQuiesce();
   getSqlite().exec("DROP TRIGGER IF EXISTS arm_on_claim");
@@ -334,6 +332,7 @@ beforeEach(() => {
 });
 
 test("does not start the scheduler or worker before migrations complete", () => {
+  resetReadinessForTest();
   expect(startScheduler()).toBeUndefined();
 });
 
@@ -352,7 +351,7 @@ describe("scheduler disk pressure gate", () => {
     const processed = await runScheduleOnce();
 
     expect(processed).toBe(0);
-    expect(mockProcessMessage).not.toHaveBeenCalled();
+    expect(processedMessages).toEqual([]);
     expect(recordedSignals()).toHaveLength(0);
 
     const row = getSqlite()
@@ -2706,7 +2705,7 @@ describe("scheduled agent wakes", () => {
       });
 
       // AND processMessage is never called (wake mode doesn't use it)
-      expect(mockProcessMessage).not.toHaveBeenCalled();
+      expect(processedMessages).toEqual([]);
     });
 
     test("a wake on a remote-channel conversation carries no elevated trust", async () => {
