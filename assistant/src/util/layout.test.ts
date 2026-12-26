@@ -10,7 +10,6 @@ import {
   formatHomeRelativePath,
   getDataDir,
   getDbPath,
-  getHistoryPath,
   getLogsDir,
   getPidPath,
   getSandboxRootDir,
@@ -92,7 +91,6 @@ describe("path characterization", () => {
     // Sub-paths under workspace/data
     expect(getDbPath()).toBe(join(data, "db", "assistant.db"));
     expect(getLogsDir()).toBe(join(data, "logs"));
-    expect(getHistoryPath()).toBe(join(data, "history"));
     expect(getSandboxRootDir()).toBe(join(data, "sandbox"));
     expect(getWorkspaceDir()).toBe(ws);
 

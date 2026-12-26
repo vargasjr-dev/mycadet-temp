@@ -122,10 +122,6 @@ export function getLogsDir(): string {
   return join(getDataDir(), "logs");
 }
 
-export function getHistoryPath(): string {
-  return join(getDataDir(), "history");
-}
-
 /** Returns $CADET_WORKSPACE_DIR/signals — the directory for IPC signal files. */
 export function getSignalsDir(): string {
   return join(getWorkspaceDir(), "signals");
@@ -137,11 +133,6 @@ export function getSignalsDir(): string {
 /** Returns the path to the daemon stderr log ($CADET_WORKSPACE_DIR/logs/daemon-stderr.log). */
 export function getDaemonStderrLogPath(): string {
   return join(getWorkspaceDir(), "logs", "daemon-stderr.log");
-}
-
-/** Returns the path to the daemon startup lock file ($CADET_WORKSPACE_DIR/daemon-startup.lock). */
-export function getDaemonStartupLockPath(): string {
-  return join(getWorkspaceDir(), "daemon-startup.lock");
 }
 
 /** Returns the directory for externally-installed packages ($CADET_WORKSPACE_DIR/external). */

@@ -3,10 +3,12 @@ import { createMetadata } from "@/lib/metadata";
 
 import { ArchitectureBreadcrumb } from "./architecture-breadcrumb";
 
+const path = "/docs/architecture";
+
 export const metadata = createMetadata({
   title: "Today's Architecture | Cadet Docs",
   description: "How your Cadet and the broader ecosystem works today.",
-  path: "/docs/architecture",
+  path,
 });
 
 export default function ArchitecturePage() {
@@ -14,7 +16,7 @@ export default function ArchitecturePage() {
     <MarkdownDoc
       file="architecture"
       title="Today's Architecture"
-      breadcrumb={<ArchitectureBreadcrumb current="Architecture" />}
+      breadcrumb={<ArchitectureBreadcrumb path={path} />}
     />
   );
 }

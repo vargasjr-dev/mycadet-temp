@@ -73,8 +73,6 @@ import {
 
 const log = getLogger("runtime-http");
 
-const DEFAULT_PORT = 7821;
-
 /** Global hard cap on request body size (512 MB, accommodates app package uploads). */
 const MAX_REQUEST_BODY_BYTES = 512 * 1024 * 1024;
 
@@ -200,7 +198,6 @@ function virtualDesktopEnabled(): boolean {
 
 export class RuntimeHttpServer {
   private server: ReturnType<typeof Bun.serve> | null = null;
-  private port: number;
 
   /**
    * Live voice handlers, one per open `/v1/live-voice` socket, keyed by the
@@ -213,22 +210,45 @@ export class RuntimeHttpServer {
     LiveVoiceConnection
   >();
 
-  private router: HttpRouter;
+  private readonly router = new HttpRouter();
 
-  constructor(options: RuntimeHttpServerOptions = {}) {
-    this.port = options.port ?? DEFAULT_PORT;
+  constructor(private readonly options: RuntimeHttpServerOptions = {}) {}
 
-    this.router = new HttpRouter();
-  }
-
-  /** The port the server is actually listening on (resolved after start). */
+  /** The bound port, including the ephemeral port assigned when tests request zero. */
   get actualPort(): number {
-    return this.server?.port ?? this.port;
+    if (!this.server?.port) {
+      throw new Error("Runtime HTTP server is not listening");
+    }
+    return this.server.port;
   }
 
-  async start(): Promise<void> {
+  async start(): Promise<StopTask | void> {
+    const port = this.options.port ?? getRuntimeHttpPort();
+    log.info({ port }, "Assistant startup: starting runtime HTTP server");
+    try {
+      this.listen(port);
+      return () => this.stop();
+    } catch (err) {
+      if (getErrorCode(err) === "EADDRINUSE") {
+        log.error(
+          { err, port },
+          "Runtime HTTP port already in use, aborting startup because the Assistant needs HTTP",
+        );
+        throw makeAddrInUseError(
+          `Runtime HTTP port ${RUNTIME_HTTP_ADDRESS}:${port} is already in use by another process. Stop it, or set RUNTIME_HTTP_PORT to a free port.`,
+          err,
+        );
+      }
+      log.warn(
+        { err, port },
+        "Failed to start runtime HTTP server, continuing without it",
+      );
+    }
+  }
+
+  private listen(port: number): void {
     this.server = Bun.serve<AllWebSocketData>({
-      port: this.port,
+      port,
       hostname: RUNTIME_HTTP_ADDRESS,
       idleTimeout: 0,
       maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
@@ -497,7 +517,7 @@ export class RuntimeHttpServer {
 
     log.info(
       {
-        port: this.actualPort,
+        port: this.server.port,
         hostname: RUNTIME_HTTP_ADDRESS,
       },
       "Runtime HTTP server listening",
@@ -846,27 +866,6 @@ export class RuntimeHttpServer {
   }
 }
 
-export async function startRuntimeHttpServer(): Promise<StopTask | void> {
-  const port = getRuntimeHttpPort();
-  log.info({ port }, "Assistant startup: starting runtime HTTP server");
-  const server = new RuntimeHttpServer({ port });
-  try {
-    await server.start();
-    return () => server.stop();
-  } catch (err) {
-    if (getErrorCode(err) === "EADDRINUSE") {
-      log.error(
-        { err, port, hostname: RUNTIME_HTTP_ADDRESS },
-        "Runtime HTTP port already in use, aborting startup because the Assistant needs HTTP",
-      );
-      throw makeAddrInUseError(
-        `Runtime HTTP port ${RUNTIME_HTTP_ADDRESS}:${port} is already in use by another process. Stop it, or set RUNTIME_HTTP_PORT to a free port.`,
-        err,
-      );
-    }
-    log.warn(
-      { err, port },
-      "Failed to start runtime HTTP server, continuing without it",
-    );
-  }
+export function startRuntimeHttpServer(): Promise<StopTask | void> {
+  return new RuntimeHttpServer().start();
 }
