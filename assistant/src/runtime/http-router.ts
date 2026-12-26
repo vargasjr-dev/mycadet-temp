@@ -1,12 +1,16 @@
 import { tokenMayReachRoute } from "@mycadet/gateway-client";
 
+import { mapGatewayIpcConnectError } from "../ipc/gateway-ipc-errors.js";
+import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
+import { isObjectRecord } from "../util/object.js";
+import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
-import { handleHttpRoute } from "./routes/http-adapter.js";
+import { RouteError } from "./routes/errors.js";
 import { ROUTES } from "./routes/index.js";
-import type { RouteDefinition } from "./routes/types.js";
+import { type RouteDefinition, RouteResponse } from "./routes/types.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
 const log = getLogger("http-router");
@@ -71,9 +75,9 @@ export async function dispatchRoute(
   req: Request,
   url: URL,
   authContext: AuthContext,
-): Promise<Response | null> {
+): Promise<Response> {
   if (!match) {
-    return null;
+    return httpError("NOT_FOUND", "Not found", 404);
   }
   const { route, captures } = match;
   const trustDenied = await enforceTrustClass(
@@ -85,10 +89,10 @@ export async function dispatchRoute(
     return trustDenied;
   }
 
-  const params: Record<string, string> = {};
+  const pathParams: Record<string, string> = {};
   try {
     for (const [key, value] of Object.entries(captures)) {
-      params[key] = decodeURIComponent(value);
+      pathParams[key] = decodeURIComponent(value);
     }
   } catch {
     return httpError(
@@ -103,7 +107,122 @@ export async function dispatchRoute(
     return policyDenied;
   }
 
-  return handleHttpRoute(route, { req, url, authContext, params });
+  try {
+    if (route.requireGuardian) {
+      const guardianError = await requireBoundGuardian(authContext);
+      if (guardianError) {
+        return guardianError;
+      }
+    }
+
+    const queryParams = Object.fromEntries(url.searchParams);
+    let body: Record<string, unknown> | undefined;
+    let rawBody: Uint8Array | undefined;
+    if (
+      route.method === "POST" ||
+      route.method === "PUT" ||
+      route.method === "PATCH" ||
+      route.method === "DELETE"
+    ) {
+      const contentType = req.headers.get("content-type");
+      if (
+        route.rawRequestBody ||
+        (contentType && !contentType.includes("application/json"))
+      ) {
+        rawBody = new Uint8Array(await req.arrayBuffer());
+      } else {
+        try {
+          const parsed = await req.json();
+          if (isObjectRecord(parsed)) {
+            body = parsed;
+          }
+        } catch {
+          // No body or invalid JSON — handler will validate
+        }
+      }
+    }
+
+    // Only the verified context may supply identity, including when no actor is bound.
+    const headers = Object.fromEntries(req.headers);
+    if (authContext.actorPrincipalId) {
+      headers["x-cadet-actor-principal-id"] = authContext.actorPrincipalId;
+    } else {
+      delete headers["x-cadet-actor-principal-id"];
+    }
+    headers["x-cadet-principal-type"] = authContext.principalType;
+    headers["x-cadet-subject"] = authContext.subject;
+
+    const args = { pathParams, queryParams, headers };
+    const result = await route.handler({
+      ...args,
+      body,
+      rawBody,
+      rawUrl: url,
+      abortSignal: req.signal,
+    });
+
+    const responseHeaders =
+      typeof route.responseHeaders === "function"
+        ? route.responseHeaders(args)
+        : route.responseHeaders;
+    const status = Number(
+      typeof route.responseStatus === "function"
+        ? route.responseStatus(args)
+        : (route.responseStatus ?? 200),
+    );
+    const init = { status, headers: responseHeaders };
+    if (status === 204) {
+      return new Response(null, init);
+    }
+
+    // RouteResponse — handler-supplied body + headers (e.g. binary
+    // content with dynamic Content-Type / Content-Range).
+    if (result instanceof RouteResponse) {
+      return new Response(result.body, {
+        status: result.status ?? status,
+        headers: { ...responseHeaders, ...result.headers },
+      });
+    }
+
+    if (result instanceof Uint8Array) {
+      const bytes =
+        result.buffer instanceof ArrayBuffer
+          ? new Uint8Array(result.buffer, result.byteOffset, result.byteLength)
+          : result.slice();
+      return new Response(bytes, init);
+    }
+    if (typeof result === "string" || result instanceof ReadableStream) {
+      return new Response(result, init);
+    }
+    return Response.json(result, init);
+  } catch (err) {
+    const { endpoint } = route;
+    if (err instanceof ProviderNotConfiguredError) {
+      log.warn({ err, endpoint }, "No LLM provider configured");
+      return httpError(
+        "UNPROCESSABLE_ENTITY",
+        `No API key configured for ${err.requestedProvider}. Run \`keys set ${err.requestedProvider} <key>\` or configure it from the Settings page under API Keys.`,
+        422,
+      );
+    }
+    if (err instanceof ConfigError) {
+      log.warn({ err, endpoint }, "Runtime HTTP config error");
+      return httpError("UNPROCESSABLE_ENTITY", err.message, 422);
+    }
+    const mapped = mapGatewayIpcConnectError(err);
+    if (mapped instanceof RouteError) {
+      return httpError(
+        mapped.code,
+        mapped.message,
+        mapped.statusCode,
+        mapped.details,
+      );
+    }
+    log.error({ err: mapped, endpoint }, "Runtime HTTP handler error");
+    const message =
+      mapped instanceof Error ? mapped.message : "Internal server error";
+    return httpError("INTERNAL_ERROR", message, 500);
+  }
 }
 
 async function enforceTrustClass(

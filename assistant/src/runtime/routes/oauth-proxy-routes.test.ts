@@ -11,7 +11,7 @@ beforeEach(() => {
  * fidelity guarantees: the provider sees the path, query, headers, and bytes
  * the caller wrote, minus the daemon's own credential, and the caller sees the
  * provider's status, headers, and bytes back. Requests run through the real
- * HTTP adapter so the injected `x-cadet-*` headers and the raw-body path are
+ * HTTP router so the injected `x-cadet-*` headers and the raw-body path are
  * exercised rather than simulated.
  */
 
@@ -24,7 +24,7 @@ import { getDb } from "../../persistence/db-connection.js";
 import { oauthConnections } from "../../persistence/schema/oauth.js";
 import { resolveScopeProfile } from "../auth/scopes.js";
 import type { AuthContext } from "../auth/types.js";
-import { handleHttpRoute } from "./http-adapter.js";
+import { dispatchRoute } from "../http-router.js";
 import type { RouteHandlerArgs } from "./types.js";
 
 let captured:
@@ -117,20 +117,13 @@ async function callProxy(params: {
     throw new Error(`No proxy route registered for ${method}`);
   }
 
-  // Path params exactly as the router derives them: the whole captured group,
-  // percent-decoded.
   const url = new URL(req.url);
-  const pieces = url.pathname.split("/");
-
-  return await handleHttpRoute(httpRoute, {
+  return dispatchRoute(
+    { route: httpRoute, captures: { provider: segment, path } },
     req,
     url,
-    authContext: buildAuthContext(params.subject ?? SUBJECT),
-    params: {
-      provider: decodeURIComponent(pieces[4]),
-      path: decodeURIComponent(pieces.slice(5).join("/")),
-    },
-  });
+    buildAuthContext(params.subject ?? SUBJECT),
+  );
 }
 
 const errorEnvelopeSchema = z.looseObject({
@@ -537,8 +530,8 @@ describe("response emission", () => {
     );
   });
 
-  test("emits a 204 with no body through the route adapter", async () => {
-    // The adapter's own null-body short-circuit reads the route's declared
+  test("emits a 204 with no body through the router", async () => {
+    // The router's own null-body short-circuit reads the route's declared
     // status, which is 200 here, so a provider 204 has to survive the
     // handler-supplied-response branch instead.
     upstream = {

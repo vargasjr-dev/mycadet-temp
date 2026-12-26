@@ -9,9 +9,12 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { IpcConnectError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
+import { RouteError } from "./routes/errors.js";
 const gateway = useGatewayRequests();
 let verdict: string | null;
 const { isContactTrustClass } = await import("./trust-class.js");
@@ -137,19 +140,27 @@ async function dispatch(
     headers: { "content-type": "application/json" },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  const response = await dispatchRoute(
-    match && { ...match, route: stub(match.route) },
+  if (!match) {
+    throw new Error(`no route matched ${method} ${endpoint}`);
+  }
+  return dispatchRoute(
+    { ...match, route: stub(match.route) },
     req,
     url,
     authContext,
   );
-  if (!response) {
-    throw new Error(`no route matched ${method} ${endpoint}`);
-  }
-  return response;
 }
 
 describe("route matching", () => {
+  test("an unmatched request returns 404", async () => {
+    const url = new URL("http://localhost/v1/missing");
+    const response = await dispatchRoute(null, new Request(url), url, GUARDIAN);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      error: { code: "NOT_FOUND" },
+    });
+  });
+
   test("matches UUIDs and literal siblings with an optional trailing slash", () => {
     expect(
       matchRoute("GET", "conversations/unread-count/")?.route.operationId,
@@ -367,5 +378,283 @@ describe("shared route table tags", () => {
     ).map((r) => `${r.method} ${r.endpoint} (${r.operationId})`);
 
     expect(untagged).toEqual([]);
+  });
+});
+
+const echoResultSchema = z.object({
+  body: z.record(z.string(), z.unknown()).nullable(),
+  rawBody: z.array(z.number()).nullable(),
+  rawPathname: z.string().nullable(),
+  rawSearch: z.string().nullable(),
+  queryParams: z.record(z.string(), z.string()),
+  subject: z.string().nullable(),
+  actorPrincipalId: z.string().nullable(),
+  principalType: z.string().nullable(),
+});
+type EchoResult = z.infer<typeof echoResultSchema>;
+
+function echoRoute(rawRequestBody?: boolean): RouteDefinition {
+  return {
+    operationId: "echo_passthrough",
+    endpoint: "test/echo-passthrough",
+    method: "POST",
+    policy: null,
+    // Omitted, not `false`, when unset: the router's default path is what
+    // the regression guard exercises.
+    ...(rawRequestBody === undefined ? {} : { rawRequestBody }),
+    handler: ({ body, rawBody, rawUrl, queryParams, headers }) => ({
+      body: body ?? null,
+      rawBody: rawBody ? Array.from(rawBody) : null,
+      rawPathname: rawUrl?.pathname ?? null,
+      rawSearch: rawUrl?.search ?? null,
+      queryParams: queryParams ?? {},
+      subject: headers?.["x-cadet-subject"] ?? null,
+      actorPrincipalId: headers?.["x-cadet-actor-principal-id"] ?? null,
+      principalType: headers?.["x-cadet-principal-type"] ?? null,
+    }),
+  };
+}
+
+async function invokeEcho(params: {
+  rawRequestBody?: boolean;
+  requestUrl?: string;
+  contentType?: string;
+  body?: BodyInit;
+  requestHeaders?: Record<string, string>;
+  authContext?: AuthContext;
+}): Promise<EchoResult> {
+  const headers: Record<string, string> = { ...params.requestHeaders };
+  if (params.contentType) {
+    headers["content-type"] = params.contentType;
+  }
+
+  const req = new Request(
+    params.requestUrl ?? "http://daemon.local/v1/test/echo-passthrough",
+    { method: "POST", headers, body: params.body },
+  );
+
+  const response = await dispatchRoute(
+    { route: echoRoute(params.rawRequestBody), captures: {} },
+    req,
+    new URL(req.url),
+    params.authContext ?? LOCAL,
+  );
+
+  return echoResultSchema.parse(await response.json());
+}
+
+function bytesOf(text: string): number[] {
+  return Array.from(new TextEncoder().encode(text));
+}
+
+describe("dispatchRoute rawRequestBody", () => {
+  test("delivers unparsed bytes for a JSON content-type with an invalid body", async () => {
+    const payload = "{not: valid json,,,}";
+
+    const result = await invokeEcho({
+      rawRequestBody: true,
+      contentType: "application/json",
+      body: payload,
+    });
+
+    expect(result.rawBody).toEqual(bytesOf(payload));
+    expect(result.body).toBeNull();
+  });
+
+  test("delivers form-encoded bytes untouched", async () => {
+    const payload = "grant_type=client_credentials&scope=a+b";
+
+    const result = await invokeEcho({
+      rawRequestBody: true,
+      contentType: "application/x-www-form-urlencoded",
+      body: payload,
+    });
+
+    expect(result.rawBody).toEqual(bytesOf(payload));
+    expect(result.body).toBeNull();
+  });
+
+  test("delivers binary bytes untouched", async () => {
+    const payload = new Uint8Array([0x00, 0xff, 0x10, 0x7f, 0x80]);
+
+    const result = await invokeEcho({
+      rawRequestBody: true,
+      contentType: "application/octet-stream",
+      body: payload,
+    });
+
+    expect(result.rawBody).toEqual(Array.from(payload));
+    expect(result.body).toBeNull();
+  });
+
+  test("parses JSON as usual when the flag is absent", async () => {
+    const result = await invokeEcho({
+      contentType: "application/json",
+      body: JSON.stringify({ hello: "world" }),
+    });
+
+    expect(result.body).toEqual({ hello: "world" });
+    expect(result.rawBody).toBeNull();
+  });
+});
+
+describe("dispatchRoute rawUrl", () => {
+  test("keeps percent-encoding and repeated query keys the parsed params collapse", async () => {
+    const result = await invokeEcho({
+      requestUrl:
+        "http://daemon.local/v1/test/echo%2Fpassthrough?x=1&x=2&y=a%20b",
+      contentType: "application/json",
+      body: JSON.stringify({}),
+    });
+
+    expect(result.rawPathname).toBe("/v1/test/echo%2Fpassthrough");
+    expect(result.rawSearch).toBe("?x=1&x=2&y=a%20b");
+    expect(result.queryParams.x).toBe("2");
+    expect(result.queryParams.y).toBe("a b");
+  });
+});
+
+describe("dispatchRoute subject header", () => {
+  test("replaces a caller-supplied subject with the verified one", async () => {
+    const result = await invokeEcho({
+      contentType: "application/json",
+      body: JSON.stringify({}),
+      requestHeaders: { "x-cadet-subject": "local:self:spoofed" },
+      authContext: LOCAL,
+    });
+
+    expect(result.subject).toBe(LOCAL.subject);
+  });
+
+  test("injects the verified subject when the caller sends none", async () => {
+    const result = await invokeEcho({
+      contentType: "application/json",
+      body: JSON.stringify({}),
+      authContext: context("local:self:oauth-proxy.demo", "local_v1", "local"),
+    });
+
+    expect(result.subject).toBe("local:self:oauth-proxy.demo");
+  });
+});
+
+describe("dispatchRoute identity headers", () => {
+  test("drops spoofed actor identity for a service principal", async () => {
+    const result = await invokeEcho({
+      requestHeaders: {
+        "x-cadet-actor-principal-id": "guardian-principal-victim",
+        "x-cadet-principal-type": "actor",
+      },
+      authContext: GATEWAY,
+    });
+    expect(result.actorPrincipalId).toBeNull();
+    expect(result.principalType).toBe("svc_gateway");
+  });
+
+  test("overrides a spoofed actor principal with the verified identity", async () => {
+    const result = await invokeEcho({
+      requestHeaders: {
+        "x-cadet-actor-principal-id": "guardian-principal-victim",
+      },
+      authContext: GUARDIAN,
+    });
+    expect(result.actorPrincipalId).toBe("principal-bob");
+    expect(result.principalType).toBe("actor");
+  });
+
+  test("passes through the genuine actor identity when no spoof is present", async () => {
+    const result = await invokeEcho({ authContext: GUARDIAN });
+    expect(result.actorPrincipalId).toBe("principal-bob");
+    expect(result.principalType).toBe("actor");
+  });
+});
+
+const errorResponseSchema = z.looseObject({
+  error: z.looseObject({ code: z.string(), message: z.string() }),
+});
+
+describe("dispatchRoute errors", () => {
+  function errorResponse(error: unknown) {
+    const route = echoRoute();
+    const url = new URL(`http://localhost/v1/${route.endpoint}`);
+    return dispatchRoute(
+      {
+        route: {
+          ...route,
+          handler: () => {
+            throw error;
+          },
+        },
+        captures: {},
+      },
+      new Request(url, { method: route.method }),
+      url,
+      LOCAL,
+    );
+  }
+
+  test("ProviderNotConfiguredError returns actionable message for anthropic", async () => {
+    const response = await errorResponse(
+      new ProviderNotConfiguredError("anthropic", []),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.code).toBe("UNPROCESSABLE_ENTITY");
+    expect(body.error.message).toContain("No API key configured");
+    expect(body.error.message).toContain("keys set anthropic");
+  });
+
+  test("ProviderNotConfiguredError tailors keys set command to requested provider", async () => {
+    const response = await errorResponse(
+      new ProviderNotConfiguredError("openai", []),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.message).toContain("keys set openai");
+    expect(body.error.message).not.toContain("keys set anthropic");
+  });
+
+  test("generic ConfigError still returns its own message", async () => {
+    const response = await errorResponse(
+      new ConfigError("Twilio phone number not configured."),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.message).toBe("Twilio phone number not configured.");
+  });
+
+  test("IpcConnectError surfaces as 503 SERVICE_UNAVAILABLE", async () => {
+    const response = await errorResponse(
+      new IpcConnectError("connect ENOENT", "ENOENT"),
+    );
+
+    expect(response.status).toBe(503);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(body.error.message).toContain("Gateway is not reachable over IPC");
+  });
+
+  test("preserves structured route errors", async () => {
+    const details = { field: "name" };
+    const response = await errorResponse(
+      new RouteError("Duplicate", "CONFLICT", 409, details),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: "CONFLICT", message: "Duplicate", details },
+    });
+  });
+
+  test("unexpected failures return a 500 with a fallback for non-errors", async () => {
+    for (const error of [new Error("Unexpected failure"), null]) {
+      const response = await errorResponse(error);
+      expect(response.status).toBe(500);
+      expect(errorResponseSchema.parse(await response.json()).error).toEqual({
+        code: "INTERNAL_ERROR",
+        message: error?.message ?? "Internal server error",
+      });
+    }
   });
 });

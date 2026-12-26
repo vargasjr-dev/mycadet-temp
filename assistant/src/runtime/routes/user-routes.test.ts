@@ -101,16 +101,7 @@ async function dispatch(
     headers: { "content-type": "application/json" },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  const response = await dispatchRoute(
-    matchRoute(method, endpoint),
-    req,
-    url,
-    authContext,
-  );
-  if (!response) {
-    throw new Error(`no route matched ${method} ${endpoint}`);
-  }
-  return response;
+  return dispatchRoute(matchRoute(method, endpoint), req, url, authContext);
 }
 
 describe("plugin notice routes", () => {

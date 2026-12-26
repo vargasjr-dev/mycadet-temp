@@ -107,8 +107,8 @@ async function handleTransferContentGet({
 
 /**
  * Resolve Content-Length and X-Transfer-SHA256 response headers for the
- * GET transfer content endpoint. Called by the HTTP adapter AFTER the handler
- * runs (`http-adapter.ts:107-125`), so the entry has already been consumed by
+ * GET transfer content endpoint. Called by the router after the handler
+ * runs, so the entry has already been consumed by
  * `getTransferContent`. We read the size/sha256 from
  * `takeJustConsumedTransferMetadata`, which the proxy populates synchronously
  * during the handler's `getTransferContent` call.

@@ -561,13 +561,7 @@ export class RuntimeHttpServer {
     if (!authResult.ok) {
       return authResult.response;
     }
-    const routerResponse = await dispatchRoute(
-      match,
-      req,
-      url,
-      authResult.context,
-    );
-    return routerResponse ?? httpError("NOT_FOUND", "Not found", 404);
+    return dispatchRoute(match, req, url, authResult.context);
   }
 
   /**
