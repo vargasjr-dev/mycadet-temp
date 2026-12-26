@@ -1,11 +1,11 @@
 The Assistant Runtime Server handles HTTP requests and WebSocket connections. The [Gateway](/docs/architecture/gateway) authenticates incoming requests and forwards them to the server over IPv4 loopback.
 
-- Bun Server - Listens on `127.0.0.1` at the port set by `RUNTIME_HTTP_PORT` (default `7821`). It returns `503` for new requests during shutdown.
-- `fetch` - Handles every HTTP request, including WebSocket upgrade requests. It routes health checks directly and sends other requests through the middleware.
-- `websocket` - Handles open, message and close events after a successful upgrade. It dispatches each event to the stream session for that connection.
+- Server - Listens on `127.0.0.1` at the port set by `RUNTIME_HTTP_PORT` (default `7821`). It returns `503` for new requests during shutdown.
+- HTTP - Handles every HTTP request, including WebSocket upgrade requests. It routes health checks directly and sends other requests through the middleware.
+- WebSocket - Handles open, message and close events after a successful upgrade. It dispatches each event to the stream session for that connection.
 - Health Checks - `GET /healthz` reports whether the server is alive. `GET /readyz` reports whether the Assistant is ready to serve traffic. Both skip request logging and the database migration check.
 - Request Middleware - Logs other requests and blocks routes that need the database while migrations are in progress.
-- WebSocket Upgrades - Check the network peer, origin and forwarded Gateway identity before asking Bun to switch the connection to WebSocket.
+- WebSocket Upgrades - Check the network peer, origin and forwarded Gateway identity before switching the connection to WebSocket.
 - Stream Sessions - Handle messages and connection cleanup for call audio, speech recognition, live voice and desktop sharing.
 - Twilio Webhooks - Reject direct voice and call status callbacks with `410 Gone`. The Gateway handles those callbacks.
 - Audio Downloads - Serve `GET /v1/audio/:audioId` directly, before the forwarded identity check.
@@ -20,9 +20,9 @@ flowchart TB
 
   subgraph runtime["Runtime Server"]
     style runtime fill:#dcfce7,stroke:#4ade80,color:#14532d
-    BunServer["Bun Server"]
-    Fetch["fetch"]
-    Socket["websocket"]
+    Server["Server"]
+    HTTP["HTTP"]
+    WebSocket["WebSocket"]
     Health["Health Checks"]
     Middleware["Request Middleware"]
     Upgrade["WebSocket Upgrades"]
@@ -33,13 +33,13 @@ flowchart TB
     Router["HTTP Router"]
   end
 
-  Gateway -.-> BunServer
-  BunServer -.-> Fetch
-  BunServer -.-> Socket
-  Fetch -.-> Health
-  Fetch -.-> Middleware
+  Gateway -.-> Server
+  Server -.-> HTTP
+  Server -.-> WebSocket
+  HTTP -.-> Health
+  HTTP -.-> Middleware
   Middleware -.-> Upgrade
-  Socket -.-> Sessions
+  WebSocket -.-> Sessions
   Middleware -.-> Twilio
   Middleware -.-> Audio
   Middleware -.-> Identity

@@ -11,8 +11,6 @@ export enum ErrorCode {
   // Config errors
   CONFIG_ERROR = "CONFIG_ERROR",
 
-  // Daemon errors
-
   // WASM integrity check failures
   INTEGRITY_ERROR = "INTEGRITY_ERROR",
 

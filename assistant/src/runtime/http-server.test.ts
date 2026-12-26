@@ -1681,10 +1681,9 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     conversationFactory: () => Conversation,
   ): Promise<void> {
     const store = await import("../daemon/conversation-store.js");
-    conversations = spyOn(
-      store,
-      "getOrCreateConversation",
-    ).mockImplementation(async () => conversationFactory());
+    conversations = spyOn(store, "getOrCreateConversation").mockImplementation(
+      async () => conversationFactory(),
+    );
     server = new RuntimeHttpServer({
       port: 0,
     });
