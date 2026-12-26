@@ -1,10 +1,10 @@
 /**
  * HTTP route handlers for Twilio voice webhooks.
  *
- * - handleVoiceWebhook: initial voice webhook; returns `<Connect><Stream>`
+ * - handleInternalVoiceWebhook: initial voice webhook; returns `<Connect><Stream>`
  *   TwiML so the daemon receives raw audio over the media-stream transport
  *   and performs STT/TTS server-side for every call
- * - handleStatusCallback: call status updates (ringing, in-progress, completed, etc.)
+ * - handleInternalStatusCallback: call status updates (ringing, in-progress, completed, etc.)
  *
  * Setup-flow routing (verification, invite redemption, name capture, deny,
  * normal) is resolved by the media-stream server when Twilio's `start`
@@ -23,7 +23,6 @@ import {
   BadRequestError,
   GoneError,
   NotFoundError,
-  RouteError,
 } from "../runtime/routes/errors.js";
 import type { RouteHandlerArgs } from "../runtime/routes/types.js";
 import { RouteResponse } from "../runtime/routes/types.js";
@@ -153,14 +152,6 @@ function mapTwilioStatus(twilioStatus: string): CallStatus | null {
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-/** Wrap a TwiML string in an HTTP Response with XML content-type. */
-function twimlResponse(twiml: string): Response {
-  return new Response(twiml, {
-    status: 200,
-    headers: { "Content-Type": "text/xml" },
-  });
-}
-
 const TWIML_HEADERS = { "Content-Type": "text/xml" } as const;
 
 // ── Core voice webhook logic ─────────────────────────────────────────
@@ -226,32 +217,6 @@ async function processVoiceWebhook(
 }
 
 // ── Route handlers ───────────────────────────────────────────────────
-
-/**
- * Receives the initial voice webhook when Twilio connects the call.
- * Returns TwiML XML that tells Twilio to open a media-stream WebSocket.
- *
- * Supports two flows:
- * - **Outbound** (callSessionId present in query): uses the existing session
- * - **Inbound** (callSessionId absent): creates or reuses a session keyed
- *   by the Twilio CallSid. Uses daemon internal scope for assistant identity.
- */
-export async function handleVoiceWebhook(req: Request): Promise<Response> {
-  const url = new URL(req.url);
-  const callSessionId = url.searchParams.get("callSessionId");
-
-  const formBody = new URLSearchParams(await req.text());
-  const params = Object.fromEntries(formBody.entries());
-
-  try {
-    return twimlResponse(await processVoiceWebhook(params, callSessionId));
-  } catch (err) {
-    if (err instanceof RouteError) {
-      return new Response(err.message, { status: err.statusCode });
-    }
-    throw err;
-  }
-}
 
 /**
  * Shared TwiML generation for both inbound and outbound voice webhooks.
@@ -484,17 +449,6 @@ function processStatusCallback(params: Record<string, string>): void {
     }
     throw err;
   }
-}
-
-/**
- * Receives call status updates from Twilio (POST with form-urlencoded body).
- * Updates the call session status and records events.
- */
-export async function handleStatusCallback(req: Request): Promise<Response> {
-  const formBody = new URLSearchParams(await req.text());
-  const params = Object.fromEntries(formBody.entries());
-  processStatusCallback(params);
-  return new Response(null, { status: 200 });
 }
 
 // ── Transport-agnostic internal route handlers ───────────────────────

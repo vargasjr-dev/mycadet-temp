@@ -156,6 +156,9 @@ import { ROUTES as WORKFLOW_ROUTES } from "./workflow-routes.js";
 import { ROUTES as WORKSPACE_COMMIT_ROUTES } from "./workspace-commit-routes.js";
 import { ROUTES as WORKSPACE_ROUTES } from "./workspace-routes.js";
 
+// Retired HTTP paths must not appear in OpenAPI or register IPC handlers.
+export { GONE_ROUTES } from "./internal-twilio-routes.js";
+
 export const ROUTES: RouteDefinition[] = [
   ...ATTACHMENT_ROUTES,
   ...ACP_ROUTES,

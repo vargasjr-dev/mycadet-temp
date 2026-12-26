@@ -1,8 +1,3 @@
-/**
- * Tests for TwilioVoiceProvider — signature validation,
- * fail-closed auth token behavior, and caller ID eligibility checks.
- */
-import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
@@ -17,111 +12,11 @@ const TWILIO_AUTH_TOKEN = credentialKey("twilio", "auth_token");
 const TWILIO_ACCOUNT_SID = credentialKey("twilio", "account_sid");
 import { setConfig } from "../__tests__/helpers/set-config.js";
 
-// ── Helpers ────────────────────────────────────────────────────────────
-
-function computeValidSignature(
-  url: string,
-  params: Record<string, string>,
-  authToken: string,
-): string {
-  const sortedKeys = Object.keys(params).sort();
-  let data = url;
-  for (const key of sortedKeys) {
-    data += key + params[key];
-  }
-  return createHmac("sha1", authToken).update(data).digest("base64");
-}
-
-// ── Tests ──────────────────────────────────────────────────────────────
-
 describe("TwilioVoiceProvider", () => {
   beforeEach(() => {
     secureKeys.set(TWILIO_AUTH_TOKEN, "test-auth-token-secret");
     secureKeys.set(TWILIO_ACCOUNT_SID, "AC_test_account");
     setConfig("twilio", { accountSid: "AC_test_account" });
-  });
-
-  describe("verifyWebhookSignature", () => {
-    const testUrl = "https://example.com/v1/calls/twilio/status";
-    const testParams = { CallSid: "CA123", CallStatus: "completed" };
-
-    test("returns true for a valid signature", () => {
-      const authToken = "test-auth-token-secret";
-      const sig = computeValidSignature(testUrl, testParams, authToken);
-      const result = TwilioVoiceProvider.verifyWebhookSignature(
-        testUrl,
-        testParams,
-        sig,
-        authToken,
-      );
-      expect(result).toBe(true);
-    });
-
-    test("returns false for an invalid signature", () => {
-      const authToken = "test-auth-token-secret";
-      const result = TwilioVoiceProvider.verifyWebhookSignature(
-        testUrl,
-        testParams,
-        "invalid-signature-base64",
-        authToken,
-      );
-      expect(result).toBe(false);
-    });
-
-    test("returns false when signature is computed with a different auth token", () => {
-      const authToken = "test-auth-token-secret";
-      const wrongTokenSig = computeValidSignature(
-        testUrl,
-        testParams,
-        "wrong-token",
-      );
-      const result = TwilioVoiceProvider.verifyWebhookSignature(
-        testUrl,
-        testParams,
-        wrongTokenSig,
-        authToken,
-      );
-      expect(result).toBe(false);
-    });
-
-    test("handles empty params", () => {
-      const authToken = "test-auth-token-secret";
-      const sig = computeValidSignature(testUrl, {}, authToken);
-      const result = TwilioVoiceProvider.verifyWebhookSignature(
-        testUrl,
-        {},
-        sig,
-        authToken,
-      );
-      expect(result).toBe(true);
-    });
-
-    test("sorts params alphabetically for signature computation", () => {
-      const authToken = "test-auth-token-secret";
-      const params = { Zebra: "1", Alpha: "2", Middle: "3" };
-      const sig = computeValidSignature(testUrl, params, authToken);
-      const result = TwilioVoiceProvider.verifyWebhookSignature(
-        testUrl,
-        params,
-        sig,
-        authToken,
-      );
-      expect(result).toBe(true);
-    });
-  });
-
-  describe("getAuthToken", () => {
-    test("returns the auth token when configured", async () => {
-      secureKeys.set(TWILIO_AUTH_TOKEN, "my-secret-token");
-      const token = await TwilioVoiceProvider.getAuthToken();
-      expect(token).toBe("my-secret-token");
-    });
-
-    test("returns null when auth token is not configured", async () => {
-      secureKeys.delete(TWILIO_AUTH_TOKEN);
-      const token = await TwilioVoiceProvider.getAuthToken();
-      expect(token).toBeNull();
-    });
   });
 
   describe("initiateCall", () => {

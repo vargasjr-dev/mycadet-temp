@@ -1,11 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-
 import { twilioAuthHeader } from "@mycadet/twilio-client";
 import { twilioBaseUrl } from "@mycadet/twilio-client";
 import { z } from "zod";
 
-import { credentialKey } from "../security/credential-key.js";
-import { getSecureKeyAsync } from "../security/secure-keys.js";
 import { ProviderError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { getTwilioCredentials } from "./twilio-rest.js";
@@ -15,7 +11,7 @@ const log = getLogger("twilio-provider");
 
 /**
  * Twilio voice provider: outbound REST dialing, call status/teardown,
- * caller-ID eligibility checks, and webhook signature validation.
+ * and caller-ID eligibility checks.
  *
  * Uses the Twilio REST API directly via fetch() — no twilio npm package.
  * Credentials are resolved lazily from config on each call.
@@ -258,54 +254,5 @@ export class TwilioVoiceProvider implements VoiceProvider {
       reason:
         "Number is not owned by or verified with your Twilio account. To use this number as caller ID, either: (1) add it as an Incoming Phone Number, or (2) verify it as an Outgoing Caller ID in the Twilio Console.",
     };
-  }
-
-  // ── Webhook signature verification ──────────────────────────────────
-
-  /**
-   * Returns the Twilio auth token from the credential store, or null if not configured.
-   * Exposed as a static method so callers (e.g. the HTTP server webhook
-   * middleware) can check availability independently.
-   */
-  static async getAuthToken(): Promise<string | null> {
-    return (
-      (await getSecureKeyAsync(credentialKey("twilio", "auth_token"))) || null
-    );
-  }
-
-  /**
-   * Validates an X-Twilio-Signature header using HMAC-SHA1.
-   *
-   * Algorithm (from Twilio docs):
-   * 1. Take the full URL of the request.
-   * 2. Sort the POST parameters alphabetically by key.
-   * 3. Concatenate the URL with each key-value pair (key + value, no delimiters).
-   * 4. HMAC-SHA1 the result using the auth token as the key.
-   * 5. Base64-encode the hash.
-   * 6. Compare to the X-Twilio-Signature header value.
-   */
-  static verifyWebhookSignature(
-    url: string,
-    params: Record<string, string>,
-    signature: string,
-    authToken: string,
-  ): boolean {
-    const sortedKeys = Object.keys(params).sort();
-    let data = url;
-    for (const key of sortedKeys) {
-      data += key + params[key];
-    }
-
-    const computed = createHmac("sha1", authToken)
-      .update(data)
-      .digest("base64");
-
-    // Constant-time comparison to prevent timing attacks
-    const a = Buffer.from(computed);
-    const b = Buffer.from(signature);
-    if (a.length !== b.length) {
-      return false;
-    }
-    return timingSafeEqual(a, b);
   }
 }
