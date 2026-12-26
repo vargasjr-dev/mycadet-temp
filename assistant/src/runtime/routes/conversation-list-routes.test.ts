@@ -8,6 +8,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
+import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import { ROUTES as CONVERSATION_MANAGEMENT_ROUTES } from "./conversation-management-routes.js";
 
 // Avoid spinning up the real event hub for the pinned/groups branches.
@@ -1693,5 +1696,51 @@ describe("GET /v1/conversations — surfaced rows in the default listing", () =>
     });
     getDb().update(conversations).set({ archivedAt: Date.now() }).run();
     expect(listIds()).toEqual([]);
+  });
+});
+
+describe("GET /v1/conversations includes source discriminator", () => {
+  useCompletedMigrations();
+  beforeEach(clearConversations);
+
+  async function listConversations() {
+    const response = await requestRuntime("/v1/conversations", {
+      headers: actorIdentityHeaders,
+    });
+    expect(response.status).toBe(200);
+    return listConversationsResponseSchema.parse(await response.json());
+  }
+
+  test("returns source for every listed conversation", async () => {
+    createConversation("First conversation");
+    createConversation("Second conversation");
+
+    const body = await listConversations();
+    expect(body.conversations.length).toBeGreaterThanOrEqual(2);
+    for (const conversation of body.conversations) {
+      expect(typeof conversation.source).toBe("string");
+      expect(conversation.source.length).toBeGreaterThan(0);
+    }
+  });
+
+  test('defaults source to "user" for conversations created without an explicit source', async () => {
+    const created = createConversation("Default-source conversation");
+
+    const body = await listConversations();
+    const listed = body.conversations.find((item) => item.id === created.id);
+    expect(listed).toBeDefined();
+    expect(listed?.source).toBe("user");
+  });
+
+  test('reflects a custom source (e.g. "auto-analysis") verbatim', async () => {
+    const created = createConversation({
+      title: "Auto-analysis conversation",
+      source: "auto-analysis",
+    });
+
+    const body = await listConversations();
+    const listed = body.conversations.find((item) => item.id === created.id);
+    expect(listed).toBeDefined();
+    expect(listed?.source).toBe("auto-analysis");
   });
 });

@@ -4,7 +4,6 @@ import { getLogger } from "../util/logger.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
-import { withErrorHandling } from "./middleware/error-handler.js";
 import { handleHttpRoute } from "./routes/http-adapter.js";
 import { ROUTES } from "./routes/index.js";
 import type { RouteDefinition } from "./routes/types.js";
@@ -47,25 +46,21 @@ function pathPattern(route: RouteDefinition): RegExp {
   return pattern;
 }
 
-export function matchRoute(
-  method: string,
-  endpoint: string,
-  routes: readonly RouteDefinition[] = ROUTES,
-) {
+export function matchRoute(method: string, endpoint: string) {
   const path = endpoint.replace(/\/$/, "");
-  for (const route of routes) {
+  for (const route of ROUTES) {
     if (route.method !== method) {
       continue;
     }
     if (!route.endpoint.includes(":")) {
       if (route.endpoint === path) {
-        return { route, captures: {}, endpoint };
+        return { route, captures: {} };
       }
       continue;
     }
     const match = pathPattern(route).exec(path);
     if (match) {
-      return { route, captures: match.groups ?? {}, endpoint };
+      return { route, captures: match.groups ?? {} };
     }
   }
   return null;
@@ -80,7 +75,7 @@ export async function dispatchRoute(
   if (!match) {
     return null;
   }
-  const { route, captures, endpoint } = match;
+  const { route, captures } = match;
   const trustDenied = await enforceTrustClass(
     route.endpoint,
     route.policy,
@@ -108,9 +103,7 @@ export async function dispatchRoute(
     return policyDenied;
   }
 
-  return withErrorHandling(endpoint, () =>
-    handleHttpRoute(route, { req, url, authContext, params }),
-  );
+  return handleHttpRoute(route, { req, url, authContext, params });
 }
 
 async function enforceTrustClass(

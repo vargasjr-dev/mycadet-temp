@@ -8,10 +8,13 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { IpcConnectError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
+import { ConfigError, ProviderNotConfiguredError } from "../../util/errors.js";
 import { resolveScopeProfile } from "../auth/scopes.js";
 import type { AuthContext } from "../auth/types.js";
+import { RouteError } from "./errors.js";
 import { handleHttpRoute } from "./http-adapter.js";
 import type { RouteDefinition } from "./types.js";
 
@@ -283,5 +286,96 @@ describe("http-adapter actor/principal header sanitization", () => {
 
     expect(result.actorPrincipalId).toBe("real-actor");
     expect(result.principalType).toBe("actor");
+  });
+});
+
+const errorResponseSchema = z.looseObject({
+  error: z.looseObject({ code: z.string(), message: z.string() }),
+});
+
+describe("handleHttpRoute errors", () => {
+  function errorResponse(error: unknown) {
+    const route = echoRoute();
+    const url = new URL(`http://localhost/v1/${route.endpoint}`);
+    return handleHttpRoute(
+      {
+        ...route,
+        handler: () => {
+          throw error;
+        },
+      },
+      {
+        req: new Request(url, { method: route.method }),
+        url,
+        authContext: buildAuthContext(),
+        params: {},
+      },
+    );
+  }
+
+  test("ProviderNotConfiguredError returns actionable message for anthropic", async () => {
+    const response = await errorResponse(
+      new ProviderNotConfiguredError("anthropic", []),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.code).toBe("UNPROCESSABLE_ENTITY");
+    expect(body.error.message).toContain("No API key configured");
+    expect(body.error.message).toContain("keys set anthropic");
+  });
+
+  test("ProviderNotConfiguredError tailors keys set command to requested provider", async () => {
+    const response = await errorResponse(
+      new ProviderNotConfiguredError("openai", []),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.message).toContain("keys set openai");
+    expect(body.error.message).not.toContain("keys set anthropic");
+  });
+
+  test("generic ConfigError still returns its own message", async () => {
+    const response = await errorResponse(
+      new ConfigError("Twilio phone number not configured."),
+    );
+
+    expect(response.status).toBe(422);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.message).toBe("Twilio phone number not configured.");
+  });
+
+  test("IpcConnectError surfaces as 503 SERVICE_UNAVAILABLE", async () => {
+    const response = await errorResponse(
+      new IpcConnectError("connect ENOENT", "ENOENT"),
+    );
+
+    expect(response.status).toBe(503);
+    const body = errorResponseSchema.parse(await response.json());
+    expect(body.error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(body.error.message).toContain("Gateway is not reachable over IPC");
+  });
+
+  test("preserves structured route errors", async () => {
+    const details = { field: "name" };
+    const response = await errorResponse(
+      new RouteError("Duplicate", "CONFLICT", 409, details),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: { code: "CONFLICT", message: "Duplicate", details },
+    });
+  });
+
+  test("unexpected failures return a 500 with a fallback for non-errors", async () => {
+    for (const error of [new Error("Unexpected failure"), null]) {
+      const response = await errorResponse(error);
+      expect(response.status).toBe(500);
+      expect(errorResponseSchema.parse(await response.json()).error).toEqual({
+        code: "INTERNAL_ERROR",
+        message: error?.message ?? "Internal server error",
+      });
+    }
   });
 });
