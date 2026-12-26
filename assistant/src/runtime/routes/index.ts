@@ -1,13 +1,4 @@
-/**
- * Shared route definitions served by BOTH the HTTP server and the IPC server.
- *
- * Routes listed here are registered in the HTTP router (via buildRouteTable)
- * and exposed as IPC methods on the AssistantIpcServer.
- *
- * Over time, routes will migrate from their HTTP-only or IPC-only homes
- * into this shared array.
- */
-
+/** Runtime routes. Only request/response handlers participate in IPC and OpenAPI. */
 import { ROUTES as MEMORY_EVAL_ROUTES } from "../../plugins/defaults/memory/src/memory-eval-routes.js";
 import { ROUTES as MEMORY_GRAPH_ROUTES } from "../../plugins/defaults/memory/src/memory-graph-routes.js";
 import { ROUTES as MEMORY_INGEST_ROUTES } from "../../plugins/defaults/memory/src/memory-ingest-routes.js";
@@ -152,12 +143,10 @@ import { ROUTES as USER_ROUTES_CLI } from "./user-routes-cli.js";
 import { ROUTES as WAKE_CONVERSATION_ROUTES } from "./wake-conversation-routes.js";
 import { ROUTES as WATCHER_ROUTES } from "./watcher-routes.js";
 import { ROUTES as WEBHOOK_ROUTES } from "./webhook-routes.js";
+import { ROUTES as WEBSOCKET_ROUTES } from "./websocket-routes.js";
 import { ROUTES as WORKFLOW_ROUTES } from "./workflow-routes.js";
 import { ROUTES as WORKSPACE_COMMIT_ROUTES } from "./workspace-commit-routes.js";
 import { ROUTES as WORKSPACE_ROUTES } from "./workspace-routes.js";
-
-// Retired HTTP paths must not appear in OpenAPI or register IPC handlers.
-export { GONE_ROUTES } from "./internal-twilio-routes.js";
 
 export const ROUTES: RouteDefinition[] = [
   ...ATTACHMENT_ROUTES,
@@ -310,3 +299,6 @@ export const ROUTES: RouteDefinition[] = [
   // always take priority over the catch-all pattern.
   ...USER_ROUTES,
 ];
+
+// Match upgrades before ordinary GET patterns such as calls/:callSessionId.
+export const HTTP_ROUTES = [...WEBSOCKET_ROUTES, ...ROUTES];
