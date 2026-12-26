@@ -1,10 +1,15 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  textRequest,
+  useAnthropicRequests,
+} from "../__tests__/helpers/anthropic-requests.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { clearSignals } from "../__tests__/helpers/notifications.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { deleteContact, upsertContact } from "../contacts/contact-store.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -12,7 +17,6 @@ import {
   notificationDecisions,
   notificationEvents,
 } from "../persistence/schema/notifications.js";
-import type { Provider } from "../providers/types.js";
 import { getWorkspacePromptPath } from "../util/layout.js";
 import type {
   ConversationCandidate,
@@ -80,51 +84,28 @@ useGuardianDeliveryRequests(() =>
   })),
 );
 
-// Provider mock. By default `sendMessage` throws so the pass-through paths
-// (which must skip the LLM) fail loudly if they reach the provider. LLM-path
-// tests override `providerSendMessage` to capture inputs.
-type ProviderSendOptions = { systemPrompt?: string; tools?: unknown[] };
-
-let providerSendMessage: (
-  messages: unknown[],
-  opts: ProviderSendOptions,
-) => Promise<unknown> = () => {
-  throw new Error(
-    "provider.sendMessage should NOT be invoked for pass-through decisions",
-  );
-};
-
-// Tool block the engine reads back from a provider response. Null drives the
-// deterministic fallback, so LLM-path tests set it before calling in.
-let toolUseBlock: unknown = null;
-
-type DecisionProvider = {
-  sendMessage: (
-    ...args: Parameters<Provider["sendMessage"]>
-  ) => Promise<unknown>;
-};
-let configuredProvider: DecisionProvider | null | undefined;
-let capturedSystemPrompt: string | undefined;
-
-mock.module("../providers/provider-send-message.js", () => ({
-  getConfiguredProvider: async () => {
-    if (configuredProvider !== undefined) {
-      return configuredProvider;
-    }
-    return {
-      sendMessage: (messages: unknown[], opts: ProviderSendOptions) =>
-        providerSendMessage(messages, opts),
-    };
-  },
-  createTimeout: () => ({
-    signal: new AbortController().signal,
-    cleanup: () => {},
-  }),
-  extractToolUse: () => toolUseBlock,
-  userMessage: (text: string) => ({ role: "user", content: text }),
-}));
-
-// ── Imports (after all mocks) ─────────────────────────────────────────
+const serve = useAnthropicRequests("notificationDecision");
+function serveDecision(input: Record<string, unknown>) {
+  serve(() => [
+    {
+      type: "tool_use",
+      id: "toolu_decision",
+      name: "record_notification_decision",
+      input,
+    },
+  ]);
+}
+function decisionRequest() {
+  const call = mockHttp()
+    .calls()
+    .find((c) => c.url.includes("api.anthropic.com/v1/messages"));
+  return call && textRequest.parse(call.body);
+}
+function systemPrompt() {
+  return decisionRequest()
+    ?.system?.map((block) => block.text)
+    .join("\n");
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -195,6 +176,7 @@ function makeLlmSignal(): NotificationSignal {
 // ── Tests ─────────────────────────────────────────────────────────────
 
 describe("assistant_tool pass-through in notification decision engine", () => {
+  beforeEach(() => serve(() => []));
   test("uses producer-supplied title and body verbatim, no LLM call", async () => {
     const signal = makeAssistantToolSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet", "telegram"]);
@@ -205,6 +187,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
     expect(decision.renderedCopy.cadet?.title).toBe("Custom Title");
     expect(decision.conversationActions?.cadet?.action).toBe("start_new");
     expect(decision.reasoningSummary).toBe("assistant_tool pass-through");
+    expect(decisionRequest()).toBeUndefined();
     expect(decision.verbatimCopy).toBe(true);
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.confidence).toBe(1.0);
@@ -236,6 +219,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
     );
     expect(decision.renderedCopy.cadet?.title).toBe("First sentence.");
     expect(decision.reasoningSummary).toBe("assistant_tool pass-through");
+    expect(decisionRequest()).toBeUndefined();
   });
 
   test("critical urgency selects all available channels", async () => {
@@ -448,6 +432,7 @@ describe("assistant_tool pass-through in notification decision engine", () => {
 });
 
 describe("background completion pass-through in notification decision engine", () => {
+  beforeEach(() => serve(() => []));
   test("explicit user-facing completion selects local and mobile delivery", async () => {
     const decision = await evaluateStoredSignal(
       makeAssistantToolSignal({
@@ -470,6 +455,7 @@ describe("background completion pass-through in notification decision engine", (
       "The completed report is ready.",
     );
     expect(decision.reasoningSummary).toBe("background_result pass-through");
+    expect(decisionRequest()).toBeUndefined();
   });
 
   test("ordinary maintenance completion keeps assistant-tool routing", async () => {
@@ -481,11 +467,13 @@ describe("background completion pass-through in notification decision engine", (
     );
 
     expect(decision.reasoningSummary).toBe("assistant_tool pass-through");
+    expect(decisionRequest()).toBeUndefined();
     expect(decision.selectedChannels).toEqual(["cadet"]);
   });
 });
 
 describe("chat.assistant_reply pass-through in notification decision engine", () => {
+  beforeEach(() => serve(() => []));
   test("uses producer-supplied title and body verbatim, no LLM call", async () => {
     const signal = makeAssistantReplySignal();
     const decision = await evaluateStoredSignal(signal, ["cadet", "platform"]);
@@ -494,6 +482,7 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
     expect(decision.renderedCopy.platform?.body).toBe("Here is your answer.");
     expect(decision.renderedCopy.platform?.title).toBe("Assistant");
     expect(decision.reasoningSummary).toBe("assistant_reply pass-through");
+    expect(decisionRequest()).toBeUndefined();
     expect(decision.verbatimCopy).toBe(true);
     expect(decision.fallbackUsed).toBe(false);
     expect(decision.confidence).toBe(1.0);
@@ -604,24 +593,11 @@ describe("chat.assistant_reply pass-through in notification decision engine", ()
     const signal = makeAssistantReplySignal({
       contextPayload: { requestedMessage: "   ", requestedTitle: "Assistant" },
     });
-    const previousSendMessage = providerSendMessage;
-    let providerCalled = false;
-    providerSendMessage = async () => {
-      providerCalled = true;
-      return {};
-    };
+    const decision = await evaluateStoredSignal(signal, ["platform"]);
 
-    try {
-      const decision = await evaluateStoredSignal(signal, ["platform"]);
-
-      expect(providerCalled).toBe(true);
-      expect(decision.verbatimCopy).toBeUndefined();
-      expect(decision.reasoningSummary).not.toBe(
-        "assistant_reply pass-through",
-      );
-    } finally {
-      providerSendMessage = previousSendMessage;
-    }
+    expect(decisionRequest()).toBeDefined();
+    expect(decision.verbatimCopy).toBeUndefined();
+    expect(decision.reasoningSummary).not.toBe("assistant_reply pass-through");
   });
 });
 
@@ -634,16 +610,12 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
       notes: "Prefers terse updates.",
     });
 
-    let capturedSystemPrompt: string | undefined;
-    providerSendMessage = async (_messages, opts) => {
-      capturedSystemPrompt = opts.systemPrompt;
-      return {};
-    };
+    serve(() => []);
 
     await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
-    expect(capturedSystemPrompt).toContain("<recipient-context>");
-    expect(capturedSystemPrompt).toContain("Prefers terse updates.");
+    expect(systemPrompt()).toContain("<recipient-context>");
+    expect(systemPrompt()).toContain("Prefers terse updates.");
   });
 
   test("omits recipient context when no guardian is bound", async () => {
@@ -651,15 +623,11 @@ describe("recipient notes injection (ACL from gateway, notes joined locally)", (
     deleteContact("contact-42");
     deleteContact(GUARDIAN_CONTACT_ID);
 
-    let capturedSystemPrompt: string | undefined;
-    providerSendMessage = async (_messages, opts) => {
-      capturedSystemPrompt = opts.systemPrompt;
-      return {};
-    };
+    serve(() => []);
 
     await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
-    expect(capturedSystemPrompt).not.toContain("<recipient-context>");
+    expect(systemPrompt()).not.toContain("<recipient-context>");
   });
 });
 
@@ -669,11 +637,7 @@ describe("decision tool title field specification", () => {
     deleteContact("contact-42");
     deleteContact(GUARDIAN_CONTACT_ID);
 
-    let capturedTools: unknown[] | undefined;
-    providerSendMessage = async (_messages, opts) => {
-      capturedTools = opts.tools;
-      return {};
-    };
+    serve(() => []);
 
     await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
 
@@ -694,7 +658,7 @@ describe("decision tool title field specification", () => {
           }),
         }),
       })
-      .parse(capturedTools?.[0]);
+      .parse(decisionRequest()?.tools?.[0]);
     const description =
       tool.input_schema.properties.renderedCopy.properties.cadet.properties
         .title.description;
@@ -721,25 +685,17 @@ describe("title normalization", () => {
     guardianDeliveryFixture = [];
     deleteContact("contact-42");
     deleteContact(GUARDIAN_CONTACT_ID);
-    const previousSendMessage = providerSendMessage;
-    providerSendMessage = async () => ({});
-    toolUseBlock = {
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "model decision",
-        dedupeKey: "title-normalization-test",
-        renderedCopy: { cadet: { title, body } },
-      },
-    };
 
-    try {
-      const decision = await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
-      return decision.renderedCopy.cadet?.title;
-    } finally {
-      toolUseBlock = null;
-      providerSendMessage = previousSendMessage;
-    }
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "model decision",
+      dedupeKey: "title-normalization-test",
+      renderedCopy: { cadet: { title, body } },
+    });
+
+    const decision = await evaluateStoredSignal(makeLlmSignal(), ["cadet"]);
+    return decision.renderedCopy.cadet?.title;
   }
 
   test("replaces a model title that restates the body with a derived one", async () => {
@@ -817,6 +773,7 @@ function makeScheduleResultSignal(
 }
 
 describe("schedule.result pass-through in notification decision engine", () => {
+  beforeEach(() => serve(() => []));
   test("carries the run's own output verbatim rather than rewriting it", async () => {
     // The whole value of this notification is the digest itself. The
     // classifier compresses a signal into a short alert, which would throw
@@ -831,6 +788,7 @@ describe("schedule.result pass-through in notification decision engine", () => {
     );
     expect(decision.renderedCopy.cadet?.title).toBe("Morning briefing");
     expect(decision.reasoningSummary).toBe("schedule_result pass-through");
+    expect(decisionRequest()).toBeUndefined();
     expect(decision.verbatimCopy).toBe(true);
     expect(decision.fallbackUsed).toBe(false);
   });
@@ -900,6 +858,7 @@ function makeSchedulerShareSignal(
 }
 
 describe("scheduler requested-message pass-through in notification decision engine", () => {
+  beforeEach(() => serve(() => []));
   test("keeps a scheduler-owned report verbatim on every urgency-selected channel", async () => {
     const available: NotificationChannel[] = ["cadet", "telegram", "platform"];
     const decision = await evaluateStoredSignal(
@@ -951,76 +910,52 @@ describe("scheduler requested-message pass-through in notification decision engi
   });
 
   test("leaves an unowned scheduler requestedMessage on the model path", async () => {
-    const previousSendMessage = providerSendMessage;
-    let providerCalled = false;
-    providerSendMessage = async () => {
-      providerCalled = true;
-      return {};
-    };
+    const decision = await evaluateStoredSignal(
+      makeSchedulerShareSignal({
+        contextPayload: {
+          requestedMessage: SCHEDULER_OWNED_REPORT,
+          requestedTitle: "Your day",
+        },
+      }),
+      ["cadet", "telegram", "platform"],
+    );
 
-    try {
-      const decision = await evaluateStoredSignal(
-        makeSchedulerShareSignal({
-          contextPayload: {
-            requestedMessage: SCHEDULER_OWNED_REPORT,
-            requestedTitle: "Your day",
-          },
-        }),
-        ["cadet", "telegram", "platform"],
-      );
-
-      expect(providerCalled).toBe(true);
-      expect(decision.verbatimCopy).toBeUndefined();
-      expect(decision.reasoningSummary).not.toBe(
-        "scheduler requested-message pass-through",
-      );
-    } finally {
-      providerSendMessage = previousSendMessage;
-    }
+    expect(decisionRequest()).toBeDefined();
+    expect(decision.verbatimCopy).toBeUndefined();
+    expect(decision.reasoningSummary).not.toBe(
+      "scheduler requested-message pass-through",
+    );
   });
 
   test("leaves scheduler notify-mode without the ownership marker on the model path", async () => {
-    const previousSendMessage = providerSendMessage;
-    let providerCalled = false;
-    providerSendMessage = async () => {
-      providerCalled = true;
-      return {};
-    };
-
-    try {
-      const decision = await evaluateStoredSignal(
-        {
-          signalId: "sig-schedule-notify-test-1",
-          createdAt: Date.now(),
-          sourceChannel: "scheduler",
-          sourceContextId: "sched-notify-1",
-          sourceEventName: "schedule.notify",
-          contextPayload: {
-            scheduleId: "sched-notify-1",
-            label: "Take out the trash",
-            message: "Take out the trash",
-          },
-          attentionHints: {
-            requiresAction: true,
-            urgency: "high",
-            isAsyncBackground: false,
-            visibleInSourceNow: false,
-          },
+    const decision = await evaluateStoredSignal(
+      {
+        signalId: "sig-schedule-notify-test-1",
+        createdAt: Date.now(),
+        sourceChannel: "scheduler",
+        sourceContextId: "sched-notify-1",
+        sourceEventName: "schedule.notify",
+        contextPayload: {
+          scheduleId: "sched-notify-1",
+          label: "Take out the trash",
+          message: "Take out the trash",
         },
-        ["cadet", "telegram", "platform"],
-      );
+        attentionHints: {
+          requiresAction: true,
+          urgency: "high",
+          isAsyncBackground: false,
+          visibleInSourceNow: false,
+        },
+      },
+      ["cadet", "telegram", "platform"],
+    );
 
-      expect(providerCalled).toBe(true);
-      expect(decision.verbatimCopy).toBeUndefined();
-      expect(decision.reasoningSummary).not.toBe(
-        "scheduler requested-message pass-through",
-      );
-      expect(decision.reasoningSummary).not.toBe(
-        "schedule_result pass-through",
-      );
-    } finally {
-      providerSendMessage = previousSendMessage;
-    }
+    expect(decisionRequest()).toBeDefined();
+    expect(decision.verbatimCopy).toBeUndefined();
+    expect(decision.reasoningSummary).not.toBe(
+      "scheduler requested-message pass-through",
+    );
+    expect(decision.reasoningSummary).not.toBe("schedule_result pass-through");
   });
 });
 
@@ -1234,9 +1169,7 @@ describe("conversation candidate validation", () => {
 });
 
 afterEach(() => {
-  configuredProvider = undefined;
   seedIdentity(null);
-  toolUseBlock = null;
   setGuardian(undefined);
 });
 
@@ -1263,11 +1196,6 @@ function makeSignal(
 }
 
 describe("notification decision fallback copy", () => {
-  beforeEach(() => {
-    configuredProvider = null;
-    toolUseBlock = null;
-  });
-
   test("uses human-friendly template copy for guardian.question", async () => {
     const signal = makeSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
@@ -1308,25 +1236,19 @@ describe("notification decision fallback copy", () => {
   });
 
   test("a question is pinned to its own words, whatever the model wrote about codes", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["telegram"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          telegram: {
-            title: "Guardian Question",
-            body: 'Reference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["telegram"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        telegram: {
+          title: "Guardian Question",
+          body: 'Reference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
         },
-        dedupeKey: "guardian-question-wrong-instructions-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-wrong-instructions-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1346,25 +1268,19 @@ describe("notification decision fallback copy", () => {
   });
 
   test("model-authored approval mechanics are stripped from a tool-grant request", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["telegram"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          telegram: {
-            title: "Guardian Question",
-            body: 'Allow running host_bash?\n\nReference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["telegram"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        telegram: {
+          title: "Guardian Question",
+          body: 'Allow running host_bash?\n\nReference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
         },
-        dedupeKey: "guardian-question-tool-approval-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-tool-approval-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1385,25 +1301,19 @@ describe("notification decision fallback copy", () => {
   });
 
   test("a paraphrased directive and a 'use reference code' sentence are stripped too", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Guardian Question",
-            body: 'Allow running host_bash? Reply "A1B2C3 approve" to allow it. Use reference code A1B2C3 for this request.',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Guardian Question",
+          body: 'Allow running host_bash? Reply "A1B2C3 approve" to allow it. Use reference code A1B2C3 for this request.',
         },
-        dedupeKey: "guardian-question-paraphrase-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-paraphrase-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1422,25 +1332,19 @@ describe("notification decision fallback copy", () => {
   });
 
   test("a model title that is only mechanics becomes the kind's headline", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Reply A1B2C3 approve",
-            body: "Allow running host_bash?",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Reply A1B2C3 approve",
+          body: "Allow running host_bash?",
         },
-        dedupeKey: "guardian-question-title-mechanics-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-title-mechanics-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1461,25 +1365,19 @@ describe("notification decision fallback copy", () => {
   });
 
   test("copy that was nothing but mechanics becomes the request's own question", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["telegram"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          telegram: {
-            title: "Guardian Question",
-            body: 'Reference code: A1B2C3. Reply "A1B2C3 <your answer>".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["telegram"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        telegram: {
+          title: "Guardian Question",
+          body: 'Reference code: A1B2C3. Reply "A1B2C3 <your answer>".',
         },
-        dedupeKey: "guardian-question-approval-removes-answer-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-approval-removes-answer-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1525,27 +1423,21 @@ describe("notification decision fallback copy", () => {
   });
 
   test("slack copy strips LLM-authored approval-code phrasing for approval requests", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["slack"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          slack: {
-            title: "Tool Grant Request",
-            body: "Alice is asking to run ls /tmp.",
-            deliveryText:
-              'Alice is asking to run ls /tmp.\nApproval code: A1B2C3\nReference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["slack"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        slack: {
+          title: "Tool Grant Request",
+          body: "Alice is asking to run ls /tmp.",
+          deliveryText:
+            'Alice is asking to run ls /tmp.\nApproval code: A1B2C3\nReference code: A1B2C3. Reply "A1B2C3 approve" or "A1B2C3 reject".',
         },
-        dedupeKey: "guardian-question-slack-llm-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "guardian-question-slack-llm-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1596,11 +1488,6 @@ describe("notification decision fallback copy", () => {
  * channel's composed copy carries it.
  */
 describe("guardian copy carries no reply mechanics", () => {
-  beforeEach(() => {
-    configuredProvider = null;
-    toolUseBlock = null;
-  });
-
   test("a question with options reaches the bell as the question and its options, nothing else", async () => {
     const signal = makeSignal({
       sourceChannel: "telegram",
@@ -1634,31 +1521,25 @@ describe("guardian copy carries no reply mechanics", () => {
   });
 
   test("model-authored code phrasing is stripped from cadet and platform copy", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet", "platform"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Tool Grant Request",
-            body: 'Alice is asking to run ls /tmp.\nApproval code: A1B2C3\nReply "A1B2C3 approve" or "A1B2C3 reject".',
-            conversationSeedMessage:
-              "**Alice** is asking to run `ls /tmp`.\n\nReference code: A1B2C3.",
-          },
-          platform: {
-            title: "Tool Grant Request",
-            body: 'Alice is asking to run ls /tmp. Reply "A1B2C3 approve" or "A1B2C3 reject".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet", "platform"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Tool Grant Request",
+          body: 'Alice is asking to run ls /tmp.\nApproval code: A1B2C3\nReply "A1B2C3 approve" or "A1B2C3 reject".',
+          conversationSeedMessage:
+            "**Alice** is asking to run `ls /tmp`.\n\nReference code: A1B2C3.",
         },
-        dedupeKey: "guardian-question-cadet-llm-test",
-        confidence: 0.9,
+        platform: {
+          title: "Tool Grant Request",
+          body: 'Alice is asking to run ls /tmp. Reply "A1B2C3 approve" or "A1B2C3 reject".',
+        },
       },
-    };
+      dedupeKey: "guardian-question-cadet-llm-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal({
       contextPayload: {
@@ -1687,11 +1568,6 @@ describe("guardian copy carries no reply mechanics", () => {
 // ── Access-request instruction enforcement ──────────────────────────────
 
 describe("access-request instruction enforcement", () => {
-  beforeEach(() => {
-    configuredProvider = null;
-    toolUseBlock = null;
-  });
-
   function makeAccessRequestSignal(
     overrides?: Partial<NotificationSignal>,
   ): NotificationSignal {
@@ -1731,25 +1607,19 @@ describe("access-request instruction enforcement", () => {
   });
 
   test("model copy with no mechanics keeps its text and gains the invite sentence", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Access Request",
-            body: "Someone wants access to your assistant.",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Access Request",
+          body: "Someone wants access to your assistant.",
         },
-        dedupeKey: "access-req-missing-code",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-missing-code",
+      confidence: 0.9,
+    });
 
     const signal = makeAccessRequestSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
@@ -1761,25 +1631,19 @@ describe("access-request instruction enforcement", () => {
   });
 
   test("model-authored code directives are stripped, leaving the ask", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Access Request",
-            body: 'Alice wants access. Reply "A1B2C3 approve" or "A1B2C3 reject".',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Access Request",
+          body: 'Alice wants access. Reply "A1B2C3 approve" or "A1B2C3 reject".',
         },
-        dedupeKey: "access-req-missing-invite",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-missing-invite",
+      confidence: 0.9,
+    });
 
     const signal = makeAccessRequestSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
@@ -1793,25 +1657,19 @@ describe("access-request instruction enforcement", () => {
   test("the code directive is stripped from model copy and the invite directive stays", async () => {
     const fullBody =
       'Alice wants access.\nReply "A1B2C3 verify" to send them a verification code, "A1B2C3 trust" to trust them without one, "A1B2C3 reject" to leave them unverified, or "A1B2C3 block" to block them.\nReply "open invite flow" to start Trusted Contacts invite flow.';
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Access Request",
-            body: fullBody,
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Access Request",
+          body: fullBody,
         },
-        dedupeKey: "access-req-already-valid",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-already-valid",
+      confidence: 0.9,
+    });
 
     const signal = makeAccessRequestSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
@@ -1825,27 +1683,21 @@ describe("access-request instruction enforcement", () => {
   test("the strip covers deliveryText and conversationSeedMessage too", async () => {
     const withMechanics =
       'Someone wants access.\nReply "A1B2C3 trust" to trust them, "A1B2C3 reject" to leave them unverified, or "A1B2C3 block" to block them.';
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["telegram"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          telegram: {
-            title: "Access Request",
-            body: withMechanics,
-            deliveryText: withMechanics,
-            conversationSeedMessage: withMechanics,
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["telegram"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        telegram: {
+          title: "Access Request",
+          body: withMechanics,
+          deliveryText: withMechanics,
+          conversationSeedMessage: withMechanics,
         },
-        dedupeKey: "access-req-multi-field",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-multi-field",
+      confidence: 0.9,
+    });
 
     const signal = makeAccessRequestSignal();
     const decision = await evaluateStoredSignal(signal, ["telegram"]);
@@ -1860,26 +1712,20 @@ describe("access-request instruction enforcement", () => {
   });
 
   test("model copy that leaves the invite sentence out gets it appended", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["telegram"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          telegram: {
-            title: "Access Request",
-            body: "Alice wants access.",
-            deliveryText: "Alice wants access.",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["telegram"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        telegram: {
+          title: "Access Request",
+          body: "Alice wants access.",
+          deliveryText: "Alice wants access.",
         },
-        dedupeKey: "access-req-invite-ensured",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-invite-ensured",
+      confidence: 0.9,
+    });
 
     const decision = await evaluateStoredSignal(makeAccessRequestSignal(), [
       "telegram",
@@ -1894,25 +1740,19 @@ describe("access-request instruction enforcement", () => {
   });
 
   test("the invite directive stays even when the request has no code", async () => {
-    configuredProvider = {
-      sendMessage: async () => ({ content: [] }),
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision",
-        renderedCopy: {
-          cadet: {
-            title: "Access Request",
-            body: 'Someone wants access to your assistant.\nReply "open invite flow" to start Trusted Contacts invite flow.',
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision",
+      renderedCopy: {
+        cadet: {
+          title: "Access Request",
+          body: 'Someone wants access to your assistant.\nReply "open invite flow" to start Trusted Contacts invite flow.',
         },
-        dedupeKey: "access-req-no-code-invite",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "access-req-no-code-invite",
+      confidence: 0.9,
+    });
 
     const signal = makeAccessRequestSignal({
       contextPayload: {
@@ -1962,29 +1802,20 @@ describe("ask_question copy is pinned to the question", () => {
   });
 
   beforeEach(() => {
-    configuredProvider = { sendMessage: async () => ({ content: [] }) };
-    // The tool-use envelope `classifyWithLLM` reads, not the decision fields
-    // alone: it takes `toolBlock.input`, and the field names inside must be
-    // the ones `validateDecisionOutput` requires. Either mismatch drops the
-    // decision to the fallback path, where this suite's own copy is correct
-    // and the pin under test never runs.
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["slack"],
-        reasoningSummary: "guardian needs to answer",
-        dedupeKey: "ask-question-req-ask-1",
-        confidence: 0.9,
-        renderedCopy: {
-          slack: {
-            title: "Guardian question",
-            body: "Guardian wants to know where to focus",
-            deliveryText: "Guardian wants to know where to focus",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["slack"],
+      reasoningSummary: "guardian needs to answer",
+      dedupeKey: "ask-question-req-ask-1",
+      confidence: 0.9,
+      renderedCopy: {
+        slack: {
+          title: "Guardian question",
+          body: "Guardian wants to know where to focus",
+          deliveryText: "Guardian wants to know where to focus",
         },
       },
-    };
+    });
   });
 
   test("the composed paraphrase does not replace the question", async () => {
@@ -2033,119 +1864,89 @@ describe("ask_question copy is pinned to the question", () => {
 
 describe("identity context in notification decision engine", () => {
   beforeEach(() => {
-    configuredProvider = null;
-    toolUseBlock = null;
     seedIdentity(null);
-    capturedSystemPrompt = undefined;
   });
 
   test("identity context appears in system prompt when available", async () => {
     seedIdentity("I am Jarvis, a helpful assistant");
 
-    configuredProvider = {
-      sendMessage: async (_messages, options) => {
-        capturedSystemPrompt = options?.systemPrompt;
-        return { content: [] };
-      },
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision with identity",
-        renderedCopy: {
-          cadet: {
-            title: "Guardian Question",
-            body: "What is the gate code?",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision with identity",
+      renderedCopy: {
+        cadet: {
+          title: "Guardian Question",
+          body: "What is the gate code?",
         },
-        dedupeKey: "identity-present-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "identity-present-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).toContain("<assistant-identity>");
-    expect(capturedSystemPrompt).toContain("I am Jarvis, a helpful assistant");
-    expect(capturedSystemPrompt).toContain("</assistant-identity>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).toContain("<assistant-identity>");
+    expect(systemPrompt()).toContain("I am Jarvis, a helpful assistant");
+    expect(systemPrompt()).toContain("</assistant-identity>");
   });
 
   test("identity context is omitted when buildCoreIdentityContext returns null", async () => {
     seedIdentity(null);
 
-    configuredProvider = {
-      sendMessage: async (_messages, options) => {
-        capturedSystemPrompt = options?.systemPrompt;
-        return { content: [] };
-      },
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision without identity",
-        renderedCopy: {
-          cadet: {
-            title: "Guardian Question",
-            body: "What is the gate code?",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision without identity",
+      renderedCopy: {
+        cadet: {
+          title: "Guardian Question",
+          body: "What is the gate code?",
         },
-        dedupeKey: "identity-absent-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "identity-absent-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).not.toContain("<assistant-identity>");
-    expect(capturedSystemPrompt).not.toContain("</assistant-identity>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).not.toContain("<assistant-identity>");
+    expect(systemPrompt()).not.toContain("</assistant-identity>");
   });
 
   test("large identity context is truncated in system prompt", async () => {
     // Create an identity context that exceeds the 2000-char budget
     seedIdentity("A".repeat(3000));
 
-    configuredProvider = {
-      sendMessage: async (_messages, options) => {
-        capturedSystemPrompt = options?.systemPrompt;
-        return { content: [] };
-      },
-    };
-    toolUseBlock = {
-      name: "record_notification_decision",
-      input: {
-        shouldNotify: true,
-        selectedChannels: ["cadet"],
-        reasoningSummary: "LLM decision with truncated identity",
-        renderedCopy: {
-          cadet: {
-            title: "Guardian Question",
-            body: "What is the gate code?",
-          },
+    serveDecision({
+      shouldNotify: true,
+      selectedChannels: ["cadet"],
+      reasoningSummary: "LLM decision with truncated identity",
+      renderedCopy: {
+        cadet: {
+          title: "Guardian Question",
+          body: "What is the gate code?",
         },
-        dedupeKey: "identity-truncated-test",
-        confidence: 0.9,
       },
-    };
+      dedupeKey: "identity-truncated-test",
+      confidence: 0.9,
+    });
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).toContain("<assistant-identity>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).toContain("<assistant-identity>");
     // The identity block should exist but should NOT contain the full 3000-char string
-    expect(capturedSystemPrompt).not.toContain("A".repeat(3000));
+    expect(systemPrompt()).not.toContain("A".repeat(3000));
     // It should contain the truncation marker
-    expect(capturedSystemPrompt).toContain("…[truncated]");
+    expect(systemPrompt()).toContain("…[truncated]");
     // The identity content within the block should be at most 2000 chars
-    const identityMatch = capturedSystemPrompt!.match(
+    const identityMatch = systemPrompt()!.match(
       /<assistant-identity>([\s\S]*?)<\/assistant-identity>/,
     );
     expect(identityMatch).toBeTruthy();
@@ -2159,9 +1960,6 @@ describe("identity context in notification decision engine", () => {
   test("fallback path does not include identity context", async () => {
     seedIdentity("I am Jarvis, a helpful assistant");
 
-    // configuredProvider = null forces the fallback path
-    configuredProvider = null;
-
     const signal = makeSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
 
@@ -2172,7 +1970,7 @@ describe("identity context in notification decision engine", () => {
     expect(decision.renderedCopy.cadet?.body).toBeDefined();
 
     // No LLM call was made so no system prompt was captured
-    expect(capturedSystemPrompt).toBeUndefined();
+    expect(systemPrompt()).toBeUndefined();
   });
 });
 
@@ -2190,107 +1988,95 @@ function setGuardian(notes: string | null | undefined): void {
   upsertContact({ id: GUARDIAN_CONTACT_ID, displayName: "Guardian", notes });
 }
 
-function setupLLMProvider() {
-  configuredProvider = {
-    sendMessage: async (_messages, options) => {
-      capturedSystemPrompt = options?.systemPrompt;
-      return { content: [] };
-    },
-  };
-  toolUseBlock = {
-    name: "record_notification_decision",
-    input: {
-      shouldNotify: true,
-      selectedChannels: ["cadet"],
-      reasoningSummary: "LLM decision with recipient context",
-      renderedCopy: {
-        cadet: {
-          title: "Guardian Question",
-          body: "What is the gate code?",
-        },
+function serveRecipientDecision() {
+  serveDecision({
+    shouldNotify: true,
+    selectedChannels: ["cadet"],
+    reasoningSummary: "LLM decision with recipient context",
+    renderedCopy: {
+      cadet: {
+        title: "Guardian Question",
+        body: "What is the gate code?",
       },
-      dedupeKey: "recipient-ctx-test",
-      confidence: 0.9,
     },
-  };
+    dedupeKey: "recipient-ctx-test",
+    confidence: 0.9,
+  });
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────
 
 describe("recipient context in notification decision engine", () => {
   beforeEach(() => {
-    configuredProvider = null;
-    toolUseBlock = null;
     setGuardian(undefined);
-    capturedSystemPrompt = undefined;
   });
 
   test("guardian contact notes appear in system prompt as <recipient-context>", async () => {
     setGuardian("Prefers formal tone. Address as Dr. Smith.");
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).toContain("<recipient-context>");
-    expect(capturedSystemPrompt).toContain(
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).toContain("<recipient-context>");
+    expect(systemPrompt()).toContain(
       "Prefers formal tone. Address as Dr. Smith.",
     );
-    expect(capturedSystemPrompt).toContain("</recipient-context>");
+    expect(systemPrompt()).toContain("</recipient-context>");
   });
 
   test("recipient-context is omitted when no guardian exists", async () => {
     setGuardian(undefined);
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).not.toContain("<recipient-context>");
-    expect(capturedSystemPrompt).not.toContain("</recipient-context>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).not.toContain("<recipient-context>");
+    expect(systemPrompt()).not.toContain("</recipient-context>");
   });
 
   test("recipient-context is omitted when guardian notes are null", async () => {
     setGuardian(null);
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).not.toContain("<recipient-context>");
-    expect(capturedSystemPrompt).not.toContain("</recipient-context>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).not.toContain("<recipient-context>");
+    expect(systemPrompt()).not.toContain("</recipient-context>");
   });
 
   test("recipient-context is omitted when guardian notes are empty string", async () => {
     setGuardian("");
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).not.toContain("<recipient-context>");
-    expect(capturedSystemPrompt).not.toContain("</recipient-context>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).not.toContain("<recipient-context>");
+    expect(systemPrompt()).not.toContain("</recipient-context>");
   });
 
   test("large guardian notes are truncated to prevent oversized prompts", async () => {
     setGuardian("N".repeat(3000));
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(signal, ["cadet"]);
 
-    expect(capturedSystemPrompt).toBeDefined();
-    expect(capturedSystemPrompt).toContain("<recipient-context>");
+    expect(systemPrompt()).toBeDefined();
+    expect(systemPrompt()).toContain("<recipient-context>");
     // Full 3000-char string should NOT appear
-    expect(capturedSystemPrompt).not.toContain("N".repeat(3000));
+    expect(systemPrompt()).not.toContain("N".repeat(3000));
     // Truncation marker should be present
-    expect(capturedSystemPrompt).toContain("\u2026[truncated]");
+    expect(systemPrompt()).toContain("\u2026[truncated]");
 
-    const match = capturedSystemPrompt!.match(
+    const match = systemPrompt()!.match(
       /<recipient-context>([\s\S]*?)<\/recipient-context>/,
     );
     expect(match).toBeTruthy();
@@ -2302,8 +2088,6 @@ describe("recipient context in notification decision engine", () => {
 
   test("fallback path works correctly without recipient context", async () => {
     setGuardian("Prefers formal tone.");
-    // null provider forces fallback path
-    configuredProvider = null;
 
     const signal = makeSignal();
     const decision = await evaluateStoredSignal(signal, ["cadet"]);
@@ -2313,12 +2097,12 @@ describe("recipient context in notification decision engine", () => {
     expect(decision.renderedCopy.cadet?.title).toBeDefined();
     expect(decision.renderedCopy.cadet?.body).toBeDefined();
     // No LLM call, so no system prompt captured
-    expect(capturedSystemPrompt).toBeUndefined();
+    expect(systemPrompt()).toBeUndefined();
   });
 
   test("recipient-context appears after user-preferences in prompt", async () => {
     setGuardian("Prefers brief updates.");
-    setupLLMProvider();
+    serveRecipientDecision();
 
     const signal = makeSignal();
     await evaluateStoredSignal(
@@ -2327,9 +2111,9 @@ describe("recipient context in notification decision engine", () => {
       "Notify only for urgent items",
     );
 
-    expect(capturedSystemPrompt).toBeDefined();
-    const prefsIdx = capturedSystemPrompt!.indexOf("</user-preferences>");
-    const recipientIdx = capturedSystemPrompt!.indexOf("<recipient-context>");
+    expect(systemPrompt()).toBeDefined();
+    const prefsIdx = systemPrompt()!.indexOf("</user-preferences>");
+    const recipientIdx = systemPrompt()!.indexOf("<recipient-context>");
     expect(prefsIdx).toBeGreaterThan(-1);
     expect(recipientIdx).toBeGreaterThan(-1);
     expect(recipientIdx).toBeGreaterThan(prefsIdx);

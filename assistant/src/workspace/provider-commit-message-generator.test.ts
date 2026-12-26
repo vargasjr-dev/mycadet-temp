@@ -1,28 +1,22 @@
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { rejectRequest } from "../__tests__/helpers/anthropic-requests.js";
+import { anthropicStream } from "../__tests__/helpers/anthropic-stream.js";
+import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import {
-  reseedMemorySecureKeys,
-  useMemorySecureKeys,
-} from "../__tests__/helpers/secure-keys.js";
+  clearProviderConnections,
+  seedConnection,
+} from "../__tests__/helpers/provider-connections.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { resolveConfiguredProvider as resolveConfiguredProviderImport } from "../providers/provider-send-message.js";
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-  SendMessageOptions,
-} from "../providers/types.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+import { initializeDb } from "../persistence/db-init.js";
+import { clearConnectionProviderCache } from "../providers/connection-provider-cache.js";
 import type { CommitContext } from "./commit-message-provider.js";
+import {
+  _resetCommitMessageGenerator,
+  getCommitMessageGenerator,
+} from "./provider-commit-message-generator.js";
 
-// ---------------------------------------------------------------------------
-// Mock secure keys — controls what getSecureKeyAsync returns per provider
-// ---------------------------------------------------------------------------
-const mockSecureKeys = useMemorySecureKeys();
-// ---------------------------------------------------------------------------
-// Seed the LLM commit-message settings for real. `setConfig` replaces the
-// whole `workspaceGit` key, so every seed spells out the full block; tests
-// pass overrides to diverge from the enabled/5s-timeout baseline.
-// ---------------------------------------------------------------------------
 function seedCommitMessageLLM(
   overrides: {
     enabled?: boolean;
@@ -49,56 +43,6 @@ function seedCommitMessageLLM(
 }
 
 // ---------------------------------------------------------------------------
-// Mock: providers/registry
-// ---------------------------------------------------------------------------
-const mockSendMessage = mock<Provider["sendMessage"]>();
-const mockProvider: Provider = {
-  name: "mock-provider",
-  sendMessage: mockSendMessage,
-};
-
-let resolvedProvider: {
-  provider: Provider;
-  configuredProviderName: string;
-  entryRouted?: boolean;
-} | null = {
-  provider: mockProvider,
-  configuredProviderName: "anthropic",
-};
-
-// `mock.module` patches persist for the rest of the `bun test` process, so
-// the stub is armed only while this file's tests run and delegates to the
-// real implementation afterwards — later test files that exercise the real
-// dispatch path (e.g. provider-send-message.test.ts) must not see this
-// file's canned provider. The real function is snapshotted before
-// `mock.module` rebinds the import.
-const realResolveConfiguredProvider = resolveConfiguredProviderImport;
-let sendMessageMockArmed = true;
-afterAll(() => {
-  sendMessageMockArmed = false;
-});
-
-mock.module("../providers/provider-send-message.js", () => ({
-  resolveConfiguredProvider: async (
-    ...args: Parameters<typeof realResolveConfiguredProvider>
-  ) =>
-    sendMessageMockArmed
-      ? resolvedProvider
-      : realResolveConfiguredProvider(...args),
-}));
-
-// ---------------------------------------------------------------------------
-// Mock: logger (noop)
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// Import the module under test AFTER mocks are set up
-// ---------------------------------------------------------------------------
-import {
-  _resetCommitMessageGenerator,
-  getCommitMessageGenerator,
-} from "./provider-commit-message-generator.js";
-
-// ---------------------------------------------------------------------------
 // Shared context
 // ---------------------------------------------------------------------------
 const baseContext: CommitContext = {
@@ -110,31 +54,46 @@ const baseContext: CommitContext = {
   timestampMs: Date.now(),
 };
 
-function makeSuccessResponse(text: string): ProviderResponse {
-  return {
-    content: [{ type: "text", text }],
-    model: "mock-model",
-    usage: { inputTokens: 10, outputTokens: 5 },
-    stopReason: "end_turn",
-  };
+await initializeDb();
+const cloud = useCloudIdentity();
+const anthropicUrl = "api.anthropic.com/v1/messages";
+const credential = "credential/anthropic/api_key";
+function route(provider: string, model = "claude-sonnet-4-6") {
+  setConfig("llm", {
+    profiles: { writer: { source: "user", provider, model } },
+    callSites: { commitMessage: { profile: "writer" } },
+  });
+}
+function seedWorkCredential() {
+  const keys = cloud(null);
+  keys["credential/work/api_key"] = "work-key";
+  seedConnection({
+    name: "anthropic-work",
+    provider: "anthropic",
+    auth: { type: "api_key", credential: "credential/work/api_key" },
+  });
+}
+
+function serveMessage(text: string, url = anthropicUrl) {
+  mockHttp().on(url, () => anthropicStream([{ type: "text", text }]));
 }
 
 describe("ProviderCommitMessageGenerator", () => {
   beforeEach(() => {
     _resetCommitMessageGenerator();
     seedCommitMessageLLM();
-    // Anchor call-site resolution on anthropic so the resolved provider for
-    // `commitMessage` (and thus the API-key preflight) targets anthropic.
-    setConfig("llm", { default: { provider: "anthropic" } });
-    reseedMemorySecureKeys(mockSecureKeys, { anthropic: "sk-test-key" });
-    mockSendMessage.mockReset();
-    resolvedProvider = {
-      provider: mockProvider,
-      configuredProviderName: "anthropic",
-    };
+    clearConnectionProviderCache();
+    clearProviderConnections();
+    const keys = cloud(null);
+    keys[credential] = "test";
+    seedConnection({
+      name: "anthropic-work",
+      provider: "anthropic",
+      auth: { type: "api_key", credential },
+    });
+    route("anthropic");
   });
 
-  // 1. disabled
   test('disabled → returns deterministic, reason "disabled"', async () => {
     seedCommitMessageLLM({ enabled: false });
     const gen = getCommitMessageGenerator();
@@ -145,52 +104,47 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("disabled");
   });
 
-  // 3. missing API key
   test('missing API key → returns deterministic, reason "missing_provider_api_key"', async () => {
-    reseedMemorySecureKeys(mockSecureKeys);
+    seedWorkCredential();
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
     });
     expect(result.source).toBe("deterministic");
     expect(result.reason).toBe("missing_provider_api_key");
-    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockHttp().calls("POST")).toHaveLength(0);
   });
 
-  // 3b. No resolvable provider and no keys
   test('no resolvable provider + no keys → returns deterministic, reason "missing_provider_api_key"', async () => {
-    reseedMemorySecureKeys(mockSecureKeys);
-    resolvedProvider = null;
+    cloud(null);
+    clearProviderConnections();
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
     });
     expect(result.source).toBe("deterministic");
     expect(result.reason).toBe("missing_provider_api_key");
-    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockHttp().calls("POST")).toHaveLength(0);
   });
 
-  // 3c. No resolvable provider despite keys
   test('no resolvable provider with keys present → returns deterministic, reason "provider_not_initialized"', async () => {
-    reseedMemorySecureKeys(mockSecureKeys, { anthropic: "sk-test-key" });
-    resolvedProvider = null;
+    clearProviderConnections();
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
     });
     expect(result.source).toBe("deterministic");
     expect(result.reason).toBe("provider_not_initialized");
-    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockHttp().calls("POST")).toHaveLength(0);
   });
 
-  // 4. breaker open
   test('breaker open → returns deterministic, reason "breaker_open"', async () => {
     // Force the breaker open by simulating enough failures
     seedCommitMessageLLM({ breaker: { openAfterFailures: 1 } });
     const gen = getCommitMessageGenerator();
 
     // Trigger a failure to open the breaker — provider throws
-    mockSendMessage.mockRejectedValueOnce(new Error("provider error"));
+    mockHttp().on(anthropicUrl, () => rejectRequest());
     await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
     });
@@ -203,7 +157,6 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("breaker_open");
   });
 
-  // 5. insufficient budget
   test('insufficient budget → returns deterministic, reason "insufficient_budget"', async () => {
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
@@ -214,10 +167,9 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("insufficient_budget");
   });
 
-  // 6. LLM success
-  test('LLM success → returns LLM message, source "llm", callSite passed', async () => {
+  test('LLM success → returns LLM message, source "llm", uses the commitMessage model', async () => {
     const commitMsg = "feat: add new feature";
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(commitMsg));
+    serveMessage(commitMsg);
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -226,27 +178,17 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.message).toBe(commitMsg);
     expect(result.reason).toBeUndefined();
 
-    // Verify the callSite was passed so the provider's RetryProvider routes
-    // through `resolveCallSiteConfig` for model/max_tokens/temperature.
-    const callArgs = mockSendMessage.mock.calls[0];
-    const options = callArgs[1];
-    expect(options?.config?.callSite).toBe("commitMessage");
+    expect(mockHttp().lastCall("POST")?.body).toMatchObject({
+      model: "claude-sonnet-4-6",
+    });
   });
 
-  // 8. LLM timeout
   test('LLM timeout → returns deterministic, reason "timeout"', async () => {
-    // Set a very short timeout and make sendMessage take too long
-    seedCommitMessageLLM({ timeoutMs: 1 });
-    mockSendMessage.mockImplementationOnce(
-      (_msgs: Message[], options?: SendMessageOptions) => {
-        // Wait until the abort signal fires
-        return new Promise<ProviderResponse>((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () => {
-            reject(new Error("aborted"));
-          });
-        });
-      },
-    );
+    seedCommitMessageLLM({ timeoutMs: 5 });
+    mockHttp().on(anthropicUrl, async () => {
+      await Bun.sleep(30);
+      return rejectRequest();
+    });
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -255,9 +197,8 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("timeout");
   });
 
-  // 9. LLM provider error
   test('LLM provider error → returns deterministic, reason "provider_error"', async () => {
-    mockSendMessage.mockRejectedValueOnce(new Error("API error"));
+    mockHttp().on(anthropicUrl, () => rejectRequest());
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -266,9 +207,8 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("provider_error");
   });
 
-  // 10. LLM invalid output (empty string)
   test('LLM invalid output (empty string) → returns deterministic, reason "invalid_output"', async () => {
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(""));
+    serveMessage("");
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -277,10 +217,9 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.reason).toBe("invalid_output");
   });
 
-  // 11. LLM subject > 72 chars → truncated to 72, still source "llm"
   test('LLM subject > 72 chars → truncated to 72, source "llm"', async () => {
     const longSubject = "a".repeat(100);
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(longSubject));
+    serveMessage(longSubject);
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -291,13 +230,10 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.message).toBe("a".repeat(72));
   });
 
-  // 11b. LLM subject > 72 chars with body → subject truncated, body preserved
   test("LLM subject > 72 chars with body → subject truncated, body preserved", async () => {
     const longSubject = "b".repeat(80);
     const body = "\n\n- bullet one\n- bullet two";
-    mockSendMessage.mockResolvedValueOnce(
-      makeSuccessResponse(longSubject + body),
-    );
+    serveMessage(longSubject + body);
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -308,42 +244,52 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.message).toBe("b".repeat(72) + body);
   });
 
-  // 12. Ollama (keyless provider) — passes the API-key preflight even without
-  // a stored secret, then succeeds because the call-site resolver supplies
-  // the model from `llm.callSites.commitMessage`.
   test("Ollama (keyless) — succeeds because call-site resolver supplies the model", async () => {
-    setConfig("llm", {
-      callSites: { commitMessage: { provider: "ollama" } },
+    clearProviderConnections();
+    cloud(null);
+    seedConnection({
+      name: "local",
+      provider: "ollama",
+      auth: { type: "none" },
     });
-    reseedMemorySecureKeys(mockSecureKeys);
-    resolvedProvider = {
-      provider: mockProvider,
-      configuredProviderName: "ollama",
-    };
+    route("ollama", "llama3.2");
     const commitMsg = "fix: local model commit";
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(commitMsg));
+    mockHttp().on(
+      "127.0.0.1:11434/v1/chat/completions",
+      () =>
+        new Response(
+          "data: " +
+            JSON.stringify({
+              choices: [
+                {
+                  index: 0,
+                  delta: { content: commitMsg },
+                  finish_reason: "stop",
+                },
+              ],
+            }) +
+            "\n\ndata: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
     });
     expect(result.source).toBe("llm");
     expect(result.message).toBe(commitMsg);
-    const callArgs = mockSendMessage.mock.calls[0];
-    const options = callArgs[1];
-    expect(options?.config?.callSite).toBe("commitMessage");
+    expect(mockHttp().lastCall("POST")?.body).toMatchObject({
+      model: "llama3.2",
+    });
   });
 
-  // 13. Routing identity — no provider API key exists under an identity name;
-  // the preflight skips it because resolution already verified the
-  // connection credential.
   test("routing identity (cadet) — skips the API-key preflight", async () => {
-    reseedMemorySecureKeys(mockSecureKeys);
-    resolvedProvider = {
-      provider: mockProvider,
-      configuredProviderName: "cadet",
-    };
+    clearProviderConnections();
+    cloud();
+    route("cadet");
     const commitMsg = "fix: cloud-route commit";
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(commitMsg));
+    serveMessage(commitMsg, "platform.a");
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,
@@ -352,17 +298,11 @@ describe("ProviderCommitMessageGenerator", () => {
     expect(result.message).toBe(commitMsg);
   });
 
-  // 14. Entry-routed profile — the row's own credential signed resolution,
-  // so no generic per-vendor key needs to exist for the preflight to pass.
   test("entry-routed result — skips the vendor API-key preflight", async () => {
-    reseedMemorySecureKeys(mockSecureKeys);
-    resolvedProvider = {
-      provider: mockProvider,
-      configuredProviderName: "anthropic",
-      entryRouted: true,
-    };
+    seedWorkCredential();
+    route("anthropic-work");
     const commitMsg = "fix: entry-route commit";
-    mockSendMessage.mockResolvedValueOnce(makeSuccessResponse(commitMsg));
+    serveMessage(commitMsg);
     const gen = getCommitMessageGenerator();
     const result = await gen.generateCommitMessage(baseContext, {
       changedFiles: baseContext.changedFiles,

@@ -1,40 +1,11 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
-import {
-  reseedMemorySecureKeys,
-  useMemorySecureKeys,
-} from "../__tests__/helpers/secure-keys.js";
+import { memorySecureKeyBackend } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { setCloudAssistantId } from "../config/env.js";
 import { credentialKey } from "../security/credential-key.js";
-
-// ---------------------------------------------------------------------------
-// Mutable mock state
-// ---------------------------------------------------------------------------
-
-let mockCloudProxyCtx = {
-  enabled: false,
-  cloudBaseUrl: "",
-  assistantApiKey: "",
-};
-const mockSecureKeys = useMemorySecureKeys();
-// Re-pointable so the probe-deadline tests can hang context resolution.
-let mockResolveCloudProxyContext: () => Promise<
-  typeof mockCloudProxyCtx
-> = async () => mockCloudProxyCtx;
-
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-
-mock.module("../providers/cloud-proxy/context.js", () => ({
-  resolveCloudProxyContext: () => mockResolveCloudProxyContext(),
-}));
-
-// ---------------------------------------------------------------------------
-// Import under test (after mocks)
-// ---------------------------------------------------------------------------
-
+import { setSecureKeyBackendForTesting } from "../security/secure-keys.js";
 import {
   _resetConfiguredProbeCacheForTests,
   CadetCloudClient,
@@ -46,24 +17,29 @@ import {
 // ---------------------------------------------------------------------------
 
 describe("CadetCloudClient", () => {
-  let originalFetch: typeof globalThis.fetch;
-
+  const baseUrl = "https://platform.example.com";
+  const account = credentialKey("cadet", "assistant_api_key");
+  const key = "sk-test-key";
+  let readKey: () => Promise<string | undefined>;
   beforeEach(() => {
-    originalFetch = globalThis.fetch;
-    mockCloudProxyCtx = {
-      enabled: true,
-      cloudBaseUrl: "https://platform.example.com",
-      assistantApiKey: "sk-test-key",
-    };
+    setConfig("cloud", { baseUrl });
     setCloudAssistantId("asst-123");
-    reseedMemorySecureKeys(mockSecureKeys);
-    mockResolveCloudProxyContext = async () => mockCloudProxyCtx;
+    readKey = async () => key;
+    const backend = memorySecureKeyBackend({});
+    setSecureKeyBackendForTesting({
+      ...backend,
+      async get(name) {
+        if (name !== account) {
+          return backend.get(name);
+        }
+        return { value: await readKey(), unreachable: false };
+      },
+    });
     _resetConfiguredProbeCacheForTests();
   });
-
   afterEach(() => {
     setCloudAssistantId(undefined);
-    globalThis.fetch = originalFetch;
+    setSecureKeyBackendForTesting(undefined);
   });
 
   describe("create()", () => {
@@ -76,11 +52,7 @@ describe("CadetCloudClient", () => {
     });
 
     test("returns null when cloud proxy is not enabled", async () => {
-      mockCloudProxyCtx = {
-        enabled: false,
-        cloudBaseUrl: "",
-        assistantApiKey: "",
-      };
+      readKey = async () => undefined;
 
       const client = await CadetCloudClient.create();
       expect(client).toBeNull();
@@ -95,29 +67,17 @@ describe("CadetCloudClient", () => {
     });
 
     test("strips trailing slash from platform base URL", async () => {
-      mockCloudProxyCtx.cloudBaseUrl = "https://platform.example.com///";
+      setConfig("cloud", { baseUrl: baseUrl + "///" });
 
       const client = await CadetCloudClient.create();
       expect(client!.baseUrl).toBe("https://platform.example.com");
     });
 
-    test("returns null when managed context is not rehydrated, even with stored credentials", async () => {
-      mockCloudProxyCtx = {
-        enabled: false,
-        cloudBaseUrl: "",
-        assistantApiKey: "",
-      };
-      setCloudAssistantId("stored-assistant-id");
-      reseedMemorySecureKeys(mockSecureKeys, {
-        [credentialKey("cadet", "assistant_api_key")]: "stored-api-key",
-        [credentialKey("cadet", "platform_assistant_id")]:
-          " vault-assistant-id ",
-      });
-
-      // The base URL resolves from config or CADET_CLOUD_URL only — the
-      // credential store never carried it — so a disabled context has no
-      // target to send the key to.
+    test("a key appearing only on the fallback read cannot enable a disabled context", async () => {
+      let reads = 0;
+      readKey = async () => (++reads === 1 ? undefined : key);
       const client = await CadetCloudClient.create();
+      expect(reads).toBe(2);
 
       expect(client).toBeNull();
     });
@@ -135,11 +95,7 @@ describe("CadetCloudClient", () => {
     });
 
     test("false when auth prerequisites are missing", async () => {
-      mockCloudProxyCtx = {
-        enabled: false,
-        cloudBaseUrl: "",
-        assistantApiKey: "",
-      };
+      readKey = async () => undefined;
 
       expect(await isCloudClientConfigured()).toBe(false);
     });
@@ -149,9 +105,9 @@ describe("CadetCloudClient", () => {
       const hang = new Promise<void>((resolve) => {
         releaseHang = resolve;
       });
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         await hang;
-        return mockCloudProxyCtx;
+        return key;
       };
 
       // Resolution is hung and no result has ever settled -- the deadline
@@ -164,16 +120,16 @@ describe("CadetCloudClient", () => {
       await Bun.sleep(10);
 
       // Resolution hangs forever this time, but the cache answers true.
-      mockResolveCloudProxyContext = () => new Promise(() => {});
+      readKey = () => new Promise(() => {});
       expect(await isCloudClientConfigured()).toBe(true);
     });
 
     test("concurrent calls share a single in-flight resolution", async () => {
       let resolutionCount = 0;
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         resolutionCount += 1;
         await Bun.sleep(5);
-        return mockCloudProxyCtx;
+        return key;
       };
 
       const [first, second] = await Promise.all([
@@ -188,9 +144,9 @@ describe("CadetCloudClient", () => {
 
     test("a settled flight clears, so the next call starts a fresh resolution", async () => {
       let resolutionCount = 0;
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         resolutionCount += 1;
-        return mockCloudProxyCtx;
+        return key;
       };
 
       expect(await isCloudClientConfigured()).toBe(true);
@@ -203,13 +159,13 @@ describe("CadetCloudClient", () => {
       // The first resolution hangs forever; only the rotated-in second one
       // settles.
       const pendingHangs = [new Promise<void>(() => {})];
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         resolutionCount += 1;
         const hang = pendingHangs.shift();
         if (hang) {
           await hang;
         }
-        return mockCloudProxyCtx;
+        return key;
       };
 
       // The first caller abandons the hung flight at the deadline.
@@ -230,10 +186,10 @@ describe("CadetCloudClient", () => {
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         resolutionCount += 1;
         await gate;
-        return mockCloudProxyCtx;
+        return key;
       };
 
       const first = isCloudClientConfigured();
@@ -252,12 +208,13 @@ describe("CadetCloudClient", () => {
         releaseFirstHang = resolve;
       });
       const pendingHangs = [firstHang];
-      mockResolveCloudProxyContext = async () => {
+      readKey = async () => {
         const hang = pendingHangs.shift();
         if (hang) {
           await hang;
+          return undefined;
         }
-        return mockCloudProxyCtx;
+        return key;
       };
 
       // First caller abandons the hung flight; second caller rotates in a
@@ -268,80 +225,37 @@ describe("CadetCloudClient", () => {
       // The rotated-out flight now settles resolving an unconfigured
       // context. Generation fencing must keep it from clobbering the newer
       // flight's cached `true`.
-      mockCloudProxyCtx = {
-        enabled: false,
-        cloudBaseUrl: "",
-        assistantApiKey: "",
-      };
+      readKey = async () => undefined;
       releaseFirstHang();
       await Bun.sleep(10);
 
       // Resolution hangs forever, so this answer can only come from the
       // cache, which must still hold the newer flight's `true`.
-      mockResolveCloudProxyContext = () => new Promise(() => {});
+      readKey = () => new Promise(() => {});
       expect(await isCloudClientConfigured()).toBe(true);
     });
   });
 
   describe("fetch()", () => {
-    test("prepends base URL to path", async () => {
-      globalThis.fetch = fetchMock(
-        mock(async (url: string | URL | Request) => {
-          expect(String(url)).toBe(
-            "https://platform.example.com/v1/some/endpoint/",
-          );
-          return new Response("ok", { status: 200 });
-        }),
-      );
-
-      const client = await CadetCloudClient.create();
-      await client!.fetch("/v1/some/endpoint/");
-    });
-
-    test("injects Api-Key auth header", async () => {
-      globalThis.fetch = fetchMock(
-        mock(async (_url: string | URL | Request, init?: RequestInit) => {
-          const headers = new Headers(init?.headers);
-          expect(headers.get("Authorization")).toBe("Api-Key sk-test-key");
-          return new Response("ok", { status: 200 });
-        }),
-      );
-
-      const client = await CadetCloudClient.create();
-      await client!.fetch("/v1/test/");
-    });
-
-    test("preserves caller-provided headers", async () => {
-      globalThis.fetch = fetchMock(
-        mock(async (_url: string | URL | Request, init?: RequestInit) => {
-          const headers = new Headers(init?.headers);
-          expect(headers.get("Content-Type")).toBe("application/json");
-          expect(headers.get("Authorization")).toBe("Api-Key sk-test-key");
-          return new Response("ok", { status: 200 });
-        }),
-      );
-
+    test("sends an authenticated request to the configured platform and preserves caller headers and body", async () => {
+      mockHttp().on(baseUrl, () => new Response("ok"));
       const client = await CadetCloudClient.create();
       await client!.fetch("/v1/test/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "value" }),
       });
-    });
-
-    test("passes through request init options", async () => {
-      globalThis.fetch = fetchMock(
-        mock(async (_url: string | URL | Request, init?: RequestInit) => {
-          expect(init?.method).toBe("POST");
-          expect(init?.body).toBe('{"key":"value"}');
-          return new Response("ok", { status: 200 });
-        }),
-      );
-
-      const client = await CadetCloudClient.create();
-      await client!.fetch("/v1/test/", {
-        method: "POST",
-        body: '{"key":"value"}',
-      });
+      expect(mockHttp().calls()).toMatchObject([
+        {
+          url: baseUrl + "/v1/test/",
+          method: "POST",
+          headers: {
+            authorization: "Api-Key sk-test-key",
+            "content-type": "application/json",
+          },
+          body: { key: "value" },
+        },
+      ]);
     });
   });
 });
