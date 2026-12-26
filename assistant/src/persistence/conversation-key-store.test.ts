@@ -10,7 +10,6 @@ import { describe, expect, test } from "bun:test";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
-import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
 const registry = useConversationRegistry();
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -33,7 +32,6 @@ import {
   stampAndBuffer,
 } from "../runtime/assistant-stream-state.js";
 import { ROUTES } from "../runtime/routes/conversation-management-routes.js";
-import { handleHttpRoute } from "../runtime/routes/http-adapter.js";
 import { setConversationOriginChannelIfUnset } from "./conversation-crud.js";
 import { getOrCreateConversation } from "./conversation-key-store.js";
 import { _resetFirstConversationSeenForTesting } from "./conversation-key-store.js";
@@ -44,6 +42,7 @@ import { conversationKeys, conversations } from "./schema/conversations.js";
 await initializeDb();
 
 describe("POST /v1/conversations/:id/cancel", () => {
+  useCompletedMigrations();
   const cancelRoute = ROUTES.find(
     (r) => r.operationId === "cancelConversationGeneration",
   )!;
@@ -98,7 +97,7 @@ describe("POST /v1/conversations/:id/cancel", () => {
     });
   });
 
-  test("HTTP adapter returns a serializable 202 response", async () => {
+  test("HTTP request returns a serializable 202 response", async () => {
     const directId = "direct-http-conversation-id";
     let cancelled = false;
     registry.register(directId, {
@@ -106,18 +105,13 @@ describe("POST /v1/conversations/:id/cancel", () => {
         cancelled = true;
       },
     });
-    const url = new URL(`http://localhost/v1/conversations/${directId}/cancel`);
-
-    const response = await handleHttpRoute(cancelRoute, {
-      req: new Request(url, {
+    const response = await requestRuntime(
+      `/v1/conversations/${directId}/cancel`,
+      {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: "{}",
-      }),
-      url,
-      params: { id: directId },
-      authContext: mockAuthContext(),
-    });
+        headers: AUTH_HEADERS,
+      },
+    );
 
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({

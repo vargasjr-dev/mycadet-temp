@@ -98,10 +98,9 @@ export type RouteResponseBody =
     };
 
 /**
- * Identity headers the adapters own. The HTTP adapter deletes all three off
- * the inbound request and rewrites them from the verified `AuthContext`; the
- * IPC adapter resolves the first two and deletes the third (see
- * {@link RouteHandlerArgs.headers}).
+ * The HTTP router derives these headers from the verified `AuthContext` and
+ * removes the actor ID when no actor is bound. The IPC adapter resolves the
+ * first two and deletes the third (see {@link RouteHandlerArgs.headers}).
  *
  * A consumer that forwards `RouteHandlerArgs.headers` anywhere less trusted
  * (a user-authored `/x/*` handler) filters against this list, so adding a
@@ -120,7 +119,7 @@ export interface RouteHandlerArgs {
   rawBody?: Uint8Array;
   /**
    * The request URL exactly as received: percent-encoding intact in
-   * `pathname`, repeated keys intact in `search`. Set by the HTTP adapter
+   * `pathname`, repeated keys intact in `search`. Set by the HTTP router
    * alone (the IPC adapter drops any inbound value), so a handler that needs
    * wire-exact input treats `undefined` as "not served over HTTP".
    */
@@ -129,7 +128,7 @@ export interface RouteHandlerArgs {
    * Caller identity ({@link IDENTITY_HEADERS}) alongside the transport's own
    * headers.
    *
-   * The HTTP adapter derives all three from the verified `AuthContext`, so a
+   * The HTTP router derives all three from the verified `AuthContext`, so a
    * handler that elevates trust can gate on `x-cadet-principal-type` (e.g.
    * `"local"`) and on the `x-cadet-subject` a capability grant names.
    *
@@ -172,7 +171,7 @@ export class RouteResponse {
     public readonly body: BodyInit | null,
     public readonly headers: Record<string, string>,
     /**
-     * Optional status override. When set, the HTTP adapter uses this
+     * Optional status override. When set, the HTTP router uses this
      * instead of the route-level `responseStatus`. This lets the handler
      * correct the status when the route-level callable can't fully
      * determine it (e.g. unparseable Range header → full file at 200,
