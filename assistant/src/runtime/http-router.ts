@@ -1,21 +1,36 @@
 import { tokenMayReachRoute } from "@mycadet/gateway-client";
+import type { Server } from "bun";
 
+import { isDbMigrationGateBypassed } from "../daemon/daemon-readiness.js";
 import { mapGatewayIpcConnectError } from "../ipc/gateway-ipc-errors.js";
 import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
+import {
+  authenticateRequest,
+  buildAuthContextFromForwardedIdentity,
+} from "./auth/middleware.js";
 import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
+import {
+  isPrivateNetworkOrigin,
+  isPrivateNetworkPeer,
+} from "./middleware/auth.js";
 import { RouteError } from "./routes/errors.js";
-import { HTTP_ROUTES } from "./routes/index.js";
+import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
+import { ROUTES } from "./routes/index.js";
 import {
   IDENTITY_HEADERS,
   type RouteDefinition,
   RouteResponse,
 } from "./routes/types.js";
-import type { WebSocketRoute } from "./routes/websocket-routes.js";
+import {
+  type AllWebSocketData,
+  ROUTES as WEBSOCKET_ROUTES,
+  type WebSocketRoute,
+} from "./routes/websocket-routes.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
 const log = getLogger("http-router");
@@ -69,14 +84,17 @@ export function matchRoute(
   endpoint: string,
   websocket = false,
 ): HttpMatch {
-  const path = endpoint.replace(/\/$/, "");
-  for (const route of HTTP_ROUTES) {
-    if ("upgrade" in route) {
-      if (websocket && method === "GET" && route.endpoint === endpoint) {
-        return { upgrade: route };
-      }
-      continue;
+  // Upgrade paths take precedence over GET patterns such as calls/:callSessionId.
+  if (websocket && method === "GET") {
+    const upgrade = WEBSOCKET_ROUTES.find(
+      (route) => route.endpoint === endpoint,
+    );
+    if (upgrade) {
+      return { upgrade };
     }
+  }
+  const path = endpoint.replace(/\/$/, "");
+  for (const route of ROUTES) {
     if (route.method !== method) {
       continue;
     }
@@ -95,19 +113,65 @@ export function matchRoute(
 }
 
 export async function dispatchRoute(
-  match: RouteMatch | null,
+  match: HttpMatch,
   req: Request,
   url: URL,
-  authContext: AuthContext | null,
+  server?: Server<AllWebSocketData> | null,
 ): Promise<Response> {
+  const path = url.pathname;
+  const versioned = path.startsWith("/v1/");
+  if (
+    !versioned ||
+    !isDbMigrationGateBypassed(path.slice("/v1/".length).replace(/\/$/, ""))
+  ) {
+    const unavailable = dbMigrationUnavailableResponse();
+    if (unavailable) {
+      return unavailable;
+    }
+  }
+
+  if (match && "upgrade" in match) {
+    if (!server) {
+      return httpError(
+        "SERVICE_UNAVAILABLE",
+        "WebSocket server unavailable",
+        503,
+      );
+    }
+    if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
+      return httpError(
+        "FORBIDDEN",
+        `Direct ${match.upgrade.label} access disabled: only private network peers allowed`,
+        403,
+      );
+    }
+    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
+    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
+      return httpError("UNAUTHORIZED", "Unauthorized", 401);
+    }
+    const data = match.upgrade.parse(url.searchParams);
+    if (data instanceof Response) {
+      return data;
+    }
+    if (!server.upgrade(req, { data })) {
+      return new Response("WebSocket upgrade failed", { status: 500 });
+    }
+    // Bun consumes the request on a successful upgrade.
+    return undefined!;
+  }
+
+  // Only the canonical versioned path can skip forwarded identity checks.
+  const isPublic = match?.route.isPublic && versioned && !path.endsWith("/");
+  const auth = isPublic ? null : authenticateRequest(req);
+  if (auth && !auth.ok) {
+    return auth.response;
+  }
   if (!match) {
     return httpError("NOT_FOUND", "Not found", 404);
   }
   const { route, captures } = match;
-  if (
-    !authContext &&
-    (!route.isPublic || route.policy || route.requireGuardian)
-  ) {
+  const authContext = auth?.context;
+  if (!authContext && (route.policy || route.requireGuardian)) {
     return httpError("UNAUTHORIZED", "Missing identity headers", 401);
   }
   if (authContext) {

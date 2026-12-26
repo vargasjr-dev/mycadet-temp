@@ -143,7 +143,6 @@ import { ROUTES as USER_ROUTES_CLI } from "./user-routes-cli.js";
 import { ROUTES as WAKE_CONVERSATION_ROUTES } from "./wake-conversation-routes.js";
 import { ROUTES as WATCHER_ROUTES } from "./watcher-routes.js";
 import { ROUTES as WEBHOOK_ROUTES } from "./webhook-routes.js";
-import { ROUTES as WEBSOCKET_ROUTES } from "./websocket-routes.js";
 import { ROUTES as WORKFLOW_ROUTES } from "./workflow-routes.js";
 import { ROUTES as WORKSPACE_COMMIT_ROUTES } from "./workspace-commit-routes.js";
 import { ROUTES as WORKSPACE_ROUTES } from "./workspace-routes.js";
@@ -299,6 +298,3 @@ export const ROUTES: RouteDefinition[] = [
   // always take priority over the catch-all pattern.
   ...USER_ROUTES,
 ];
-
-// Match upgrades before ordinary GET patterns such as calls/:callSessionId.
-export const HTTP_ROUTES = [...WEBSOCKET_ROUTES, ...ROUTES];
