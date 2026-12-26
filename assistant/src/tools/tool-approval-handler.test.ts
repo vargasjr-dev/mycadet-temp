@@ -1,3 +1,10 @@
+import { signalDeliveries } from "../__tests__/helpers/notifications.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1532,27 +1539,7 @@ describe("Guardian approval integration", () => {
       return { ok: true };
     },
   );
-  beforeAll(() => {
-    mock.module("../notifications/emit-signal.js", () => ({
-      emitNotificationSignal: async (params: Record<string, unknown>) => {
-        emittedSignals.push(params);
-        return {
-          signalId: "test-signal",
-          deduplicated: false,
-          dispatched: true,
-          reason: "ok",
-          deliveryResults: [
-            {
-              channel: "telegram",
-              destination: "guardian-chat-1",
-              success: true,
-            },
-          ],
-        };
-      },
-    }));
-  });
-  const emittedSignals: Array<Record<string, unknown>> = [];
+  beforeAll(() => {});
 
   let hasGuardian = true;
   useGuardianDeliveryRequests(() =>
@@ -1678,7 +1665,7 @@ describe("Guardian approval integration", () => {
 
       beforeEach(() => {
         resetTables();
-        emittedSignals.length = 0;
+        clearSignals();
         deliveredReplies.length = 0;
       });
 
@@ -1703,14 +1690,18 @@ describe("Guardian approval integration", () => {
         }
 
         // The guardian-facing question asks about the tool, never about the person.
-        expect(emittedSignals.length).toBe(1);
+        expect(recordedSignals().length).toBe(1);
         // The in-app card is pinned to the conversation the escalated tool runs
         // in — never left to LLM conversation routing.
-        expect(emittedSignals[0].conversationAffinityHint).toEqual({
-          cadet: "conv-1",
-        });
+        expect(signalDeliveries()).toContainEqual(
+          expect.objectContaining({
+            channel: "cadet",
+            conversationId: "conv-1",
+            status: "sent",
+          }),
+        );
         const payload = jsonObjectSchema.parse(
-          emittedSignals[0].contextPayload,
+          recordedSignals()[0].contextPayload,
         );
         const questionText = z.string().parse(payload.questionText);
         expect(questionText.startsWith("Approve tool: bash")).toBe(true);
@@ -1798,7 +1789,7 @@ describe("Guardian approval integration", () => {
         expect(requests.length).toBe(2);
         expect(new Set(requests.map((r) => r.id)).size).toBe(2);
         expect(new Set(requests.map((r) => r.inputDigest)).size).toBe(2);
-        expect(emittedSignals.length).toBe(2);
+        expect(recordedSignals().length).toBe(2);
       });
     });
 
@@ -1881,7 +1872,7 @@ describe("Guardian approval integration", () => {
     describe("end-to-end: tool grant escalation -> approval -> consume", () => {
       beforeEach(() => {
         resetTables();
-        emittedSignals.length = 0;
+        clearSignals();
       });
 
       test("waitForInlineGrant: approve-then-consume round-trip works correctly", async () => {
@@ -1924,7 +1915,7 @@ describe("Guardian approval integration", () => {
     describe("inline wait-and-resume", () => {
       beforeEach(() => {
         resetTables();
-        emittedSignals.length = 0;
+        clearSignals();
         deliveredReplies.length = 0;
       });
 
@@ -2224,7 +2215,7 @@ describe("Guardian approval integration", () => {
   describe("(a) target flow: trusted-contact inline guardian approval end-to-end", () => {
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       deliveredReplies.length = 0;
       hasGuardian = true;
     });
@@ -2300,7 +2291,7 @@ describe("Guardian approval integration", () => {
   describe("(b) prompt-path flow: confirmation_request bridges to guardian", () => {
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       hasGuardian = true;
     });
 
@@ -2331,10 +2322,12 @@ describe("Guardian approval integration", () => {
       expect("bridged" in result && result.bridged).toBe(true);
 
       // guardian.question notification was emitted
-      expect(emittedSignals.length).toBeGreaterThan(0);
-      expect(emittedSignals[0].sourceEventName).toBe("guardian.question");
+      expect(recordedSignals().length).toBeGreaterThan(0);
+      expect(recordedSignals()[0].sourceEventName).toBe("guardian.question");
 
-      const payload = jsonObjectSchema.parse(emittedSignals[0].contextPayload);
+      const payload = jsonObjectSchema.parse(
+        recordedSignals()[0].contextPayload,
+      );
       expect(payload.requestId).toBe(guardianRequest.id);
       expect(payload.toolName).toBe("bash");
       expect(payload.requesterIdentifier).toBe("@requester");
@@ -2368,7 +2361,7 @@ describe("Guardian approval integration", () => {
       });
 
       // All emitted signals should use guardian.question
-      const eventNames = emittedSignals.map((s) => s.sourceEventName);
+      const eventNames = recordedSignals().map((s) => s.sourceEventName);
       for (const name of eventNames) {
         expect(name).toBe("guardian.question");
       }
@@ -2382,7 +2375,7 @@ describe("Guardian approval integration", () => {
   describe("(c) no-binding flow: trusted contact fails fast without guardian binding", () => {
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       deliveredReplies.length = 0;
       hasGuardian = false; // No guardian binding
     });
@@ -2428,7 +2421,7 @@ describe("Guardian approval integration", () => {
       if ("skipped" in result) {
         expect(result.reason).toBe("no_guardian_binding");
       }
-      expect(emittedSignals.length).toBe(0);
+      expect(recordedSignals().length).toBe(0);
     });
   });
 
@@ -2443,7 +2436,7 @@ describe("Guardian approval integration", () => {
 
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       hasGuardian = true;
     });
 
@@ -2624,7 +2617,7 @@ describe("Guardian approval integration", () => {
 
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       deliveredReplies.length = 0;
       hasGuardian = true;
     });
@@ -2940,7 +2933,7 @@ describe("Guardian approval integration", () => {
   describe("cross-milestone integration checks", () => {
     beforeEach(() => {
       resetTables();
-      emittedSignals.length = 0;
+      clearSignals();
       deliveredReplies.length = 0;
       hasGuardian = true;
     });
@@ -2996,10 +2989,10 @@ describe("Guardian approval integration", () => {
 
       // Both the bridge signal and the tool_grant_request signal would target
       // the same guardian binding (guardian-1)
-      if (emittedSignals.length > 0) {
+      if (recordedSignals().length > 0) {
         const payload = z
           .record(z.string(), z.unknown())
-          .parse(emittedSignals[0].contextPayload);
+          .parse(recordedSignals()[0].contextPayload);
         expect(payload.requesterExternalUserId).toBe("requester-1");
       }
     });
@@ -3129,7 +3122,7 @@ describe("Guardian approval integration", () => {
     beforeEach(() => {
       resetTables();
       deliveredReplies.length = 0;
-      emittedSignals.length = 0;
+      clearSignals();
       failDeliveryWhen = null;
     });
 
@@ -3209,7 +3202,7 @@ describe("Guardian approval integration", () => {
 
       // The off-channel approve path records the verification_sent lifecycle
       // signal too — parity with the on-channel path.
-      const verificationSent = emittedSignals.filter(
+      const verificationSent = recordedSignals().filter(
         (s) =>
           s.sourceEventName === "ingress.trusted_contact.verification_sent",
       );
@@ -3237,7 +3230,7 @@ describe("Guardian approval integration", () => {
       // session was minted and the request was approved.
       const replyText = result.applied ? result.resolverReplyText : undefined;
       expect(replyText).toContain("123456");
-      const verificationSent = emittedSignals.filter(
+      const verificationSent = recordedSignals().filter(
         (s) =>
           s.sourceEventName === "ingress.trusted_contact.verification_sent",
       );
@@ -3276,7 +3269,7 @@ describe("Guardian approval integration", () => {
       expect(requesterDelivery).toBeUndefined();
 
       // The audit/lifecycle signal is still recorded for this off-channel approve.
-      const verificationSent = emittedSignals.filter(
+      const verificationSent = recordedSignals().filter(
         (s) =>
           s.sourceEventName === "ingress.trusted_contact.verification_sent",
       );

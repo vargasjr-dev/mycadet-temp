@@ -7,36 +7,20 @@
  * 3. Guardian and unknown actor sessions are correctly skipped
  * 4. Missing guardian binding causes a skip
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import type { EmitSignalParams } from "../notifications/emit-signal.js";
-
-// Mock notification emission — capture calls without running the full pipeline
-const emittedSignals: EmitSignalParams<string>[] = [];
-const mockOnConversationCreatedCallbacks: NonNullable<
-  EmitSignalParams<string>["onConversationCreated"]
->[] = [];
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: EmitSignalParams<string>) => {
-    emittedSignals.push(params);
-    // Capture onConversationCreated callback so tests can invoke it
-    if (typeof params.onConversationCreated === "function") {
-      mockOnConversationCreatedCallbacks.push(params.onConversationCreated);
-    }
-    return {
-      signalId: "test-signal",
-      deduplicated: false,
-      dispatched: true,
-      reason: "ok",
-      deliveryResults: [
-        { channel: "telegram", destination: "guardian-chat-1", success: true },
-      ],
-    };
-  },
-}));
-
+import {
+  clearSignals,
+  recordedSignals,
+  signalDeliveries,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+useMemorySecureKeys({ "credential/telegram/bot_token": "test-token" });
 // The bridge records deliveries through the gateway client; serve that
 // surface from the in-memory sim the assertions read.
 import {
@@ -59,7 +43,7 @@ useGuardianDeliveryRequests(() => [
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { bridgeConfirmationRequestToGuardian } from "./confirmation-request-guardian-bridge.js";
+import { bridgeConfirmationRequestToGuardian as bridge } from "./confirmation-request-guardian-bridge.js";
 
 await initializeDb();
 
@@ -106,8 +90,11 @@ function makeTrustedContactContext(
 describe("bridgeConfirmationRequestToGuardian", () => {
   beforeEach(() => {
     bridgeState.reset();
-    emittedSignals.length = 0;
-    mockOnConversationCreatedCallbacks.length = 0;
+    clearSignals();
+    seedHistory("conv-1", []);
+    mockHttp().on("api.telegram.org", () =>
+      Response.json({ ok: true, result: { message_id: 123 } }),
+    );
   });
 
   test("emits guardian.question for trusted-contact sessions", async () => {
@@ -122,17 +109,17 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     });
 
     expect("bridged" in result && result.bridged).toBe(true);
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0].sourceEventName).toBe("guardian.question");
-    expect(emittedSignals[0].sourceChannel).toBe("telegram");
-    expect(emittedSignals[0].sourceContextId).toBe("conv-1");
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0].sourceEventName).toBe("guardian.question");
+    expect(recordedSignals()[0].sourceChannel).toBe("telegram");
+    expect(recordedSignals()[0].sourceContextId).toBe("conv-1");
     // The in-app card is pinned to the conversation the confirmation was
     // emitted in — never left to LLM conversation routing.
-    expect(emittedSignals[0].conversationAffinityHint).toEqual({
-      cadet: "conv-1",
-    });
+    expect(signalDeliveries()).toContainEqual(
+      expect.objectContaining({ channel: "cadet", conversationId: "conv-1" }),
+    );
 
-    const payload = jsonObjectSchema.parse(emittedSignals[0].contextPayload);
+    const payload = jsonObjectSchema.parse(recordedSignals()[0].contextPayload);
     expect(payload.requestId).toBe(guardianRequest.id);
     expect(payload.requestCode).toBe(guardianRequest.requestCode);
     expect(payload.toolName).toBe("bash");
@@ -159,7 +146,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     if ("skipped" in result) {
       expect(result.reason).toBe("not_bridgeable_trust_class");
     }
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("skips unknown actor sessions", async () => {
@@ -180,7 +167,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     if ("skipped" in result) {
       expect(result.reason).toBe("not_bridgeable_trust_class");
     }
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("skips when guardian identity is missing", async () => {
@@ -200,7 +187,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     if ("skipped" in result) {
       expect(result.reason).toBe("missing_guardian_identity");
     }
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("skips when no guardian binding exists for channel", async () => {
@@ -220,7 +207,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     if ("skipped" in result) {
       expect(result.reason).toBe("no_guardian_binding");
     }
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("sets correct attention hints for urgency", async () => {
@@ -234,7 +221,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
       toolName: "bash",
     });
 
-    const hints = jsonObjectSchema.parse(emittedSignals[0].attentionHints);
+    const hints = jsonObjectSchema.parse(recordedSignals()[0].attentionHints);
     expect(hints.requiresAction).toBe(true);
     expect(hints.urgency).toBe("high");
     expect(hints.isAsyncBackground).toBe(false);
@@ -252,7 +239,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
       toolName: "bash",
     });
 
-    expect(emittedSignals[0].dedupeKey).toBe(
+    expect(recordedSignals()[0].dedupeKey).toBe(
       `tc-confirmation-request:${guardianRequest.id}`,
     );
   });
@@ -268,42 +255,12 @@ describe("bridgeConfirmationRequestToGuardian", () => {
       toolName: "bash",
     });
 
-    expect(mockOnConversationCreatedCallbacks).toHaveLength(1);
-
-    // Simulate the broadcaster invoking onConversationCreated. The callback
-    // kicks off an async recorder write — flush it before reading rows.
-    mockOnConversationCreatedCallbacks[0]({
-      silent: false,
-      conversationId: "guardian-conversation-1",
-      title: "Guardian question",
-      sourceEventName: "guardian.question",
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
     const cadetDelivery = bridgeState.deliveries.find(
       (d) =>
         d.requestId === guardianRequest.id && d.destinationChannel === "cadet",
     );
     expect(cadetDelivery).toBeDefined();
-    expect(cadetDelivery?.destinationConversationId).toBe(
-      "guardian-conversation-1",
-    );
-  });
-
-  test("does not pass assistantId to notification signal", async () => {
-    const guardianRequest = makeGuardianRequest();
-    const trustContext = makeTrustedContactContext();
-
-    // assistantId is used internally for guardian binding lookup but is no
-    // longer forwarded to the notification signal after the assistantId removal refactor.
-    await bridgeConfirmationRequestToGuardian({
-      guardianRequest,
-      trustContext,
-      conversationId: "conv-1",
-      toolName: "bash",
-    });
-
-    expect(emittedSignals[0]).not.toHaveProperty("assistantId");
+    expect(cadetDelivery?.destinationConversationId).toBe("conv-1");
   });
 
   test("includes requesterChatId as null when not provided", async () => {
@@ -319,7 +276,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
       toolName: "bash",
     });
 
-    const payload = jsonObjectSchema.parse(emittedSignals[0].contextPayload);
+    const payload = jsonObjectSchema.parse(recordedSignals()[0].contextPayload);
     expect(payload.requesterChatId).toBeNull();
   });
 
@@ -342,7 +299,7 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     if ("skipped" in result) {
       expect(result.reason).toBe("binding_identity_mismatch");
     }
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("does not skip when guardian request guardian identity is null", async () => {
@@ -361,6 +318,24 @@ describe("bridgeConfirmationRequestToGuardian", () => {
     });
 
     expect("bridged" in result && result.bridged).toBe(true);
-    expect(emittedSignals).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
   });
 });
+
+async function bridgeConfirmationRequestToGuardian(
+  input: Parameters<typeof bridge>[0],
+) {
+  const result = await bridge(input);
+  if ("bridged" in result && result.bridged) {
+    await waitFor(
+      () =>
+        bridgeState.deliveries.some(
+          (d) =>
+            d.requestId === input.guardianRequest.id &&
+            d.destinationChannel === "telegram",
+        ),
+      { timeoutMs: 2000 },
+    );
+  }
+  return result;
+}

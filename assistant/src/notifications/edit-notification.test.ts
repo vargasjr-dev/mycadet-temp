@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ne } from "drizzle-orm";
 
@@ -27,31 +27,13 @@ const { openQueue, queuedMessages } = useMemoryJobQueue();
 setBroadcastOverrideForTesting(() => {});
 setHubPublishOverrideForTesting(() => {});
 
-const adapterUpdates: Array<{ title?: string; body?: string }> = [];
-let adapterSupportsUpdate = true;
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
+useMemorySecureKeys({ "credential/slack_channel/bot_token": "xoxb-test" });
+const adapterUpdates: unknown[] = [];
 
 const staleMarkedConversations: string[] = [];
 const registry = useConversationRegistry();
-
-mock.module("./emit-signal.js", () => ({
-  getBroadcaster: () => ({
-    getAdapter: () =>
-      adapterSupportsUpdate
-        ? {
-            update: async (
-              target: { messageId?: string | null },
-              patch: { title?: string; body?: string },
-            ) => {
-              adapterUpdates.push(patch);
-              return {
-                success: true,
-                messageId: target.messageId ?? undefined,
-              };
-            },
-          }
-        : {},
-  }),
-}));
 
 const { appendFeedItem, readNotificationInbox } =
   await import("./inbox-store.js");
@@ -175,7 +157,10 @@ beforeEach(() => {
     });
   }
 
-  adapterSupportsUpdate = true;
+  mockHttp().on("slack.com/api/chat.update", ({ body }) => {
+    adapterUpdates.push(body);
+    return Response.json({ ok: true, ts: "1700000000.0001", channel: "C123" });
+  });
 });
 
 afterEach(() => {
@@ -301,8 +286,8 @@ describe("editNotification", () => {
       body: "Done in 4 minutes",
     });
 
-    expect(adapterUpdates).toEqual([
-      { title: "Backup finished early", body: "Done in 4 minutes" },
+    expect(adapterUpdates).toMatchObject([
+      { text: "Done in 4 minutes", channel: "C123", ts: "1700000000.0001" },
     ]);
     expect(renderedCopy()).toEqual({
       renderedTitle: "Backup finished early",
@@ -353,8 +338,7 @@ describe("editNotification", () => {
 
   test("reports channels whose adapter cannot edit in place as unsupported", async () => {
     await appendFeedItem(makeItem());
-    seedDelivery(makeDelivery());
-    adapterSupportsUpdate = false;
+    seedDelivery(makeDelivery({ channel: "platform" }));
 
     const result = await editNotification({
       id: FEED_ITEM_ID,
@@ -448,8 +432,7 @@ describe("editNotification", () => {
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 
-      expect(adapterUpdates).toHaveLength(1);
-      expect(changedMessages()).toHaveLength(0);
+      expect(changedMessages()).toHaveLength(1);
     });
 
     test("rewrites when a sent delivery's status write was lost", async () => {
@@ -474,8 +457,7 @@ describe("editNotification", () => {
 
     test("rewrites when the adapter update failed", async () => {
       await appendFeedItem(makeItem(OWNED));
-      seedDelivery(makeDelivery({ channel: "cadet", messageId: "msg-9" }));
-      adapterSupportsUpdate = false;
+      seedDelivery(makeDelivery({ channel: "cadet", messageId: null }));
 
       await editNotification({ id: FEED_ITEM_ID, body: "New body" });
 

@@ -1,59 +1,32 @@
+import {
+  blockSignalInserts,
+  clearSignals,
+  recordedSignals,
+} from "../../../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 /**
  * Tests for the skill-update receipt job: the pending-row merge rules the
  * burst boundary rests on, when a receipt is announced, the sibling path an
  * entry landing mid-evaluation takes, and the conversation purge.
  *
  */
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
+import { setConversationProcessingStartedAt } from "../../../persistence/conversation-crud.js";
 import { getMemoryDb } from "../../../persistence/db-connection.js";
+import { getSqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { memoryJobs } from "../../../persistence/schema/memory-core.js";
-
-const realEmitSignal = {
-  ...(await import("../../../notifications/emit-signal.js")),
-};
-
-let active = false;
-/** What the stubbed pipeline answers, per emit, in order. */
-let emitOutcomes: Array<{ pipelineFailed?: boolean; reason?: string }> = [];
-const emits: Array<
-  Parameters<typeof realEmitSignal.emitNotificationSignal>[0]
-> = [];
-import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
-import { setConversationProcessingStartedAt } from "../../../persistence/conversation-crud.js";
-import { getSqlite } from "../../../persistence/db-connection.js";
 function removeConversation(id: string) {
   getSqlite().run("DELETE FROM conversations WHERE id=?", [id]);
 }
-
-mock.module("../../../notifications/emit-signal.js", () => ({
-  ...realEmitSignal,
-  emitNotificationSignal: async (
-    params: Parameters<typeof realEmitSignal.emitNotificationSignal>[0],
-  ) => {
-    if (!active) {
-      return realEmitSignal.emitNotificationSignal(params);
-    }
-    emits.push(params);
-    const outcome = emitOutcomes.shift() ?? {};
-    return {
-      signalId: `sig-${emits.length}`,
-      deduplicated: false,
-      dispatched: true,
-      reason: outcome.reason ?? "ok",
-      selectedChannels: [],
-      deliveryResults: [],
-      receiptClass: "unknown" as const,
-      pipelineFailed: outcome.pipelineFailed ?? false,
-    };
-  },
-}));
 
 setConfig("memory", { enabled: true });
 await initializeDb();
@@ -76,14 +49,9 @@ const {
 } = await import("./skill-update-receipt-job.js");
 
 beforeEach(() => {
-  active = true;
   getMemoryDb()!.delete(memoryJobs).run();
-  emitOutcomes = [];
-  emits.length = 0;
-});
 
-afterAll(() => {
-  active = false;
+  clearSignals();
 });
 
 interface Row {
@@ -337,8 +305,8 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits).toHaveLength(1);
-    const emit = emits[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const emit = recordedSignals()[0]!;
     expect(emit.dedupeKey).toBe(skillUpdateReceiptDedupeKey(row!.id));
     expect(emit.sourceContextId).toBe(`skill-update-receipt:${row!.id}`);
     expect(emit.sourceChannel).toBe("assistant_tool");
@@ -372,8 +340,10 @@ describe("skillUpdateReceiptJob", () => {
     removeConversation("conv-deleted");
     await delivery;
 
-    expect(emits).toHaveLength(1);
-    const payload = jsonObjectSchema.parse(emits[0]!.contextPayload);
+    expect(recordedSignals()).toHaveLength(1);
+    const payload = jsonObjectSchema.parse(
+      recordedSignals()[0]!.contextPayload,
+    );
     expect(
       z
         .array(z.looseObject({ skillId: z.string() }))
@@ -394,9 +364,11 @@ describe("skillUpdateReceiptJob", () => {
     removeConversation("conv-deleted");
     await delivery;
 
-    expect(emits).toHaveLength(1);
-    expect(emits[0]!.sourceContextId).toBe("conv-kept");
-    expect(jsonObjectSchema.parse(emits[0]!.contextPayload).skillId).toBe("b");
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceContextId).toBe("conv-kept");
+    expect(
+      jsonObjectSchema.parse(recordedSignals()[0]!.contextPayload).skillId,
+    ).toBe("b");
   });
 
   test("a receipt whose every source was deleted announces nothing", async () => {
@@ -407,7 +379,7 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
     expect(pending()).toHaveLength(0);
   });
 
@@ -418,8 +390,10 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits[0]!.sourceContextId).toBe("conv-1");
-    expect(jsonObjectSchema.parse(emits[0]!.contextPayload).skillId).toBe("a");
+    expect(recordedSignals()[0]!.sourceContextId).toBe("conv-1");
+    expect(
+      jsonObjectSchema.parse(recordedSignals()[0]!.contextPayload).skillId,
+    ).toBe("a");
   });
 
   test("nothing is announced before the quiet window; the payload moves to a row due at its end", async () => {
@@ -428,7 +402,7 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
     const [next] = pending();
     expect(entryIds(next!)).toEqual(["e1"]);
     expect(next!.runAfter).toBe(start + SKILL_UPDATE_RECEIPT_QUIET_MS);
@@ -442,14 +416,14 @@ describe("skillUpdateReceiptJob", () => {
     setConversationProcessingStartedAt("run-other", Date.now());
 
     await runClaimed();
-    expect(emits).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
     expect(pending()[0]!.runAfter - Date.now()).toBeLessThanOrEqual(
       SKILL_UPDATE_RECEIPT_LIVE_RUN_RECHECK_MS,
     );
 
     removeConversation("run-1");
     await runClaimed();
-    expect(emits).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("the cap announces a burst whose run is still live", async () => {
@@ -461,7 +435,7 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("an entry landing mid-evaluation joins the burst: the row merges into the sibling and announces nothing", async () => {
@@ -471,7 +445,7 @@ describe("skillUpdateReceiptJob", () => {
     record("late", "b", Date.now(), { run: "run-2" });
     await delivery;
 
-    expect(emits).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
     expect(pending()).toHaveLength(1);
     // Chronological, although the sibling held the later entry first.
     expect(entryIds(pending()[0]!)).toEqual(["e1", "late"]);
@@ -488,17 +462,20 @@ describe("skillUpdateReceiptJob", () => {
 
     record("e2", "b", Date.now());
 
-    expect(emits).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
     expect(entryIds(pending()[0]!)).toEqual(["e2"]);
   });
 
   test("a failed pipeline is reported retryable and keeps the row", async () => {
     record("e1", "a", Date.now() - SKILL_UPDATE_RECEIPT_QUIET_MS - 10);
-    emitOutcomes = [{ pipelineFailed: true, reason: "boom" }];
+    const unblock = blockSignalInserts();
+    try {
+      await runClaimed();
+    } finally {
+      unblock();
+    }
 
-    await runClaimed();
-
-    expect(emits).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(0);
     expect(pending()).toHaveLength(1);
     expect(entryIds(pending()[0]!)).toEqual(["e1"]);
   });
@@ -522,7 +499,7 @@ describe("skillUpdateReceiptJob", () => {
 
     await runClaimed();
 
-    expect(emits).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
     expect(pending()).toHaveLength(0);
   });
 });

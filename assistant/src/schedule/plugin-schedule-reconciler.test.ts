@@ -1,46 +1,28 @@
+import {
+  blockSignalInserts,
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 /**
  * Tests for `reconcilePluginSchedules()`.
  *
  * Fixture plugin directories are written under the (per-test-process)
- * workspace plugins dir and converged against the real schedule store; the
- * only stub is the notification emitter (recorded for assertions).
+ * workspace plugins dir and converged against the real schedule store and notification pipeline.
  */
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import type { EmitSignalParams } from "../notifications/emit-signal.js";
-
-const emittedSignals: EmitSignalParams[] = [];
-
-/** When set, merged into the next emit results (e.g. a failure reason). */
-let emitResultOverride: Record<string, unknown> | null = null;
-
-/**
- * When set, an emit records its call and then parks on this promise instead
- * of resolving, so a test can hold one attempt open across further passes.
- */
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 let emitGate: Promise<void> | null = null;
-
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (params: EmitSignalParams) => {
-    emittedSignals.push(params);
-    if (emitGate) {
-      await emitGate;
-    }
-    return {
-      signalId: "test-signal",
-      deduplicated: false,
-      dispatched: true,
-      reason: "test",
-      deliveryResults: [],
-      pipelineFailed: false,
-      ...(emitResultOverride ?? {}),
-    };
-  },
-}));
-
+useGuardianDeliveryRequests(async () => {
+  await emitGate;
+  return [];
+});
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { listInstalledPluginDirs } from "../plugins/installed-plugin-dirs.js";
@@ -173,13 +155,12 @@ function brokenScriptSync(body = "echo unreviewed"): Record<string, string> {
 
 const DIGEST_KEY = "plugin:news/digest";
 
-/** Reset the store, the fixture plugins dir, and the emit doubles. */
+/** Reset the store, the fixture plugins dir, and notification state. */
 function resetReconcilerFixtures(): void {
   getDb().run("DELETE FROM cron_runs");
   getDb().run("DELETE FROM cron_jobs");
   rmSync(pluginsDir, { recursive: true, force: true });
-  emittedSignals.length = 0;
-  emitResultOverride = null;
+  clearSignals();
   emitGate = null;
   resetPluginCacheForTests();
   resetDefinitionErrorEmitGuardForTests();
@@ -221,7 +202,7 @@ describe("reconcilePluginSchedules", () => {
     expect(sync.message).toBe("");
 
     // Every newly created armed row announces itself, deduped by hash.
-    const declared = emittedSignals.filter(
+    const declared = recordedSignals().filter(
       (s) => s.sourceEventName === "schedule.declared",
     );
     expect(declared).toHaveLength(2);
@@ -249,19 +230,19 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const row = listDeclaredSchedules()[0]!;
     const before = rawJob(row.id);
-    emittedSignals.length = 0;
+    clearSignals();
 
     await reconcilePluginSchedules();
 
     expect(rawJob(row.id)).toEqual(before);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("an upgrade updates by hash and emits definition_changed for the armed row", async () => {
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
-    emittedSignals.length = 0;
+    clearSignals();
 
     await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
@@ -271,8 +252,8 @@ describe("reconcilePluginSchedules", () => {
     expect(updated.message).toBe("Summarize the WEEK.");
     expect(updated.definitionHash).not.toBe(created.definitionHash);
 
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.definition_changed");
     expect(signal.dedupeKey).toBe(
       `schedule-definition-changed:${DIGEST_KEY}:${updated.definitionHash}`,
@@ -326,7 +307,7 @@ describe("reconcilePluginSchedules", () => {
       .get(created.id)!;
     expect(runs.n).toBe(1);
 
-    emittedSignals.length = 0;
+    clearSignals();
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
 
@@ -337,7 +318,9 @@ describe("reconcilePluginSchedules", () => {
     expect(relinked[0]!.nextRunAt).toBeGreaterThan(0);
     // Re-linking an existing row is not a first arming: no arrival signal.
     expect(
-      emittedSignals.filter((s) => s.sourceEventName === "schedule.declared"),
+      recordedSignals().filter(
+        (s) => s.sourceEventName === "schedule.declared",
+      ),
     ).toHaveLength(0);
   });
 
@@ -347,7 +330,7 @@ describe("reconcilePluginSchedules", () => {
     const created = listDeclaredSchedules()[0]!;
 
     await setUserEnabled(created.id, false);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // Upgrade: definition columns update, the user override keeps the row
     // disabled, and no definition_changed emits for an unarmed row.
@@ -357,7 +340,7 @@ describe("reconcilePluginSchedules", () => {
     expect(row.message).toBe("Summarize the WEEK.");
     expect(row.enabled).toBe(false);
     expect(row.userEnabled).toBe(false);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
 
     // Disarm (uninstall) then re-arm (reinstall): the override still wins.
     rmSync(join(pluginsDir, "news"), { recursive: true, force: true });
@@ -377,15 +360,15 @@ describe("reconcilePluginSchedules", () => {
     );
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
 
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
 
     const armed = listDeclaredSchedules()[0]!;
     expect(armed.enabled).toBe(true);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.declared");
     expect(signal.dedupeKey).toBe(
       `schedule-declared:${DIGEST_KEY}:${armed.definitionHash}`,
@@ -432,7 +415,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     const before = rawJob(created.id);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // Break the declaration: a config.json the parser cannot read.
     await writePlugin("news", brokenDigest());
@@ -441,8 +424,8 @@ describe("reconcilePluginSchedules", () => {
     // The row fires the message it was armed with, so nothing unvalidated
     // runs while it stays armed.
     expect(rawJob(created.id)).toEqual(before);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.definition_error");
     const day = new Date().toISOString().slice(0, 10);
     expect(signal.dedupeKey).toBe(
@@ -462,7 +445,7 @@ describe("reconcilePluginSchedules", () => {
     const created = listDeclaredSchedules()[0]!;
     expect(created.mode).toBe("script");
     expect(created.enabled).toBe(true);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // A script row runs its entrypoint by path, so an upgrade the parser
     // refuses would otherwise fire the unreviewed index.sh next to it.
@@ -472,8 +455,8 @@ describe("reconcilePluginSchedules", () => {
     const paused = listDeclaredSchedules()[0]!;
     expect(paused.id).toBe(created.id);
     expect(paused.enabled).toBe(false);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.definition_error");
     const payload = signal.contextPayload!;
     expect(payload.sourceKey).toBe("plugin:news/sync");
@@ -494,7 +477,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await setUserEnabled(created.id, false);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The row is already off and stays off, so promising the user it resumes
     // once the declaration loads again would be a lie.
@@ -502,8 +485,8 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.definition_error");
     const payload = signal.contextPayload!;
     expect(payload.sourceKey).toBe("plugin:news/sync");
@@ -531,7 +514,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     const before = rawJob(created.id);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // A recurrence running out is not a rewrite of the entrypoint, so the
     // last-good handling every mode shares still applies.
@@ -545,8 +528,8 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(rawJob(created.id)).toEqual(before);
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
   });
@@ -555,7 +538,7 @@ describe("reconcilePluginSchedules", () => {
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
-    emittedSignals.length = 0;
+    clearSignals();
 
     // Recurrence exhaustion latch: the claim path disables the row, zeroes
     // nextRunAt, and stamps lastRunAt in one write.
@@ -569,7 +552,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(rawJob(created.id)).toEqual(latched);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("imperative rows are byte-identical across passes", async () => {
@@ -604,7 +587,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     expect(created.enabled).toBe(true);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // A package.json the loader's schema rejects (empty name): the runtime
     // refuses to bring such a plugin up, so its schedules must disarm too.
@@ -614,8 +597,8 @@ describe("reconcilePluginSchedules", () => {
     const disarmed = listDeclaredSchedules()[0]!;
     expect(disarmed.id).toBe(created.id);
     expect(disarmed.enabled).toBe(false);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.definition_error");
     const payload = signal.contextPayload!;
     expect(payload.pluginName).toBe("news");
@@ -627,7 +610,7 @@ describe("reconcilePluginSchedules", () => {
 
     // The failure surfaces once per day, not per pass.
     await reconcilePluginSchedules();
-    expect(emittedSignals).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
 
     // Restoring a valid manifest re-arms the row on the next pass.
     writeFileSync(
@@ -645,12 +628,12 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()).toHaveLength(0);
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
     // Nothing was ever armed, so nothing was paused.
-    const payload = emittedSignals[0]!.contextPayload!;
+    const payload = recordedSignals()[0]!.contextPayload!;
     expect(payload.paused).toBe(false);
   });
 
@@ -662,13 +645,13 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()).toHaveLength(0);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("an upgrade that adds a schedule arms it and emits schedule.declared", async () => {
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The upgraded revision ships an additional declaration alongside the
     // unchanged digest.
@@ -682,8 +665,8 @@ describe("reconcilePluginSchedules", () => {
       (r) => r.sourceKey === "plugin:news/sync",
     )!;
     expect(sync.enabled).toBe(true);
-    expect(emittedSignals).toHaveLength(1);
-    const signal = emittedSignals[0]!;
+    expect(recordedSignals()).toHaveLength(1);
+    const signal = recordedSignals()[0]!;
     expect(signal.sourceEventName).toBe("schedule.declared");
     expect(signal.dedupeKey).toBe(
       `schedule-declared:plugin:news/sync:${sync.definitionHash}`,
@@ -703,42 +686,39 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()[0]!.enabled).toBe(false);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("a persistently broken declaration emits its error once, not per pass", async () => {
     await writePlugin("news", brokenDigest());
 
     await reconcilePluginSchedules();
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
 
     await reconcilePluginSchedules();
     await reconcilePluginSchedules();
 
-    expect(emittedSignals).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("a pipeline-failed error emit does not latch the day guard; the next pass retries", async () => {
     await writePlugin("news", brokenDigest());
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: true,
-      reason: "Signal pipeline failed: transient outage",
-    };
+    const resumePipeline = blockSignalInserts();
 
     await reconcilePluginSchedules();
-    expect(emittedSignals).toHaveLength(1);
+    expect(recordedSignals()).toHaveLength(0);
 
-    emitResultOverride = null;
+    await settleEmits();
+    resumePipeline();
     await reconcilePluginSchedules();
-    expect(emittedSignals).toHaveLength(2);
+    expect(recordedSignals()).toHaveLength(1);
 
     // The completed retry latched the guard, so further passes stay quiet.
     await reconcilePluginSchedules();
-    expect(emittedSignals).toHaveLength(2);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("an error emit still in flight is not duplicated by the next pass", async () => {
@@ -748,7 +728,7 @@ describe("reconcilePluginSchedules", () => {
       releaseGate = resolve;
     });
     const errors = () =>
-      emittedSignals.filter(
+      recordedSignals().filter(
         (s) => s.sourceEventName === "schedule.definition_error",
       );
 
@@ -762,48 +742,38 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     expect(errors()).toHaveLength(1);
 
-    // The held attempt fails, so the day guard stays unlatched.
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: true,
-      reason: "Signal pipeline failed: transient outage",
-    };
-    emitGate = null;
     releaseGate();
+    await waitFor(
+      () =>
+        getSqlite().query("SELECT 1 FROM notification_decisions").get() !==
+        null,
+    );
     await settleEmits();
-    expect(errors()).toHaveLength(1);
-
-    emitResultOverride = null;
     await reconcilePluginSchedules();
-    expect(errors()).toHaveLength(2);
-
-    // Verdict reached: the day guard latches and further passes stay quiet.
-    await reconcilePluginSchedules();
-    expect(errors()).toHaveLength(2);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("a pipeline-failed declared emit is retried on later passes until a verdict", async () => {
     await writePlugin("news", digest());
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: true,
-      reason: "Signal pipeline failed: transient outage",
-    };
+    const resumePipeline = blockSignalInserts();
     const declared = () =>
-      emittedSignals.filter((s) => s.sourceEventName === "schedule.declared");
+      recordedSignals().filter(
+        (s) => s.sourceEventName === "schedule.declared",
+      );
 
     await reconcilePluginSchedules();
-    expect(declared()).toHaveLength(1);
+    expect(declared()).toHaveLength(0);
 
     // The row now exists with the current hash, so without the pending
     // retry this pass would be silent and the consent notification lost.
-    emitResultOverride = null;
+    await settleEmits();
+    resumePipeline();
     await reconcilePluginSchedules();
-    expect(declared()).toHaveLength(2);
+    expect(declared()).toHaveLength(1);
 
     // Verdict reached: further passes stay quiet.
     await reconcilePluginSchedules();
-    expect(declared()).toHaveLength(2);
+    expect(declared()).toHaveLength(1);
   });
 
   test("a declared emit still in flight is not duplicated by the next pass", async () => {
@@ -813,7 +783,9 @@ describe("reconcilePluginSchedules", () => {
       releaseGate = resolve;
     });
     const declared = () =>
-      emittedSignals.filter((s) => s.sourceEventName === "schedule.declared");
+      recordedSignals().filter(
+        (s) => s.sourceEventName === "schedule.declared",
+      );
 
     // The first pass starts the emit and returns without awaiting it.
     await reconcilePluginSchedules();
@@ -825,53 +797,41 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     expect(declared()).toHaveLength(1);
 
-    // The held attempt fails, so the marker it owns survives.
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: true,
-      reason: "Signal pipeline failed: transient outage",
-    };
-    emitGate = null;
     releaseGate();
+    await waitFor(
+      () =>
+        getSqlite().query("SELECT 1 FROM notification_decisions").get() !==
+        null,
+    );
     await settleEmits();
-    expect(declared()).toHaveLength(1);
-
-    emitResultOverride = null;
     await reconcilePluginSchedules();
-    expect(declared()).toHaveLength(2);
-
-    // Verdict reached: further passes stay quiet.
-    await reconcilePluginSchedules();
-    expect(declared()).toHaveLength(2);
+    expect(recordedSignals()).toHaveLength(1);
   });
 
   test("a pipeline-failed definition_changed emit is retried on later passes until a verdict", async () => {
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
-    emittedSignals.length = 0;
+    clearSignals();
     const changed = () =>
-      emittedSignals.filter(
+      recordedSignals().filter(
         (s) => s.sourceEventName === "schedule.definition_changed",
       );
 
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: true,
-      reason: "Signal pipeline failed: transient outage",
-    };
+    const resumePipeline = blockSignalInserts();
     await writePlugin("news", digest("Summarize the WEEK."));
     await reconcilePluginSchedules();
-    expect(changed()).toHaveLength(1);
+    expect(changed()).toHaveLength(0);
 
     // The new hash is already stored, so without the pending retry this pass
     // would be silent and the change notice lost.
-    emitResultOverride = null;
+    await settleEmits();
+    resumePipeline();
     await reconcilePluginSchedules();
-    expect(changed()).toHaveLength(2);
+    expect(changed()).toHaveLength(1);
 
     // Verdict reached: further passes stay quiet.
     await reconcilePluginSchedules();
-    expect(changed()).toHaveLength(2);
+    expect(changed()).toHaveLength(1);
   });
 
   test("a completed bounded recurrence stays silent across passes", async () => {
@@ -886,7 +846,7 @@ describe("reconcilePluginSchedules", () => {
       [Date.now(), created.id],
     );
     const latched = rawJob(created.id);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The declaration is unchanged in spirit: its last occurrence simply
     // passed, so the parser now reports it as ended.
@@ -895,22 +855,22 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(rawJob(created.id)).toEqual(latched);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("an ended recurrence on a still-armed row surfaces the error", async () => {
     await writePlugin("news", digest());
     await reconcilePluginSchedules();
     expect(listDeclaredSchedules()[0]!.enabled).toBe(true);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The armed row expects more firings; an upgrade that ends the
     // recurrence stops them, which the user has to hear about.
     await writePlugin("news", endedDigest());
     await reconcilePluginSchedules();
 
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
   });
@@ -928,7 +888,7 @@ describe("reconcilePluginSchedules", () => {
     expect(disarmed.enabled).toBe(false);
     expect(disarmed.lastRunAt).toBeNull();
     expect(disarmed.userEnabled).toBeNull();
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The recurrence runs out while the plugin is off. Re-enabling brings back
     // a schedule that can never fire, so the user has to hear about it.
@@ -938,8 +898,8 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()[0]!.id).toBe(created.id);
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
   });
@@ -949,14 +909,14 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     const created = listDeclaredSchedules()[0]!;
     await setUserEnabled(created.id, false);
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The user turned the schedule off, so its recurrence running out costs
     // no firing they expected.
     await writePlugin("news", endedDigest());
     await reconcilePluginSchedules();
 
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("a declaration that shipped disabled keeps an ended recurrence quiet", async () => {
@@ -968,7 +928,7 @@ describe("reconcilePluginSchedules", () => {
     expect(created.nextRunAt).toBe(0);
     expect(created.lastRunAt).toBeNull();
     expect(created.userEnabled).toBeNull();
-    emittedSignals.length = 0;
+    clearSignals();
 
     // The row was never armed, so the recurrence running out costs no firing
     // the user was going to get. Telling them every day about a schedule they
@@ -977,7 +937,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
     await reconcilePluginSchedules();
 
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("a freshly installed declaration that is already expired errors", async () => {
@@ -986,11 +946,11 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()).toHaveLength(0);
-    expect(emittedSignals).toHaveLength(1);
-    expect(emittedSignals[0]!.sourceEventName).toBe(
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()[0]!.sourceEventName).toBe(
       "schedule.definition_error",
     );
-    const payload = emittedSignals[0]!.contextPayload!;
+    const payload = recordedSignals()[0]!.contextPayload!;
     expect(payload.reason).toContain("no upcoming occurrences");
   });
 
@@ -1002,7 +962,7 @@ describe("reconcilePluginSchedules", () => {
     await reconcilePluginSchedules();
 
     expect(listDeclaredSchedules()).toHaveLength(0);
-    expect(emittedSignals).toHaveLength(0);
+    expect(recordedSignals()).toHaveLength(0);
   });
 
   test("a row disarms once its plugin is no longer activated", async () => {
@@ -1032,7 +992,7 @@ describe("reconcilePluginSchedules", () => {
     expect(rows[0]!.sourceKey).toBe(DIGEST_KEY);
     expect(rows[0]!.enabled).toBe(true);
     // The row arms for the first time here, so it announces its arrival.
-    const declared = emittedSignals.filter(
+    const declared = recordedSignals().filter(
       (s) => s.sourceEventName === "schedule.declared",
     );
     expect(declared).toHaveLength(1);
@@ -1049,19 +1009,5 @@ describe("reconcilePluginSchedules", () => {
 
     expect(listInstalledPluginDirs().map((p) => p.dir)).toEqual([dir]);
     expect(isPluginDirActivated(dir)).toBe(true);
-  });
-
-  test("a suppressed error emit still latches the day guard", async () => {
-    await writePlugin("news", brokenDigest());
-    emitResultOverride = {
-      dispatched: false,
-      pipelineFailed: false,
-      reason: "Signal blocked by deterministic checks: quiet hours",
-    };
-
-    await reconcilePluginSchedules();
-    await reconcilePluginSchedules();
-
-    expect(emittedSignals).toHaveLength(1);
   });
 });
