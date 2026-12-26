@@ -23,6 +23,9 @@ import { z } from "zod";
 
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { useTwilioCalls } from "../../__tests__/helpers/twilio-calls.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import { useGatewayRequests } from "../../__tests__/requests-mock.js";
 
 let ipcResult: unknown = { ok: true };
@@ -107,7 +110,7 @@ beforeEach(async () => {
   gateway.on(
     /^(contacts_|invites_|merge_contacts$|update_contact_channel$)/,
     ({ method, params }) => {
-      if (relayReadsActive) {
+      if (relayReadsActive && !method.startsWith("invites_")) {
         return ipcStub(method, params);
       }
       return ipcError ?? ipcResult;
@@ -178,41 +181,6 @@ mock.module("../../contacts/contact-store.js", () => ({
       ]
     );
   },
-}));
-
-// `invites_trigger_call` is daemon-local: the handler invokes the local
-// `triggerInviteCall` provider logic directly (never `ipcCallPersistent`).
-let triggerInviteCallResult: unknown = { ok: true, data: { callSid: "CA000" } };
-const triggerInviteCallMock = mock(
-  async (_params: Record<string, unknown>) => triggerInviteCallResult,
-);
-
-// Presentation composition is daemon-owned: the create relay invokes it
-// exactly once on the gateway's raw mint payload. Passthrough by default so
-// the relay-shape tests observe the gateway payload unchanged.
-let composeInvitePresentationResult:
-  | ((params: { invite: Record<string, unknown> }) => Record<string, unknown>)
-  | undefined;
-const composeInvitePresentationMock = mock(
-  async (params: {
-    contactId?: string;
-    invite: Record<string, unknown>;
-    rawToken?: string;
-  }) =>
-    composeInvitePresentationResult
-      ? composeInvitePresentationResult(params)
-      : params.invite,
-);
-
-const actualInviteService = await import("../invite-service.js");
-
-mock.module("../invite-service.js", () => ({
-  ...actualInviteService,
-  triggerInviteCall: triggerInviteCallMock,
-  composeInvitePresentation: composeInvitePresentationMock,
-  // Deterministic guardian label so the voice-create passthrough is assertable
-  // (the real resolver reads the guardian persona file).
-  resolveInviteGuardianName: () => "Guardian Name",
 }));
 
 const {
@@ -1342,14 +1310,17 @@ describe("update contact channel relay", () => {
 });
 
 describe("invite relay routes", () => {
+  const sessions = useTwilioCalls();
+  afterEach(() => {
+    relayReadsActive = false;
+    setConfig("telegram", {});
+  });
   beforeEach(() => {
     ipcResult = {};
     ipcError = undefined;
 
-    triggerInviteCallResult = { ok: true, data: { callSid: "CA000" } };
-    triggerInviteCallMock.mockClear();
-    composeInvitePresentationResult = undefined;
-    composeInvitePresentationMock.mockClear();
+    relayReadsActive = true;
+    setPersona("- Preferred name/reference: Guardian Name\n");
   });
 
   describe("handleListInvites", () => {
@@ -1433,51 +1404,35 @@ describe("invite relay routes", () => {
       });
     });
 
-    test("composes presentation daemon-side exactly once on the relayed mint payload", async () => {
+    test("builds the Telegram share link from the gateway token", async () => {
+      setConfig("telegram", { botUsername: "example_bot" });
       ipcResult = {
         invite: {
           id: "i9",
           sourceChannel: "telegram",
           status: "active",
           token: "tok-9",
+          inviteCode: "654321",
         },
         rawToken: "tok-9",
       };
-      composeInvitePresentationResult = (params) => ({
-        ...params.invite,
-        share: { url: "https://t.me/example_bot?start=tok-9" },
-        guardianInstruction: "Send the link to your friend.",
-      });
-
       const result = await handleCreateInvite({
         body: { contactId: "c1", sourceChannel: "telegram" },
       });
-
-      expect(composeInvitePresentationMock).toHaveBeenCalledTimes(1);
-      expect(composeInvitePresentationMock.mock.calls[0][0]).toEqual({
-        contactId: "c1",
-        invite: {
-          id: "i9",
-          sourceChannel: "telegram",
-          status: "active",
-          token: "tok-9",
-        },
-        rawToken: "tok-9",
-      });
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         ok: true,
         invite: {
           id: "i9",
           sourceChannel: "telegram",
           status: "active",
           token: "tok-9",
-          share: { url: "https://t.me/example_bot?start=tok-9" },
-          guardianInstruction: "Send the link to your friend.",
+          inviteCode: "654321",
+          share: { url: "https://t.me/example_bot?start=iv_tok-9" },
+          guardianInstruction: expect.any(String),
         },
         rawToken: "tok-9",
       });
     });
-
     test("omits rawToken when the gateway returns none", async () => {
       ipcResult = {
         invite: { id: "i9", sourceChannel: "phone", status: "active" },
@@ -1488,7 +1443,12 @@ describe("invite relay routes", () => {
 
       expect(result).toEqual({
         ok: true,
-        invite: { id: "i9", sourceChannel: "phone", status: "active" },
+        invite: {
+          id: "i9",
+          sourceChannel: "phone",
+          status: "active",
+          guardianInstruction: expect.stringContaining("Local"),
+        },
       });
     });
 
@@ -1549,7 +1509,7 @@ describe("invite relay routes", () => {
 
   describe("handleTriggerInviteCall (daemon-local carve-out)", () => {
     test("invokes the local triggerInviteCall with the gateway-supplied body fields and does NOT relay to the gateway", async () => {
-      triggerInviteCallResult = { ok: true, data: { callSid: "CA123" } };
+      mockHttp().on("/Calls.json", () => ({ sid: "CA123" }));
       const result = await handleTriggerInviteCall({
         pathParams: { id: "i7" },
         body: {
@@ -1559,12 +1519,14 @@ describe("invite relay routes", () => {
         },
       });
 
-      expect(triggerInviteCallMock).toHaveBeenCalledTimes(1);
-      expect(triggerInviteCallMock).toHaveBeenCalledWith({
-        phoneNumber: "+15551234567",
-        friendName: "Alice",
-        guardianName: "Guardian Label",
-      });
+      expect(sessions()).toMatchObject([
+        {
+          toNumber: "+15551234567",
+          inviteFriendName: "Alice",
+          inviteGuardianName: "Guardian Label",
+          providerCallSid: "CA123",
+        },
+      ]);
       // Must NOT relay: relaying invites_trigger_call would loop
       // gateway→assistant→gateway (the gateway calls THIS to place the call).
       expect(contactRequests()).toEqual([]);
@@ -1588,7 +1550,10 @@ describe("invite relay routes", () => {
     });
 
     test("surfaces a failed provider call as a 400", async () => {
-      triggerInviteCallResult = { ok: false, error: "Invite not eligible" };
+      mockHttp().on(
+        "/Calls.json",
+        () => new Response("Twilio unavailable", { status: 503 }),
+      );
 
       try {
         await handleTriggerInviteCall({
@@ -1603,7 +1568,7 @@ describe("invite relay routes", () => {
             message: z.string(),
           })
           .parse(err);
-        expect(e.message).toBe("Invite not eligible");
+        expect(e.message).toContain("Twilio");
         expect(e.statusCode).toBe(400);
       }
       expect(contactRequests()).toEqual([]);

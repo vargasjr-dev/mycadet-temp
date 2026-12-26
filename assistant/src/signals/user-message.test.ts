@@ -1,13 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { getOrCreateConversation } from "../persistence/conversation-key-store.js";
 import { initializeDb } from "../persistence/db-init.js";
+
+useCompletedMigrations();
 
 useMemorySecureKeys();
 /**
@@ -42,6 +45,19 @@ beforeEach(() => {
       isProcessing: () => conversationProcessing,
 
       messages: [],
+      setChannelCapabilities: () => {},
+      skillProjectionState: new Map(),
+      ensureActorScopedHistory: async () => {},
+      persistUserMessage: async () => {
+        if (backgroundDispatchError) {
+          throw backgroundDispatchError;
+        }
+        return { id: crypto.randomUUID(), deduplicated: false };
+      },
+      runAgentLoop: async (content) => {
+        backgroundDispatches.push(content);
+      },
+      hasAnyPendingConfirmation: () => false,
       denyAllPendingConfirmations: () => {},
       waitForIdle: async () => {
         await interruptGate;
@@ -64,16 +80,6 @@ beforeEach(() => {
 const backgroundDispatches: string[] = [];
 /** Set to make the direct dispatch refuse, as it does when it loses the lock. */
 let backgroundDispatchError: Error | null = null;
-mock.module("../daemon/process-message.js", () => ({
-  processMessageInBackground: async (_id: string, content: string) => {
-    if (backgroundDispatchError) {
-      throw backgroundDispatchError;
-    }
-    backgroundDispatches.push(content);
-  },
-  resolveTurnChannel: (c: string) => c,
-  resolveTurnInterface: (i: string) => i,
-}));
 
 // The preload's workspace is where getSignalsDir() resolves <workspace>/signals.
 const signalsRoot = process.env.CADET_WORKSPACE_DIR!;
@@ -98,7 +104,7 @@ async function sendSignal(content: string): Promise<void> {
       requestId: `req-${signalSeq}`,
       conversationKey: "conv-key",
       content,
-      sourceChannel: "cli",
+      sourceChannel: "cadet",
       interface: "cli",
       bypassSecretCheck: true,
     }),
@@ -215,7 +221,7 @@ describe("CLI signal send after an interrupt", () => {
         requestId: "req-ack-first",
         conversationKey: "conv-key",
         content: "answer me",
-        sourceChannel: "cli",
+        sourceChannel: "cadet",
         interface: "cli",
         bypassSecretCheck: true,
       }),

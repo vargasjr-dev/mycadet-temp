@@ -6,6 +6,9 @@ import * as acp from "@agentclientprotocol/sdk";
 import { count, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { useCredentialRecords } from "../__tests__/helpers/credential-records.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
 import {
   type AcpSessionUpdateEvent,
   AcpSessionUpdateEventSchema,
@@ -34,6 +37,9 @@ import { AcpAuthRequiredError, isAcpAuthRequired } from "./auth-required.js";
 import { CadetAcpClientHandler } from "./client-handler.js";
 import type { AcpSessionState, AcpUsageSnapshot } from "./types.js";
 import { AcpConfigOptionRefusedError } from "./types.js";
+
+useCredentialRecords();
+useMemorySecureKeys({ "credential/acp/claude_oauth_token": "vault-token" });
 
 // Records every `cancel(protocolSessionId)` the manager dispatches to a fake
 // process, so tests can assert which sessions were cancelled.
@@ -241,35 +247,6 @@ mock.module("./agent-process.js", () => ({
   AcpAgentProcess: FakeAcpAgentProcess,
 }));
 
-// Env-prep stub: credential-broker plumbing has its own suite. Tests that
-// need to observe the manager mid-resume (dispose, pending-id visibility)
-// set `prepareAgentEnvGate` to stall the resume here. Each resolved command
-// it is called with is recorded so resume tests can assert it ran AFTER
-// resolution (the real helper is the sole token-injection point), and it
-// mirrors that contract by injecting CLAUDE_CODE_OAUTH_TOKEN into the
-// returned config — at spawn time only, never during the auto-install phase.
-let prepareAgentEnvGate: Promise<void> | null = null;
-let prepareAgentEnvCommands: string[] = [];
-mock.module("./prepare-agent-env.js", () => ({
-  prepareAgentEnv: async (agentConfig: {
-    command: string;
-    args: string[];
-    env?: Record<string, string | undefined>;
-  }) => {
-    if (prepareAgentEnvGate) {
-      await prepareAgentEnvGate;
-    }
-    prepareAgentEnvCommands.push(agentConfig.command);
-    return {
-      ...agentConfig,
-      env: {
-        ...agentConfig.env,
-        CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-      },
-    };
-  },
-}));
-
 // Resolver stub: defaults to resolving every id to the claude adapter.
 type ResolveResult =
   | {
@@ -329,8 +306,7 @@ beforeEach(() => {
   fakeCaps.resume = false;
   replayChunks = [];
   promptThrowsSync = false;
-  prepareAgentEnvGate = null;
-  prepareAgentEnvCommands = [];
+
   resumeSessionGate = null;
   resumeConfigOptions = [];
   replayConfigOptionUpdates = [];
@@ -2295,12 +2271,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       "running",
     );
 
-    // prepareAgentEnv ran AFTER resolution, on the resolved real binary, and
-    // injected the token at spawn time — the sole point the token is in scope.
-    expect(prepareAgentEnvCommands).toEqual([
-      "/usr/local/bin/claude-agent-acp",
-    ]);
-    expect(fake.config.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("should-not-leak");
+    expect(fake.config.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe("vault-token");
   });
 
   test("install failure on resume surfaces the actionable error (no process spawned)", async () => {
@@ -2727,10 +2698,6 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   test("getActiveAndPendingIds surfaces a resume still awaiting env prep", async () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "pending-vis-1" });
-    let release!: () => void;
-    prepareAgentEnvGate = new Promise((res) => {
-      release = res;
-    });
 
     const manager = new AcpSessionManager(4);
     const promise = manager.resumeFromHistory("pending-vis-1", () => {});
@@ -2740,7 +2707,6 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     expect(() => manager.getStatus("pending-vis-1")).toThrow(/not found/);
     expect(manager.getActiveAndPendingIds()).toEqual(["pending-vis-1"]);
 
-    release();
     await promise;
 
     // After the resume lands the id comes from the sessions map and the
@@ -2749,18 +2715,13 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     expect(manager["pendingResumes"].size).toBe(0);
   });
 
-  test("dispose during prepareAgentEnv aborts the resume before any process spawns", async () => {
+  test("dispose during resume setup aborts the resume before any process spawns", async () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "dispose-1" });
-    let release!: () => void;
-    prepareAgentEnvGate = new Promise((res) => {
-      release = res;
-    });
 
     const manager = new AcpSessionManager(4);
     const promise = manager.resumeFromHistory("dispose-1", () => {});
     manager.dispose();
-    release();
 
     await expect(promise).rejects.toThrow(/disposed/);
     // No child process was ever constructed on the disposed manager, and
@@ -2917,9 +2878,9 @@ describe("AcpSessionManager.steerOrResume", () => {
     // Advance microtasks until the first call's resume has registered its
     // SessionEntry but is still gated inside resumeSession: the session
     // exists in memory with status "initializing".
-    while (!manager["sessions"].has("sor-init-1")) {
-      await Promise.resolve();
-    }
+    await waitFor(() => manager["sessions"].has("sor-init-1"), {
+      timeoutMs: 3000,
+    });
     expect(requireSessionStatus(manager, "sor-init-1").status).toBe(
       "initializing",
     );

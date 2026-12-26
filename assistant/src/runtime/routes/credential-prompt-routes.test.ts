@@ -1,18 +1,12 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+
+import { z } from "zod";
 
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
-import { mockHttp } from "../../__tests__/requests-mock.js";
+import { mockHttp, useGatewayRequests } from "../../__tests__/requests-mock.js";
 import {
   dropAcpConnectCardRaised,
   markAcpConnectCardRaised,
@@ -26,12 +20,39 @@ import {
   listCredentialMetadata,
   upsertCredentialMetadata,
 } from "../../tools/credentials/metadata-store.js";
+import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
+import { resolvePendingInteraction } from "../pending-interactions.js";
 import {
   credentialPromptResponseSchema,
   ROUTES,
 } from "./credential-prompt-routes.js";
 
 useCredentialRecords();
+const gateway = useGatewayRequests();
+let mintParams: unknown;
+beforeEach(() => {
+  mintParams = undefined;
+  gateway.on("create_credential_request", ({ params }) => {
+    mintParams = params;
+    return secretResult.collectionUrl
+      ? {
+          ok: true,
+          url: secretResult.collectionUrl,
+          expiresAt: secretResult.collectionExpiresAt,
+        }
+      : { ok: false, error: "Unavailable" };
+  });
+  setBroadcastOverrideForTesting((msg) => {
+    if (msg.type !== "secret_request") {
+      return;
+    }
+    capturedSecretParams = { ...msg };
+    resolvePendingInteraction(msg.requestId, "answered")?.rpcResolve?.(
+      secretResult,
+    );
+  });
+});
+afterEach(() => setBroadcastOverrideForTesting());
 
 const { seedProvider, keys: vault } = useOAuthConnections();
 
@@ -54,15 +75,6 @@ let transientInjections: Array<{
 // ---------------------------------------------------------------------------
 // Mocks for the route's collaborators
 // ---------------------------------------------------------------------------
-
-mock.module("../../daemon/handlers/shared.js", () => ({
-  requestSecretStandalone: mock(
-    async (params: Record<string, unknown>): Promise<SecretPromptResult> => {
-      capturedSecretParams = params;
-      return secretResult;
-    },
-  ),
-}));
 
 // The REAL secure-keys module pinned to a live memory backend; the set spy
 // is pass-through so the write assertions observe the real keys (real
@@ -129,6 +141,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "linear",
           field: "auth_token",
           label: "Linear Auth Token",
@@ -157,6 +170,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "github",
           field: "pat",
           label: "GitHub PAT",
@@ -184,6 +198,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "discord_channel",
           field: "bot_token",
           label: "Discord Bot Token",
@@ -216,7 +231,12 @@ describe("credentials/prompt route", () => {
     // GIVEN a plain vault write
     const stored = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -227,7 +247,12 @@ describe("credentials/prompt route", () => {
     secretResult = { value: "secret-value", delivery: "transient_send" };
     const transient = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -240,6 +265,7 @@ describe("credentials/prompt route", () => {
     const slack = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "slack_channel",
           field: "bot_token",
           label: "Slack Bot Token",
@@ -265,6 +291,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "slack_channel",
           field: "bot_token",
           label: "Slack Bot Token",
@@ -299,6 +326,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "slack_channel",
           field: "app_token",
           label: "Slack App Token",
@@ -327,6 +355,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "slack_channel",
           field: "bot_token",
           label: "Slack Bot Token",
@@ -351,7 +380,12 @@ describe("credentials/prompt route", () => {
     // WHEN a non-slack credential is submitted for one-time use
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -378,7 +412,12 @@ describe("credentials/prompt route", () => {
     // WHEN a credential is submitted for one-time use
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -400,6 +439,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "slack_channel",
           field: "bot_token",
           label: "Slack Bot Token",
@@ -430,7 +470,12 @@ describe("credentials/prompt route", () => {
     // WHEN it is re-prompted without allowed-tools or allowed-domains
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "github", field: "pat", label: "GitHub PAT" },
+        body: {
+          conversationId: "conv-1",
+          service: "github",
+          field: "pat",
+          label: "GitHub PAT",
+        },
       }),
     );
 
@@ -453,7 +498,12 @@ describe("credentials/prompt route", () => {
     // WHEN the route handles the prompt
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -478,7 +528,12 @@ describe("credentials/prompt route", () => {
     // WHEN the route handles the prompt
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -493,7 +548,9 @@ describe("credentials/prompt route", () => {
      * When no connected client can render a secure prompt the value is null due
      * to a delivery failure — this stays a hard error and is never a cancel.
      */
-    // GIVEN the prompt could not be delivered to any client
+    registry.register("conv-1", {
+      channelCapabilities: resolveChannelCapabilities("telegram"),
+    });
     secretResult = {
       value: null,
       delivery: "store",
@@ -597,9 +654,11 @@ describe("credentials/prompt route", () => {
 
     // AND the policy travels to the prompt (for the gateway row), but no
     // metadata is upserted at mint time
-    expect(capturedSecretParams?.injectionTemplates).toEqual([
-      { hostPattern: "api.stripe.com", injectionType: "header" },
-    ]);
+    expect(
+      JSON.parse(
+        z.object({ policyJson: z.string() }).parse(mintParams).policyJson,
+      ).injectionTemplates,
+    ).toEqual([{ hostPattern: "api.stripe.com", injectionType: "header" }]);
     expect(listCredentialMetadata()[0]).toBeUndefined();
 
     // AND nothing was written to secure storage yet
@@ -618,7 +677,12 @@ describe("credentials/prompt route", () => {
     // WHEN the route handles the prompt
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
-        body: { service: "stripe", field: "api_key", label: "Stripe API Key" },
+        body: {
+          conversationId: "conv-1",
+          service: "stripe",
+          field: "api_key",
+          label: "Stripe API Key",
+        },
       }),
     );
 
@@ -642,6 +706,7 @@ describe("credentials/prompt route", () => {
     const result = credentialPromptResponseSchema.parse(
       await promptRoute!.handler({
         body: {
+          conversationId: "conv-1",
           service: "stripe",
           field: "api_key",
           label: "Stripe API Key",
@@ -751,8 +816,11 @@ describe("credentials/prompt route", () => {
 
     // THEN the guard does not fire and the prompt proceeds normally
     expect(result.redirected).toBeUndefined();
-    expect(capturedSecretParams?.service).toBe("acp");
-    expect(capturedSecretParams?.field).toBe("claude_oauth_token");
+
+    expect(mintParams).toMatchObject({
+      service: "acp",
+      field: "claude_oauth_token",
+    });
   });
 
   test("still prompts for the ACP Claude token outside any conversation (headless CLI)", async () => {
@@ -776,6 +844,9 @@ describe("credentials/prompt route", () => {
 
     // THEN the guard does not fire and the prompt proceeds normally
     expect(result.redirected).toBeUndefined();
-    expect(capturedSecretParams?.field).toBe("claude_oauth_token");
+    expect(mintParams).toMatchObject({
+      service: "acp",
+      field: "claude_oauth_token",
+    });
   });
 });

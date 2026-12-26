@@ -16,29 +16,6 @@ import { getObjectProperty } from "../util/object.js";
 
 const registry = useConversationRegistry();
 
-// The handler imports processMessage directly — provide a controllable mock so
-// background dispatch doesn't attempt a real agent loop (no LLM provider in tests).
-// Tests that need a custom processMessage can override via setTestProcessMessage().
-let _testProcessMessage: ((...args: unknown[]) => unknown) | undefined;
-
-function setTestProcessMessage(fn: (...args: any[]) => any): void {
-  _testProcessMessage = fn;
-}
-
-mock.module("../daemon/process-message.js", () => ({
-  // Only processMessage is imported by inbound-message-handler; stub the rest.
-  resolveTurnChannel: () => "telegram",
-  resolveTurnInterface: () => "telegram",
-  prepareConversationForMessage: async () => ({}),
-  processMessage: (...args: unknown[]) => {
-    if (_testProcessMessage) {
-      return _testProcessMessage(...args);
-    }
-    return Promise.resolve({ messageId: "mock-msg-1" });
-  },
-  processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-}));
-
 // Approval generators require a configured LLM provider. Expose module-level
 // overrides so individual tests can inject custom generators (e.g. conversation
 // engine mocks) while defaulting to undefined for the plain-text matching path.
@@ -55,7 +32,10 @@ mock.module("../daemon/approval-generators.js", () => ({
 }));
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
-import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
+import {
+  handleChannelInbound,
+  setAdapterProcessMessage,
+} from "../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
@@ -218,7 +198,7 @@ beforeEach(() => {
   resetTables();
   ensureTestContact();
   noopProcessMessage.mockClear();
-  _testProcessMessage = undefined;
+  setAdapterProcessMessage(undefined);
   _testApprovalCopyGenerator = undefined;
   _testApprovalConversationGenerator = undefined;
 });
@@ -1539,7 +1519,7 @@ describe("background channel processing approval prompts", () => {
       externalMessageId: "msg-bg-1",
     });
 
-    setTestProcessMessage(processMessage);
+    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
@@ -1607,7 +1587,7 @@ describe("background channel processing approval prompts", () => {
       externalMessageId: "msg-bg-format-1",
     });
 
-    setTestProcessMessage(processMessage);
+    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
@@ -1653,7 +1633,7 @@ describe("background channel processing approval prompts", () => {
       externalMessageId: "msg-ng-1",
     });
 
-    setTestProcessMessage(processMessage);
+    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
@@ -1706,7 +1686,7 @@ describe("background channel processing approval prompts", () => {
       externalMessageId: "msg-bg-unverified-1",
     });
 
-    setTestProcessMessage(processMessage);
+    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);

@@ -18,22 +18,21 @@ import {
 } from "bun:test";
 import { setSystemTime } from "bun:test";
 
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { useMessageTurns } from "../__tests__/helpers/message-turns.js";
 import {
   clearSignals,
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
+import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
 import { usePersonaFile } from "../__tests__/helpers/persona-file.js";
-import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
-import type {
-  CredentialHealthReport,
-  CredentialHealthResult,
-} from "../credential-health/credential-health-service.js";
+import { _setFetchFn } from "../credential-health/credential-health-service.js";
 import { getConversation } from "../persistence/conversation-crud.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import {
@@ -41,6 +40,10 @@ import {
   setLifecycleQuiesce,
 } from "../persistence/lifecycle-quiesce.js";
 import { heartbeatRuns } from "../persistence/schema/infrastructure.js";
+import {
+  oauthConnections,
+  oauthProviders,
+} from "../persistence/schema/oauth.js";
 import { GUARDIAN_PERSONA_TEMPLATE } from "../prompts/persona-resolver.js";
 import {
   setBroadcastOverrideForTesting,
@@ -52,6 +55,8 @@ import {
   insertPendingHeartbeatRun,
   listHeartbeatRuns,
 } from "./heartbeat-run-store.js";
+
+const registerTurn = useMessageTurns();
 
 // Seed the heartbeat config for real. Active hours are pinned null so the
 // scheduling guard is time-of-day independent; maxConsecutiveRuns defaults to
@@ -87,14 +92,21 @@ const broadcastedMessages: BroadcastedMessage[] = [];
 let onBroadcast: ((msg: BroadcastedMessage) => void) | null = null;
 
 setBroadcastOverrideForTesting((msg: BroadcastedMessage) => {
+  if (
+    msg.conversationId !== STUB_CONVERSATION_ID &&
+    msg.type === "heartbeat_conversation_created" &&
+    typeof msg.conversationId === "string"
+  ) {
+    registerTurn(msg.conversationId, onHeartbeatTurn);
+  }
   broadcastedMessages.push(msg);
   onBroadcast?.(msg);
 });
 setHubPublishOverrideForTesting(publishSpy);
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
-useWorkspaceDatabase();
-useMemorySecureKeys();
+const { app } = useOAuthConnections();
+const vault = useFaultableSecureKeyMap();
 function setReceived(yes: boolean) {
   _resetPreFirstMessageGateCacheForTests();
   getSqlite().exec("DELETE FROM messages");
@@ -174,63 +186,7 @@ captureLogs((level, args) => {
   }
 });
 
-// ── Credential health mock ──────────────────────────────────────────
-//
-// HeartbeatService dynamically imports `checkAllCredentials` inside
-// `runCredentialHealthCheck`, so `mock.module` intercepts it. Tests
-// mutate `mockCredentialHealthReport` to drive different scenarios.
-
-let mockCredentialHealthReport: CredentialHealthReport | null = null;
-let mockCheckAllCredentialsFail = false;
-
-mock.module("../credential-health/credential-health-service.js", () => ({
-  checkAllCredentials: async () => {
-    if (mockCheckAllCredentialsFail) {
-      throw new Error("CES unreachable");
-    }
-    return (
-      mockCredentialHealthReport ?? {
-        checkedAt: Date.now(),
-        results: [],
-        unhealthy: [],
-      }
-    );
-  },
-}));
-
-// ── Notification signal mock ────────────────────────────────────────
-//
-// `notifyUnhealthyCredentials` dynamically imports `emitNotificationSignal`.
-// Track calls so tests can assert which credentials were notified about.
-
-// Mock conversation title service
-
-// Mock processMessage — HeartbeatService now imports it directly.
-// Tests override _testProcessMessage to capture / customize calls.
-let _testProcessMessage:
-  | ((...args: unknown[]) => Promise<{ messageId: string }>)
-  | undefined;
-
-mock.module("../daemon/process-message.js", () => ({
-  processMessage: async (...args: unknown[]) => {
-    if (_testProcessMessage) {
-      return _testProcessMessage(...args);
-    }
-    return { messageId: `mock-msg-${Date.now()}` };
-  },
-  processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-  resolveTurnChannel: () => "cadet",
-  resolveTurnInterface: () => "cadet",
-  prepareConversationForMessage: async () => ({}),
-}));
-
-export function setTestProcessMessage(
-  fn: ((...args: unknown[]) => Promise<{ messageId: string }>) | undefined,
-): void {
-  _testProcessMessage = fn;
-}
-
-// Import after mocks are set up
+let onHeartbeatTurn: Parameters<typeof registerTurn>[1];
 const {
   HeartbeatService,
   isShallowProfile,
@@ -276,19 +232,13 @@ describe("HeartbeatService", () => {
     broadcastedMessages.length = 0;
 
     setPersona(null);
-    mockCredentialHealthReport = null;
-    mockCheckAllCredentialsFail = false;
     clearSignals();
     loggerWarnCalls.length = 0;
 
-    // Default processMessage mock: capture calls for assertions.
-    setTestProcessMessage(async (conversationId, content, options) => {
-      if (typeof conversationId !== "string" || typeof content !== "string") {
-        throw new Error("Expected a conversation id and heartbeat prompt");
-      }
+    onHeartbeatTurn = async (conversationId, content, options) => {
       processMessageCalls.push({ conversationId, content, options });
       return { messageId: "msg-1" };
-    });
+    };
 
     heartbeatConfig = defaultHeartbeatSeed();
     setHeartbeatConfig();
@@ -301,7 +251,7 @@ describe("HeartbeatService", () => {
     now?: () => Date;
   }) {
     if (overrides?.processMessage) {
-      setTestProcessMessage(overrides.processMessage);
+      onHeartbeatTurn = overrides.processMessage;
     }
     return new HeartbeatService({
       getCurrentHour: overrides?.getCurrentHour,
@@ -873,40 +823,54 @@ describe("HeartbeatService", () => {
   });
 
   describe("transient credential health suppression", () => {
-    function makeUnhealthyResult(
-      overrides: Partial<CredentialHealthResult> = {},
-    ): CredentialHealthResult {
-      return {
-        connectionId: overrides.connectionId ?? "conn-1",
-        provider: overrides.provider ?? "google",
-        accountInfo: overrides.accountInfo ?? "user@example.com",
-        status: overrides.status ?? "missing_token",
-        details: overrides.details ?? "Token not found",
-        missingScopes: overrides.missingScopes ?? [],
-        canAutoRecover: overrides.canAutoRecover ?? false,
-      };
+    afterEach(() => _setFetchFn(fetch));
+    beforeEach(() => {
+      vault.store.clear();
+      vault.setUnreachableKey(undefined);
+    });
+    function credential(
+      provider: string,
+      status: "unreachable" | "missing_token" | "revoked",
+    ) {
+      const id = "conn-" + provider;
+      app(provider, "app-" + provider, "test-client");
+      getDb()
+        .insert(oauthConnections)
+        .values({
+          provider,
+          id,
+          oauthAppId: "app-" + provider,
+          accountInfo: "test@example.com",
+          grantedScopes: "[]",
+          hasRefreshToken: 0,
+          status: "active",
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+      const key = "oauth_connection/" + id + "/access_token";
+      if (status === "unreachable") {
+        vault.setUnreachableKey(key);
+      }
+      if (status === "revoked") {
+        const pingUrl = "https://provider.test/ping";
+        vault.store.set(key, "old-token");
+        getDb()
+          .update(oauthProviders)
+          .set({
+            pingUrl,
+            defaultScopes: "[]",
+            pingMethod: "GET",
+            pingHeaders: null,
+            pingBody: null,
+          })
+          .where(eq(oauthProviders.provider, provider))
+          .run();
+        _setFetchFn(async () => new Response(null, { status: 401 }));
+      }
     }
-
     test("unreachable credentials do not trigger notifications", async () => {
-      mockCredentialHealthReport = {
-        checkedAt: Date.now(),
-        results: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-        unhealthy: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-      };
+      credential("google", "unreachable");
 
       const service = createService();
       await service.runOnce();
@@ -916,25 +880,7 @@ describe("HeartbeatService", () => {
     });
 
     test("unreachable credentials do not block provider tools in heartbeat prompt", async () => {
-      mockCredentialHealthReport = {
-        checkedAt: Date.now(),
-        results: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-        unhealthy: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-      };
+      credential("google", "unreachable");
 
       const service = createService();
       await service.runOnce();
@@ -948,25 +894,7 @@ describe("HeartbeatService", () => {
     });
 
     test("unreachable credentials log a warning", async () => {
-      mockCredentialHealthReport = {
-        checkedAt: Date.now(),
-        results: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-        unhealthy: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-      };
+      credential("google", "unreachable");
 
       const service = createService();
       await service.runOnce();
@@ -980,25 +908,7 @@ describe("HeartbeatService", () => {
     });
 
     test("missing_token still notifies and blocks provider tools", async () => {
-      mockCredentialHealthReport = {
-        checkedAt: Date.now(),
-        results: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "missing_token",
-            details: "Token not found in keychain",
-          }),
-        ],
-        unhealthy: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "missing_token",
-            details: "Token not found in keychain",
-          }),
-        ],
-      };
+      credential("google", "missing_token");
 
       const service = createService();
       await service.runOnce();
@@ -1015,49 +925,9 @@ describe("HeartbeatService", () => {
     });
 
     test("mixed report notifies only actionable failures, not unreachable", async () => {
-      mockCredentialHealthReport = {
-        checkedAt: Date.now(),
-        results: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-          makeUnhealthyResult({
-            connectionId: "conn-slack",
-            provider: "slack",
-            status: "revoked",
-            details: "Token was revoked by user",
-          }),
-          makeUnhealthyResult({
-            connectionId: "conn-github",
-            provider: "github",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-        unhealthy: [
-          makeUnhealthyResult({
-            connectionId: "conn-google",
-            provider: "google",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-          makeUnhealthyResult({
-            connectionId: "conn-slack",
-            provider: "slack",
-            status: "revoked",
-            details: "Token was revoked by user",
-          }),
-          makeUnhealthyResult({
-            connectionId: "conn-github",
-            provider: "github",
-            status: "unreachable",
-            details: "CES backend unavailable",
-          }),
-        ],
-      };
+      credential("google", "unreachable");
+      credential("slack", "revoked");
+      credential("github", "unreachable");
 
       const service = createService();
       await service.runOnce();
@@ -1657,8 +1527,6 @@ describe("heartbeat with stubbed background jobs", () => {
   beforeAll(() => {
     mock.module("../runtime/background-job-runner.js", () => backgroundJobStub);
 
-    mockCheckAllCredentialsFail = false;
-    mockCredentialHealthReport = null;
     setPersona(null);
   });
   let origWorkspaceDir: string | undefined;
