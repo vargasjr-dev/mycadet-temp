@@ -1,79 +1,28 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { installFastTimers } from "../../__tests__/fast-timers.js";
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
 import { saveRawConfig } from "../../config/loader.js";
-let restoreTimers: () => void;
-beforeEach(() => {
-  restoreTimers = installFastTimers(() => {
-    onRetrySleep();
-  });
-});
-afterEach(() => restoreTimers());
-let onRetrySleep: () => void = () => {};
-
-// ── CadetCloudClient mock state ──────────────────────────────────────────
-
-interface FetchCall {
-  path: string;
-  method: string;
-  body: Record<string, unknown>;
-  hasAbortSignal: boolean;
-}
-
-const fetchCalls: FetchCall[] = [];
-const fetchResponses: Array<{ ok: boolean; status: number; body?: string }> =
-  [];
-const fetchErrors: Error[] = [];
-let clientAvailable = true;
-let onClientCreation: () => Promise<void> = async () => {};
-
-mock.module("../../cloud/client.js", () => ({
-  CadetCloudClient: {
-    create: async () => {
-      await onClientCreation();
-      if (!clientAvailable) {
-        return null;
-      }
-      return {
-        cloudAssistantId: "test-assistant-id",
-        fetch: async (path: string, init?: RequestInit) => {
-          const rawBody = init?.body;
-          if (rawBody != null && typeof rawBody !== "string") {
-            throw new Error("Expected a JSON request body");
-          }
-          const body = rawBody
-            ? jsonObjectSchema.parse(JSON.parse(rawBody))
-            : {};
-          fetchCalls.push({
-            path,
-            method: init?.method ?? "GET",
-            body,
-            hasAbortSignal: init?.signal instanceof AbortSignal,
-          });
-          const error = fetchErrors.shift();
-          if (error) {
-            throw error;
-          }
-          const response = fetchResponses.shift() ?? {
-            ok: true,
-            status: 200,
-            body: "{}",
-          };
-          return {
-            ok: response.ok,
-            status: response.status,
-            text: async () => response.body ?? "",
-            json: async (): Promise<unknown> => JSON.parse(response.body ?? ""),
-          };
-        },
-      };
-    },
-  },
-}));
-
 import type { ChannelDeliveryPayload, ChannelDestination } from "../types.js";
 import { CloudPushAdapter } from "./cloud.js";
+
+let restoreTimers: (() => void) | undefined;
+afterEach(() => {
+  restoreTimers?.();
+  restoreTimers = undefined;
+});
+let onRetrySleep: () => void = () => {};
+
+const cloud = useCloudIdentity();
+function dispatchCalls() {
+  return mockHttp()
+    .calls()
+    .map((call) => ({ ...call, body: jsonObjectSchema.parse(call.body) }));
+}
+const fetchResponses: Array<{ status: number; body?: string }> = [];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -106,16 +55,22 @@ function makeDestination(
 describe("CloudPushAdapter", () => {
   beforeEach(() => {
     saveRawConfig({});
-    fetchCalls.length = 0;
+    cloud("test-assistant-id");
     fetchResponses.length = 0;
-    fetchErrors.length = 0;
-    clientAvailable = true;
     onRetrySleep = () => {};
-    onClientCreation = async () => {};
+    mockHttp().on("platform.a", () => {
+      // Accelerate retries only after credential lookup has settled.
+      restoreTimers ??= installFastTimers(() => onRetrySleep());
+      const { status, body } = fetchResponses.shift() ?? {
+        status: 200,
+        body: "{}",
+      };
+      return new Response(body, { status });
+    });
   });
 
   test("skips a disabled chat reply without sending a native push", async () => {
-    saveRawConfig({ notifications: { newMessageEnabled: false } });
+    setConfig("notifications", { newMessageEnabled: false });
     const result = await new CloudPushAdapter().send(
       makePayload({ sourceEventName: "chat.assistant_reply" }),
       makeDestination(),
@@ -125,41 +80,39 @@ describe("CloudPushAdapter", () => {
       skipped: true,
       remotePushAccepted: false,
     });
-    expect(fetchCalls).toHaveLength(0);
+    expect(dispatchCalls()).toHaveLength(0);
   });
 
   test("rechecks the setting after platform client creation", async () => {
-    onClientCreation = async () => {
-      saveRawConfig({ notifications: { newMessageEnabled: false } });
-    };
-    const result = await new CloudPushAdapter().send(
+    const pending = new CloudPushAdapter().send(
       makePayload({ sourceEventName: "chat.assistant_reply" }),
       makeDestination(),
     );
+    setConfig("notifications", { newMessageEnabled: false });
+    const result = await pending;
     expect(result).toMatchObject({
       success: false,
       skipped: true,
       remotePushAccepted: false,
     });
-    expect(fetchCalls).toHaveLength(0);
+    expect(dispatchCalls()).toHaveLength(0);
   });
 
   test.each([false, true])(
     "stops retries after disabling replies (accepted push: %s)",
     async (accepted) => {
       fetchResponses.push({
-        ok: false,
         status: 503,
         body: accepted ? '{"accepted_platforms":["ios"]}' : "{}",
       });
       onRetrySleep = () => {
-        saveRawConfig({ notifications: { newMessageEnabled: false } });
+        setConfig("notifications", { newMessageEnabled: false });
       };
       const result = await new CloudPushAdapter().send(
         makePayload({ sourceEventName: "chat.assistant_reply" }),
         makeDestination(),
       );
-      expect(fetchCalls).toHaveLength(1);
+      expect(dispatchCalls()).toHaveLength(1);
       expect(result).toMatchObject({
         success: accepted,
         skipped: !accepted,
@@ -178,13 +131,13 @@ describe("CloudPushAdapter", () => {
   ])(
     "keeps %s native push enabled when ordinary reply alerts are off",
     async (sourceEventName) => {
-      saveRawConfig({ notifications: { newMessageEnabled: false } });
+      setConfig("notifications", { newMessageEnabled: false });
       const result = await new CloudPushAdapter().send(
         makePayload({ sourceEventName }),
         makeDestination(),
       );
       expect(result.success).toBe(true);
-      expect(fetchCalls).toHaveLength(1);
+      expect(dispatchCalls()).toHaveLength(1);
     },
   );
 
@@ -197,10 +150,12 @@ describe("CloudPushAdapter", () => {
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(true);
-    expect(fetchCalls).toHaveLength(1);
+    expect(dispatchCalls()).toHaveLength(1);
 
-    const call = fetchCalls[0]!;
-    expect(call.path).toBe("/v1/assistants/test-assistant-id/push/dispatch/");
+    const call = dispatchCalls()[0]!;
+    expect(call.url).toBe(
+      "https://platform.a/v1/assistants/test-assistant-id/push/dispatch/",
+    );
     expect(call.method).toBe("POST");
     expect(call.body.delivery_id).toBe("signal-1");
     expect(call.body.source_event_name).toBe("schedule.notify");
@@ -224,7 +179,7 @@ describe("CloudPushAdapter", () => {
     const result = await adapter.send(payload, destination);
 
     expect(result.success).toBe(true);
-    expect(fetchCalls[0]?.body.target_guardian_principal_id).toBe(
+    expect(dispatchCalls()[0]?.body.target_guardian_principal_id).toBe(
       "principal-xyz",
     );
   });
@@ -249,7 +204,7 @@ describe("CloudPushAdapter", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(fetchCalls[0]?.body.target_guardian_principal_id).toBe(
+      expect(dispatchCalls()[0]?.body.target_guardian_principal_id).toBe(
         "principal-1",
       );
     },
@@ -278,7 +233,7 @@ describe("CloudPushAdapter", () => {
         success: false,
         error: "completion recipient unavailable",
       });
-      expect(fetchCalls).toEqual([]);
+      expect(dispatchCalls()).toEqual([]);
     },
   );
 
@@ -291,8 +246,10 @@ describe("CloudPushAdapter", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(fetchCalls).toHaveLength(1);
-      expect(fetchCalls[0]?.body.target_guardian_principal_id).toBeUndefined();
+      expect(dispatchCalls()).toHaveLength(1);
+      expect(
+        dispatchCalls()[0]?.body.target_guardian_principal_id,
+      ).toBeUndefined();
     },
   );
 
@@ -322,7 +279,7 @@ describe("CloudPushAdapter", () => {
         success: false,
         error: "completion recipient unavailable",
       });
-      expect(fetchCalls).toEqual([]);
+      expect(dispatchCalls()).toEqual([]);
     },
   );
 
@@ -336,38 +293,40 @@ describe("CloudPushAdapter", () => {
     const result = await adapter.send(payload, destination);
 
     expect(result.success).toBe(true);
-    expect(fetchCalls[0]?.body.target_guardian_principal_id).toBeUndefined();
+    expect(
+      dispatchCalls()[0]?.body.target_guardian_principal_id,
+    ).toBeUndefined();
   });
 
   test("returns failure when platform client is unavailable", async () => {
-    clientAvailable = false;
+    cloud(null);
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("platform client unavailable");
-    expect(fetchCalls).toHaveLength(0);
+    expect(dispatchCalls()).toHaveLength(0);
   });
 
   test("retries on 5xx responses and succeeds on eventual 200", async () => {
     fetchResponses.push(
-      { ok: false, status: 503, body: "service unavailable" },
-      { ok: false, status: 500, body: "internal error" },
-      { ok: true, status: 200, body: "{}" },
+      { status: 503, body: "service unavailable" },
+      { status: 500, body: "internal error" },
+      { status: 200, body: "{}" },
     );
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(true);
-    expect(fetchCalls).toHaveLength(3);
+    expect(dispatchCalls()).toHaveLength(3);
   });
 
   test("returns failure after exhausting all retries on persistent 5xx", async () => {
     fetchResponses.push(
-      { ok: false, status: 500, body: "error" },
-      { ok: false, status: 502, body: "bad gateway" },
-      { ok: false, status: 503, body: "unavailable" },
-      { ok: false, status: 500, body: "still failing" },
+      { status: 500, body: "error" },
+      { status: 502, body: "bad gateway" },
+      { status: 503, body: "unavailable" },
+      { status: 500, body: "still failing" },
     );
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
@@ -375,7 +334,7 @@ describe("CloudPushAdapter", () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain("500");
     // 1 initial + 3 retries = 4 attempts
-    expect(fetchCalls).toHaveLength(4);
+    expect(dispatchCalls()).toHaveLength(4);
   });
 
   test("bounds every attempt with an abort signal", async () => {
@@ -383,36 +342,39 @@ describe("CloudPushAdapter", () => {
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(true);
-    expect(fetchCalls[0]?.hasAbortSignal).toBe(true);
+    expect(dispatchCalls()[0]?.signal).toBeInstanceOf(AbortSignal);
   });
 
   test("retries attempts that abort on the per-attempt timeout", async () => {
-    fetchErrors.push(
-      new DOMException("The operation timed out.", "TimeoutError"),
-    );
-    fetchResponses.push({ ok: true, status: 200, body: '{"tokens_sent": 1}' });
+    let attempt = 0;
+    mockHttp().on("platform.a", () => {
+      restoreTimers ??= installFastTimers(() => onRetrySleep());
+      if (++attempt === 1) {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      }
+      return Response.json({ tokens_sent: 1 });
+    });
 
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(true);
     expect(result.remotePushAccepted).toBe(true);
-    expect(fetchCalls).toHaveLength(2);
+    expect(dispatchCalls()).toHaveLength(2);
   });
 
   test("does not retry on 4xx responses", async () => {
-    fetchResponses.push({ ok: false, status: 400, body: "bad request" });
+    fetchResponses.push({ status: 400, body: "bad request" });
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("400");
-    expect(fetchCalls).toHaveLength(1);
+    expect(dispatchCalls()).toHaveLength(1);
   });
 
   test("preserves an explicit empty platform list with legacy acceptance", async () => {
     fetchResponses.push({
-      ok: true,
       status: 200,
       body: '{"tokens_sent":2,"accepted_platforms":[]}',
     });
@@ -427,14 +389,12 @@ describe("CloudPushAdapter", () => {
   test("preserves a successful provider from the final partial 503", async () => {
     fetchResponses.push(
       {
-        ok: false,
         status: 503,
         body: '{"accepted_platforms":["ios"]}',
       },
-      { ok: false, status: 503, body: "{}" },
-      { ok: false, status: 503, body: "{}" },
+      { status: 503, body: "{}" },
+      { status: 503, body: "{}" },
       {
-        ok: false,
         status: 503,
         body: '{"accepted_platforms":["android"]}',
       },
@@ -451,7 +411,6 @@ describe("CloudPushAdapter", () => {
 
   test("reports remotePushAccepted: false on 202 skipped (flag off)", async () => {
     fetchResponses.push({
-      ok: true,
       status: 202,
       body: '{"skipped": "flag_off"}',
     });
@@ -464,7 +423,6 @@ describe("CloudPushAdapter", () => {
 
   test("reports remotePushAccepted: false on 200 with tokens_sent 0", async () => {
     fetchResponses.push({
-      ok: true,
       status: 200,
       body: '{"idempotent": true, "tokens_sent": 0}',
     });
@@ -476,7 +434,7 @@ describe("CloudPushAdapter", () => {
   });
 
   test("reports remotePushAccepted: false when the success body is unparseable", async () => {
-    fetchResponses.push({ ok: true, status: 200, body: "not json" });
+    fetchResponses.push({ status: 200, body: "not json" });
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
@@ -485,7 +443,7 @@ describe("CloudPushAdapter", () => {
   });
 
   test("leaves remotePushAccepted unset on non-2xx failure", async () => {
-    fetchResponses.push({ ok: false, status: 400, body: "bad request" });
+    fetchResponses.push({ status: 400, body: "bad request" });
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
@@ -494,7 +452,7 @@ describe("CloudPushAdapter", () => {
   });
 
   test("leaves remotePushAccepted unset when the cloud client is unavailable", async () => {
-    clientAvailable = false;
+    cloud(null);
     const adapter = new CloudPushAdapter();
     const result = await adapter.send(makePayload(), makeDestination());
 
@@ -525,7 +483,7 @@ describe("CloudPushAdapter", () => {
       const result = await adapter.send(payload, makeDestination());
 
       expect(result.success).toBe(true);
-      const dispatched = fetchCalls[0]!.body;
+      const dispatched = dispatchCalls()[0]!.body;
       expect(dispatched.title).toBe("Build finished");
       const dispatchedBody = dispatched.body;
       if (typeof dispatchedBody !== "string") {
@@ -553,7 +511,7 @@ describe("CloudPushAdapter", () => {
       const result = await adapter.send(payload, makeDestination());
 
       expect(result.success).toBe(true);
-      expect(fetchCalls[0]!.body.body).toBe(
+      expect(dispatchCalls()[0]!.body.body).toBe(
         "Should I book the flight?\n\nReply here to answer.",
       );
     });
@@ -563,8 +521,8 @@ describe("CloudPushAdapter", () => {
       const result = await adapter.send(makePayload(), makeDestination());
 
       expect(result.success).toBe(true);
-      expect(fetchCalls[0]!.body.title).toBe("Reminder");
-      expect(fetchCalls[0]!.body.body).toBe("Check the oven!");
+      expect(dispatchCalls()[0]!.body.title).toBe("Reminder");
+      expect(dispatchCalls()[0]!.body.body).toBe("Check the oven!");
     });
 
     // The pass-through path copies a verbatim `requestedMessage` into both the
@@ -581,8 +539,8 @@ describe("CloudPushAdapter", () => {
         const result = await adapter.send(payload, makeDestination());
 
         expect(result.success).toBe(true);
-        expect(fetchCalls[0]!.body.title).toBe("Sent clip");
-        expect(fetchCalls[0]!.body.body).toBe("Sent clip");
+        expect(dispatchCalls()[0]!.body.title).toBe("Sent clip");
+        expect(dispatchCalls()[0]!.body.body).toBe("Sent clip");
       });
 
       test("counts several embeds", async () => {
@@ -593,7 +551,7 @@ describe("CloudPushAdapter", () => {
 
         await adapter.send(payload, makeDestination());
 
-        expect(fetchCalls[0]!.body.title).toBe("Sent 2 attachments");
+        expect(dispatchCalls()[0]!.body.title).toBe("Sent 2 attachments");
       });
 
       // Nothing nameable is left, so the original beats a blank field: ugly
@@ -604,7 +562,7 @@ describe("CloudPushAdapter", () => {
 
         await adapter.send(payload, makeDestination());
 
-        expect(fetchCalls[0]!.body.title).toBe("###");
+        expect(dispatchCalls()[0]!.body.title).toBe("###");
       });
     });
   });
@@ -620,7 +578,7 @@ describe("CloudPushAdapter", () => {
     const result = await adapter.send(payload, makeDestination());
 
     expect(result.success).toBe(true);
-    const body = fetchCalls[0]?.body ?? {};
+    const body = dispatchCalls()[0]?.body ?? {};
     expect(body.delivery_id).toBeUndefined();
     expect(body.deep_link_metadata).toBeUndefined();
     expect(body.context_payload).toBeUndefined();

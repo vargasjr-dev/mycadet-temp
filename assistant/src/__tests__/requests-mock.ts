@@ -65,6 +65,7 @@ export interface IpcCallRecord {
 
 /** A recorded HTTP request (body is the JSON-parsed request body when parseable). */
 export interface HttpRequestRecord {
+  signal?: AbortSignal;
   url: string;
   method: string;
   headers: Record<string, string>;
@@ -830,7 +831,9 @@ function toHttpRequestRecord(
   } else if (rawBody !== undefined) {
     body = rawBody;
   }
-  return { url, method, headers, body };
+  const signal =
+    init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  return { url, method, headers, body, ...(signal ? { signal } : {}) };
 }
 
 function isResponseEnvelope(value: Record<string, unknown>): boolean {
