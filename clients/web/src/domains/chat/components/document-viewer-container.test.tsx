@@ -6,7 +6,15 @@
  * container's own job (debounce, flush, cache invalidation), not Tiptap's.
  */
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import {
   cleanup,
   act,
@@ -23,15 +31,20 @@ import {
 } from "@tanstack/react-query";
 import { createRef, type ReactNode } from "react";
 import { documentsGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
+import { client as daemonClient } from "@/generated/daemon/client.gen";
 import type { DocumentsGetResponse } from "@/generated/daemon/types.gen";
 import type {
   DocumentViewerContainerHandle,
   DocumentViewerContainerProps,
 } from "./document-viewer-container";
 
-const saveDocumentContent = mock(
-  async (_target: unknown, _markdown: string) => ({ success: true }) as unknown,
-);
+/** What reached the assistant, in order: autosaves and history requests. */
+let requests: string[] = [];
+
+const saveDocumentContent = mock(async (_target: unknown, markdown: string) => {
+  requests.push(`save ${markdown}`);
+  return { success: true } as unknown;
+});
 const documentSave = await import("@/domains/chat/api/document-save");
 mock.module("@/domains/chat/api/document-save", () => ({
   ...documentSave,
@@ -54,19 +67,24 @@ mock.module("./document-comment-panel", () => ({
 // the real editor emits on a keystroke.
 mock.module("./tiptap-document-editor", () => ({
   TiptapDocumentEditor: ({
+    content,
     onContentChange,
     editable,
   }: {
+    content: string;
     onContentChange: (markdown: string) => void;
     editable: boolean;
   }) => (
-    <button
-      type="button"
-      disabled={!editable}
-      onClick={() => onContentChange("edited body")}
-    >
-      type
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={!editable}
+        onClick={() => onContentChange("edited body")}
+      >
+        type
+      </button>
+      <output aria-label="editor body">{content}</output>
+    </>
   ),
 }));
 
@@ -118,6 +136,66 @@ async function typeIntoEditor(): Promise<void> {
   );
   fireEvent.click(editor);
 }
+
+// The version history talks to the assistant through the daemon client.
+let revisions = [
+  {
+    revision: 3,
+    author: "assistant",
+    createdAt: Date.now() - 60_000,
+    wordCount: 3,
+    title: "Draft notes",
+  },
+  {
+    revision: 1,
+    author: "user",
+    createdAt: Date.now() - 3_600_000,
+    wordCount: 1,
+    title: "notes.md",
+  },
+];
+let restoreStatus = 200;
+const realFetch = daemonClient.getConfig().fetch;
+daemonClient.setConfig({
+  fetch: Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new Request(input, init).url;
+      const restore = /\/revisions\/(\d+)\/restore$/.exec(url);
+      if (restore) {
+        requests.push(`restore ${restore[1]}`);
+        if (restoreStatus !== 200) {
+          return Response.json({}, { status: restoreStatus });
+        }
+        return Response.json({
+          success: true,
+          surfaceId: "surf-1",
+          revision: 5,
+          title: "Draft notes",
+          content: "# Draft\nold words",
+        });
+      }
+      const one = /\/revisions\/(\d+)$/.exec(url);
+      if (one) {
+        return Response.json({
+          ...revisions[0],
+          revision: Number(one[1]),
+          content: "# Draft\nold words",
+        });
+      }
+      requests.push("list");
+      return Response.json({ revisions });
+    },
+    { preconnect: () => undefined },
+  ),
+});
+afterAll(() => {
+  daemonClient.setConfig({ fetch: realFetch });
+});
+
+beforeEach(() => {
+  requests = [];
+  restoreStatus = 200;
+});
 
 afterEach(() => {
   cleanup();
@@ -428,5 +506,99 @@ describe("DocumentViewerContainer preparation", () => {
       });
     });
     expect(handleRef.current).not.toBe(oldHandle);
+  });
+});
+
+describe("DocumentViewerContainer version history", () => {
+  async function openHistory(): Promise<void> {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Document options" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Version history" }),
+    );
+  }
+
+  test("the overflow menu opens the saved versions, newest first", async () => {
+    renderViewer();
+    await openHistory();
+
+    expect(
+      await screen.findByText("Before an assistant edit · 3 words"),
+    ).toBeTruthy();
+    const rows = screen.getAllByText(/^Before /);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Before an assistant edit · 3 words",
+      "Before your edit · 1 word",
+    ]);
+  });
+
+  test("history and comments take turns beside the editor", async () => {
+    renderViewer();
+    await openHistory();
+    await screen.findByText("Version history");
+
+    fireEvent.click(screen.getByRole("button", { name: "Comments" }));
+    expect(screen.getAllByTestId("comment-panel").length).toBe(1);
+    expect(screen.queryAllByText("Version history").length).toBe(0);
+  });
+
+  test("a document with no earlier versions says so", async () => {
+    const saved = revisions;
+    revisions = [];
+    try {
+      renderViewer();
+      await openHistory();
+      expect(await screen.findByText(/No earlier versions yet/)).toBeTruthy();
+    } finally {
+      revisions = saved;
+    }
+  });
+
+  test("restoring saves the pending edit first, then loads the version into the editor", async () => {
+    renderViewer();
+    await typeIntoEditor();
+    await openHistory();
+    fireEvent.click(
+      await screen.findByText("Before an assistant edit · 3 words"),
+    );
+
+    expect(await screen.findByText("Changes since this version")).toBeTruthy();
+    const restore = screen.getByRole("button", {
+      name: "Restore this version",
+    });
+    await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(restore);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("editor body").textContent).toBe(
+        "# Draft\nold words",
+      ),
+    );
+    expect(requests.filter((r) => r !== "list")).toEqual([
+      "save edited body",
+      "restore 3",
+    ]);
+    expect(screen.getByText("Draft notes")).toBeTruthy();
+    // Back on the list, which is fetched again to show the version it saved.
+    await waitFor(() =>
+      expect(requests.filter((r) => r === "list").length).toBe(2),
+    );
+  });
+
+  test("a refused restore leaves the document and the preview as they were", async () => {
+    restoreStatus = 500;
+    renderViewer();
+    await openHistory();
+    fireEvent.click(await screen.findByText("Before your edit · 1 word"));
+    const restore = await screen.findByRole("button", {
+      name: "Restore this version",
+    });
+    await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(restore);
+
+    await waitFor(() => expect(requests).toContain("restore 1"));
+    await waitFor(() => expect(restore.hasAttribute("disabled")).toBe(false));
+    expect(screen.getByLabelText("editor body").textContent).toBe("# Notes");
+    expect(screen.getByText("notes.md")).toBeTruthy();
   });
 });

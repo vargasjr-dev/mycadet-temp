@@ -599,12 +599,29 @@
   "documentReopenLink": {
     "openAria": "開啟 {name}"
   },
+  "documentHistoryPanel": {
+    "title": "版本記錄",
+    "closeAria": "關閉版本記錄",
+    "backAria": "返回所有版本",
+    "loading": "正在載入版本…",
+    "loadFailed": "無法載入版本記錄。",
+    "empty": "還沒有較早的版本。你或你的助理修改此文件時會儲存一個版本。",
+    "beforeYourEdit": "你編輯之前",
+    "beforeAssistantEdit": "助理編輯之前",
+    "previewFailed": "無法載入此版本。",
+    "sameAsNow": "此版本與目前的文件相同。",
+    "changesSince": "自此版本以來的變更",
+    "restore": "還原此版本",
+    "restored": "已還原 {when} 的版本。被取代的文字已儲存在記錄中。",
+    "restoreFailed": "無法還原此版本。"
+  },
   "documentViewerContainer": {
     "close": "關閉",
     "closeDocumentAria": "關閉文件",
     "comments": "留言",
     "commentsWithOpenCount": "{count, plural, other {留言，# 則未解決}}",
     "export": "匯出",
+    "history": "版本記錄",
     "menuAria": "文件選項",
     "rename": "重新命名",
     "renameFailed": "無法重新命名文件。",
