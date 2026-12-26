@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import {
   clearHubClients,
   registerHubClient,
@@ -92,16 +93,13 @@ import {
  * covered by `src/daemon/conversation.test.ts`.
  */
 
-// Capture the real store before Bun rebinds its exports for scripted turns.
+useConversationRegistry();
+
+// Keep the real lookup for the camera frame gate.
 const originalGetConversation = realConversationStore.getOrCreateConversation;
 
-// Swapped per-test to hand startVoiceTurn a scripted fake conversation.
-let fakeConversation: FakeConversation;
-
-mock.module("../daemon/conversation-store.js", () => ({
-  ...realConversationStore,
-  getOrCreateConversation: async () => fakeConversation,
-}));
+// Keep the resident conversation available to tests that change the active turn.
+let fakeConversation: ReturnType<typeof makeFakeConversation>["conversation"];
 
 // The escalation judge's verdict for front-door legs, scripted per test.
 let judgeEscalationCalls: Array<{ utterance: string }> = [];
@@ -306,7 +304,7 @@ function makeFakeConversation(opts: {
         attachments?: Array<Record<string, unknown>>;
       }
     | undefined;
-  const conversation: FakeConversation = {
+  const fields: FakeConversation = {
     conversationId: "conv-voice-bridge-test",
     ...(opts.inferenceProfile !== undefined
       ? { inferenceProfile: opts.inferenceProfile }
@@ -378,6 +376,9 @@ function makeFakeConversation(opts: {
     },
     toolsDisabledDepth: 0,
   };
+  const conversation = Object.assign(asConversation({}), fields);
+  fakeConversation = conversation;
+  setConversation(conversation.conversationId, conversation);
   return {
     conversation,
     waitForIdleCalls,
@@ -523,6 +524,9 @@ function makeWinnerState(): FakeTurnState {
 }
 
 function makeTurnOptions(signal?: AbortSignal, conversationId?: string) {
+  if (conversationId) {
+    setConversation(conversationId, fakeConversation);
+  }
   return {
     conversationId: conversationId ?? "conv-voice-bridge-test",
     // The synthetic opener marker keeps the turn off the user-echo
@@ -550,7 +554,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
     // `hidden` so `/messages` filters it out of the transcript after a reload,
     // not merely echo-suppressed live.
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
     let runOptions: RunOptions | undefined;
     fake.conversation.runAgentLoop = async (...args) => {
       runOptions = args[2] ?? {};
@@ -577,7 +580,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
 
   test("the opener prompt is persisted un-hidden (unchanged)", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn(makeTurnOptions()); // content: CALL_OPENING_MARKER
 
@@ -591,7 +593,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
 
   test("a live-voice turn persists its session attribution under metadata.client", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({
       ...makeTurnOptions(),
@@ -616,7 +617,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
 
   test("omits the client key when the session reported no originating client", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({
       ...makeTurnOptions(),
@@ -635,7 +635,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
     // is the safe answer here. Stamping `false` would assert this turn was
     // typed by the user, and a wrong `false` is trusted downstream.
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({
       ...makeTurnOptions(),
@@ -651,7 +650,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
     // one from the other lets every visible-but-scripted turn count as
     // activation, which is the largest single source of funnel inflation.
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn(makeTurnOptions()); // content: CALL_OPENING_MARKER
 
@@ -662,7 +660,6 @@ describe("startVoiceTurn escalation-continuation persistence", () => {
 
   test("a phone turn carries no client bag", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn(makeTurnOptions());
 
@@ -679,7 +676,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
     // over; the row it lands on is the one carrying the user's words, so the
     // picture and the sentence about it are one message.
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({
       ...makeTurnOptions(),
@@ -705,7 +701,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
 
   test("an id that resolves to nothing costs the caller no turn", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({
       ...makeTurnOptions(),
@@ -728,7 +723,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
     // without the picture the user is holding up, with nothing said.
     resetCrudLog();
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     const handle = await startVoiceTurn({
       ...makeTurnOptions(),
@@ -766,8 +760,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
 
   test("a discard with no parked frame retains nothing", async () => {
     resetCrudLog();
-    const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
+    makeFakeConversation({ processing: false });
 
     const handle = await startVoiceTurn({
       ...makeTurnOptions(),
@@ -781,7 +774,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
 
   test("a turn with no parked frame persists exactly as before", async () => {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
 
     await startVoiceTurn({ ...makeTurnOptions(), content: "what is this" });
 
@@ -794,7 +786,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
   describe("startVoiceTurn hiddenSyntheticPrompt", () => {
     test("task announcements retain metadata and cron attribution without a user echo", async () => {
       const fake = makeFakeConversation({ processing: false });
-      fakeConversation = fake.conversation;
       const loopOptions: unknown[] = [];
       fake.conversation.runAgentLoop = async (...args) => {
         loopOptions.push(args[2]);
@@ -857,7 +848,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
 
     test("a declared prompt persists hidden and suppresses its echo", async () => {
       const fake = makeFakeConversation({ processing: false });
-      fakeConversation = fake.conversation;
 
       const echoes = await collectUserMessageEchoes(() =>
         startVoiceTurn({
@@ -878,7 +868,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
 
     test("the same content without the flag stays a plain user turn", async () => {
       const fake = makeFakeConversation({ processing: false });
-      fakeConversation = fake.conversation;
 
       const echoes = await collectUserMessageEchoes(() =>
         startVoiceTurn({
@@ -900,7 +889,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
   // null, so capture every applied value and read the installed (non-null) one.
   function captureInstalledPrompt(): () => string | undefined {
     const fake = makeFakeConversation({ processing: false });
-    fakeConversation = fake.conversation;
     const applied: Array<string | null> = [];
     fake.conversation.setVoiceCallControlPrompt = (prompt) => {
       applied.push(prompt);
@@ -1120,7 +1108,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
       | Record<string, unknown>
       | undefined {
       const fake = makeFakeConversation({ processing: false });
-      fakeConversation = fake.conversation;
       const applied: unknown[] = [];
       fake.conversation.setChannelCapabilities = (caps) => {
         applied.push(caps);
@@ -1184,7 +1171,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         processing: false,
         ...conversationOpts,
       });
-      fakeConversation = fake.conversation;
       const pendingAnnounced: string[] = [];
       await startVoiceTurn({
         ...makeTurnOptions(),
@@ -1311,7 +1297,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
   describe("startVoiceTurn conversation-lock wait", () => {
     test("an idle conversation starts the turn without consulting waitForIdle", async () => {
       const fake = makeFakeConversation({ processing: false });
-      fakeConversation = fake.conversation;
 
       const handle = await startVoiceTurn(makeTurnOptions());
 
@@ -1329,7 +1314,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
             release = resolve;
           }),
       });
-      fakeConversation = fake.conversation;
 
       const turnPromise = startVoiceTurn(makeTurnOptions());
       await flushMicrotasks();
@@ -1350,7 +1334,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         processing: true,
         waitForIdle: async () => true,
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn(makeTurnOptions(controller.signal));
 
@@ -1368,7 +1351,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         processing: true,
         waitForIdle: async () => false,
       });
-      fakeConversation = fake.conversation;
 
       await expect(startVoiceTurn(makeTurnOptions())).rejects.toThrow(
         "Conversation is already processing a message",
@@ -1387,7 +1369,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
             });
           }),
       });
-      fakeConversation = fake.conversation;
 
       const turnPromise = startVoiceTurn(makeTurnOptions(controller.signal));
       // Let the turn reach the waitForIdle suspension point, then abort.
@@ -1410,7 +1391,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           return true;
         },
       });
-      fakeConversation = fake.conversation;
 
       await expect(
         startVoiceTurn(makeTurnOptions(controller.signal)),
@@ -1423,7 +1403,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
     test("the next turn waits for the prior turn's cleanup before installing its state", async () => {
       const events: string[] = [];
       let releaseAgentLoop!: () => void;
-      const fake = makeFakeConversation({
+      makeFakeConversation({
         // The processing flag is already false — modeling the window after
         // `setProcessing(false)` fired the idle waiters but before the prior
         // turn's agent-loop continuation ran `finally { cleanup() }`.
@@ -1434,7 +1414,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
             releaseAgentLoop = resolve;
           }),
       });
-      fakeConversation = fake.conversation;
 
       // Turn 1 starts and suspends inside its agent loop.
       await startVoiceTurn(makeTurnOptions(undefined, "conv-teardown-order"));
@@ -1478,7 +1457,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           return true;
         },
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn(makeTurnOptions(undefined, "conv-teardown-requeue"));
       expect(fake.persistCount()).toBe(1);
@@ -1509,7 +1487,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         // teardown never runs.
         runAgentLoop: () => new Promise<void>(() => {}),
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn(makeTurnOptions(undefined, "conv-teardown-wedged"));
       expect(fake.persistCount()).toBe(1);
@@ -1549,7 +1526,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           return true;
         },
       });
-      fakeConversation = fake.conversation;
 
       const handle = await startVoiceTurn(makeTurnOptions());
 
@@ -1602,7 +1578,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           ctx === null || ctx === undefined ? "trust:clear" : "trust:install",
         );
       };
-      fakeConversation = fake.conversation;
 
       const persistedIds: string[] = [];
       const handle = await startVoiceTurn({
@@ -1652,7 +1627,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           throw new Error("Conversation is already processing a message");
         },
       });
-      fakeConversation = fake.conversation;
 
       await expect(startVoiceTurn(makeTurnOptions())).rejects.toThrow(
         "Conversation is already processing a message",
@@ -1669,7 +1643,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           throw new Error("Conversation is already processing a message");
         },
       });
-      fakeConversation = fake.conversation;
 
       await expect(startVoiceTurn(makeTurnOptions())).rejects.toThrow(
         "Conversation is already processing a message",
@@ -1692,7 +1665,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           throw new Error("Conversation is already processing a message");
         },
       });
-      fakeConversation = fake.conversation;
 
       const turnPromise = startVoiceTurn(makeTurnOptions(controller.signal));
       await flushMicrotasks();
@@ -1719,7 +1691,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, {});
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-actor-stamp"),
@@ -1744,7 +1715,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, {});
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn(makeTurnOptions(undefined, "conv-actor-absent"));
 
@@ -1756,7 +1726,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
     test("releases the actor when the turn ends", async () => {
       const fake = makeFakeConversation({ processing: false });
       const readState = wireTurnState(fake.conversation, {});
-      fakeConversation = fake.conversation;
 
       const handle = await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-actor-release"),
@@ -1786,7 +1755,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
       });
       conv = fake.conversation;
       const readState = wireTurnState(fake.conversation, {});
-      fakeConversation = fake.conversation;
 
       const handle = await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-actor-release-guard"),
@@ -1825,7 +1793,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-race-loss-restore"),
@@ -1892,7 +1859,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
       const readState = wireTurnState(fake.conversation, {
         actorPrincipalId: "principal-other",
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-race-ordinary-winner"),
@@ -1915,7 +1881,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       await expect(
         startVoiceTurn({
@@ -1939,7 +1904,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       await expect(
         startVoiceTurn({
@@ -1968,7 +1932,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       const turnPromise = startVoiceTurn({
         ...makeTurnOptions(controller.signal, "conv-race-abort-restore"),
@@ -2001,7 +1964,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       try {
         await expect(
@@ -2051,7 +2013,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         },
       });
       const readState = wireTurnState(fake.conversation, winnerState);
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-race-partial-overwrite"),
@@ -2092,7 +2053,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           onEvent(event);
         }
       };
-      fakeConversation = fake.conversation;
     }
 
     test("tool_use_start delivers the tool name, input, and active allowlist", async () => {
@@ -2245,7 +2205,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           depthDuringLoop = fake.conversation.toolsDisabledDepth;
         },
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-front-door-tools"),
@@ -2267,7 +2226,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
             depthDuringLoop = fake.conversation.toolsDisabledDepth;
           },
         });
-        fakeConversation = fake.conversation;
 
         await startVoiceTurn({
           ...makeTurnOptions(undefined, "conv-tools-untouched"),
@@ -2313,7 +2271,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           proxyInterfaces.push(sourceInterface);
         },
       });
-      fakeConversation = fake.conversation;
 
       await startVoiceTurn({
         ...makeTurnOptions(undefined, "conv-desktop-skills"),
@@ -2578,7 +2535,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           conversationId: "conv-voice-bridge-test",
         });
       };
-      fakeConversation = fake.conversation;
     }
 
     /** The text of every `assistant_text_delta` `turn` publishes to the hub. */
@@ -2808,7 +2764,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           });
         }
       };
-      fakeConversation = fake.conversation;
       return { events, releaseLoop: () => release() };
     }
 
@@ -3149,7 +3104,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
         processing: false,
         ...(opts.messages ? { messages: opts.messages } : {}),
       });
-      fakeConversation = fake.conversation;
       let runOptions: RunOptions = {};
       fake.conversation.runAgentLoop = async (...args) => {
         runOptions = args[2] ?? {};
@@ -3228,7 +3182,6 @@ describe("startVoiceTurn camera-frame attachments", () => {
           ? { inferenceProfileExpiresAt: opts.inferenceProfileExpiresAt }
           : {}),
       });
-      fakeConversation = fake.conversation;
       let runOptions: RunOptions = {};
       fake.conversation.runAgentLoop = async (...args) => {
         runOptions = args[2] ?? {};
@@ -3553,9 +3506,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
     beforeEach(() => {
       judgeEscalationCalls = [];
       judgeEscalationVerdict = false;
-      fakeConversation = makeFakeConversation({
-        processing: false,
-      }).conversation;
+      makeFakeConversation({ processing: false });
     });
 
     test("a front-door leg carries the judge's verdict and an overrule", async () => {

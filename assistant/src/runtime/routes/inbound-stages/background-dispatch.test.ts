@@ -87,7 +87,6 @@ const retryableFailureEvents: string[] = [];
 const deferredRetryEvents: string[] = [];
 const deliveredEvents: string[] = [];
 const deliveryFailureEvents: string[] = [];
-const deliveredSegmentCounts: Array<{ eventId: string; count: number }> = [];
 const replyDeliveryCalls: Array<{
   messageId?: string;
   startFromSegment?: number;
@@ -102,12 +101,6 @@ let deliverChannelReplyImpl: (
 let deliverReplyViaCallbackImpl: (
   ...args: unknown[]
 ) => Promise<void> = async () => {};
-
-mock.module("../../../persistence/delivery-channels.js", () => ({
-  updateDeliveredSegmentCount: (eventId: string, count: number) => {
-    deliveredSegmentCounts.push({ eventId, count });
-  },
-}));
 
 mock.module("../../../persistence/delivery-status.js", () => ({
   isDeduplicatedDeliveryOwnedBySibling: () =>
@@ -223,7 +216,6 @@ beforeEach(() => {
   deferredRetryEvents.length = 0;
   deliveredEvents.length = 0;
   deliveryFailureEvents.length = 0;
-  deliveredSegmentCounts.length = 0;
   payloadAtCompletion = undefined;
   replyDeliveryCalls.length = 0;
   siblingDeliveryStatuses = [];

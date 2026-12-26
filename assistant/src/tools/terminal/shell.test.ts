@@ -29,7 +29,7 @@ import { z } from "zod";
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
-import type { WakeOptions } from "../../runtime/agent-wake.js";
+import { useWakeTurns } from "../../__tests__/helpers/wake-turns.js";
 import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
@@ -180,18 +180,11 @@ setBroadcastOverrideForTesting((msg: unknown) => {
   events.push({ ...msg, type: msg.type });
 });
 
-// Background completion wakes the agent; that side-effect is out of scope here.
-const wakes: WakeOptions[] = [];
-const realWake = await import("../../runtime/agent-wake.js");
-const mockWakeAgentForOpportunity = mock((options: WakeOptions) => {
-  wakes.push(options);
-  return Promise.resolve({ invoked: true, producedToolCalls: false });
-});
-mock.module("../../runtime/agent-wake.js", () => ({
-  ...realWake,
-  wakeAgentForOpportunity: mockWakeAgentForOpportunity,
-}));
-
+const { turns: wakes } = useWakeTurns(
+  "conv-1",
+  "conv-bg-test",
+  "conv-obs-test",
+);
 const { shellTool } = await import("./shell.js");
 const {
   cancelBackgroundTool,
@@ -238,7 +231,6 @@ function completedEvents(): CapturedEvent[] {
 describe("background bash lifecycle events", () => {
   beforeEach(() => {
     events.length = 0;
-    wakes.length = 0;
     _clearRegistryForTesting();
   });
 
@@ -461,29 +453,12 @@ const baseContext = {
   onOutput: () => {},
 };
 
-function waitForWake(
-  mockFn: ReturnType<typeof mock>,
-  timeoutMs = 10_000,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("timed out waiting for wakeAgentForOpportunity")),
-      timeoutMs,
-    );
-    const check = () => {
-      if (mockFn.mock.calls.length > 0) {
-        clearTimeout(timer);
-        return resolve();
-      }
-      setTimeout(check, 50);
-    };
-    check();
-  });
+async function waitForWake() {
+  await waitFor(() => wakes.length > 0);
 }
 
 describe("bash tool background mode", () => {
   beforeEach(() => {
-    mockWakeAgentForOpportunity.mockClear();
     _clearRegistryForTesting();
   });
 
@@ -503,7 +478,7 @@ describe("bash tool background mode", () => {
     expect(parsed.id).toMatch(/^bg-[a-f0-9]{8}$/);
 
     // Wait for background process to settle so it doesn't leak into later tests.
-    await waitForWake(mockWakeAgentForOpportunity);
+    await waitForWake();
   });
 
   test("background process registers in the background tool registry", async () => {
@@ -521,7 +496,7 @@ describe("bash tool background mode", () => {
     expect(typeof registered.cancel).toBe("function");
 
     // Wait for background process to settle so it doesn't leak into later tests.
-    await waitForWake(mockWakeAgentForOpportunity);
+    await waitForWake();
   });
 
   test("background process completion triggers wakeAgentForOpportunity with stdout", async () => {
@@ -531,19 +506,19 @@ describe("bash tool background mode", () => {
     );
 
     // Wait for the background process to complete and fire the wake.
-    await waitForWake(mockWakeAgentForOpportunity);
+    await waitForWake();
 
     expect(listBackgroundTools()).toHaveLength(0);
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
+    expect(wakes).toHaveLength(1);
 
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
+    const wakeCall = wakes[0]!;
     expect(wakeCall.conversationId).toBe("conv-bg-test");
     expect(wakeCall.source).toBe("background-tool");
-    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
-    expect(wakeCall.persistTriggerAsEvent).toBe(true);
+    expect(wakeCall.trigger).toContain(wakeCall.backgroundToolCompletion!.id);
+    expect(wakeCall.trigger).toContain("<background_event");
     // Command stdout is fenced as untrusted output, not inlined in the hint.
-    expect(wakeCall.untrustedOutput?.content).toContain("bg_output_12345");
-    expect(wakeCall.untrustedOutput?.source).toBe("tool_result");
+    expect(wakeCall.trigger).toContain("bg_output_12345");
+    expect(wakeCall.trigger).toContain("tool_result");
     // Durable completion record stamped onto the persisted wake.
     expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("completed");
@@ -557,17 +532,17 @@ describe("bash tool background mode", () => {
     );
 
     // Wait for the background process to complete.
-    await waitForWake(mockWakeAgentForOpportunity);
+    await waitForWake();
 
     expect(listBackgroundTools()).toHaveLength(0);
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
+    expect(wakes).toHaveLength(1);
 
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
+    const wakeCall = wakes[0]!;
     expect(wakeCall.conversationId).toBe("conv-bg-test");
     expect(wakeCall.source).toBe("background-tool");
-    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
+    expect(wakeCall.trigger).toContain(wakeCall.backgroundToolCompletion!.id);
     // The command fails with exit code 1, so the hint should reflect failure
-    expect(wakeCall.hint).toContain("exit=1");
+    expect(wakeCall.trigger).toContain("exit=1");
     expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("failed");
     expect(wakeCall.backgroundToolCompletion?.exitCode).toBe(1);
@@ -583,16 +558,16 @@ describe("bash tool background mode", () => {
     const registered = listBackgroundTools()[0]!;
     registered.cancel();
 
-    await waitForWake(mockWakeAgentForOpportunity);
+    await waitForWake();
 
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
+    const wakeCall = wakes[0]!;
     // The wake must reflect the cancellation, not the generic "completed"
     // framing + SIGKILL-failed output the assistant used to receive — so it
     // matches the recorded/broadcast status and the inline card.
-    expect(wakeCall.hint).toContain(wakeCall.backgroundToolCompletion!.id);
-    expect(wakeCall.hint).toContain("cancelled");
-    expect(wakeCall.hint).not.toContain("completed");
-    expect(wakeCall.untrustedOutput?.content).toContain("cancelled");
+    expect(wakeCall.trigger).toContain(wakeCall.backgroundToolCompletion!.id);
+    expect(wakeCall.trigger).toContain("cancelled");
+    expect(wakeCall.trigger).not.toContain("completed");
+    expect(wakeCall.trigger).toContain("cancelled");
     expect(wakeCall.backgroundToolCompletion?.id).toMatch(/^bg-[a-f0-9]{8}$/);
     expect(wakeCall.backgroundToolCompletion?.status).toBe("cancelled");
   });
@@ -607,7 +582,7 @@ describe("bash tool background mode", () => {
     expect(result.content).toContain("foreground_test_789");
     // Background registry should not be touched for foreground commands
     expect(listBackgroundTools()).toHaveLength(0);
-    expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
+    expect(wakes).toHaveLength(0);
   });
 
   for (const cronRunId of [undefined, null, "cron-run-123"]) {
@@ -635,10 +610,10 @@ describe("bash tool background mode", () => {
         if (outcome === "cancelled") {
           listBackgroundTools()[0]!.cancel();
         }
-        await waitForWake(mockWakeAgentForOpportunity);
+        await waitForWake();
 
-        expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-        const wake = mockWakeAgentForOpportunity.mock.calls[0]![0];
+        expect(wakes).toHaveLength(1);
+        const wake = wakes[0]!;
         expect(wake.cronRunId).toBe(cronRunId ?? undefined);
         expect(wake.backgroundToolCompletion?.status).toBe(outcome);
       });
@@ -1374,8 +1349,6 @@ describe("bash launch failures are not success", () => {
   let workingDir = "";
 
   beforeEach(() => {
-    wakes.length = 0;
-
     workingDir = mkdtempSync(join(tmpdir(), "bash-launch-"));
   });
 
@@ -1440,6 +1413,7 @@ describe("bash launch failures are not success", () => {
       child.emit("error", new Error("spawn ENOENT"));
       child.emit("close", null, null);
 
+      await waitForWake();
       expect(wakes).toHaveLength(1);
       expect(wakes[0]!.cronRunId).toBe(cronRunId ?? undefined);
       expect(wakes[0]!.backgroundToolCompletion?.status).toBe("failed");

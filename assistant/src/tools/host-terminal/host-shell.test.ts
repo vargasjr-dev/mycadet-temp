@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
+import { useWakeTurns } from "../../__tests__/helpers/wake-turns.js";
 import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
-import type { WakeOptions } from "../../runtime/agent-wake.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -26,14 +27,10 @@ import { hostShellTool } from "./host-shell.js";
 // Background tool fixtures
 // ---------------------------------------------------------------------------
 
-const mockWakeAgentForOpportunity = mock((_options: WakeOptions) =>
-  Promise.resolve(),
-);
-
-mock.module("../../runtime/agent-wake.js", () => ({
-  wakeAgentForOpportunity: mockWakeAgentForOpportunity,
-}));
-
+const { turns: wakes } = useWakeTurns("conv-xyz");
+function waitForWake() {
+  return waitFor(() => wakes.length > 0, { timeoutMs: 3000 });
+}
 // Capture every broadcastMessage call so tests can assert lifecycle events.
 type Broadcast = Record<string, unknown> & { type: string };
 const broadcasts: Broadcast[] = [];
@@ -169,7 +166,6 @@ beforeEach(() => {
   _clearRegistryForTesting();
   broadcasts.length = 0;
 
-  mockWakeAgentForOpportunity.mockClear();
   mockBroadcastMessage.mockClear();
   latestChild = undefined;
   mockProxyAvailable = false;
@@ -455,7 +451,7 @@ function setupMockProxy(result: ToolExecutionResult) {
 
 beforeEach(() => {
   _clearRegistryForTesting();
-  mockWakeAgentForOpportunity.mockClear();
+
   latestChild = undefined;
 
   mockProxyAvailable = false;
@@ -483,7 +479,7 @@ describe("host_bash background mode — proxy path", () => {
     listBackgroundTools()[0]!.cancel("conversation_user_abort");
     pending.resolve({ content: "Aborted", isError: true });
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
+    expect(wakes).toHaveLength(0);
   });
 
   for (const cronRunId of [undefined, null, "cron-run-123"]) {
@@ -518,10 +514,10 @@ describe("host_bash background mode — proxy path", () => {
         } else {
           result.resolve({ content: "done", isError: outcome === "failed" });
         }
-        await new Promise((resolve) => setTimeout(resolve, 10));
 
-        expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-        const wake = mockWakeAgentForOpportunity.mock.calls[0]![0];
+        await waitForWake();
+        expect(wakes).toHaveLength(1);
+        const wake = wakes[0]!;
         expect(wake.cronRunId).toBe(cronRunId ?? undefined);
         expect(wake.backgroundToolCompletion?.status).toBe(
           cancelled ? "cancelled" : outcome === "rejected" ? "failed" : outcome,
@@ -589,23 +585,17 @@ describe("host_bash background mode — proxy path", () => {
       ctx,
     );
 
-    // The proxy resolves immediately in our mock, so the .then() handler runs
-    // in the next microtask. Flush microtasks.
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
     expect(wakeCall.conversationId).toBe("conv-xyz");
-    expect(wakeCall.hint).toBe(
+    expect(wakeCall.trigger).toContain(
       "Background host command completed (id=" + startedEvents()[0]!.id + "):",
     );
-    expect(wakeCall.persistTriggerAsEvent).toBe(true);
+    expect(wakeCall.trigger).toContain("<background_event");
     // Command output is fenced as untrusted output, not inlined in the hint.
-    expect(wakeCall.untrustedOutput).toEqual({
-      content: "proxy success output",
-      source: "tool_result",
-      maxChars: 40_000,
-    });
+    expect(wakeCall.trigger).toContain("<external_content");
+    expect(wakeCall.trigger).toContain("proxy success output");
     expect(wakeCall.source).toBe("background-tool");
     const completion = z
       .looseObject({
@@ -643,16 +633,12 @@ describe("host_bash background mode — proxy path", () => {
       ctx,
     );
 
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
-    expect(wakeCall.hint).toContain("Background host command failed");
-    expect(wakeCall.untrustedOutput).toEqual({
-      content: "command not found",
-      source: "tool_result",
-      maxChars: 40_000,
-    });
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
+    expect(wakeCall.trigger).toContain("Background host command failed");
+    expect(wakeCall.trigger).toContain("<external_content");
+    expect(wakeCall.trigger).toContain("command not found");
   });
 
   test("calls wakeAgentForOpportunity on proxy rejection", async () => {
@@ -667,12 +653,11 @@ describe("host_bash background mode — proxy path", () => {
       ctx,
     );
 
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
-    expect(wakeCall.hint).toContain("Background host command failed");
-    expect(wakeCall.hint).toContain("proxy transport error");
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
+    expect(wakeCall.trigger).toContain("Background host command failed");
+    expect(wakeCall.trigger).toContain("proxy transport error");
   });
 
   test("removes background tool from registry on completion", async () => {
@@ -711,7 +696,7 @@ describe("host_bash background mode — direct execution path", () => {
     listBackgroundTools()[0]!.cancel("conversation_user_abort");
     latestChild!.emit("close", null, "SIGKILL");
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(mockWakeAgentForOpportunity).not.toHaveBeenCalled();
+    expect(wakes).toHaveLength(0);
   });
 
   for (const cronRunId of [undefined, null, "cron-run-123"]) {
@@ -740,9 +725,9 @@ describe("host_bash background mode — direct execution path", () => {
         } else {
           latestChild!.emit("close", outcome === "failed" ? 1 : 0);
         }
-
-        expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-        const wake = mockWakeAgentForOpportunity.mock.calls[0]![0];
+        await waitForWake();
+        expect(wakes).toHaveLength(1);
+        const wake = wakes[0]!;
         expect(wake.cronRunId).toBe(cronRunId ?? undefined);
         expect(wake.backgroundToolCompletion?.status).toBe(
           outcome === "spawn-error" ? "failed" : outcome,
@@ -795,18 +780,13 @@ describe("host_bash background mode — direct execution path", () => {
     latestChild!.stdout.emit("data", Buffer.from("hello world\n"));
     latestChild!.emit("close", 0);
 
-    // Flush microtasks
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
     expect(wakeCall.conversationId).toBe("conv-xyz");
     expect(wakeCall.source).toBe("background-tool");
-    expect(wakeCall.hint).toContain("Background host command completed");
-    expect(
-      z.looseObject({ content: z.string() }).parse(wakeCall.untrustedOutput)
-        .content,
-    ).toContain("hello world");
+    expect(wakeCall.trigger).toContain("Background host command completed");
+    expect(wakeCall.trigger).toContain("hello world");
     const completion = z
       .looseObject({
         id: z.string(),
@@ -839,11 +819,10 @@ describe("host_bash background mode — direct execution path", () => {
     latestChild!.stderr.emit("data", Buffer.from("something failed\n"));
     latestChild!.emit("close", 1);
 
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
-    expect(wakeCall.hint).toContain("Background host command failed");
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
+    expect(wakeCall.trigger).toContain("Background host command failed");
   });
 
   test("calls wakeAgentForOpportunity on spawn error", async () => {
@@ -858,12 +837,11 @@ describe("host_bash background mode — direct execution path", () => {
 
     latestChild!.emit("error", new Error("spawn ENOENT"));
 
-    await new Promise((r) => setTimeout(r, 10));
-
-    expect(mockWakeAgentForOpportunity).toHaveBeenCalledTimes(1);
-    const wakeCall = mockWakeAgentForOpportunity.mock.calls[0]![0];
-    expect(wakeCall.hint).toContain("Background host command failed");
-    expect(wakeCall.hint).toContain("spawn ENOENT");
+    await waitForWake();
+    expect(wakes).toHaveLength(1);
+    const wakeCall = wakes[0]!;
+    expect(wakeCall.trigger).toContain("Background host command failed");
+    expect(wakeCall.trigger).toContain("spawn ENOENT");
   });
 
   test("removes background tool from registry on process exit", async () => {
