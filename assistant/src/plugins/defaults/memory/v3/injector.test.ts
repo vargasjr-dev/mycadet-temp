@@ -50,16 +50,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
 import type { Database } from "bun:sqlite";
+import { beforeEach } from "bun:test";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 
 import type {
   ContentBlock,
   Message,
-  Provider,
   ProviderResponse,
 } from "@mycadet/plugin-api";
 import { z } from "zod";
 
+import {
+  textRequest,
+  useAnthropicRequests,
+} from "../../../../__tests__/helpers/anthropic-requests.js";
 import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
@@ -111,19 +115,6 @@ import {
 
 let carryMockActive = false;
 
-const realPluginApi = await import("@mycadet/plugin-api");
-
-let providerStub: Provider | null = null;
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async (
-    ...args: Parameters<typeof realPluginApi.getConfiguredProvider>
-  ) =>
-    carryMockActive
-      ? providerStub
-      : realPluginApi.getConfiguredProvider(...args),
-}));
-
 let testSqlite: Database;
 // Selection and section-store rows live on the dedicated memory connection,
 // resolved via `getMemorySqlite` — backed by a second in-memory DB carrying
@@ -132,6 +123,9 @@ let memorySqlite: Database;
 
 function makeDb() {
   testSqlite = openTestDatabase("main");
+  testSqlite.exec(
+    "CREATE TABLE provider_connections(name TEXT PRIMARY KEY,provider TEXT NOT NULL,auth TEXT NOT NULL,label TEXT,base_url TEXT,models TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)",
+  );
 
   memorySqlite = openTestDatabase("memory");
   ensureMemoryV3SelectionsSchema(memorySqlite);
@@ -459,7 +453,9 @@ function toolUseResponse(input: Record<string, unknown>): ProviderResponse {
 
 /** Parse the two-segment selector input into the globally-numbered pool slug
  *  list (same helper as the sibling integration tests). */
-function candidateSlugs(messages: Message[]): Slug[] {
+function candidateSlugs(
+  messages: ReturnType<typeof textRequest.parse>["messages"],
+): Slug[] {
   const entries: Array<{ id: number; slug: string }> = [];
   for (const msg of messages) {
     for (const block of msg.content) {
@@ -492,27 +488,25 @@ function candidateSlugs(messages: Message[]): Slug[] {
   return entries.sort((a, b) => a.id - b.id).map((e) => e.slug);
 }
 
-function makeProviderStub(): Provider {
-  return {
-    name: "stub",
-    sendMessage: async (messages) => {
-      selectCalls += 1;
-      const first: (ContentBlock & { cache_control?: unknown }) | undefined =
-        messages[0]!.content[0];
-      stablePrefixCaptures.push(
-        first && first.type === "text" && first.cache_control
-          ? { text: first.text, cacheControl: first.cache_control }
-          : null,
-      );
-      const ids: number[] = [];
-      candidateSlugs(messages).forEach((slug, i) => {
-        if (keep.includes(slug)) {
-          ids.push(i + 1);
-        }
-      });
-      return toolUseResponse({ ids });
-    },
-  };
+const serve = useAnthropicRequests("memoryV3SelectL2");
+function serveSelection() {
+  serve(({ body }) => {
+    const { messages } = textRequest.parse(body);
+    selectCalls += 1;
+    const first = messages[0]!.content[0];
+    stablePrefixCaptures.push(
+      first && first.type === "text" && first.cache_control
+        ? { text: first.text, cacheControl: first.cache_control }
+        : null,
+    );
+    const ids: number[] = [];
+    candidateSlugs(messages).forEach((slug, i) => {
+      if (keep.includes(slug)) {
+        ids.push(i + 1);
+      }
+    });
+    return toolUseResponse({ ids }).content.map((b) => ({ ...b }));
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,7 +1101,7 @@ beforeAll(async () => {
   // which defaults false — seed it true so the live path runs.
   setConfig("memory", { v3: { live: true } });
   makeDb();
-  providerStub = makeProviderStub();
+  serveSelection();
   resetMemoryV3InjectorStateForTests();
   records.length = 0;
   stablePrefixCaptures.length = 0;
@@ -1206,6 +1200,7 @@ afterAll(async () => {
 
 // Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
 const openTestDatabase = useTestDatabases();
+beforeEach(serveSelection);
 
 // ---------------------------------------------------------------------------
 // Contract assertions.

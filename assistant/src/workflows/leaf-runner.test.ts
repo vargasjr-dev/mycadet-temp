@@ -1,3 +1,17 @@
+import { seedConceptPage } from "../__tests__/helpers/concept-pages.js";
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../__tests__/helpers/embedding-requests.js";
+import { useMemoryCollection } from "../__tests__/helpers/qdrant-requests.js";
+const embeddingCalls = useEmbeddingRequests();
+useMemoryCollection({
+  search: () => [],
+  query: () => ({
+    points: [{ score: 0.97, payload: { slug: "reply-style" } }],
+  }),
+  scroll: () => ({ points: [], next_page_offset: null }),
+});
 /**
  * Unit tests for the ephemeral workflow leaf runner.
  *
@@ -46,42 +60,8 @@ writeFileSync(
   "**Name:** " + PERSONA_IDENTITY_PROMPT + "\n",
 );
 
-// Persona path — memory-injection pipeline. The mock records construction and
-// `prepareMemory` calls, and prepends a sentinel `<memory>` block so tests can
-// assert the pipeline ran and its output reached the provider.
 const MEMORY_BLOCK_TEXT = "INJECTED_MEMORY_BLOCK";
-let graphMemoryInstances = 0;
-let prepareMemoryCalls = 0;
-let disposeCalls = 0;
-class MockConversationGraphMemory {
-  constructor(_conversationId: string) {
-    graphMemoryInstances += 1;
-  }
-  async prepareMemory(
-    messages: Array<{ role: string; content: unknown[] }>,
-  ): Promise<{ runMessages: unknown[] }> {
-    prepareMemoryCalls += 1;
-    const [first, ...rest] = messages;
-    const injected = {
-      role: first?.role ?? "user",
-      content: [
-        { type: "text", text: MEMORY_BLOCK_TEXT },
-        ...(first?.content ?? []),
-      ],
-    };
-    return { runMessages: [injected, ...rest] };
-  }
-  dispose(): void {
-    disposeCalls += 1;
-  }
-}
-mock.module(
-  "../plugins/defaults/memory/graph/conversation-graph-memory.js",
-  () => ({
-    ConversationGraphMemory: MockConversationGraphMemory,
-  }),
-);
-
+seedConceptPage("reply-style", MEMORY_BLOCK_TEXT);
 setBroadcastOverrideForTesting(() => {});
 
 // Captures the most recent provider resolution + sendMessage invocation so
@@ -164,14 +144,17 @@ function countConversations(): number {
 }
 
 beforeEach(() => {
+  setConfig("memory", {
+    ...embeddingConfig,
+    v2: { enabled: true, router: { enabled: false } },
+    v3: { live: false },
+  });
   sendMessage.mockClear();
   getConfiguredProvider.mockClear();
   lastResolveOpts = undefined;
   lastSendCall = undefined;
   responseQueue = [];
-  graphMemoryInstances = 0;
-  prepareMemoryCalls = 0;
-  disposeCalls = 0;
+
   // Reset to defaults each test (all tests share one workspace config.json):
   // no active profile, memory enabled by default.
   setConfig("llm", {});
@@ -769,11 +752,7 @@ describe("runLeaf — persona path", () => {
       PERSONA_IDENTITY_PROMPT,
     );
 
-    // Memory pipeline ran (constructed, queried, and disposed) and its
-    // injected block reached the provider as the user message's first block.
-    expect(graphMemoryInstances).toBe(1);
-    expect(prepareMemoryCalls).toBe(1);
-    expect(disposeCalls).toBe(1);
+    expect(embeddingCalls.length).toBeGreaterThan(0);
     const messages = z
       .array(
         z.looseObject({
@@ -783,7 +762,7 @@ describe("runLeaf — persona path", () => {
         }),
       )
       .parse(lastSendCall?.messages);
-    expect(messages[0]?.content[0]?.text).toBe(MEMORY_BLOCK_TEXT);
+    expect(messages[0]?.content[0]?.text).toContain(MEMORY_BLOCK_TEXT);
 
     // No conversation row — persona keeps the no-persistence guarantee.
     expect(countConversations()).toBe(before);
@@ -835,8 +814,7 @@ describe("runLeaf — persona path", () => {
 
     // Anonymous path is unchanged: minimal task prompt, no identity assembly,
     // no memory pipeline, no active-profile override.
-    expect(graphMemoryInstances).toBe(0);
-    expect(prepareMemoryCalls).toBe(0);
+    expect(embeddingCalls).toHaveLength(0);
     expect(lastSendCall?.options.systemPrompt).not.toContain(
       PERSONA_IDENTITY_PROMPT,
     );
@@ -867,8 +845,7 @@ describe("runLeaf — persona path", () => {
         PERSONA_IDENTITY_PROMPT,
       );
       // …but the memory pipeline never ran, so no private memory was injected.
-      expect(graphMemoryInstances).toBe(0);
-      expect(prepareMemoryCalls).toBe(0);
+      expect(embeddingCalls).toHaveLength(0);
       const messages = z
         .array(
           z.looseObject({
@@ -878,7 +855,7 @@ describe("runLeaf — persona path", () => {
           }),
         )
         .parse(lastSendCall?.messages);
-      expect(messages[0]?.content[0]?.text).not.toBe(MEMORY_BLOCK_TEXT);
+      expect(messages[0]?.content[0]?.text).not.toContain(MEMORY_BLOCK_TEXT);
     } finally {
     }
   });

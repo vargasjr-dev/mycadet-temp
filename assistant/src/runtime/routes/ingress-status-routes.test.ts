@@ -1,9 +1,13 @@
+import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+useTestEnv("IS_CLOUD");
 /**
  * Unit tests for the integrations_ingress_status route handler.
  *
  * The probe reads health and pairing responses over the test HTTP transport.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { TunnelRecord } from "@mycadet/service-contracts/ingress";
 import { z } from "zod";
@@ -16,9 +20,6 @@ let ingressConfig = {
   enabled: true,
   explicitlyDisabled: false,
   publicBaseUrl: "",
-  localGatewayTarget: "http://127.0.0.1:4000",
-  managedCallbacks: false,
-  success: true,
 };
 let tunnelManaged = false;
 let lastTunnel: TunnelRecord | null = null;
@@ -34,14 +35,6 @@ function probes() {
     .filter((c) => c.url.endsWith("/healthz"))
     .map((c) => c.url);
 }
-mock.module("../../daemon/handlers/config-ingress.js", () => ({
-  getIngressConfigResult: () => ingressConfig,
-  isTunnelManagedIngress: () => tunnelManaged,
-  loadPairingTunnelRecord: () => pairingTunnel,
-  // Mirrors the real selector: a pairing-only record wins over the last run.
-  loadRestartTunnelRecord: () => pairingTunnel ?? lastTunnel,
-  loadRecordedAssistantId: () => recordedAssistantId,
-}));
 
 import { ROUTES } from "./ingress-status-routes.js";
 
@@ -49,6 +42,20 @@ const route = ROUTES.find(
   (r) => r.operationId === "integrations_ingress_status",
 )!;
 
+const cloud = useCloudIdentity();
+async function readStatus() {
+  setConfig("ingress", {
+    enabled: ingressConfig.explicitlyDisabled
+      ? false
+      : ingressConfig.enabled || undefined,
+    publicBaseUrl: ingressConfig.publicBaseUrl,
+    publicBaseUrlManagedBy: tunnelManaged ? "tunnel" : undefined,
+    lastTunnel,
+    pairingTunnel,
+    assistantId: recordedAssistantId,
+  });
+  return route.handler({});
+}
 const TUNNEL_URL = "https://assistant-1.example.ts.net";
 const PAIRING_URL = "https://assistant-1.pairing.example.ts.net";
 
@@ -58,9 +65,6 @@ describe("integrations_ingress_status route", () => {
       enabled: true,
       explicitlyDisabled: false,
       publicBaseUrl: "",
-      localGatewayTarget: "http://127.0.0.1:4000",
-      managedCallbacks: false,
-      success: true,
     };
     tunnelManaged = false;
     lastTunnel = null;
@@ -92,21 +96,22 @@ describe("integrations_ingress_status route", () => {
   });
 
   test("reports unconfigured for a cloud-hosted assistant", async () => {
+    cloud();
+    process.env.IS_CLOUD = "true";
     ingressConfig = {
       ...ingressConfig,
       publicBaseUrl: "https://test-cloud.mycadet.ai/gateway/callbacks/a-1",
-      managedCallbacks: true,
     };
     lastTunnel = { provider: "tailscale", publicBaseUrl: TUNNEL_URL };
 
-    expect(await route.handler({})).toEqual({ state: "unconfigured" });
+    expect(await readStatus()).toEqual({ state: "unconfigured" });
     expect(probes()).toEqual([]);
   });
 
   test("reports unconfigured with no URL and no recorded tunnel", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: "" };
 
-    expect(await route.handler({})).toEqual({ state: "unconfigured" });
+    expect(await readStatus()).toEqual({ state: "unconfigured" });
     expect(probes()).toEqual([]);
   });
 
@@ -114,7 +119,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: "" };
     lastTunnel = { provider: "tailscale", publicBaseUrl: TUNNEL_URL };
 
-    expect(await route.handler({})).toEqual({
+    expect(await readStatus()).toEqual({
       state: "stopped",
       lastTunnel: { provider: "tailscale", publicBaseUrl: TUNNEL_URL },
     });
@@ -130,7 +135,7 @@ describe("integrations_ingress_status route", () => {
     };
     lastTunnel = { provider: "tailscale", publicBaseUrl: TUNNEL_URL };
 
-    expect(await route.handler({})).toEqual({
+    expect(await readStatus()).toEqual({
       state: "stopped",
       lastTunnel: { provider: "tailscale", publicBaseUrl: TUNNEL_URL },
     });
@@ -145,7 +150,7 @@ describe("integrations_ingress_status route", () => {
       publicBaseUrl: TUNNEL_URL,
     };
 
-    expect(await route.handler({})).toEqual({ state: "stopped" });
+    expect(await readStatus()).toEqual({ state: "stopped" });
     expect(probes()).toEqual([]);
   });
 
@@ -160,7 +165,7 @@ describe("integrations_ingress_status route", () => {
       publicBaseUrl: TUNNEL_URL,
     };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(probes()).toEqual([TUNNEL_URL + "/healthz"]);
@@ -170,7 +175,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     recordedAssistantId = "assistant-1";
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(TUNNEL_URL);
@@ -183,7 +188,7 @@ describe("integrations_ingress_status route", () => {
   test("an edge identity alone cannot establish a mismatch", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     edgeIdentity = { assistantId: "assistant-2" };
-    expect(await route.handler({})).toMatchObject({ state: "healthy" });
+    expect(await readStatus()).toMatchObject({ state: "healthy" });
     expect(probes()).toEqual([TUNNEL_URL + "/healthz"]);
   });
 
@@ -191,7 +196,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unreachable");
     expect(result.detail).toBe("HTTP 502");
@@ -203,7 +208,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     configStatus = 404;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unpairable");
     expect(result.detail).toBe("HTTP 404");
@@ -218,7 +223,7 @@ describe("integrations_ingress_status route", () => {
     lastTunnel = { provider: "tailscale", publicBaseUrl: TUNNEL_URL };
     configStatus = 404;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unpairable");
     expect(result.lastTunnel).toEqual({
@@ -235,7 +240,7 @@ describe("integrations_ingress_status route", () => {
       assistantName: "Other Assistant",
     };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("foreign");
     expect(result.servingAssistantName).toBe("Other Assistant");
@@ -247,7 +252,7 @@ describe("integrations_ingress_status route", () => {
     recordedAssistantId = "assistant-1";
     edgeIdentity = { assistantId: "assistant-2" };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("foreign");
     expect(result).not.toHaveProperty("servingAssistantName");
@@ -258,7 +263,7 @@ describe("integrations_ingress_status route", () => {
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unreachable");
     expect(result.lastTunnel).toEqual({
@@ -273,7 +278,7 @@ describe("integrations_ingress_status route", () => {
     recordedAssistantId = "assistant-1";
     edgeIdentity = { assistantId: "assistant-2" };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("foreign");
     expect(result.lastTunnel).toEqual({
@@ -287,7 +292,7 @@ describe("integrations_ingress_status route", () => {
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.lastTunnel).toEqual({
       provider: "ngrok",
@@ -303,7 +308,7 @@ describe("integrations_ingress_status route", () => {
     lastTunnel = { provider: "ngrok", publicBaseUrl: "https://old.ngrok.app" };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unreachable");
     expect(result).not.toHaveProperty("lastTunnel");
@@ -315,7 +320,7 @@ describe("integrations_ingress_status route", () => {
     recordedAssistantId = "assistant-1";
     edgeIdentity = { assistantId: "assistant-2" };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("foreign");
     expect(result).not.toHaveProperty("lastTunnel");
@@ -328,7 +333,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: "" };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
 
-    expect(await route.handler({})).toEqual({ state: "unconfigured" });
+    expect(await readStatus()).toEqual({ state: "unconfigured" });
     expect(probes()).toEqual([]);
   });
 
@@ -340,7 +345,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
 
-    expect(await route.handler({})).toEqual({ state: "unconfigured" });
+    expect(await readStatus()).toEqual({ state: "unconfigured" });
     expect(probes()).toEqual([]);
   });
 
@@ -348,7 +353,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result).not.toHaveProperty("lastTunnel");
@@ -369,7 +374,7 @@ describe("integrations_ingress_status route", () => {
     };
     recordedAssistantId = "assistant-1";
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
@@ -388,7 +393,7 @@ describe("integrations_ingress_status route", () => {
     };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unreachable");
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
@@ -410,7 +415,7 @@ describe("integrations_ingress_status route", () => {
     };
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
@@ -421,7 +426,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: "" };
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
@@ -435,7 +440,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
     expect(probes()).toEqual([PAIRING_URL + "/healthz"]);
@@ -449,7 +454,7 @@ describe("integrations_ingress_status route", () => {
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
     recordedAssistantId = "assistant-1";
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(PAIRING_URL);
@@ -465,7 +470,7 @@ describe("integrations_ingress_status route", () => {
     pairingTunnel = { provider: "tailscale", publicBaseUrl: PAIRING_URL };
     healthStatus = 502;
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("unreachable");
     expect(result.lastTunnel).toEqual({
@@ -478,7 +483,7 @@ describe("integrations_ingress_status route", () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: TUNNEL_URL };
     lastTunnel = { provider: "ngrok", publicBaseUrl: TUNNEL_URL };
 
-    const result = jsonObjectSchema.parse(await route.handler({}));
+    const result = jsonObjectSchema.parse(await readStatus());
 
     expect(result.state).toBe("healthy");
     expect(result.publicBaseUrl).toBe(TUNNEL_URL);
@@ -487,7 +492,7 @@ describe("integrations_ingress_status route", () => {
   test("treats a whitespace-only URL as no URL", async () => {
     ingressConfig = { ...ingressConfig, publicBaseUrl: "   " };
 
-    expect(await route.handler({})).toEqual({ state: "unconfigured" });
+    expect(await readStatus()).toEqual({ state: "unconfigured" });
     expect(probes()).toEqual([]);
   });
 });

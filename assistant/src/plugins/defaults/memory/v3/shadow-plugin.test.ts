@@ -19,11 +19,7 @@
  *     the section index via `renderCapabilityBody`, so the needle lane ranks
  *     them like any other page (they are no longer always-added to the pool).
  *
- * All heavy dependencies (config, flag resolver, conversation reads, v2 page
- * index + page store, the lane builders, orchestrate) are mocked BEFORE
- * importing the plugin so the module observes them at load time. A real
- * in-memory SQLite DB backs the write assertions via the
- * `memory_v3_selections` migration.
+ * Seed real page files and Qdrant responses. The orchestrator supplies scripted selections for the SQLite assertions.
  */
 import type { Database } from "bun:sqlite";
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
@@ -35,6 +31,7 @@ import {
   createJobTable,
   queuedJobs,
 } from "../../../../__tests__/helpers/memory-job-queue.js";
+import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { serveSkills } from "../../../../__tests__/helpers/skill-catalog.js";
 import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
@@ -43,6 +40,7 @@ import { MemoryV3GateSchema } from "../../../../config/schemas/memory-v3.js";
 import { setDbUnavailableForTesting } from "../../../../persistence/db-singleton.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
 import { stripOrphanedSurrogates } from "../../../../util/unicode.js";
+import { invalidatePageIndex } from "../substrate/page-index.js";
 import type { orchestrate, OrchestrateResult } from "./orchestrate.js";
 import {
   ensureMemoryV3InjectedSectionsSchema,
@@ -98,17 +96,35 @@ let shadowMockActive = false;
 let liveEnabled = false;
 let memoryEnabled = true;
 let learnedEdgesCap = 0;
-// Synthetic real concept pages (modifiedAt > 0) appended to the mocked page
-// index so a test can cross the v3 full-profile page threshold; 0 → sparse
-// corpus, lean profile.
-let extraRealConceptPages = 0;
-// Mutable mocked config knob (orchestrate-only) for asserting per-turn tuning
+function seedFullCorpus() {
+  for (let i = 0; i < MEMORY_V3_FULL_PROFILE_MIN_PAGES; i++) {
+    seedConceptPage("seed-" + i, "seed " + i);
+  }
+  invalidatePageIndex();
+}
+useQdrantRequests({
+  collectionExists: () => {
+    ensureCollectionCalls++;
+    if (ensureCollectionThrows) {
+      throw new Error("qdrant unavailable");
+    }
+    return { exists: false };
+  },
+  createCollection: () => true,
+  createPayloadIndex: () => true,
+  updateCollection: () => true,
+  scroll: () => ({
+    points: holdDenseReadsSlot ? [{ id: "1", payload: {} }] : [],
+    next_page_offset: null,
+  }),
+});
+// Mutable test config knob (orchestrate-only) for asserting per-turn tuning
 // re-resolution from a live config edit.
 let selectorEnabledCfg = false;
 // Mutable `memory.v3.gate.enabled` config kill-switch carried by the mocked
 // config (default on, mirroring the schema default).
 let gateEnabledCfg = true;
-// Mutable `memory.v3.rareTerm.enabled` switch carried by the mocked config
+// Mutable `memory.v3.rareTerm.enabled` switch carried by the test config
 // (default on, mirroring the schema default).
 let rareTermEnabledCfg = true;
 // Mutable `memory.v3.poolLog.captureInput` opt-in carried by the mocked
@@ -120,7 +136,7 @@ let messages: Array<{
   metadata?: string | null;
 }> = [];
 
-// Schema defaults for `memory.v3.gate` (the tuning the mocked config carries
+// Schema defaults for `memory.v3.gate` (the tuning the test config carries
 // and the gate-config threading test asserts against). Includes the default-on
 // `enabled` kill-switch that `observeTurn` threads through to orchestrate.
 const GATE_DEFAULTS = MemoryV3GateSchema.parse({});
@@ -271,83 +287,7 @@ function seedMemoryConfig(): void {
 
 // ─── module mocks (installed before the plugin import) ──────────────────────
 
-mock.module("../substrate/page-index.js", () => ({
-  getPageIndex: async () => ({
-    entries: [
-      {
-        slug: "page-1",
-        id: 1,
-        summary: "",
-        edges: [],
-        leaves: [],
-        modifiedAt: 0,
-        freshAt: null,
-      },
-      {
-        slug: "page-2",
-        id: 2,
-        summary: "",
-        edges: [],
-        leaves: [],
-        modifiedAt: 0,
-        freshAt: null,
-      },
-      // A synthetic capability row — same shape the v2 page index appends for
-      // skills/CLI commands. `initLanes` must route it through the capability
-      // resolver, not an on-disk read.
-      {
-        slug: CAPABILITY_SLUG,
-        id: 3,
-        summary: "",
-        edges: [],
-        leaves: [],
-        modifiedAt: 0,
-        freshAt: null,
-      },
-      // Extra real concept rows (modifiedAt > 0) a test can request to cross the
-      // v3 full-profile page threshold; default 0 keeps the corpus sparse (lean).
-      ...Array.from({ length: extraRealConceptPages }, (_, i) => ({
-        slug: `concepts/seed-${i}`,
-        id: 100 + i,
-        summary: "",
-        edges: [],
-        leaves: [],
-        modifiedAt: 1,
-        freshAt: 1,
-      })),
-    ],
-    bySlug: new Map(),
-  }),
-}));
-
 // `pageContent` (live mode) reads the full page via `readPage`/`renderPageContent`.
-
-mock.module("./section-dense-store.js", () => ({
-  ...realSectionDenseStore,
-  ensureSectionCollection: async (
-    ...args: Parameters<typeof realSectionDenseStore.ensureSectionCollection>
-  ) => {
-    if (!shadowMockActive) {
-      return realSectionDenseStore.ensureSectionCollection(...args);
-    }
-    ensureCollectionCalls++;
-    if (ensureCollectionThrows) {
-      throw new Error("qdrant unavailable");
-    }
-  },
-  holdSectionDenseReadsUntilRebuilt: async (onRebuildPending?: () => void) => {
-    if (!shadowMockActive) {
-      return realSectionDenseStore.holdSectionDenseReadsUntilRebuilt(
-        onRebuildPending,
-      );
-    }
-    // The store kicks the rebuild through the callback lane init registers.
-    if (holdDenseReadsSlot) {
-      onRebuildPending?.();
-    }
-    return holdDenseReadsSlot;
-  },
-}));
 
 // Captured after the substrate mocks above: orchestrate reaches
 // `capabilities.ts`, whose default resolvers bind the skill and CLI stores
@@ -488,7 +428,14 @@ beforeEach(() => {
   memoryEnabled = true;
 
   learnedEdgesCap = 0;
-  extraRealConceptPages = 0;
+  for (let i = 0; i < MEMORY_V3_FULL_PROFILE_MIN_PAGES; i++) {
+    rmSync(join(getWorkspaceDir(), "memory", "concepts", "seed-" + i + ".md"), {
+      force: true,
+    });
+  }
+  invalidatePageIndex();
+  realSectionDenseStore._resetSectionDenseStoreForTests();
+  getSqlite().exec("DELETE FROM memory_checkpoints");
   for (const slug of [
     "page-1",
     "page-2",
@@ -1279,7 +1226,7 @@ describe("memory-v3 engine", () => {
     learnedEdgesCap = 6;
     // The learned lane lives in the full profile, which a sparse corpus never
     // reaches — seed enough real concept pages to cross the page threshold.
-    extraRealConceptPages = MEMORY_V3_FULL_PROFILE_MIN_PAGES;
+    seedFullCorpus();
 
     await observeTurn("conv-1", 0);
 
@@ -1290,7 +1237,7 @@ describe("memory-v3 engine", () => {
 
   test("re-resolves per-turn tuning from current config without a lane rebuild", async () => {
     // Established corpus so the configured knobs (not the lean profile) apply.
-    extraRealConceptPages = MEMORY_V3_FULL_PROFILE_MIN_PAGES;
+    seedFullCorpus();
     selectorEnabledCfg = false;
     await observeTurn("conv-1", 0);
     const firstDeps = orchestrateSpy.mock.calls[0]![1];
@@ -1323,7 +1270,7 @@ describe("memory-v3 engine", () => {
   });
 
   test("rareTerm enabled (default) with the selector on → threads the lane tuning into orchestrate", async () => {
-    extraRealConceptPages = MEMORY_V3_FULL_PROFILE_MIN_PAGES;
+    seedFullCorpus();
     selectorEnabledCfg = true;
     await observeTurn("conv-1", 0);
 
@@ -1338,7 +1285,7 @@ describe("memory-v3 engine", () => {
   });
 
   test("rareTerm.enabled:false → the lane threads nothing even with the selector on", async () => {
-    extraRealConceptPages = MEMORY_V3_FULL_PROFILE_MIN_PAGES;
+    seedFullCorpus();
     selectorEnabledCfg = true;
     rareTermEnabledCfg = false;
     await observeTurn("conv-1", 0);
@@ -1359,7 +1306,7 @@ describe("memory-v3 engine", () => {
   });
 
   test("rareTerm follows the configured selector per turn on an established corpus", async () => {
-    extraRealConceptPages = MEMORY_V3_FULL_PROFILE_MIN_PAGES;
+    seedFullCorpus();
     selectorEnabledCfg = false;
     await observeTurn("conv-1", 0);
     const offDeps = orchestrateSpy.mock.calls[0]![1];

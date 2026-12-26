@@ -13,15 +13,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
@@ -88,78 +80,17 @@ captureLogs((level, args) => {
   }
 });
 
-// --- Proxy session mocks ---
-let mockActiveSession: { id: string; conversationId: string } | undefined;
-let getOrStartSessionCalls: {
-  conversationId: string;
-  credentialIds: string[];
-}[] = [];
-let getSessionEnvCalls: string[] = [];
-
-const MOCK_SESSION_ID = "mock-proxy-session-id";
-const MOCK_PROXY_PORT = 9876;
-
-mock.module("../network/script-proxy/index.js", () => ({
-  getOrStartSession: async (
-    conversationId: string,
-    credentialIds: string[],
-  ) => {
-    getOrStartSessionCalls.push({ conversationId, credentialIds });
-    if (
-      mockActiveSession &&
-      mockActiveSession.conversationId === conversationId
-    ) {
-      return {
-        session: {
-          id: mockActiveSession.id,
-          conversationId,
-          credentialIds,
-          status: "active",
-          createdAt: new Date(),
-          port: MOCK_PROXY_PORT,
-        },
-        created: false,
-      };
-    }
-    return {
-      session: {
-        id: MOCK_SESSION_ID,
-        conversationId,
-        credentialIds,
-        status: "active",
-        createdAt: new Date(),
-        port: MOCK_PROXY_PORT,
-      },
-      created: true,
-    };
-  },
-  getActiveSession: (conversationId: string) => {
-    if (
-      mockActiveSession &&
-      mockActiveSession.conversationId === conversationId
-    ) {
-      return mockActiveSession;
-    }
-    return undefined;
-  },
-  getSessionEnv: (sessionId: string) => {
-    getSessionEnvCalls.push(sessionId);
-    return {
-      HTTP_PROXY: `http://127.0.0.1:${MOCK_PROXY_PORT}`,
-      HTTPS_PROXY: `http://127.0.0.1:${MOCK_PROXY_PORT}`,
-      NO_PROXY: "localhost,127.0.0.1,::1",
-      NODE_EXTRA_CA_CERTS: "/tmp/test-data/proxy-ca/ca.pem",
-    };
-  },
-  ensureLocalCA: async () => {},
-  issueLeafCert: async () => ({ cert: "", key: "" }),
-  getCAPath: () => "/tmp/test-data/proxy-ca/ca.pem",
-  getSessionsForConversation: () => [],
-  stopAllSessions: async () => {},
-}));
-
-// ---------------------------------------------------------------------------
-// Singleton mocks — must precede the tool import so bun's module mock applies.
+import {
+  getOrStartSession,
+  getSessionEnv,
+  getSessionsForConversation,
+  stopAllSessions,
+} from "../network/script-proxy/session-manager.js";
+function sessions() {
+  return getSessionsForConversation("test-conv");
+}
+afterEach(stopAllSessions);
+// Shell configuration and lifecycle events.
 // ---------------------------------------------------------------------------
 
 // The shell tool reads only `timeouts.shell{Default,Max}TimeoutSec`; seed the
@@ -772,9 +703,6 @@ describe("shell credentials and proxy sessions", () => {
 
   beforeEach(() => {
     _resetCredentialMetadataCacheForTests();
-    getOrStartSessionCalls = [];
-    getSessionEnvCalls = [];
-    mockActiveSession = undefined;
   });
 
   describe("shell tool credential ref resolution", () => {
@@ -802,8 +730,8 @@ describe("shell credentials and proxy sessions", () => {
       );
 
       // Should have called getOrStartSession with the resolved UUID
-      expect(getOrStartSessionCalls).toHaveLength(1);
-      const callArgs = getOrStartSessionCalls[0];
+      expect(sessions()).toHaveLength(1);
+      const callArgs = sessions()[0];
       expect(callArgs.credentialIds).toEqual([meta.credentialId]);
     });
 
@@ -822,8 +750,8 @@ describe("shell credentials and proxy sessions", () => {
         ctx,
       );
 
-      expect(getOrStartSessionCalls).toHaveLength(1);
-      const callArgs = getOrStartSessionCalls[0];
+      expect(sessions()).toHaveLength(1);
+      const callArgs = sessions()[0];
       expect(callArgs.credentialIds).toEqual([meta.credentialId]);
     });
 
@@ -842,7 +770,7 @@ describe("shell credentials and proxy sessions", () => {
       expect(result.content).toContain("unknown credential reference");
       expect(result.content).toContain("nonexistent/key");
       // Conversation should NOT have been created
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
     });
 
     test("mixed known+unknown refs fails fast (no partial execution)", async () => {
@@ -863,7 +791,7 @@ describe("shell credentials and proxy sessions", () => {
       expect(result.isError).toBe(true);
       expect(result.content).toContain("unknown credential reference");
       expect(result.content).toContain("unknown/ref");
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
     });
 
     test("duplicate refs are deduped", async () => {
@@ -881,8 +809,8 @@ describe("shell credentials and proxy sessions", () => {
         ctx,
       );
 
-      expect(getOrStartSessionCalls).toHaveLength(1);
-      const callArgs = getOrStartSessionCalls[0];
+      expect(sessions()).toHaveLength(1);
+      const callArgs = sessions()[0];
       // Should be deduped to a single UUID
       expect(callArgs.credentialIds).toEqual([meta.credentialId]);
     });
@@ -901,7 +829,7 @@ describe("shell credentials and proxy sessions", () => {
 
       // Should not fail — credential resolution only happens in proxied mode
       expect(result.isError).toBeFalsy();
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
     });
 
     test("credential with allowedTools excluding bash is denied for proxied shell", async () => {
@@ -931,7 +859,7 @@ describe("shell credentials and proxy sessions", () => {
       expect(result.content).toContain("credential tool policy denied");
       expect(result.content).toContain("not bash");
       // Must not call getOrStartSession — policy denial happens before session creation
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
     });
 
     test("credential with allowedTools including bash starts proxied session", async () => {
@@ -958,8 +886,8 @@ describe("shell credentials and proxy sessions", () => {
       );
 
       // Session should be created with the resolved credential ID
-      expect(getOrStartSessionCalls).toHaveLength(1);
-      const callArgs = getOrStartSessionCalls[0];
+      expect(sessions()).toHaveLength(1);
+      const callArgs = sessions()[0];
       expect(callArgs.credentialIds).toEqual([meta.credentialId]);
     });
 
@@ -986,7 +914,7 @@ describe("shell credentials and proxy sessions", () => {
       expect(result.content).toContain("denied_svc/token");
       expect(result.content).toContain("not bash");
       // Must not call getOrStartSession — even one denied credential blocks the whole command
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
     });
   });
 
@@ -1026,7 +954,7 @@ describe("shell credentials and proxy sessions", () => {
       const result = await shellTool.execute({ command: "echo hello" }, ctx);
 
       expect(result.isError).toBe(false);
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
 
       const lastCall = spawnCalls[spawnCalls.length - 1];
       expect(lastCall.env?.HTTP_PROXY).toBeUndefined();
@@ -1040,7 +968,7 @@ describe("shell credentials and proxy sessions", () => {
       );
 
       expect(result.isError).toBe(false);
-      expect(getOrStartSessionCalls).toHaveLength(0);
+      expect(sessions()).toHaveLength(0);
 
       const lastCall = spawnCalls[spawnCalls.length - 1];
       expect(lastCall.env?.HTTP_PROXY).toBeUndefined();
@@ -1062,35 +990,17 @@ describe("shell credentials and proxy sessions", () => {
       expect(result.isError).toBe(false);
 
       // Conversation acquired via getOrStartSession
-      expect(getOrStartSessionCalls).toHaveLength(1);
-      expect(getOrStartSessionCalls[0].conversationId).toBe("test-conv");
-      expect(getOrStartSessionCalls[0].credentialIds).toEqual([
-        meta.credentialId,
-      ]);
+      expect(sessions()).toHaveLength(1);
+      expect(sessions()[0].conversationId).toBe("test-conv");
+      expect(sessions()[0].credentialIds).toEqual([meta.credentialId]);
 
-      // Env injection
-      const lastCall = spawnCalls[spawnCalls.length - 1];
-      expect(lastCall.env?.HTTP_PROXY).toBe(
-        `http://127.0.0.1:${MOCK_PROXY_PORT}`,
-      );
-      expect(lastCall.env?.HTTPS_PROXY).toBe(
-        `http://127.0.0.1:${MOCK_PROXY_PORT}`,
-      );
-      expect(lastCall.env?.NO_PROXY).toBe("localhost,127.0.0.1,::1");
-      expect(lastCall.env?.NODE_EXTRA_CA_CERTS).toBe(
-        "/tmp/test-data/proxy-ca/ca.pem",
-      );
-
-      // Conversation is NOT stopped after command — idle timer handles cleanup
-      expect(getSessionEnvCalls).toHaveLength(1);
-      expect(getSessionEnvCalls[0]).toBe(MOCK_SESSION_ID);
+      const [active] = sessions();
+      expect(active.status).toBe("active");
+      expect(spawnCalls.at(-1)?.env).toMatchObject(getSessionEnv(active.id));
     });
 
     test("proxied mode reuses existing active session", async () => {
-      mockActiveSession = {
-        id: "existing-session-id",
-        conversationId: "test-conv",
-      };
+      const { session } = await getOrStartSession("test-conv", []);
 
       const result = await shellTool.execute(
         { command: "echo reuse", network_mode: "proxied" },
@@ -1099,14 +1009,7 @@ describe("shell credentials and proxy sessions", () => {
 
       expect(result.isError).toBe(false);
 
-      // getOrStartSession is still called — it internally returns the existing session
-      expect(getOrStartSessionCalls).toHaveLength(1);
-
-      // Should get env from existing session
-      expect(getSessionEnvCalls).toHaveLength(1);
-      expect(getSessionEnvCalls[0]).toBe("existing-session-id");
-
-      // Should still inject proxy env
+      expect(sessions().map((s) => s.id)).toEqual([session.id]);
       const lastCall = spawnCalls[spawnCalls.length - 1];
       expect(lastCall.env?.HTTP_PROXY).toBeDefined();
     });
@@ -1214,13 +1117,13 @@ describe("Shell tool input validation", () => {
     // When network_mode is not specified, it should default to 'off'.
     // Verify by checking that the proxy session is never started — the
     // observable effect of network_mode defaulting to 'off'.
-    getOrStartSessionCalls = [];
+
     const result = await shellTool.execute(
       { command: "echo network_default", reason: "testing" },
       baseContext,
     );
     expect(result.isError).toBe(false);
-    expect(getOrStartSessionCalls).toHaveLength(0);
+    expect(sessions()).toHaveLength(0);
   });
 
   test("tool definition includes required schema fields", () => {
