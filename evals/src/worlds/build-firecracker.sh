@@ -23,14 +23,13 @@ images+=(busybox:latest ollama/ollama:latest)
 for image in "${images[@]}"; do docker pull "$image"; done
 docker save "${images[@]}" | gzip -1 > "$work/root/images.tar.gz"
 
-models=$(bun -e 'import { profiles } from "./evals/src/profile.ts"; console.log(profiles.map(p => p.model).join(" "))')
-read -ra tags <<< "$models"
+model=$(bun -e 'import { qwen } from "./evals/src/profile.ts"; console.log(qwen.model)')
 docker run --rm --entrypoint sh ollama/ollama -ec '
   ollama serve >&2 &
   for i in $(seq 30); do ollama list >/dev/null && break; sleep 1; done
-  for model in "$@"; do ollama pull "$model" >&2; done
+  ollama pull "$1" >&2
   tar -C /root/.ollama/models -cf - .
-' sh "${tags[@]}" > "$work/root/models.tar"
+' sh "$model" > "$work/root/models.tar"
 
 mkfs.ext4 -d "$work/root" -F "$work/cadet-evals.ext4" 48G
 mv "$work/cadet-evals.ext4" "$worlds/cadet-evals.ext4"

@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 
 import { gradeReply } from "./grading.js";
-import type { CadetProfile } from "./profile.js";
+import { qwen } from "./profile.js";
 import type { Scenario } from "./scenarios.js";
 
 const exec = promisify(execFile);
@@ -16,13 +16,12 @@ const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
 export interface World {
   name: string;
-  run(scenario: Scenario, profile: CadetProfile): Promise<Evidence>;
+  run(scenario: Scenario): Promise<Evidence>;
 }
 
 export async function runTrial(
   { rubric, ...scenario }: Scenario,
   world: World,
-  profile: CadetProfile,
   directory: string,
 ) {
   let grade: ReturnType<typeof gradeReply> | undefined;
@@ -30,11 +29,11 @@ export async function runTrial(
   const metadata = {
     world: world.name,
     scenario,
-    profile: { id: profile.id, model: profile.model },
+    profile: { id: qwen.id, model: qwen.model },
     startedAt: new Date(),
   };
   try {
-    evidence = await world.run(scenario, profile);
+    evidence = await world.run(scenario);
     if (evidence.error !== undefined) throw new Error(evidence.error);
     if (!evidence.receipt?.accepted || !evidence.events.length)
       throw new Error("Missing trial evidence");
@@ -84,13 +83,10 @@ export const evidenceSchema = z.object({
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
 
-export async function execute(
-  scenario: Scenario,
-  profile: CadetProfile,
-): Promise<Evidence> {
+export async function execute(scenario: Scenario): Promise<Evidence> {
   const evidence: Evidence = { events: [] };
   try {
-    await runCadet(scenario, profile, evidence);
+    await runCadet(scenario, evidence);
   } catch (error) {
     // Return the partial trace even if the guest cannot finish the trial.
     evidence.error = error instanceof Error ? error.message : String(error);
@@ -98,13 +94,9 @@ export async function execute(
   return evidence;
 }
 
-async function runCadet(
-  scenario: Scenario,
-  profile: CadetProfile,
-  evidence: Evidence,
-) {
+async function runCadet(scenario: Scenario, evidence: Evidence) {
   await using cleanup = new AsyncDisposableStack();
-  const hatchArgs = await profile.setup(cleanup);
+  const hatchArgs = await qwen.setup(cleanup);
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
   // A fresh home isolates the CLI's active assistant, credentials and config.
@@ -139,16 +131,16 @@ async function runCadet(
     await inference(
       "profiles",
       "create",
-      profile.id,
+      qwen.id,
       "--provider",
       "ollama",
       "--model",
-      profile.model,
+      qwen.model,
       "--allow-unlisted",
       "--connection",
       "eval-ollama",
     );
-    await inference("profiles", "active", profile.id);
+    await inference("profiles", "active", qwen.id);
 
     const scope = [name, "--conversation-key", scenario.id, "--json"];
     const receipt = receiptSchema.parse(

@@ -12,12 +12,12 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import type { World } from "../trial.js";
-import { collect, encodeRequest } from "./guest.js";
+import { collect } from "./guest.js";
 
 const exec = promisify(execFile);
 export const firecracker: World = {
   name: "firecracker",
-  async run(scenario, profile) {
+  async run(scenario) {
     const kernel =
       process.env.FIRECRACKER_KERNEL || join(import.meta.dir, "vmlinux");
     const rootfs =
@@ -38,7 +38,10 @@ export const firecracker: World = {
         rootfs,
         root,
       ]);
-      await writeFile(exchange, encodeRequest(scenario, profile) + "\n");
+      await writeFile(
+        exchange,
+        Buffer.from(JSON.stringify(scenario)).toString("base64") + "\n",
+      );
       await truncate(exchange, 32 * 1024 * 1024);
       const config = {
         "boot-source": {
@@ -73,7 +76,7 @@ export const firecracker: World = {
       const end = output.indexOf(10);
       if (end === -1)
         throw new Error("Firecracker returned an incomplete record");
-      return collect(output.toString("utf8", 0, end), scenario, profile);
+      return collect(output.toString("utf8", 0, end), scenario);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
