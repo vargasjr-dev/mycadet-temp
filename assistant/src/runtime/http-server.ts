@@ -54,11 +54,6 @@ import {
   validateTwilioWebhook,
 } from "./middleware/twilio-validation.js";
 import {
-  handleGetAudio,
-  ROUTES as AUDIO_ROUTES,
-} from "./routes/audio-routes.js";
-import { RouteError } from "./routes/errors.js";
-import {
   dbMigrationUnavailableResponse,
   handleHealth,
   handleReadyz,
@@ -523,38 +518,14 @@ export class RuntimeHttpServer {
       return twilioResponse;
     }
 
-    // Audio serving endpoint — before auth check because Twilio
-    // fetches these URLs directly (isPublic route, ATL-314).
-    const audioMatch = path.match(/^\/v1\/audio\/([^/]+)$/);
-    if (audioMatch && req.method === "GET") {
-      const audioDef = AUDIO_ROUTES.find((r) => r.operationId === "audio_get")!;
-      const args = { pathParams: { audioId: audioMatch[1] } };
-      try {
-        const result = handleGetAudio(args);
-        const headers =
-          typeof audioDef.responseHeaders === "function"
-            ? audioDef.responseHeaders(args)
-            : audioDef.responseHeaders;
-        if (result instanceof ReadableStream) {
-          return new Response(result, {
-            headers,
-          });
-        }
-        const body =
-          result.buffer instanceof ArrayBuffer
-            ? new Uint8Array(
-                result.buffer,
-                result.byteOffset,
-                result.byteLength,
-              )
-            : result.slice();
-        return new Response(body, { headers });
-      } catch (err) {
-        if (err instanceof RouteError) {
-          return httpError(err.code, err.message, err.statusCode, err.details);
-        }
-        throw err;
-      }
+    // Matching also accepts unversioned paths and trailing slashes. Only
+    // the canonical versioned URL may omit the forwarded identity.
+    if (
+      match?.route.isPublic &&
+      path.startsWith("/v1/") &&
+      !path.endsWith("/")
+    ) {
+      return dispatchRoute(match, req, url, null);
     }
 
     const authResult = authenticateRequest(req);
