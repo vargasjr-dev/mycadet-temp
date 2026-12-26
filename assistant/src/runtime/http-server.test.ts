@@ -18,6 +18,7 @@ import {
 import { z } from "zod";
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { resolveLocalTrustVerdict } from "../__tests__/helpers/channel-test-adapter.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
@@ -2307,6 +2308,16 @@ test("self-hosted containers cannot stream", async () => {
 });
 
 describe("WebSocket routing through the shared runtime upgrade", () => {
+  const requestLogs: unknown[] = [];
+  captureLogs((level, args, moduleName) => {
+    if (moduleName === "http-request") {
+      requestLogs.push({ level, message: args[1] });
+    }
+  });
+  beforeEach(() => {
+    requestLogs.length = 0;
+  });
+
   let listener: Awaited<ReturnType<typeof startTestRuntime>>;
   beforeEach(async () => {
     listener = await startTestRuntime();
@@ -2342,6 +2353,14 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
       "calls/media-stream?callSessionId=s%26id%3D1",
     );
     expect(response).toBeUndefined();
+    expect(requestLogs).toEqual([
+      {
+        level: "info",
+        message: expect.stringContaining(
+          "GET /v1/calls/media-stream -> ws-upgrade",
+        ),
+      },
+    ]);
     expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
       data: { wsType: "media-stream", callSessionId: "s&id=1" },
     });

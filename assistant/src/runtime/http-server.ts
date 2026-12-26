@@ -28,7 +28,6 @@ import {
 import { getErrorCode } from "../util/error-details.js";
 import { getLogger } from "../util/logger.js";
 import { dispatchRoute, matchRoute } from "./http-router.js";
-import { withRequestLogging } from "./middleware/request-logger.js";
 import { handleHealth, handleReadyz } from "./routes/identity-routes.js";
 import type { AllWebSocketData } from "./routes/websocket-routes.js";
 
@@ -401,15 +400,7 @@ export class RuntimeHttpServer {
       !!this.server &&
       req.headers.get("upgrade")?.toLowerCase() === "websocket";
     const match = matchRoute(req.method, endpoint, websocket);
-    const meta =
-      versioned && match && "route" in match && match.route.logging
-        ? { counterKey: match.route.operationId, config: match.route.logging }
-        : undefined;
-    return withRequestLogging(
-      req,
-      () => dispatchRoute(match, req, url, this.server),
-      meta,
-    );
+    return dispatchRoute(match, req, url, this.server);
   }
 }
 
