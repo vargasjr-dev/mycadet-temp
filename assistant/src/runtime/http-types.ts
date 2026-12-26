@@ -4,10 +4,6 @@
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
 import type { AssistantEvent } from "../api/index.js";
-import type {
-  ConversationMessage,
-  ConversationMessageAttachment,
-} from "../api/responses/conversation-message.js";
 import type { InterfaceId } from "../channels/types.js";
 import type { LLMCallSite } from "../config/schemas/llm.js";
 import type { Conversation } from "../daemon/conversation.js";
@@ -147,21 +143,3 @@ export interface SendMessageDeps {
     filePath?: string;
   }>;
 }
-
-export interface RuntimeHttpServerOptions {
-  port?: number;
-}
-
-/**
- * Structured attachment metadata returned on a history row. Canonical wire
- * shape lives in `@mycadet/assistant-api`; aliased here so route modules can
- * keep importing the runtime-local name.
- */
-export type RuntimeAttachmentMetadata = ConversationMessageAttachment;
-
-/**
- * The daemon's history-row payload. Canonical wire contract lives in
- * `@mycadet/assistant-api` (`responses/conversation-message.ts`) so the
- * producer and every consumer (web, CLI, evals) derive from one source.
- */
-export type RuntimeMessagePayload = ConversationMessage;

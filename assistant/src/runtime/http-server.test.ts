@@ -279,8 +279,8 @@ describe("standalone approval endpoints — HTTP layer", () => {
     conversationId = "conv-1",
   ): Promise<void> {
     registry.register(conversationId, session);
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   }
 
@@ -1070,10 +1070,8 @@ describe("conversation lineage in HTTP reads", () => {
   }
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({
-      port: 0,
-    });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
   }
 
   function url(pathname: string): string {
@@ -1096,10 +1094,9 @@ describe("Runtime attachment metadata", () => {
     db.run("DELETE FROM conversations");
     db.run("DELETE FROM conversation_keys");
 
-    // Use a random port to avoid conflicts
-    port = 17000 + Math.floor(Math.random() * 1000);
-    server = new RuntimeHttpServer({ port });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
+    port = server.actualPort;
   });
 
   afterEach(async () => {
@@ -1340,11 +1337,9 @@ describe("WhatsApp channel ingress attachment resolution", () => {
     ensureWhatsAppContact();
     noopProcessMessage.mockClear();
 
-    ingressPort = 18000 + Math.floor(Math.random() * 1000);
-    ingressServer = new RuntimeHttpServer({
-      port: ingressPort,
-    });
-    await ingressServer.start();
+    ingressServer = new RuntimeHttpServer();
+    await ingressServer.start(0);
+    ingressPort = ingressServer.actualPort;
   });
 
   afterEach(async () => {
@@ -1684,10 +1679,8 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     conversations = spyOn(store, "getOrCreateConversation").mockImplementation(
       async () => conversationFactory(),
     );
-    server = new RuntimeHttpServer({
-      port: 0,
-    });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   }
 
@@ -2314,9 +2307,8 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
   const originalPlatform = process.env.IS_CLOUD;
 
   beforeEach(async () => {
-    const port = 0;
-    server = new RuntimeHttpServer({ port });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     baseUrl = `127.0.0.1:${server.actualPort}`;
     process.env.IS_CLOUD = "true";
   });
@@ -2381,9 +2373,9 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream", async () => {
   const originalPlatform = process.env.IS_CLOUD;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const server = new RuntimeHttpServer({ port: 0 });
+  const server = new RuntimeHttpServer();
   try {
-    await server.start();
+    await server.start(0);
     process.env.IS_CLOUD = "false";
     process.env.IS_CONTAINERIZED = "true";
     const baseUrl = `127.0.0.1:${server.actualPort}`;
@@ -2407,19 +2399,27 @@ test("self-hosted containers cannot stream", async () => {
 });
 
 describe("Live voice through the shared runtime upgrade", () => {
+  let runtime: RuntimeHttpServer;
+  beforeEach(async () => {
+    runtime = new RuntimeHttpServer();
+    await runtime.start(0);
+  });
+  afterEach(async () => {
+    await runtime.stop();
+  });
+
   function upgrade(
     identity: Record<string, string>,
     guardianPrincipalId?: string,
   ) {
-    const runtime = new RuntimeHttpServer();
-    const server = {
-      requestIP: () => ({
-        address: "127.0.0.1",
-        family: "IPv4" as const,
-        port: 0,
-      }),
-      upgrade: mock(() => true),
-    };
+    const server = runtime["server"];
+    assert(server);
+    spyOn(server, "requestIP").mockReturnValue({
+      address: "127.0.0.1",
+      family: "IPv4",
+      port: 0,
+    });
+    spyOn(server, "upgrade").mockReturnValue(true);
     const query = new URLSearchParams();
     if (guardianPrincipalId !== undefined) {
       query.set("guardianPrincipalId", guardianPrincipalId);
@@ -2490,8 +2490,8 @@ describe("GET /pages/:appId enforces its route policy", () => {
       join(appDir, "dist", "index.html"),
       '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
     );
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   });
 

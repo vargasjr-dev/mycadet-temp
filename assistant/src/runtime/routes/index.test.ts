@@ -288,8 +288,8 @@ describe("POST /v1/conversations/fork", () => {
   });
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
   }
 
   function clearTables(): void {
@@ -433,10 +433,8 @@ describe("GET /v1/conversations includes source discriminator", () => {
   }
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({
-      port: 0,
-    });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
   }
 
   function url(pathname: string): string {

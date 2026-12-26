@@ -20,8 +20,8 @@ import { slackEmojiCharacter } from "@mycadet/slack-text";
 import type { Button, KnownBlock } from "@slack/types";
 
 import type { AssistantActivityPhase } from "../../../api/index.js";
+import type { ConversationMessageAttachment } from "../../../api/responses/conversation-message.js";
 import { getAttachmentContent } from "../../../persistence/attachments-store.js";
-import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
 import { getLogger } from "../../../util/logger.js";
 import {
   appendSlackStream,
@@ -533,7 +533,7 @@ export type SlackAttachmentResult = {
  */
 export async function sendSlackAttachments(
   channelId: string,
-  attachments: RuntimeAttachmentMetadata[],
+  attachments: ConversationMessageAttachment[],
   threadTs?: string,
 ): Promise<SlackAttachmentResult> {
   const failures: string[] = [];

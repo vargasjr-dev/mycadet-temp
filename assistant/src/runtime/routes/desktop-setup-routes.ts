@@ -14,7 +14,8 @@ const statusSchema = z.object({
 });
 
 // POST and its wire schema support released clients; both methods only read readiness.
-export const ROUTES: RouteDefinition[] = ["GET", "POST"].map((method) => ({
+const methods: RouteDefinition["method"][] = ["GET", "POST"];
+export const ROUTES: RouteDefinition[] = methods.map((method) => ({
   operationId:
     method === "GET" ? "desktop_setup_status" : "desktop_setup_install",
   endpoint: "desktop/setup",

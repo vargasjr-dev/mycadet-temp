@@ -24,7 +24,7 @@ import { getDb } from "../../persistence/db-connection.js";
 import { oauthConnections } from "../../persistence/schema/oauth.js";
 import { resolveScopeProfile } from "../auth/scopes.js";
 import type { AuthContext } from "../auth/types.js";
-import { routeDefinitionsToHTTPRoutes } from "./http-adapter.js";
+import { handleHttpRoute } from "./http-adapter.js";
 import type { RouteHandlerArgs } from "./types.js";
 
 let captured:
@@ -59,7 +59,6 @@ function account(provider: string, email: string, token: string) {
 }
 afterEach(() => restore());
 const { handleOAuthProxy, ROUTES } = await import("./oauth-proxy-routes.js");
-const HTTP_ROUTES = routeDefinitionsToHTTPRoutes(ROUTES);
 
 // ── Harness ─────────────────────────────────────────────────────────────────
 
@@ -113,7 +112,7 @@ async function callProxy(params: {
     init,
   );
 
-  const httpRoute = HTTP_ROUTES.find((route) => route.method === method);
+  const httpRoute = ROUTES.find((route) => route.method === method);
   if (!httpRoute) {
     throw new Error(`No proxy route registered for ${method}`);
   }
@@ -123,10 +122,9 @@ async function callProxy(params: {
   const url = new URL(req.url);
   const pieces = url.pathname.split("/");
 
-  return await httpRoute.handler({
+  return await handleHttpRoute(httpRoute, {
     req,
     url,
-    // The proxy handler never touches `server`.
     authContext: buildAuthContext(params.subject ?? SUBJECT),
     params: {
       provider: decodeURIComponent(pieces[4]),

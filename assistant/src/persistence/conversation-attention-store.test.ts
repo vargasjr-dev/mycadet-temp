@@ -927,9 +927,9 @@ describe("POST /v1/conversations/unread", () => {
   });
 
   async function startServer(): Promise<void> {
-    port = 20000 + Math.floor(Math.random() * 1000);
-    server = new RuntimeHttpServer({ port });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
+    port = server.actualPort;
   }
 
   async function stopServer(): Promise<void> {

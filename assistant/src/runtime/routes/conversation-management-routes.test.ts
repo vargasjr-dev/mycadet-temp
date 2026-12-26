@@ -1100,10 +1100,8 @@ describe("conversation HTTP responses include inferenceProfile", () => {
   }
 
   async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer({
-      port: 0,
-    });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
   }
 
   function url(pathname: string): string {

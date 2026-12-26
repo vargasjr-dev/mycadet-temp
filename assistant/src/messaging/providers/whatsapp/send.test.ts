@@ -7,7 +7,7 @@ import { useAttachments } from "../../../__tests__/helpers/attachments.js";
 import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
 import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 import { mockHttp } from "../../../__tests__/requests-mock.js";
-import type { RuntimeAttachmentMetadata } from "../../../runtime/http-types.js";
+import type { ConversationMessageAttachment } from "../../../api/responses/conversation-message.js";
 import { credentialKey } from "../../../security/credential-key.js";
 import type { CallbackContext } from "../channel-transport.js";
 
@@ -208,7 +208,7 @@ describe("sendWhatsAppAttachments", () => {
     filename: string,
     mimeType: string,
     sizeBytes = 3,
-  ): RuntimeAttachmentMetadata {
+  ): ConversationMessageAttachment {
     return { id, filename, mimeType, sizeBytes, kind: "file" };
   }
 

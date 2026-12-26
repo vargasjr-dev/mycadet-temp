@@ -64,10 +64,8 @@ describe("gateway-only ingress enforcement", () => {
   // rapid port allocation/deallocation when creating a server per test.
   // All tests are read-only (HTTP requests checking status codes) so sharing is safe.
   beforeAll(async () => {
-    server = new RuntimeHttpServer({
-      port: 0,
-    });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
     port = server.actualPort;
   });
 

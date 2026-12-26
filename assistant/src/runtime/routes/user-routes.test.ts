@@ -12,15 +12,7 @@ import assert from "node:assert/strict";
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { PLUGIN_ADMISSION_DENIED_NOTICE_PATH } from "@mycadet/gateway-client";
 import { z } from "zod";
@@ -30,7 +22,7 @@ import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { getWorkspaceRoutesDir } from "../../util/layout.js";
 import { resolveScopeProfile } from "../auth/scopes.js";
 import type { AuthContext, ScopeProfile } from "../auth/types.js";
-import { HttpRouter } from "../http-router.js";
+import { dispatchRoute, matchRoute } from "../http-router.js";
 import { RouteResponse } from "./types.js";
 import { RouteHandlerArgs } from "./types.js";
 import { ROUTES } from "./user-routes.js";
@@ -83,20 +75,6 @@ const ACTOR = context("actor", "actor_client_v1");
 const GATEWAY = context("svc_gateway", "gateway_service_v1");
 const LOCAL = context("local", "local_v1");
 
-let server: ReturnType<typeof Bun.serve>;
-let router: HttpRouter;
-
-beforeAll(() => {
-  // The router's dispatch signature carries the Bun server for WebSocket
-  // upgrades; user routes never touch it.
-  server = Bun.serve({ port: 0, fetch: () => new Response("unused") });
-  router = new HttpRouter();
-});
-
-afterAll(() => {
-  server.stop(true);
-});
-
 beforeEach(() => {
   const routesDir = join(getWorkspacePluginsDir(), PLUGIN, "routes");
   mkdirSync(join(routesDir, "notices"), { recursive: true });
@@ -123,11 +101,10 @@ async function dispatch(
     headers: { "content-type": "application/json" },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  const response = await router.dispatch(
-    endpoint,
+  const response = await dispatchRoute(
+    matchRoute(method, endpoint),
     req,
     url,
-    server,
     authContext,
   );
   if (!response) {

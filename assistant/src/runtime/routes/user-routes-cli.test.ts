@@ -199,8 +199,8 @@ describe("public URL", () => {
   let server: RuntimeHttpServer;
 
   beforeEach(async () => {
-    server = new RuntimeHttpServer({ port: 0 });
-    await server.start();
+    server = new RuntimeHttpServer();
+    await server.start(0);
   });
 
   afterEach(async () => {
