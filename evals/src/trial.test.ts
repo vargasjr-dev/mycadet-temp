@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
+import { profiles } from "./profile.js";
 import { rubricSchema } from "./grading.js";
 import { readReply, verifyHistory, runTrial } from "./trial.js";
 
@@ -94,6 +95,7 @@ test("world failures leave an invalid trial record", async () => {
             throw new Error("offline");
           },
         },
+        profiles[0],
         directory,
       ),
     ).rejects.toThrow("offline");
@@ -153,6 +155,7 @@ test("a world returns its evidence and the runner retains partial traces", async
           };
         },
       },
+      profiles[0],
       directory,
     );
     expect(grade?.score).toBe(0);
@@ -173,6 +176,7 @@ test("a world returns its evidence and the runner retains partial traces", async
             return partial;
           },
         },
+        profiles[0],
         directory,
       ),
     ).rejects.toThrow("disconnected");

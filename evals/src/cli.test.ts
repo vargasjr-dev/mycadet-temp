@@ -34,3 +34,20 @@ test("world selection defaults to bare and rejects unknown worlds", () => {
   }
   expect(evals("run", "--world", "other").status).toBe(1);
 });
+
+test("profile comparison is opt-in and invalid trial counts fail before setup", () => {
+  const help = evals("run", "--help").stdout;
+  expect(help).toContain('default: ["qwen3.5-4b"]');
+  expect(help).toContain("default: 1");
+  expect(evals("run", "--profile", "missing").stderr).toContain(
+    "Allowed choices",
+  );
+  expect(evals("run", "--profile", "qwen3-4b", "qwen3-4b").stderr).toContain(
+    "Duplicate profile",
+  );
+  for (const count of ["0", "-2", "1.5", "NaN", "9007199254740992"]) {
+    expect(evals("run", "--trials", count).stderr).toContain(
+      "positive integer",
+    );
+  }
+});

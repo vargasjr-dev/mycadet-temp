@@ -2,13 +2,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import type { World } from "../trial.js";
-import { collect } from "./guest.js";
+import { collect, encodeRequest } from "./guest.js";
 
 const exec = promisify(execFile);
 
 export const baseten: World = {
   name: "baseten",
-  async run(scenario) {
+  async run(scenario, profile) {
     const name = "eval-" + crypto.randomUUID().slice(0, 12);
     const sandbox = async (action: string, ...args: string[]) => {
       const { stdout } = await exec(
@@ -46,9 +46,9 @@ export const baseten: World = {
         "1200s",
         "--",
         "/cadet/evals/src/worlds/run-guest.sh",
-        Buffer.from(JSON.stringify(scenario)).toString("base64"),
+        encodeRequest(scenario, profile),
       );
-      return collect(output, scenario);
+      return collect(output, scenario, profile);
     } finally {
       await sandbox("delete", "--yes");
     }
