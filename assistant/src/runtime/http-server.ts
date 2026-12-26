@@ -7,10 +7,7 @@ import {
 } from "../calls/media-stream-server.js";
 import { getRuntimeHttpPort, RUNTIME_HTTP_ADDRESS } from "../config/env.js";
 import { getConfig } from "../config/loader.js";
-import {
-  isDbMigrationGateBypassed,
-  isShuttingDown,
-} from "../daemon/daemon-readiness.js";
+import { isShuttingDown } from "../daemon/daemon-readiness.js";
 import { makeAddrInUseError } from "../daemon/startup-error.js";
 import {
   DESKTOP_CLOSE,
@@ -30,46 +27,14 @@ import {
 } from "../stt/stt-stream-session.js";
 import { getErrorCode } from "../util/error-details.js";
 import { getLogger } from "../util/logger.js";
-import {
-  authenticateRequest,
-  buildAuthContextFromForwardedIdentity,
-} from "./auth/middleware.js";
-import { httpError } from "./http-errors.js";
 import { dispatchRoute, matchRoute } from "./http-router.js";
-import {
-  isPrivateNetworkOrigin,
-  isPrivateNetworkPeer,
-} from "./middleware/auth.js";
 import { withRequestLogging } from "./middleware/request-logger.js";
-import {
-  dbMigrationUnavailableResponse,
-  handleHealth,
-  handleReadyz,
-} from "./routes/identity-routes.js";
-import type {
-  AllWebSocketData,
-  WebSocketRoute,
-} from "./routes/websocket-routes.js";
+import { handleHealth, handleReadyz } from "./routes/identity-routes.js";
+import type { AllWebSocketData } from "./routes/websocket-routes.js";
 
 const log = getLogger("runtime-http");
 
 const MAX_REQUEST_BODY_BYTES = 512 * 1024 * 1024;
-
-function dbMigrationUnavailableForEndpoint(endpoint: string): Response | null {
-  if (isDbMigrationGateBypassed(endpoint)) {
-    return null;
-  }
-  return dbMigrationUnavailableResponse();
-}
-
-function dbMigrationUnavailableForPath(path: string): Response | null {
-  if (path.startsWith("/v1/")) {
-    const endpoint = path.slice("/v1/".length).replace(/\/$/, "");
-    return dbMigrationUnavailableForEndpoint(endpoint);
-  }
-
-  return dbMigrationUnavailableResponse();
-}
 
 function virtualDesktopEnabled(): boolean {
   try {
@@ -442,75 +407,9 @@ export class RuntimeHttpServer {
         : undefined;
     return withRequestLogging(
       req,
-      () => this.routeRequest(req, url, match),
+      () => dispatchRoute(match, req, url, this.server),
       meta,
     );
-  }
-
-  private async routeRequest(
-    req: Request,
-    url: URL,
-    match: ReturnType<typeof matchRoute>,
-  ): Promise<Response> {
-    const path = url.pathname;
-    const migrationResponse = dbMigrationUnavailableForPath(path);
-    if (migrationResponse) {
-      return migrationResponse;
-    }
-
-    if (match && "upgrade" in match) {
-      return this.upgradeRuntimeStream(
-        req,
-        this.server!,
-        match.upgrade,
-        url.searchParams,
-      );
-    }
-
-    // Matching also accepts unversioned paths and trailing slashes. Only
-    // the canonical versioned URL may omit the forwarded identity.
-    if (
-      match?.route.isPublic &&
-      path.startsWith("/v1/") &&
-      !path.endsWith("/")
-    ) {
-      return dispatchRoute(match, req, url, null);
-    }
-
-    const authResult = authenticateRequest(req);
-    if (!authResult.ok) {
-      return authResult.response;
-    }
-    return dispatchRoute(match, req, url, authResult.context);
-  }
-
-  // Bun consumes the request on a successful upgrade. Only the gateway
-  // may open these sockets, even when the caller has a valid actor identity.
-  private upgradeRuntimeStream(
-    req: Request,
-    server: Server<AllWebSocketData>,
-    route: WebSocketRoute,
-    query: URLSearchParams,
-  ): Response {
-    if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
-      return httpError(
-        "FORBIDDEN",
-        `Direct ${route.label} access disabled: only private network peers allowed`,
-        403,
-      );
-    }
-    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
-    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
-      return httpError("UNAUTHORIZED", "Unauthorized", 401);
-    }
-    const data = route.upgrade(query);
-    if (data instanceof Response) {
-      return data;
-    }
-    if (!server.upgrade(req, { data })) {
-      return new Response("WebSocket upgrade failed", { status: 500 });
-    }
-    return undefined!;
   }
 }
 

@@ -7,8 +7,7 @@ import assert from "node:assert/strict";
  * reaching the same path could hand the plugin a forged notice, so the runtime
  * serves the prefix to the gateway's service principal only, ahead of the
  * `x/:path*` catch-all that every other plugin route is served through. These
- * tests drive the real router with real auth contexts so the ordering, not
- * just the declared policy, is what is proved.
+ * tests exercise route ordering through the runtime HTTP server.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,12 +16,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { PLUGIN_ADMISSION_DENIED_NOTICE_PATH } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-// Route policies are only evaluated when HTTP auth is on.
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { getWorkspaceRoutesDir } from "../../util/layout.js";
-import { resolveScopeProfile } from "../auth/scopes.js";
-import type { AuthContext, ScopeProfile } from "../auth/types.js";
-import { dispatchRoute, matchRoute } from "../http-router.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
+import {
+  actorIdentityHeaders as ACTOR,
+  gatewayIdentityHeaders,
+} from "../__tests__/runtime-ws-test-utils.js";
 import { RouteResponse } from "./types.js";
 import { RouteHandlerArgs } from "./types.js";
 import { ROUTES } from "./user-routes.js";
@@ -56,24 +57,17 @@ export const PATCH = echo;
 export const DELETE = echo;
 `;
 
-function context(
-  principalType: AuthContext["principalType"],
-  scopeProfile: ScopeProfile,
-): AuthContext {
-  return {
-    subject: `${principalType}:self:test`,
-    principalType,
-    assistantId: "self",
-    actorPrincipalId: principalType === "actor" ? "user-123" : undefined,
-    scopeProfile,
-    scopes: resolveScopeProfile(scopeProfile),
-    policyEpoch: 0,
-  };
-}
+useCompletedMigrations();
 
-const ACTOR = context("actor", "actor_client_v1");
-const GATEWAY = context("svc_gateway", "gateway_service_v1");
-const LOCAL = context("local", "local_v1");
+const GATEWAY = {
+  ...gatewayIdentityHeaders,
+  "x-cadet-scope-profile": "gateway_service_v1",
+};
+const LOCAL = {
+  "x-cadet-subject": "local:self:test",
+  "x-cadet-principal-type": "local",
+  "x-cadet-scope-profile": "local_v1",
+};
 
 beforeEach(() => {
   const routesDir = join(getWorkspacePluginsDir(), PLUGIN, "routes");
@@ -90,18 +84,16 @@ afterEach(() => {
   rmSync(getWorkspacePluginsDir(), { recursive: true, force: true });
 });
 
-async function dispatch(
+function dispatch(
   method: string,
   endpoint: string,
-  authContext: AuthContext,
-): Promise<Response> {
-  const url = new URL(`http://127.0.0.1/v1/${endpoint}`);
-  const req = new Request(url, {
+  identity: Record<string, string>,
+) {
+  return requestRuntime(`/v1/${endpoint}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...identity },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  return dispatchRoute(matchRoute(method, endpoint), req, url, authContext);
 }
 
 describe("plugin notice routes", () => {

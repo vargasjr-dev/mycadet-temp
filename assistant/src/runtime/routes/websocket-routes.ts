@@ -36,14 +36,14 @@ export type AllWebSocketData =
 export interface WebSocketRoute {
   endpoint: string;
   label: string;
-  upgrade: (query: URLSearchParams) => AllWebSocketData | Response;
+  parse: (query: URLSearchParams) => AllWebSocketData | Response;
 }
 
 export const ROUTES: WebSocketRoute[] = [
   {
     endpoint: "calls/media-stream",
     label: "media-stream",
-    upgrade: (query) => {
+    parse: (query) => {
       const callSessionId = query.get("callSessionId");
       if (!callSessionId) {
         return new Response("Missing callSessionId", { status: 400 });
@@ -57,7 +57,7 @@ export const ROUTES: WebSocketRoute[] = [
   {
     endpoint: "stt/stream",
     label: "STT stream",
-    upgrade: (query) => {
+    parse: (query) => {
       // provider is optional compatibility metadata; the runtime resolves
       // the streaming transcriber from config (`services.stt.provider`).
       const provider = query.get("provider") ?? undefined;
@@ -80,7 +80,7 @@ export const ROUTES: WebSocketRoute[] = [
   {
     endpoint: "live-voice",
     label: "live voice",
-    upgrade: (query) => {
+    parse: (query) => {
       const guardianPrincipalId = query.get("guardianPrincipalId")?.trim();
       return {
         wsType: "live-voice",
@@ -91,6 +91,6 @@ export const ROUTES: WebSocketRoute[] = [
   {
     endpoint: "desktop/stream",
     label: "desktop stream",
-    upgrade: () => ({ wsType: "desktop-stream" }),
+    parse: () => ({ wsType: "desktop-stream" }),
   },
 ];

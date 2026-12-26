@@ -12,9 +12,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { IpcConnectError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
+import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
 import { RouteError } from "./routes/errors.js";
+useCompletedMigrations();
 const gateway = useGatewayRequests();
 let verdict: string | null;
 const { isContactTrustClass } = await import("./trust-class.js");
@@ -53,7 +55,9 @@ const CONTACT_ONLY_PROBE: RouteDefinition = {
 };
 
 const GUARDIAN_ROUTES = ROUTES.filter(
-  (route) => !route.policy?.allowedTrustClasses?.some(isContactTrustClass),
+  (route) =>
+    !route.isPublic &&
+    !route.policy?.allowedTrustClasses?.some(isContactTrustClass),
 );
 
 const { resolveScopeProfile } = await import("./auth/scopes.js");
@@ -124,6 +128,14 @@ beforeEach(() => {
   );
 });
 
+function identityHeaders(context: AuthContext) {
+  return {
+    "x-cadet-subject": context.subject,
+    "x-cadet-principal-type": context.principalType,
+    "x-cadet-scope-profile": context.scopeProfile,
+  };
+}
+
 async function dispatch(
   method: string,
   target: string | RouteDefinition,
@@ -137,18 +149,16 @@ async function dispatch(
   const url = new URL(`http://127.0.0.1/v1/${endpoint}`);
   const req = new Request(url, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...identityHeaders(authContext),
+    },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
   if (!match) {
     throw new Error(`no route matched ${method} ${endpoint}`);
   }
-  return dispatchRoute(
-    { ...match, route: stub(match.route) },
-    req,
-    url,
-    authContext,
-  );
+  return dispatchRoute({ ...match, route: stub(match.route) }, req, url);
 }
 
 describe("route matching", () => {
@@ -168,9 +178,14 @@ describe("route matching", () => {
     );
   });
 
-  test("an unmatched request returns 404", async () => {
+  test("an unmatched request requires identity before returning 404", async () => {
     const url = new URL("http://localhost/v1/missing");
-    const response = await dispatchRoute(null, new Request(url), url, GUARDIAN);
+    expect((await dispatchRoute(null, new Request(url), url)).status).toBe(401);
+    const response = await dispatchRoute(
+      null,
+      new Request(url, { headers: identityHeaders(GUARDIAN) }),
+      url,
+    );
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({
       error: { code: "NOT_FOUND" },
@@ -206,9 +221,8 @@ describe("route matching", () => {
         ...match,
         route: { ...match.route, handler: ({ pathParams }) => pathParams },
       },
-      new Request(url),
+      new Request(url, { headers: identityHeaders(GUARDIAN) }),
       url,
-      GUARDIAN,
     );
     expect(await response?.json()).toEqual({
       appId: "a b",
@@ -235,7 +249,7 @@ describe("contact-role tokens", () => {
     expect(reached).toBeUndefined();
   });
 
-  test("every route not admitting contacts is a 404, without a trust lookup", async () => {
+  test("protected routes that exclude contacts return 404 without a trust lookup", async () => {
     expect(GUARDIAN_ROUTES.length).toBeGreaterThan(0);
     const leaks: string[] = [];
     for (const route of GUARDIAN_ROUTES) {
@@ -439,7 +453,10 @@ async function invokeEcho(params: {
   requestHeaders?: Record<string, string>;
   authContext?: AuthContext;
 }): Promise<EchoResult> {
-  const headers: Record<string, string> = { ...params.requestHeaders };
+  const headers: Record<string, string> = {
+    ...identityHeaders(params.authContext ?? LOCAL),
+    ...params.requestHeaders,
+  };
   if (params.contentType) {
     headers["content-type"] = params.contentType;
   }
@@ -453,7 +470,6 @@ async function invokeEcho(params: {
     { route: echoRoute(params.rawRequestBody), captures: {} },
     req,
     new URL(req.url),
-    params.authContext ?? LOCAL,
   );
 
   return echoResultSchema.parse(await response.json());
@@ -531,18 +547,18 @@ describe("dispatchRoute rawUrl", () => {
 });
 
 describe("dispatchRoute subject header", () => {
-  test("replaces a caller-supplied subject with the verified one", async () => {
-    const result = await invokeEcho({
-      contentType: "application/json",
-      body: JSON.stringify({}),
-      requestHeaders: { "x-cadet-subject": "local:self:spoofed" },
-      authContext: LOCAL,
+  test("rejects a forwarded principal type that disagrees with the subject", async () => {
+    const route = echoRoute();
+    const url = new URL(`http://localhost/v1/${route.endpoint}`);
+    const req = new Request(url, {
+      method: route.method,
+      headers: { ...identityHeaders(LOCAL), "x-cadet-principal-type": "actor" },
     });
-
-    expect(result.subject).toBe(LOCAL.subject);
+    const response = await dispatchRoute({ route, captures: {} }, req, url);
+    expect(response.status).toBe(401);
   });
 
-  test("injects the verified subject when the caller sends none", async () => {
+  test("passes the forwarded grant subject to the handler", async () => {
     const result = await invokeEcho({
       contentType: "application/json",
       body: JSON.stringify({}),
@@ -562,12 +578,7 @@ describe("dispatchRoute identity headers", () => {
       { ...PROBE, isPublic: true },
       { ...echoRoute(), isPublic: true, requireGuardian: true },
     ]) {
-      const response = await dispatchRoute(
-        { route, captures: {} },
-        req,
-        url,
-        null,
-      );
+      const response = await dispatchRoute({ route, captures: {} }, req, url);
       expect(response.status).toBe(401);
     }
   });
@@ -583,12 +594,7 @@ describe("dispatchRoute identity headers", () => {
         "x-cadet-subject": "actor:self:spoofed",
       },
     });
-    const response = await dispatchRoute(
-      { route, captures: {} },
-      req,
-      url,
-      null,
-    );
+    const response = await dispatchRoute({ route, captures: {} }, req, url);
     expect(await response.json()).toMatchObject({
       actorPrincipalId: null,
       principalType: null,
@@ -600,7 +606,6 @@ describe("dispatchRoute identity headers", () => {
     const result = await invokeEcho({
       requestHeaders: {
         "x-cadet-actor-principal-id": "guardian-principal-victim",
-        "x-cadet-principal-type": "actor",
       },
       authContext: GATEWAY,
     });
@@ -644,9 +649,11 @@ describe("dispatchRoute errors", () => {
         },
         captures: {},
       },
-      new Request(url, { method: route.method }),
+      new Request(url, {
+        method: route.method,
+        headers: identityHeaders(LOCAL),
+      }),
       url,
-      LOCAL,
     );
   }
 

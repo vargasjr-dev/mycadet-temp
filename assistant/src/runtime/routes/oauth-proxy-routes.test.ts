@@ -1,3 +1,4 @@
+import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
 const { seedProvider, app, connect } = useOAuthConnections();
 beforeEach(() => {
@@ -22,8 +23,6 @@ import { z } from "zod";
 import type { OAuthConnectionResponse } from "../../oauth/connection.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { oauthConnections } from "../../persistence/schema/oauth.js";
-import { resolveScopeProfile } from "../auth/scopes.js";
-import type { AuthContext } from "../auth/types.js";
 import { dispatchRoute } from "../http-router.js";
 import type { RouteHandlerArgs } from "./types.js";
 
@@ -68,17 +67,7 @@ const PINNED_SUBJECT = "local:self:oauth-proxy.stripe_link@user%40example.com";
 /** Wire segment the pinned grant's base URL carries. */
 const PINNED_SEGMENT = "stripe_link@user%40example.com";
 
-function buildAuthContext(subject: string): AuthContext {
-  return {
-    subject,
-    principalType: "local",
-    assistantId: "self",
-    conversationId: subject.slice("local:self:".length),
-    scopeProfile: "oauth_proxy_v1",
-    scopes: resolveScopeProfile("oauth_proxy_v1"),
-    policyEpoch: 0,
-  };
-}
+useCompletedMigrations();
 
 async function callProxy(params: {
   method?: string;
@@ -100,7 +89,15 @@ async function callProxy(params: {
   // route answers with its own 400.
   const suffix = path === "" ? "" : `/${path}`;
 
-  const init: RequestInit = { method, headers: params.headers ?? {} };
+  const init: RequestInit = {
+    method,
+    headers: {
+      ...params.headers,
+      "x-cadet-subject": params.subject ?? SUBJECT,
+      "x-cadet-principal-type": "local",
+      "x-cadet-scope-profile": "oauth_proxy_v1",
+    },
+  };
   if (params.body !== undefined) {
     init.body = params.body;
   }
@@ -122,7 +119,6 @@ async function callProxy(params: {
     { route: httpRoute, captures: { provider: segment, path } },
     req,
     url,
-    buildAuthContext(params.subject ?? SUBJECT),
   );
 }
 
@@ -411,7 +407,6 @@ describe("header handling", () => {
         cookie: "session=abc",
         "x-forwarded-for": "203.0.113.9",
         "x-trace-id": "trace-123",
-        "x-cadet-subject": "local:self:spoofed",
         "user-agent": "link-cli/1.0",
         accept: "application/json",
         "content-type": "application/json",
