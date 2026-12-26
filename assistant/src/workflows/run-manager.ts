@@ -322,9 +322,9 @@ export class WorkflowRunManager {
    * eligible for an explicit {@link resume}; it does NOT auto-resume (that would
    * be surprising and possibly unsafe). STATUS ONLY — accounting counters are
    * never touched (see {@link journalStore.markRunningAsInterrupted}). Returns
-   * the number of runs reconciled.
+   * the runs changed by this restart.
    */
-  reconcileOrphanedRuns(): number {
+  reconcileOrphanedRuns(): journalStore.InterruptedRun[] {
     return this.deps.journal.markRunningAsInterrupted();
   }
 
@@ -776,16 +776,11 @@ export function getWorkflowRunManager(): WorkflowRunManager {
  */
 export function startWorkflowManager(): void {
   try {
-    const manager = getWorkflowRunManager();
-    const orphaned = manager.list({
-      status: "running",
-      limit: Number.MAX_SAFE_INTEGER,
-    });
-    const reconciled = manager.reconcileOrphanedRuns();
-    if (reconciled > 0) {
-      void notifyInterruptedRuns(orphaned);
+    const interrupted = getWorkflowRunManager().reconcileOrphanedRuns();
+    if (interrupted.length > 0) {
+      void notifyInterruptedRuns(interrupted);
       log.info(
-        { reconciled },
+        { reconciled: interrupted.length },
         "Reconciled orphaned workflow runs to interrupted",
       );
     }

@@ -8,7 +8,7 @@
 
 import { getLogger } from "../util/logger.js";
 import { truncate } from "../util/truncate.js";
-import type { WorkflowRun } from "./journal-store.js";
+import type { InterruptedRun } from "./journal-store.js";
 
 const log = getLogger("interrupted-run-notice");
 
@@ -16,11 +16,6 @@ const log = getLogger("interrupted-run-notice");
 const MAX_LISTED_RUNS = 5;
 
 const MAX_NAME_CHARS = 80;
-
-export type InterruptedRun = Pick<
-  WorkflowRun,
-  "id" | "name" | "conversationId"
->;
 
 function runName({ name }: InterruptedRun): string {
   return name ? `"${truncate(name, MAX_NAME_CHARS)}"` : "an unnamed workflow";

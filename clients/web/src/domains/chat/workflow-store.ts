@@ -702,7 +702,7 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
       // The run will reach a terminal state a second time, so let its journal
       // be fetched again then.
       const fetchedAt = new Map(get().fetchedAt);
-      fetchedAt.delete(`${runId}:final`);
+      fetchedAt.delete(journalFetchKey("interrupted", runId));
       set({ fetchedAt });
       get().applyProgress({ runId });
     }

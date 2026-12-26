@@ -69,8 +69,11 @@ export function WorkflowDetailPanel({
   const [resumingRunId, setResumingRunId] = useState<string | null>(null);
   const handleResume = async () => {
     setResumingRunId(entry.runId);
-    await onResume?.(entry.runId);
-    setResumingRunId(null);
+    try {
+      await onResume?.(entry.runId);
+    } finally {
+      setResumingRunId((id) => (id === entry.runId ? null : id));
+    }
   };
 
   // Which leaf's nested detail is open (its `seq`), or `null` for the list view.

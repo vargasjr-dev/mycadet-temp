@@ -786,6 +786,15 @@ describe("resumeRun", () => {
     expect(getState().fetchedAt.has("wf-int:final")).toBe(false);
   });
 
+  it("does not bring a run back into view after a conversation switch", async () => {
+    startInterruptedRun();
+    respondWith(200, { ok: true, runId: "wf-int" });
+    const pending = getState().resumeRun("wf-int");
+    getState().reset();
+    expect(await pending).toBe("resumed");
+    expect(getState().byId["wf-int"]).toBeUndefined();
+  });
+
   it.each([
     [403, "needs_approval"],
     [409, "failed"],

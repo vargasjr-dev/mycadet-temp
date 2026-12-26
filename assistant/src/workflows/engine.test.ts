@@ -1629,7 +1629,7 @@ return [a, b, c];
     // mid-flight run leaves on disk), then run startup reconciliation.
     journalStore.updateRun("wf-reconcile", { status: "running" });
     const reconciled = journalStore.markRunningAsInterrupted();
-    expect(reconciled).toBeGreaterThanOrEqual(1);
+    expect(reconciled.map((run) => run.id)).toContain("wf-reconcile");
     const interrupted = journalStore.getRun("wf-reconcile")!;
     expect(interrupted.status).toBe("interrupted");
     // Reconciliation is STATUS ONLY — the accounting total is untouched.
