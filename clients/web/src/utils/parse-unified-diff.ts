@@ -1,9 +1,9 @@
 /**
- * Parse the unified diff a skill revision carries into per-file rows the
- * revision history can render.
+ * Parse the unified diff a revision carries into per-file rows a history view
+ * can render.
  *
- * The daemon returns one combined `git show` diff per revision, scoped to the
- * skill's directory, so a single string may describe several files. Rendering
+ * The daemon returns one combined `git show` diff per revision, scoped to a
+ * file or a directory, so a single string may describe several files. Rendering
  * needs them split by file (each with its own header) and each line tagged with
  * the old/new line numbers from its hunk header.
  *
@@ -16,7 +16,7 @@ import type { DiffRow } from "@/components/diff-rows";
 
 /** The rows belonging to one file within a revision's combined diff. */
 export interface DiffFile {
-  /** Path relative to the skill directory, e.g. `references/owners.md`. */
+  /** Path relative to the base directory, e.g. `references/owners.md`. */
   path: string;
   rows: DiffRow[];
   added: number;
@@ -41,15 +41,14 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 const DIFF_GIT_SAME_PATH = /^diff --git a\/(.+) b\/\1$/;
 
 /**
- * Strip the `a/`/`b/` diff prefix and the `skills/<id>/` directory so a file
- * reads the way the revision's `files` list spells it. A path that doesn't sit
+ * Strip the `a/`/`b/` diff prefix and the base directory so a file reads the
+ * way the revision's own file list spells it. A path that doesn't sit
  * under the expected directory is left alone rather than mangled.
  */
-function toSkillRelativePath(rawPath: string, skillId: string): string {
+function toRelativePath(rawPath: string, baseDirectory: string): string {
   const withoutDiffPrefix = rawPath.replace(/^[ab]\//, "");
-  const skillPrefix = `skills/${skillId}/`;
-  return withoutDiffPrefix.startsWith(skillPrefix)
-    ? withoutDiffPrefix.slice(skillPrefix.length)
+  return withoutDiffPrefix.startsWith(baseDirectory)
+    ? withoutDiffPrefix.slice(baseDirectory.length)
     : withoutDiffPrefix;
 }
 
@@ -69,8 +68,11 @@ function pathFromFileHeader(line: string): string | null {
  * Returns no files for an empty or unrecognisable diff. Callers render that
  * as "no preview" rather than treating it as an error, since the diff is
  * presentational and a revision row still stands on its date and file list.
+ *
+ * @param baseDirectory - Directory the paths are shown relative to, with its
+ *   trailing slash. Omit it to keep whole paths.
  */
-export function parseUnifiedDiff(diff: string, skillId: string): ParsedDiff {
+export function parseUnifiedDiff(diff: string, baseDirectory = ""): ParsedDiff {
   const files: DiffFile[] = [];
   let current: DiffFile | null = null;
   let oldNo = 0;
@@ -95,7 +97,7 @@ export function parseUnifiedDiff(diff: string, skillId: string): ParsedDiff {
       const rawPath =
         samePath?.[1] ?? (line.split(" ").slice(3).join(" ") || "");
       current = {
-        path: toSkillRelativePath(rawPath, skillId),
+        path: toRelativePath(rawPath, baseDirectory),
         rows: [],
         added: 0,
         removed: 0,
@@ -138,7 +140,7 @@ export function parseUnifiedDiff(diff: string, skillId: string): ParsedDiff {
     if (!inHunk && (line.startsWith("+++ ") || line.startsWith("--- "))) {
       const headerPath = pathFromFileHeader(line);
       if (headerPath !== null && (line.startsWith("+++ ") || !seenNewPath)) {
-        current.path = toSkillRelativePath(headerPath, skillId);
+        current.path = toRelativePath(headerPath, baseDirectory);
         seenNewPath = line.startsWith("+++ ");
       }
       continue;

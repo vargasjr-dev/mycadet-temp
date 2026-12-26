@@ -2129,6 +2129,29 @@ export class WorkspaceGitService {
   }
 
   /**
+   * Read a stored file's exact bytes. The other readers decode their output as
+   * text, which would damage an image.
+   */
+  async readBlob(blobId: string): Promise<Buffer> {
+    const { workspaceGit } = getConfig();
+    const { stdout } = await execFileAsync(
+      "git",
+      ["cat-file", "blob", blobId],
+      {
+        cwd: this.workspaceDir,
+        encoding: "buffer",
+        // A file is only stored if it is under the size limit, which a later
+        // config change may have lowered.
+        maxBuffer: Number.POSITIVE_INFINITY,
+        timeout: workspaceGit.interactiveGitTimeoutMs,
+        env: cleanGitEnv(this.workspaceDir),
+        windowsHide: true,
+      },
+    );
+    return stdout;
+  }
+
+  /**
    * Run a sequence of git commands atomically under the workspace mutex.
    * Use this for write operations that need serialization with other
    * git mutations (e.g. checkout + commit).
