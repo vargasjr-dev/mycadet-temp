@@ -75,9 +75,7 @@ export function getRuntimeHttpPort(): number {
   return int("RUNTIME_HTTP_PORT") ?? 7821;
 }
 
-export function getRuntimeHttpHost(): string {
-  return str("RUNTIME_HTTP_HOST") || "127.0.0.1";
-}
+export const RUNTIME_HTTP_ADDRESS = "127.0.0.1";
 
 // ── Qdrant ───────────────────────────────────────────────────────────────────
 

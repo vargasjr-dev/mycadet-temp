@@ -5,6 +5,7 @@ type ArchitecturePage =
   | "Cadet"
   | "Gateway"
   | "Assistant"
+  | "Runtime"
   | "Credential Vault";
 
 export function ArchitectureBreadcrumb({
@@ -25,6 +26,12 @@ export function ArchitectureBreadcrumb({
       {current !== "Architecture" && current !== "Cadet" && (
         <>
           <Link href="/docs/architecture/cadet">Cadet</Link>
+          <span aria-hidden="true"> / </span>
+        </>
+      )}
+      {current === "Runtime" && (
+        <>
+          <Link href="/docs/architecture/assistant">Assistant</Link>
           <span aria-hidden="true"> / </span>
         </>
       )}

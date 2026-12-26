@@ -8,7 +8,7 @@ import {
   type DockerStatefulSetSpec,
   type ServiceName,
 } from "./statefulset";
-import { ASSISTANT_INTERNAL_PORT } from "../../ports";
+import { GATEWAY_INTERNAL_PORT } from "../../ports";
 import { PROVIDER_ENV_VAR_NAMES } from "../../provider-env-vars";
 import { dockerResourceNames } from "./common";
 
@@ -80,7 +80,6 @@ describe("getBuilderManagedEnvKeys", () => {
       ...SECRET_KEYS,
       "CADET_ASSISTANT_NAME",
       "GATEWAY_INTERNAL_URL",
-      "RUNTIME_HTTP_HOST",
       "PATH",
     ];
     for (const key of expected) {
@@ -225,16 +224,12 @@ describe("buildServiceRunArgs — assistant", () => {
     expect(args).toContain(`CADET_ASSISTANT_NAME=${instanceName}`);
   });
 
-  test("publishes the assistant HTTP port loopback-only — the same-pod gateway and host-local tooling are the only callers", () => {
+  test("publishes only the gateway port from the shared network namespace", () => {
     const args = buildAssistantArgs();
-    // The port mapping is expressed as two adjacent args: "-p" then the spec.
-    // Bound to `127.0.0.1:` — the assistant HTTP API serves the gateway (same
-    // pod) and host-local tooling; the gateway's edge is the only ingress, so
-    // the API never faces the LAN.
-    const portSpec = `127.0.0.1:${ASSISTANT_INTERNAL_PORT}:${ASSISTANT_INTERNAL_PORT}`;
-    const portIndex = args.indexOf(portSpec);
-    expect(portIndex).toBeGreaterThan(0);
-    expect(args[portIndex - 1]).toBe("-p");
+    const published = args.flatMap((arg, i) =>
+      arg === "-p" ? [args[i + 1]] : [],
+    );
+    expect(published).toEqual([`7830:${GATEWAY_INTERNAL_PORT}`]);
   });
 });
 

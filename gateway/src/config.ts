@@ -45,10 +45,8 @@ export function getGatewayPort(): number {
  * per-instance daemon port so each gateway proxies to the correct daemon
  * process (see cli/src/lib/local.ts startGateway).
  *
- * 127.0.0.1, never `localhost`: the daemon binds IPv4 loopback only
- * (RUNTIME_HTTP_HOST defaults to 127.0.0.1), and Bun's fetch resolves
- * `localhost` to ::1 first without falling back — the ConnectionRefused
- * every topology with a shared netns would otherwise trip over.
+ * Use IPv4 loopback to match the Assistant listener. Bun can resolve
+ * `localhost` to ::1 without falling back to IPv4.
  */
 export function getAssistantRuntimeBaseUrl(): string {
   const runtimePort = process.env.RUNTIME_HTTP_PORT || "7821";

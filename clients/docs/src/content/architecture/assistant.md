@@ -1,6 +1,6 @@
 The Assistant runs conversations, calls models, and executes tools. It is made up of the following components.
 
-- HTTP API - Receives HTTP requests and WebSocket connections from the Gateway.
+- [Runtime Server](/docs/architecture/assistant/runtime) - Receives HTTP requests and WebSocket connections from the Gateway.
 - `assistant` CLI - The command-line interface included in the Assistant package. An Operator with access to the container can run commands directly for debugging. Shell tools can also invoke the CLI.
 - CLI Socket - A Unix socket that accepts commands for the running Assistant and dispatches them to the corresponding handlers.
 - Channels & Voice - Deliver messages and speech to conversations, retry failed messages, and manage live calls.
@@ -30,7 +30,7 @@ flowchart TB
     style assistantBox fill:#dcfce7,stroke:#4ade80,color:#14532d
     CLI["assistant CLI"]
     IPC["CLI Socket"]
-    HTTP["HTTP API"]
+    HTTP["Runtime Server"]
     Channels["Channels & Voice"]
     Monitoring["Monitoring"]
     Scheduler["Scheduler"]
@@ -72,7 +72,8 @@ flowchart TB
   linkStyle 17,18,19,20 stroke:#a855f7
 
   classDef linked text-decoration:underline
-  class Gateway,Vault linked
+  class Gateway,Vault,HTTP linked
+  click HTTP href "/docs/architecture/assistant/runtime" _self
   click Gateway href "/docs/architecture/gateway" _self
   click Vault href "/docs/architecture/credential-vault" _self
 ```

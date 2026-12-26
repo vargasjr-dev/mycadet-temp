@@ -151,7 +151,7 @@ describe("RuntimeHttpServer live voice WebSocket shell", () => {
     audioChunks.length = 0;
     clients = [];
     const port = 21100 + Math.floor(Math.random() * 300);
-    server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
+    server = new RuntimeHttpServer({ port });
     await server.start();
     baseUrl = `http://127.0.0.1:${server.actualPort}`;
     wsBaseUrl = `ws://127.0.0.1:${server.actualPort}`;
