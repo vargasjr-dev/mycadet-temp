@@ -46,7 +46,10 @@ import {
   handleHealth,
   handleReadyz,
 } from "./routes/identity-routes.js";
-import { GONE_ROUTES } from "./routes/index.js";
+import type {
+  AllWebSocketData,
+  WebSocketRoute,
+} from "./routes/websocket-routes.js";
 
 const log = getLogger("runtime-http");
 
@@ -67,37 +70,6 @@ function dbMigrationUnavailableForPath(path: string): Response | null {
 
   return dbMigrationUnavailableResponse();
 }
-
-interface MediaStreamWebSocketData {
-  wsType: "media-stream";
-  callSessionId: string;
-  session?: MediaStreamCallSession;
-}
-
-interface SttStreamWebSocketData {
-  wsType: "stt-stream";
-  provider?: string;
-  mimeType: string;
-  sampleRate?: number;
-  sessionId: string;
-  session?: SttStreamSession;
-}
-
-interface LiveVoiceWebSocketData {
-  wsType: "live-voice";
-  guardianPrincipalId?: string;
-}
-
-interface DesktopStreamWebSocketData {
-  wsType: "desktop-stream";
-  bridge?: DesktopStreamBridge;
-}
-
-type AllWebSocketData =
-  | MediaStreamWebSocketData
-  | SttStreamWebSocketData
-  | LiveVoiceWebSocketData
-  | DesktopStreamWebSocketData;
 
 function virtualDesktopEnabled(): boolean {
   try {
@@ -459,9 +431,13 @@ export class RuntimeHttpServer {
 
     const versioned = path.startsWith("/v1/");
     const endpoint = versioned ? path.slice("/v1/".length) : path.slice(1);
-    const match = matchRoute(req.method, endpoint);
+    const websocket =
+      versioned &&
+      !!this.server &&
+      req.headers.get("upgrade")?.toLowerCase() === "websocket";
+    const match = matchRoute(req.method, endpoint, websocket);
     const meta =
-      versioned && match?.route.logging
+      versioned && match && "route" in match && match.route.logging
         ? { counterKey: match.route.operationId, config: match.route.logging }
         : undefined;
     return withRequestLogging(
@@ -482,27 +458,13 @@ export class RuntimeHttpServer {
       return migrationResponse;
     }
 
-    if (
-      this.server &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ) {
-      if (path.startsWith("/v1/calls/media-stream")) {
-        return this.handleMediaStreamUpgrade(req, this.server);
-      }
-      if (path === "/v1/stt/stream") {
-        return this.handleSttStreamUpgrade(req, this.server);
-      }
-      if (path === "/v1/live-voice") {
-        return this.handleLiveVoiceUpgrade(req, this.server);
-      }
-      if (path === "/v1/desktop/stream") {
-        return this.handleDesktopStreamUpgrade(req, this.server);
-      }
-    }
-
-    const gone = GONE_ROUTES.get(`${req.method} ${path}`);
-    if (gone) {
-      return httpError("GONE", gone, 410);
+    if (match && "upgrade" in match) {
+      return this.upgradeRuntimeStream(
+        req,
+        this.server!,
+        match.upgrade,
+        url.searchParams,
+      );
     }
 
     // Matching also accepts unversioned paths and trailing slashes. Only
@@ -522,49 +484,26 @@ export class RuntimeHttpServer {
     return dispatchRoute(match, req, url, authResult.context);
   }
 
-  /**
-   * Gate for the gateway-proxied WebSocket upgrades. The Assistant verifies no
-   * tokens; the gateway authenticates the client at its edge and dials
-   * upstream asserting its own service identity in `x-cadet-*` headers
-   * (re-derived from verified claims, never passed through). The private-
-   * network peer/origin checks in `upgradeRuntimeStream` plus this identity
-   * requirement are what keep the dial gateway-only.
-   */
-  private requireForwardedIdentity(req: Request): Response | null {
-    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
-    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
-      return httpError("UNAUTHORIZED", "Unauthorized", 401);
-    }
-
-    return null;
-  }
-
-  /**
-   * Shared path for gateway-proxied WebSocket upgrades: private network peers
-   * and origins only, then a gateway service token, then `parse` builds the
-   * socket data (or a 4xx Response) and the upgrade happens. The gateway owns
-   * downstream client auth and dials these upstreams on the client's behalf.
-   * Returns a Response on failure. On success Bun has consumed the request and
-   * nothing is returned; the type is `Response` only to fit the router.
-   */
+  // Bun consumes the request on a successful upgrade. Only the gateway
+  // may open these sockets, even when the caller has a valid actor identity.
   private upgradeRuntimeStream(
     req: Request,
     server: Server<AllWebSocketData>,
-    label: string,
-    parse: (query: URLSearchParams) => AllWebSocketData | Response,
+    route: WebSocketRoute,
+    query: URLSearchParams,
   ): Response {
     if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
       return httpError(
         "FORBIDDEN",
-        `Direct ${label} access disabled: only private network peers allowed`,
+        `Direct ${route.label} access disabled: only private network peers allowed`,
         403,
       );
     }
-    const tokenError = this.requireForwardedIdentity(req);
-    if (tokenError) {
-      return tokenError;
+    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
+    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
+      return httpError("UNAUTHORIZED", "Unauthorized", 401);
     }
-    const data = parse(new URL(req.url).searchParams);
+    const data = route.upgrade(query);
     if (data instanceof Response) {
       return data;
     }
@@ -572,79 +511,6 @@ export class RuntimeHttpServer {
       return new Response("WebSocket upgrade failed", { status: 500 });
     }
     return undefined!;
-  }
-
-  private handleMediaStreamUpgrade(
-    req: Request,
-    server: Server<AllWebSocketData>,
-  ): Response {
-    return this.upgradeRuntimeStream(req, server, "media-stream", (query) => {
-      const callSessionId = query.get("callSessionId");
-      if (!callSessionId) {
-        return new Response("Missing callSessionId", { status: 400 });
-      }
-      // A distinct wsType routes these to MediaStreamCallSession.
-      return {
-        wsType: "media-stream",
-        callSessionId,
-      } satisfies MediaStreamWebSocketData;
-    });
-  }
-
-  /** Handle WebSocket upgrade for `/v1/stt/stream`. */
-  private handleSttStreamUpgrade(
-    req: Request,
-    server: Server<AllWebSocketData>,
-  ): Response {
-    return this.upgradeRuntimeStream(req, server, "STT stream", (query) => {
-      // provider is optional compatibility metadata; the runtime resolves
-      // the streaming transcriber from config (`services.stt.provider`).
-      const provider = query.get("provider") ?? undefined;
-      const mimeType = query.get("mimeType");
-      if (!mimeType) {
-        return new Response("Missing required query parameter: mimeType", {
-          status: 400,
-        });
-      }
-      const sampleRateRaw = query.get("sampleRate");
-      return {
-        wsType: "stt-stream",
-        provider,
-        mimeType,
-        sampleRate: sampleRateRaw ? parseInt(sampleRateRaw, 10) : undefined,
-        sessionId: crypto.randomUUID(),
-      } satisfies SttStreamWebSocketData;
-    });
-  }
-
-  /** Handle WebSocket upgrade for `/v1/live-voice`. */
-  private handleLiveVoiceUpgrade(
-    req: Request,
-    server: Server<AllWebSocketData>,
-  ): Response {
-    return this.upgradeRuntimeStream(req, server, "live voice", (query) => {
-      const guardianPrincipalId = query.get("guardianPrincipalId")?.trim();
-      return {
-        wsType: "live-voice",
-        ...(guardianPrincipalId ? { guardianPrincipalId } : {}),
-      } satisfies LiveVoiceWebSocketData;
-    });
-  }
-
-  /**
-   * Handle WebSocket upgrade for `/v1/desktop/stream`. The feature gate runs
-   * in the open handler, as close code 4008.
-   */
-  private handleDesktopStreamUpgrade(
-    req: Request,
-    server: Server<AllWebSocketData>,
-  ): Response {
-    return this.upgradeRuntimeStream(
-      req,
-      server,
-      "desktop stream",
-      () => ({ wsType: "desktop-stream" }) satisfies DesktopStreamWebSocketData,
-    );
   }
 }
 

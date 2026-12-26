@@ -152,6 +152,22 @@ async function dispatch(
 }
 
 describe("route matching", () => {
+  test.each([
+    "calls/media-stream",
+    "stt/stream",
+    "live-voice",
+    "desktop/stream",
+  ])("only upgrades an exact GET for %s", (endpoint) => {
+    expect(matchRoute("GET", endpoint, true)).toMatchObject({
+      upgrade: { endpoint },
+    });
+    expect(matchRoute("GET", endpoint)).not.toHaveProperty("upgrade");
+    expect(matchRoute("POST", endpoint, true)).not.toHaveProperty("upgrade");
+    expect(matchRoute("GET", endpoint + "/extra", true)).not.toHaveProperty(
+      "upgrade",
+    );
+  });
+
   test("an unmatched request returns 404", async () => {
     const url = new URL("http://localhost/v1/missing");
     const response = await dispatchRoute(null, new Request(url), url, GUARDIAN);

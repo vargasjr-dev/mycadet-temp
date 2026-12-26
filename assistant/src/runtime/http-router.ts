@@ -9,12 +9,13 @@ import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
 import { RouteError } from "./routes/errors.js";
-import { ROUTES } from "./routes/index.js";
+import { HTTP_ROUTES } from "./routes/index.js";
 import {
   IDENTITY_HEADERS,
   type RouteDefinition,
   RouteResponse,
 } from "./routes/types.js";
+import type { WebSocketRoute } from "./routes/websocket-routes.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
 const log = getLogger("http-router");
@@ -54,9 +55,28 @@ function pathPattern(route: RouteDefinition): RegExp {
   return pattern;
 }
 
-export function matchRoute(method: string, endpoint: string) {
+type RouteMatch = { route: RouteDefinition; captures: Record<string, string> };
+type HttpMatch = RouteMatch | { upgrade: WebSocketRoute } | null;
+
+export function matchRoute(method: string, endpoint: string): RouteMatch | null;
+export function matchRoute(
+  method: string,
+  endpoint: string,
+  websocket: boolean,
+): HttpMatch;
+export function matchRoute(
+  method: string,
+  endpoint: string,
+  websocket = false,
+): HttpMatch {
   const path = endpoint.replace(/\/$/, "");
-  for (const route of ROUTES) {
+  for (const route of HTTP_ROUTES) {
+    if ("upgrade" in route) {
+      if (websocket && method === "GET" && route.endpoint === endpoint) {
+        return { upgrade: route };
+      }
+      continue;
+    }
     if (route.method !== method) {
       continue;
     }
@@ -75,7 +95,7 @@ export function matchRoute(method: string, endpoint: string) {
 }
 
 export async function dispatchRoute(
-  match: ReturnType<typeof matchRoute>,
+  match: RouteMatch | null,
   req: Request,
   url: URL,
   authContext: AuthContext | null,
