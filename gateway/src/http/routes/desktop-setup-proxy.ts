@@ -18,7 +18,6 @@ export const ROUTES: RouteDefinition[] = [
   {
     path: "/desktop/setup",
     method: "get",
-    aliases: ["post"],
     scoped: true,
     auth: "edge-guardian",
     authRateLimit: true,
