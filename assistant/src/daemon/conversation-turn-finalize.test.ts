@@ -1,198 +1,372 @@
-/**
- * `settleTurnContent` runs after the terminal SSE, so the user can delete the
- * conversation before its content-settling steps run. These tests pin that the
- * two filesystem steps (tool-result spooling and the JSONL disk mirror) read the
- * conversation fresh and skip once it is gone, rather than rebuilding a deleted
- * conversation's directory from in-memory history.
- */
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import {
+  appendHistoryRow,
+  seedHistory,
+} from "../__tests__/helpers/conversation-history.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
+import {
+  blockSignalInserts,
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import type { ConversationRow } from "../persistence/conversation-crud.js";
+import { waitFor } from "../__tests__/helpers/wait-for.js";
+import {
+  getToolResultFilePath,
+  THRESHOLD_CHARS,
+  TRUNCATION_MARKER,
+} from "../context/post-turn-tool-result-truncation.js";
+import { projectAssistantMessage } from "../persistence/conversation-attention-store.js";
+import {
+  deleteConversation,
+  getConversation,
+} from "../persistence/conversation-crud.js";
+import { getResolvedConversationDirPath } from "../persistence/conversation-directories.js";
+import { initializeDb } from "../persistence/db-init.js";
 import type { Message } from "../providers/types.js";
-import type { InflightContentWriter } from "./inflight-message-content.js";
+import {
+  runDeferredTurnTail,
+  settleTurnContent,
+} from "./conversation-turn-finalize.js";
 
 // The finalize module's import graph reaches the memory indexer; keep it inert
 // so no embedding backend is touched.
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 
-const CONVERSATION_ID = "conv-tail-delete-1";
+const CONVERSATION_ID = "conv-tail-1";
 const ASSISTANT_MESSAGE_ID = "msg-assistant-1";
-const CONVERSATION_DIR = "/tmp/cadet-test/conv-tail-delete-1";
+const USER_MESSAGE_ID = "msg-user-1";
 
-/** Flipped by a test to model a deletion that landed before the settle ran. */
-let conversationDeleted = false;
-let getConversationCalls = 0;
-const resolvedDirCalls: string[] = [];
-const truncateCalls: string[] = [];
-const diskSyncCalls: string[] = [];
+await initializeDb();
+useMemorySecureKeys();
+const startedAt = Date.now() - 1000;
+let lookupGate: Promise<void> | undefined;
+let lookupStarted = false;
+useGuardianDeliveryRequests(async () => {
+  lookupStarted = true;
+  await lookupGate;
+  return [
+    {
+      channelType: "cadet",
+      contactId: "guardian-contact",
+      address: "local",
+      status: "active",
+      principalId: "guardian-1",
+    },
+  ];
+});
 
-const TRUNCATED_MESSAGES: Message[] = [{ role: "user", content: [] }];
-
-function makeConversation(): ConversationRow {
-  return {
-    id: CONVERSATION_ID,
-    title: null,
-    createdAt: 1700000000000,
-    updatedAt: 1700000000000,
-    totalInputTokens: 0,
-    totalOutputTokens: 0,
-    totalEstimatedCost: 0,
-    contextSummary: null,
-    contextCompactedMessageCount: 0,
-    contextCompactedAt: null,
-    historyStrippedAt: null,
-    slackContextCompactionWatermarkTs: null,
-    slackContextCompactionWatermarkAt: null,
-    conversationType: "chat",
-    source: "user",
-    originChannel: null,
-    originInterface: null,
-    forkParentConversationId: null,
-    forkParentMessageId: null,
-    forkStrategy: null,
-    isAutoTitle: 0,
-    scheduleJobId: null,
-    lastMessageAt: null,
-    archivedAt: null,
-    surfacedAt: null,
-    inferenceProfile: null,
-    enabledPlugins: null,
-    inferenceProfileSessionId: null,
-    inferenceProfileExpiresAt: null,
-    lastNotifiedInferenceProfile: null,
-    processingStartedAt: null,
-  };
+function seedReply(metadata?: Record<string, unknown>) {
+  seedHistory(CONVERSATION_ID, [
+    {
+      id: USER_MESSAGE_ID,
+      role: "user",
+      content: [{ type: "text", text: "What happened?" }],
+      createdAt: startedAt + 100,
+      metadata: JSON.stringify(metadata),
+    },
+    {
+      id: ASSISTANT_MESSAGE_ID,
+      role: "assistant",
+      content: [{ type: "text", text: "The report is ready." }],
+      createdAt: startedAt + 200,
+    },
+  ]);
 }
 
-import * as truncation from "../context/post-turn-tool-result-truncation.js";
-import * as notifications from "../notifications/assistant-reply-producer.js";
-import * as crud from "../persistence/conversation-crud.js";
-import * as directories from "../persistence/conversation-directories.js";
-import * as diskView from "../persistence/conversation-disk-view.js";
-import { settleTurnContent } from "./conversation-turn-finalize.js";
+function projectReply() {
+  projectAssistantMessage({
+    conversationId: CONVERSATION_ID,
+    messageId: ASSISTANT_MESSAGE_ID,
+    messageAt: startedAt + 200,
+  });
+}
+
 const rlog = pino({ level: "silent" });
 
-/** Settles one turn's content and hands back the history it left behind. */
-async function runSettle(): Promise<Message[]> {
-  const ctx = { conversationId: CONVERSATION_ID, messages: [] };
-  await settleTurnContent({
-    ctx,
+async function runTail(overrides: {
+  turnCompleted: boolean;
+  lastAssistantMessageId?: string | undefined;
+  deferredFinalizeEffects?: ReadonlyArray<() => Promise<void>>;
+  userMessageId?: string | undefined;
+  replyDeliveredInAppOnly?: boolean;
+}): Promise<void> {
+  await runDeferredTurnTail({
+    conversationId: CONVERSATION_ID,
     state: {
-      lastAssistantMessageId: ASSISTANT_MESSAGE_ID,
-      assistantMessageIdsToSync: new Set(),
-      inflightWriters: new Map<string, InflightContentWriter>(),
+      deferredFinalizeEffects: overrides.deferredFinalizeEffects ?? [],
+      lastAssistantMessageId:
+        "lastAssistantMessageId" in overrides
+          ? overrides.lastAssistantMessageId
+          : ASSISTANT_MESSAGE_ID,
     },
     rlog,
+    criticalSectionMs: 0,
+    turnCompleted: overrides.turnCompleted,
+    userMessageId:
+      "userMessageId" in overrides ? overrides.userMessageId : USER_MESSAGE_ID,
+    ...(overrides.replyDeliveredInAppOnly
+      ? { replyDeliveredInAppOnly: true }
+      : {}),
   });
-  return ctx.messages;
 }
 
-afterEach(() => {
-  mock.restore();
-});
-beforeEach(() => {
-  spyOn(notifications, "emitAssistantReplyNotification").mockResolvedValue(
-    undefined,
-  );
-  spyOn(crud, "getConversation").mockImplementation(() => {
-    getConversationCalls++;
-    return conversationDeleted ? null : makeConversation();
+describe("runDeferredTurnTail notifications", () => {
+  let failed = false;
+  captureLogs((level, args, name) => {
+    if (
+      name === "emit-signal" &&
+      level === "error" &&
+      args.includes("Signal pipeline failed")
+    ) {
+      failed = true;
+    }
   });
-  spyOn(directories, "getResolvedConversationDirPath").mockImplementation(
-    (id) => {
-      resolvedDirCalls.push(id);
-      return CONVERSATION_DIR;
-    },
-  );
-  spyOn(truncation, "postTurnTruncateToolResults").mockImplementation(
-    (_messages, options) => {
-      truncateCalls.push(options.conversationDir);
-      return { messages: TRUNCATED_MESSAGES, truncatedCount: 0 };
-    },
-  );
-  spyOn(diskView, "syncMessageToDisk").mockImplementation(
-    (_conversationId, messageId) => {
-      diskSyncCalls.push(messageId);
-    },
-  );
-
-  conversationDeleted = false;
-  getConversationCalls = 0;
-  resolvedDirCalls.length = 0;
-  truncateCalls.length = 0;
-  diskSyncCalls.length = 0;
-});
-
-describe("settleTurnContent conversation deleted after the terminal SSE", () => {
-  test("skips the filesystem steps when the conversation is gone", async () => {
-    conversationDeleted = true;
-
-    const messages = await runSettle();
-
-    expect(resolvedDirCalls).toEqual([]);
-    expect(truncateCalls).toEqual([]);
-    expect(diskSyncCalls).toEqual([]);
-    expect(messages).toEqual([]);
+  beforeEach(() => {
+    clearSignals();
+    lookupStarted = false;
+    lookupGate = undefined;
+    failed = false;
   });
+  async function expectSilence() {
+    // Both producers finish their eligibility checks in microtasks once
+    // the in-memory guardian request returns.
+    await waitFor(() => lookupStarted);
+    await setImmediate();
+    expect(recordedSignals()).toEqual([]);
+  }
 
-  test("reads the conversation itself rather than trusting an earlier read", async () => {
-    await runSettle();
-
-    expect(getConversationCalls).toBe(1);
-  });
-
-  test("runs the filesystem steps when the conversation survives", async () => {
-    const messages = await runSettle();
-
-    expect(resolvedDirCalls).toEqual([CONVERSATION_ID]);
-    expect(truncateCalls).toEqual([CONVERSATION_DIR]);
-    expect(diskSyncCalls).toEqual([ASSISTANT_MESSAGE_ID]);
-    expect(messages).toEqual(TRUNCATED_MESSAGES);
-  });
-
-  test("exports a queued attachment target only once when it is the final row", async () => {
-    const ctx = { conversationId: CONVERSATION_ID, messages: [] };
-
-    await settleTurnContent({
-      ctx,
-      state: {
-        lastAssistantMessageId: ASSISTANT_MESSAGE_ID,
-        assistantMessageIdsToSync: new Set([ASSISTANT_MESSAGE_ID]),
-        inflightWriters: new Map<string, InflightContentWriter>(),
+  async function expectReply() {
+    await waitFor(() => recordedSignals().length > 0);
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()).toMatchObject([
+      {
+        sourceEventName: "chat.assistant_reply",
+        sourceContextId: CONVERSATION_ID,
+        dedupeKey: `chat.assistant_reply:${CONVERSATION_ID}:${ASSISTANT_MESSAGE_ID}`,
+        contextPayload: { requestedMessage: "The report is ready." },
       },
-      rlog,
-    });
+    ]);
+  }
 
-    expect(diskSyncCalls).toEqual([ASSISTANT_MESSAGE_ID]);
+  test("emits once after deferred effects project the unseen reply", async () => {
+    seedReply();
+    const order: string[] = [];
+    await runTail({
+      turnCompleted: true,
+      deferredFinalizeEffects: [
+        async () => {
+          order.push("first");
+        },
+        async () => {
+          order.push("second");
+          projectReply();
+        },
+      ],
+    });
+    expect(order).toEqual(["first", "second"]);
+    await expectReply();
   });
 
-  test("exports an earlier attachment target before the final private row", async () => {
-    const ctx = { conversationId: CONVERSATION_ID, messages: [] };
+  test("emits for an app-only retry of a Telegram turn", async () => {
+    seedReply({ userMessageChannel: "telegram" });
+    projectReply();
+    await runTail({ turnCompleted: true, replyDeliveredInAppOnly: true });
+    await expectReply();
+  });
 
-    await settleTurnContent({
-      ctx,
-      state: {
-        lastAssistantMessageId: ASSISTANT_MESSAGE_ID,
-        assistantMessageIdsToSync: new Set(["msg-delivered-reply"]),
-        inflightWriters: new Map<string, InflightContentWriter>(),
-      },
-      rlog,
+  test("an ordinary Telegram turn stays silent", async () => {
+    seedReply({ userMessageChannel: "telegram" });
+    projectReply();
+    await runTail({ turnCompleted: true });
+    await expectSilence();
+  });
+  for (const [name, overrides] of [
+    ["a cancelled turn", { turnCompleted: false }],
+    [
+      "a turn without an assistant row",
+      { turnCompleted: true, lastAssistantMessageId: undefined },
+    ],
+  ] as const) {
+    test("skips a reply for " + name, async () => {
+      seedReply();
+      projectReply();
+      await runTail(overrides);
+      await expectSilence();
     });
+  }
+  function seedBackgroundResult() {
+    seedReply({
+      backgroundEventSource: "background-tool",
+      backgroundToolCompletion: {
+        id: "report",
+        toolName: "bash",
+        conversationId: CONVERSATION_ID,
+        command: "report",
+        startedAt,
+        completedAt: startedAt + 100,
+        status: "completed",
+        exitCode: 0,
+        output: "ready",
+      },
+    });
+    projectReply();
+  }
 
-    expect(diskSyncCalls).toEqual([
-      "msg-delivered-reply",
-      ASSISTANT_MESSAGE_ID,
+  test("a cancelled continuation does not announce its own background result", async () => {
+    seedBackgroundResult();
+    await runTail({ turnCompleted: false });
+    await expectSilence();
+  });
+
+  test("a cancelled continuation recovers the earlier background result", async () => {
+    seedBackgroundResult();
+    appendHistoryRow(CONVERSATION_ID, 2, {
+      id: "wake",
+      role: "user",
+      content: [{ type: "text", text: "Internal wake" }],
+      metadata: JSON.stringify({ backgroundEventSource: "agent-wake" }),
+      createdAt: startedAt + 300,
+    });
+    await runTail({ turnCompleted: false, userMessageId: "wake" });
+    await waitFor(() => recordedSignals().length > 0);
+    expect(recordedSignals()).toHaveLength(1);
+    expect(recordedSignals()).toMatchObject([
+      {
+        sourceEventName: "activity.complete",
+        dedupeKey: "activity.complete:" + CONVERSATION_ID + ":tool:report",
+        contextPayload: { requestedMessage: "The report is ready." },
+      },
+    ]);
+  });
+
+  test("finishes while the guardian lookup is still pending", async () => {
+    seedReply();
+    projectReply();
+    let release = () => {};
+    lookupGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await runTail({ turnCompleted: true });
+      await waitFor(() => lookupStarted);
+      expect(recordedSignals()).toEqual([]);
+    } finally {
+      release();
+    }
+    await expectReply();
+  });
+
+  test("a failed signal insert leaves the finalized reply eligible for retry", async () => {
+    seedReply();
+    projectReply();
+    const unblock = blockSignalInserts();
+    try {
+      await runTail({ turnCompleted: true });
+      await waitFor(() => failed);
+      expect(recordedSignals()).toEqual([]);
+    } finally {
+      unblock();
+    }
+    await runTail({ turnCompleted: true });
+    await expectReply();
+  });
+});
+
+describe("settleTurnContent", () => {
+  const output = "x".repeat(THRESHOLD_CHARS + 1);
+  function prepare() {
+    const conversationId = crypto.randomUUID();
+    seedHistory(conversationId, [
+      {
+        id: "earlier-" + conversationId,
+        role: "assistant",
+        content: [{ type: "text", text: "Delivered reply" }],
+      },
+      {
+        id: "last-" + conversationId,
+        role: "assistant",
+        content: [{ type: "text", text: "Final row" }],
+      },
+    ]);
+    const dir = getResolvedConversationDirPath(
+      conversationId,
+      getConversation(conversationId)!.createdAt,
+    );
+    const messages: Message[] = [
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "report", content: output },
+        ],
+      },
+    ];
+    const ctx = { conversationId, messages };
+    const lastAssistantMessageId = "last-" + conversationId;
+    async function settle(queued: string[] = []) {
+      await settleTurnContent({
+        ctx,
+        state: {
+          lastAssistantMessageId,
+          assistantMessageIdsToSync: new Set(queued),
+          inflightWriters: new Map(),
+        },
+        rlog,
+      });
+    }
+    function mirroredRows() {
+      return readFileSync(join(dir, "messages.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+    }
+    return { ctx, dir, settle, mirroredRows, lastAssistantMessageId };
+  }
+
+  test("a conversation deleted before settlement stays deleted and its history stays intact", async () => {
+    const { ctx, dir, settle } = prepare();
+    deleteConversation(ctx.conversationId);
+    await settle();
+    expect(existsSync(dir)).toBe(false);
+    expect(ctx.messages[0].content[0]).toMatchObject({ content: output });
+  });
+
+  test("spools a large tool result and mirrors the final reply", async () => {
+    const { ctx, dir, settle, mirroredRows } = prepare();
+    await settle();
+    expect(readFileSync(getToolResultFilePath(dir, "report"), "utf8")).toBe(
+      output,
+    );
+    expect(ctx.messages[0].content[0]).toMatchObject({
+      content: expect.stringContaining(TRUNCATION_MARKER),
+    });
+    expect(mirroredRows()).toEqual([
+      expect.objectContaining({ content: "Final row" }),
+    ]);
+  });
+
+  test("mirrors a queued attachment target only once when it is also the final row", async () => {
+    const { settle, lastAssistantMessageId, mirroredRows } = prepare();
+    await settle([lastAssistantMessageId]);
+    expect(mirroredRows()).toEqual([
+      expect.objectContaining({ content: "Final row" }),
+    ]);
+  });
+
+  test("mirrors an earlier attachment target before the final row", async () => {
+    const { ctx, settle, mirroredRows } = prepare();
+    await settle(["earlier-" + ctx.conversationId]);
+    expect(mirroredRows()).toMatchObject([
+      { content: "Delivered reply" },
+      { content: "Final row" },
     ]);
   });
 });
