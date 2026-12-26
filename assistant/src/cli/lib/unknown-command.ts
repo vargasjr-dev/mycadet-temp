@@ -55,11 +55,6 @@ export function detectUnknownCommand(
     : { token: firstPositional };
 }
 
-/**
- * Format the unknown-command error as a multi-line message. Kept as a pure
- * function so it can be reused by `default-action`'s in-parse path (when the
- * user runs `assistant invalid` with no `--help`) and by the pre-parse path.
- */
 export function formatUnknownCommandMessage(hit: UnknownCommandHit): string {
   const lines = [`unknown command '${hit.token}'`];
   if (hit.suggestion) {

@@ -19,17 +19,13 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import {
-  fakeHeifHeaderBytes,
-  PNG_1PX_BYTES,
-} from "../../__tests__/heic-fixture.js";
+import { PNG_1PX_BYTES } from "../../__tests__/heic-fixture.js";
 import { isToolResultOnlyUserMessage } from "../../conversations/message-consolidation.js";
 import {
   attachInlineAttachmentToMessage,
@@ -286,21 +282,24 @@ describe("attachment upload — trustedSource flag", () => {
  * paths store a JPEG master (rewritten filename, mime, size, bytes) while
  * register and assistant-outbound paths keep content verbatim.
  *
- * The converter module is mocked (keyed on the declared mime type) so these
- * tests run independently of the installed image encoder; real conversion is
- * covered in image-conversion.test.ts. mock.module is process-global — keep
- * these cases in this file.
  */
+import sharp from "sharp";
 
-const FAKE_JPEG = Buffer.from("fake-jpeg-master-bytes");
-const FAKE_JPEG_B64 = FAKE_JPEG.toString("base64");
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-
+import { isCompleteJpeg } from "../../util/image-conversion.js";
 const registerRoute = ROUTES.find(
   (r) => r.operationId === "attachment_register",
 )!;
 
-const HEIC_BYTES = fakeHeifHeaderBytes();
+// AV1 is available in sharp's bundled codecs on Linux. Use the generic HEIF
+// major brand for the container and retain avif as a compatible brand.
+const HEIC_BYTES = await sharp(PNG_1PX_BYTES).avif().toBuffer();
+const compatible = HEIC_BYTES.indexOf("mif1", 16, "ascii");
+if (compatible < 0) {
+  throw new Error("Missing HEIF compatibility brand");
+}
+HEIC_BYTES.write("avif", compatible, "ascii");
+HEIC_BYTES.write("mif1", 8, "ascii");
+const png = PNG_1PX_BYTES.toString("base64");
 const HEIC_B64 = HEIC_BYTES.toString("base64");
 
 function jsonUploadArgs(body: Record<string, unknown>): RouteHandlerArgs {
@@ -326,22 +325,24 @@ describe("HEIC upload normalization wiring", () => {
 
     expect(stored.originalFilename).toBe("IMG_5487.jpg");
     expect(stored.mimeType).toBe("image/jpeg");
-    expect(stored.sizeBytes).toBe(FAKE_JPEG.length);
+
     const stagedPath = getFilePathForAttachment(stored.id);
     expect(stagedPath).not.toBeNull();
-    expect(readFileSync(stagedPath!).equals(FAKE_JPEG)).toBe(true);
+    const jpeg = readFileSync(stagedPath!);
+    expect(isCompleteJpeg(jpeg)).toBe(true);
+    expect(stored.sizeBytes).toBe(jpeg.length);
   });
 
   test("uploadAttachmentFromBytes leaves non-HEIC uploads verbatim", async () => {
     const stored = await uploadAttachmentFromBytes(
       "photo.png",
       "image/png",
-      HEIC_BYTES,
+      PNG_1PX_BYTES,
     );
 
     expect(stored.originalFilename).toBe("photo.png");
     expect(stored.mimeType).toBe("image/png");
-    expect(stored.sizeBytes).toBe(HEIC_BYTES.length);
+    expect(stored.sizeBytes).toBe(PNG_1PX_BYTES.length);
   });
 
   test("uploadAttachment (base64) stores a JPEG master for HEIC", async () => {
@@ -349,31 +350,29 @@ describe("HEIC upload normalization wiring", () => {
 
     expect(stored.originalFilename).toBe("IMG_1.jpg");
     expect(stored.mimeType).toBe("image/jpeg");
-    expect(stored.sizeBytes).toBe(FAKE_JPEG.length);
+
     const row = getAttachmentById(stored.id);
-    expect(row?.dataBase64).toBe(FAKE_JPEG_B64);
+    const jpeg = Buffer.from(row?.dataBase64 ?? "", "base64");
+    expect(isCompleteJpeg(jpeg)).toBe(true);
+    expect(stored.sizeBytes).toBe(jpeg.length);
   });
 
   test("uploadAttachment (base64) leaves non-HEIC uploads verbatim", async () => {
-    const stored = await uploadAttachment("photo.png", "image/png", HEIC_B64);
+    const stored = await uploadAttachment("photo.png", "image/png", png);
 
     expect(stored.originalFilename).toBe("photo.png");
     expect(stored.mimeType).toBe("image/png");
-    expect(stored.sizeBytes).toBe(HEIC_BYTES.length);
+    expect(stored.sizeBytes).toBe(PNG_1PX_BYTES.length);
   });
 
   test("uploadAttachment (base64) propagates a MIME-only sniff correction", async () => {
-    const stored = await uploadAttachment(
-      "photo.png",
-      "image/mislabeled",
-      HEIC_B64,
-    );
+    const stored = await uploadAttachment("photo.png", "image/mislabeled", png);
 
     // Corrected MIME is stored; filename and payload stay verbatim.
     expect(stored.originalFilename).toBe("photo.png");
     expect(stored.mimeType).toBe("image/png");
     const row = getAttachmentById(stored.id);
-    expect(row?.dataBase64).toBe(HEIC_B64);
+    expect(row?.dataBase64).toBe(png);
   });
 
   test("attachInlineAttachmentToMessage normalizes only when opted in", async () => {
@@ -425,14 +424,16 @@ describe("HEIC upload normalization wiring", () => {
 
     expect(result.filename).toBe("IMG_4.jpg");
     expect(result.mimeType).toBe("image/jpeg");
-    expect(result.sizeBytes).toBe(FAKE_JPEG.length);
+
     // The caller's source file is never mutated.
     expect(readFileSync(sourcePath).equals(HEIC_BYTES)).toBe(true);
     // The staged raw copy is replaced by the converted one.
     const stagedPath = getFilePathForAttachment(result.id);
     expect(stagedPath).not.toBeNull();
     expect(stagedPath!.endsWith(".jpg")).toBe(true);
-    expect(readFileSync(stagedPath!).equals(FAKE_JPEG)).toBe(true);
+    const jpeg = readFileSync(stagedPath!);
+    expect(isCompleteJpeg(jpeg)).toBe(true);
+    expect(result.sizeBytes).toBe(jpeg.length);
   });
 
   test("attachment register keeps workspace files verbatim", async () => {
@@ -485,34 +486,6 @@ describe("HEIC upload normalization wiring", () => {
     expect(readFileSync(registeredPath).equals(PNG_1PX_BYTES)).toBe(true);
   });
 });
-
-mock.module("../../util/image-conversion.js", () => ({
-  convertImageToJpeg: () => FAKE_JPEG,
-  isHeifImage: (bytes: Uint8Array) => bytes.length >= 12,
-  // Minimal stand-in for the real on-disk sniff (covered in
-  // image-conversion.test.ts) — only PNG, which is all these wiring cases need.
-  sniffImageFileMimeType: (path: string) => {
-    try {
-      const head = readFileSync(path).subarray(0, 4);
-      return head.equals(PNG_MAGIC) ? "image/png" : null;
-    } catch {
-      return null;
-    }
-  },
-  jpegFilenameFor: (filename: string) =>
-    `${filename.replace(/\.[^./\\]+$/, "")}.jpg`,
-  normalizeImageBytes: (mimeType: string, bytes: Uint8Array) =>
-    mimeType === "image/heic"
-      ? { mimeType: "image/jpeg", bytes: FAKE_JPEG, converted: true }
-      : { mimeType, bytes, converted: false },
-  normalizeImageBase64: (mimeType: string, dataBase64: string) =>
-    mimeType === "image/heic"
-      ? { mimeType: "image/jpeg", dataBase64: FAKE_JPEG_B64, converted: true }
-      : mimeType === "image/mislabeled"
-        ? // Sniff-corrected declared MIME: payload untouched, converted false.
-          { mimeType: "image/png", dataBase64, converted: false }
-        : { mimeType, dataBase64, converted: false },
-}));
 
 describe("attachment registration and lookup", () => {
   beforeAll(async () => {

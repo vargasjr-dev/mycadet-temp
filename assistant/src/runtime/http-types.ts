@@ -150,8 +150,6 @@ export interface SendMessageDeps {
 
 export interface RuntimeHttpServerOptions {
   port?: number;
-  /** Hostname / IP to bind to. Defaults to '127.0.0.1' (loopback-only). */
-  hostname?: string;
 }
 
 /**

@@ -148,32 +148,6 @@ useWorkspaceDatabase();
 function posts() {
   return getDb().select().from(channelOutboundPosts).all();
 }
-// Mock conversation-crud so deep-link fallback tests can control which
-// conversation ids resolve to real rows.
-let knownConversations: Set<string> = new Set();
-let persistedThreads = new Map<
-  string,
-  {
-    source: string;
-    conversationType: string;
-    archivedAt: number | null;
-  }
->();
-let threadPlacement: { isPinned: boolean; groupId: string | null } = {
-  isPinned: false,
-  groupId: null,
-};
-const realConversationCrud =
-  await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realConversationCrud,
-  getConversation: (id: string) =>
-    persistedThreads.get(id) ??
-    (knownConversations.has(id) ? { id } : undefined),
-  getDisplayMetaForConversations: (ids: string[]) =>
-    new Map(ids.map((id) => [id, threadPlacement])),
-}));
-
 // Mock destination-resolver so platform channel tests get a destination
 // without needing guardian-delivery data. A channel listed in
 // `destinationBindingContexts` gets that binding context, as a resolved
@@ -265,15 +239,14 @@ function makeCapturingAdapter(
 beforeEach(() => {
   saveRawConfig({});
   composeFallbackReturn = {};
-  knownConversations = new Set();
+
   pairingByChannel = {};
   pairingErrorByChannel = {};
   pairedChannels = [];
   createPairing = false;
   nextPairingResult = null;
   pairingInputs = [];
-  persistedThreads = new Map();
-  threadPlacement = { isPinned: false, groupId: null };
+
   existingDeliveries = {};
   onPairing = async () => {};
   onGuardianRead = async () => {};
@@ -601,8 +574,8 @@ describe("NotificationBroadcaster completion delivery", () => {
     "%s links a typed completion to its persisted result conversation",
     async (channel) => {
       destinationGuardianPrincipalId = "principal-1";
-      knownConversations.add("conv-result");
-      knownConversations.add("conv-source");
+      seedHistory("conv-result", []);
+      seedHistory("conv-source", []);
       const { adapter, sends } = makeCapturingAdapter(channel);
       const broadcaster = new NotificationBroadcaster([adapter]);
       const result = await broadcaster.broadcastDecision(
@@ -1087,7 +1060,7 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
       platform: { title: "Reminder", body: "Check the oven" },
     };
 
-    knownConversations = new Set(["conv-origin-1"]);
+    seedHistory("conv-origin-1", []);
 
     const { adapter, sends } = makeCapturingAdapter("platform");
     const broadcaster = new NotificationBroadcaster([adapter]);
@@ -1115,7 +1088,6 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
     };
 
     // conv-stale is NOT in knownConversations
-    knownConversations = new Set();
 
     const { adapter, sends } = makeCapturingAdapter("platform");
     const broadcaster = new NotificationBroadcaster([adapter]);
@@ -2315,7 +2287,7 @@ describe("notification deep-link metadata", () => {
       };
 
       const originConvId = "conv-origin-of-event";
-      knownConversations.add(originConvId);
+      seedHistory(originConvId, []);
 
       const signal = testSignal({ sourceContextId: originConvId });
       const decision = testDecision();
@@ -2403,7 +2375,7 @@ describe("notification deep-link metadata", () => {
       };
 
       const originConvId = "conv-origin-of-push";
-      knownConversations.add(originConvId);
+      seedHistory(originConvId, []);
 
       const signal = testSignal({ sourceContextId: originConvId });
       const decision = testDecision({
@@ -2587,7 +2559,7 @@ describe("notification deep-link metadata", () => {
       // The source context resolves to a real conversation, but the tap
       // should land in the created approval thread, not the source.
       const originConvId = "conv-source-of-signal";
-      knownConversations.add(originConvId);
+      seedHistory(originConvId, []);
 
       const signal = testSignal({ sourceContextId: originConvId });
       const decision = testDecision({
@@ -2692,7 +2664,7 @@ describe("notification deep-link metadata", () => {
       };
 
       const originConvId = "conv-passive-origin";
-      knownConversations.add(originConvId);
+      seedHistory(originConvId, []);
 
       const signal = testSignal({ sourceContextId: originConvId });
       const decision = testDecision({

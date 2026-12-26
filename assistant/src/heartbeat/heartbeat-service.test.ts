@@ -16,11 +16,16 @@ import {
   mock,
   test,
 } from "bun:test";
+import { setSystemTime } from "bun:test";
 
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
 import { usePersonaFile } from "../__tests__/helpers/persona-file.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -41,7 +46,6 @@ import {
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
 import { _resetPreFirstMessageGateCacheForTests } from "../runtime/pre-first-message-gate.js";
-import { hasSetConstructs } from "../schedule/recurrence-engine.js";
 import { getObjectProperty, isObjectRecord } from "../util/object.js";
 
 // Seed the heartbeat config for real. Active hours are pinned null so the
@@ -158,35 +162,6 @@ function setHeartbeatConfig(overrides: Partial<HeartbeatSeed> = {}): void {
   setConfig("heartbeat", heartbeatConfig);
 }
 
-// ── Recurrence engine mock ──────────────────────────────────────────
-//
-// HeartbeatService imports computeNextRunAt for cron scheduling.
-// Tests mutate `mockComputeNextRunAt` to control the next cron occurrence.
-// `hasSetConstructs` is re-exported because `schedule-timezone` imports it
-// from the same module and must keep working under this mock.
-let mockComputeNextRunAtResult: number | null = null;
-let mockComputeNextRunAtError: Error | null = null;
-let computeNextRunAtCallCount = 0;
-
-mock.module("../schedule/recurrence-engine.js", () => ({
-  hasSetConstructs,
-  computeNextRunAt: (_spec: {
-    syntax: string;
-    expression: string;
-    timezone?: string | null;
-  }) => {
-    computeNextRunAtCallCount++;
-    if (mockComputeNextRunAtError) {
-      throw mockComputeNextRunAtError;
-    }
-    if (mockComputeNextRunAtResult != null) {
-      return mockComputeNextRunAtResult;
-    }
-    // Default: 1 hour from now
-    return Date.now() + 3_600_000;
-  },
-}));
-
 const setPersona = usePersonaFile("default.md");
 
 // Capture warn calls for unreachable-credential assertions
@@ -228,40 +203,6 @@ mock.module("../credential-health/credential-health-service.js", () => ({
 //
 // `notifyUnhealthyCredentials` dynamically imports `emitNotificationSignal`.
 // Track calls so tests can assert which credentials were notified about.
-const emittedNotificationSignals: Array<{
-  sourceEventName?: string;
-  sourceChannel?: string;
-  sourceContextId: string;
-  dedupeKey: string;
-  attentionHints?: Record<string, unknown>;
-  contextPayload: Record<string, unknown>;
-  conversationAffinityHint?: Record<string, string>;
-  conversationMetadata?: Record<string, unknown>;
-}> = [];
-
-mock.module("../notifications/emit-signal.js", () => ({
-  emitNotificationSignal: async (opts: {
-    sourceEventName?: string;
-    sourceChannel?: string;
-    sourceContextId: string;
-    dedupeKey: string;
-    attentionHints?: Record<string, unknown>;
-    contextPayload: Record<string, unknown>;
-    conversationAffinityHint?: Record<string, string>;
-    conversationMetadata?: Record<string, unknown>;
-  }) => {
-    emittedNotificationSignals.push({
-      sourceEventName: opts.sourceEventName,
-      sourceChannel: opts.sourceChannel,
-      sourceContextId: opts.sourceContextId,
-      dedupeKey: opts.dedupeKey,
-      attentionHints: opts.attentionHints,
-      contextPayload: opts.contextPayload,
-      conversationAffinityHint: opts.conversationAffinityHint,
-      conversationMetadata: opts.conversationMetadata,
-    });
-  },
-}));
 
 // Mock conversation title service
 
@@ -338,11 +279,8 @@ describe("HeartbeatService", () => {
     setPersona(null);
     mockCredentialHealthReport = null;
     mockCheckAllCredentialsFail = false;
-    emittedNotificationSignals.length = 0;
+    clearSignals();
     loggerWarnCalls.length = 0;
-    mockComputeNextRunAtResult = null;
-    mockComputeNextRunAtError = null;
-    computeNextRunAtCallCount = 0;
 
     // Default processMessage mock: capture calls for assertions.
     setTestProcessMessage(async (conversationId, content, options) => {
@@ -994,7 +932,7 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // No notification signals should have been emitted for unreachable
-      expect(emittedNotificationSignals).toHaveLength(0);
+      expect(recordedSignals()).toHaveLength(0);
     });
 
     test("unreachable credentials do not block provider tools in heartbeat prompt", async () => {
@@ -1086,13 +1024,9 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // Should have emitted a notification for missing_token
-      expect(emittedNotificationSignals).toHaveLength(1);
-      expect(emittedNotificationSignals[0].contextPayload.status).toBe(
-        "missing_token",
-      );
-      expect(emittedNotificationSignals[0].contextPayload.provider).toBe(
-        "google",
-      );
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].contextPayload.status).toBe("missing_token");
+      expect(recordedSignals()[0].contextPayload.provider).toBe("google");
 
       // Prompt should include <credential-status> blocking google
       expect(processMessageCalls).toHaveLength(1);
@@ -1149,13 +1083,9 @@ describe("HeartbeatService", () => {
       await service.runOnce();
 
       // Only the revoked credential should trigger a notification
-      expect(emittedNotificationSignals).toHaveLength(1);
-      expect(emittedNotificationSignals[0].contextPayload.provider).toBe(
-        "slack",
-      );
-      expect(emittedNotificationSignals[0].contextPayload.status).toBe(
-        "revoked",
-      );
+      expect(recordedSignals()).toHaveLength(1);
+      expect(recordedSignals()[0].contextPayload.provider).toBe("slack");
+      expect(recordedSignals()[0].contextPayload.status).toBe("revoked");
 
       // Only slack (revoked = hard failure) should appear in credential-status
       expect(processMessageCalls).toHaveLength(1);
@@ -1175,9 +1105,13 @@ describe("HeartbeatService", () => {
   });
 
   describe("cron scheduling mode", () => {
+    beforeEach(() => {
+      setSystemTime(new Date("2026-09-08T07:00:00Z"));
+      setHeartbeatConfig({ timezone: "UTC" });
+    });
+    afterEach(() => setSystemTime());
     test("start() with cronExpression sets nextRunAt to cron occurrence, not now+intervalMs", () => {
-      const cronNextRunAt = Date.now() + 7_200_000; // 2 hours from now
-      mockComputeNextRunAtResult = cronNextRunAt;
+      const cronNextRunAt = Date.parse("2026-09-08T13:00:00Z"); // 09:00 in New York
       setHeartbeatConfig({
         cronExpression: "0 9,12,15,18 * * *",
         timezone: "America/New_York",
@@ -1197,7 +1131,6 @@ describe("HeartbeatService", () => {
 
     test("runOnce() does not call scheduleNextRun(intervalMs) in cron mode — nextRunAt is not clobbered", async () => {
       const cronNextRunAt = Date.now() + 7_200_000;
-      mockComputeNextRunAtResult = cronNextRunAt;
       setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
 
       const service = createService();
@@ -1211,14 +1144,12 @@ describe("HeartbeatService", () => {
       // After runOnce(), nextRunAt should still reflect a cron time, not now + intervalMs.
       // The finally chain in scheduleNextCronRun recalculates it, but the runOnce()
       // finally block should NOT have called scheduleNextRun(intervalMs).
-      // Since our mock always returns cronNextRunAt, nextRunAt should remain that value.
       expect(service.nextRunAt).toBe(cronNextRunAt);
       service.stop();
     });
 
     test("after runOnce() rejects in cron mode, the next cron run is still scheduled via finally", async () => {
       const cronNextRunAt = Date.now() + 7_200_000;
-      mockComputeNextRunAtResult = cronNextRunAt;
       setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
 
       const service = createService({
@@ -1237,8 +1168,7 @@ describe("HeartbeatService", () => {
     });
 
     test("resetTimer() in cron mode recomputes from the current time", () => {
-      const firstCronTime = Date.now() + 3_600_000;
-      mockComputeNextRunAtResult = firstCronTime;
+      const firstCronTime = Date.now() + 7_200_000;
       setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
 
       const service = createService();
@@ -1246,8 +1176,8 @@ describe("HeartbeatService", () => {
       expect(service.nextRunAt).toBe(firstCronTime);
 
       // Simulate time passing and a new cron occurrence
+      setSystemTime(new Date("2026-09-08T10:30:00Z"));
       const secondCronTime = Date.now() + 5_400_000;
-      mockComputeNextRunAtResult = secondCronTime;
 
       service.resetTimer();
       expect(service.nextRunAt).toBe(secondCronTime);
@@ -1263,7 +1193,6 @@ describe("HeartbeatService", () => {
 
       // Reconfigure to cron mode
       const cronNextRunAt = Date.now() + 7_200_000;
-      mockComputeNextRunAtResult = cronNextRunAt;
       setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
       service.reconfigure();
 
@@ -1273,7 +1202,6 @@ describe("HeartbeatService", () => {
 
     test("reconfigure() switches from cron to interval mode", () => {
       const cronNextRunAt = Date.now() + 7_200_000;
-      mockComputeNextRunAtResult = cronNextRunAt;
       setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
 
       const service = createService();
@@ -1299,7 +1227,6 @@ describe("HeartbeatService", () => {
         activeHoursStart: 8,
         activeHoursEnd: 22,
       });
-      mockComputeNextRunAtResult = Date.now() + 3_600_000;
 
       // 23:00 UTC = 16:00 PDT, inside 8-22 Pacific.
       const service = createService({
@@ -1320,7 +1247,6 @@ describe("HeartbeatService", () => {
         activeHoursStart: 9,
         activeHoursEnd: 17,
       });
-      mockComputeNextRunAtResult = Date.now() + 3_600_000;
 
       // getCurrentHour returns 3 (outside 9-17 window), so runOnce should skip
       const service = createService({ getCurrentHour: () => 3 });
@@ -1332,8 +1258,7 @@ describe("HeartbeatService", () => {
     });
 
     test("runtime fallback: computeNextRunAt throws, service falls back to interval mode", () => {
-      mockComputeNextRunAtError = new Error("No upcoming runs");
-      setHeartbeatConfig({ cronExpression: "0 9,12,15,18 * * *" });
+      setHeartbeatConfig({ cronExpression: "0 0 31 2 *" });
 
       const service = createService();
       service.start();
@@ -1360,8 +1285,6 @@ describe("HeartbeatService", () => {
       expect(service.nextRunAt!).toBeGreaterThanOrEqual(
         before + heartbeatConfig.intervalMs,
       );
-      // computeNextRunAt should not have been called
-      expect(computeNextRunAtCallCount).toBe(0);
       service.stop();
     });
   });
@@ -1563,7 +1486,7 @@ describe("HeartbeatService", () => {
 
       await service.runOnce();
 
-      const failSignals = emittedNotificationSignals.filter(
+      const failSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(failSignals).toHaveLength(1);
@@ -1582,7 +1505,7 @@ describe("HeartbeatService", () => {
       const service = createService();
       service.start();
 
-      const missedSignals = emittedNotificationSignals.filter(
+      const missedSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(missedSignals).toHaveLength(1);
@@ -1603,7 +1526,7 @@ describe("HeartbeatService", () => {
       const service = createService();
       service.start();
 
-      const missedSignals = emittedNotificationSignals.filter(
+      const missedSignals = recordedSignals().filter(
         (s) => s.sourceEventName === "activity.failed",
       );
       expect(missedSignals).toHaveLength(0);

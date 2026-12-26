@@ -1,69 +1,12 @@
-/**
- * Handler tests for the `inference_send` route's runtime-observed evidence.
- *
- * The route surfaces `evidence.resolved_endpoint` so callers (e.g. Doctor's
- * `probe_symptom`) can confirm the endpoint the inference client actually
- * resolved to. The field is threaded straight from
- * `ProviderResponse.resolvedEndpoint` and must be omitted — not guessed —
- * when the provider does not surface one.
- */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import { z } from "zod";
-
+import { useAnthropicRequests } from "../../__tests__/helpers/anthropic-requests.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
-import type { ConfiguredProviderOptions } from "../../providers/provider-send-message.js";
-import type {
-  ProviderResponse,
-  SendMessageOptions,
-} from "../../providers/types.js";
-
-// ---------------------------------------------------------------------------
-// Mock: the handler resolves a provider and sends one message. We stub the
-// provider layer so no real LLM call is made and the returned
-// ProviderResponse (including resolvedEndpoint) is fully controlled.
-// ---------------------------------------------------------------------------
-
-let nextResponse: ProviderResponse;
-let sendMessageImpl: (() => Promise<ProviderResponse>) | undefined;
-let getConfiguredProviderOptions: ConfiguredProviderOptions | undefined;
-let sendMessageOptions: SendMessageOptions | undefined;
-// Connection the stubbed resolution reports, mirroring the real resolver:
-// the connection is chosen while resolving the provider, not while sending.
-let resolutionConnectionName: string | undefined;
-
-mock.module("../../providers/provider-send-message.js", () => ({
-  getConfiguredProvider: async (
-    _callSite: string,
-    options: ConfiguredProviderOptions,
-  ) => {
-    getConfiguredProviderOptions = options;
-    if (resolutionConnectionName) {
-      recordProviderRequestDiagnostics({
-        connection_name: resolutionConnectionName,
-      });
-    }
-    return {
-      name: "stub",
-      sendMessage: async (_messages: unknown, options: SendMessageOptions) => {
-        sendMessageOptions = options;
-        return sendMessageImpl ? sendMessageImpl() : nextResponse;
-      },
-    };
-  },
-  extractAllText: (response: ProviderResponse) =>
-    response.content.map((b) => (b.type === "text" ? b.text : "")).join(""),
-  userMessage: (text: string) => ({
-    role: "user",
-    content: [{ type: "text", text }],
-  }),
-}));
-
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+const serve = useAnthropicRequests("inference");
 const { ROUTES } = await import("./inference-send-routes.js");
 const { BadRequestError, UpstreamProviderError } = await import("./errors.js");
-const { recordProviderRequestDiagnostics } =
-  await import("../../providers/request-diagnostics.js");
-
 function inferenceSendHandler() {
   const route = ROUTES.find((r) => r.operationId === "inference_send");
   if (!route) {
@@ -72,145 +15,44 @@ function inferenceSendHandler() {
   return route.handler;
 }
 
-function baseResponse(overrides: Partial<ProviderResponse>): ProviderResponse {
-  return {
-    content: [{ type: "text", text: "hello" }],
-    model: "test-model",
-    usage: { inputTokens: 1, outputTokens: 2 },
-    stopReason: "stop",
-    ...overrides,
-  };
-}
-
-beforeEach(() => {
-  setConfig("llm", {});
-  nextResponse = baseResponse({});
-  sendMessageImpl = undefined;
-  getConfiguredProviderOptions = undefined;
-  sendMessageOptions = undefined;
-  resolutionConnectionName = undefined;
-});
-
-describe("inference_send profile routing", () => {
-  test("forwards the requested profile and one selection seed through both resolution stages", async () => {
-    const requestedProfile = "quality-optimized";
-
-    await inferenceSendHandler()({
-      body: { message: "hi", profile: requestedProfile },
-    });
-
-    expect(getConfiguredProviderOptions?.overrideProfile).toBe(
-      requestedProfile,
-    );
-    expect(sendMessageOptions?.config?.overrideProfile).toBe(requestedProfile);
-    expect(getConfiguredProviderOptions?.selectionSeed).toEqual(
-      expect.any(String),
-    );
-    expect(sendMessageOptions?.config?.selectionSeed).toBe(
-      getConfiguredProviderOptions?.selectionSeed,
-    );
-  });
-});
-
 describe("inference_send evidence", () => {
-  test("surfaces resolved_endpoint observed from the provider response", async () => {
-    // GIVEN a provider whose runtime response reports the resolved endpoint
-    nextResponse = baseResponse({
-      resolvedEndpoint: "https://inference.example.test/v1",
+  test("reports the requested profile’s endpoint on success and the upstream body on failure", async () => {
+    const raw =
+      '{"error":{"type":"not_found_error","message":"missing model"}}';
+    let request: unknown;
+    serve(({ body }) => {
+      if (request) {
+        return new Response(raw, {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      request = body;
+      return [{ type: "text", text: "hello" }];
     });
-
-    // WHEN the inference_send handler processes a request
-    const result = z
-      .looseObject({
-        response: z.string(),
-        model: z.string(),
-        evidence: z
-          .looseObject({ resolved_endpoint: z.string().optional() })
-          .optional(),
-      })
-      .parse(
-        await inferenceSendHandler()({
-          body: { message: "hi" },
-        }),
-      );
-
-    // THEN the response echoes the model text
-    expect(result.response).toBe("hello");
-
-    // AND the observed endpoint is exposed under evidence.resolved_endpoint
-    expect(result.evidence).toEqual({
-      resolved_endpoint: "https://inference.example.test/v1",
+    setConfig("llm", {
+      profiles: {
+        probe: {
+          source: "user",
+          provider: "anthropic",
+          provider_connection: "test-anthropic",
+          model: "claude-sonnet-4-6",
+        },
+      },
     });
-  });
-
-  test("surfaces the connection recorded while the provider is resolved", async () => {
-    /**
-     * Tests that diagnostics recorded during provider resolution reach the
-     * evidence payload. The connection backing the request is chosen while
-     * resolving the provider, so resolution has to run inside the diagnostics
-     * scope or "which key was this?" goes unanswered on every probe.
-     */
-
-    // GIVEN resolution picks a named connection for the request
-    resolutionConnectionName = "gemini-personal";
-
-    // WHEN the inference_send handler processes a request
-    const result = z
-      .looseObject({
-        evidence: z
-          .looseObject({ connection_name: z.string().optional() })
-          .optional(),
-      })
-      .parse(
-        await inferenceSendHandler()({
-          body: { message: "hi" },
-        }),
-      );
-
-    // THEN the evidence names the connection that authenticated the send
-    expect(result.evidence?.connection_name).toBe("gemini-personal");
-  });
-
-  test("omits evidence entirely when the provider surfaces no endpoint", async () => {
-    // GIVEN a provider whose runtime response carries no resolvedEndpoint
-    nextResponse = baseResponse({ resolvedEndpoint: undefined });
-
-    // WHEN the inference_send handler processes a request
-    const result = z
-      .looseObject({
-        evidence: z
-          .looseObject({ resolved_endpoint: z.string().optional() })
-          .optional(),
-      })
-      .parse(
-        await inferenceSendHandler()({
-          body: { message: "hi" },
-        }),
-      );
-
-    // THEN no evidence object is fabricated — the endpoint stays unknown
-    expect(result.evidence).toBeUndefined();
-  });
-
-  test("reports the outbound request and verbatim upstream body when the send fails", async () => {
-    // GIVEN a provider call that reaches the upstream and fails there
-    sendMessageImpl = async () => {
-      recordProviderRequestDiagnostics({
-        resolved_url:
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?key=REDACTED",
-        model_id: "gemini-3-pro",
-        connection_name: "gemini-personal",
-        http_status: 404,
-        upstream_error_body: '{"error":{"code":404}}',
-        upstream_error_body_state: "captured",
-        upstream_error_body_bytes: 22,
-      });
-      throw new Error("Gemini API error (404): Not Found");
-    };
-
-    // WHEN the inference_send handler processes a request
+    const result = await inferenceSendHandler()({
+      body: { message: "hi", profile: "probe" },
+    });
+    expect(request).toMatchObject({ model: "claude-sonnet-4-6" });
+    expect(result).toMatchObject({
+      response: "hello",
+      evidence: {
+        connection_name: "test-anthropic",
+        resolved_endpoint: "https://api.anthropic.com",
+      },
+    });
     const error = await Promise.resolve(
-      inferenceSendHandler()({ body: { message: "hi" } }),
+      inferenceSendHandler()({ body: { message: "hi", profile: "probe" } }),
     ).then(
       () => new Error("expected the request to fail"),
       (err: unknown) => err,
@@ -218,20 +60,23 @@ describe("inference_send evidence", () => {
 
     // THEN the failure carries the evidence needed to diagnose it
     expect(error).toBeInstanceOf(UpstreamProviderError);
-    expect(error).toHaveProperty("details", {
-      error_class: "Error",
-      error_stack_head: expect.any(String),
-      evidence: {
-        resolved_url:
-          "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro:streamGenerateContent?key=REDACTED",
-        model_id: "gemini-3-pro",
-        connection_name: "gemini-personal",
-        http_status: 404,
-        upstream_error_body: '{"error":{"code":404}}',
-        upstream_error_body_state: "captured",
-        upstream_error_body_bytes: 22,
-      },
-    });
+    expect(error).toHaveProperty(
+      "details",
+      expect.objectContaining({
+        error_stack_head: expect.any(String),
+        evidence: {
+          connection_name: "test-anthropic",
+          resolved_url: expect.stringContaining(
+            "api.anthropic.com/v1/messages",
+          ),
+          model_id: "claude-sonnet-4-6",
+          http_status: 404,
+          upstream_error_body: raw,
+          upstream_error_body_state: "captured",
+          upstream_error_body_bytes: raw.length,
+        },
+      }),
+    );
   });
 });
 

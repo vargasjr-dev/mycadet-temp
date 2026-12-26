@@ -61,17 +61,15 @@ async function main(): Promise<void> {
 
   const tasks: Task[] = [
     startPidFile,
-    // Bind early for health probes while migrations run.
     startRuntimeHttpServer,
+    // ---- Tasks above the line have been triaged ---- //
     startWorkspaceMigrations,
     startBrowserManager,
     startTwilioProvider,
     startCommitEnrichmentService,
     initializeCesClient,
-    // The monitor commits pending workspace changes after conversations drain.
     startMonitoring,
     startConversationStore,
-    // Closing a voice session can save pending outcomes to its conversation.
     startLiveVoiceManager,
     initializePlugins,
     initializeProviders,
@@ -87,7 +85,6 @@ async function main(): Promise<void> {
     startWorkflowManager,
     startAcpSessionManager,
     startSubagentManager,
-    // Expiry and cleanup can still run on an open database in degraded mode.
     startGuardianExpirySweep,
     startInferenceProfileSessionReaper,
     startTelegramWebhookHealthSweep,
@@ -101,7 +98,6 @@ async function main(): Promise<void> {
     startWatcherEngine,
     startChannelRetrySweep,
     startNotificationRetrySweep,
-    // A cold embedding runtime download can take minutes.
     startEmbeddingRuntimeManager,
   ];
 

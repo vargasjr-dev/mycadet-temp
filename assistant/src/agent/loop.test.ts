@@ -8705,12 +8705,8 @@ function makeCtxConversationAgentLoopDiskPressure(
 
 describe("runAgentLoopImpl disk pressure gate", () => {
   beforeEach(async () => {
-    diskPressureMocksActive = true;
+    await seedBackground("conv-123");
     await lockDisk();
-  });
-
-  afterEach(() => {
-    diskPressureMocksActive = false;
   });
 
   test("blocks background turns inside the cleanup-safe finally path", async () => {
@@ -8752,98 +8748,16 @@ describe("runAgentLoopImpl disk pressure gate", () => {
   });
 });
 
-// The disk-pressure describes run the loop against inert CRUD stubs;
-// every other suite in this file runs the REAL crud module (its pass-through
-// spies above must keep observing) and the REAL guard. Registrations are
-// call-time branched on a flag only the folded describes set.
-const crudLive = { ...conversationCrud };
-let diskPressureMocksActive = false;
-let fixtureConversationId = "conv-123";
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...crudLive,
-  setConversationProcessingStartedAt: (
-    ...args: Parameters<typeof crudLive.setConversationProcessingStartedAt>
-  ) => {
-    if (diskPressureMocksActive) {
-      return;
-    }
-    return crudLive.setConversationProcessingStartedAt(...args);
-  },
-  isConversationProcessing: (
-    ...args: Parameters<typeof crudLive.isConversationProcessing>
-  ) =>
-    diskPressureMocksActive
-      ? false
-      : crudLive.isConversationProcessing(...args),
-  getConversation: (...args: Parameters<typeof crudLive.getConversation>) =>
-    diskPressureMocksActive
-      ? ({
-          id: fixtureConversationId,
-          conversationType: "background",
-          source: "memory",
-        } satisfies Partial<conversationCrud.ConversationRow>)
-      : crudLive.getConversation(...args),
-  getLastUserTimestampBefore: (
-    ...args: Parameters<typeof crudLive.getLastUserTimestampBefore>
-  ) =>
-    diskPressureMocksActive ? 0 : crudLive.getLastUserTimestampBefore(...args),
-  getMessageById: (...args: Parameters<typeof crudLive.getMessageById>) =>
-    diskPressureMocksActive ? null : crudLive.getMessageById(...args),
-  getConversationOriginChannel: (
-    ...args: Parameters<typeof crudLive.getConversationOriginChannel>
-  ) =>
-    diskPressureMocksActive
-      ? null
-      : crudLive.getConversationOriginChannel(...args),
-  getConversationOriginInterface: (
-    ...args: Parameters<typeof crudLive.getConversationOriginInterface>
-  ) =>
-    diskPressureMocksActive
-      ? null
-      : crudLive.getConversationOriginInterface(...args),
-  resolveOverrideProfile: (
-    ...args: Parameters<typeof crudLive.resolveOverrideProfile>
-  ) =>
-    diskPressureMocksActive ? null : crudLive.resolveOverrideProfile(...args),
-  setConversationHistoryStrippedAt: (
-    ...args: Parameters<typeof crudLive.setConversationHistoryStrippedAt>
-  ) => {
-    if (diskPressureMocksActive) {
-      return;
-    }
-    return crudLive.setConversationHistoryStrippedAt(...args);
-  },
-  updateConversationContextWindow: (
-    ...args: Parameters<typeof crudLive.updateConversationContextWindow>
-  ) => {
-    if (diskPressureMocksActive) {
-      return;
-    }
-    return crudLive.updateConversationContextWindow(...args);
-  },
-  updateConversationSlackContextWatermark: (
-    ...args: Parameters<typeof crudLive.updateConversationSlackContextWatermark>
-  ) => {
-    if (diskPressureMocksActive) {
-      return;
-    }
-    return crudLive.updateConversationSlackContextWatermark(...args);
-  },
-  reserveMessage: async (
-    ...args: Parameters<typeof crudLive.reserveMessage>
-  ): ReturnType<typeof crudLive.reserveMessage> =>
-    diskPressureMocksActive
-      ? {
-          id: "msg-reserve",
-          conversationId: args[0],
-          role: args[1],
-          content: "[]",
-          createdAt: Date.now(),
-          deduplicated: false,
-        }
-      : crudLive.reserveMessage(...args),
-}));
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { getSqlite } from "../persistence/db-connection.js";
+async function seedBackground(id: string) {
+  await initializeDb();
+  seedHistory(id, []);
+  getSqlite().run(
+    "UPDATE conversations SET conversation_type='background',source='memory' WHERE id=?",
+    [id],
+  );
+}
 
 /**
  * Regression test for ATL-1009: clear `processing_started_at` on fatal
@@ -8966,14 +8880,8 @@ function makeCtxConversationAgentLoopFatalCleanup(
 }
 
 describe("runAgentLoopImpl fatal-failure cleanup (ATL-1009)", () => {
-  beforeEach(() => {
-    diskPressureMocksActive = true;
-    fixtureConversationId = "conv-fatal";
-  });
-
-  afterEach(() => {
-    diskPressureMocksActive = false;
-    fixtureConversationId = "conv-123";
+  beforeEach(async () => {
+    await seedBackground("conv-fatal");
   });
 
   test("clears the processing flag before the turn-boundary commit, so a commit that throws cannot latch it", async () => {
@@ -9037,14 +8945,8 @@ describe("runAgentLoopImpl fatal-failure cleanup (ATL-1009)", () => {
 // ---------------------------------------------------------------------------
 
 describe("runAgentLoopImpl per-turn view state", () => {
-  beforeEach(() => {
-    diskPressureMocksActive = true;
-    fixtureConversationId = "conv-fatal";
-  });
-
-  afterEach(() => {
-    diskPressureMocksActive = false;
-    fixtureConversationId = "conv-123";
+  beforeEach(async () => {
+    await seedBackground("conv-fatal");
   });
   test("clears the reported visible app at turn end so a later turn cannot inherit it", async () => {
     const events: AssistantEvent[] = [];

@@ -23,6 +23,7 @@ import { beforeAll } from "bun:test";
 import { z } from "zod";
 
 import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
@@ -34,7 +35,9 @@ import {
   ensureConversationExists,
   setConversationInferenceProfile,
 } from "../persistence/conversation-crud.js";
+import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
+import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import { RetryProvider } from "../providers/retry.js";
 import type { Message } from "../providers/types.js";
 import type {
@@ -129,6 +132,7 @@ interface WakeConversationProbe {
    */
   personaOverrideSets: unknown[];
   /** Number of persisted tail messages at the moment each frame emitted. */
+  persistedAtDrain: number[];
   persistedAtEachEmit: number[];
   /**
    * `conversation.maybeCompact()` invocations (the wake's pre-run
@@ -162,6 +166,7 @@ const backgroundNotificationCalls: Array<{
   assistantMessageId?: string;
   userMessageId?: string;
   recoverOnly?: boolean;
+  persistedIds: string[];
   pendingWake: boolean;
 }> = [];
 mock.module("../notifications/background-result-producer.js", () => ({
@@ -173,77 +178,26 @@ mock.module("../notifications/background-result-producer.js", () => ({
   }) => {
     backgroundNotificationCalls.push({
       ...params,
+      persistedIds: wakeRows(params.conversationId).map((row) => row.id),
       pendingWake: hasPendingAgentWake(params.conversationId),
     });
-    wakeConvRegistry.get(params.conversationId)?.callSequence.push("notify");
   },
 }));
 
-// Stub the DB-backed override-profile read so unit tests don't need a
-// real SQLite database. The wake helper calls this on every invocation
-// to honor the conversation's pinned inference profile. `getConversation`
-// is consumed by `defaultResolveTarget` (existence/archived check) and by
-// `persistWakeTailMessage` (createdAt for the disk-view sync). `addMessage`
-// is the persistence boundary the wake's tail persistence flows through —
-// it records into the originating conversation's probe.
-// Overridable per test (e.g. to simulate a throwing DB read); reset in
-// beforeEach.
-const mockConversationOverrideProfiles = new Map<string, string>();
-let mockGetConversationOverrideProfile: (
-  conversationId: string,
-) => string | undefined = (conversationId) =>
-  mockConversationOverrideProfiles.get(conversationId);
-const wakeOutcomeStamps: Array<{
-  messageId: string;
-  metadata: Record<string, unknown>;
-}> = [];
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  updateMessageMetadata: (
-    messageId: string,
-    metadata: Record<string, unknown>,
-  ) => {
-    wakeOutcomeStamps.push({ messageId, metadata });
-  },
-  getConversationOverrideProfile: (conversationId: string) =>
-    mockGetConversationOverrideProfile(conversationId),
-  ensureConversationExists: async () => ({}),
-  setConversationInferenceProfile: async (
-    conversationId: string,
-    profile: string | null,
-  ) => {
-    // The real crud stores an SQL NULL for a cleared pin and reads it back
-    // as undefined; mirror that so "no pinned profile" stays undefined.
-    if (profile === null || profile === undefined) {
-      mockConversationOverrideProfiles.delete(conversationId);
-    } else {
-      mockConversationOverrideProfiles.set(conversationId, profile);
-    }
-  },
-  getConversation: () => ({
-    archivedAt: null,
-    createdAt: "2026-01-01T00:00:00.000Z",
-  }),
-  provenanceFromTrustContext: () => ({}),
-  addMessage: async (
-    conversationId: string,
-    role: string,
-    contentJson: string,
-  ) => {
-    const probe = wakeConvRegistry.get(conversationId);
-    if (probe) {
-      let content: unknown = contentJson;
-      try {
-        content = JSON.parse(contentJson);
-      } catch {
-        // Leave the raw string if it is not valid JSON.
-      }
-      probe.persistedTailCalls.push({ role, content });
-      probe.callSequence.push("persist");
-    }
-    return { id: `msg-${probe ? probe.persistedTailCalls.length : 0}` };
-  },
-}));
+function wakeRows(id: string) {
+  return getSqlite()
+    .query<
+      { id: string; role: string; content: string; metadata: string | null },
+      [string]
+    >("SELECT id,role,content,metadata FROM messages WHERE conversation_id=? ORDER BY rowid")
+    .all(id);
+}
+function readTail(id: string) {
+  return wakeRows(id).map((row) => ({
+    role: row.role,
+    content: resolveMessageContentBlocks(row.content),
+  }));
+}
 
 // The daemon event boundary. `emitWakeAgentEvent` translates each agent
 // event to a wire frame and broadcasts it; `broadcastWakeSurface` broadcasts
@@ -457,13 +411,18 @@ function makeWakeConversation(options: {
   }) => Promise<boolean>;
 }): WakeConversation {
   const conversationId = options.conversationId ?? "conv-test";
+  if (!wakeConvRegistry.has(conversationId)) {
+    seedHistory(conversationId, []);
+  }
   const probe: WakeConversationProbe = {
     emittedEvents: [],
     surfaceBroadcasts: [],
     pushedMessages: [],
     runCalls: [],
     processingToggles: [],
-    persistedTailCalls: [],
+    get persistedTailCalls() {
+      return readTail(conversationId);
+    },
     drainQueueCalls: 0,
     callSequence: [],
     processingDuringDrain: [],
@@ -471,6 +430,7 @@ function makeWakeConversation(options: {
     turnTrustContextSets: [],
     trustContextSets: [],
     personaOverrideSets: [],
+    persistedAtDrain: [],
     persistedAtEachEmit: [],
     maybeCompactOrders: [],
     maybeCompactSizings: [],
@@ -524,6 +484,7 @@ function makeWakeConversation(options: {
   const kickDrainQueue = options.omitDrainQueue
     ? undefined
     : async () => {
+        probe.persistedAtDrain.push(wakeRows(conversationId).length);
         probe.drainQueueCalls += 1;
         // Snapshot the live processing flag *inside* drain, not via the
         // toggle log, so we directly observe the state visible to the
@@ -536,6 +497,9 @@ function makeWakeConversation(options: {
   const conversation = {
     conversationId,
     ...probe,
+    get persistedTailCalls() {
+      return readTail(conversationId);
+    },
     get drainQueueCalls() {
       return probe.drainQueueCalls;
     },
@@ -679,7 +643,6 @@ function makeWakeConversation(options: {
 let wakeSightFrameCaptureTimes = new Map<string, number>();
 
 beforeEach(() => {
-  wakeOutcomeStamps.length = 0;
   backgroundNotificationCalls.length = 0;
   __resetWakeChainForTests();
   wakeSightFrameCaptureTimes = new Map();
@@ -689,9 +652,7 @@ beforeEach(() => {
   messageTags.length = 0;
   mockGetOrCreateConversationCalls.length = 0;
   mockResolverTarget = null;
-  mockConversationOverrideProfiles.clear();
-  mockGetConversationOverrideProfile = (conversationId) =>
-    mockConversationOverrideProfiles.get(conversationId);
+  getSqlite().exec("DROP TABLE IF EXISTS temp.conversations");
 });
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -1011,9 +972,7 @@ describe("wakeAgentForOpportunity", () => {
         content: [{ type: "text", text: "never reached" }],
       },
     });
-    mockGetConversationOverrideProfile = () => {
-      throw new Error("profile read failed");
-    };
+    getSqlite().exec("CREATE TEMP TABLE conversations(broken INTEGER)");
 
     await expect(
       wakeAgentForOpportunity(
@@ -1025,7 +984,8 @@ describe("wakeAgentForOpportunity", () => {
         },
         { resolveTarget: async () => conversation },
       ),
-    ).rejects.toThrow("profile read failed");
+    ).rejects.toThrow();
+    getSqlite().exec("DROP TABLE temp.conversations");
 
     // The override was never assigned (not assigned-then-cleared) and the
     // conversation field is clean for the next turn's prompt build.
@@ -1325,12 +1285,12 @@ describe("wakeAgentForOpportunity", () => {
     const seq = conversation.callSequence;
     const compact = seq.indexOf("maybeCompact");
     const firstPush = seq.indexOf("push");
-    const firstPersist = seq.indexOf("persist");
+
     const drain = seq.indexOf("drain");
     expect(compact).toBeGreaterThan(-1);
     expect(firstPush).toBeGreaterThan(compact);
-    expect(firstPersist).toBeGreaterThan(firstPush);
-    expect(drain).toBeGreaterThan(firstPersist);
+    expect(drain).toBeGreaterThan(firstPush);
+    expect(conversation.persistedAtDrain[0]).toBeGreaterThan(0);
   });
 
   test("persistTriggerAsEvent persists the trigger even on a silent no-op", async () => {
@@ -1763,7 +1723,10 @@ describe("wakeAgentForOpportunity", () => {
     });
 
     // The conversation is pinned to a profile via its row.
-    mockGetConversationOverrideProfile = () => "quality-optimized";
+    setConversationInferenceProfile(
+      conversation.conversationId,
+      "quality-optimized",
+    );
 
     // The tool executor reads these fields off the conversation at tool-call
     // time, so they must reflect the wake's resolved turn while the loop runs.
@@ -2794,21 +2757,11 @@ describe("wakeAgentForOpportunity", () => {
         "push",
         "push",
         "push",
-        "persist",
-        "persist",
-        "persist",
         "processing:false",
         "drain",
       ]);
 
-      // Belt-and-braces: cross-check via index lookups so the failure
-      // mode (drain before push/persist) shows up clearly even if the
-      // exact sequence ever picks up additional entries.
-      const drainIdx = conversation.callSequence.indexOf("drain");
-      const lastPushIdx = conversation.callSequence.lastIndexOf("push");
-      const lastPersistIdx = conversation.callSequence.lastIndexOf("persist");
-      expect(drainIdx).toBeGreaterThan(lastPushIdx);
-      expect(drainIdx).toBeGreaterThan(lastPersistIdx);
+      expect(conversation.persistedAtDrain).toEqual([3]);
 
       // And processing was false when drain ran.
       expect(conversation.processingDuringDrain).toEqual([false]);
@@ -3955,17 +3908,19 @@ describe("background command completion notification wiring", () => {
         expect(backgroundNotificationCalls[0].recoverOnly).toBe(
           reason !== "no_tool_calls",
         );
-        expect(wakeOutcomeStamps).toHaveLength(
-          reason === "no_tool_calls" ? 0 : 1,
-        );
+        const rows = wakeRows(conversation.conversationId);
+        expect(
+          rows.filter((r) => r.metadata?.includes("turnOutcome")),
+        ).toHaveLength(reason === "no_tool_calls" ? 0 : 1);
         if (reason === "no_tool_calls") {
           expect(backgroundNotificationCalls[0]).toMatchObject({
-            userMessageId: "msg-1",
-            assistantMessageId: "msg-2",
+            userMessageId: rows[0].id,
+            assistantMessageId: rows[1].id,
           });
-          expect(conversation.callSequence.lastIndexOf("persist")).toBeLessThan(
-            conversation.callSequence.indexOf("notify"),
-          );
+          expect(backgroundNotificationCalls[0].persistedIds).toEqual([
+            rows[0].id,
+            rows[1].id,
+          ]);
         }
       },
     );

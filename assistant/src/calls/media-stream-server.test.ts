@@ -79,11 +79,6 @@ import { useGatewayRequests } from "../__tests__/requests-mock.js";
 // Mock the STT resolve module (used by MediaStreamSttSession).
 // resolveStreamingTranscriber yields no transcriber, so sessions settle on
 // the batch path regardless of the calls.voice.telephonyStreaming default.
-mock.module("../providers/speech-to-text/resolve.js", () => ({
-  resolveTelephonySttCapability: jest.fn(),
-  resolveBatchTranscriber: jest.fn(),
-  resolveStreamingTranscriber: jest.fn(async () => null),
-}));
 
 // Mock the call store — lightweight in-memory stubs
 
@@ -270,75 +265,8 @@ mock.module("./call-speech-output.js", () => ({
 // ── Setup-flow dependency mocks ─────────────────────────────────────────
 // MediaStreamCallSession drives every routeSetup outcome through a real
 // CallSetupFlow (and, for name capture, a real GuardianWaitController).
-// Mock the side-effectful modules those pull in: config-backed timing
-// constants, guardian labels, verification/invite services, the guardian
-// notifier, canonical-request polling, and wait heartbeats.
-
-// Config-backed call constants — small real-timer-friendly values.
-let mockTtsPlaybackDelayMs = 5;
-let mockAccessRequestPollIntervalMs = 5;
-let mockUserConsultationTimeoutMs = 500;
-import * as realCallConstants from "./call-constants.js";
-
-mock.module("./call-constants.js", () => ({
-  ...realCallConstants,
-  isDeniedNumber: jest.fn(() => false),
-  getMaxCallDurationMs: jest.fn(() => 3_600_000),
-  getUserConsultationTimeoutMs: jest.fn(() => mockUserConsultationTimeoutMs),
-  getTtsPlaybackDelayMs: jest.fn(() => mockTtsPlaybackDelayMs),
-  getAccessRequestPollIntervalMs: jest.fn(
-    () => mockAccessRequestPollIntervalMs,
-  ),
-  getGuardianWaitUpdateInitialIntervalMs: jest.fn(() => 10_000),
-  getGuardianWaitUpdateInitialWindowMs: jest.fn(() => 60_000),
-  getGuardianWaitUpdateSteadyMinIntervalMs: jest.fn(() => 20_000),
-  getGuardianWaitUpdateSteadyMaxIntervalMs: jest.fn(() => 40_000),
-  getSilenceTimeoutMs: jest.fn(() => 30_000),
-  getEndCallListenWindowMs: jest.fn(() => 15_000),
-}));
-
-// Verification / invite services (gateway + verification-store backed).
-type MockVerificationResult =
-  | {
-      outcome: "success";
-      verificationType: "guardian" | "trusted_contact";
-      eventName: string;
-      ttsMessage?: string;
-    }
-  | {
-      outcome: "failure";
-      eventName: string;
-      ttsMessage: string;
-      attempts: number;
-    }
-  | {
-      outcome: "retry";
-      ttsMessage: string;
-      attempt: number;
-      maxAttempts: number;
-    };
-let mockVerificationResult: MockVerificationResult = {
-  outcome: "success",
-  verificationType: "guardian",
-  eventName: "voice_verification_succeeded",
-};
-const mockAttemptVerificationCode = jest.fn(async () => mockVerificationResult);
-type MockInviteResult =
-  | { outcome: "success"; memberId: string; inviteId: string; type: string }
-  | { outcome: "failure"; ttsMessage: string };
-let mockInviteResult: MockInviteResult = {
-  outcome: "success",
-  memberId: "member-1",
-  inviteId: "invite-1",
-  type: "trusted_contact",
-};
-const mockAttemptInviteCodeRedemption = jest.fn(async () => mockInviteResult);
-mock.module("./call-verification.js", () => ({
-  attemptVerificationCode: mockAttemptVerificationCode,
-  attemptInviteCodeRedemption: mockAttemptInviteCodeRedemption,
-  parseDigitsFromSpeech: jest.fn((text: string) => text.replace(/\D+/g, "")),
-}));
-
+import { setConfig } from "../__tests__/helpers/set-config.js";
+const verify = "verification_sessions_validate_consume";
 // Guardian access-request notifier (name-capture sub-flow).
 type MockNotifyResult =
   | { notified: true; created: boolean; requestId: string }
@@ -545,25 +473,27 @@ beforeEach(() => {
   mockInboundVerdict = defaultInboundVerdict();
   mockVerdictGate = null;
 
-  mockAttemptVerificationCode.mockClear();
-  mockVerificationResult = {
-    outcome: "success",
-    verificationType: "guardian",
-    eventName: "voice_verification_succeeded",
-  };
-  mockAttemptInviteCodeRedemption.mockClear();
-  mockInviteResult = {
-    outcome: "success",
-    memberId: "member-1",
-    inviteId: "invite-1",
-    type: "trusted_contact",
-  };
+  gateway.on(verify, { success: true, verificationType: "guardian" });
+  gateway.on("redeem_voice_invite", {
+    ok: true,
+    outcome: {
+      inviteId: "invite-1",
+      contactId: "member-1",
+      sourceChannel: "phone",
+      memberExternalUserId: "+15551234567",
+      memberExternalChatId: "+15551234567",
+      displayName: "Friend",
+      result: "redeemed",
+    },
+  });
   mockNotifyGuardianOfAccessRequest.mockClear();
   mockNotifyResult = { notified: true, created: true, requestId: "req-1" };
   mockEmitCallbackHandoff.mockClear();
-  mockTtsPlaybackDelayMs = 5;
-  mockAccessRequestPollIntervalMs = 5;
-  mockUserConsultationTimeoutMs = 500;
+  setConfig("calls", {
+    userConsultTimeoutSeconds: 1,
+    accessRequestPollIntervalMs: 50,
+    ttsPlaybackDelayMs: 5,
+  });
   // Reset routeSetup to default normal_call
   mockRouteSetupResult = {
     outcome: { action: "normal_call" as const, isInbound: true },
@@ -2188,9 +2118,10 @@ describe("setup flows over the media-stream transport", () => {
       enterDigits(session, "123456");
       await sleep();
 
-      expect(mockAttemptVerificationCode).toHaveBeenCalledWith(
-        expect.objectContaining({ enteredCode: "123456", isOutbound: false }),
-      );
+      expect(gateway.lastCall(verify)?.params).toMatchObject({
+        channel: "phone",
+        secret: "123456",
+      });
       // The server records per-digit caller_spoke events for the flow.
       expect(callerSpokeEvents("call-verif-ok")).toHaveLength(6);
 
@@ -2240,12 +2171,7 @@ describe("setup flows over the media-stream transport", () => {
     });
 
     test("failure fails the session, finalizes exactly once, and hangs up", async () => {
-      mockVerificationResult = {
-        outcome: "failure",
-        eventName: "voice_verification_failed",
-        ttsMessage: "Verification failed. Goodbye.",
-        attempts: 3,
-      };
+      gateway.on(verify, { success: false });
       const { session, mockWs } = setupCall({
         callId: "call-verif-fail",
         outcome: {
@@ -2256,7 +2182,10 @@ describe("setup flows over the media-stream transport", () => {
       });
       await session.whenSetupSettled();
 
-      enterDigits(session, "000000");
+      for (let i = 0; i < 3; i++) {
+        enterDigits(session, "000000");
+        await sleep();
+      }
       await sleep();
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
@@ -2313,9 +2242,10 @@ describe("setup flows over the media-stream transport", () => {
       enterDigits(session, "654321");
       await sleep();
 
-      expect(mockAttemptVerificationCode).toHaveBeenCalledWith(
-        expect.objectContaining({ enteredCode: "654321", isOutbound: true }),
-      );
+      expect(gateway.lastCall(verify)?.params).toMatchObject({
+        channel: "phone",
+        secret: "654321",
+      });
       expect(posted("conv-origin-1")).toContain(TO);
       expect(posted("conv-origin-1")).toContain("succeeded");
       expect(mockStartPostVerificationGreeting).toHaveBeenCalled();
@@ -2399,9 +2329,9 @@ describe("setup flows over the media-stream transport", () => {
 
       enterDigits(session, "111222");
       await sleep();
-      expect(mockAttemptInviteCodeRedemption).toHaveBeenCalledWith(
-        expect.objectContaining({ enteredCode: "111222" }),
-      );
+      expect(gateway.lastCall("redeem_voice_invite")?.params).toMatchObject({
+        code: "111222",
+      });
 
       // Caller speaks while the trust upgrade is in flight — deferred, but
       // the transcript notifier still fires for UI subscribers.
@@ -2433,10 +2363,7 @@ describe("setup flows over the media-stream transport", () => {
     });
 
     test("failure speaks the failure copy and finalizes exactly once", async () => {
-      mockInviteResult = {
-        outcome: "failure",
-        ttsMessage: "That code is not valid. Goodbye.",
-      };
+      gateway.on("redeem_voice_invite", { ok: false });
       const { session, mockWs } = setupCall({
         callId: "call-invite-fail",
         outcome: {
@@ -2453,7 +2380,7 @@ describe("setup flows over the media-stream transport", () => {
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
         expect.anything(),
-        "That code is not valid. Goodbye.",
+        expect.stringContaining("incorrect or has since expired"),
       );
       expect(updateCallSession).toHaveBeenCalledWith(
         "call-invite-fail",
@@ -2524,7 +2451,7 @@ describe("setup flows over the media-stream transport", () => {
 
       // The guardian approves; the wait poll picks it up.
       seedAccessRequest("approved");
-      await sleep(40);
+      await sleep(90);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
         expect.anything(),
@@ -2550,7 +2477,7 @@ describe("setup flows over the media-stream transport", () => {
       await sleep();
 
       seedAccessRequest("denied");
-      await sleep(40);
+      await sleep(90);
 
       expect(speakSystemPrompt).toHaveBeenCalledWith(
         expect.anything(),
@@ -2574,7 +2501,6 @@ describe("setup flows over the media-stream transport", () => {
     });
 
     test("guardian-wait timeout speaks the timeout copy and finalizes exactly once", async () => {
-      mockUserConsultationTimeoutMs = 40;
       const { session } = setupCall({
         callId: "call-name-timeout",
         outcome: nameCaptureOutcome(),
@@ -2585,7 +2511,7 @@ describe("setup flows over the media-stream transport", () => {
       deliverTranscript(session, "Casey Example");
       await sleep();
 
-      await sleep(80);
+      await sleep(1100);
 
       expect(mockEmitCallbackHandoff).toHaveBeenCalledWith(
         expect.objectContaining({ reason: "timeout" }),
@@ -2634,7 +2560,7 @@ describe("setup flows over the media-stream transport", () => {
 
       // A late approval must not resurrect the torn-down call.
       seedAccessRequest("approved");
-      await sleep(40);
+      await sleep(90);
       expect([...mockSessions.keys()].some((id) => getCallController(id))).toBe(
         false,
       );
@@ -2760,7 +2686,7 @@ describe("setup flows over the media-stream transport", () => {
 
       const releaseSpeech = gateNextSpeech();
       seedAccessRequest("denied");
-      await sleep(40);
+      await sleep(90);
 
       expect(updateCallSession).toHaveBeenCalledWith(
         "call-guard-deny-hangup",

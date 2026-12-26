@@ -11,32 +11,24 @@ import { startConfiguredMcpServers } from "../../mcp/startup.js";
 afterEach(stopMcpServerManager);
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { setWorkspaceMcp } from "../../__tests__/helpers/set-workspace-mcp.js";
-import { loadWorkspaceMcpConfig } from "../../mcp/workspace-mcp-config.js";
-import { BadRequestError } from "./errors.js";
-
-const mockOrchestrateConnect = mock(
-  async (_args: { serverId: string; transport: unknown }) => ({
-    auth_url: "https://provider.example.com/authorize?state=abc",
-  }),
-);
-
-mock.module("../../mcp/mcp-auth-orchestrator.js", () => ({
-  orchestrateMcpOAuthConnect: mockOrchestrateConnect,
-}));
-
+import { serveMcpOAuth } from "../../__tests__/helpers/mcp-oauth.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
+import { setWorkspaceMcp } from "../../__tests__/helpers/set-workspace-mcp.js";
 import { mcpOAuthCredentialKey } from "../../mcp/credential-target.js";
+import { getMcpAuthState } from "../../mcp/mcp-auth-state.js";
 import {
   setMcpAuthComplete,
   setMcpAuthError,
   setMcpAuthPending,
 } from "../../mcp/mcp-auth-state.js";
 import { setMcpHeaders } from "../../mcp/mcp-header-store.js";
+import { loadWorkspaceMcpConfig } from "../../mcp/workspace-mcp-config.js";
+import { clearAllCallbacks } from "../../security/oauth-callback-registry.js";
+import { BadRequestError } from "./errors.js";
 const credentials = useMemorySecureKeyMap();
 beforeEach(() => credentials.clear());
 
@@ -425,11 +417,15 @@ describe("mcp-auth-routes", () => {
         transport: { type: "sse", url: "https://mcp.example.com" },
       },
     });
-    mockOrchestrateConnect.mockClear();
+
     resetPlugins();
   });
 
   describe("POST internal/mcp/auth/start", () => {
+    beforeEach(() => {
+      serveMcpOAuth("https://mcp.example.com");
+    });
+    afterEach(clearAllCallbacks);
     test("happy path returns { auth_url, state }", async () => {
       const startRoute = routeFor("internal_mcp_auth_start");
       const result = await startRoute.handler({
@@ -437,17 +433,11 @@ describe("mcp-auth-routes", () => {
       });
 
       expect(result).toEqual({
-        auth_url: "https://provider.example.com/authorize?state=abc",
+        auth_url: expect.stringContaining("https://mcp.example.com/authorize?"),
         state: "my-server",
       });
-      expect(mockOrchestrateConnect).toHaveBeenCalledWith(
-        expect.objectContaining({
-          serverId: "my-server",
-          credentialTarget: {
-            source: "workspace",
-            serverId: "my-server",
-          },
-        }),
+      expect(getMcpAuthState("my-server")?.targetKey).toBe(
+        "mcp:my-server:tokens",
       );
     });
 
@@ -466,17 +456,17 @@ describe("mcp-auth-routes", () => {
         body: { serverId: "plugin-auth__remote" },
       });
 
-      expect(mockOrchestrateConnect).toHaveBeenCalledWith(
-        expect.objectContaining({
-          serverId: "plugin-auth__remote",
-          credentialTarget: {
+      expect(getMcpAuthState("plugin-auth__remote")?.targetKey).toBe(
+        mcpOAuthCredentialKey(
+          {
             source: "plugin",
             pluginName: "plugin-auth",
             serverKey: "remote",
             transportType: "streamable-http",
             url: "https://mcp.example.com/plugin",
           },
-        }),
+          "tokens",
+        ),
       );
     });
 
@@ -493,16 +483,8 @@ describe("mcp-auth-routes", () => {
       const startRoute = routeFor("internal_mcp_auth_start");
       await startRoute.handler({ body: { serverId: "my-server" } });
 
-      expect(mockOrchestrateConnect).toHaveBeenCalledWith(
-        expect.objectContaining({
-          transport: expect.objectContaining({
-            url: "https://mcp.example.com",
-          }),
-          credentialTarget: {
-            source: "workspace",
-            serverId: "my-server",
-          },
-        }),
+      expect(getMcpAuthState("my-server")?.targetKey).toBe(
+        "mcp:my-server:tokens",
       );
     });
 
@@ -518,9 +500,10 @@ describe("mcp-auth-routes", () => {
     });
 
     test("wraps orchestrator error in InternalError", async () => {
-      mockOrchestrateConnect.mockImplementationOnce(async () => {
-        throw new Error("orchestrator blew up");
-      });
+      mockHttp().on(
+        "mcp.example.com",
+        () => new Response("server unavailable", { status: 500 }),
+      );
 
       const startRoute = routeFor("internal_mcp_auth_start");
 
@@ -528,7 +511,7 @@ describe("mcp-auth-routes", () => {
         startRoute.handler({ body: { serverId: "my-server" } }),
       ).rejects.toMatchObject({
         name: "InternalError",
-        message: "orchestrator blew up",
+        message: expect.stringMatching(/500|server unavailable/),
       });
     });
   });

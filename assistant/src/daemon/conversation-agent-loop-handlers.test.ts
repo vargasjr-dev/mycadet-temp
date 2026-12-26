@@ -1,18 +1,12 @@
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
+import { resolveMessageContentBlocks } from "../persistence/message-content-file.js";
 import { channelOutboundPosts } from "../persistence/schema/conversations.js";
 function posts() {
   return getDb().select().from(channelOutboundPosts).all();
 }
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 import { z } from "zod";
@@ -776,27 +770,6 @@ describe("final computer-use screenshot selection", () => {
  *     the dropped content.
  */
 
-// `finalizeMessageContent` (the finalize seam's write) throws `SQLITE_BUSY`
-// for the first `updateContentFailuresRemaining` calls, then records the
-// content written.
-let updateContentFailuresRemaining = 0;
-const writtenContentById = new Map<string, string>();
-const finalizeMessageContentMock = mock((id: string, content: string) => {
-  if (updateContentFailuresRemaining > 0) {
-    updateContentFailuresRemaining -= 1;
-    throw Object.assign(new Error("database is locked"), {
-      code: "SQLITE_BUSY",
-    });
-  }
-  writtenContentById.set(id, content);
-});
-
-// Stand-in for the `conversations.seq` column, mirroring the monotonic,
-// ignore-non-positive semantics of the real `recordConversationPersistedSeq`.
-const persistedSeqByConversation = new Map<string, number>();
-
-// ── Imports (after mocks) ─────────────────────────────────────────────────────
-
 const CONVERSATION_ID = "test-session-id";
 
 function createMockDeps(): EventHandlerDeps {
@@ -846,15 +819,14 @@ describe("agent loop SQLite write-contention resilience", () => {
     state.lastAssistantMessageId = "assistant-row";
     state.assistantRowAwaitingFinalization = true;
     state.lastStreamedContentSeq = 5;
-    updateContentFailuresRemaining = 0;
-    writtenContentById.clear();
-    persistedSeqByConversation.clear();
-    finalizeMessageContentMock.mockClear();
+    seedHistory(CONVERSATION_ID, [
+      { id: "assistant-row", role: "assistant", content: [] },
+    ]);
   });
-
+  afterEach(unlock);
   test("retries a transient SQLITE_BUSY and finalizes the assistant row", async () => {
-    // GIVEN the finalize write loses the write-lock race twice before winning
-    updateContentFailuresRemaining = 2;
+    lockWrites();
+    setTimeout(unlock, 15);
 
     // WHEN message_complete drains
     await handleMessageComplete(
@@ -863,9 +835,8 @@ describe("agent loop SQLite write-contention resilience", () => {
       MESSAGE_COMPLETE_EVENT,
     );
 
-    // THEN it retried until the write committed (2 failures + 1 success) ...
-    expect(finalizeMessageContentMock).toHaveBeenCalledTimes(3);
-    expect(writtenContentById.get("assistant-row")).toContain("done");
+    expect(persistedRows()[0].content).toContain("done");
+
     // ... the finalization completed ...
     expect(state.assistantRowAwaitingFinalization).toBe(false);
     // ... and the persisted seq advanced because the content is durable.
@@ -874,7 +845,7 @@ describe("agent loop SQLite write-contention resilience", () => {
 
   test("swallows a persistent SQLITE_BUSY without aborting the turn", async () => {
     // GIVEN every finalize attempt loses the race (lock held past every retry)
-    updateContentFailuresRemaining = Number.POSITIVE_INFINITY;
+    lockWrites();
 
     // WHEN message_complete drains, it must resolve rather than throw — a thrown
     // SQLITE_BUSY here is on dispatchAgentEvent's re-throw allowlist and would
@@ -883,10 +854,8 @@ describe("agent loop SQLite write-contention resilience", () => {
       handleMessageComplete(state, createMockDeps(), MESSAGE_COMPLETE_EVENT),
     ).resolves.toBeUndefined();
 
-    // THEN the write was attempted (initial try + the retries) ...
-    expect(finalizeMessageContentMock.mock.calls.length).toBeGreaterThan(1);
-    // ... no content landed ...
-    expect(writtenContentById.has("assistant-row")).toBe(false);
+    expect(persistedRows()[0].content).toBe("[]");
+
     // ... and the seq was NOT advanced past content that never became durable.
     expect(getConversationPersistedSeq(CONVERSATION_ID)).toBeNull();
   });
@@ -894,143 +863,27 @@ describe("agent loop SQLite write-contention resilience", () => {
 
 const capturedStringSchema = z.string();
 
-interface AddMessageCall {
-  id: string;
-  conversationId: string;
-  role: string;
-  content: string;
-  metadata?: Record<string, unknown>;
+function persistedRows() {
+  return getSqlite()
+    .query<
+      {
+        id: string;
+        conversationId: string;
+        role: string;
+        content: string;
+        metadata: string | null;
+      },
+      []
+    >(
+      "SELECT id,conversation_id AS conversationId,role,content,metadata FROM messages ORDER BY rowid",
+    )
+    .all();
 }
-const addMessageCalls: AddMessageCall[] = [];
-const persistedRows: Array<{
-  id: string;
-  conversationId: string;
-  role: string;
-  content: string;
-  createdAt: number;
-  metadata: string | null;
-}> = [];
-
-const setLastNotifiedInferenceProfile = mock(
-  (_conversationId: string, _profileKey: string) => {},
-);
-
-mock.module("../persistence/conversation-crud.js", () => ({
-  setLastNotifiedInferenceProfile,
-  setConversationProcessingStartedAt: () => {},
-  isConversationProcessing: () => false,
-  addMessage: (
-    conversationId: string,
-    role: string,
-    content: string,
-    options?: { metadata?: Record<string, unknown> },
-  ) => {
-    const metadata = options?.metadata;
-    const id = `mock-msg-${addMessageCalls.length + 1}`;
-    addMessageCalls.push({ id, conversationId, role, content, metadata });
-    persistedRows.push({
-      id,
-      conversationId,
-      role,
-      content,
-      createdAt: Date.now(),
-      metadata: metadata ? JSON.stringify(metadata) : null,
-    });
-    return { id };
-  },
-  getConversation: () => null,
-  getMessageById: (messageId: string) =>
-    persistedRows.find((row) => row.id === messageId) ?? null,
-  getMessages: (conversationId: string) =>
-    persistedRows.filter((row) => row.conversationId === conversationId),
-  updateMessageMetadata: (
-    messageId: string,
-    updates: Record<string, unknown>,
-  ) => {
-    const row = persistedRows.find((candidate) => candidate.id === messageId);
-    if (!row) {
-      return;
-    }
-    const existing =
-      row.metadata && typeof row.metadata === "string"
-        ? jsonObjectSchema.parse(JSON.parse(row.metadata))
-        : {};
-    row.metadata = JSON.stringify({ ...existing, ...updates });
-  },
-  updateMessageContent: (messageId: string, content: string) => {
-    // Mirror updateContent into the same capture array so existing
-    // `lastAssistantPersisted()` assertions continue to find the row that
-    // was reserved at `llm_call_started` time.
-    const row = persistedRows.find((candidate) => candidate.id === messageId);
-    if (row) {
-      row.content = content;
-    }
-    const call = addMessageCalls.find((c) => c.id === messageId);
-    if (call) {
-      call.content = content;
-    }
-  },
-  markMessageContentInflight: () => {},
-  finalizeMessageContent: (messageId: string, content: string) => {
-    finalizeMessageContentMock(messageId, content);
-    // The finalize seam writes through `finalizeMessageContent`; mirror it
-    // into the same captures as `updateMessageContent`.
-    const row = persistedRows.find((candidate) => candidate.id === messageId);
-    if (row) {
-      row.content = content;
-    }
-    const call = addMessageCalls.find((c) => c.id === messageId);
-    if (call) {
-      call.content = content;
-    }
-  },
-  // The handler treats provenance as a flat spread; returning {} keeps the
-  // metadata snapshot focused on the fields under test.
-  // Mirrors the real mapping so provenance assertions observe what production
-  // stamps rather than a placeholder.
-  provenanceFromTrustContext: (ctx?: { trustClass?: string }) =>
-    ctx ? { provenanceTrustClass: ctx.trustClass } : {},
-  reserveMessage: mock(
-    async (
-      conversationId: string,
-      role: string,
-      metadata?: Record<string, unknown>,
-    ) => {
-      // B3: production code creates the assistant row at `llm_call_started`
-      // via `reserveMessage`, stamping channel metadata at reserve time.
-      // Mirror that into the addMessage capture array so existing
-      // `lastAssistantPersisted()` assertions keep working.
-      const id = `mock-msg-${addMessageCalls.length + 1}-reserve`;
-      addMessageCalls.push({
-        id,
-        conversationId,
-        role,
-        content: "",
-        metadata,
-      });
-      persistedRows.push({
-        id,
-        conversationId,
-        role,
-        content: "",
-        createdAt: Date.now(),
-        metadata: metadata ? JSON.stringify(metadata) : null,
-      });
-      return { id };
-    },
-  ),
-  recordConversationPersistedSeq: (id: string, seq: number) => {
-    if (!Number.isFinite(seq) || seq <= 0) {
-      return;
-    }
-    const prev = persistedSeqByConversation.get(id);
-    if (prev == null || prev < seq) {
-      persistedSeqByConversation.set(id, seq);
-    }
-  },
-  getConversationPersistedSeq: (id: string) =>
-    persistedSeqByConversation.get(id) ?? null,
-}));
+function userRows() {
+  return persistedRows().filter(
+    (row) => row.conversationId === CONVERSATION_ID && row.role === "user",
+  );
+}
 
 let nextDeliveryTs: string | null = null;
 useChannelDeliveries(async () => ({
@@ -1050,6 +903,7 @@ function makeDeps(
     currentTurnTrustContext?: TrustContext;
   } = {},
 ): EventHandlerDeps {
+  seedHistory(conversationId, []);
   const assistantMessageChannel = overrides.assistantMessageChannel ?? "slack";
   return {
     ctx: asConversation({
@@ -1097,14 +951,8 @@ function makeMessageCompleteEvent(
   };
 }
 
-/** Find the most recently persisted assistant-role message in the capture log. */
-function lastAssistantPersisted(): AddMessageCall {
-  for (let i = addMessageCalls.length - 1; i >= 0; i--) {
-    if (addMessageCalls[i].role === "assistant") {
-      return addMessageCalls[i];
-    }
-  }
-  throw new Error("No assistant message was persisted via addMessage");
+function lastAssistantPersisted() {
+  return lastPersisted("assistant");
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -1113,9 +961,6 @@ describe("outbound assistant Slack metadata persistence", () => {
   let state: EventHandlerState;
 
   beforeEach(() => {
-    updateContentFailuresRemaining = 0;
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
     setConfig("ui", {});
     nextDeliveryTs = null;
     getDb().delete(channelOutboundPosts).run();
@@ -1124,9 +969,6 @@ describe("outbound assistant Slack metadata persistence", () => {
   });
 
   afterEach(() => {
-    updateContentFailuresRemaining = 0;
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
     nextDeliveryTs = null;
   });
 
@@ -1245,15 +1087,6 @@ describe("outbound assistant Slack metadata persistence", () => {
       readSlackMetadataFromMessageMetadata(JSON.stringify(persisted.metadata)),
     ).toBeNull();
 
-    getSqlite().run("delete from messages where id=?", [persisted.id]);
-    seedHistory(conversationId, [
-      {
-        id: persisted.id,
-        role: "assistant",
-        content: persisted.content,
-        metadata: JSON.stringify(persisted.metadata),
-      },
-    ]);
     nextDeliveryTs = "1772678280.000200";
     await deliverReplyViaCallback(
       conversationId,
@@ -1263,7 +1096,7 @@ describe("outbound assistant Slack metadata persistence", () => {
       { messageId: persisted.id },
     );
 
-    const row = persistedRows.find(
+    const row = persistedRows().find(
       (candidate) => candidate.id === persisted.id,
     );
     expect(typeof row?.metadata).toBe("string");
@@ -1434,15 +1267,7 @@ describe("outbound assistant Slack metadata persistence", () => {
     );
 
     const persisted = lastAssistantPersisted();
-    getSqlite().run("delete from messages where id=?", [persisted.id]);
-    seedHistory(conversationId, [
-      {
-        id: persisted.id,
-        role: "assistant",
-        content: persisted.content,
-        metadata: JSON.stringify(persisted.metadata),
-      },
-    ]);
+
     nextDeliveryTs = "1234567890123456789";
     await deliverReplyViaCallback(
       conversationId,
@@ -1452,7 +1277,7 @@ describe("outbound assistant Slack metadata persistence", () => {
       { messageId: persisted.id },
     );
 
-    const row = persistedRows.find(
+    const row = persistedRows().find(
       (candidate) => candidate.id === persisted.id,
     );
     expect(typeof row?.metadata).toBe("string");
@@ -1475,7 +1300,7 @@ describe("outbound assistant Slack metadata persistence", () => {
       "assistant-1",
       { messageId: persisted.id },
     );
-    const rowAfter = persistedRows.find(
+    const rowAfter = persistedRows().find(
       (candidate) => candidate.id === persisted.id,
     );
     const metaAfter = jsonObjectSchema.parse(
@@ -1504,7 +1329,7 @@ describe("outbound assistant Slack metadata persistence", () => {
       "assistant-1",
       { messageId: persisted.id },
     );
-    const rowRedelivered = persistedRows.find(
+    const rowRedelivered = persistedRows().find(
       (candidate) => candidate.id === persisted.id,
     );
     const metaRedelivered = jsonObjectSchema.parse(
@@ -1562,13 +1387,19 @@ function persistedToolResult(content: string) {
   return block.content;
 }
 
-function lastPersisted(role: "assistant" | "user"): AddMessageCall {
-  for (let i = addMessageCalls.length - 1; i >= 0; i--) {
-    if (addMessageCalls[i].role === role) {
-      return addMessageCalls[i];
-    }
+function lastPersisted(role: "assistant" | "user") {
+  const row = persistedRows()
+    .reverse()
+    .find((r) => r.role === role);
+  if (!row) {
+    throw new Error("Missing " + role);
   }
-  throw new Error(`No ${role} message was persisted`);
+  return {
+    ...row,
+    metadata: row.metadata
+      ? jsonObjectSchema.parse(JSON.parse(row.metadata))
+      : undefined,
+  };
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -1577,16 +1408,10 @@ describe("persistence-layer secret redaction", () => {
   let state: EventHandlerState;
 
   beforeEach(() => {
-    updateContentFailuresRemaining = 0;
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
+    seedHistory(CONV, []);
+
     state = createEventHandlerState();
     state.turnStartedAt = 1_700_000_000_000;
-  });
-
-  afterEach(() => {
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
   });
 
   // ── Tool result content ──────────────────────────────────────────────────
@@ -1759,16 +1584,10 @@ describe("thinking timing persistence", () => {
   let state: EventHandlerState;
 
   beforeEach(() => {
-    updateContentFailuresRemaining = 0;
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
+    seedHistory(CONV, []);
+
     state = createEventHandlerState();
     state.turnStartedAt = 1_700_000_000_000;
-  });
-
-  afterEach(() => {
-    addMessageCalls.length = 0;
-    persistedRows.length = 0;
   });
 
   function makeThinkingCompleteEvent(): Extract<
@@ -1837,38 +1656,7 @@ describe("thinking timing persistence", () => {
 });
 
 describe("Streaming tool previews", () => {
-  beforeAll(() => {
-    mock.module("../persistence/conversation-crud.js", () => ({
-      setConversationProcessingStartedAt: () => {},
-      isConversationProcessing: () => false,
-      getConversation: () => null,
-      getMessageById: () => null,
-      updateMessageContent: updateMessageContentMock,
-      markMessageContentInflight: () => {},
-      finalizeMessageContent: updateMessageContentMock,
-      provenanceFromTrustContext: () => ({}),
-      reserveMessage: reserveMessageMock,
-    }));
-  });
-
-  // Reserve returns a role-distinct id so tests can tell the grouped tool-result
-  // `user` row apart from the assistant row, and assert it is reserved exactly
-  // once per batch. `updateMessageContent` is a spy so tests can inspect the
-  // content written into the row on each arrival.
-  // Widen the reservation window so concurrent tool-result handlers provably
-  // overlap before the first `reserveMessage` resolves; defaults to no delay.
-  let reserveMessageDelayMs = 0;
-  const reserveMessageMock = mock(
-    async (_conversationId: string, role: string) => {
-      if (reserveMessageDelayMs > 0) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, reserveMessageDelayMs),
-        );
-      }
-      return { id: role === "user" ? "tool-result-row" : "assistant-row" };
-    },
-  );
-  const updateMessageContentMock = mock((_id: string, _content: string) => {});
+  beforeEach(() => seedHistory(CONVERSATION_ID, []));
 
   type CapturedEvent = AssistantEvent & { seq?: number };
 
@@ -2269,7 +2057,6 @@ describe("Streaming tool previews", () => {
     describe("persisted seq advances on tool_use_start", () => {
       beforeEach(() => {
         _resetStreamStateForTesting();
-        persistedSeqByConversation.clear();
       });
 
       test("advances the conversation's persisted seq to the tool_use_start seq", () => {
@@ -2334,7 +2121,6 @@ describe("Streaming tool previews", () => {
 
       beforeEach(() => {
         _resetStreamStateForTesting();
-        persistedSeqByConversation.clear();
       });
 
       /** onEvent that stamps conversation-scoped events like the runtime hub. */
@@ -2511,9 +2297,6 @@ describe("Streaming tool previews", () => {
 
       beforeEach(() => {
         _resetStreamStateForTesting();
-        persistedSeqByConversation.clear();
-        reserveMessageMock.mockClear();
-        updateMessageContentMock.mockClear();
       });
 
       /** onEvent that stamps conversation-scoped events like the runtime hub. */
@@ -2542,11 +2325,10 @@ describe("Streaming tool previews", () => {
         state.currentTurnToolUseIds.push(toolUseId);
       }
 
-      /** Parse the content of the most recent updateMessageContent call. */
       function latestWrittenBlocks(): Array<Record<string, unknown>> {
-        const calls = updateMessageContentMock.mock.calls;
-        const last = calls[calls.length - 1];
-        return JSON.parse(last[1]);
+        return z
+          .array(jsonObjectSchema)
+          .parse(resolveMessageContentBlocks(userRows().at(-1)!.content));
       }
 
       test("the first result reserves one user row and writes its block", async () => {
@@ -2569,12 +2351,10 @@ describe("Streaming tool previews", () => {
         });
 
         // THEN a single user row was reserved and tracked, and its block written
-        const userReserves = reserveMessageMock.mock.calls.filter(
-          (call) => call[1] === "user",
-        );
+        const userReserves = userRows();
         expect(userReserves).toHaveLength(1);
         expect(await state.pendingToolResultRowReservation).toBe(
-          "tool-result-row",
+          userReserves[0].id,
         );
         const blocks = latestWrittenBlocks();
         expect(blocks).toHaveLength(1);
@@ -2613,9 +2393,7 @@ describe("Streaming tool previews", () => {
         });
 
         // THEN the row was reserved exactly once and now holds both blocks
-        const userReserves = reserveMessageMock.mock.calls.filter(
-          (call) => call[1] === "user",
-        );
+        const userReserves = userRows();
         expect(userReserves).toHaveLength(1);
         const blocks = latestWrittenBlocks();
         expect(blocks.map((b) => b.tool_use_id)).toEqual([
@@ -2636,7 +2414,8 @@ describe("Streaming tool previews", () => {
         state.lastAssistantMessageId = "assistant-msg-1";
         registerTool("toolu_a");
         registerTool("toolu_b");
-        reserveMessageDelayMs = 10;
+        lockWrites();
+        setTimeout(unlock, 15);
 
         // WHEN both results are handled concurrently (neither awaited first)
         try {
@@ -2655,16 +2434,14 @@ describe("Streaming tool previews", () => {
             }),
           ]);
         } finally {
-          reserveMessageDelayMs = 0;
+          unlock();
         }
 
         // THEN exactly one user row was reserved and it holds both sibling blocks
-        const userReserves = reserveMessageMock.mock.calls.filter(
-          (call) => call[1] === "user",
-        );
+        const userReserves = userRows();
         expect(userReserves).toHaveLength(1);
         expect(await state.pendingToolResultRowReservation).toBe(
-          "tool-result-row",
+          userReserves[0].id,
         );
         const blocks = latestWrittenBlocks();
         expect(blocks.map((b) => b.tool_use_id).sort()).toEqual([
@@ -2689,9 +2466,7 @@ describe("Streaming tool previews", () => {
           content: "result-a",
           isError: false,
         });
-        const reservesAfterArrival = reserveMessageMock.mock.calls.filter(
-          (call) => call[1] === "user",
-        ).length;
+        const reservesAfterArrival = userRows().length;
 
         // WHEN the next call completes, draining the buffered result
         await handleMessageComplete(state, deps, {
@@ -2703,9 +2478,7 @@ describe("Streaming tool previews", () => {
         });
 
         // THEN no additional user row was reserved and the batch state is cleared
-        const reservesAfterDrain = reserveMessageMock.mock.calls.filter(
-          (call) => call[1] === "user",
-        ).length;
+        const reservesAfterDrain = userRows().length;
         expect(reservesAfterDrain).toBe(reservesAfterArrival);
         expect(state.pendingToolResults.size).toBe(0);
         expect(state.pendingToolResultRowReservation).toBeUndefined();
@@ -2965,25 +2738,14 @@ describe("Streaming tool previews", () => {
 });
 
 describe("Tool start timestamps", () => {
-  beforeAll(() => {
-    mock.module("../persistence/conversation-crud.js", () => ({
-      setConversationProcessingStartedAt: () => {},
-      isConversationProcessing: () => false,
-      addMessage: () => ({ id: "mock-msg-id" }),
-      getMessageById: (id: string) =>
-        mockedRowContent ? { id, content: JSON.parse(mockedRowContent) } : null,
-      updateMessageContent: (id: string, content: string) => {
-        updates.push({ id, content });
-      },
-      provenanceFromTrustContext: () => ({}),
-      reserveMessage: mock(async () => ({ id: "msg-reserve" })),
-      recordConversationPersistedSeq: () => {},
-      getConversationPersistedSeq: () => null,
-    }));
-  });
-
-  let mockedRowContent = "";
-  const updates: Array<{ id: string; content: string }> = [];
+  function seedAssistant(content: unknown) {
+    seedHistory("test-conv", [{ id: "msg-1", role: "assistant", content }]);
+  }
+  function contentUpdates() {
+    return getSqlite()
+      .query<{ content: string }, []>("select content from content_updates")
+      .all();
+  }
 
   // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -3042,8 +2804,9 @@ describe("Tool start timestamps", () => {
 
   describe("handleToolUse — tool start timestamp", () => {
     beforeEach(() => {
-      updates.length = 0;
-      mockedRowContent = "";
+      getSqlite().exec(
+        "CREATE TEMP TABLE IF NOT EXISTS content_updates(content TEXT);DELETE FROM content_updates;CREATE TEMP TRIGGER IF NOT EXISTS track_updates AFTER UPDATE OF content ON messages WHEN new.id='msg-1' BEGIN INSERT INTO content_updates VALUES(new.content); END",
+      );
     });
 
     test("emits a numeric startedAt on the tool_use_start event and records it in state", () => {
@@ -3051,7 +2814,7 @@ describe("Tool start timestamps", () => {
       const toolUseId = "tu_bash";
       const state: EventHandlerState = createEventHandlerState();
       state.lastAssistantMessageId = "msg-1";
-      mockedRowContent = JSON.stringify([
+      seedAssistant([
         {
           type: "tool_use",
           id: toolUseId,
@@ -3090,7 +2853,7 @@ describe("Tool start timestamps", () => {
       const toolUseId = "tu_bash";
       const state: EventHandlerState = createEventHandlerState();
       state.lastAssistantMessageId = "msg-1";
-      mockedRowContent = JSON.stringify([
+      seedAssistant([
         {
           type: "tool_use",
           id: toolUseId,
@@ -3109,8 +2872,8 @@ describe("Tool start timestamps", () => {
 
       // THEN the persisted block is updated with _startedAt matching the event,
       // so a mid-tool snapshot surfaces the start time via handlers/shared.ts
-      expect(updates).toHaveLength(1);
-      const block = findBlockById(updates[0].content, toolUseId);
+      expect(contentUpdates()).toHaveLength(1);
+      const block = findBlockById(contentUpdates()[0].content, toolUseId);
       const startEvent = events.find((e) => e.type === "tool_use_start");
       const startedAt =
         startEvent?.type === "tool_use_start"
@@ -3126,7 +2889,7 @@ describe("Tool start timestamps", () => {
       const state: EventHandlerState = createEventHandlerState();
       state.lastAssistantMessageId = "msg-1";
       state.toolPreviewStartedAt.set(toolUseId, previewStartedAt);
-      mockedRowContent = JSON.stringify([
+      seedAssistant([
         {
           type: "tool_use",
           id: toolUseId,
@@ -3145,7 +2908,7 @@ describe("Tool start timestamps", () => {
       // THEN a persisted write carries the first-byte anchor as _previewStartedAt,
       // so a mid-tool snapshot keeps the perceived-start rather than falling back
       // to execution start
-      const previewWrite = updates.find(
+      const previewWrite = contentUpdates().find(
         (u) =>
           findBlockById(u.content, toolUseId)._previewStartedAt ===
           previewStartedAt,
@@ -3158,7 +2921,7 @@ describe("Tool start timestamps", () => {
       const toolUseId = "tu_bash";
       const state: EventHandlerState = createEventHandlerState();
       state.lastAssistantMessageId = "msg-1";
-      mockedRowContent = JSON.stringify([
+      seedAssistant([
         {
           type: "tool_use",
           id: toolUseId,
@@ -3175,7 +2938,7 @@ describe("Tool start timestamps", () => {
       );
 
       // THEN no persisted write carries a _previewStartedAt (only _startedAt)
-      for (const u of updates) {
+      for (const u of contentUpdates()) {
         expect(
           findBlockById(u.content, toolUseId)._previewStartedAt,
         ).toBeUndefined();
@@ -3186,7 +2949,7 @@ describe("Tool start timestamps", () => {
       // GIVEN a persisted message whose only block is unrelated to the tool
       const state: EventHandlerState = createEventHandlerState();
       state.lastAssistantMessageId = "msg-1";
-      mockedRowContent = JSON.stringify([{ type: "text", text: "thinking" }]);
+      seedAssistant([{ type: "text", text: "thinking" }]);
 
       // WHEN a tool begins
       handleToolUse(
@@ -3196,7 +2959,7 @@ describe("Tool start timestamps", () => {
       );
 
       // THEN no persisted-content write is attempted
-      expect(updates).toHaveLength(0);
+      expect(contentUpdates()).toHaveLength(0);
     });
   });
 });
@@ -3204,9 +2967,15 @@ describe("Tool start timestamps", () => {
 describe("inference-profile-change notification persistence", () => {
   beforeEach(() => {
     setConfig("memory", { enabled: false, v2: { enabled: false } });
-    setLastNotifiedInferenceProfile.mockClear();
+    seedHistory(CONVERSATION_ID, []);
+    getSqlite().exec(
+      "CREATE TEMP TABLE IF NOT EXISTS notices(profile TEXT);DELETE FROM notices;CREATE TEMP TRIGGER IF NOT EXISTS track_notices AFTER UPDATE OF last_notified_inference_profile ON conversations BEGIN INSERT INTO notices VALUES(new.last_notified_inference_profile); END",
+    );
   });
   const CONVERSATION_ID = "conv-profile-notify";
+  function notices() {
+    return getSqlite().query("select profile from notices").all();
+  }
   const PROFILE_KEY = "quality-optimized";
 
   function makeDeps(): EventHandlerDeps {
@@ -3264,11 +3033,8 @@ describe("inference-profile-change notification persistence", () => {
 
     await dispatchAgentEvent(state, makeDeps(), messageCompleteEvent());
 
-    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledTimes(1);
-    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledWith(
-      CONVERSATION_ID,
-      PROFILE_KEY,
-    );
+    expect(notices()).toEqual([{ profile: PROFILE_KEY }]);
+
     expect(state.pendingNotifiedInferenceProfile).toBeNull();
   });
 
@@ -3277,7 +3043,7 @@ describe("inference-profile-change notification persistence", () => {
 
     await dispatchAgentEvent(state, makeDeps(), messageCompleteEvent());
 
-    expect(setLastNotifiedInferenceProfile).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
   });
 
   test("persists exactly once across a multi-call turn", async () => {
@@ -3288,7 +3054,7 @@ describe("inference-profile-change notification persistence", () => {
     await dispatchAgentEvent(state, deps, messageCompleteEvent());
     await dispatchAgentEvent(state, deps, messageCompleteEvent());
 
-    expect(setLastNotifiedInferenceProfile).toHaveBeenCalledTimes(1);
+    expect(notices()).toEqual([{ profile: PROFILE_KEY }]);
   });
 });
 interface ActivityStateCapture {

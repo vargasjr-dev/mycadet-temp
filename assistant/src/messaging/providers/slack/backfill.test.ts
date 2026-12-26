@@ -1,84 +1,11 @@
-/**
- * Tests for the daemon-side Slack backfill helpers.
- *
- * Verifies:
- *  - Pass-through of channelId, threadTs, and the `before` cursor.
- *  - Default limit of 50 when none is supplied; explicit limits override.
- *  - resolveConnection() is invoked once per call so any cached read/write
- *    auth mutation lands before the adapter method runs.
- *  - Transient failure modes (timeout, 401, generic Slack API error, missing
- *    connection) return [] instead of propagating the error.
- *  - `channel_not_found` errors are rethrown so wrong-workspace configuration
- *    bugs in multi-account setups surface loudly rather than silently
- *    dropping context.
- *  - `account` is threaded through to resolveConnection() when provided.
- */
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type { OAuthConnection } from "../../../oauth/connection.js";
-import type {
-  HistoryOptions,
-  HistoryPageResult,
-  Message,
-} from "../../provider-types.js";
-
-// ── Module mocks ────────────────────────────────────────────────────────────
-
-type ResolveConnectionFn = (
-  account?: string,
-) => Promise<OAuthConnection | undefined>;
-type GetHistoryFn = (
-  connection: OAuthConnection | undefined,
-  conversationId: string,
-  options?: HistoryOptions,
-) => Promise<Message[]>;
-type GetThreadRepliesFn = (
-  connection: OAuthConnection | undefined,
-  conversationId: string,
-  threadId: string,
-  options?: HistoryOptions,
-) => Promise<Message[]>;
-type GetThreadRepliesPageFn = (
-  connection: OAuthConnection | undefined,
-  conversationId: string,
-  threadId: string,
-  options?: HistoryOptions,
-) => Promise<HistoryPageResult>;
-
-const resolveConnectionMock = mock<ResolveConnectionFn>(async () => undefined);
-const getHistoryMock = mock<GetHistoryFn>(async () => []);
-const getThreadRepliesMock = mock<GetThreadRepliesFn>(async () => []);
-const getThreadRepliesPageMock = mock<GetThreadRepliesPageFn>(
-  async (...args) => ({
-    messages: await getThreadRepliesMock(...args),
-    hasMore: false,
-  }),
-);
-
-mock.module("./adapter.js", () => ({
-  slackProvider: {
-    id: "slack",
-    displayName: "Slack",
-    credentialService: "slack",
-    capabilities: new Set(["threads"]),
-    resolveConnection: resolveConnectionMock,
-    getHistory: getHistoryMock,
-    getThreadReplies: getThreadRepliesMock,
-    getThreadRepliesPage: getThreadRepliesPageMock,
-    // Stub the rest of the MessagingProvider surface as no-ops; the backfill
-    // helpers should never reach for these.
-    testConnection: async () => {
-      throw new Error("not used");
-    },
-    listConversations: async () => [],
-    search: async () => ({ total: 0, messages: [], hasMore: false }),
-    sendMessage: async () => {
-      throw new Error("not used");
-    },
-  },
-}));
-
+import { useOAuthConnections } from "../../../__tests__/helpers/oauth-connections.js";
+import { seedSlackOAuth } from "../../../__tests__/helpers/slack-oauth.js";
+import {
+  type HttpRequestRecord,
+  mockHttp,
+} from "../../../__tests__/requests-mock.js";
 import {
   backfillDm,
   backfillThread,
@@ -86,246 +13,113 @@ import {
   backfillThreadWindowPage,
 } from "./backfill.js";
 
-function makeMessage(overrides: Partial<Message> = {}): Message {
-  return {
-    id: "1700000000.000100",
-    conversationId: "C123",
-    sender: { id: "U1", name: "Alice" },
-    text: "hello",
-    timestamp: 1700000000000,
-    platform: "slack",
-    ...overrides,
-  };
-}
-
-// ── Tests ────────────────────────────────────────────────────────────────────
-
-describe("backfillThread", () => {
-  beforeEach(() => {
-    resolveConnectionMock.mockReset();
-    resolveConnectionMock.mockImplementation(async () => undefined);
-    getThreadRepliesMock.mockReset();
-    getThreadRepliesMock.mockImplementation(async () => []);
-    getThreadRepliesPageMock.mockReset();
-    getThreadRepliesPageMock.mockImplementation(async (...args) => ({
-      messages: await getThreadRepliesMock(...args),
-      hasMore: false,
-    }));
-    getHistoryMock.mockReset();
-    getHistoryMock.mockImplementation(async () => []);
-  });
-
-  test("passes channelId/threadTs through and defaults limit to 50", async () => {
-    const reply = makeMessage({
-      id: "1700000000.000200",
-      threadId: "1700000000.000100",
-    });
-    getThreadRepliesMock.mockImplementation(async () => [reply]);
-
-    const out = await backfillThread("C123", "1700000000.000100");
-
-    expect(resolveConnectionMock).toHaveBeenCalledTimes(1);
-    expect(getThreadRepliesMock).toHaveBeenCalledTimes(1);
-    const [conn, channel, thread, opts] = getThreadRepliesMock.mock.calls[0];
-    expect(conn).toBeUndefined();
-    expect(channel).toBe("C123");
-    expect(thread).toBe("1700000000.000100");
-    expect(opts).toEqual({ limit: 50 });
-    expect(out).toEqual([reply]);
-  });
-
-  test("respects explicit limit override", async () => {
-    await backfillThread("C123", "1700000000.000100", { limit: 10 });
-    const [, , , opts] = getThreadRepliesMock.mock.calls[0];
-    expect(opts).toEqual({ limit: 10 });
-  });
-
-  test("forwards explicit before/after window through window helper", async () => {
-    await backfillThreadWindow("C123", "1700000000.000100", {
-      limit: 10,
-      after: "1700000000.000100",
-      before: "1700000005.000100",
-    });
-
-    const [, , , opts] = getThreadRepliesMock.mock.calls[0];
-    expect(opts).toEqual({
-      limit: 10,
-      after: "1700000000.000100",
-      before: "1700000005.000100",
-    });
-  });
-
-  test("forwards cursor through window helper", async () => {
-    await backfillThreadWindow("C123", "1700000000.000100", {
-      cursor: "cursor-123",
-    });
-
-    const [, , , opts] = getThreadRepliesMock.mock.calls[0];
-    expect(opts).toEqual({
-      limit: 50,
-      cursor: "cursor-123",
-    });
-  });
-
-  test("page helper returns Slack pagination metadata", async () => {
-    const reply = makeMessage({
-      id: "1700000000.000300",
-      threadId: "1700000000.000100",
-    });
-    getThreadRepliesPageMock.mockImplementation(async () => ({
-      messages: [reply],
-      hasMore: true,
-      nextCursor: "cursor-next",
-    }));
-
-    const out = await backfillThreadWindowPage("C123", "1700000000.000100", {
-      limit: 25,
-      before: "1700000005.000100",
-    });
-
-    expect(getThreadRepliesPageMock).toHaveBeenCalledTimes(1);
-    expect(out).toEqual({
-      messages: [reply],
-      hasMore: true,
-      nextCursor: "cursor-next",
-    });
-  });
-
-  test("returns [] when getThreadReplies throws (generic Slack API error)", async () => {
-    getThreadRepliesMock.mockImplementation(async () => {
-      throw new Error("Slack API error: ratelimited");
-    });
-    const out = await backfillThread("C123", "1700000000.000100");
-    expect(out).toEqual([]);
-  });
-
-  test("rethrows channel_not_found so wrong-workspace config surfaces", async () => {
-    getThreadRepliesMock.mockImplementation(async () => {
-      throw new Error("Slack API error: channel_not_found");
-    });
-    await expect(backfillThread("C123", "1700000000.000100")).rejects.toThrow(
-      /channel_not_found/,
-    );
-  });
-
-  test("threads `account` through to resolveConnection", async () => {
-    await backfillThread("C123", "1700000000.000100", {
-      account: "team-acme",
-    });
-    expect(resolveConnectionMock).toHaveBeenCalledTimes(1);
-    expect(resolveConnectionMock.mock.calls[0][0]).toBe("team-acme");
-  });
-
-  test("returns [] when getThreadReplies throws (auth error)", async () => {
-    getThreadRepliesMock.mockImplementation(async () => {
-      const err = new Error("Slack API HTTP 401");
-      Object.assign(err, { status: 401 });
-      throw err;
-    });
-    const out = await backfillThread("C123", "1700000000.000100");
-    expect(out).toEqual([]);
-  });
-
-  test("returns [] when getThreadReplies throws (timeout)", async () => {
-    getThreadRepliesMock.mockImplementation(async () => {
-      throw new Error("ETIMEDOUT");
-    });
-    const out = await backfillThread("C123", "1700000000.000100");
-    expect(out).toEqual([]);
-  });
-
-  test("returns [] when resolveConnection throws (missing connection)", async () => {
-    resolveConnectionMock.mockImplementation(async () => {
-      throw new Error("no connection available");
-    });
-    const out = await backfillThread("C123", "1700000000.000100");
-    expect(out).toEqual([]);
-    // resolveConnection failed before getThreadReplies could be reached.
-    expect(getThreadRepliesMock).not.toHaveBeenCalled();
-  });
+const { seedProvider } = useOAuthConnections();
+beforeEach(() => {
+  seedProvider("slack", "https://slack.com/api");
 });
-
-describe("backfillDm", () => {
-  beforeEach(() => {
-    resolveConnectionMock.mockReset();
-    resolveConnectionMock.mockImplementation(async () => undefined);
-    getHistoryMock.mockReset();
-    getHistoryMock.mockImplementation(async () => []);
-    getThreadRepliesMock.mockReset();
-    getThreadRepliesMock.mockImplementation(async () => []);
-    getThreadRepliesPageMock.mockReset();
-    getThreadRepliesPageMock.mockImplementation(async (...args) => ({
-      messages: await getThreadRepliesMock(...args),
-      hasMore: false,
-    }));
+const thread = "1700000000.000100";
+const reply = {
+  type: "message",
+  ts: "1700000000.000200",
+  thread_ts: thread,
+  text: "hello",
+  user: "U1",
+};
+function slack(
+  body: unknown = { ok: true, has_more: false, messages: [reply] },
+) {
+  const requests: HttpRequestRecord[] = [];
+  mockHttp().on("slack.com", (r) => {
+    if (r.url.includes("users.info")) {
+      return Response.json({ ok: true, user: { id: "U1", name: "Alice" } });
+    }
+    requests.push(r);
+    if (body instanceof Error) {
+      throw body;
+    }
+    return body instanceof Response ? body : Response.json(body);
   });
-
-  test("passes channelId through and defaults limit to 50, before undefined", async () => {
-    const msg = makeMessage();
-    getHistoryMock.mockImplementation(async () => [msg]);
-
-    const out = await backfillDm("D123");
-
-    expect(resolveConnectionMock).toHaveBeenCalledTimes(1);
-    expect(getHistoryMock).toHaveBeenCalledTimes(1);
-    const [conn, channel, opts] = getHistoryMock.mock.calls[0];
-    expect(conn).toBeUndefined();
-    expect(channel).toBe("D123");
-    expect(opts).toEqual({ limit: 50, before: undefined });
-    expect(out).toEqual([msg]);
-  });
-
-  test("respects explicit limit override and forwards `before` cursor", async () => {
-    await backfillDm("D123", { limit: 25, before: "1700000000.000099" });
-    const [, , opts] = getHistoryMock.mock.calls[0];
-    expect(opts).toEqual({ limit: 25, before: "1700000000.000099" });
-  });
-
-  test("returns [] when getHistory throws (generic Slack API error)", async () => {
-    getHistoryMock.mockImplementation(async () => {
-      throw new Error("Slack API error: not_in_channel");
+  return requests;
+}
+for (const [endpoint, load] of [
+  ["history", (account?: string) => backfillDm("D123", { account })],
+  [
+    "replies",
+    (account?: string) => backfillThread("C123", thread, { account }),
+  ],
+] as const) {
+  describe(endpoint, () => {
+    test("requests the latest 50 messages with the selected account", async () => {
+      await seedSlackOAuth("first", "xoxp-first");
+      await seedSlackOAuth("second", "xoxp-second");
+      const requests = slack();
+      const messages = await load("second");
+      expect(requests).toHaveLength(1);
+      expect(requests[0].headers.authorization).toBe("Bearer xoxp-second");
+      const url = new URL(requests[0].url);
+      expect(url.pathname).toBe("/api/conversations." + endpoint);
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        channel: endpoint === "history" ? "D123" : "C123",
+        limit: "50",
+        ...(endpoint === "history" ? {} : { ts: thread }),
+      });
+      expect(messages).toMatchObject([{ id: reply.ts, text: "hello" }]);
     });
-    const out = await backfillDm("D123");
-    expect(out).toEqual([]);
-  });
-
-  test("rethrows channel_not_found so wrong-workspace config surfaces", async () => {
-    getHistoryMock.mockImplementation(async () => {
-      throw new Error("Slack API error: channel_not_found");
+    test("returns no messages without credentials", async () => {
+      const requests = slack();
+      expect(await load()).toEqual([]);
+      expect(requests).toHaveLength(0);
     });
-    await expect(backfillDm("D123")).rejects.toThrow(/channel_not_found/);
-  });
-
-  test("threads `account` through to resolveConnection", async () => {
-    await backfillDm("D123", { account: "team-acme" });
-    expect(resolveConnectionMock).toHaveBeenCalledTimes(1);
-    expect(resolveConnectionMock.mock.calls[0][0]).toBe("team-acme");
-  });
-
-  test("returns [] when getHistory throws (auth error)", async () => {
-    getHistoryMock.mockImplementation(async () => {
-      const err = new Error("Slack API HTTP 401");
-      Object.assign(err, { status: 401 });
-      throw err;
+    test("surfaces a wrong workspace", async () => {
+      await seedSlackOAuth("team", "xoxp-test");
+      slack({ ok: false, error: "channel_not_found" });
+      await expect(load()).rejects.toThrow(/channel_not_found/);
     });
-    const out = await backfillDm("D123");
-    expect(out).toEqual([]);
+    for (const [name, failure] of [
+      ["timeout", new Error("ETIMEDOUT")],
+      ["unauthorized", new Response(null, { status: 401 })],
+      ["Slack error", { ok: false, error: "not_in_channel" }],
+    ] as const) {
+      test("returns no messages on " + name, async () => {
+        await seedSlackOAuth("team", "xoxp-test");
+        const requests = slack(failure);
+        expect(await load()).toEqual([]);
+        expect(requests.length).toBeGreaterThan(0);
+      });
+    }
   });
-
-  test("returns [] when getHistory throws (timeout)", async () => {
-    getHistoryMock.mockImplementation(async () => {
-      throw new Error("ETIMEDOUT");
-    });
-    const out = await backfillDm("D123");
-    expect(out).toEqual([]);
+}
+test("passes a DM cursor and limit", async () => {
+  await seedSlackOAuth("team", "xoxp-test");
+  const requests = slack();
+  await backfillDm("D123", { limit: 25, before: thread });
+  expect(
+    Object.fromEntries(new URL(requests[0].url).searchParams),
+  ).toMatchObject({ limit: "25", latest: thread });
+});
+test("passes a thread window and limit", async () => {
+  await seedSlackOAuth("team", "xoxp-test");
+  const requests = slack();
+  await backfillThreadWindow("C123", thread, {
+    limit: 10,
+    after: thread,
+    before: reply.ts,
   });
-
-  test("returns [] when resolveConnection throws (missing connection)", async () => {
-    resolveConnectionMock.mockImplementation(async () => {
-      throw new Error("no connection available");
-    });
-    const out = await backfillDm("D123");
-    expect(out).toEqual([]);
-    expect(getHistoryMock).not.toHaveBeenCalled();
+  expect(
+    Object.fromEntries(new URL(requests[0].url).searchParams),
+  ).toMatchObject({ limit: "10", latest: reply.ts, oldest: thread });
+});
+test("returns the cursor for the next page", async () => {
+  await seedSlackOAuth("team", "xoxp-test");
+  slack({
+    ok: true,
+    messages: [reply],
+    has_more: true,
+    response_metadata: { next_cursor: "next" },
+  });
+  expect(await backfillThreadWindowPage("C123", thread, {})).toMatchObject({
+    messages: [{ id: reply.ts }],
+    hasMore: true,
+    nextCursor: "next",
   });
 });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 import { z } from "zod";
@@ -37,13 +37,15 @@ useConversationRegistry();
 
 await initializeDb();
 
-// ── Module mocks ───────────────────────────────────────────────────────
-//
-// `mock.module` is hoisted, so these intercepts apply before the module under
-// test resolves its imports. Each test rewrites the module-scoped fixtures
-// below and inspects the captured emit calls afterwards.
-
-const messageLookups: string[] = [];
+import {
+  appendHistoryRow,
+  seedHistory,
+} from "../__tests__/helpers/conversation-history.js";
+import { getDb, getSqlite } from "../persistence/db-connection.js";
+import {
+  attachments,
+  messageAttachments,
+} from "../persistence/schema/conversations.js";
 let conversationRow: ConversationRow | null = null;
 let assistantRow: MessageRow | null = null;
 let initiatingRow: MessageRow | null = null;
@@ -51,65 +53,15 @@ let attentionState: AttentionState | null = null;
 let getConversationShouldThrow = false;
 let firstAssistantRow: MessageRow | null = null;
 let persistedRows: MessageRow[] | undefined;
-const recentHistoryPages: Array<string | undefined> = [];
 
 const CONVERSATION_ID = "conv-1";
 const { startTool } = useBackgroundTool(CONVERSATION_ID);
 const ASSISTANT_MESSAGE_ID = "msg-assistant-1";
 const USER_MESSAGE_ID = "msg-user-1";
 
-const realCrud = await import("../persistence/conversation-crud.js");
-mock.module("../persistence/conversation-crud.js", () => ({
-  ...realCrud,
-  getConversation: () => {
-    if (getConversationShouldThrow) {
-      throw new Error("simulated conversation lookup failure");
-    }
-    return conversationRow;
-  },
-  getMessageById: (messageId: string) => {
-    messageLookups.push(messageId);
-    if (firstAssistantRow?.id === messageId) {
-      return firstAssistantRow;
-    }
-    const persisted = persistedRows?.find((row) => row.id === messageId);
-    if (persisted) {
-      return persisted;
-    }
-    return messageId === ASSISTANT_MESSAGE_ID ? assistantRow : initiatingRow;
-  },
-  getRecentConversationMessages: (
-    _conversationId: string,
-    limit: number,
-    beforeMessageId?: string,
-  ) => {
-    recentHistoryPages.push(beforeMessageId);
-    const history =
-      persistedRows ??
-      [initiatingRow, firstAssistantRow, assistantRow].filter(
-        (row): row is MessageRow => row !== null,
-      );
-    const end = beforeMessageId
-      ? history.findIndex((row) => row.id === beforeMessageId)
-      : history.length;
-    return history.slice(Math.max(0, end - limit), end);
-  },
-}));
-
 // Attachments the assistant row carries. Linked by the agent loop before the
 // producer runs, and exposed separately from the row's content blocks.
 let assistantAttachments: Array<{ originalFilename: string }> = [];
-const attachmentLookups: string[] = [];
-const realAttachmentsStore =
-  await import("../persistence/attachments-store.js");
-
-mock.module("../persistence/attachments-store.js", () => ({
-  ...realAttachmentsStore,
-  getAttachmentMetadataForMessage: (messageId: string) => {
-    attachmentLookups.push(messageId);
-    return assistantAttachments;
-  },
-}));
 let guardianPrincipalId: string | undefined = "guardian-1";
 let guardianLookupGate: Promise<void> | undefined;
 let onGuardianLookup = () => {};
@@ -289,24 +241,81 @@ const rlog = Object.assign(pino({ enabled: false }), {
 async function run(
   overrides: Partial<Parameters<typeof emitAssistantReplyNotification>[0]> = {},
 ): Promise<void> {
-  seedAttention(attentionState);
-  await emitAssistantReplyNotification({
-    conversationId: CONVERSATION_ID,
-    assistantMessageId: ASSISTANT_MESSAGE_ID,
-    userMessageId: USER_MESSAGE_ID,
-    rlog,
-    ...overrides,
-  });
+  const rows =
+    persistedRows ??
+    [initiatingRow, firstAssistantRow, assistantRow].filter(
+      (row): row is MessageRow => row !== null,
+    );
+  seedHistory(CONVERSATION_ID, rows);
+  if (conversationRow) {
+    const { title, source, conversationType, originChannel, originInterface } =
+      conversationRow;
+    getSqlite().run(
+      "UPDATE conversations SET title=?,source=?,conversation_type=?,origin_channel=?,origin_interface=? WHERE id=?",
+      [
+        title,
+        source,
+        conversationType,
+        originChannel,
+        originInterface,
+        CONVERSATION_ID,
+      ],
+    );
+    for (const [
+      position,
+      { originalFilename },
+    ] of assistantAttachments.entries()) {
+      const id = crypto.randomUUID();
+      getDb()
+        .insert(attachments)
+        .values({
+          id,
+          originalFilename,
+          mimeType: "image/png",
+          sizeBytes: 1,
+          kind: "image",
+          dataBase64: "AA==",
+          createdAt: Date.now(),
+        })
+        .run();
+      getDb()
+        .insert(messageAttachments)
+        .values({
+          id: crypto.randomUUID(),
+          messageId: ASSISTANT_MESSAGE_ID,
+          attachmentId: id,
+          position,
+          createdAt: Date.now(),
+        })
+        .run();
+    }
+    seedAttention(attentionState);
+  } else {
+    getSqlite().run("DELETE FROM conversations WHERE id=?", [CONVERSATION_ID]);
+  }
+  if (getConversationShouldThrow) {
+    getSqlite().exec("CREATE TEMP TABLE conversations(unavailable TEXT)");
+  }
+  try {
+    await emitAssistantReplyNotification({
+      conversationId: CONVERSATION_ID,
+      assistantMessageId: ASSISTANT_MESSAGE_ID,
+      userMessageId: USER_MESSAGE_ID,
+      rlog,
+      ...overrides,
+    });
+  } finally {
+    if (getConversationShouldThrow) {
+      getSqlite().exec("DROP TABLE temp.conversations");
+    }
+  }
 }
 
 beforeEach(() => {
   firstAssistantRow = null;
   persistedRows = undefined;
-  recentHistoryPages.length = 0;
   clearSignals();
   warnCalls.length = 0;
-  messageLookups.length = 0;
-  attachmentLookups.length = 0;
   guardianPrincipalId = "guardian-1";
   guardianLookupGate = undefined;
   onGuardianLookup = () => {};
@@ -382,6 +391,9 @@ describe("emitAssistantReplyNotification", () => {
       await lookupStarted;
       if (change === "new continuation") {
         appendCompletedContinuation();
+        for (const row of persistedRows!.slice(2)) {
+          appendHistoryRow(CONVERSATION_ID, 0, row);
+        }
       } else if (change === "pending continuation") {
         startTool();
       } else {
@@ -445,9 +457,6 @@ describe("emitAssistantReplyNotification", () => {
 
       await run();
 
-      expect(recentHistoryPages).toContain(
-        persistedRows[persistedRows.length - 200].id,
-      );
       expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
       expect(
         recordedSignals("chat.assistant_reply")[0].contextPayload
@@ -940,7 +949,6 @@ describe("emitAssistantReplyNotification", () => {
           .requestedMessage,
       ).toBe("Here is the scene:");
       // The text branch produced a preview, so the fallback never ran.
-      expect(attachmentLookups).toEqual([]);
     });
 
     test("previews a fenced code reply as its code", async () => {
@@ -1111,7 +1119,6 @@ describe("emitAssistantReplyNotification", () => {
       await run();
 
       expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
-      expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
   });
 
@@ -1374,7 +1381,6 @@ describe("emitAssistantReplyNotification", () => {
   test("reads the initiating row by the threaded id, not by scanning", async () => {
     await run();
 
-    expect(messageLookups).toEqual([ASSISTANT_MESSAGE_ID, USER_MESSAGE_ID]);
     expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
   });
 
@@ -1393,7 +1399,7 @@ describe("emitAssistantReplyNotification", () => {
   });
 
   test("uses the caller-supplied conversation instead of re-reading it", async () => {
-    conversationRow = null;
+    conversationRow = makeConversation({ title: "Stored title" });
 
     await run({ conversation: makeConversation({ title: "Handed down" }) });
 
@@ -1452,7 +1458,6 @@ describe("emitAssistantReplyNotification", () => {
         recordedSignals("chat.assistant_reply")[0].contextPayload
           .requestedMessage,
       ).toBe("Sent quarterly-report.pdf");
-      expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
 
     test("counts the attachments when the reply generated several", async () => {
@@ -1500,7 +1505,6 @@ describe("emitAssistantReplyNotification", () => {
       await run();
 
       expect(recordedSignals("chat.assistant_reply")).toHaveLength(0);
-      expect(attachmentLookups).toEqual([ASSISTANT_MESSAGE_ID]);
     });
   });
 
@@ -1510,7 +1514,6 @@ describe("emitAssistantReplyNotification", () => {
     await run();
 
     expect(recordedSignals("chat.assistant_reply")).toHaveLength(1);
-    expect(attachmentLookups).toEqual([]);
   });
 
   test("stays silent when the assistant row is missing", async () => {

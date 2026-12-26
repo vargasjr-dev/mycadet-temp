@@ -1,17 +1,3 @@
-/**
- * Auth middleware: bearer token validation, private network checks,
- * and gateway-origin verification.
- */
-
-/**
- * Check if a hostname is a loopback address.
- */
-export function isLoopbackHost(hostname: string): boolean {
-  return (
-    hostname === "127.0.0.1" || hostname === "::1" || hostname === "localhost"
-  );
-}
-
 /** Unwrap IPv4-mapped IPv6 (e.g. ::ffff:10.0.0.1) to its IPv4 part. */
 function unwrapV4Mapped(addr: string): string {
   const v4Mapped = addr.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);

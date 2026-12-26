@@ -11,6 +11,7 @@ import {
   describe,
   expect,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 
@@ -19,6 +20,7 @@ import { z } from "zod";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { resolveLocalTrustVerdict } from "../__tests__/helpers/channel-test-adapter.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
@@ -62,12 +64,7 @@ import {
   upgradeHeaders,
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
-import { AssistantEventHub } from "./assistant-event-hub.js";
-import {
-  RuntimeHttpServer,
-  startRuntimeHttpServer,
-  stopRuntimeHttpServer,
-} from "./http-server.js";
+import { RuntimeHttpServer, startRuntimeHttpServer } from "./http-server.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
 
@@ -83,32 +80,7 @@ const optionalErrorResponseSchema = z.looseObject({
   error: z.looseObject({ message: z.string().optional() }).optional(),
 });
 
-// Mock the trust store so addRule doesn't touch disk or require full config.
-// Track calls to addRule so tests can verify canonicalization.
-const addRuleCalls: Array<{
-  tool: string;
-  pattern: string;
-  scope: string;
-  decision: string;
-  priority?: number;
-  options?: { executionTarget?: string };
-}> = [];
-
-// ---------------------------------------------------------------------------
-// Module mocks for direct-import deps used by conversation-routes ROUTES
-// ---------------------------------------------------------------------------
-import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 const registry = useConversationRegistry();
-let _conversationFactory: (() => Conversation) | undefined;
-
-mock.module("../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: async () => {
-    if (!_conversationFactory) {
-      throw new Error("_conversationFactory not set in test");
-    }
-    return _conversationFactory();
-  },
-}));
 
 // Tests call addMessage without skipIndexing — keep memory indexing off so no
 // background memory work runs against the test DB.
@@ -183,7 +155,8 @@ function makeIdleSession(opts?: {
  * self-registers in pendingInteractions (as PermissionPrompter.prompt() does)
  * so the /v1/confirm endpoint can route the response.
  */
-function makeConfirmationEmittingSession(opts?: {
+function makeConfirmationEmittingSession(opts: {
+  conversationId: string;
   onConfirmation?: (requestId: string, decision: string) => void;
   confirmRequestId?: string;
   toolName?: string;
@@ -221,7 +194,7 @@ function makeConfirmationEmittingSession(opts?: {
       // Simulate PermissionPrompter.prompt(): self-register in pendingInteractions
       // before emitting the SSE event (registration no longer happens via broadcastMessage).
       pendingInteractions.register(reqId, {
-        conversationId: "conv-auto",
+        conversationId: opts.conversationId,
         kind: "confirmation",
         confirmationDetails: {
           toolName: tool,
@@ -241,7 +214,7 @@ function makeConfirmationEmittingSession(opts?: {
       onEvent({
         type: "confirmation_request",
         requestId: reqId,
-        conversationId: "conv-auto",
+        conversationId: opts.conversationId,
         toolName: tool,
         input: { command: "ls" },
         riskLevel: "medium",
@@ -292,7 +265,6 @@ beforeEach(() => {
 describe("standalone approval endpoints — HTTP layer", () => {
   let server: RuntimeHttpServer;
   let port: number;
-  let _eventHub: AssistantEventHub;
 
   beforeEach(() => {
     const db = getDb();
@@ -300,27 +272,21 @@ describe("standalone approval endpoints — HTTP layer", () => {
     db.run("DELETE FROM conversations");
     db.run("DELETE FROM conversation_keys");
     pendingInteractions.clear();
-    addRuleCalls.length = 0;
-    _eventHub = new AssistantEventHub();
   });
 
   async function startServer(
-    conversationFactory: () => Conversation,
+    session: Conversation,
+    conversationId = "conv-1",
   ): Promise<void> {
-    _conversationFactory = conversationFactory;
-    registry.register("conv-1", conversationFactory());
-    registry.register("conv-auto", conversationFactory());
-    port = 20000 + Math.floor(Math.random() * 1000);
-    server = new RuntimeHttpServer({
-      port,
-    });
+    registry.register(conversationId, session);
+    server = new RuntimeHttpServer({ port: 0 });
     await server.start();
+    port = server.actualPort;
   }
 
-  async function stopServer(): Promise<void> {
-    _conversationFactory = undefined;
+  afterEach(async () => {
     await server?.stop();
-  }
+  });
 
   function url(path: string): string {
     return `http://127.0.0.1:${port}/v1/${path}`;
@@ -340,7 +306,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session);
 
       // Manually register a pending interaction
       pendingInteractions.register("req-abc", {
@@ -369,12 +335,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
       // Interaction should be removed after resolution
       expect(pendingInteractions.get("req-abc")).toBeUndefined();
-
-      await stopServer();
     });
 
     test("returns 404 for unknown requestId", async () => {
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       const res = await fetch(url("confirm"), {
         method: "POST",
@@ -383,13 +347,11 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(404);
-
-      await stopServer();
     });
 
     test("returns 404 for already-resolved requestId", async () => {
       const session = makeIdleSession();
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("req-once", {
         conversationId: "conv-1",
@@ -411,12 +373,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
         body: JSON.stringify({ requestId: "req-once", decision: "deny" }),
       });
       expect(res2.status).toBe(404);
-
-      await stopServer();
     });
 
     test("returns 400 for missing requestId", async () => {
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       const res = await fetch(url("confirm"), {
         method: "POST",
@@ -425,13 +385,11 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(400);
-
-      await stopServer();
     });
 
     test("returns 400 for invalid decision", async () => {
       const session = makeIdleSession();
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("req-1", {
         conversationId: "conv-1",
@@ -452,8 +410,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(400);
-
-      await stopServer();
     });
 
     test("rejects temporal approval decisions (allow_10m is not a valid verb)", async () => {
@@ -465,7 +421,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("req-host-access", {
         conversationId: "conv-1",
@@ -496,13 +452,11 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(body.error?.message).toContain("resolve to allow or deny");
       expect(confirmedDecision).toBeUndefined();
       expect(pendingInteractions.get("req-host-access")).toBeDefined();
-
-      await stopServer();
     });
 
     test("rejects legacy approval verbs (only allow/deny are accepted)", async () => {
       const session = makeIdleSession();
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("req-v2-invalid", {
         conversationId: "conv-1",
@@ -529,8 +483,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(res.status).toBe(400);
       expect(body.error?.message).toContain("resolve to allow or deny");
       expect(pendingInteractions.get("req-v2-invalid")).toBeDefined();
-
-      await stopServer();
     });
   });
 
@@ -550,7 +502,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("secret-req-1", {
         conversationId: "conv-1",
@@ -576,8 +528,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
       // Interaction should be removed after resolution
       expect(pendingInteractions.get("secret-req-1")).toBeUndefined();
-
-      await stopServer();
     });
 
     test("resolves a conversation-less secret request via its resolver", async () => {
@@ -589,7 +539,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
        * timing out.
        */
       // GIVEN a running server
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       // AND a conversation-less secret interaction whose resolver is captured
       let resolved: unknown;
@@ -624,12 +574,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
       // AND the interaction is removed after resolution
       expect(pendingInteractions.get("standalone-secret-1")).toBeUndefined();
-
-      await stopServer();
     });
 
     test("returns 404 for unknown requestId", async () => {
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       const res = await fetch(url("secret"), {
         method: "POST",
@@ -638,12 +586,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(404);
-
-      await stopServer();
     });
 
     test("returns 400 for missing requestId", async () => {
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       const res = await fetch(url("secret"), {
         method: "POST",
@@ -652,12 +598,10 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(400);
-
-      await stopServer();
     });
 
     test("returns 400 for invalid delivery", async () => {
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       const res = await fetch(url("secret"), {
         method: "POST",
@@ -670,8 +614,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       });
 
       expect(res.status).toBe(400);
-
-      await stopServer();
     });
 
     test("cancels a secret request when value is omitted", async () => {
@@ -685,7 +627,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("secret-cancel-1", {
         conversationId: "conv-1",
@@ -704,8 +646,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(secretRequestId).toBe("secret-cancel-1");
       expect(secretValue).toBeUndefined();
       expect(pendingInteractions.get("secret-cancel-1")).toBeUndefined();
-
-      await stopServer();
     });
 
     test('legacy delivery "none" cancels the request without 400', async () => {
@@ -721,7 +661,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("secret-legacy-cancel-1", {
         conversationId: "conv-1",
@@ -746,8 +686,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(secretValue).toBeUndefined();
       expect(secretDelivery).toBeUndefined();
       expect(pendingInteractions.get("secret-legacy-cancel-1")).toBeUndefined();
-
-      await stopServer();
     });
 
     test("rejects a non-secret requestId without consuming it", async () => {
@@ -758,7 +696,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
        * rather than one consumed and resolved with a SecretPromptResult.
        */
       // GIVEN a running server
-      await startServer(() => makeIdleSession());
+      await startServer(makeIdleSession());
 
       // AND a pending confirmation interaction whose resolver would be corrupted
       let resolverCalled = false;
@@ -787,8 +725,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       // AND the confirmation interaction is left intact and unresolved
       expect(pendingInteractions.get("confirm-not-secret")).toBeDefined();
       expect(resolverCalled).toBe(false);
-
-      await stopServer();
     });
   });
 
@@ -803,7 +739,9 @@ describe("standalone approval endpoints — HTTP layer", () => {
         decision: string;
       }> = [];
 
+      const { conversationId } = getOrCreateConversation("conv-auto");
       const session = makeConfirmationEmittingSession({
+        conversationId,
         confirmRequestId: "auto-req-1",
         toolName: "shell_command",
         onConfirmation: (reqId, dec) => {
@@ -811,7 +749,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
         },
       });
 
-      await startServer(() => session);
+      await startServer(session, conversationId);
 
       // Send a message that triggers a confirmation_request
       const res = await fetch(url("messages"), {
@@ -845,8 +783,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
       expect(confirmReceived).toHaveLength(1);
       expect(confirmReceived[0].requestId).toBe("auto-req-1");
       expect(confirmReceived[0].decision).toBe("allow");
-
-      await stopServer();
     });
   });
 
@@ -855,7 +791,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
   describe("GET /v1/pending-interactions", () => {
     test("returns full secret prompt metadata for a registered secret", async () => {
       const session = makeIdleSession();
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("secret-meta-1", {
         conversationId: "conv-meta",
@@ -897,8 +833,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
         allowedDomains: ["github.com"],
         allowOneTimeSend: true,
       });
-
-      await stopServer();
     });
   });
 
@@ -907,7 +841,7 @@ describe("standalone approval endpoints — HTTP layer", () => {
   describe("getByConversation", () => {
     test("returns all pending interactions for a conversation", async () => {
       const session = makeIdleSession();
-      await startServer(() => session);
+      await startServer(session);
 
       pendingInteractions.register("req-a", {
         conversationId: "conv-x",
@@ -935,8 +869,6 @@ describe("standalone approval endpoints — HTTP layer", () => {
 
       const resultsZ = pendingInteractions.getByConversation("conv-z");
       expect(resultsZ).toHaveLength(0);
-
-      await stopServer();
     });
   });
 });
@@ -1738,25 +1670,25 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     });
   });
 
+  let conversations: { mockRestore(): void } | undefined;
   afterEach(async () => {
+    conversations?.mockRestore();
+    conversations = undefined;
     await server?.stop();
-    _conversationFactory = undefined;
   });
 
   async function startServer(
     conversationFactory: () => Conversation,
   ): Promise<void> {
-    _conversationFactory = conversationFactory;
+    const store = await import("../daemon/conversation-store.js");
+    conversations = spyOn(store, "getOrCreateConversation").mockImplementation(
+      async () => conversationFactory(),
+    );
     server = new RuntimeHttpServer({
       port: 0,
     });
     await server.start();
     port = server.actualPort;
-  }
-
-  async function stopServer(): Promise<void> {
-    await server?.stop();
-    _conversationFactory = undefined;
   }
 
   function messagesUrl(): string {
@@ -1785,8 +1717,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(body.messageId).toBeDefined();
     expect(typeof body.conversationId).toBe("string");
     expect(body.conversationId?.length).toBeGreaterThan(0);
-
-    await stopServer();
   });
 
   test("publishes events to assistantEventHub when conversation is idle", async () => {
@@ -1823,8 +1753,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     const types = publishedEvents.map((e) => e.message.type);
     expect(types).toContain("assistant_text_delta");
     expect(types).toContain("message_complete");
-
-    await stopServer();
   });
 
   test("consumes explicit approval text when a single pending confirmation exists (idle)", async () => {
@@ -1879,8 +1807,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(denyAllPendingConfirmationsMock).toHaveBeenCalledTimes(0);
     expect(enqueueMessageMock).toHaveBeenCalledTimes(0);
     expect(runAgentLoopMock).toHaveBeenCalledTimes(0);
-
-    await stopServer();
   });
 
   test("consumes natural-language approval text when approval conversation generator is configured", async () => {
@@ -1948,8 +1874,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(denyAllPendingConfirmationsMock).toHaveBeenCalledTimes(0);
     expect(enqueueMessageMock).toHaveBeenCalledTimes(0);
     expect(runAgentLoopMock).toHaveBeenCalledTimes(0);
-
-    await stopServer();
   });
 
   test("consumes explicit approval text while busy instead of auto-denying and queueing", async () => {
@@ -2004,8 +1928,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(denyAllPendingConfirmationsMock).toHaveBeenCalledTimes(0);
     expect(enqueueMessageMock).toHaveBeenCalledTimes(0);
     expect(runAgentLoopMock).toHaveBeenCalledTimes(0);
-
-    await stopServer();
   });
 
   test("consumes explicit approval text while busy even when queue depth is non-zero", async () => {
@@ -2060,8 +1982,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(denyAllPendingConfirmationsMock).toHaveBeenCalledTimes(0);
     expect(enqueueMessageMock).toHaveBeenCalledTimes(0);
     expect(runAgentLoopMock).toHaveBeenCalledTimes(0);
-
-    await stopServer();
   });
 
   test("consumes explicit rejection text when a single pending confirmation exists (idle)", async () => {
@@ -2117,8 +2037,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(denyAllPendingConfirmationsMock).toHaveBeenCalledTimes(0);
     expect(enqueueMessageMock).toHaveBeenCalledTimes(0);
     expect(runAgentLoopMock).toHaveBeenCalledTimes(0);
-
-    await stopServer();
   });
 
   test("does not consume ambiguous text — falls through to normal message handling", async () => {
@@ -2167,8 +2085,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(body.messageId).toBeDefined();
     // The normal idle send path fires runAgentLoop
     expect(runAgentLoopMock).toHaveBeenCalledTimes(1);
-
-    await stopServer();
   });
 
   // ── Busy conversation: queue-if-busy ────────────────────────────────
@@ -2214,8 +2130,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(body2.queued).toBe(true);
     expect(typeof body2.conversationId).toBe("string");
     expect(body2.conversationId?.length).toBeGreaterThan(0);
-
-    await stopServer();
   });
 
   // ── Validation ──────────────────────────────────────────────────────
@@ -2229,8 +2143,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       body: JSON.stringify({ conversationKey: "conv-val", content: "Hello" }),
     });
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("returns 400 when content is empty", async () => {
@@ -2247,8 +2159,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
       }),
     });
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("accepts message when conversationKey is omitted (cadet channel mints fresh)", async () => {
@@ -2272,8 +2182,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     // `default:cadet:<interface>` thread: each empty-handed send mints
     // a fresh conversation so the first-message id surfaces to the client.
     expect(getConversationByKey("default:cadet:macos")).toBeNull();
-
-    await stopServer();
   });
 
   test("two empty-handed cadet sends each mint distinct conversations", async () => {
@@ -2306,8 +2214,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(body1.conversationId).toBeTruthy();
     expect(body2.conversationId).toBeTruthy();
     expect(body1.conversationId).not.toBe(body2.conversationId);
-
-    await stopServer();
   });
 
   test("two empty-handed phone sends share the default channel thread", async () => {
@@ -2345,8 +2251,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     expect(mapping).not.toBeNull();
     assert(body1.conversationId);
     expect(mapping!.conversationId).toBe(body1.conversationId);
-
-    await stopServer();
   });
 
   test("auto-deny resolves the guardian request so stale records do not cause pending_interaction_not_found", async () => {
@@ -2400,8 +2304,6 @@ describe("POST /v1/messages — queue-if-busy and hub publishing", () => {
     const guardianRequest = bridgeState.getRequest(requestId);
     expect(guardianRequest).toBeDefined();
     expect(guardianRequest!.status).toBe("denied");
-
-    await stopServer();
   });
 });
 
@@ -2413,7 +2315,7 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 
   beforeEach(async () => {
     const port = 0;
-    server = new RuntimeHttpServer({ port, hostname: "127.0.0.1" });
+    server = new RuntimeHttpServer({ port });
     await server.start();
     baseUrl = `127.0.0.1:${server.actualPort}`;
     process.env.IS_CLOUD = "true";
@@ -2479,7 +2381,7 @@ describe("RuntimeHttpServer /v1/desktop/stream upgrade", () => {
 test("self-hosted containers cannot stream", async () => {
   const originalPlatform = process.env.IS_CLOUD;
   const originalContainerized = process.env.IS_CONTAINERIZED;
-  const server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+  const server = new RuntimeHttpServer({ port: 0 });
   try {
     await server.start();
     process.env.IS_CLOUD = "false";
@@ -2588,7 +2490,7 @@ describe("GET /pages/:appId enforces its route policy", () => {
       join(appDir, "dist", "index.html"),
       '<!DOCTYPE html><html><body><script src="./main.js"></script></body></html>',
     );
-    server = new RuntimeHttpServer({ port: 0, hostname: "127.0.0.1" });
+    server = new RuntimeHttpServer({ port: 0 });
     await server.start();
     port = server.actualPort;
   });
@@ -2661,9 +2563,8 @@ describe("GET /pages/:appId enforces its route policy", () => {
 describe("runtime HTTP port collision", () => {
   const originalPort = process.env.RUNTIME_HTTP_PORT;
 
-  afterEach(async () => {
+  afterEach(() => {
     resetReadinessForTest();
-    await stopRuntimeHttpServer();
     if (originalPort === undefined) {
       delete process.env.RUNTIME_HTTP_PORT;
     } else {
@@ -2753,7 +2654,7 @@ describe("runtime HTTP port collision", () => {
     }
   });
 
-  test("binds and leaves the singleton serving when the port is free", async () => {
+  test("returns a stop task for the listener it starts", async () => {
     /**
      * Tests that the collision guard does not turn ordinary startup into a
      * failure: a free port still yields a listening HTTP server.
@@ -2771,14 +2672,24 @@ describe("runtime HTTP port collision", () => {
 
     // WHEN the daemon starts its runtime HTTP server
     const stop = await startRuntimeHttpServer();
-    expect(stop).toBe(stopRuntimeHttpServer);
+    assert(stop);
+    try {
+      // THEN the server answers its liveness probe
+      const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
+      expect(response.status).toBe(200);
 
-    // THEN the server answers its liveness probe
-    const response = await fetch(`http://127.0.0.1:${freePort}/healthz`);
-    expect(response.status).toBe(200);
+      beginShutdown();
+      const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
+      expect(draining.status).toBe(503);
+    } finally {
+      await stop();
+    }
 
-    beginShutdown();
-    const draining = await fetch(`http://127.0.0.1:${freePort}/x/example`);
-    expect(draining.status).toBe(503);
+    const replacement = Bun.serve({
+      port: freePort,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("replacement"),
+    });
+    replacement.stop(true);
   });
 });
