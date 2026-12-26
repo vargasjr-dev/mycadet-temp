@@ -1,6 +1,16 @@
 import { afterEach } from "bun:test";
+
+import { eq } from "drizzle-orm";
+
+import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import { clearSignals } from "../__tests__/helpers/notifications.js";
+import { notificationDeliveries } from "../persistence/schema/notifications.js";
+import { createDecision } from "./decisions-store.js";
+import { createEvent } from "./events-store.js";
 afterEach(() => {
-  getSqlite().exec("DROP TRIGGER IF EXISTS temp.reject_post");
+  getSqlite().exec(
+    "DROP TRIGGER IF EXISTS temp.reject_post;DROP TRIGGER IF EXISTS temp.reject_sent",
+  );
 });
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
@@ -8,7 +18,6 @@ import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-deliv
 import { saveRawConfig } from "../config/loader.js";
 import type { ConversationCreatedInfo } from "./broadcaster.js";
 import type { PairingOptions, PairingResult } from "./conversation-pairing.js";
-import type { NotificationDeliveryRow } from "./deliveries-store.js";
 import type { NotificationSignal } from "./signal.js";
 import type {
   ChannelAdapter,
@@ -37,7 +46,19 @@ let onGuardianRead: () => Promise<void> = async () => {};
 
 useGuardianDeliveryRequests(async () => {
   await onGuardianRead();
-  return null;
+  return ["cadet", "slack", "telegram", "discord"].map((channelType) => {
+    const binding = destinationBindingContexts[channelType];
+    return {
+      contactId: "g",
+      channelType,
+      status: "active" as const,
+      principalId: destinationGuardianPrincipalId,
+      address: binding?.externalUserId ?? "guardian",
+      externalChatId:
+        binding?.externalChatId ??
+        (channelType === "slack" ? "D123" : channelType),
+    };
+  });
 });
 
 let createPairing = false;
@@ -97,37 +118,9 @@ mock.module("./conversation-pairing.js", () => ({
   },
 }));
 
-// Status writes are inert by default; tests that need a failing store swap
-// the implementation in, and tests that need the patch read it.
-let updateDeliveryStatusImpl: (
-  status: string,
-  patch?: { messageId?: string; canonicalMessageId?: string },
-) => void = () => {};
-let deliveryStatuses: string[] = [];
-let existingDeliveries: Partial<
-  Record<NotificationChannel, Partial<NotificationDeliveryRow>>
-> = {};
-
-mock.module("./deliveries-store.js", () => ({
-  createDelivery: () => {},
-  updateDeliveryStatus: (
-    _deliveryId: string,
-    status: string,
-    _error?: unknown,
-    patch?: { messageId?: string; canonicalMessageId?: string },
-  ) => {
-    deliveryStatuses.push(status);
-    updateDeliveryStatusImpl(status, patch);
-  },
-  findDeliveryByDecisionAndChannel: (
-    _id: string,
-    channel: NotificationChannel,
-  ) => existingDeliveries[channel],
-}));
-
-import { eq } from "drizzle-orm";
-
-import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+function deliveries() {
+  return getDb().select().from(notificationDeliveries).all();
+}
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import {
@@ -138,27 +131,8 @@ useWorkspaceDatabase();
 function posts() {
   return getDb().select().from(channelOutboundPosts).all();
 }
-// Mock destination-resolver so platform channel tests get a destination
-// without needing guardian-delivery data. A channel listed in
-// `destinationBindingContexts` gets that binding context, as a resolved
-// external chat would.
 let destinationBindingContexts: Record<string, DestinationBindingContext> = {};
 let destinationGuardianPrincipalId: string | undefined;
-mock.module("./destination-resolver.js", () => ({
-  resolveDestinations: (channels: readonly string[], _guardians: unknown) => {
-    const map = new Map();
-    for (const ch of channels) {
-      const bindingContext = destinationBindingContexts[ch];
-      map.set(ch, {
-        channel: ch,
-        endpoint: bindingContext?.externalChatId ?? ch,
-        metadata: { guardianPrincipalId: destinationGuardianPrincipalId },
-        ...(bindingContext ? { bindingContext } : {}),
-      });
-    }
-    return map;
-  },
-}));
 
 const { NotificationBroadcaster } = await import("./broadcaster.js");
 
@@ -236,11 +210,25 @@ beforeEach(() => {
   nextPairingResult = null;
   pairingInputs = [];
 
-  existingDeliveries = {};
+  clearSignals();
+  createEvent({
+    id: "sig-test-1",
+    sourceEventName: "assistant.share",
+    sourceChannel: "assistant_tool",
+    sourceContextId: "ctx-1",
+    attentionHints: makeSignal().attentionHints,
+    payload: {},
+  });
+  for (const id of ["dec-1", "decision-retry-001"]) {
+    createDecision({
+      ...makeDecision(),
+      id,
+      notificationEventId: "sig-test-1",
+    });
+  }
   onPairing = async () => {};
   onGuardianRead = async () => {};
-  deliveryStatuses = [];
-  updateDeliveryStatusImpl = () => {};
+
   destinationBindingContexts = {};
   destinationGuardianPrincipalId = undefined;
   getDb().delete(channelOutboundPosts).run();
@@ -307,7 +295,16 @@ describe("NotificationBroadcaster chat reply preference", () => {
       }),
       expect.objectContaining({ channel: "slack", status: "sent" }),
     ]);
-    expect(deliveryStatuses).toEqual(["skipped", "sent", "sent"]);
+    expect(deliveries().find((d) => d.channel === "platform")?.status).toBe(
+      "skipped",
+    );
+    expect(
+      deliveries()
+        .filter((d) => d.channel !== "platform")
+        .map((d) => d.status),
+    ).toEqual(
+      results.filter((r) => r.channel !== "platform").map((r) => r.status),
+    );
   });
 
   test.each([
@@ -404,7 +401,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
         channel: "platform",
         status: "sent",
       });
-      expect(deliveryStatuses).toEqual(["sent", "sent"]);
+      expect(deliveries().map((d) => d.status)).toEqual(["sent", "sent"]);
     },
   );
 
@@ -472,7 +469,16 @@ describe("NotificationBroadcaster chat reply preference", () => {
       channel: "platform",
       status: "skipped",
     });
-    expect(deliveryStatuses).toEqual(["skipped", "sent"]);
+    expect(deliveries().find((d) => d.channel === "platform")?.status).toBe(
+      "skipped",
+    );
+    expect(
+      deliveries()
+        .filter((d) => d.channel !== "platform")
+        .map((d) => d.status),
+    ).toEqual(
+      results.filter((r) => r.channel !== "platform").map((r) => r.status),
+    );
     expect(local.sends[0]?.payload.remotePushDispatched).toBe(false);
   });
 
@@ -824,11 +830,9 @@ describe("NotificationBroadcaster delivery status recording", () => {
     // releases the signal's dedupe claim, so the retry sends this message a
     // second time. The lost status write only costs the delivery row.
 
-    updateDeliveryStatusImpl = (status: string) => {
-      if (status === "sent") {
-        throw new Error("deliveries store is locked");
-      }
-    };
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER reject_sent BEFORE UPDATE ON notification_deliveries WHEN NEW.status='sent' BEGIN SELECT RAISE(ABORT,'locked'); END",
+    );
 
     const { adapter, sends } = makeCapturingAdapter("cadet");
     const broadcaster = new NotificationBroadcaster([adapter]);
@@ -864,13 +868,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     destinationBindingContexts = {
       slack: { sourceChannel: "slack", externalChatId: "D0123456789" },
     };
-    const patches: Array<{
-      status: string;
-      patch?: { messageId?: string; canonicalMessageId?: string };
-    }> = [];
-    updateDeliveryStatusImpl = (status, patch) => {
-      patches.push({ status, patch });
-    };
 
     const { adapter, sends } = makeCapturingAdapter("slack", {
       success: true,
@@ -905,8 +902,8 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
         .where(eq(messages.id, post.messageId))
         .get()?.content,
     ).toContain("Two items need your eyes today.");
-    const sent = patches.find((p) => p.status === "sent");
-    expect(sent?.patch).toEqual({
+    const sent = deliveries().find((p) => p.status === "sent");
+    expect(sent).toMatchObject({
       messageId: "1756800000.000100",
       canonicalMessageId: post.messageId,
     });
@@ -922,10 +919,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     const broadcaster = new NotificationBroadcaster([adapter]);
     const signal = makeSignal();
     signal.attentionHints.urgency = "critical";
-    const patches: unknown[] = [];
-    updateDeliveryStatusImpl = (_, patch) => {
-      patches.push(patch);
-    };
+
     const results = await broadcaster.broadcastDecision(
       signal,
       makeDecision({
@@ -940,7 +934,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       }),
     );
     expect(results[0]?.errorCode).toBe("retry_later");
-    expect(patches).toContainEqual({ renderedBody: "Original alert text" });
+    expect(deliveries()[0]?.renderedBody).toBe("Original alert text");
   });
 
   test("a failed Slack send records nothing", async () => {
@@ -977,13 +971,6 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     getSqlite().exec(
       "CREATE TEMP TRIGGER reject_post BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'row write failed'); END",
     );
-    const patches: Array<{
-      status: string;
-      patch?: { messageId?: string; canonicalMessageId?: string };
-    }> = [];
-    updateDeliveryStatusImpl = (status, patch) => {
-      patches.push({ status, patch });
-    };
 
     const { adapter } = makeCapturingAdapter("slack", {
       success: true,
@@ -1002,8 +989,11 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
     );
 
     expect(results[0]?.status).toBe("sent");
-    const sent = patches.find((p) => p.status === "sent");
-    expect(sent?.patch).toEqual({ messageId: "1756800000.000100" });
+    const sent = deliveries().find((p) => p.status === "sent");
+    expect(sent).toMatchObject({
+      messageId: "1756800000.000100",
+      canonicalMessageId: null,
+    });
   });
 
   test("a cadet delivery is not recorded through this path", async () => {
@@ -1614,7 +1604,8 @@ describe("notification broadcaster", () => {
     for (const channel of ["telegram", "slack"] as const) {
       destinationBindingContexts[channel] = {
         sourceChannel: channel,
-        externalChatId: "ext-chat-" + channel,
+        externalChatId:
+          channel === "slack" ? "D123456789" : "ext-chat-" + channel,
         externalUserId: "ext-user-" + channel,
       };
     }
@@ -1937,7 +1928,7 @@ describe("notification broadcaster", () => {
     expect(slackCall).toBeDefined();
     expect(slackCall!.options?.bindingContext).toEqual({
       sourceChannel: "slack",
-      externalChatId: "ext-chat-slack",
+      externalChatId: "D123456789",
       externalUserId: "ext-user-slack",
     });
   });
@@ -2558,14 +2549,21 @@ describe("notification deep-link metadata", () => {
       // Persisted-decision retry: the cadet delivery row already exists
       // (with the paired conversation), so the cadet channel skips as a
       // duplicate before any fresh pairing runs.
-      existingDeliveries = {
-        cadet: {
+      getDb()
+        .insert(notificationDeliveries)
+        .values({
+          notificationDecisionId: "decision-retry-001",
+          channel: "cadet",
+          destination: "cadet",
+          status: "sent",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
           id: "delivery-cadet-existing",
           conversationId: "conv-from-existing-row",
           messageId: "msg-from-existing-row",
           conversationStrategy: "start_new_conversation",
-        },
-      };
+        })
+        .run();
       pairingByChannel = {
         platform: {
           conversationId: null,

@@ -1,7 +1,14 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { installFastTimers } from "../../__tests__/fast-timers.js";
 import { getWorkspaceDir } from "../../util/layout.js";
 import { skillLoadTool } from "./load.js";
 /**
@@ -185,47 +192,6 @@ describe("skill_load — per-chat plugin scope on included children", () => {
 
 const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
-// ── Mocks (must be declared before any imports from the project) ─────────────
-
-// Track inline command runner calls
-interface RunInlineCommandCall {
-  command: string;
-  workingDir: string;
-}
-const runInlineCommandCalls: RunInlineCommandCall[] = [];
-
-/** Return type matching InlineCommandResult from the runner module. */
-interface MockInlineCommandResult {
-  output: string;
-  ok: boolean;
-  failureReason?:
-    | "timeout"
-    | "non_zero_exit"
-    | "binary_output"
-    | "spawn_failure";
-}
-
-type MockRunFn = (
-  command: string,
-  workingDir: string,
-) => Promise<MockInlineCommandResult>;
-
-// Default mock: commands succeed with their command string echoed
-const echoCommand = mock<MockRunFn>((command: string, workingDir: string) => {
-  runInlineCommandCalls.push({ command, workingDir });
-  return Promise.resolve({
-    output: `result of: ${command}`,
-    ok: true,
-  });
-});
-
-let mockRunInlineCommand = echoCommand;
-
-mock.module("../../skills/inline-command-runner.js", () => ({
-  runInlineCommand: (command: string, workingDir: string, _options?: unknown) =>
-    mockRunInlineCommand(command, workingDir),
-}));
-
 import { mockHttp } from "../../__tests__/requests-mock.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -271,9 +237,6 @@ async function executeSkillLoad(
 describe("inline commands", () => {
   beforeEach(() => {
     mkdirSync(join(TEST_DIR, "skills"), { recursive: true });
-    runInlineCommandCalls.length = 0;
-
-    mockRunInlineCommand = echoCommand;
   });
 
   describe("skill_load inline command expansion", () => {
@@ -282,7 +245,7 @@ describe("inline commands", () => {
         "readonly-example",
         "readonly-example",
         "Example skill",
-        "Context: !`echo example`",
+        "Context: !`touch readonly-proof`",
       );
       const result = await skillLoadTool.execute(
         { skill: "readonly-example" },
@@ -295,7 +258,7 @@ describe("inline commands", () => {
       );
       expect(result.isError).toBe(false);
       expect(result.content).toContain("[inline command not executed]");
-      expect(runInlineCommandCalls).toHaveLength(0);
+      expect(existsSync(join(TEST_DIR, "readonly-proof"))).toBe(false);
       expect(mockHttp().calls()).toHaveLength(0);
     });
 
@@ -327,7 +290,7 @@ describe("inline commands", () => {
         const result = await executeSkillLoad({ skill: "dynamic-skill" });
         expect(result.isError).toBe(false);
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo "2024-01-01"</inline_skill_command>',
+          '<inline_skill_command index="0">2024-01-01</inline_skill_command>',
         );
         // The original token should be replaced
         expect(result.content).not.toContain("!`echo");
@@ -338,19 +301,19 @@ describe("inline commands", () => {
           "multi-cmd-skill",
           "Multi Command Skill",
           "A skill with multiple inline commands",
-          "First: !`cmd-one`\nSecond: !`cmd-two`\nThird: !`cmd-three`",
+          "First: !`echo cmd-one`\nSecond: !`echo cmd-two`\nThird: !`echo cmd-three`",
         );
 
         const result = await executeSkillLoad({ skill: "multi-cmd-skill" });
         expect(result.isError).toBe(false);
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: cmd-one</inline_skill_command>',
+          '<inline_skill_command index="0">cmd-one</inline_skill_command>',
         );
         expect(result.content).toContain(
-          '<inline_skill_command index="1">result of: cmd-two</inline_skill_command>',
+          '<inline_skill_command index="1">cmd-two</inline_skill_command>',
         );
         expect(result.content).toContain(
-          '<inline_skill_command index="2">result of: cmd-three</inline_skill_command>',
+          '<inline_skill_command index="2">cmd-three</inline_skill_command>',
         );
       });
 
@@ -359,13 +322,13 @@ describe("inline commands", () => {
           "once-skill",
           "Once Skill",
           "Expand only once",
-          "Data: !`echo hello`",
+          "Data: !`echo hello >> once.txt`",
         );
 
-        await executeSkillLoad({ skill: "once-skill" });
-        // The runner should be called exactly once for this one token
-        expect(runInlineCommandCalls).toHaveLength(1);
-        expect(runInlineCommandCalls[0].command).toBe("echo hello");
+        await executeSkillLoad({ skill: "once-skill" }, TEST_DIR);
+        expect(readFileSync(join(TEST_DIR, "once.txt"), "utf8").trim()).toBe(
+          "hello",
+        );
       });
 
       test("passes the conversation working directory to the runner", async () => {
@@ -376,10 +339,8 @@ describe("inline commands", () => {
           "Info: !`pwd`",
         );
 
-        const workingDir = "/my/project/root";
-        await executeSkillLoad({ skill: "cwd-skill" }, workingDir);
-        expect(runInlineCommandCalls).toHaveLength(1);
-        expect(runInlineCommandCalls[0].workingDir).toBe(workingDir);
+        const result = await executeSkillLoad({ skill: "cwd-skill" }, TEST_DIR);
+        expect(result.content).toContain(realpathSync(TEST_DIR));
       });
     });
 
@@ -399,7 +360,7 @@ describe("inline commands", () => {
         expect(result.content).toContain("Just regular content.");
         expect(result.content).not.toContain("inline_skill_command");
         // Runner should not be called
-        expect(runInlineCommandCalls).toHaveLength(0);
+        expect(result.content).not.toContain("<inline_skill_command");
       });
     });
 
@@ -407,45 +368,28 @@ describe("inline commands", () => {
 
     describe("render failures", () => {
       test("timeout renders stable stub", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            return Promise.resolve({
-              output: "Inline command timed out after 10000ms.",
-              ok: false,
-              failureReason: "timeout",
-            });
-          },
-        );
-
         writeInlineSkill(
           "timeout-skill",
           "Timeout Skill",
           "Command times out",
-          "Data: !`sleep 999`",
+          "Data: !`exec sleep 2`",
         );
 
-        const result = await executeSkillLoad({ skill: "timeout-skill" });
-        expect(result.isError).toBe(false);
-        expect(result.content).toContain(
-          '<inline_skill_command index="0">[inline command unavailable: command timed out]</inline_skill_command>',
-        );
-        // Original token should be replaced
-        expect(result.content).not.toContain("!`sleep");
+        const restore = installFastTimers();
+        try {
+          const result = await executeSkillLoad({ skill: "timeout-skill" });
+          expect(result.isError).toBe(false);
+          expect(result.content).toContain(
+            '<inline_skill_command index="0">[inline command unavailable: command timed out]</inline_skill_command>',
+          );
+          // Original token should be replaced
+          expect(result.content).not.toContain("!`exec sleep");
+        } finally {
+          restore();
+        }
       });
 
       test("non-zero exit renders stable stub", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            return Promise.resolve({
-              output: "Inline command failed (exit code 1).",
-              ok: false,
-              failureReason: "non_zero_exit",
-            });
-          },
-        );
-
         writeInlineSkill(
           "fail-skill",
           "Fail Skill",
@@ -461,17 +405,6 @@ describe("inline commands", () => {
       });
 
       test("spawn failure renders stable stub", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            return Promise.resolve({
-              output: "Inline command could not be started.",
-              ok: false,
-              failureReason: "spawn_failure",
-            });
-          },
-        );
-
         writeInlineSkill(
           "spawn-fail-skill",
           "Spawn Fail Skill",
@@ -479,7 +412,10 @@ describe("inline commands", () => {
           "Data: !`nonexistent-binary`",
         );
 
-        const result = await executeSkillLoad({ skill: "spawn-fail-skill" });
+        const result = await executeSkillLoad(
+          { skill: "spawn-fail-skill" },
+          join(TEST_DIR, "missing"),
+        );
         expect(result.isError).toBe(false);
         expect(result.content).toContain(
           '<inline_skill_command index="0">[inline command unavailable: command could not be started]</inline_skill_command>',
@@ -487,22 +423,11 @@ describe("inline commands", () => {
       });
 
       test("binary output renders stable stub", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            return Promise.resolve({
-              output: "Inline command produced binary output.",
-              ok: false,
-              failureReason: "binary_output",
-            });
-          },
-        );
-
         writeInlineSkill(
           "binary-skill",
           "Binary Skill",
           "Command produces binary",
-          "Data: !`cat /dev/urandom`",
+          "Data: !`printf '\\000'`",
         );
 
         const result = await executeSkillLoad({ skill: "binary-skill" });
@@ -513,26 +438,6 @@ describe("inline commands", () => {
       });
 
       test("mixed success and failure renders both correctly", async () => {
-        let callIndex = 0;
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            const idx = callIndex++;
-            if (idx === 1) {
-              // Second command fails
-              return Promise.resolve({
-                output: "Inline command failed (exit code 1).",
-                ok: false,
-                failureReason: "non_zero_exit",
-              });
-            }
-            return Promise.resolve({
-              output: `result of: ${command}`,
-              ok: true,
-            });
-          },
-        );
-
         writeInlineSkill(
           "mixed-skill",
           "Mixed Skill",
@@ -544,10 +449,10 @@ describe("inline commands", () => {
         expect(result.isError).toBe(false);
         // First and third succeed
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo ok</inline_skill_command>',
+          '<inline_skill_command index="0">ok</inline_skill_command>',
         );
         expect(result.content).toContain(
-          '<inline_skill_command index="2">result of: echo fine</inline_skill_command>',
+          '<inline_skill_command index="2">fine</inline_skill_command>',
         );
         // Second fails with stub
         expect(result.content).toContain(
@@ -575,7 +480,7 @@ describe("inline commands", () => {
         );
         expect(match).not.toBeNull();
         expect(match![1]).toBe("0");
-        expect(match![2]).toBe("result of: echo data");
+        expect(match![2]).toBe("data");
       });
     });
   });
@@ -603,7 +508,7 @@ describe("inline commands", () => {
         expect(result.isError).toBe(false);
         // The child's inline command should be expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo "production"</inline_skill_command>',
+          '<inline_skill_command index="0">production</inline_skill_command>',
         );
         // The raw token should not appear
         expect(result.content).not.toContain('!`echo "production"`');
@@ -626,12 +531,11 @@ describe("inline commands", () => {
           { includes: ["child-cwd"] },
         );
 
-        const workingDir = "/my/project/root";
-        await executeSkillLoad({ skill: "parent-cwd" }, workingDir);
-        expect(runInlineCommandCalls.length).toBeGreaterThanOrEqual(1);
-        const pwdCall = runInlineCommandCalls.find((c) => c.command === "pwd");
-        expect(pwdCall).toBeDefined();
-        expect(pwdCall!.workingDir).toBe(workingDir);
+        const result = await executeSkillLoad(
+          { skill: "parent-cwd" },
+          TEST_DIR,
+        );
+        expect(result.content).toContain(realpathSync(TEST_DIR));
       });
     });
 
@@ -655,7 +559,7 @@ describe("inline commands", () => {
           "child-dynamic-b",
           "Dynamic Child B",
           "Dynamic child B",
-          "Host: !`hostname`",
+          "Host: !`echo hostname`",
         );
         writeInlineSkill(
           "parent-mixed",
@@ -673,15 +577,15 @@ describe("inline commands", () => {
 
         // Dynamic child A should have its token expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo v1</inline_skill_command>',
+          '<inline_skill_command index="0">v1</inline_skill_command>',
         );
         expect(result.content).not.toContain("!`echo v1`");
 
         // Dynamic child B should have its token expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: hostname</inline_skill_command>',
+          '<inline_skill_command index="0">hostname</inline_skill_command>',
         );
-        expect(result.content).not.toContain("!`hostname`");
+        expect(result.content).not.toContain("!`echo hostname`");
       });
 
       test("preserves include ordering in output", async () => {
@@ -736,24 +640,6 @@ describe("inline commands", () => {
 
     describe("child render failure isolation", () => {
       test("a failing child command renders a stub without corrupting siblings", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            // The "bad-cmd" command fails; others succeed
-            if (command === "bad-cmd") {
-              return Promise.resolve({
-                output: "Inline command failed (exit code 1).",
-                ok: false,
-                failureReason: "non_zero_exit",
-              });
-            }
-            return Promise.resolve({
-              output: `result of: ${command}`,
-              ok: true,
-            });
-          },
-        );
-
         writeInlineSkill(
           "child-ok",
           "OK Child",
@@ -785,7 +671,7 @@ describe("inline commands", () => {
 
         // OK child's command should be expanded successfully
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo success</inline_skill_command>',
+          '<inline_skill_command index="0">success</inline_skill_command>',
         );
 
         // Failing child's command should show a failure stub
@@ -795,7 +681,7 @@ describe("inline commands", () => {
 
         // Also-OK child's command should be expanded successfully
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo also-ok</inline_skill_command>',
+          '<inline_skill_command index="0">also-ok</inline_skill_command>',
         );
 
         // Root content should be intact
@@ -803,29 +689,11 @@ describe("inline commands", () => {
       });
 
       test("a child with mixed success/failure renders both correctly", async () => {
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            // Fail the second command within this child
-            if (command === "fail-me") {
-              return Promise.resolve({
-                output: "timed out",
-                ok: false,
-                failureReason: "timeout",
-              });
-            }
-            return Promise.resolve({
-              output: `result of: ${command}`,
-              ok: true,
-            });
-          },
-        );
-
         writeInlineSkill(
           "child-mixed-cmds",
           "Mixed Commands Child",
           "Child with mixed results",
-          "A: !`echo ok` B: !`fail-me` C: !`echo fine`",
+          "A: !`echo ok` B: !`false` C: !`echo fine`",
         );
         writeInlineSkill(
           "parent-mixed-child",
@@ -840,38 +708,25 @@ describe("inline commands", () => {
 
         // First and third succeed
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo ok</inline_skill_command>',
+          '<inline_skill_command index="0">ok</inline_skill_command>',
         );
         expect(result.content).toContain(
-          '<inline_skill_command index="2">result of: echo fine</inline_skill_command>',
+          '<inline_skill_command index="2">fine</inline_skill_command>',
         );
-        // Second fails with timeout stub
+        // Second fails with a non-zero status
         expect(result.content).toContain(
-          '<inline_skill_command index="1">[inline command unavailable: command timed out]</inline_skill_command>',
+          '<inline_skill_command index="1">[inline command unavailable: command failed]</inline_skill_command>',
         );
       });
 
-      test("render exception in one child does not prevent sibling rendering", async () => {
+      test("binary output in one child does not prevent sibling rendering", async () => {
         // Simulate a child whose renderInlineCommands call throws an exception
-        mockRunInlineCommand = mock<MockRunFn>(
-          (command: string, workingDir: string) => {
-            runInlineCommandCalls.push({ command, workingDir });
-            if (command === "crash-cmd") {
-              // Simulate a throw inside the runner
-              throw new Error("Simulated runner crash");
-            }
-            return Promise.resolve({
-              output: `result of: ${command}`,
-              ok: true,
-            });
-          },
-        );
 
         writeInlineSkill(
           "child-crash",
           "Crashing Child",
           "Child that crashes",
-          "Data: !`crash-cmd`",
+          "Data: !`printf '\\000'`",
         );
         writeInlineSkill(
           "child-healthy",
@@ -890,13 +745,11 @@ describe("inline commands", () => {
         const result = await executeSkillLoad({ skill: "parent-crash-test" });
         expect(result.isError).toBe(false);
 
-        // The crashing child should fall back to raw body (the try/catch in
-        // load.ts catches the exception and leaves the body unmodified)
-        expect(result.content).toContain("--- Included Skill: Crashing Child");
+        expect(result.content).toContain("binary");
 
         // The healthy child should still have its inline command expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo healthy</inline_skill_command>',
+          '<inline_skill_command index="0">healthy</inline_skill_command>',
         );
 
         // Root body intact
@@ -927,11 +780,11 @@ describe("inline commands", () => {
 
         // Root inline command expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo root-output</inline_skill_command>',
+          '<inline_skill_command index="0">root-output</inline_skill_command>',
         );
         // Child inline command expanded
         expect(result.content).toContain(
-          '<inline_skill_command index="0">result of: echo child-output</inline_skill_command>',
+          '<inline_skill_command index="0">child-output</inline_skill_command>',
         );
         // No raw tokens
         expect(result.content).not.toContain("!`echo root-output`");

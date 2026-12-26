@@ -19,6 +19,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { useMemoryCollection } from "../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { SurfaceDataByType } from "../api/surfaces.js";
 import { SurfaceData, SurfaceType } from "../api/surfaces.js";
@@ -150,23 +151,12 @@ function seedUiTimezones(ui: {
   setConfig("ui", ui);
 }
 
-// PKB search is mocked so the reminder-hints tests can assert behavior
-// without standing up Qdrant. The mock returns whatever is staged in
-// `pkbSearchResults` / `pkbSearchThrows` for the enclosing test.
 let pkbSearchResults: Array<{
   path: string;
   denseScore: number;
   hybridScore?: number;
 }> = [];
 let pkbSearchThrows: Error | null = null;
-mock.module("../plugins/defaults/memory/v1/pkb/pkb-search.js", () => ({
-  searchPkbFiles: async () => {
-    if (pkbSearchThrows) {
-      throw pkbSearchThrows;
-    }
-    return pkbSearchResults;
-  },
-}));
 
 // `applyRuntimeInjections` computes the `<turn_context>` `current_time` live via
 // `formatTurnTimestamp`; pin it so the rendered block matches the deterministic
@@ -3047,10 +3037,33 @@ describe("applyRuntimeInjections — PKB relevance hints", () => {
   // there during retrieval), not from the injection options. Register a handle
   // for the fallback conversation id `applyRuntimeInjections` synthesizes and
   // seed it with a query vector so the hint-search branch runs.
+  function points(hybrid: boolean) {
+    if (pkbSearchThrows) {
+      throw pkbSearchThrows;
+    }
+    return pkbSearchResults.map(({ path, denseScore, hybridScore }, id) => ({
+      id: String(id),
+      score: hybrid ? (hybridScore ?? denseScore) : denseScore,
+      payload: {
+        path,
+        target_id: path,
+        target_type: "pkb_file",
+        text: "",
+        created_at: 1,
+      },
+    }));
+  }
+  useMemoryCollection({
+    search: () => points(false),
+    query: () => ({ points: points(true) }),
+  });
   let graphHandle: ConversationGraphMemory;
   beforeEach(() => {
     graphHandle = new ConversationGraphMemory("runtime-assembly-fallback");
-    graphHandle.recordPkbQueryVectors([0.1, 0.2, 0.3], undefined);
+    graphHandle.recordPkbQueryVectors([0.1, 0.2, 0.3], {
+      indices: [1],
+      values: [1],
+    });
   });
   afterEach(() => {
     graphHandle.dispose();

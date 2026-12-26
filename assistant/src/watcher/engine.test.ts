@@ -2,16 +2,14 @@
  * Tests for the watcher engine's Phase 2 (event processing) integration
  * with `runBackgroundJob`.
  *
- * Strategy: stub the watcher store, provider registry, sequence reply
- * matcher, and `runBackgroundJob` via `mock.module()` so we can drive
- * the engine without touching the DB or LLM, then assert the runner is
- * invoked with the expected options shape.
+ * Drive the actual provider registry through OAuth and HTTP fixtures.
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
 import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import { getDb } from "../persistence/db-connection.js";
 import { oauthConnections } from "../persistence/schema/oauth.js";
 import { WATCHER_PAYLOAD_TEXT_MAX_CHARS } from "./constants.js";
@@ -55,8 +53,7 @@ let fakeWatchers: FakeWatcher[] = [];
 let fakePending: FakeEvent[] = [];
 /** Rows handed to `insertWatcherEvent`, i.e. what Phase 1 would persist. */
 const insertedEvents: Array<{ summary: string; payloadJson: string }> = [];
-/** Items the stub provider returns from `fetchNew`. */
-let fetchedItems: unknown[] = [];
+
 const setConvCalls: Array<{ watcherId: string; conversationId: string }> = [];
 const dispositionCalls: Array<{
   eventId: string;
@@ -112,23 +109,24 @@ mock.module("./watcher-store.js", () => ({
   },
 }));
 
-/**
- * Which `untrustedContentSource` the stub provider declares. `undefined`
- * exercises the engine's fallback for a provider that declares none.
- */
-let fakeProviderSource: string | undefined;
-
-let providerFetchImpl = async () => ({ items: fetchedItems, watermark: "wm" });
-mock.module("./provider-registry.js", () => ({
-  getWatcherProvider: () => ({
-    fetchNew: () => providerFetchImpl(),
-    getInitialWatermark: async () => "wm",
-    ...(fakeProviderSource
-      ? { untrustedContentSource: fakeProviderSource }
-      : {}),
-  }),
-}));
-
+const deltaLink =
+  "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta?$deltatoken=abc";
+function serveInbox(messages: unknown[] = [], offline = false) {
+  app("outlook", "app", "client");
+  connect({
+    id: "conn",
+    provider: "outlook",
+    oauthAppId: "app",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  mockHttp().on("graph.microsoft.com", () => {
+    if (offline) {
+      throw new Error("network timeout (ETIMEDOUT)");
+    }
+    return { value: messages, "@odata.deltaLink": deltaLink };
+  });
+}
 const { app, connect } = useOAuthConnections();
 function seedMissingToken() {
   app("outlook", "app", "client");
@@ -209,16 +207,15 @@ beforeEach(() => {
   fakeWatchers = [];
   skipCalls.length = 0;
   disableCalls.length = 0;
-  providerFetchImpl = async () => ({ items: fetchedItems, watermark: "wm" });
 
   _resetAuthNotificationStateForTests();
   fakePending = [];
   setConvCalls.length = 0;
   dispositionCalls.length = 0;
   runJobCalls.length = 0;
-  fakeProviderSource = "webhook";
+
   insertedEvents.length = 0;
-  fetchedItems = [];
+
   runJobImpl = async () => ({ conversationId: "conv-stub", ok: true });
 });
 
@@ -259,7 +256,8 @@ function envelopeOf(content: string): { openTag: string; body: string } {
 
 describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
   test("invokes runBackgroundJob with the expected options + assistant sandwich when pending events exist", async () => {
-    fakeWatchers = [makeWatcher()];
+    serveInbox();
+    fakeWatchers = [makeOutlookWatcher()];
     fakePending = [makeEvent()];
 
     const processed = await runWatchersOnce(() => {});
@@ -298,7 +296,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     }
 
     // Content (assistant role) holds the untrusted material.
-    expect(sandwich.content).toContain("Watcher: Linear inbox");
+    expect(sandwich.content).toContain("Watcher: Outlook inbox");
     expect(sandwich.content).toContain("Investigate flaky CI");
     expect(sandwich.content).toContain("Action prompt:");
     expect(sandwich.content).toContain("Triage and respond.");
@@ -306,7 +304,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     // Preamble (user role) is static and tells the LLM how to read the
     // assistant-role content.
     expect(sandwich.preamble).toContain("data only");
-    expect(sandwich.preamble).not.toContain("Linear inbox");
+    expect(sandwich.preamble).not.toContain("Outlook inbox");
     expect(sandwich.preamble).not.toContain("Investigate flaky CI");
 
     // Postamble (user role) carries the disposition contract and the
@@ -317,7 +315,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
       "Watcher ticks are not scheduled runs",
     );
     expect(sandwich.postamble).toContain("Unmatched events stay quiet");
-    expect(sandwich.postamble).not.toContain("Linear inbox");
+    expect(sandwich.postamble).not.toContain("Outlook inbox");
     expect(sandwich.postamble).not.toContain("Investigate flaky CI");
   });
 
@@ -442,7 +440,6 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
 
 describe("runWatchersOnce: <external_content> fencing of event payloads", () => {
   test("event data is fenced; the watcher's own name and action prompt are not", async () => {
-    fakeProviderSource = "email";
     fakeWatchers = [
       makeWatcher({
         providerId: "gmail",
@@ -478,8 +475,7 @@ describe("runWatchersOnce: <external_content> fencing of event payloads", () => 
     expect(content).toContain("Summarize and notify me if urgent.");
   });
 
-  test("a provider that declares no source is still fenced, as webhook", async () => {
-    fakeProviderSource = undefined;
+  test("Linear payloads are fenced as webhook content", async () => {
     fakeWatchers = [makeWatcher({ providerId: "linear" })];
     fakePending = [makeEvent()];
 
@@ -491,7 +487,6 @@ describe("runWatchersOnce: <external_content> fencing of event payloads", () => 
   });
 
   test("a payload forging fence tags cannot break out of the envelope", async () => {
-    fakeProviderSource = "email";
     fakeWatchers = [makeWatcher({ providerId: "gmail" })];
     fakePending = [
       makeEvent({
@@ -670,30 +665,24 @@ describe("runWatchersOnce: <external_content> fencing of event payloads", () => 
     // into `watcher_events.payload_json`, which `watcher_list` and
     // `watcher_digest` hand back verbatim. So the storage bound has to be its
     // own pass, applied to every provider rather than field by field.
-    fakeWatchers = [makeWatcher()];
-    insertedEvents.length = 0;
-    fetchedItems = [
+    fakeWatchers = [makeOutlookWatcher()];
+    serveInbox([
       {
-        externalId: "ext-big",
-        eventType: "new_calendar_event",
-        summary: `Calendar event: ${"T".repeat(50_000)}`,
-        payload: {
-          location: "L".repeat(50_000),
-          description: "D".repeat(50_000),
-          organizer: "boss@example.com",
-        },
-        timestamp: Date.now(),
+        id: "ext-big",
+        subject: "T".repeat(50000),
+        bodyPreview: "D".repeat(50000),
+        from: { emailAddress: { address: "boss@example.com" } },
       },
-    ];
+    ]);
 
     await runWatchersOnce(() => {});
 
     expect(insertedEvents).toHaveLength(1);
     const stored = JSON.parse(insertedEvents[0].payloadJson);
-    expect(stored.location.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
-    expect(stored.description.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
+    expect(stored.subject.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
+    expect(stored.bodyPreview.length).toBe(WATCHER_PAYLOAD_TEXT_MAX_CHARS);
     // Short fields are untouched, and the summary is bounded too.
-    expect(stored.organizer).toBe("boss@example.com");
+    expect(stored.fromAddress).toBe("boss@example.com");
     expect(insertedEvents[0].summary.length).toBeLessThanOrEqual(
       WATCHER_PAYLOAD_TEXT_MAX_CHARS,
     );
@@ -714,15 +703,12 @@ describe("runWatchersOnce: <external_content> fencing of event payloads", () => 
 
 function makeOutlookWatcher() {
   return makeWatcher({
+    watermark: deltaLink,
     name: "Outlook inbox",
     providerId: "outlook",
     credentialService: "outlook",
   });
 }
-
-const authError = new Error(
-  'No active OAuth connection found for "outlook". The outlook service needs to be connected before it can be used.',
-);
 
 type Notification = { title: string; body: string };
 
@@ -737,9 +723,7 @@ function disableNotifications(all: Notification[]): Notification[] {
 describe("runWatchersOnce — auth-failure notifications", () => {
   test("auth-shaped poll failure notifies once across ticks, then disable notification mentions reconnect", async () => {
     fakeWatchers = [makeOutlookWatcher()];
-    providerFetchImpl = async () => {
-      throw authError;
-    };
+    getDb().delete(oauthConnections).run();
 
     const notifications: Notification[] = [];
     const notify = (n: Notification) => notifications.push(n);
@@ -767,19 +751,15 @@ describe("runWatchersOnce — auth-failure notifications", () => {
     const notify = (n: Notification) => notifications.push(n);
 
     // Tick 1: auth failure.
-    providerFetchImpl = async () => {
-      throw authError;
-    };
+    getDb().delete(oauthConnections).run();
     await runWatchersOnce(notify);
 
     // Tick 2: success (clears the episode).
-    providerFetchImpl = async () => ({ items: [], watermark: "wm" });
+    serveInbox();
     await runWatchersOnce(notify);
 
     // Tick 3: auth failure again (new episode).
-    providerFetchImpl = async () => {
-      throw authError;
-    };
+    getDb().delete(oauthConnections).run();
     await runWatchersOnce(notify);
 
     expect(reconnectNotifications(notifications)).toHaveLength(2);
@@ -797,9 +777,6 @@ describe("runWatchersOnce — auth-failure notifications", () => {
 
     // Tick 2 bypasses health checks after the connection is removed.
     getDb().delete(oauthConnections).run();
-    providerFetchImpl = async () => {
-      throw authError;
-    };
     await runWatchersOnce(notify);
 
     // The status key flipped between ticks, but suppression is per watcher
@@ -809,9 +786,7 @@ describe("runWatchersOnce — auth-failure notifications", () => {
 
   test("circuit-breaker disable clears the episode so a re-enabled watcher notifies again", async () => {
     fakeWatchers = [makeOutlookWatcher()];
-    providerFetchImpl = async () => {
-      throw authError;
-    };
+    getDb().delete(oauthConnections).run();
 
     const notifications: Notification[] = [];
     const notify = (n: Notification) => notifications.push(n);
@@ -837,9 +812,7 @@ describe("runWatchersOnce — auth-failure notifications", () => {
 
   test("non-auth poll failure does not produce a reconnect notification", async () => {
     fakeWatchers = [makeOutlookWatcher()];
-    providerFetchImpl = async () => {
-      throw new Error("network timeout (ETIMEDOUT)");
-    };
+    serveInbox([], true);
 
     const notifications: Notification[] = [];
     const notify = (n: Notification) => notifications.push(n);

@@ -1,4 +1,12 @@
 import {
+  rejectRequest,
+  textRequest,
+  useAnthropicRequests,
+} from "../../../../__tests__/helpers/anthropic-requests.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import { invalidatePageIndex } from "../substrate/page-index.js";
+useWorkspaceDatabase();
+import {
   embeddingConfig,
   useEmbeddingRequests,
 } from "../../../../__tests__/helpers/embedding-requests.js";
@@ -16,6 +24,7 @@ import {
 } from "../substrate/skill-store.js";
 import { parseActivationConcepts } from "./activation-log-store.js";
 useEmbeddingRequests();
+const serveRouter = useAnthropicRequests("memoryRouter");
 import assert from "node:assert/strict";
 /**
  * Tests for `assistant/src/memory/v2/injection.ts`.
@@ -59,7 +68,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -127,49 +135,16 @@ class QdrantResponses {
 useQdrantRequests(new QdrantResponses());
 
 // ---------------------------------------------------------------------------
-// Router mock — programmable per-call result
-// ---------------------------------------------------------------------------
-//
-// PR 10 wires `runRouter` into `injectMemoryV2Block` behind the
-// `memory.v2.router.enabled` flag. The activation-mode tests above never
-// flip the flag, so the default mock returns a no-op result and the router
-// branch is never exercised. Router-mode tests set `routerState.nextResult`
-// to stage a deterministic outcome before each call.
-
-interface RouterResultStub {
+// Responses for the memory router HTTP requests.
+interface RouterReply {
   selectedSlugs: string[];
   failureReason: string | null;
-  /** Tier provenance per slug. Defaults to `tier3:0` for any selected slug. */
-  sourceBySlug?: Map<string, string>;
 }
 
-const routerState: { nextResult: RouterResultStub | null; callCount: number } =
-  {
-    nextResult: null,
-    callCount: 0,
-  };
-
-mock.module("./router.js", () => ({
-  runRouter: async () => {
-    routerState.callCount++;
-    const result = routerState.nextResult ?? {
-      selectedSlugs: [],
-      failureReason: null,
-    };
-    // Synthesize a default sourceBySlug for stubs that don't set one — pre-
-    // tier-provenance tests stage `selectedSlugs` only and expect every pick
-    // to flow through as a router selection. Treating them as `tier3:0` is
-    // the closest equivalent under the new model.
-    if (!result.sourceBySlug) {
-      const map = new Map<string, string>();
-      for (const slug of result.selectedSlugs) {
-        map.set(slug, "tier3:0");
-      }
-      result.sourceBySlug = map;
-    }
-    return result;
-  },
-}));
+const routerState: { nextResult: RouterReply | null; callCount: number } = {
+  nextResult: null,
+  callCount: 0,
+};
 
 function rejectActivationWrites() {
   getSqliteFrom(db).exec(
@@ -450,6 +425,42 @@ beforeEach(() => {
   // connection through the `memory` singleton slot. Point it at this test's
   // fresh handle, which carries both relocated schemas.
   setConfig("memory", embeddingConfig);
+  serveRouter(({ body }) => {
+    routerState.callCount++;
+    const result = routerState.nextResult;
+    if (result?.failureReason) {
+      return rejectRequest();
+    }
+    const index =
+      textRequest
+        .parse(body)
+        .system?.map((block) => block.text)
+        .join("\n") ?? "";
+    const bySlug = new Map(
+      [...index.matchAll(/^\[(\d+)\] (\S+) —/gm)].map((m) => [
+        m[2],
+        Number(m[1]),
+      ]),
+    );
+    const page_ids = (result?.selectedSlugs ?? []).flatMap(
+      (slug) => bySlug.get(slug) ?? [],
+    );
+    if (result?.selectedSlugs.includes("phantom-router-slug")) {
+      rmSync(
+        join(tmpWorkspace, "memory", "concepts", "phantom-router-slug.md"),
+        { force: true },
+      );
+      invalidatePageIndex();
+    }
+    return [
+      {
+        type: "tool_use",
+        id: "select",
+        name: "select_pages_to_inject",
+        input: { page_ids },
+      },
+    ];
+  });
   db = createTestDb();
   setStoredDb("memory", db, () => {});
   resetState();
@@ -1622,8 +1633,7 @@ describe("injectMemoryV2Block", () => {
       expect(row.mode).toBe("router");
       const aliceRow = row.concepts.find((c) => c.slug === "alice-vscode");
       expect(aliceRow).toBeDefined();
-      // Default-stub provenance is `tier3:0` (single-batch path); see the
-      // runRouter mock for the synthesis rule.
+
       expect(aliceRow!.source).toBe("tier3:0");
       expect(aliceRow!.status).toBe("injected");
       expect(aliceRow!.finalActivation).toBe(0);
@@ -1811,7 +1821,12 @@ describe("injectMemoryV2Block", () => {
       expect(injectedCount).toBe(0);
     });
 
-    test("flag-on: router-selected slug whose page is missing on disk records `page_missing` and is NOT added to everInjected", async () => {
+    test("flag-on: router-selected slug whose page is missing on disk records `page_missing` and is added to everInjected", async () => {
+      writeFileSync(
+        join(tmpWorkspace, "memory", "concepts", "phantom-router-slug.md"),
+        "Transient page",
+      );
+      invalidatePageIndex();
       routerState.nextResult = {
         selectedSlugs: ["phantom-router-slug"],
         failureReason: null,

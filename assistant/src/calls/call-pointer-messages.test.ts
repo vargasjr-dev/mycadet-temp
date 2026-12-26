@@ -1,34 +1,24 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-// Stand in for the daemon conversation-turn path so these tests can drive its
-// behavior (success / throw) without pulling in the real conversation pipeline.
-// `runPointerTurnImpl` is swapped per-test via setProcessor/resetProcessor.
-let runPointerTurnImpl: (
+const registry = useConversationRegistry();
+let reply = "";
+let onTurn: (
   conversationId: string,
   instruction: string,
-  requiredFacts?: string[],
 ) => Promise<void> = async () => {};
 
-mock.module("../daemon/pointer-turn-runner.js", () => ({
-  runPointerMessageTurn: (
-    conversationId: string,
-    instruction: string,
-    requiredFacts?: string[],
-  ) => runPointerTurnImpl(conversationId, instruction, requiredFacts),
-}));
-
 function setProcessor(
-  fn: (
-    conversationId: string,
-    instruction: string,
-    requiredFacts?: string[],
-  ) => Promise<void>,
+  fn: (conversationId: string, instruction: string) => Promise<void>,
 ): void {
-  runPointerTurnImpl = fn;
+  onTurn = fn;
 }
 
 function resetProcessor(): void {
-  runPointerTurnImpl = async () => {};
+  reply = "";
+  onTurn = async () => {};
 }
 
 import { addMessage, getMessages } from "../persistence/conversation-crud.js";
@@ -44,6 +34,30 @@ function ensureConversation(
   options?: { originChannel?: string },
 ): void {
   const db = getDb();
+  registry.register(id, {
+    toolsDisabledDepth: 0,
+    isProcessing: () => false,
+    ensureActorScopedHistory: async () => {},
+    loadFromDb: async () => ({ rows: [], rowToHistoryIndex: null }),
+    persistUserMessage: async ({ content }) => {
+      const messageId = crypto.randomUUID();
+      await addMessage(id, "user", content, {
+        id: messageId,
+        skipIndexing: true,
+      });
+      return { id: messageId, deduplicated: false };
+    },
+    runAgentLoop: async (instruction, _id, opts) => {
+      await onTurn(id, instruction);
+      const text = reply || instruction;
+      opts?.onEvent?.({
+        type: "assistant_text_delta",
+        text,
+        conversationId: id,
+      });
+      await addMessage(id, "assistant", text, { skipIndexing: true });
+    },
+  });
   const now = Date.now();
   db.insert(conversations)
     .values({
@@ -257,10 +271,9 @@ describe("addPointerMessage", () => {
     ensureConversation(convId, { originChannel: "cadet" });
 
     let capturedInstruction = "";
-    let capturedFacts: string[] = [];
-    setProcessor(async (_convId, instruction, requiredFacts) => {
+    reply = "Call to +15559876543 completed in 1m.";
+    setProcessor(async (_convId, instruction) => {
       capturedInstruction = instruction;
-      capturedFacts = requiredFacts ?? [];
     });
 
     await addPointerMessage(convId, "completed", "+15559876543", {
@@ -271,12 +284,22 @@ describe("addPointerMessage", () => {
     expect(capturedInstruction).toContain("+15559876543");
     expect(capturedInstruction).toContain("completed");
     expect(capturedInstruction).toContain("1m");
-    // Required facts include phone number, duration, and outcome keyword
-    expect(capturedFacts).toContain("+15559876543");
-    expect(capturedFacts).toContain("1m");
-    expect(capturedFacts).toContain("completed");
+    expect(getLatestAssistantText(convId)).toBe(reply);
   });
 
+  test.each(["completed in 1m", "+15559876543 completed", "+15559876543 1m"])(
+    "rolls back a pointer missing a required fact: %s",
+    async (incomplete) => {
+      const id = "missing-fact";
+      ensureConversation(id, { originChannel: "cadet" });
+      reply = incomplete;
+      await addPointerMessage(id, "completed", "+15559876543", {
+        duration: "1m",
+      });
+      expect(getMessages(id)).toHaveLength(1);
+      expect(getLatestAssistantText(id)).toContain("+15559876543");
+    },
+  );
   test("trusted audience falls back to deterministic on processor failure", async () => {
     const convId = "conv-ptr-processor-fail";
     ensureConversation(convId, { originChannel: "cadet" });

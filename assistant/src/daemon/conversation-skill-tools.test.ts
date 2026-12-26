@@ -3,20 +3,12 @@ afterEach(() => afterRead?.());
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
 import { buildSkillLoadHistory } from "../__tests__/test-support/browser-skill-harness.js";
-import type { SkillSummary } from "../config/skills.js";
+import { loadSkillCatalog } from "../config/skills.js";
 import type { Message } from "../providers/types.js";
 import type { SkillInstallMeta } from "../skills/install-meta.js";
 import type { SkillToolManifest } from "../skills/tool-manifest.js";
@@ -24,15 +16,22 @@ import { ToolDefinition } from "../tools/tool-types.js";
 import type { Tool } from "../tools/types.js";
 
 // ---------------------------------------------------------------------------
-// Mock state — controlled by tests
+// Each test discovers its own workspace skills and shares the real tool registry.
 // ---------------------------------------------------------------------------
 
-let mockCatalog: SkillSummary[] = [];
+const initialWorkspace = process.env.CADET_WORKSPACE_DIR!;
+let workspace: string;
 let root: string;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "skill-tools-"));
+  workspace = mkdtempSync(join(tmpdir(), "skill-tools-"));
+  process.env.CADET_WORKSPACE_DIR = workspace;
+  root = join(workspace, "skills");
+  mkdirSync(root);
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(workspace, { recursive: true, force: true });
+  process.env.CADET_WORKSPACE_DIR = initialWorkspace;
+});
 function writeManifests(manifests: Record<string, SkillToolManifest | null>) {
   for (const [id, manifest] of Object.entries(manifests)) {
     const dir = join(root, id);
@@ -40,10 +39,44 @@ function writeManifests(manifests: Record<string, SkillToolManifest | null>) {
     writeFileSync(join(dir, "TOOLS.json"), JSON.stringify(manifest));
   }
 }
-let mockRegisteredTools: Map<string, Tool[]> = new Map();
-let mockUnregisteredSkillIds: string[] = [];
-let mockSkillRefCount: Map<string, number> = new Map();
-/** Per-skill version hash overrides. When set, computeSkillVersionHash returns this value. */
+import {
+  getAllTools,
+  getSkillRefCount,
+  getToolOwner,
+  unregisterSkillTools,
+} from "../tools/registry.js";
+function skillTools(id: string) {
+  return getAllTools().filter((t) => {
+    const owner = getToolOwner(t.name);
+    return owner?.kind === "skill" && owner.id === id;
+  });
+}
+// A registered tool keeps its identity until a skill is removed or replaced.
+function snapshot() {
+  const tools = new Map<string, Tool>();
+  for (const t of getAllTools()) {
+    const owner = getToolOwner(t.name);
+    if (owner?.kind === "skill") {
+      tools.set(owner.id, t);
+    }
+  }
+  return tools;
+}
+let registered: Map<string, Tool>;
+function removedSkills() {
+  const now = snapshot();
+  return [...registered]
+    .filter(([id, t]) => now.get(id) !== t)
+    .map(([id]) => id);
+}
+afterEach(() => {
+  for (const id of snapshot().keys()) {
+    while (getSkillRefCount(id) > 0) {
+      unregisterSkillTools(id);
+    }
+  }
+});
+
 import * as fs from "node:fs";
 import { spyOn } from "bun:test";
 
@@ -53,7 +86,10 @@ function editSkills(changes: Record<string, string>) {
   for (const [id, text] of Object.entries(changes)) {
     const dir = join(root, id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "SKILL.md"), text);
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      "---\nname: " + id + "\ndescription: Test skill\n---\n" + text,
+    );
   }
 }
 function installSkills(entries: Record<string, SkillInstallMeta>) {
@@ -66,101 +102,6 @@ function installSkills(entries: Record<string, SkillInstallMeta>) {
 function lastUsed(id = "homemade") {
   return readInstallMeta(join(root, id))?.lastUsedAt?.slice(0, 10);
 }
-let mockRegisterFailures: Set<string> = new Set();
-/** `(skillDir, today)` pairs captured by the mocked touchSkillLastUsed. */
-
-// ---------------------------------------------------------------------------
-// Mocks — must be set up before importing the module under test
-// ---------------------------------------------------------------------------
-
-const skills = await import("../config/skills.js");
-mock.module("../config/skills.js", () => ({
-  ...skills,
-  loadSkillCatalog: () => mockCatalog,
-}));
-
-mock.module("../tools/registry.js", () => ({
-  // Matches the new signature: `registerSkillTools(skillId, tools)`. The
-  // skillId comes from the caller (conversation-skill-tools) and is the
-  // sole source of truth for ownership.
-  registerSkillTools: (skillId: string, tools: Tool[]) => {
-    if (mockRegisterFailures.has(skillId)) {
-      throw new Error(`Mock: tool name collision for skill "${skillId}"`);
-    }
-    const existing = mockRegisteredTools.get(skillId) ?? [];
-    existing.push(...tools);
-    mockRegisteredTools.set(skillId, existing);
-    mockSkillRefCount.set(skillId, (mockSkillRefCount.get(skillId) ?? 0) + 1);
-    return tools;
-  },
-  unregisterSkillTools: (skillId: string) => {
-    mockUnregisteredSkillIds.push(skillId);
-    const current = mockSkillRefCount.get(skillId) ?? 0;
-    if (current > 1) {
-      mockSkillRefCount.set(skillId, current - 1);
-      return;
-    }
-    mockSkillRefCount.delete(skillId);
-    mockRegisteredTools.delete(skillId);
-  },
-  getTool: (name: string): Tool | undefined => {
-    // Return the last matching tool to match production behavior where
-    // re-registering a tool overwrites the previous entry (last wins).
-    let found: Tool | undefined;
-    for (const tools of mockRegisteredTools.values()) {
-      for (const tool of tools) {
-        if (tool.name === name) {
-          found = tool;
-        }
-      }
-    }
-    return found;
-  },
-  // Sync peek mirrors getTool — the skill-tool projection path reads via
-  // resolveTool synchronously.
-  resolveTool: (name: string): Tool | undefined => {
-    let found: Tool | undefined;
-    for (const tools of mockRegisteredTools.values()) {
-      for (const tool of tools) {
-        if (tool.name === name) {
-          found = tool;
-        }
-      }
-    }
-    return found;
-  },
-  // Mirrors the registry's `ownersByName` accessor: the mock derives the
-  // owning skillId from `mockRegisteredTools` (which is keyed by skillId)
-  // and reports it back as the `OwnerInfo` shape production callers expect.
-  getToolOwner: (
-    name: string,
-  ): { kind: "skill" | "plugin" | "mcp"; id: string } | undefined => {
-    let ownerSkillId: string | undefined;
-    for (const [skillId, tools] of mockRegisteredTools.entries()) {
-      for (const tool of tools) {
-        if (tool.name === name) {
-          ownerSkillId = skillId;
-        }
-      }
-    }
-    return ownerSkillId === undefined
-      ? undefined
-      : { kind: "skill", id: ownerSkillId };
-  },
-  getSkillToolNames: () => {
-    const names: string[] = [];
-    for (const tools of mockRegisteredTools.values()) {
-      for (const tool of tools) {
-        names.push(tool.name);
-      }
-    }
-    return names;
-  },
-}));
-
-// ---------------------------------------------------------------------------
-// Import module under test (after mocks)
-// ---------------------------------------------------------------------------
 
 const { projectSkillTools, resetSkillToolProjection } =
   await import("./conversation-skill-tools.js");
@@ -169,23 +110,17 @@ const { projectSkillTools, resetSkillToolProjection } =
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeSkill(
-  id: string,
-  dir?: string,
-  source: SkillSummary["source"] = "workspace",
-): SkillSummary {
-  return {
-    id,
-    name: id,
-    displayName: id,
-    description: `Skill ${id}`,
-    directoryPath: dir ?? join(root, id),
-    skillFilePath: join(root, id, "SKILL.md"),
-
-    source,
-  };
+function writeSkill(id: string, includes: string[] = []) {
+  const dir = join(root, id);
+  mkdirSync(dir, { recursive: true });
+  const metadata = includes.length
+    ? "metadata:\n  cadet:\n    includes: " + JSON.stringify(includes) + "\n"
+    : "";
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    "---\nname: " + id + "\ndescription: Test skill\n" + metadata + "---\nBody",
+  );
 }
-
 function makeManifest(toolNames: string[]): SkillToolManifest {
   return {
     version: 1,
@@ -225,20 +160,12 @@ function skillLoadMessages(content: string): Message[] {
 // Tests
 // ---------------------------------------------------------------------------
 
-afterAll(() => {
-  mock.restore();
-});
-
 describe("projectSkillTools", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
-    mockRegisterFailures = new Set();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
@@ -252,7 +179,7 @@ describe("projectSkillTools", () => {
   });
 
   test("active skill with valid manifest returns empty tool definitions but populates allowedToolNames", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
 
     const history: Message[] = [
@@ -271,7 +198,8 @@ describe("projectSkillTools", () => {
   });
 
   test("multiple active skills are projected", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -293,7 +221,8 @@ describe("projectSkillTools", () => {
   });
 
   test("preactivated skill IDs are included", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -316,7 +245,8 @@ describe("projectSkillTools", () => {
   });
 
   test("skill deactivation: previously active skill is unregistered when removed from history", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -330,7 +260,7 @@ describe("projectSkillTools", () => {
     projectSkillTools(history1, { previouslyActiveSkillIds: sessionState });
 
     // Second turn: only deploy remains active (oncall marker gone)
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const history2: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
     ];
@@ -338,12 +268,12 @@ describe("projectSkillTools", () => {
       previouslyActiveSkillIds: sessionState,
     });
 
-    expect(mockUnregisteredSkillIds).toContain("oncall");
+    expect(removedSkills()).toContain("oncall");
     expect(result.allowedToolNames).toEqual(new Set(["deploy_run"]));
   });
 
   test("invalid/missing manifest is gracefully handled", () => {
-    mockCatalog = [makeSkill("broken")];
+    writeSkill("broken");
     // No manifest registered for "broken", so parseToolManifestFile will throw
 
     const history: Message[] = [
@@ -360,8 +290,7 @@ describe("projectSkillTools", () => {
   });
 
   test("skill ID not in catalog is gracefully skipped", () => {
-    mockCatalog = []; // empty catalog
-    rmSync(root, { recursive: true, force: true });
+    rmSync(join(root, "deploy", "TOOLS.json"), { force: true });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="nonexistent" />'),
@@ -377,8 +306,8 @@ describe("projectSkillTools", () => {
 
   test("skill with catalog miss on turn 1 is registered when catalog is populated on turn 2", () => {
     // Turn 1: skill is active but NOT in the catalog — should not be tracked
-    mockCatalog = []; // empty catalog
-    rmSync(root, { recursive: true, force: true });
+
+    rmSync(join(root, "deploy", "TOOLS.json"), { force: true });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -391,7 +320,7 @@ describe("projectSkillTools", () => {
     expect(sessionState.has("deploy")).toBe(false);
 
     // Turn 2: catalog now has the skill — should register successfully
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const result2 = projectSkillTools(history, {
@@ -402,12 +331,12 @@ describe("projectSkillTools", () => {
     expect(sessionState.has("deploy")).toBe(true);
 
     // Verify registerSkillTools was called (tool is in the registry)
-    expect(mockRegisteredTools.has("deploy")).toBe(true);
+    expect(snapshot().has("deploy")).toBe(true);
   });
 
   test("catalog membership changes are visible on the next projection with a persistent cache", () => {
     const cache = {};
-    mockCatalog = [];
+
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const history: Message[] = [
@@ -421,7 +350,7 @@ describe("projectSkillTools", () => {
     expect(result1.allowedToolNames.size).toBe(0);
     expect(sessionState.has("deploy")).toBe(false);
 
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
 
     const result2 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
@@ -429,13 +358,13 @@ describe("projectSkillTools", () => {
     });
     expect(result2.allowedToolNames).toEqual(new Set(["deploy_run"]));
     expect(sessionState.has("deploy")).toBe(true);
-    expect(mockRegisteredTools.has("deploy")).toBe(true);
+    expect(snapshot().has("deploy")).toBe(true);
   });
 
   test("skill with manifest failure on turn 1 is registered when manifest is available on turn 2", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     // No manifest — will fail to load
-    rmSync(root, { recursive: true, force: true });
+    rmSync(join(root, "deploy", "TOOLS.json"), { force: true });
 
     const history: Message[] = [
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
@@ -447,7 +376,7 @@ describe("projectSkillTools", () => {
     expect(result1.toolDefinitions).toEqual([]);
     // Tracked as a manifest-less activation — no tools registered yet.
     expect(sessionState.has("deploy")).toBe(true);
-    expect(mockRegisteredTools.has("deploy")).toBe(false);
+    expect(snapshot().has("deploy")).toBe(false);
 
     // Turn 2: manifest now available
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
@@ -458,11 +387,11 @@ describe("projectSkillTools", () => {
     expect(result2.toolDefinitions).toEqual([]);
     expect(result2.allowedToolNames.has("deploy_run")).toBe(true);
     expect(sessionState.has("deploy")).toBe(true);
-    expect(mockRegisteredTools.has("deploy")).toBe(true);
+    expect(snapshot().has("deploy")).toBe(true);
   });
 
   test("previously-registered skill that transiently fails is unregistered to prevent refcount leak", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const history: Message[] = [
@@ -472,21 +401,21 @@ describe("projectSkillTools", () => {
     // Turn 1: skill registered successfully
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
     expect(sessionState.has("deploy")).toBe(true);
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Turn 2: manifest transiently fails — tools should be unregistered
     // (the skill stays tracked as a manifest-less activation)
-    rmSync(root, { recursive: true, force: true });
-    mockUnregisteredSkillIds = [];
+    rmSync(join(root, "deploy", "TOOLS.json"), { force: true });
+    registered = snapshot();
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
     expect(sessionState.has("deploy")).toBe(true);
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
     // Ref count should be 0 (properly decremented)
-    expect(mockSkillRefCount.has("deploy")).toBe(false);
+    expect(snapshot().has("deploy")).toBe(false);
 
     // Turn 3: manifest recovers — skill re-registered with correct ref count
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const result3 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
@@ -494,11 +423,11 @@ describe("projectSkillTools", () => {
     expect(result3.allowedToolNames.has("deploy_run")).toBe(true);
     expect(sessionState.has("deploy")).toBe(true);
     // Ref count should be exactly 1, not 2
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("skill version hash change triggers unregister and re-register", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:hash-aaa" });
 
@@ -512,11 +441,11 @@ describe("projectSkillTools", () => {
     expect(sessionState.get("deploy")).toBe(
       computeSkillVersionHash(join(root, "deploy")),
     );
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Turn 2: hash changes — should unregister old and re-register new
     editSkills({ deploy: "v1:hash-bbb" });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const result2 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
@@ -526,13 +455,13 @@ describe("projectSkillTools", () => {
       computeSkillVersionHash(join(root, "deploy")),
     );
     // Unregister was called for the stale version
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
     // Ref count should remain 1 (unregister decremented, re-register incremented)
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("skill version hash unchanged skips re-registration", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:stable-hash" });
 
@@ -542,22 +471,22 @@ describe("projectSkillTools", () => {
 
     // Turn 1: skill registered
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Turn 2: same hash — should NOT call registerSkillTools again
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const result2 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
     expect(result2.toolDefinitions).toEqual([]);
     expect(result2.allowedToolNames.has("deploy_run")).toBe(true);
-    expect(mockUnregisteredSkillIds).not.toContain("deploy");
+    expect(removedSkills()).not.toContain("deploy");
     // Ref count should still be 1 (no additional registration)
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("preactivated IDs merge with context-derived IDs (dedup)", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const history: Message[] = [
@@ -575,7 +504,7 @@ describe("projectSkillTools", () => {
   });
 
   test("no markers in history with preactivated IDs still projects tools", () => {
-    mockCatalog = [makeSkill("oncall")];
+    writeSkill("oncall");
     writeManifests({ oncall: makeManifest(["oncall_page"]) });
 
     const result = projectSkillTools([], {
@@ -588,7 +517,8 @@ describe("projectSkillTools", () => {
   });
 
   test("concurrent sessions do not interfere with each other", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -607,12 +537,12 @@ describe("projectSkillTools", () => {
     expect(resultA.allowedToolNames.has("deploy_run")).toBe(true);
 
     // Conversation B activates oncall — should NOT unregister deploy from session A
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const historyB: Message[] = [
       ...skillLoadMessages('<loaded_skill id="oncall" />'),
     ];
     projectSkillTools(historyB, { previouslyActiveSkillIds: sessionB });
-    expect(mockUnregisteredSkillIds).not.toContain("deploy");
+    expect(removedSkills()).not.toContain("deploy");
 
     // Conversation A's state should still track deploy
     expect(sessionA.has("deploy")).toBe(true);
@@ -620,7 +550,7 @@ describe("projectSkillTools", () => {
   });
 
   test("disposing session A while session B uses the same skill does NOT remove tools", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const sessionA = new Map<string, string>();
@@ -635,14 +565,14 @@ describe("projectSkillTools", () => {
     projectSkillTools(history, { previouslyActiveSkillIds: sessionB });
 
     // Ref count should be 2
-    expect(mockSkillRefCount.get("deploy")).toBe(2);
+    expect(getSkillRefCount("deploy")).toBe(2);
 
     // Conversation A tears down
     resetSkillToolProjection(sessionA);
 
     // Tools should still be registered (ref count decremented but > 0)
-    expect(mockRegisteredTools.has("deploy")).toBe(true);
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(snapshot().has("deploy")).toBe(true);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Conversation B can still project the skill tools
     const resultB = projectSkillTools(history, {
@@ -652,7 +582,7 @@ describe("projectSkillTools", () => {
   });
 
   test("tools ARE removed when the last session using them disposes", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const sessionA = new Map<string, string>();
@@ -668,11 +598,11 @@ describe("projectSkillTools", () => {
 
     // Both sessions tear down
     resetSkillToolProjection(sessionA);
-    expect(mockRegisteredTools.has("deploy")).toBe(true);
+    expect(snapshot().has("deploy")).toBe(true);
 
     resetSkillToolProjection(sessionB);
-    expect(mockRegisteredTools.has("deploy")).toBe(false);
-    expect(mockSkillRefCount.has("deploy")).toBe(false);
+    expect(snapshot().has("deploy")).toBe(false);
+    expect(snapshot().has("deploy")).toBe(false);
   });
 });
 
@@ -688,15 +618,13 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
   const expectedToday = new Date().toLocaleDateString("en-CA");
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("catalog-installed skill load stamps lastUsedAt with today's date and its directory", () => {
-    mockCatalog = [makeSkill("homemade")];
+    writeSkill("homemade");
     writeManifests({ homemade: makeManifest(["hm_run"]) });
     installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
@@ -712,7 +640,7 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
 
   test("stamps installed skills regardless of origin", () => {
     // origin: "custom" skills are stamped too.
-    mockCatalog = [makeSkill("homemade")];
+    writeSkill("homemade");
     writeManifests({ homemade: makeManifest(["hm_run"]) });
     installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
@@ -727,7 +655,7 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
   });
 
   test("instruction-only installed skill (no TOOLS.json) is stamped", () => {
-    mockCatalog = [makeSkill("catalog-skill")];
+    writeSkill("catalog-skill");
     // No manifest — instruction-only managed skill.
     installSkills({
       "catalog-skill": {
@@ -745,22 +673,25 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
   });
 
   test("bundled skills are NOT stamped", () => {
-    mockCatalog = [makeSkill("notes", undefined, "bundled")];
-    writeManifests({ notes: makeManifest(["notes_add"]) });
-
+    const bundled = loadSkillCatalog().find(
+      (skill) => skill.source === "bundled",
+    );
+    if (!bundled) {
+      throw new Error("Expected a bundled skill");
+    }
     const history: Message[] = [
-      ...skillLoadMessages('<loaded_skill id="notes" />'),
+      ...skillLoadMessages('<loaded_skill id="' + bundled.id + '" />'),
     ];
     projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
 
     // Telemetry still fires for the bundled skill, but no usage stamp.
-    expect(lastUsed(mockCatalog[0].id)).toBeUndefined();
+    expect(lastUsed(bundled.id)).toBeUndefined();
   });
 
   test("workspace skills are NOT stamped", () => {
-    mockCatalog = [makeSkill("local-helper", undefined, "workspace")];
+    writeSkill("local-helper");
     writeManifests({ "local-helper": makeManifest(["lh_run"]) });
 
     const history: Message[] = [
@@ -768,11 +699,11 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
     ];
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    expect(lastUsed(mockCatalog[0].id)).toBeUndefined();
+    expect(lastUsed("local-helper")).toBeUndefined();
   });
 
   test("a still-active skill on a later turn does not re-stamp", () => {
-    mockCatalog = [makeSkill("homemade")];
+    writeSkill("homemade");
     writeManifests({ homemade: makeManifest(["hm_run"]) });
     installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
@@ -793,7 +724,7 @@ describe("lastUsedAt stamping on cloud-skill load", () => {
   });
 
   test("version-hash change re-registers and re-stamps the cloud skill", () => {
-    mockCatalog = [makeSkill("homemade")];
+    writeSkill("homemade");
     writeManifests({ homemade: makeManifest(["hm_run"]) });
     installSkills({
       homemade: { origin: "custom", installedAt: "2026-01-01T00:00:00Z" },
@@ -851,11 +782,8 @@ describe("resolveTools callback (session wiring)", () => {
   }
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
@@ -868,7 +796,7 @@ describe("resolveTools callback (session wiring)", () => {
   });
 
   test("skill tools are NOT appended to definitions — only base tools returned", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
 
     const resolveTools = makeResolveTools(baseToolDefs);
@@ -884,7 +812,7 @@ describe("resolveTools callback (session wiring)", () => {
   });
 
   test("base tools are unchanged even when skills are active", () => {
-    mockCatalog = [makeSkill("oncall")];
+    writeSkill("oncall");
     writeManifests({ oncall: makeManifest(["oncall_page"]) });
 
     const resolveTools = makeResolveTools(baseToolDefs);
@@ -901,7 +829,8 @@ describe("resolveTools callback (session wiring)", () => {
   });
 
   test("multiple active skills do not add tools to definitions array", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page", "oncall_ack"]),
@@ -940,11 +869,8 @@ describe("allowed tool set merging", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
@@ -974,7 +900,7 @@ describe("allowed tool set merging", () => {
   });
 
   test("active skill tools are included alongside core tools", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
 
     const history: Message[] = [
@@ -996,7 +922,8 @@ describe("allowed tool set merging", () => {
   });
 
   test("inactive skill tools are NOT in the allowed set", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1018,7 +945,8 @@ describe("allowed tool set merging", () => {
   });
 
   test("allowed set updates when skills activate and deactivate", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1071,15 +999,13 @@ describe("skill activation requires loaded_skill marker (security invariant)", (
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("skill_load tool_use without tool_result marker does not activate skill tools", () => {
-    mockCatalog = [makeSkill("gated")];
+    writeSkill("gated");
     writeManifests({ gated: makeManifest(["gated_action"]) });
 
     // History has a skill_load call but NO tool_result with a
@@ -1117,7 +1043,7 @@ describe("skill activation requires loaded_skill marker (security invariant)", (
   });
 
   test("skill_load with valid marker activates skill tools (approved path)", () => {
-    mockCatalog = [makeSkill("approved")];
+    writeSkill("approved");
     writeManifests({ approved: makeManifest(["approved_action"]) });
 
     const history: Message[] = [
@@ -1170,16 +1096,13 @@ describe("mid-run skill tool activation (end-to-end)", () => {
   }
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("Turn 1 calls skill_load → Turn 2 skill is in allowedToolNames but NOT in tool definitions", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const resolveTools = makeResolveTools(baseToolDefs);
@@ -1236,7 +1159,7 @@ describe("mid-run skill tool activation (end-to-end)", () => {
   });
 
   test("activation succeeds without requiring a new user message", () => {
-    mockCatalog = [makeSkill("monitor")];
+    writeSkill("monitor");
     writeManifests({
       monitor: makeManifest(["monitor_check", "monitor_alert"]),
     });
@@ -1295,11 +1218,9 @@ describe("mid-run skill tool activation (end-to-end)", () => {
   });
 
   test("multiple skills can activate in sequence across turns", () => {
-    mockCatalog = [
-      makeSkill("deploy"),
-      makeSkill("oncall"),
-      makeSkill("metrics"),
-    ];
+    writeSkill("deploy");
+    writeSkill("oncall");
+    writeSkill("metrics");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1467,16 +1388,14 @@ describe("context-derived deactivation regression", () => {
   }
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("tool definitions stay stable — only allowedToolNames changes when skills deactivate", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page", "oncall_ack"]),
@@ -1514,7 +1433,8 @@ describe("context-derived deactivation regression", () => {
   });
 
   test("executor blocks the tool after deactivation — allowedToolNames excludes it", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1548,7 +1468,8 @@ describe("context-derived deactivation regression", () => {
   });
 
   test("unregisterSkillTools is called for deactivated skill", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1562,7 +1483,7 @@ describe("context-derived deactivation regression", () => {
     projectSkillTools(history1, { previouslyActiveSkillIds: sessionState });
 
     // Clear tracking before turn 2
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     // Turn 2: deploy marker gone
     const history2: Message[] = [
@@ -1570,12 +1491,13 @@ describe("context-derived deactivation regression", () => {
     ];
     projectSkillTools(history2, { previouslyActiveSkillIds: sessionState });
 
-    expect(mockUnregisteredSkillIds).toContain("deploy");
-    expect(mockUnregisteredSkillIds).not.toContain("oncall");
+    expect(removedSkills()).toContain("deploy");
+    expect(removedSkills()).not.toContain("oncall");
   });
 
   test("all skills deactivate when all markers leave history", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1593,7 +1515,7 @@ describe("context-derived deactivation regression", () => {
     expect(result1.toolDefinitions).toHaveLength(2);
 
     // Clear tracking before turn 2
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     // Turn 2: all markers gone (e.g. context window fully truncated)
     const history2: Message[] = [
@@ -1609,8 +1531,8 @@ describe("context-derived deactivation regression", () => {
     ]);
 
     // Both skills were unregistered
-    expect(mockUnregisteredSkillIds).toContain("deploy");
-    expect(mockUnregisteredSkillIds).toContain("oncall");
+    expect(removedSkills()).toContain("deploy");
+    expect(removedSkills()).toContain("oncall");
 
     // No skill tools in allowed set
     expect(result2.allowedToolNames.has("deploy_run")).toBe(false);
@@ -1623,7 +1545,7 @@ describe("context-derived deactivation regression", () => {
   });
 
   test("skill can reactivate after deactivation", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
     });
@@ -1663,16 +1585,13 @@ describe("slash preactivation through session processing", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("slash-known skill has its tools in allowedToolNames on first projection (turn-0)", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
 
     // Empty history — no loaded_skill markers yet. The skill is preactivated
@@ -1692,7 +1611,7 @@ describe("slash preactivation through session processing", () => {
   });
 
   test("preactivation is request-scoped — does not persist to unrelated runs", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     // First request: preactivated via slash command
@@ -1714,7 +1633,8 @@ describe("slash preactivation through session processing", () => {
   });
 
   test("preactivated skill tools merge with history-derived skills on turn-0", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -1757,15 +1677,13 @@ describe("bundled skill: app-builder", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("app-builder skill activation registers all 4 canonical non-proxy tools in allowedToolNames", () => {
-    mockCatalog = [makeSkill("app-builder")];
+    writeSkill("app-builder");
     writeManifests({
       "app-builder": makeManifest([...APP_BUILDER_TOOL_NAMES]),
     });
@@ -1783,7 +1701,7 @@ describe("bundled skill: app-builder", () => {
   });
 
   test("app-builder tools are NOT available when skill is not in active context", () => {
-    mockCatalog = [makeSkill("app-builder")];
+    writeSkill("app-builder");
     writeManifests({
       "app-builder": makeManifest([...APP_BUILDER_TOOL_NAMES]),
     });
@@ -1804,7 +1722,7 @@ describe("bundled skill: app-builder", () => {
   });
 
   test("skill-projected app tools use host execution (script runners)", () => {
-    mockCatalog = [makeSkill("app-builder")];
+    writeSkill("app-builder");
     writeManifests({
       "app-builder": makeManifest([...APP_BUILDER_TOOL_NAMES]),
     });
@@ -1815,15 +1733,9 @@ describe("bundled skill: app-builder", () => {
 
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
-    const tools = mockRegisteredTools.get("app-builder");
+    const tools = skillTools("app-builder");
     expect(tools).toBeDefined();
     expect(tools!.length).toBe(4);
-
-    // Ownership is asserted by the fact that
-    // `mockRegisteredTools.get("app-builder")` returned the tools — i.e. the
-    // mock `registerSkillTools(skillId, tools)` was called with skillId
-    // "app-builder", which is what the registry would record in production.
-    // The Tool object itself no longer carries a kind/origin field.
   });
 });
 
@@ -1835,18 +1747,16 @@ describe("bundled skill: browser — CLI-only projection", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("browser skill loads without projecting any skill tools", () => {
-    mockCatalog = [makeSkill("cadet-browser-use")];
+    writeSkill("cadet-browser-use");
     // Browser skill has no TOOLS.json manifest — operations are
     // dispatched via `assistant browser` CLI commands.
-    rmSync(root, { recursive: true, force: true });
+    rmSync(join(root, "deploy", "TOOLS.json"), { force: true });
 
     const history: Message[] = [
       ...buildSkillLoadHistory("cadet-browser-use", "v1:testhash"),
@@ -1869,15 +1779,13 @@ describe("tamper detection", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("file mutation after projection invalidates the stored hash, causing re-registration on next turn", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:original-file-hash" });
 
@@ -1899,7 +1807,7 @@ describe("tamper detection", () => {
     editSkills({ deploy: "v1:tampered-file-hash" });
 
     // Turn 2: re-project detects hash drift and re-registers
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const result2 = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
     });
@@ -1909,7 +1817,7 @@ describe("tamper detection", () => {
     expect(result2.allowedToolNames.has("deploy_run")).toBe(true);
 
     // Old tools were unregistered before new ones registered
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
 
     // Conversation state now tracks the new hash
     expect(sessionState.get("deploy")).toBe(
@@ -1917,11 +1825,11 @@ describe("tamper detection", () => {
     );
 
     // Refcount stays at 1 (unregister decremented, re-register incremented)
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("unmodified skill file does NOT trigger re-registration across multiple turns", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:stable-content-hash" });
 
@@ -1931,23 +1839,23 @@ describe("tamper detection", () => {
 
     // Turn 1: initial projection
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Turns 2-4: hash stays the same, no re-registration should occur
     for (let turn = 2; turn <= 4; turn++) {
-      mockUnregisteredSkillIds = [];
+      registered = snapshot();
       const result = projectSkillTools(history, {
         previouslyActiveSkillIds: sessionState,
       });
       expect(result.toolDefinitions).toEqual([]);
       expect(result.allowedToolNames.has("deploy_run")).toBe(true);
-      expect(mockUnregisteredSkillIds).not.toContain("deploy");
-      expect(mockSkillRefCount.get("deploy")).toBe(1);
+      expect(removedSkills()).not.toContain("deploy");
+      expect(getSkillRefCount("deploy")).toBe(1);
     }
   });
 
   test("re-projection after tamper produces tools with the updated hash", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run", "deploy_status"]) });
     editSkills({ deploy: "v1:hash-before-edit" });
 
@@ -1979,7 +1887,8 @@ describe("tamper detection", () => {
   });
 
   test("multiple skills with only one tampered triggers selective re-registration", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -2008,7 +1917,7 @@ describe("tamper detection", () => {
       deploy: "v1:deploy-hash-v2-tampered",
       oncall: "v1:oncall-hash-v1", // unchanged
     });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     // Turn 2: only deploy should be re-registered
     const result = projectSkillTools(history, {
@@ -2021,8 +1930,8 @@ describe("tamper detection", () => {
     );
 
     // Only deploy was unregistered (for re-registration), oncall was untouched
-    expect(mockUnregisteredSkillIds).toContain("deploy");
-    expect(mockUnregisteredSkillIds).not.toContain("oncall");
+    expect(removedSkills()).toContain("deploy");
+    expect(removedSkills()).not.toContain("oncall");
 
     // Hashes updated accordingly
     expect(sessionState.get("deploy")).toBe(
@@ -2034,7 +1943,7 @@ describe("tamper detection", () => {
   });
 
   test("hash failure (e.g., unreadable directory) causes fallback re-registration", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:initial-hash" });
 
@@ -2049,17 +1958,22 @@ describe("tamper detection", () => {
 
     // Make computeSkillVersionHash throw to exercise the catch branch
     // in conversation-skill-tools.ts that falls back to `unknown-${Date.now()}`
-    const manifest = fs.readFileSync(
-      join(root, "deploy", "TOOLS.json"),
-      "utf8",
+    const originalRead = fs.readFileSync;
+    const readFile = spyOn(fs, "readFileSync").mockImplementation(
+      new Proxy(originalRead, {
+        apply(target, receiver, args) {
+          if (
+            args[0] === join(root, "deploy", "SKILL.md") &&
+            args[1] === undefined
+          ) {
+            throw new Error("EACCES");
+          }
+          return Reflect.apply(target, receiver, args);
+        },
+      }),
     );
-    const readFile = spyOn(fs, "readFileSync")
-      .mockReturnValueOnce(manifest)
-      .mockImplementationOnce(() => {
-        throw new Error("EACCES");
-      });
     afterRead = () => readFile.mockRestore();
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     const result = projectSkillTools(history, {
       previouslyActiveSkillIds: sessionState,
@@ -2069,7 +1983,7 @@ describe("tamper detection", () => {
 
     // The exception triggers re-registration since the fallback hash
     // (`unknown-<timestamp>`) will never match the stored hash
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
     expect(sessionState.get("deploy")).toMatch(/^unknown-\d+$/);
   });
 });
@@ -2080,14 +1994,12 @@ describe("tamper detection", () => {
 
 describe("resetSkillToolProjection", () => {
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
   });
 
   test("unregisters all tracked skills and clears the map", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -2103,16 +2015,17 @@ describe("resetSkillToolProjection", () => {
     projectSkillTools(history, { previouslyActiveSkillIds: trackedIds });
     expect(trackedIds.size).toBe(2);
 
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     resetSkillToolProjection(trackedIds);
 
-    expect(mockUnregisteredSkillIds).toContain("deploy");
-    expect(mockUnregisteredSkillIds).toContain("oncall");
+    expect(removedSkills()).toContain("deploy");
+    expect(removedSkills()).toContain("oncall");
     expect(trackedIds.size).toBe(0);
   });
 
   test("manifest-less tracked skills are cleared without touching the registry", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("guides")];
+    writeSkill("deploy");
+    writeSkill("guides");
     // Only deploy has tools; guides is instruction-only.
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
@@ -2124,24 +2037,24 @@ describe("resetSkillToolProjection", () => {
     projectSkillTools(history, { previouslyActiveSkillIds: trackedIds });
     expect(trackedIds.size).toBe(2);
 
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     resetSkillToolProjection(trackedIds);
 
-    expect(mockUnregisteredSkillIds).toContain("deploy");
-    expect(mockUnregisteredSkillIds).not.toContain("guides");
+    expect(removedSkills()).toContain("deploy");
+    expect(removedSkills()).not.toContain("guides");
     expect(trackedIds.size).toBe(0);
   });
 
   test("no-op when called with undefined", () => {
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     resetSkillToolProjection(undefined);
-    expect(mockUnregisteredSkillIds).toHaveLength(0);
+    expect(removedSkills()).toHaveLength(0);
   });
 
   test("no-op when called with empty map", () => {
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     resetSkillToolProjection(new Map());
-    expect(mockUnregisteredSkillIds).toHaveLength(0);
+    expect(removedSkills()).toHaveLength(0);
   });
 });
 
@@ -2153,15 +2066,13 @@ describe("versioned markers through session projection", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("versioned marker activates skill tools the same as legacy marker", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     const history: Message[] = [
@@ -2177,7 +2088,8 @@ describe("versioned markers through session projection", () => {
   });
 
   test("mixed legacy and versioned markers both project tools", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -2201,7 +2113,7 @@ describe("versioned markers through session projection", () => {
   });
 
   test("versioned marker skill deactivates when removed from history", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
 
     // Turn 1: versioned skill active
@@ -2212,12 +2124,12 @@ describe("versioned markers through session projection", () => {
     expect(sessionState.has("deploy")).toBe(true);
 
     // Turn 2: marker removed
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     const result2 = projectSkillTools([], {
       previouslyActiveSkillIds: sessionState,
     });
     expect(result2.toolDefinitions).toEqual([]);
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
   });
 });
 
@@ -2232,15 +2144,13 @@ describe("hash change re-prompt regressions (PR 35)", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("approve v1, edit skill (hash changes), v2 triggers re-registration with new hash", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:approved-hash" });
 
@@ -2257,11 +2167,11 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     expect(sessionState.get("deploy")).toBe(
       computeSkillVersionHash(join(root, "deploy")),
     );
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
 
     // Simulate skill edit — hash changes on disk
     editSkills({ deploy: "v2:edited-hash" });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     // Turn 2: projection detects hash drift, unregisters old, re-registers new
     const result2 = projectSkillTools(history, {
@@ -2272,7 +2182,7 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     expect(result2.allowedToolNames.has("deploy_run")).toBe(true);
 
     // Old version was unregistered
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
 
     // Conversation state updated to the new hash
     expect(sessionState.get("deploy")).toBe(
@@ -2280,11 +2190,11 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     );
 
     // Ref count balanced (unregister decremented, re-register incremented)
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("two consecutive edits each trigger re-registration with correct hash", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:first-version" });
 
@@ -2300,28 +2210,29 @@ describe("hash change re-prompt regressions (PR 35)", () => {
 
     // Edit 1: hash changes to v2
     editSkills({ deploy: "v2:second-version" });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
     expect(sessionState.get("deploy")).toBe(
       computeSkillVersionHash(join(root, "deploy")),
     );
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
 
     // Edit 2: hash changes to v3
     editSkills({ deploy: "v3:third-version" });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
     expect(sessionState.get("deploy")).toBe(
       computeSkillVersionHash(join(root, "deploy")),
     );
-    expect(mockUnregisteredSkillIds).toContain("deploy");
+    expect(removedSkills()).toContain("deploy");
 
     // Ref count stays at 1 through all edits
-    expect(mockSkillRefCount.get("deploy")).toBe(1);
+    expect(getSkillRefCount("deploy")).toBe(1);
   });
 
   test("hash change in one skill does not affect co-active skill with stable hash", () => {
-    mockCatalog = [makeSkill("deploy"), makeSkill("oncall")];
+    writeSkill("deploy");
+    writeSkill("oncall");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
       oncall: makeManifest(["oncall_page"]),
@@ -2350,13 +2261,13 @@ describe("hash change re-prompt regressions (PR 35)", () => {
       deploy: "v1:deploy-stable", // unchanged
       oncall: "v2:oncall-edited",
     });
-    mockUnregisteredSkillIds = [];
+    registered = snapshot();
 
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
     // Only oncall was re-registered
-    expect(mockUnregisteredSkillIds).toContain("oncall");
-    expect(mockUnregisteredSkillIds).not.toContain("deploy");
+    expect(removedSkills()).toContain("oncall");
+    expect(removedSkills()).not.toContain("deploy");
 
     // Hashes updated correctly
     expect(sessionState.get("deploy")).toBe(
@@ -2368,7 +2279,7 @@ describe("hash change re-prompt regressions (PR 35)", () => {
   });
 
   test("registered tools carry updated owner after hash change re-registration", () => {
-    mockCatalog = [makeSkill("deploy")];
+    writeSkill("deploy");
     writeManifests({ deploy: makeManifest(["deploy_run"]) });
     editSkills({ deploy: "v1:pre-edit" });
 
@@ -2376,12 +2287,8 @@ describe("hash change re-prompt regressions (PR 35)", () => {
       ...skillLoadMessages('<loaded_skill id="deploy" />'),
     ];
 
-    // Turn 1: ownership is asserted by the mock registry's keying — the
-    // tools landing under skillId "deploy" in `mockRegisteredTools` means
-    // `registerSkillTools("deploy", tools)` was called, which is the only
-    // path that records ownership in the real registry.
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
-    const toolsV1 = mockRegisteredTools.get("deploy");
+    const toolsV1 = skillTools("deploy");
     expect(toolsV1).toBeDefined();
     expect(toolsV1!.length).toBe(1);
 
@@ -2390,7 +2297,7 @@ describe("hash change re-prompt regressions (PR 35)", () => {
     projectSkillTools(history, { previouslyActiveSkillIds: sessionState });
 
     // After re-registration, tools should still be associated with the skill
-    const toolsV2 = mockRegisteredTools.get("deploy");
+    const toolsV2 = skillTools("deploy");
     expect(toolsV2).toBeDefined();
     expect(toolsV2!.length).toBeGreaterThanOrEqual(1);
   });
@@ -2404,19 +2311,16 @@ describe("includes metadata does not auto-activate child skill tools", () => {
   let sessionState: Map<string, string>;
 
   beforeEach(() => {
-    mockCatalog = [];
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
+    registered = snapshot();
+
     sessionState = new Map<string, string>();
   });
 
   test("parent with includes — only parent tools projected when only parent marker present", () => {
     // Parent skill declares child in its includes metadata
-    const parentSkill = makeSkill("parent-skill");
-    parentSkill.includes = ["child-skill"];
+    writeSkill("parent-skill", ["child-skill"]);
 
-    mockCatalog = [parentSkill, makeSkill("child-skill")];
+    writeSkill("child-skill");
     writeManifests({
       "parent-skill": makeManifest(["parent_action"]),
       "child-skill": makeManifest(["child_action"]),
@@ -2440,10 +2344,9 @@ describe("includes metadata does not auto-activate child skill tools", () => {
   });
 
   test("child tools appear only after explicit child loaded_skill marker", () => {
-    const parentSkill = makeSkill("parent-skill");
-    parentSkill.includes = ["child-skill"];
+    writeSkill("parent-skill", ["child-skill"]);
 
-    mockCatalog = [parentSkill, makeSkill("child-skill")];
+    writeSkill("child-skill");
     writeManifests({
       "parent-skill": makeManifest(["parent_action"]),
       "child-skill": makeManifest(["child_action"]),
@@ -2466,12 +2369,10 @@ describe("includes metadata does not auto-activate child skill tools", () => {
   });
 
   test("child tools are absent even with deep include chain — only markers matter", () => {
-    const grandparent = makeSkill("grandparent");
-    grandparent.includes = ["parent"];
-    const parent = makeSkill("parent");
-    parent.includes = ["child"];
+    writeSkill("grandparent", ["parent"]);
+    writeSkill("parent", ["child"]);
 
-    mockCatalog = [grandparent, parent, makeSkill("child")];
+    writeSkill("child");
     writeManifests({
       grandparent: makeManifest(["gp_action"]),
       parent: makeManifest(["parent_action"]),
@@ -2499,23 +2400,32 @@ describe("includes metadata does not auto-activate child skill tools", () => {
 // ---------------------------------------------------------------------------
 
 describe("projectSkillTools per-chat plugin scope", () => {
-  function makePluginSkill(id: string, pluginId: string): SkillSummary {
-    return {
-      ...makeSkill(id, join(root, id), "plugin"),
-      owner: { kind: "plugin", id: pluginId },
-    };
+  function writePluginSkill(id: string, pluginId: string) {
+    const plugin = join(root, "..", "plugins", pluginId);
+    const dir = join(plugin, "skills", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(plugin, "package.json"),
+      JSON.stringify({ name: pluginId, version: "1.0.0" }),
+    );
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      "---\nname: " + id + "\ndescription: Test skill\n---\nBody",
+    );
+    writeFileSync(
+      join(dir, "TOOLS.json"),
+      JSON.stringify(makeManifest(["plug_action"])),
+    );
   }
 
   beforeEach(() => {
-    mockCatalog = [makeSkill("deploy"), makePluginSkill("plug_skill", "b")];
+    writeSkill("deploy");
+    writePluginSkill("plug_skill", "b");
     writeManifests({
       deploy: makeManifest(["deploy_run"]),
-      plug_skill: makeManifest(["plug_action"]),
     });
-    mockRegisteredTools = new Map();
-    mockUnregisteredSkillIds = [];
-    mockSkillRefCount = new Map();
-    mockRegisterFailures = new Set();
+
+    registered = snapshot();
   });
 
   test("set excluding the owning plugin drops that plugin's skill tools", () => {
