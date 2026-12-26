@@ -3,6 +3,7 @@ import {
   ArrowUpFromLine,
   ChevronLeft,
   ChevronRight,
+  Play,
   Users,
   Workflow,
 } from "lucide-react";
@@ -40,6 +41,8 @@ export interface WorkflowDetailPanelProps {
   entry: WorkflowEntry;
   onClose: () => void;
   onStop?: (runId: string) => void;
+  /** Resume a run that an assistant restart interrupted. */
+  onResume?: (runId: string) => Promise<void>;
   onRequestJournal?: (runId: string) => void;
 }
 
@@ -51,6 +54,7 @@ export function WorkflowDetailPanel({
   entry,
   onClose,
   onStop,
+  onResume,
   onRequestJournal,
 }: WorkflowDetailPanelProps) {
   const { t } = useTranslation("chat");
@@ -60,6 +64,17 @@ export function WorkflowDetailPanel({
   const agentCount = entry.agentsSpawned || entry.leaves.size;
   const components = useBundledAvatarComponents();
   const sortedLeaves = [...entry.leaves.values()].sort((a, b) => a.seq - b.seq);
+
+  // The run being resumed, so a second click cannot send a second request.
+  const [resumingRunId, setResumingRunId] = useState<string | null>(null);
+  const handleResume = async () => {
+    setResumingRunId(entry.runId);
+    try {
+      await onResume?.(entry.runId);
+    } finally {
+      setResumingRunId((id) => (id === entry.runId ? null : id));
+    }
+  };
 
   // Which leaf's nested detail is open (its `seq`), or `null` for the list view.
   const [selectedLeafSeq, setSelectedLeafSeq] = useState<number | null>(null);
@@ -177,6 +192,16 @@ export function WorkflowDetailPanel({
             onStop={() => onStop(entry.runId)}
             ariaLabel={t("workflowDetailPanel.stopWorkflow")}
           />
+        ) : entry.status === "interrupted" && onResume ? (
+          <Button
+            variant="outlined"
+            leftIcon={<Play />}
+            onClick={() => void handleResume()}
+            disabled={resumingRunId === entry.runId}
+            className="shrink-0"
+          >
+            {t("workflowDetailPanel.resume")}
+          </Button>
         ) : undefined
       }
       closeLabel={t("workflowDetailPanel.closeDetail")}

@@ -380,6 +380,11 @@ export function listRuns(options: ListRunsOptions): WorkflowRun[] {
 // Startup reconciliation
 // ---------------------------------------------------------------------------
 
+export type InterruptedRun = Pick<
+  WorkflowRun,
+  "id" | "name" | "conversationId"
+>;
+
 /**
  * Flip every `running` run to `interrupted`. Called once at daemon startup: a
  * row left in `running` means the process died mid-run (nothing else can leave
@@ -389,16 +394,20 @@ export function listRuns(options: ListRunsOptions): WorkflowRun[] {
  * STATUS ONLY — `agents_spawned`/`input_tokens`/`output_tokens` are NOT touched.
  * The run row is the source of truth for ACCOUNTING (it seeds the resumed run's
  * cap counters) while the journal is the source of truth for REPLAY; rewriting
- * the counters here would drift the cap accounting. Returns the number of rows
- * reconciled.
+ * the counters here would drift the cap accounting. Return just the fields needed for
+ * the restart notice from the same write.
  */
-export function markRunningAsInterrupted(): number {
-  getDb()
+export function markRunningAsInterrupted(): InterruptedRun[] {
+  return getDb()
     .update(workflowRuns)
     .set({ status: "interrupted", updatedAt: Date.now() })
     .where(eq(workflowRuns.status, "running"))
-    .run();
-  return rawChanges();
+    .returning({
+      id: workflowRuns.id,
+      name: workflowRuns.name,
+      conversationId: workflowRuns.conversationId,
+    })
+    .all();
 }
 
 // ---------------------------------------------------------------------------

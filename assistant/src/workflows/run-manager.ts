@@ -62,6 +62,7 @@ import {
   extractWorkflowMeta,
   WorkflowNotFoundError,
 } from "./engine.js";
+import { notifyInterruptedRuns } from "./interrupted-run-notice.js";
 import type { WorkflowRun } from "./journal-store.js";
 import type * as journalStore from "./journal-store.js";
 import {
@@ -321,9 +322,9 @@ export class WorkflowRunManager {
    * eligible for an explicit {@link resume}; it does NOT auto-resume (that would
    * be surprising and possibly unsafe). STATUS ONLY — accounting counters are
    * never touched (see {@link journalStore.markRunningAsInterrupted}). Returns
-   * the number of runs reconciled.
+   * the runs changed by this restart.
    */
-  reconcileOrphanedRuns(): number {
+  reconcileOrphanedRuns(): journalStore.InterruptedRun[] {
     return this.deps.journal.markRunningAsInterrupted();
   }
 
@@ -770,15 +771,16 @@ export function getWorkflowRunManager(): WorkflowRunManager {
  * Reconcile workflow runs orphaned by a crash: any row still `running` was
  * in flight when the process died (the engine always finishes its row on
  * exit), so flip it to `interrupted` to make it eligible for an explicit
- * resume. Status only — accounting counters are preserved. Never blocks
- * startup on failure.
+ * resume. Status only — accounting counters are preserved. The guardian is told
+ * which runs were cut short. Never blocks startup on failure.
  */
 export function startWorkflowManager(): void {
   try {
-    const reconciled = getWorkflowRunManager().reconcileOrphanedRuns();
-    if (reconciled > 0) {
+    const interrupted = getWorkflowRunManager().reconcileOrphanedRuns();
+    if (interrupted.length > 0) {
+      void notifyInterruptedRuns(interrupted);
       log.info(
-        { reconciled },
+        { reconciled: interrupted.length },
         "Reconciled orphaned workflow runs to interrupted",
       );
     }

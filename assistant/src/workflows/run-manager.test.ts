@@ -101,15 +101,15 @@ function makeFakeJournal() {
         rows.set(id, updated);
         return updated;
       },
-      markRunningAsInterrupted: (): number => {
-        let n = 0;
+      markRunningAsInterrupted: () => {
+        const interrupted: WorkflowRun[] = [];
         for (const [id, run] of rows) {
           if (run.status === "running") {
             rows.set(id, { ...run, status: "interrupted" });
-            n += 1;
+            interrupted.push(run);
           }
         }
-        return n;
+        return interrupted;
       },
       listRuns: ({
         limit,
@@ -907,9 +907,9 @@ describe("WorkflowRunManager.reconcileOrphanedRuns", () => {
     seedRun(h, { id: "r-run", status: "running", agentsSpawned: 7 });
     seedRun(h, { id: "r-done", status: "completed", agentsSpawned: 2 });
 
-    const n = h.manager.reconcileOrphanedRuns();
+    const runs = h.manager.reconcileOrphanedRuns();
 
-    expect(n).toBe(1);
+    expect(runs.map((run) => run.id)).toEqual(["r-run"]);
     const reconciled = h.fake.rows.get("r-run")!;
     expect(reconciled.status).toBe("interrupted");
     // Accounting preserved — reconciliation is status-only.
