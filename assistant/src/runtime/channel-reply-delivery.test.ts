@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  mock,
-  spyOn,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { ChannelReplyPayloadSchema } from "@mycadet/gateway-client";
 import { z } from "zod";
@@ -14,6 +6,7 @@ import { z } from "zod";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 import type { ConversationMessageAttachment } from "../api/responses/conversation-message.js";
@@ -26,7 +19,8 @@ import {
   channelOutboundPosts,
   messageAttachments,
 } from "../persistence/schema/conversations.js";
-import { getObjectProperty } from "../util/object.js";
+
+useMemorySecureKeys();
 
 type DeliveryCall = {
   callbackUrl: string;
@@ -37,7 +31,7 @@ const deliveryCalls: DeliveryCall[] = [];
 type MockMessageRow = {
   id: string;
   role: string;
-  content: string;
+  content: unknown;
   metadata?: string | null;
 };
 function seedMessages(id: string, ...rows: MockMessageRow[]) {
@@ -95,27 +89,14 @@ afterEach(unlock);
 let nextDeliveryTs: string | null = null;
 /** Per-segment ts values, consumed in order before `nextDeliveryTs`. */
 const deliveryTsQueue: string[] = [];
-
-type RenderedHistoryStub = {
-  text: string;
-  textSegments: string[];
-  toolCalls: unknown[];
-  toolCallsBeforeText: boolean;
-  contentOrder: string[];
-  surfaces: unknown[];
-  thinkingSegments: string[];
-};
-
-let renderedHistoryContent: RenderedHistoryStub = {
-  text: "",
-  textSegments: [],
-  toolCalls: [],
-  toolCallsBeforeText: false,
-  contentOrder: [],
-  surfaces: [],
-  thinkingSegments: [],
-};
-const renderedHistoryContentQueue: RenderedHistoryStub[] = [];
+function segmentedReply(...segments: string[]) {
+  return segments.flatMap((text, index) => [
+    ...(index
+      ? [{ type: "tool_use", id: "tool-" + index, name: "remember", input: {} }]
+      : []),
+    { type: "text", text },
+  ]);
+}
 
 let deliveryFailAtIndex = -1;
 let releaseOnNextDelivery = false;
@@ -178,52 +159,6 @@ beforeEach(() => {
 });
 let restoreObserver: (() => void) | undefined;
 afterEach(() => restoreObserver?.());
-/**
- * Renders keyed by a row's raw string content, consulted ahead of the queue.
- * The queue and the shared default are argument-blind, so a suite that mixes
- * rows in one scan cannot otherwise tell them apart, and a row the code under
- * test is supposed to skip would still render as its neighbour.
- */
-const renderedHistoryContentByContent = new Map<string, RenderedHistoryStub>();
-
-/**
- * Metadata each render was handed, in call order. The projection that decides
- * whether a row's plain text is working notes keys on the row's own
- * `assistantTextVisibility` marker, so delivery has to forward the row's
- * metadata rather than rendering it blind.
- */
-const renderMetadataCalls: unknown[] = [];
-
-mock.module("../daemon/handlers/shared.js", () => ({
-  renderHistoryContent: (
-    content: unknown,
-    _attachmentBlocks?: unknown,
-    _messageId?: string,
-    metadata?: unknown,
-  ) => {
-    renderMetadataCalls.push(metadata);
-    // A row read through `getMessageById` carries its stored string; one read
-    // through `getMessages` has already been resolved to blocks. Key on the
-    // stored text either way, so a scan that walks the turn renders the same
-    // per-row stub as a targeted read of one of its rows.
-    const key =
-      typeof content === "string"
-        ? content
-        : Array.isArray(content) &&
-            content.length === 1 &&
-            getObjectProperty(content[0], "type") === "text"
-          ? z.looseObject({ text: z.string().optional() }).parse(content[0])
-              .text
-          : undefined;
-    if (key !== undefined) {
-      const keyed = renderedHistoryContentByContent.get(key);
-      if (keyed) {
-        return keyed;
-      }
-    }
-    return renderedHistoryContentQueue.shift() ?? renderedHistoryContent;
-  },
-}));
 
 const {
   deliverRenderedReplyViaCallback,
@@ -244,18 +179,6 @@ describe("channel-reply-delivery", () => {
     getDb().delete(channelOutboundPosts).run();
     onRecordOutboundPost = null;
     releaseOnNextDelivery = false;
-    renderedHistoryContentQueue.length = 0;
-    renderedHistoryContentByContent.clear();
-    renderMetadataCalls.length = 0;
-    renderedHistoryContent = {
-      text: "",
-      textSegments: [],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: [],
-      surfaces: [],
-      thinkingSegments: [],
-    };
   });
 
   it("finds the assistant reply in the linked user turn", () => {
@@ -287,15 +210,6 @@ describe("channel-reply-delivery", () => {
         content: "newer reply",
       },
     );
-    renderedHistoryContentQueue.push({
-      text: "Final reply.",
-      textSegments: ["Final reply."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    });
 
     expect(findAssistantReplyMessageIdForTurn("conv-1", "user-target")).toBe(
       "assistant-target",
@@ -303,40 +217,21 @@ describe("channel-reply-delivery", () => {
   });
 
   it("resolves the reply row past a trailing row that renders empty", () => {
-    // The shape a tool-gated turn ends in: the reply is on the row carrying
-    // the `send_user_message` call, and the turn's LAST row is private wrap-up
-    // text that projects to nothing. The push preview and the attachment link
-    // both resolve through this helper so they land on the row with words.
     seedMessages(
       "conv-1",
       { id: "user-target", role: "user", content: "target" },
       { id: "assistant-reply", role: "assistant", content: "sent message" },
-      { id: "assistant-private", role: "assistant", content: "working notes" },
-    );
-    // The scan runs newest-first, so the private row renders first.
-    renderedHistoryContentQueue.push(
       {
-        text: "",
-        textSegments: [],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: [],
-        surfaces: [],
-        thinkingSegments: ["working notes"],
-      },
-      {
-        text: "You have two meetings today.",
-        textSegments: ["You have two meetings today."],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
+        id: "assistant-tool",
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "tu-1", name: "remember", input: {} },
+        ],
       },
     );
 
     expect(
-      resolveTurnReplyMessageId("conv-1", "user-target", "assistant-private"),
+      resolveTurnReplyMessageId("conv-1", "user-target", "assistant-tool"),
     ).toBe("assistant-reply");
   });
 
@@ -353,16 +248,6 @@ describe("channel-reply-delivery", () => {
     /** The body `persistReactionRecords` stores; never channel-visible text. */
     const SENTINEL = "[reaction]";
 
-    const stubFor = (text: string): RenderedHistoryStub => ({
-      text,
-      textSegments: [text],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    });
-
     /**
      * The row `persistReactionRecords` writes at the turn boundary, rendering
      * as the stored sentinel exactly as the real renderer would. Read
@@ -370,7 +255,6 @@ describe("channel-reply-delivery", () => {
      * a guard that only stops short of the delivery call.
      */
     const reactionRow = (id: string): MockMessageRow => {
-      renderedHistoryContentByContent.set(SENTINEL, stubFor(SENTINEL));
       return {
         id,
         role: "assistant",
@@ -380,11 +264,6 @@ describe("channel-reply-delivery", () => {
           provenanceSourceChannel: "slack",
         }),
       };
-    };
-
-    /** How the turn's one non-reaction assistant row renders. */
-    const renderAs = (text: string): void => {
-      renderedHistoryContent = stubFor(text);
     };
 
     it("resolves a reaction-only turn to its silence marker, not the sentinel row", () => {
@@ -400,7 +279,6 @@ describe("channel-reply-delivery", () => {
         // one a newest-first scan reaches first.
         reactionRow("assistant-reaction"),
       );
-      renderAs("<no_response/>");
 
       expect(findAssistantReplyMessageIdForTurn("conv-1", "user-target")).toBe(
         "assistant-silence",
@@ -418,7 +296,6 @@ describe("channel-reply-delivery", () => {
         },
         reactionRow("assistant-reaction"),
       );
-      renderAs("<no_response/>");
 
       await deliverReplyViaCallback(
         "conv-1",
@@ -435,10 +312,9 @@ describe("channel-reply-delivery", () => {
       seedMessages(
         "conv-1",
         { id: "user-target", role: "user", content: "target" },
-        { id: "assistant-real", role: "assistant", content: "real reply" },
+        { id: "assistant-real", role: "assistant", content: "Done." },
         reactionRow("assistant-reaction"),
       );
-      renderAs("Done.");
 
       await deliverReplyViaCallback(
         "conv-1",
@@ -458,10 +334,9 @@ describe("channel-reply-delivery", () => {
       seedMessages(
         "conv-1",
         { id: "user-target", role: "user", content: "target" },
-        { id: "assistant-real", role: "assistant", content: "real reply" },
+        { id: "assistant-real", role: "assistant", content: "Done." },
         reactionRow("assistant-reaction"),
       );
-      renderAs("Done.");
 
       await deliverReplyViaCallback(
         "conv-1",
@@ -596,7 +471,7 @@ describe("channel-reply-delivery", () => {
       {
         id: "msg-assistant",
         role: "assistant",
-        content: '[{"type":"text","text":"ignored"}]',
+        content: segmentedReply("Before tool.", "After tool."),
       },
     );
     attach("msg-assistant", [
@@ -608,15 +483,6 @@ describe("channel-reply-delivery", () => {
         kind: "uploaded",
       },
     ]);
-    renderedHistoryContent = {
-      text: "Before tool.After tool.",
-      textSegments: ["Before tool.", "After tool."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0", "tool:0", "text:1"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
 
     await deliverReplyViaCallback(
       "conv-1",
@@ -663,7 +529,7 @@ describe("channel-reply-delivery", () => {
       {
         id: "msg-current-text",
         role: "assistant",
-        content: '[{"type":"text","text":"current answer"}]',
+        content: "Current answer.",
       },
       {
         id: "msg-current-tool-result",
@@ -675,35 +541,6 @@ describe("channel-reply-delivery", () => {
         role: "assistant",
         content:
           '[{"type":"tool_use","id":"tu-2","name":"remember","input":{}}]',
-      },
-    );
-    renderedHistoryContentQueue.push(
-      {
-        text: "",
-        textSegments: [],
-        toolCalls: [{ name: "remember", input: {} }],
-        toolCallsBeforeText: true,
-        contentOrder: ["tool:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      },
-      {
-        text: "Current answer.",
-        textSegments: ["Current answer."],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      },
-      {
-        text: "Current answer.",
-        textSegments: ["Current answer."],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
       },
     );
 
@@ -736,15 +573,6 @@ describe("channel-reply-delivery", () => {
           '[{"type":"tool_use","id":"tu-1","name":"remember","input":{}}]',
       },
     );
-    renderedHistoryContentQueue.push({
-      text: "",
-      textSegments: [],
-      toolCalls: [{ name: "remember", input: {} }],
-      toolCallsBeforeText: true,
-      contentOrder: ["tool:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    });
 
     await deliverReplyViaCallback(
       "conv-1",
@@ -775,27 +603,6 @@ describe("channel-reply-delivery", () => {
         content: '[{"type":"text","text":"<no_response/>"}]',
       },
     );
-    const silentStub = {
-      text: "<no_response/>",
-      textSegments: ["<no_response/>"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    const answerStub = {
-      text: "current answer",
-      textSegments: ["current answer"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    // Turn scan reads the silent row then the text row; delivery re-reads
-    // the chosen text row.
-    renderedHistoryContentQueue.push(silentStub, answerStub, answerStub);
 
     await deliverReplyViaCallback(
       "conv-1",
@@ -819,18 +626,6 @@ describe("channel-reply-delivery", () => {
         content: '[{"type":"text","text":"<no_response/>"}]',
       },
     );
-    const silentStub = {
-      text: "<no_response/>",
-      textSegments: ["<no_response/>"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    // Turn scan reads the silent row; delivery re-reads it as the terminal
-    // deliberate-silence target.
-    renderedHistoryContentQueue.push(silentStub, silentStub);
 
     await deliverReplyViaCallback(
       "conv-1",
@@ -857,32 +652,6 @@ describe("channel-reply-delivery", () => {
         role: "assistant",
         content: '[{"type":"text","text":"<no_response/>"}]',
       },
-    );
-    const silentStub = {
-      text: "<no_response/>",
-      textSegments: ["<no_response/>"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    const answerStub = {
-      text: "current answer",
-      textSegments: ["current answer"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    // messageId branch reads the targeted silent row, the turn scan reads
-    // the silent row then the text row, and delivery re-reads the text row.
-    renderedHistoryContentQueue.push(
-      silentStub,
-      silentStub,
-      answerStub,
-      answerStub,
     );
 
     await deliverReplyViaCallback(
@@ -924,32 +693,6 @@ describe("channel-reply-delivery", () => {
         kind: "generated",
       },
     ]);
-    const silentStub = {
-      text: "<no_response/>",
-      textSegments: ["<no_response/>"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    const answerStub = {
-      text: "current answer",
-      textSegments: ["current answer"],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
-    // messageId branch reads the targeted silent row, the turn scan reads
-    // the silent row then the text row, and delivery re-reads the text row.
-    renderedHistoryContentQueue.push(
-      silentStub,
-      silentStub,
-      answerStub,
-      answerStub,
-    );
 
     await deliverReplyViaCallback(
       "conv-1",
@@ -1244,17 +987,12 @@ describe("channel-reply-delivery", () => {
     seedMessages(
       "conv-resume",
       { id: "msg-u", role: "user", content: "hi" },
-      { id: "msg-a", role: "assistant", content: '"text"' },
+      {
+        id: "msg-a",
+        role: "assistant",
+        content: segmentedReply("Alpha.", "Beta.", "Gamma."),
+      },
     );
-    renderedHistoryContent = {
-      text: "Alpha.Beta.Gamma.",
-      textSegments: ["Alpha.", "Beta.", "Gamma."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0", "tool:0", "text:1", "tool:1", "text:2"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
 
     const delivered: number[] = [];
     await deliverReplyViaCallback(
@@ -1300,15 +1038,6 @@ describe("channel-reply-delivery", () => {
         kind: "uploaded",
       },
     ]);
-    renderedHistoryContent = {
-      text: "Reply.",
-      textSegments: ["Reply."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    };
 
     await deliverReplyViaCallback(
       "conv-target",
@@ -1377,35 +1106,15 @@ describe("channel-reply-delivery", () => {
       messageId: string,
       channelId: string,
       threadId?: string,
+      content: unknown = "hello",
     ): void {
       seedMessages(conversationId, {
         id: messageId,
         role: "assistant",
-        content: '[{"type":"text","text":"hello"}]',
+        content,
         metadata: partialEnvelope(channelId, threadId),
       });
       // One segment, so onMessageTs fires once.
-      renderedHistoryContent = {
-        text: "hello",
-        textSegments: ["hello"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
-    }
-
-    function twoSegments(): void {
-      renderedHistoryContent = {
-        text: "AlphaBeta",
-        textSegments: ["Alpha", "Beta"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0", "tool:0", "text:1"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
     }
 
     function envelopeOf(messageId: string): Record<string, unknown> {
@@ -1479,15 +1188,6 @@ describe("channel-reply-delivery", () => {
           assistantMessageChannel: "cadet",
         }),
       });
-      renderedHistoryContent = {
-        text: "hi",
-        textSegments: ["hi"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
       nextDeliveryTs = "1700000300.000800";
 
       await deliverReplyViaCallback(
@@ -1519,15 +1219,6 @@ describe("channel-reply-delivery", () => {
           }),
         }),
       });
-      renderedHistoryContent = {
-        text: "hi",
-        textSegments: ["hi"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
       nextDeliveryTs = "1699999999.000111";
 
       await deliverReplyViaCallback(
@@ -1561,15 +1252,6 @@ describe("channel-reply-delivery", () => {
           }),
         }),
       });
-      renderedHistoryContent = {
-        text: "hello",
-        textSegments: ["hello"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
       nextDeliveryTs = "1700000321.000111";
 
       await deliverReplyViaCallback(
@@ -1626,15 +1308,6 @@ describe("channel-reply-delivery", () => {
           }),
         }),
       });
-      renderedHistoryContent = {
-        text: "hello",
-        textSegments: ["hello"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
       nextDeliveryTs = "1700000321.000222";
 
       await deliverReplyViaCallback(
@@ -1649,8 +1322,13 @@ describe("channel-reply-delivery", () => {
     });
 
     it("records every segment of a split reply: the first as messageId, the rest as additional posts, all in the index", async () => {
-      pushPartialAssistantRow("conv-multi", "msg-multi", "C999");
-      twoSegments();
+      pushPartialAssistantRow(
+        "conv-multi",
+        "msg-multi",
+        "C999",
+        undefined,
+        segmentedReply("Alpha", "Beta"),
+      );
       deliveryTsQueue.push("1700000500.000111", "1700000500.000222");
 
       await deliverReplyViaCallback(
@@ -1746,8 +1424,13 @@ describe("channel-reply-delivery", () => {
       // first id observed: a first-invocation latch would forfeit the id
       // forever when that write fails, and the row would never gain an id
       // of its own.
-      pushPartialAssistantRow("conv-lost", "msg-lost", "C444");
-      twoSegments();
+      pushPartialAssistantRow(
+        "conv-lost",
+        "msg-lost",
+        "C444",
+        undefined,
+        segmentedReply("Alpha", "Beta"),
+      );
       deliveryTsQueue.push("1700000900.000555", "1700000900.000556");
       // Exhaust the initial attempt plus every `withSqliteRetry` retry, so the
       // first segment's stamp is genuinely swallowed.
@@ -1780,8 +1463,13 @@ describe("channel-reply-delivery", () => {
       // `onMessageTs` is awaited, so the row is durable at each segment
       // boundary. Otherwise a crash between two posts of a split reply loses
       // the stamp for a message the reader can already see.
-      pushPartialAssistantRow("conv-order", "msg-order", "C555");
-      twoSegments();
+      pushPartialAssistantRow(
+        "conv-order",
+        "msg-order",
+        "C555",
+        undefined,
+        segmentedReply("Alpha", "Beta"),
+      );
       deliveryTsQueue.push("1700001000.000666", "1700001000.000667");
       const seenAtSecondPost: unknown[] = [];
       onRecordOutboundPost = (post) => {
@@ -1859,15 +1547,6 @@ describe("channel-reply-delivery", () => {
           }),
         }),
       });
-      renderedHistoryContent = {
-        text: "second",
-        textSegments: ["second"],
-        toolCalls: [],
-        toolCallsBeforeText: false,
-        contentOrder: ["text:0"],
-        surfaces: [],
-        thinkingSegments: [],
-      };
       nextDeliveryTs = "1700001200.000200";
 
       await deliverReplyViaCallback(
@@ -1899,30 +1578,17 @@ describe("resuming after a stream that delivered every segment", () => {
       },
     );
     deliveryCalls.length = 0;
-
-    renderedHistoryContentQueue.length = 0;
-    renderedHistoryContentByContent.clear();
   });
 
   it("posts nothing when the stream already carried the whole reply", () => {
     // One segment rendered, one segment reported delivered: nothing is owed.
-    renderedHistoryContentByContent.set("two-calls", {
-      text: "Looking now.\n\nTwo meetings today.",
-      textSegments: ["Looking now.\n\nTwo meetings today."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0"],
-      surfaces: [],
-      thinkingSegments: [],
-    });
     seedMessages(
       "conv-1",
       { id: "user-target", role: "user", content: "what's on today?" },
       {
         id: "assistant-two-calls",
         role: "assistant",
-        content: "two-calls",
-        metadata: JSON.stringify({ assistantTextVisibility: "private" }),
+        content: "Looking now.\n\nTwo meetings today.",
       },
     );
 
@@ -1944,19 +1610,14 @@ describe("resuming after a stream that delivered every segment", () => {
 
   it("still posts the tail when the stream stopped short", () => {
     // Two segments rendered, one delivered: the second is genuinely owed.
-    renderedHistoryContentByContent.set("partial", {
-      text: "First. Second.",
-      textSegments: ["First.", "Second."],
-      toolCalls: [],
-      toolCallsBeforeText: false,
-      contentOrder: ["text:0", "text:1"],
-      surfaces: [],
-      thinkingSegments: [],
-    });
     seedMessages(
       "conv-1",
       { id: "user-target", role: "user", content: "hi" },
-      { id: "assistant-partial", role: "assistant", content: "partial" },
+      {
+        id: "assistant-partial",
+        role: "assistant",
+        content: segmentedReply("First.", "Second."),
+      },
     );
 
     return deliverReplyViaCallback(

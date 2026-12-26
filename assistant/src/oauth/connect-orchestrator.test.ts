@@ -1,3 +1,5 @@
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
@@ -60,11 +62,6 @@ mock.module("../security/oauth2.js", () => ({
 }));
 
 // Mock token persistence — just returns the accountInfo
-mock.module("./token-persistence.js", () => ({
-  storeOAuth2Tokens: async (params: { parsedAccountIdentifier?: string }) => ({
-    accountInfo: params.parsedAccountIdentifier ?? undefined,
-  }),
-}));
 
 // No scope policy mock needed — scope validation has been removed.
 // The orchestrator uses requestedScopes directly or falls back to defaultScopes.

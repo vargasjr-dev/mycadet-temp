@@ -2,6 +2,7 @@ import { routingDecision } from "../__tests__/helpers/notifications.js";
 import {
   clearSignals,
   recordedSignals,
+  seedSignalAt,
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 useMemorySecureKeys();
@@ -216,38 +217,12 @@ mock.module("../daemon/process-message.js", () => ({
   processMessage: mockProcessMessage,
 }));
 
-interface CapturedCall {
-  scheduleId: string;
-  scheduleName: string;
-  conversationId: string;
-  runId: string;
-  runStartedAt: number;
+function scheduleResults() {
+  return recordedSignals("schedule.result");
 }
-const producerCalls: CapturedCall[] = [];
-/**
- * The conversation's latest assistant text at the moment the producer ran. The
- * real producer reads exactly this row, so capturing it here is what makes
- * "did the scheduler wait for the delegated reply?" observable.
- */
-const producerSawText: (string | undefined)[] = [];
-mock.module("../notifications/schedule-result-producer.js", () => ({
-  emitScheduleResultNotification: async (params: CapturedCall) => {
-    producerCalls.push(params);
-    producerSawText.push(latestAssistantText(params.conversationId));
-  },
-}));
-
-function latestAssistantText(conversationId: string): string | undefined {
-  const rows = getSqlite()
-    .query<{ content: string }, SQLQueryBindings[]>(
-      `SELECT content FROM messages
-         WHERE conversation_id = ? AND role = 'assistant'
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    )
-    .all(conversationId);
-  return rows[0]?.content;
+function notifiedText() {
+  return scheduleResults().map((row) => row.contextPayload.requestedMessage);
 }
-
 /**
  * Put a live child under `parentConversationId` so the scheduler sees that this
  * run delegated. Returns a handle that settles it, mirroring what a real
@@ -343,8 +318,7 @@ beforeEach(() => {
   processMessageImpl = captureProcessedMessage;
   processedMessages.length = 0;
   runBackgroundJobOptions.length = 0;
-  producerCalls.length = 0;
-  producerSawText.length = 0;
+
   clearSignals();
   mockProcessMessage.mockClear();
 
@@ -1967,6 +1941,9 @@ describe("schedule result notification wiring", () => {
   beforeEach(() => {
     clearConversations();
     _clearRegistryForTesting();
+    delegateOnRun = (id) => {
+      addMessage(id, "assistant", "Morning report.");
+    };
   });
 
   test("a successful execute-mode run reaches the producer", async () => {
@@ -1981,16 +1958,16 @@ describe("schedule result notification wiring", () => {
 
     await runDueSchedulesOnce();
 
-    expect(producerCalls).toHaveLength(1);
-    expect(producerCalls[0].scheduleId).toBe(schedule.id);
-    expect(producerCalls[0].scheduleName).toBe("Morning briefing");
-    expect(producerCalls[0].conversationId).toBeTruthy();
-
-    // The producer must be handed the run the scheduler actually recorded, so
-    // its dedupe key names this firing and not some other.
-    const runs = getScheduleRuns(schedule.id);
-    expect(producerCalls[0].runId).toBe(runs[0].id);
-    expect(runs[0].conversationId).toBe(producerCalls[0].conversationId);
+    expect(scheduleResults()).toHaveLength(1);
+    const [run] = getScheduleRuns(schedule.id);
+    expect(scheduleResults()[0]).toMatchObject({
+      sourceContextId: run.conversationId,
+      dedupeKey: "schedule.result:" + schedule.id + ":" + run.id,
+      contextPayload: {
+        requestedTitle: "Morning briefing",
+        requestedMessage: "Morning report.",
+      },
+    });
   });
 
   test("a successful quiet execute-mode run does not reach the producer", async () => {
@@ -2009,7 +1986,7 @@ describe("schedule result notification wiring", () => {
     await runDueSchedulesOnce();
 
     expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-    expect(producerCalls).toHaveLength(0);
+    expect(scheduleResults()).toHaveLength(0);
   });
 
   test("waits for a delegated advisor so the result is the informed reply", async () => {
@@ -2061,9 +2038,9 @@ describe("schedule result notification wiring", () => {
 
     await runDueSchedulesOnce();
 
-    expect(producerCalls).toHaveLength(1);
+    expect(scheduleResults()).toHaveLength(1);
     // The row the real producer would have read.
-    expect(producerSawText[0]).toContain("advisor's guidance");
+    expect(notifiedText()[0]).toContain("advisor's guidance");
   });
 
   test("a run that delegated nothing reaches the producer without waiting", async () => {
@@ -2085,8 +2062,8 @@ describe("schedule result notification wiring", () => {
     const before = Date.now();
     await runDueSchedulesOnce();
 
-    expect(producerCalls).toHaveLength(1);
-    expect(producerSawText[0]).toContain("Done.");
+    expect(scheduleResults()).toHaveLength(1);
+    expect(notifiedText()[0]).toContain("Done.");
     expect(Date.now() - before).toBeLessThan(200);
   });
 
@@ -2134,7 +2111,7 @@ describe("schedule result notification wiring", () => {
         const conversationId = await started.promise;
         await new Promise((resolve) => setTimeout(resolve, 250));
         expect(scheduleSettled).toBe(false);
-        expect(producerCalls).toHaveLength(0);
+        expect(scheduleResults()).toHaveLength(0);
 
         clearConversations();
         removeBackgroundTool("bg-scheduled");
@@ -2159,15 +2136,15 @@ describe("schedule result notification wiring", () => {
         );
         await new Promise((resolve) => setTimeout(resolve, 250));
         expect(scheduleSettled).toBe(false);
-        expect(producerCalls).toHaveLength(0);
+        expect(scheduleResults()).toHaveLength(0);
 
         finishWake.resolve();
         await wake;
         await scheduledRun;
         expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-        expect(producerCalls).toHaveLength(quiet ? 0 : 1);
+        expect(scheduleResults()).toHaveLength(quiet ? 0 : 1);
         if (!quiet) {
-          expect(producerSawText).toEqual([`Final result: ${status}.`]);
+          expect(notifiedText()).toEqual([`Final result: ${status}.`]);
         }
       });
     }
@@ -2257,7 +2234,7 @@ describe("schedule result notification wiring", () => {
             status: "error",
             error: "Scheduled work did not finish before its time limit",
           });
-          expect(producerCalls).toHaveLength(0);
+          expect(scheduleResults()).toHaveLength(0);
           expect(parentAborted).toBe(true);
           if (kind !== "wake") {
             expect(cancelled).toBe(true);
@@ -2374,7 +2351,7 @@ describe("schedule result notification wiring", () => {
           children.find((child) => child.config.cronRunId === undefined)
             ?.status,
         ).toBe("running");
-        expect(producerCalls).toHaveLength(0);
+        expect(scheduleResults()).toHaveLength(0);
       } finally {
         settleUserChild?.();
         _clearRegistryForTesting();
@@ -2490,12 +2467,12 @@ describe("schedule result notification wiring", () => {
         const scheduledRun = runDueSchedulesOnce();
         await delegated.promise;
         await new Promise((resolve) => setTimeout(resolve, 150));
-        expect(producerCalls).toHaveLength(0);
+        expect(scheduleResults()).toHaveLength(0);
         addMessage(conversationId, "assistant", "Report finished.");
         removeBackgroundTool("owned-command");
         await scheduledRun;
         expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-        expect(producerSawText).toEqual(["Report finished."]);
+        expect(notifiedText()).toEqual(["Report finished."]);
       } finally {
         releaseWake.resolve();
         await wake;
@@ -2552,12 +2529,12 @@ describe("schedule result notification wiring", () => {
       const scheduledRun = runDueSchedulesOnce();
       const id = await delegated.promise;
       await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(producerCalls).toHaveLength(0);
+      expect(scheduleResults()).toHaveLength(0);
       addMessage(id, "assistant", "Final report.");
       queue.clear();
       await scheduledRun;
       expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-      expect(producerSawText).toEqual(["Final report."]);
+      expect(notifiedText()).toEqual(["Final report."]);
     });
   }
 
@@ -2589,16 +2566,19 @@ describe("schedule result notification wiring", () => {
     const scheduledRun = runDueSchedulesOnce();
     const id = await entered.promise;
     await new Promise((resolve) => setTimeout(resolve, 250));
-    expect(producerCalls).toHaveLength(0);
+    expect(scheduleResults()).toHaveLength(0);
     addMessage(id, "assistant", "Final report.");
     dispatches.clear();
     await scheduledRun;
     expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-    expect(producerSawText).toEqual(["Final report."]);
+    expect(notifiedText()).toEqual(["Final report."]);
   });
 
-  test("captures runStartedAt before the run, not after", async () => {
-    const before = Date.now();
+  test("suppresses a second alert when the run already delivered its result", async () => {
+    delegateOnRun = (id) => {
+      seedSignalAt(id, Date.now());
+      addMessage(id, "assistant", "Delivered report.");
+    };
     const schedule = await createSchedule({
       name: "Morning briefing",
       cronExpression: "0 9 * * *",
@@ -2610,15 +2590,8 @@ describe("schedule result notification wiring", () => {
 
     await runDueSchedulesOnce();
 
-    // Stamped at or after the moment this test began and at or before the
-    // run's own reply. A timestamp taken after the run would sit past any
-    // notification the run emitted, so the probe would miss it and every
-    // well-authored schedule would notify twice.
-    const runs = getScheduleRuns(schedule.id);
-    expect(producerCalls[0].runStartedAt).toBeGreaterThanOrEqual(before);
-    expect(producerCalls[0].runStartedAt).toBeLessThanOrEqual(
-      runs[0].startedAt,
-    );
+    expect(recordedSignals("assistant.share")).toHaveLength(1);
+    expect(scheduleResults()).toHaveLength(0);
   });
 
   test("a failed run does not reach the producer", async () => {
@@ -2638,7 +2611,7 @@ describe("schedule result notification wiring", () => {
     await runDueSchedulesOnce();
 
     expect(getScheduleRuns(schedule.id)[0].status).toBe("error");
-    expect(producerCalls).toHaveLength(0);
+    expect(scheduleResults()).toHaveLength(0);
   });
 
   test("notify-mode schedules are left alone", async () => {
@@ -2656,7 +2629,7 @@ describe("schedule result notification wiring", () => {
     await runDueSchedulesOnce();
 
     expect(getScheduleRuns(schedule.id)[0].status).toBe("ok");
-    expect(producerCalls).toHaveLength(0);
+    expect(scheduleResults()).toHaveLength(0);
   });
 
   test("script-mode schedules are left alone", async () => {
@@ -2675,7 +2648,7 @@ describe("schedule result notification wiring", () => {
 
     await runDueSchedulesOnce();
 
-    expect(producerCalls).toHaveLength(0);
+    expect(scheduleResults()).toHaveLength(0);
   });
 });
 

@@ -1,4 +1,19 @@
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
 import assert from "node:assert/strict";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+
+import type {
+  Message,
+  Provider,
+  ProviderResponse,
+  SendMessageOptions,
+} from "@mycadet/plugin-api";
+import { z } from "zod";
+
+import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
 /**
  * Tests for `pool-select.ts` — the single forced-tool selector over the
  * two-segment candidate pool (stable-prefix cards + dynamic finder tail).
@@ -29,18 +44,7 @@ import assert from "node:assert/strict";
  *
  * The provider is stubbed so no network calls fire; mirrors selector.test.ts.
  */
-import { createRequire } from "node:module";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import type {
-  Message,
-  Provider,
-  ProviderResponse,
-  SendMessageOptions,
-} from "@mycadet/plugin-api";
-import { z } from "zod";
-
-import { captureLogs } from "../../../../__tests__/helpers/capture-logs.js";
+import { useCloudIdentity } from "../../../../__tests__/helpers/cloud.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import {
   estimatePromptTokensWithTools,
@@ -60,9 +64,8 @@ import type { MemoryRoutingTurn, Section } from "./types.js";
 let providerStub: Provider | null = null;
 let selectorContextMockActive = false;
 let selectorMaxInputTokens = 200_000;
-const registryModule: typeof import("../../../../providers/registry.js") =
-  createRequire(import.meta.url)("../../../../providers/registry.js");
-const registryReal = { ...registryModule };
+import { initializeProviders } from "../../../../providers/registry.js";
+const cloud = useCloudIdentity();
 
 interface ProviderCall {
   messages: Message[];
@@ -85,12 +88,6 @@ mock.module("@mycadet/plugin-api", () => ({
           maxInputTokens: selectorMaxInputTokens,
         }
       : realPluginApi.getEffectiveContextWindow(...args),
-}));
-
-mock.module("../../../../providers/registry.js", () => ({
-  ...registryReal,
-  getProviderRoutingSource: (providerName: string) =>
-    providerName === "managed" ? "cloud-proxy" : "user-key",
 }));
 
 captureLogs((level, args) => {
@@ -534,13 +531,15 @@ describe("selectPool — infrastructure failures throw", () => {
   });
 
   test("cloud provider 402 attaches a non-terminal credits notice", async () => {
+    cloud();
+    await initializeProviders();
     providerStub = {
-      name: "managed",
+      name: "anthropic",
       sendMessage: async (messages, options) => {
         providerCalls.push({ messages, options });
         throw new ProviderError(
-          "Together AI API error (402): 402 status code (no body)",
-          "managed",
+          "Anthropic API error (402): 402 status code (no body)",
+          "anthropic",
           402,
         );
       },

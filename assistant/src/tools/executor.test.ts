@@ -1,31 +1,49 @@
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
-import { getDb } from "../persistence/db-connection.js";
-import { workflowRuns } from "../persistence/schema/workflows.js";
-useWorkspaceDatabase();
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
 import { useThresholdRequests } from "../__tests__/gateway-threshold-reader-mock.js";
-const { gateway, setThreshold } = useThresholdRequests();
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import { mintGrantFromDecision } from "../approvals/approval-primitive.js";
 import { getConfig } from "../config/loader.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
 import type { PolicyContext } from "../permissions/types.js";
+import { getDb } from "../persistence/db-connection.js";
+import {
+  conversations,
+  toolInvocations,
+} from "../persistence/schema/conversations.js";
+import { workflowRuns } from "../persistence/schema/workflows.js";
+import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
 import type { UsageAttributionSnapshot } from "../usage/attribution.js";
 import { createAbortReason } from "../util/abort-reasons.js";
 import { ToolError } from "../util/errors.js";
 import { computePerToolTimeoutMs, ToolExecutor } from "./executor.js";
+import {
+  __clearRegistryForTesting,
+  registerSkillTools,
+  registerTool,
+  registerWorkspaceTools,
+} from "./registry.js";
 import { finalizeTool } from "./tool-defaults.js";
 import {
   disposeToolProfiler,
   startToolProfilingRequest,
 } from "./tool-profiler.js";
 import { AllowlistOption, RiskLevel, ScopeOption } from "./tool-types.js";
-import type {
-  OwnerInfo,
-  OwnerKind,
-  Tool,
-  ToolContext,
-  ToolExecutionResult,
-} from "./types.js";
+import type { Tool, ToolContext, ToolExecutionResult } from "./types.js";
+
+useWorkspaceDatabase();
+
+const { gateway, setThreshold } = useThresholdRequests();
 
 let checkerDecision: "allow" | "prompt" | "deny" = "allow";
 let checkerReason = "allowed";
@@ -34,58 +52,29 @@ let classifyThrow: Error | null = null;
 let promptDecision: "allow" | "deny" = "allow";
 let fakeToolResult: ToolExecutionResult = { content: "ok", isError: false };
 let toolThrow: Error | null = null;
-let grantConsumeOk = false;
+
 let abortDuringCheck: AbortController | null = null;
 
-// ── audit-terminal captures ───────────────────────────────
-// The executor and its permission/approval collaborators no longer emit
-// lifecycle events through a context callback; they call direct terminal
-// functions in `../persistence/tool-audit.js`. Mock those terminals here
-// (declared before importing the ToolExecutor so the mock intercepts the
-// executor's static import) and capture each call into an array. Every test
-// below asserts against these captures instead of an emitted-event stream.
-
-interface ExecutedCapture {
-  conversationId: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  resultContent: string;
-  resultBytes: number;
-  decision: string;
-  riskLevel: string;
-  matchedTrustRuleId?: string;
-  durationMs: number;
-  attribution: UsageAttributionSnapshot | null;
+let failureLog: Record<string, unknown> = {};
+captureLogs((_level, args, moduleName) => {
+  if (moduleName === "tool-audit") {
+    failureLog = jsonObjectSchema.parse(args[0]);
+  }
+});
+function invocations() {
+  return getDb().select().from(toolInvocations).all();
 }
-
-interface ErrorCapture {
-  conversationId: string;
-  requestId?: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  errorMessage: string;
-  isExpected: boolean;
-  errorName?: string;
-  errorStack?: string;
-  riskLevel: string;
-  matchedTrustRuleId?: string;
-  durationMs: number;
-  attribution: UsageAttributionSnapshot | null;
+function executions() {
+  return invocations().filter(
+    (row) => row.decision !== "error" && row.decision !== "denied",
+  );
 }
-
-interface DeniedCapture {
-  conversationId: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  reason: string;
-  riskLevel: string;
-  matchedTrustRuleId?: string;
-  durationMs: number;
+function errors() {
+  return invocations().filter((row) => row.decision === "error");
 }
-
-const executedCaptures: ExecutedCapture[] = [];
-const errorCaptures: ErrorCapture[] = [];
-const deniedCaptures: DeniedCapture[] = [];
+function denials() {
+  return invocations().filter((row) => row.decision === "denied");
+}
 // The permission-prompt telemetry pair (recordToolPermissionPrompted/Decided)
 // died with the telemetry removal; whether a prompt was surfaced is observed
 // through the fake prompter instead (see makePrompter below).
@@ -94,18 +83,6 @@ const promptCalls: Array<{
   riskLevel: string;
   conversationId?: string;
 }> = [];
-
-mock.module("../persistence/tool-audit.js", () => ({
-  recordToolExecuted: (entry: ExecutedCapture) => {
-    executedCaptures.push(entry);
-  },
-  recordToolError: (entry: ErrorCapture) => {
-    errorCaptures.push(entry);
-  },
-  recordToolDenied: (entry: DeniedCapture) => {
-    deniedCaptures.push(entry);
-  },
-}));
 
 mock.module("../permissions/checker.js", () => ({
   isDynamicSkillLoadInvocation: () => false,
@@ -135,122 +112,61 @@ mock.module("../permissions/checker.js", () => ({
   generateScopeOptions: () => [{ label: "/tmp", scope: "/tmp" }],
 }));
 
-// The scoped-grant consume the gate performs for a sensitive tool invoked by
-// an unknown actor. `mintGrantFromDecision` is stubbed only so the module's
-// other importer links; nothing here mints.
-mock.module("../approvals/approval-primitive.js", () => ({
-  consumeGrantForInvocation: async () =>
-    grantConsumeOk
-      ? { ok: true, grant: { id: "grant-1" } }
-      : { ok: false, reason: "no_match" },
-  mintGrantFromDecision: async () => {
-    throw new Error("mintGrantFromDecision should not be called");
-  },
-}));
-
-mock.module("./registry.js", () => {
-  const lookup = (name: string) => {
-    if (name === "unknown_tool") {
-      return undefined;
-    }
-    // Skill tools carry executionTarget from their manifest. Ownership lives
-    // on the registry (mocked below via getToolOwner reading the override's
-    // owner field), so it doesn't appear on the Tool object itself.
-    if (name === "skill_host_tool") {
-      return {
-        name,
-        description: "skill host tool",
-        category: "skill",
-        defaultRiskLevel: "low",
-        owner: { kind: "skill", id: "test-skill" },
-        executionTarget: "host" as const,
-        input_schema: {},
-        execute: async () => {
-          if (toolThrow) {
-            throw toolThrow;
-          }
-          return fakeToolResult;
-        },
-      };
-    }
-    if (name === "skill_sandbox_tool") {
-      return {
-        name,
-        description: "skill sandbox tool",
-        category: "skill",
-        defaultRiskLevel: "low",
-        owner: { kind: "skill", id: "test-skill" },
-        executionTarget: "sandbox" as const,
-        input_schema: {},
-        execute: async () => {
-          if (toolThrow) {
-            throw toolThrow;
-          }
-          return fakeToolResult;
-        },
-      };
-    }
-    // Skill tool whose name starts with host_ but manifest says sandbox —
-    // verifies manifest takes priority over prefix heuristics.
-    if (name === "host_skill_sandboxed") {
-      return {
-        name,
-        description: "skill tool with host_ prefix but sandbox target",
-        category: "skill",
-        defaultRiskLevel: "low",
-        owner: { kind: "skill", id: "test-skill" },
-        executionTarget: "sandbox" as const,
-        input_schema: {},
-        execute: async () => {
-          if (toolThrow) {
-            throw toolThrow;
-          }
-          return fakeToolResult;
-        },
-      };
-    }
-    // Mirror what the real loader stamps onto a tool at registration time
-    // (every registered Tool has `executionTarget` set). Mirror the
-    // prefix heuristic here so the tests that exercise built-in tools
-    // (`bash`, `host_bash`, `file_read`) still observe production-shaped
-    // executionTarget values.
-    const executionTarget =
-      name.startsWith("host_") || name.startsWith("computer_use_")
-        ? ("host" as const)
-        : ("sandbox" as const);
-    return {
-      name,
-      description: "test tool",
-      category: "test",
-      defaultRiskLevel: "low",
-      executionTarget,
-      input_schema: {},
-      execute: async () => {
-        if (toolThrow) {
-          throw toolThrow;
-        }
-        return fakeToolResult;
-      },
-    };
-  };
-  return {
-    getTool: lookup,
-    resolveTool: lookup,
-    // Ownership lives on the registry post-refactor. Mirror that by surfacing
-    // the optional `owner`-shaped field set inline on the override-produced
-    // tool (see the skill_* branches above).
-    getToolOwner: (name: string) => {
-      if (
-        name === "skill_host_tool" ||
-        name === "skill_sandbox_tool" ||
-        name === "host_skill_sandboxed"
-      ) {
-        return { kind: "skill" as const, id: "test-skill" };
+function testTool(
+  name: string,
+  executionTarget: "host" | "sandbox" = "sandbox",
+): Tool {
+  return finalizeTool({
+    name,
+    description: name,
+    category: "test",
+    defaultRiskLevel: RiskLevel.Low,
+    executionTarget,
+    input_schema: { type: "object", properties: {} },
+    execute: async () => {
+      if (toolThrow) {
+        throw toolThrow;
       }
-      return undefined;
+      return fakeToolResult;
     },
-  };
+  });
+}
+beforeEach(() => {
+  __clearRegistryForTesting();
+  for (const name of [
+    "file_read",
+    "file_write",
+    "file_edit",
+    "bash",
+    "web_search",
+    "schedule_list",
+    "schedule_delete",
+    "schedule_create",
+    "gmail_archive",
+    "gmail_send_draft",
+    "manage_workflows",
+    "run_workflow",
+    "app_create",
+    "web_fetch",
+  ]) {
+    registerTool(testTool(name));
+  }
+  for (const name of [
+    "host_bash",
+    "host_file_read",
+    "computer_use_key",
+    "host_file_edit",
+    "host_file_write",
+  ]) {
+    registerTool(testTool(name, "host"));
+  }
+  registerSkillTools("test-skill", [
+    testTool("skill_host_tool", "host"),
+    testTool("skill_sandbox_tool"),
+    testTool("host_skill_sandboxed"),
+  ]);
 });
+afterEach(__clearRegistryForTesting);
 
 function makeContext(extra: Record<string, unknown> = {}) {
   return {
@@ -302,11 +218,19 @@ beforeEach(() => {
   promptDecision = "allow";
   fakeToolResult = { content: "ok", isError: false };
   toolThrow = null;
-  grantConsumeOk = false;
+
   abortDuringCheck = null;
-  executedCaptures.length = 0;
-  errorCaptures.length = 0;
-  deniedCaptures.length = 0;
+  failureLog = {};
+  getDb().delete(toolInvocations).run();
+  getDb()
+    .insert(conversations)
+    .values({
+      id: "conversation-1",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    .onConflictDoNothing()
+    .run();
   promptCalls.length = 0;
 });
 
@@ -324,13 +248,13 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toMatchObject({ content: "ok", isError: false });
-    expect(executedCaptures).toHaveLength(1);
-    expect(errorCaptures).toHaveLength(0);
-    const executed = executedCaptures[0];
+    expect(executions()).toHaveLength(1);
+    expect(errors()).toHaveLength(0);
+    const executed = executions()[0];
     expect(executed.toolName).toBe("file_read");
     expect(executed.decision).toBe("allow");
     expect(executed.riskLevel).toBe("low");
-    expect(executed.resultContent).toBe("ok");
+    expect(executed.result).toBe("ok");
     expect(executed.resultBytes).toBe(Buffer.byteLength("ok", "utf8"));
     expect(executed.durationMs).toBeGreaterThanOrEqual(0);
 
@@ -350,7 +274,7 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toMatchObject({ isError: false });
-    expect(executedCaptures).toHaveLength(1);
+    expect(executions()).toHaveLength(1);
     expect(promptCalls).toHaveLength(0);
   });
 
@@ -373,12 +297,12 @@ describe("ToolExecutor audit terminals", () => {
 
     // A prompt was surfaced, then the user's denial recorded a denied terminal.
     expect(promptCalls.map((c) => c.toolName)).toEqual(["bash"]);
-    expect(executedCaptures).toHaveLength(0);
-    expect(deniedCaptures).toHaveLength(1);
-    const denied = deniedCaptures[0];
+    expect(executions()).toHaveLength(0);
+    expect(denials()).toHaveLength(1);
+    const denied = denials()[0];
     expect(denied.toolName).toBe("bash");
     expect(denied.riskLevel).toBe("medium");
-    expect(denied.reason).toBe("Permission denied by user");
+    expect(denied.result).toBe("denied");
   });
 
   test("runs the tool when the user approves the prompt", async () => {
@@ -396,8 +320,8 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(promptCalls.map((c) => c.toolName)).toEqual(["bash"]);
-    expect(executedCaptures).toHaveLength(1);
-    expect(deniedCaptures).toHaveLength(0);
+    expect(executions()).toHaveLength(1);
+    expect(denials()).toHaveLength(0);
   });
 
   test("carries risk level and conversation onto the prompt request", async () => {
@@ -420,7 +344,7 @@ describe("ToolExecutor audit terminals", () => {
       conversationId: "conversation-1",
     };
     expect(promptCalls[0]).toMatchObject(expected);
-    expect(deniedCaptures).toHaveLength(1);
+    expect(denials()).toHaveLength(1);
   });
 
   // ── abandoned prompts ───────────────────────────────
@@ -450,7 +374,7 @@ describe("ToolExecutor audit terminals", () => {
 
       expect(result.isError).toBe(true);
       expect(promptCalls.map((c) => c.toolName)).toEqual(["bash"]);
-      expect(deniedCaptures).toHaveLength(1);
+      expect(denials()).toHaveLength(1);
     },
   );
 
@@ -477,7 +401,7 @@ describe("ToolExecutor audit terminals", () => {
     expect(result.isError).toBe(true);
     // The invocation did reach the prompt branch and was denied there — the
     // deny is the guard working, not the branch being skipped.
-    expect(deniedCaptures).toHaveLength(1);
+    expect(denials()).toHaveLength(1);
   });
 
   test("records an error terminal when the prompter is disposed mid-prompt", async () => {
@@ -502,9 +426,9 @@ describe("ToolExecutor audit terminals", () => {
     // The prompter rejected rather than resolved: the throw rides the
     // executor's generic error path to an unexpected-error terminal, not a
     // denied one.
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toBe("Prompter disposed");
-    expect(errorCaptures[0].isExpected).toBe(false);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toBe("error: Prompter disposed");
+    expect(failureLog.isExpected).toBe(false);
   });
 
   test("uses contextual deny messaging when provided by prompter", async () => {
@@ -530,10 +454,8 @@ describe("ToolExecutor audit terminals", () => {
     expect(result.content).toContain("requires guardian setup");
     expect(result.content).not.toContain("Permission denied by user");
 
-    expect(deniedCaptures).toHaveLength(1);
-    expect(deniedCaptures[0].reason).toBe(
-      "Permission denied (bash): contextual policy",
-    );
+    expect(denials()).toHaveLength(1);
+    expect(denials()[0].result).toBe("denied");
   });
 
   // executionTarget is no longer carried on any audit-terminal payload, so
@@ -548,8 +470,8 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toMatchObject({ content: "ok", isError: false });
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("host_file_read");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("host_file_read");
   });
 
   test("records denied terminal when blocked by deny rule", async () => {
@@ -574,8 +496,8 @@ describe("ToolExecutor audit terminals", () => {
     });
     // A deterministic deny rule blocks without prompting.
     expect(promptCalls).toHaveLength(0);
-    expect(deniedCaptures).toHaveLength(1);
-    expect(deniedCaptures[0].reason).toBe("Blocked by deny rule: rm *");
+    expect(denials()).toHaveLength(1);
+    expect(denials()[0].result).toBe("denied: Blocked by deny rule: rm *");
   });
 
   test("records error terminal when tool execution throws", async () => {
@@ -584,17 +506,21 @@ describe("ToolExecutor audit terminals", () => {
     const executor = new ToolExecutor(makePrompter());
     startToolProfilingRequest("conversation-1");
 
-    const result = await executor.execute("file_read", {}, makeContext());
+    const result = await executor.execute(
+      "file_read",
+      { path: "README.md" },
+      makeContext(),
+    );
 
     expect(result.content).toContain("boom");
     expect(result.isError).toBe(true);
-    expect(executedCaptures).toHaveLength(0);
-    expect(errorCaptures).toHaveLength(1);
-    const error = errorCaptures[0];
-    expect(error.errorMessage).toBe("boom");
-    expect(error.isExpected).toBe(false);
-    expect(error.errorName).toBe("Error");
-    expect(error.errorStack).toContain("Error: boom");
+    expect(executions()).toHaveLength(0);
+    expect(errors()).toHaveLength(1);
+    const error = errors()[0];
+    expect(error.result).toBe("error: boom");
+    expect(failureLog.isExpected).toBe(false);
+    expect(failureLog.errorName).toBe("Error");
+    expect(failureLog.errorStack).toContain("Error: boom");
 
     disposeToolProfiler("conversation-1");
   });
@@ -604,12 +530,16 @@ describe("ToolExecutor audit terminals", () => {
 
     const executor = new ToolExecutor(makePrompter());
 
-    const result = await executor.execute("file_read", {}, makeContext());
+    const result = await executor.execute(
+      "file_read",
+      { path: "README.md" },
+      makeContext(),
+    );
 
     expect(result).toEqual({ content: "tool failed", isError: true });
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].isExpected).toBe(true);
-    expect(errorCaptures[0].errorName).toBe("ToolError");
+    expect(errors()).toHaveLength(1);
+    expect(failureLog.isExpected).toBe(true);
+    expect(failureLog.errorName).toBe("ToolError");
   });
 
   test("records error terminal for unknown tools", async () => {
@@ -625,11 +555,9 @@ describe("ToolExecutor audit terminals", () => {
       content: expect.stringContaining("Unknown tool: unknown_tool"),
       isError: true,
     });
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toContain(
-      "Unknown tool: unknown_tool",
-    );
-    expect(errorCaptures[0].isExpected).toBe(true);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toContain("Unknown tool: unknown_tool");
+    expect(failureLog.isExpected).toBe(true);
   });
 
   // The following tests previously verified the resolved `executionTarget` on
@@ -640,8 +568,8 @@ describe("ToolExecutor audit terminals", () => {
 
     await executor.execute("bash", { command: "echo hello" }, makeContext());
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("bash");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("bash");
   });
 
   test("host_bash tool executes to an executed terminal", async () => {
@@ -653,8 +581,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext(),
     );
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("host_bash");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("host_bash");
   });
 
   test("executes a skill tool whose context.executionTarget is host", async () => {
@@ -666,8 +594,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext({ executionTarget: "host" }),
     );
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("skill_host_tool");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("skill_host_tool");
   });
 
   test("executes a host_-named tool whose context.executionTarget is sandbox", async () => {
@@ -679,8 +607,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext({ executionTarget: "sandbox" }),
     );
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("host_skill_sandboxed");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("host_skill_sandboxed");
   });
 
   // ── attribution forwarding tests ──────────────────────────
@@ -688,6 +616,12 @@ describe("ToolExecutor audit terminals", () => {
   // Uses a non-main call site (voice turn) so these tests also prove the
   // executor forwards the snapshot verbatim — non-main turns must not be
   // rewritten to the main agent's attribution.
+  const storedAttribution = {
+    provider: "anthropic",
+    model: "test-model",
+    inferenceProfile: "voice-profile",
+    inferenceProfileSource: "call_site",
+  };
   const testAttribution: UsageAttributionSnapshot = {
     callSite: "callAgent",
     activeProfile: "balanced",
@@ -709,8 +643,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext({ attribution: testAttribution }),
     );
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].attribution).toEqual(testAttribution);
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0]).toMatchObject(storedAttribution);
   });
 
   test("forwards context.attribution into the error terminal", async () => {
@@ -724,8 +658,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext({ attribution: testAttribution }),
     );
 
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].attribution).toEqual(testAttribution);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]).toMatchObject(storedAttribution);
   });
 
   test("missing context.attribution yields null on the executed terminal without throwing", async () => {
@@ -738,8 +672,13 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toMatchObject({ content: "ok", isError: false });
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].attribution).toBeNull();
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0]).toMatchObject({
+      provider: null,
+      model: null,
+      inferenceProfile: null,
+      inferenceProfileSource: null,
+    });
   });
 
   test("missing context.attribution yields null on the error terminal without throwing", async () => {
@@ -747,11 +686,20 @@ describe("ToolExecutor audit terminals", () => {
 
     const executor = new ToolExecutor(makePrompter());
 
-    const result = await executor.execute("file_read", {}, makeContext());
+    const result = await executor.execute(
+      "file_read",
+      { path: "README.md" },
+      makeContext(),
+    );
 
     expect(result.isError).toBe(true);
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].attribution).toBeNull();
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]).toMatchObject({
+      provider: null,
+      model: null,
+      inferenceProfile: null,
+      inferenceProfileSource: null,
+    });
   });
 
   test("stamps attribution on pre-execution gate error terminals (unknown tool)", async () => {
@@ -764,11 +712,9 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toContain(
-      "Unknown tool: unknown_tool",
-    );
-    expect(errorCaptures[0].attribution).toEqual(testAttribution);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toContain("Unknown tool: unknown_tool");
+    expect(errors()[0]).toMatchObject(storedAttribution);
   });
 
   test("missing attribution yields null on pre-execution gate error terminals", async () => {
@@ -781,8 +727,13 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].attribution).toBeNull();
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]).toMatchObject({
+      provider: null,
+      model: null,
+      inferenceProfile: null,
+      inferenceProfileSource: null,
+    });
   });
 
   test("stamps attribution on the aborted pre-execution gate error terminal", async () => {
@@ -800,30 +751,30 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toEqual({ content: "Cancelled", isError: true });
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toBe("Cancelled");
-    expect(errorCaptures[0].attribution).toEqual(testAttribution);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toBe("error: Cancelled");
+    expect(errors()[0]).toMatchObject(storedAttribution);
   });
 
-  // ── raw payload forwarding tests ──────────────────────────
-  // The executor hands the RAW (pre-redaction, pre-sanitization) input and the
-  // RAW result byte size to the audit terminal; redaction and arg sizing happen
-  // downstream inside tool-audit. These assert the executor does not shrink or
-  // pre-redact the payload before the terminal.
-
-  test("forwards the raw input to the executed terminal even when it holds redactable fields", async () => {
+  test("records raw argument size and redacted input on success", async () => {
     const executor = new ToolExecutor(makePrompter());
 
     const rawInput = { path: "README.md", token: "t-1" };
 
     await executor.execute("file_read", rawInput, makeContext());
 
-    expect(executedCaptures).toHaveLength(1);
-    // The terminal receives the raw input verbatim; redaction is tool-audit's job.
-    expect(executedCaptures[0].input).toEqual(rawInput);
+    expect(executions()).toHaveLength(1);
+
+    expect(JSON.parse(executions()[0].input)).toEqual({
+      ...rawInput,
+      token: "<redacted />",
+    });
+    expect(executions()[0].argBytes).toBe(
+      Buffer.byteLength(JSON.stringify(rawInput)),
+    );
   });
 
-  test("forwards the raw input to the error terminal", async () => {
+  test("records raw argument size and redacted input on error", async () => {
     toolThrow = new Error("boom");
 
     const executor = new ToolExecutor(makePrompter());
@@ -832,8 +783,14 @@ describe("ToolExecutor audit terminals", () => {
 
     await executor.execute("file_read", rawInput, makeContext());
 
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].input).toEqual(rawInput);
+    expect(errors()).toHaveLength(1);
+    expect(JSON.parse(errors()[0].input)).toEqual({
+      ...rawInput,
+      api_key: "<redacted />",
+    });
+    expect(errors()[0].argBytes).toBe(
+      Buffer.byteLength(JSON.stringify(rawInput)),
+    );
   });
 
   test("stamps resultBytes from the raw content before sensitive-output sanitization", async () => {
@@ -847,14 +804,14 @@ describe("ToolExecutor audit terminals", () => {
 
     await executor.execute("file_read", { path: "a" }, makeContext());
 
-    expect(executedCaptures).toHaveLength(1);
-    const executed = executedCaptures[0];
+    expect(executions()).toHaveLength(1);
+    const executed = executions()[0];
     // The terminal carries the sanitized content...
-    expect(executed.resultContent).not.toContain("SECRET-CODE-123");
+    expect(executed.result).not.toContain("SECRET-CODE-123");
     // ...but the stamped size is the raw pre-sanitization byte length.
     expect(executed.resultBytes).toBe(Buffer.byteLength(rawContent, "utf8"));
     expect(executed.resultBytes).not.toBe(
-      Buffer.byteLength(executed.resultContent, "utf8"),
+      Buffer.byteLength(executed.result, "utf8"),
     );
   });
 
@@ -863,11 +820,9 @@ describe("ToolExecutor audit terminals", () => {
 
     await executor.execute("file_read", { path: "a" }, makeContext());
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].resultContent).toBe("ok");
-    expect(executedCaptures[0].resultBytes).toBe(
-      Buffer.byteLength("ok", "utf8"),
-    );
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].result).toBe("ok");
+    expect(executions()[0].resultBytes).toBe(Buffer.byteLength("ok", "utf8"));
   });
 
   test("executes a skill tool whose manifest declares a sandbox target", async () => {
@@ -879,8 +834,8 @@ describe("ToolExecutor audit terminals", () => {
       makeContext(),
     );
 
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("skill_sandbox_tool");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("skill_sandbox_tool");
   });
 
   // The removed lifecycle machinery had an async `onToolLifecycleEvent`
@@ -907,8 +862,8 @@ describe("ToolExecutor audit terminals", () => {
 
     // forcePromptSideEffects promotes the auto-allow to an interactive prompt.
     expect(promptCalls.map((c) => c.toolName)).toEqual(["bash"]);
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("bash");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("bash");
   });
 
   test("no prompt for read-only tool even with forcePromptSideEffects", async () => {
@@ -926,8 +881,8 @@ describe("ToolExecutor audit terminals", () => {
 
     // file_read is not a side-effect tool, so no prompt is surfaced.
     expect(promptCalls).toHaveLength(0);
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("file_read");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("file_read");
   });
 
   test("file_edit to guardian persona prompts under forcePromptSideEffects", async () => {
@@ -952,8 +907,8 @@ describe("ToolExecutor audit terminals", () => {
 
     expect(result).toMatchObject({ content: "ok", isError: false });
     expect(promptCalls.map((c) => c.toolName)).toEqual(["file_edit"]);
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].toolName).toBe("file_edit");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].toolName).toBe("file_edit");
   });
 
   // ── audit riskLevel on rows the permission check never produces ─────────
@@ -974,8 +929,8 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result.isError).toBe(true);
-    expect(deniedCaptures).toHaveLength(1);
-    expect(deniedCaptures[0].riskLevel).toBe("high");
+    expect(denials()).toHaveLength(1);
+    expect(denials()[0].riskLevel).toBe("high");
   });
 
   test("a gate-errored call records the classified risk", async () => {
@@ -984,14 +939,27 @@ describe("ToolExecutor audit terminals", () => {
 
     await executor.execute("unknown_tool", { test: true }, makeContext());
 
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toContain("Unknown tool");
-    expect(errorCaptures[0].riskLevel).toBe("medium");
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toContain("Unknown tool");
+    expect(errors()[0].riskLevel).toBe("medium");
   });
 
   test("a grant-consumed execution records the classified risk", async () => {
     checkerRisk = "high";
-    grantConsumeOk = true;
+    expect(
+      mintGrantFromDecision({
+        scopeMode: "tool_signature",
+        toolName: "file_write",
+        inputDigest: computeToolApprovalDigest("file_write", {
+          path: "/tmp/project/out.txt",
+          content: "x",
+        }),
+        requestChannel: "cadet",
+        decisionChannel: "cadet",
+        conversationId: "conversation-1",
+        expiresAt: Date.now() + 60000,
+      }).ok,
+    ).toBe(true);
     const executor = new ToolExecutor(makePrompter());
 
     // A sensitive tool from an unknown actor routes through the scoped-grant
@@ -1007,9 +975,9 @@ describe("ToolExecutor audit terminals", () => {
       isError: false,
       approvalReason: "grant_scoped_consumed",
     });
-    expect(executedCaptures).toHaveLength(1);
-    expect(executedCaptures[0].decision).toBe("allow");
-    expect(executedCaptures[0].riskLevel).toBe("high");
+    expect(executions()).toHaveLength(1);
+    expect(executions()[0].decision).toBe("allow");
+    expect(executions()[0].riskLevel).toBe("high");
   });
 
   test("a call whose classification never completes records 'unclassified', not 'low'", async () => {
@@ -1018,22 +986,22 @@ describe("ToolExecutor audit terminals", () => {
 
     // Gate error path: the row says the risk was never assessed.
     await executor.execute("unknown_tool", { test: true }, makeContext());
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].riskLevel).toBe("unclassified");
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].riskLevel).toBe("unclassified");
 
     // Past the gates, the permission check still requires a classification
     // and fails closed; that error row is likewise honest about the risk.
-    errorCaptures.length = 0;
+    getDb().delete(toolInvocations).run();
     const result = await executor.execute(
       "file_read",
       { path: "README.md" },
       makeContext(),
     );
     expect(result.isError).toBe(true);
-    expect(executedCaptures).toHaveLength(0);
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].errorMessage).toContain("gateway unreachable");
-    expect(errorCaptures[0].riskLevel).toBe("unclassified");
+    expect(executions()).toHaveLength(0);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].result).toContain("gateway unreachable");
+    expect(errors()[0].riskLevel).toBe("unclassified");
   });
 
   test("a call aborted before it starts records 'unclassified' on its cancelled row", async () => {
@@ -1049,8 +1017,8 @@ describe("ToolExecutor audit terminals", () => {
     );
 
     expect(result).toEqual({ content: "Cancelled", isError: true });
-    expect(errorCaptures).toHaveLength(1);
-    expect(errorCaptures[0].riskLevel).toBe("unclassified");
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0].riskLevel).toBe("unclassified");
   });
 });
 
@@ -1864,22 +1832,7 @@ describe("Tool policy and execution gates", () => {
       generateScopeOptions: () =>
         scopeOptionsOverride ?? [{ label: "/tmp", scope: "/tmp" }],
     }));
-    mock.module("./registry.js", () => ({
-      getTool: mockToolLookup,
-      resolveTool: mockToolLookup,
-      getAllTools: () => (getAllToolsOverride ? getAllToolsOverride() : []),
-      // Ownership lives on the registry post-refactor; production reads it via
-      // getToolOwner(name) rather than a field on the Tool object. Mirror that by
-      // surfacing the optional `owner`-shaped field from the override-produced
-      // tool so existing tests can encode owner inline.
-      getToolOwner: (name: string) => {
-        const t = getToolOverride?.(name);
-        return t?.owner;
-      },
-    }));
   });
-
-  let fakeToolResult: ToolExecutionResult = { content: "ok", isError: false };
 
   /** Captured arguments from the last check() call, for assertion in tests. */
   let lastCheckArgs:
@@ -1890,18 +1843,6 @@ describe("Tool policy and execution gates", () => {
         policyContext?: PolicyContext;
       }
     | undefined;
-
-  /** Optional override for getTool — lets tests supply skill-origin tools. */
-  let getToolOverride:
-    | ((name: string) =>
-        | (Tool & {
-            owner?: OwnerInfo;
-          })
-        | undefined)
-    | undefined;
-
-  /** Optional override for getAllTools — lets tests supply a registry snapshot. */
-  let getAllToolsOverride: (() => Tool[]) | undefined;
 
   /** Override the check() result for tests that need to trigger prompting. */
   let checkResultOverride: { decision: string; reason: string } | undefined;
@@ -1938,23 +1879,6 @@ describe("Tool policy and execution gates", () => {
       }
     | undefined;
 
-  const mockToolLookup = (name: string) => {
-    if (getToolOverride) {
-      return getToolOverride(name);
-    }
-    if (name === "unknown_tool") {
-      return undefined;
-    }
-    return {
-      name,
-      description: "test tool",
-      category: "test",
-      defaultRiskLevel: "low",
-      input_schema: {},
-      execute: async () => fakeToolResult,
-    };
-  };
-
   function makeContext(overrides?: Partial<ToolContext>): ToolContext {
     return {
       workingDir: "/tmp/project",
@@ -1974,10 +1898,7 @@ describe("Tool policy and execution gates", () => {
 
   describe("ToolExecutor allowedToolNames gating", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
       lastCheckArgs = undefined;
-      getToolOverride = undefined;
-      getAllToolsOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
@@ -2063,6 +1984,7 @@ describe("Tool policy and execution gates", () => {
 
     test("preserves exact active create_app tool before applying compatibility aliases", async () => {
       const executor = new ToolExecutor(makePrompter());
+      registerTool(testTool("create_app"));
       const allowed = new Set(["create_app", "app_create"]);
       const result = await executor.execute(
         "create_app",
@@ -2116,20 +2038,7 @@ describe("Tool policy and execution gates", () => {
     test("unknown tool suggestion list is scoped to allowedToolNames", async () => {
       // Surfacing every globally registered tool would leak tools active in
       // other sessions and misdirect the model to tools it cannot invoke.
-      const makeTool = (name: string): Tool =>
-        finalizeTool({
-          name,
-          description: "test tool",
-          category: "test",
-          defaultRiskLevel: RiskLevel.Low,
-          input_schema: { type: "object" as const, properties: {} },
-          execute: async () => fakeToolResult,
-        });
-      getAllToolsOverride = () => [
-        makeTool("file_read"),
-        makeTool("file_write"),
-        makeTool("secret_skill_tool"),
-      ];
+      registerSkillTools("secret", [testTool("secret_skill_tool")]);
       const executor = new ToolExecutor(makePrompter());
       const allowed = new Set(["file_read", "file_write"]);
       const result = await executor.execute(
@@ -2163,21 +2072,7 @@ describe("Tool policy and execution gates", () => {
 
     test("inactive skill tool names the owning skill in the load hint", async () => {
       const executor = new ToolExecutor(makePrompter());
-      getToolOverride = (name: string) => {
-        if (name !== "skill_tool_x") {
-          return undefined;
-        }
-        return {
-          name,
-          description: "tool from a skill",
-          category: "skill",
-          defaultRiskLevel: RiskLevel.Low,
-          executionTarget: "sandbox" as const,
-          owner: { kind: "skill", id: "my-skill" },
-          input_schema: { type: "object" as const, properties: {} },
-          execute: async () => fakeToolResult,
-        };
-      };
+      registerSkillTools("my-skill", [testTool("skill_tool_x", "sandbox")]);
       const allowed = new Set(["file_read"]);
       const result = await executor.execute(
         "skill_tool_x",
@@ -2193,30 +2088,14 @@ describe("Tool policy and execution gates", () => {
 
   describe("ToolExecutor policy context plumbing", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
       lastCheckArgs = undefined;
-      getToolOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
     });
 
     test("passes PolicyContext with executionTarget for skill-origin tools", async () => {
-      getToolOverride = (name: string) => {
-        if (name === "unknown_tool") {
-          return undefined;
-        }
-        return {
-          name,
-          description: "skill tool",
-          category: "skill",
-          defaultRiskLevel: RiskLevel.Low,
-          owner: { kind: "skill", id: "my-skill-123" },
-          executionTarget: "sandbox" as const,
-          input_schema: { type: "object" as const, properties: {} },
-          execute: async () => fakeToolResult,
-        };
-      };
+      registerSkillTools("my-skill-123", [testTool("skill_tool", "sandbox")]);
 
       const executor = new ToolExecutor(makePrompter());
       const result = await executor.execute(
@@ -2246,7 +2125,6 @@ describe("Tool policy and execution gates", () => {
 
     test("passes undefined policyContext for core tools (no origin)", async () => {
       // Default getTool returns core tools with no origin field
-      getToolOverride = undefined;
 
       const executor = new ToolExecutor(makePrompter());
       const result = await executor.execute(
@@ -2268,21 +2146,6 @@ describe("Tool policy and execution gates", () => {
     });
 
     test('passes undefined policyContext for tools with origin "core"', async () => {
-      getToolOverride = (name: string) => {
-        if (name === "unknown_tool") {
-          return undefined;
-        }
-        return {
-          name,
-          description: "core tool",
-          category: "core",
-          defaultRiskLevel: RiskLevel.Low,
-          executionTarget: "sandbox" as const,
-          input_schema: { type: "object" as const, properties: {} },
-          execute: async () => fakeToolResult,
-        };
-      };
-
       const executor = new ToolExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
@@ -2303,21 +2166,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test('includes executionTarget "host" from skill tool metadata', async () => {
-      getToolOverride = (name: string) => {
-        if (name === "unknown_tool") {
-          return undefined;
-        }
-        return {
-          name,
-          description: "host skill tool",
-          category: "skill",
-          defaultRiskLevel: RiskLevel.Low,
-          owner: { kind: "skill", id: "host-skill" },
-          executionTarget: "host" as const,
-          input_schema: { type: "object" as const, properties: {} },
-          execute: async () => fakeToolResult,
-        };
-      };
+      registerSkillTools("host-skill", [testTool("host_skill_tool", "host")]);
 
       const executor = new ToolExecutor(makePrompter());
       const result = await executor.execute(
@@ -2349,9 +2198,7 @@ describe("Tool policy and execution gates", () => {
     let promptCalled: boolean;
 
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
       lastCheckArgs = undefined;
-      getToolOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
@@ -2580,10 +2427,8 @@ describe("Tool policy and execution gates", () => {
 
   describe("integration regressions — prompt payload (PR 11)", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
       checkResultOverride = undefined;
       checkFnOverride = undefined;
-      getToolOverride = undefined;
     });
 
     test("shell command prompt payload carries the classifier's ladder and the scope options", async () => {
@@ -2653,9 +2498,7 @@ describe("Tool policy and execution gates", () => {
 
   describe("ToolExecutionResult includes risk metadata from classifier assessment", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
       lastCheckArgs = undefined;
-      getToolOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
@@ -3003,29 +2846,18 @@ describe("Tool policy and execution gates", () => {
 
   describe("ToolExecutor thrown-value rendering", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
-      getToolOverride = undefined;
-      getAllToolsOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
     });
 
     function throwingTool(name: string, thrown: unknown): void {
-      getToolOverride = (n: string) =>
-        n === name
-          ? {
-              name,
-              description: "throwing tool",
-              category: "test",
-              defaultRiskLevel: RiskLevel.Low,
-              executionTarget: "sandbox" as const,
-              input_schema: { type: "object" as const, properties: {} },
-              execute: async () => {
-                throw thrown;
-              },
-            }
-          : undefined;
+      registerTool({
+        ...testTool(name),
+        execute: async () => {
+          throw thrown;
+        },
+      });
     }
 
     test("a tagged AbortReason renders as a cancellation, not [object Object]", async () => {
@@ -3077,9 +2909,6 @@ describe("Tool policy and execution gates", () => {
 
   describe("ToolExecutor input-schema validation gate", () => {
     beforeEach(() => {
-      fakeToolResult = { content: "ok", isError: false };
-      getToolOverride = undefined;
-      getAllToolsOverride = undefined;
       checkResultOverride = undefined;
       checkFnOverride = undefined;
       classificationOverride = undefined;
@@ -3091,27 +2920,22 @@ describe("Tool policy and execution gates", () => {
      */
     function ownedTool(
       name: string,
-      ownerKind: OwnerKind,
+      ownerKind: "default" | "workspace",
     ): { seenInput: () => Record<string, unknown> | undefined } {
       let seen: Record<string, unknown> | undefined;
-      getToolOverride = (n: string) =>
-        n === name
-          ? {
-              ...finalizeTool({
-                name,
-                description: "owned tool",
-                category: "test",
-                defaultRiskLevel: RiskLevel.Low,
-                executionTarget: "sandbox" as const,
-                input_schema: { type: "object" as const, properties: {} },
-                execute: async (input: Record<string, unknown>) => {
-                  seen = input;
-                  return fakeToolResult;
-                },
-              }),
-              owner: { kind: ownerKind, id: ownerKind },
-            }
-          : undefined;
+      __clearRegistryForTesting();
+      const tool = {
+        ...testTool(name),
+        execute: async (input: Record<string, unknown>) => {
+          seen = input;
+          return fakeToolResult;
+        },
+      };
+      if (ownerKind === "workspace") {
+        registerWorkspaceTools([{ tool, workspacePath: "/tmp/project" }]);
+      } else {
+        registerTool(tool);
+      }
       return { seenInput: () => seen };
     }
 
