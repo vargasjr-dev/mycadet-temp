@@ -8,7 +8,7 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
   type AssistantConfig,
@@ -16,8 +16,8 @@ import {
 } from "../../../../config/schema.js";
 import { getWorkspaceDir } from "../../../../util/layout.js";
 import { getConceptsDir } from "../substrate/page-store.js";
+import { getOrCreateRerankBackend } from "./rerank-local.js";
 
-// Spread the real module: the reranker reaches the plugin API, whose import
 const backendState: {
   scores: number[];
   shouldThrow: boolean;
@@ -27,27 +27,22 @@ const backendState: {
   shouldThrow: false,
   calls: [],
 };
-const dtypes: string[] = [];
-mock.module("./rerank-local.js", () => ({
-  getOrCreateRerankBackend: (_model: string, dtype: string) => {
-    dtypes.push(dtype);
-    return {
-      score: async (
-        queries: string[],
-        passages: string[],
-      ): Promise<number[]> => {
-        backendState.calls.push({
-          queries: [...queries],
-          passages: [...passages],
-        });
-        if (backendState.shouldThrow) {
-          throw new Error("backend down");
-        }
-        return backendState.scores.slice(0, passages.length);
-      },
-    };
-  },
-}));
+let restoreWorker: (() => void) | undefined;
+function stubWorker(dtype: "q8" | "fp32") {
+  restoreWorker?.();
+  const worker = spyOn(
+    getOrCreateRerankBackend("test-model", dtype),
+    "score",
+  ).mockImplementation(async (queries, passages) => {
+    backendState.calls.push({ queries, passages });
+    if (backendState.shouldThrow) {
+      throw new Error("worker down");
+    }
+    return backendState.scores.slice(0, passages.length);
+  });
+  restoreWorker = () => worker.mockRestore();
+  return worker;
+}
 
 const root = getConceptsDir(getWorkspaceDir());
 function seedPage(slug: string, body: string) {
@@ -81,12 +76,19 @@ function resetState() {
   backendState.calls.length = 0;
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
-  dtypes.length = 0;
+
   _resetRerankCacheForTests();
 }
 
-beforeEach(resetState);
-afterEach(resetState);
+beforeEach(() => {
+  resetState();
+  stubWorker("q8");
+});
+afterEach(() => {
+  restoreWorker?.();
+  restoreWorker = undefined;
+  resetState();
+});
 
 /**
  * Convenience: run `rerankCandidates` with a single query and unwrap the
@@ -307,8 +309,9 @@ describe("rerankCandidates", () => {
       },
     });
 
+    const score = stubWorker("fp32");
     await rerankCandidates(["q"], ["a"], config);
 
-    expect(dtypes).toContain("fp32");
+    expect(score).toHaveBeenCalled();
   });
 });

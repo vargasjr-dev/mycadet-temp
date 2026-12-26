@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ChannelId } from "@mycadet/service-contracts/channels";
 
@@ -14,7 +14,6 @@ import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { setCloudAssistantId } from "../config/env.js";
 import { credentialKey } from "../security/credential-key.js";
-import type { TelegramWebhookHealthResult } from "../telegram/webhook-health.js";
 import {
   ChannelReadinessService,
   createReadinessService,
@@ -1094,7 +1093,28 @@ describe("slack inbound delivery", () => {
  * must not be counted as proof either.
  */
 
-let health: TelegramWebhookHealthResult;
+function serveWebhook(url: string, error?: string) {
+  mockSecureKeys[credentialKey("telegram", "bot_token")] = "123:test";
+  mockSecureKeys[credentialKey("telegram", "webhook_secret")] = "secret";
+  setConfig("ingress", { publicBaseUrl: "https://current.example" });
+  setConfig("telegram", { registeredWebhookUrl: currentWebhook });
+  fetchHandler = () => ({
+    ok: true,
+    body: {
+      ok: true,
+      result: {
+        url,
+        ...(error
+          ? {
+              last_error_date: Math.floor(Date.now() / 1000),
+              last_error_message: error,
+            }
+          : {}),
+      },
+    },
+  });
+}
+const currentWebhook = "https://current.example/webhooks/telegram";
 
 async function runTelegramRemoteProbe() {
   const { createReadinessService } =
@@ -1115,59 +1135,44 @@ async function deliveryCheck() {
   return result;
 }
 
-beforeEach(() => {
-  health = { status: "healthy", detail: "ok" };
-});
-
-afterEach(() => {
-  mock.restore();
-});
-
 describe("telegram remote probe (webhook delivery)", () => {
+  beforeEach(() => {
+    setConfig("ingress", {});
+    setConfig("telegram", {});
+  });
   test("passes when Telegram reports a healthy webhook", async () => {
-    health = { status: "healthy", detail: "delivering" };
+    serveWebhook(currentWebhook);
 
     expect((await deliveryCheck()).passed).toBe(true);
   });
 
   test("fails when no webhook is registered, carrying the recovery text", async () => {
-    health = {
-      status: "not_registered",
-      detail: "Telegram has no webhook registered. Contact support.",
-    };
+    serveWebhook("");
 
     const result = await deliveryCheck();
     expect(result.passed).toBe(false);
     // The detail carries fixPath()'s managed-versus-self-hosted guidance, so
     // the probe relays it rather than substituting wording of its own.
-    expect(result.message).toBe(health.detail);
+    expect(result.message).toContain("has no webhook registered");
   });
 
   test("fails when Telegram reports a recent delivery error", async () => {
-    health = {
-      status: "delivery_failing",
-      detail: 'Telegram reported "Connection refused"',
-    };
+    serveWebhook(currentWebhook, "Connection refused");
 
     const result = await deliveryCheck();
     expect(result.passed).toBe(false);
-    expect(result.message).toBe(health.detail);
+    expect(result.message).toContain("Connection refused");
   });
 
   test("fails when Telegram holds a webhook this deployment did not register", async () => {
     // The case last_error_date cannot see: on a quiet channel a stale tunnel
     // address or another deployment's callback never produces a delivery
     // error, so before the URL comparison this read as healthy.
-    health = {
-      status: "url_mismatch",
-      detail: "Telegram is registered at a different address",
-      registeredUrl: "https://stale.example/webhooks/telegram",
-      expectedUrl: "https://current.example/webhooks/telegram",
-    };
+    serveWebhook("https://stale.example/webhooks/telegram");
 
     const result = await deliveryCheck();
     expect(result.passed).toBe(false);
-    expect(result.message).toBe(health.detail);
+    expect(result.message).toContain("different address");
   });
 
   // The three indeterminate statuses. Each must satisfy BOTH halves: no fault
@@ -1176,15 +1181,17 @@ describe("telegram remote probe (webhook delivery)", () => {
   // never established it). Asserting only `passed` would let a regression that
   // drops `indeterminate` through, which is exactly the false-success this
   // contract exists to prevent.
-  const indeterminateCases = [
-    ["skipped", "no bot token stored"],
-    ["unknown", "could not reach Telegram"],
-    ["unverified", "no record of registering this webhook"],
-  ] as const;
-
-  for (const [status, detail] of indeterminateCases) {
-    test(`${status} is indeterminate: no fault reported, but not proof of delivery`, async () => {
-      health = { status, detail };
+  for (const status of ["skipped", "unknown", "unverified"]) {
+    test(status + " is indeterminate", async () => {
+      if (status !== "skipped") {
+        serveWebhook(currentWebhook);
+      }
+      if (status === "unknown") {
+        fetchHandler = () => ({ ok: false, body: {} });
+      }
+      if (status === "unverified") {
+        setConfig("telegram", {});
+      }
 
       const result = await deliveryCheck();
       expect(result.passed).toBe(true);
@@ -1198,7 +1205,6 @@ describe("telegram remote probe (webhook delivery)", () => {
     // workspace with no Telegram credentials at all as half-finished, which is
     // what routes the Channels UI to the "finish setup" prompt instead of the
     // normal setup flow.
-    health = { status: "skipped", detail: "no bot token stored" };
 
     const [snapshot] = await runTelegramRemoteProbe();
     expect(snapshot.setupStatus).toBe("not_configured");
@@ -1208,17 +1214,13 @@ describe("telegram remote probe (webhook delivery)", () => {
   test("a verified healthy result is not marked indeterminate", async () => {
     // Sensitivity check for the cases above: if `indeterminate` were set
     // unconditionally they would pass while proving nothing.
-    health = { status: "healthy", detail: "registered where we set it" };
+    serveWebhook(currentWebhook);
 
     const result = await deliveryCheck();
     expect(result.passed).toBe(true);
     expect(result.indeterminate).toBeFalsy();
   });
 });
-
-mock.module("../telegram/webhook-health.js", () => ({
-  checkTelegramWebhookHealth: async () => health,
-}));
 
 /**
  * The required-scope list in `channel-readiness-service.ts` is a third copy of

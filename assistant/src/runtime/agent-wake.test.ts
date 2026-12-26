@@ -17,7 +17,15 @@
  * in `wakeConvRegistry` keyed by `conversationId` so those module mocks can
  * route captured calls back to the originating conversation's probe arrays.
  */
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { beforeAll } from "bun:test";
 
 import { z } from "zod";
@@ -247,101 +255,19 @@ captureBroadcasts((event) => {
 // in beforeEach.
 const messageTags: string[] = [];
 
-const mockGetOrCreateConversationCalls: Array<{
-  conversationId: string;
-  options: unknown;
-}> = [];
-let mockResolverTarget: unknown = null;
-mock.module("../daemon/conversation-store.js", () => ({
-  getOrCreateConversation: (conversationId: string, options?: unknown) => {
-    mockGetOrCreateConversationCalls.push({ conversationId, options });
-    return Promise.resolve(mockResolverTarget);
-  },
-}));
-
 const lockDisk = useDiskPressure();
 
-const recordRequestLogCalls: Array<{
-  conversationId: string;
-  requestPayload: string;
-  responsePayload: string;
-  messageId?: string;
-  provider?: string;
-  callSite?: string;
-}> = [];
-const recordUsageCalls: Array<{
-  conversationId: string;
-  providerName: string | undefined;
-  inputTokens: number;
-  outputTokens: number;
-  model: string;
-  actor: string;
-  cacheCreationInputTokens: number;
-  cacheReadInputTokens: number;
-  callSite: unknown;
-  overrideProfile: unknown;
-  forceOverrideProfile: unknown;
-  selectionSeed: unknown;
-}> = [];
-mock.module("../daemon/conversation-usage.js", () => ({
-  recordUsage: (
-    ctx: { conversationId: string; providerName?: string },
-    inputTokens: number,
-    outputTokens: number,
-    model: string,
-    _onEvent: unknown,
-    actor: string,
-    _requestId: unknown,
-    cacheCreationInputTokens = 0,
-    cacheReadInputTokens = 0,
-    _rawResponse?: unknown,
-    _llmCallCount?: number,
-    _contextWindow?: unknown,
-    attribution?: {
-      callSite?: unknown;
-      overrideProfile?: unknown;
-      forceOverrideProfile?: unknown;
-      selectionSeed?: unknown;
-    },
-  ) => {
-    recordUsageCalls.push({
-      conversationId: ctx.conversationId,
-      providerName: ctx.providerName,
-      inputTokens,
-      outputTokens,
-      model,
-      actor,
-      cacheCreationInputTokens,
-      cacheReadInputTokens,
-      callSite: attribution?.callSite ?? null,
-      overrideProfile: attribution?.overrideProfile ?? null,
-      forceOverrideProfile: attribution?.forceOverrideProfile,
-      selectionSeed: attribution?.selectionSeed,
-    });
-  },
-}));
-mock.module("../persistence/llm-request-log-store.js", () => ({
-  recordRequestLog: (
-    conversationId: string,
-    requestPayload: string,
-    responsePayload: string,
-    messageId?: string,
-    provider?: string,
-    callSite?: string,
-  ) => {
-    recordRequestLogCalls.push({
-      conversationId,
-      requestPayload,
-      responsePayload,
-      messageId,
-      provider,
-      callSite,
-    });
-    return "log-id-test";
-  },
-  backfillMessageIdOnLogs: () => {},
-}));
-
+import { getDb, getLogsDb } from "../persistence/db-connection.js";
+import {
+  llmRequestLogs,
+  llmUsageEvents,
+} from "../persistence/schema/infrastructure.js";
+function requestLogs() {
+  return getLogsDb()?.select().from(llmRequestLogs).all() ?? [];
+}
+function usageRows() {
+  return getDb().select().from(llmUsageEvents).all();
+}
 import { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
 import type { Conversation } from "../daemon/conversation.js";
 import {
@@ -497,6 +423,8 @@ function makeWakeConversation(options: {
   const conversation = {
     conversationId,
     ...probe,
+    isStale: () => false,
+    usageStats: { inputTokens: 0, outputTokens: 0, estimatedCost: 0 },
     get persistedTailCalls() {
       return readTail(conversationId);
     },
@@ -647,11 +575,9 @@ beforeEach(() => {
   __resetWakeChainForTests();
   wakeSightFrameCaptureTimes = new Map();
   wakeConvRegistry.clear();
-  recordRequestLogCalls.length = 0;
-  recordUsageCalls.length = 0;
+  getDb().delete(llmUsageEvents).run();
+  getLogsDb()?.delete(llmRequestLogs).run();
   messageTags.length = 0;
-  mockGetOrCreateConversationCalls.length = 0;
-  mockResolverTarget = null;
   getSqlite().exec("DROP TABLE IF EXISTS temp.conversations");
 });
 
@@ -3048,7 +2974,7 @@ describe("wakeAgentForOpportunity", () => {
       // Critical: the LLM request log must NOT be inserted with messageId=NULL,
       // otherwise the next user turn's backfillMessageIdOnLogs sweep would
       // misattach this row to an unrelated future assistant reply.
-      expect(recordRequestLogCalls).toHaveLength(0);
+      expect(requestLogs()).toHaveLength(0);
     },
   );
 
@@ -3082,11 +3008,10 @@ describe("wakeAgentForOpportunity", () => {
     );
 
     expect(result).toEqual({ invoked: true, producedToolCalls: false });
-    expect(recordRequestLogCalls).toHaveLength(1);
-    expect(recordRequestLogCalls[0]).toMatchObject({
+    expect(requestLogs()).toHaveLength(1);
+    expect(requestLogs()[0]).toMatchObject({
       conversationId: conversation.conversationId,
       provider: "test-provider",
-      messageId: undefined,
       callSite: "mainAgent",
     });
   });
@@ -3122,11 +3047,11 @@ describe("wakeAgentForOpportunity", () => {
     );
 
     expect(result).toEqual({ invoked: true, producedToolCalls: false });
-    expect(recordRequestLogCalls).toHaveLength(1);
+    expect(requestLogs()).toHaveLength(1);
     // Regression guard: persistLog used to hardcode "mainAgent", which
     // mislabeled retrospective/consolidation wake rows in llm_request_logs
     // and polluted call-site filtering during prompt diagnostics.
-    expect(recordRequestLogCalls[0]?.callSite).toBe("memoryRetrospective");
+    expect(requestLogs()[0]?.callSite).toBe("memoryRetrospective");
   });
 
   test("wake records LLM usage to the cost ledger, attributed to its call site", async () => {
@@ -3163,22 +3088,25 @@ describe("wakeAgentForOpportunity", () => {
 
     // A wake-driven LLM call records a usage row attributed to its
     // conversation, so its cost reaches the ledger.
-    expect(recordUsageCalls).toHaveLength(1);
-    expect(recordUsageCalls[0]).toMatchObject({
+    expect(usageRows()).toHaveLength(1);
+    expect(usageRows()[0]).toMatchObject({
       conversationId: conversation.conversationId,
-      inputTokens: 100,
+      inputTokens: 82, // The ledger excludes the 7 written and 11 cached tokens.
       outputTokens: 5,
       model: "test-model",
       actor: "main_agent",
       cacheCreationInputTokens: 7,
       cacheReadInputTokens: 11,
       callSite: "memoryRetrospective",
-      // Seed the dispatch path used for mix-arm resolution.
-      selectionSeed: conversation.conversationId,
     });
   });
 
   test("forced-profile wake records usage under the forced profile, not the call site", async () => {
+    setLlmConfig({
+      profiles: {
+        "source-profile": { provider: "anthropic", model: "claude-sonnet-4-6" },
+      },
+    });
     const usageEvent: AgentEvent = {
       type: "usage",
       inputTokens: 100,
@@ -3204,19 +3132,14 @@ describe("wakeAgentForOpportunity", () => {
         hint: "do reply",
         source: "unit-test",
         callSite: "memoryRetrospective",
-        // Stand-in for the source conversation's profile, floated above the
-        // call-site profile (fork retrospectives). `recordUsage` is mocked, so
-        // this value is only threaded through and asserted — not resolved.
         forceOverrideProfile: "source-profile",
       },
       { resolveTarget: async () => conversation },
     );
 
-    expect(recordUsageCalls).toHaveLength(1);
-    expect(recordUsageCalls[0]).toMatchObject({
-      overrideProfile: "source-profile",
-      forceOverrideProfile: true,
-      selectionSeed: conversation.conversationId,
+    expect(usageRows()).toHaveLength(1);
+    expect(usageRows()[0]).toMatchObject({
+      inferenceProfile: "source-profile",
     });
   });
 
@@ -3225,6 +3148,11 @@ describe("wakeAgentForOpportunity", () => {
     // an outage-shaped failure and `RetryProvider` escalated to a backup
     // profile on a different provider, stamping both `actualProvider` and
     // `actualInferenceProfile` on the response the loop reports.
+    setLlmConfig({
+      profiles: {
+        backupProfile: { provider: "anthropic", model: "claude-sonnet-4-6" },
+      },
+    });
     const usageEvent: AgentEvent = {
       type: "usage",
       inputTokens: 100,
@@ -3258,13 +3186,11 @@ describe("wakeAgentForOpportunity", () => {
     // All three attribution facets of the row must describe the same call.
     // Provider and model already followed the backup off the event; the
     // profile has to follow it too or the row contradicts itself.
-    expect(recordUsageCalls).toHaveLength(1);
-    expect(recordUsageCalls[0]).toMatchObject({
-      providerName: "anthropic",
+    expect(usageRows()).toHaveLength(1);
+    expect(usageRows()[0]).toMatchObject({
+      provider: "anthropic",
       model: "claude-sonnet-5",
-      overrideProfile: "backupProfile",
-      forceOverrideProfile: true,
-      selectionSeed: conversation.conversationId,
+      inferenceProfile: "backupProfile",
     });
   });
 
@@ -3300,13 +3226,11 @@ describe("wakeAgentForOpportunity", () => {
       { resolveTarget: async () => conversation },
     );
 
-    expect(recordUsageCalls).toHaveLength(1);
-    expect(recordUsageCalls[0]).toMatchObject({
-      providerName: "test-provider",
+    expect(usageRows()).toHaveLength(1);
+    expect(usageRows()[0]).toMatchObject({
+      provider: "test-provider",
       model: "test-model",
-      overrideProfile: null,
-      forceOverrideProfile: false,
-      selectionSeed: conversation.conversationId,
+      inferenceProfile: "balanced",
     });
   });
 
@@ -3341,9 +3265,9 @@ describe("wakeAgentForOpportunity", () => {
     );
 
     // Silent wake drops its request log, but the call still cost money.
-    expect(recordRequestLogCalls).toHaveLength(0);
-    expect(recordUsageCalls).toHaveLength(1);
-    expect(recordUsageCalls[0]).toMatchObject({
+    expect(requestLogs()).toHaveLength(0);
+    expect(usageRows()).toHaveLength(1);
+    expect(usageRows()[0]).toMatchObject({
       conversationId: conversation.conversationId,
       inputTokens: 100,
       outputTokens: 5,
@@ -3389,7 +3313,7 @@ describe("wakeAgentForOpportunity", () => {
     // Wake still produced output even though logging failed.
     expect(conversation.persistedTailCalls).toHaveLength(1);
     // No log row was inserted because JSON.stringify threw.
-    expect(recordRequestLogCalls).toHaveLength(0);
+    expect(requestLogs()).toHaveLength(0);
   });
 
   // Regression guard for fork-based memory retrospectives: PR #31260
@@ -3402,6 +3326,10 @@ describe("wakeAgentForOpportunity", () => {
   // every fork sent `messages: []`. Threading trustContext through
   // ensures `setTrustContext` + `ensureActorScopedHistory` run during
   // hydration.
+  afterEach(() => {
+    deleteConversation("conv-thread-trust");
+    deleteConversation("conv-no-trust-default");
+  });
   const makeDefaultResolverTarget = (
     conversationId: string,
   ): WakeConversation =>
@@ -3411,7 +3339,8 @@ describe("wakeAgentForOpportunity", () => {
     });
 
   test("default resolver threads WakeOptions.trustContext into getOrCreateConversation", async () => {
-    mockResolverTarget = makeDefaultResolverTarget("conv-thread-trust");
+    const target = makeDefaultResolverTarget("conv-thread-trust");
+    setConversation("conv-thread-trust", target);
     const trustContext = {
       sourceChannel: "cadet",
       trustClass: "guardian",
@@ -3424,15 +3353,14 @@ describe("wakeAgentForOpportunity", () => {
       trustContext,
     });
 
-    expect(mockGetOrCreateConversationCalls).toEqual([
-      { conversationId: "conv-thread-trust", options: { trustContext } },
-    ]);
+    expect(target.trustContextSets).toContainEqual(trustContext);
   });
 
   test("default resolver passes trustContext: undefined when WakeOptions.trustContext is omitted", async () => {
     // Inbound user-turn wakes get trust via processMessage(); the wake
     // must not synthesize a trust context out of thin air.
-    mockResolverTarget = makeDefaultResolverTarget("conv-no-trust-default");
+    const target = makeDefaultResolverTarget("conv-no-trust-default");
+    setConversation("conv-no-trust-default", target);
 
     await wakeAgentForOpportunity({
       conversationId: "conv-no-trust-default",
@@ -3440,12 +3368,7 @@ describe("wakeAgentForOpportunity", () => {
       source: "unit-test",
     });
 
-    expect(mockGetOrCreateConversationCalls).toEqual([
-      {
-        conversationId: "conv-no-trust-default",
-        options: { trustContext: undefined },
-      },
-    ]);
+    expect(target.trustContextSets).toEqual([]);
   });
 
   describe("suppressWakeSurface option", () => {

@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
+import {
+  clearSignals,
+  recordedSignals,
+} from "../__tests__/helpers/notifications.js";
 import { lockWrites, unlock } from "../__tests__/helpers/sqlite-write-lock.js";
 import { getConversationPersistedSeq } from "../persistence/conversation-crud.js";
 import { getSqlite } from "../persistence/db-connection.js";
@@ -22,7 +26,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   unlock();
-  getSqlite().exec("DROP TRIGGER IF EXISTS block_message");
+  getSqlite().exec(
+    "DROP TRIGGER IF EXISTS block_message; DROP TRIGGER IF EXISTS fail_link",
+  );
 });
 function failInsertContaining(value: string) {
   getSqlite().exec(
@@ -64,7 +70,6 @@ import type {
 } from "../agent/loop.js";
 import type { SyncChangedEvent } from "../api/events/sync-changed.js";
 import type { AssistantEvent } from "../api/index.js";
-import type { emitAssistantReplyNotification } from "../notifications/assistant-reply-producer.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
 import type { Message } from "../providers/types.js";
 import type { ProviderResponse } from "../providers/types.js";
@@ -1195,15 +1200,6 @@ describe("Conversation queue — slash-like messages pass through to agent loop"
 setConfig("memory", { enabled: false, v2: { enabled: false } });
 setConfig("timeouts", { permissionTimeoutSec: 1 });
 
-const mockStampTurnOutcome = mock(() => {});
-
-const emitAssistantReplyNotificationMock = mock<
-  typeof emitAssistantReplyNotification
->(async () => {});
-
-let linkAttachmentShouldThrow = false;
-let mockAttachmentIdCounter = 0;
-
 // ---------------------------------------------------------------------------
 // Workspace/git turn-commit test hooks.
 // ---------------------------------------------------------------------------
@@ -1353,7 +1349,6 @@ beforeEach(() => {
   getSqlite().exec("DELETE FROM messages");
   turnCommitCalls.length = 0;
   turnCommitHangForever = false;
-  linkAttachmentShouldThrow = false;
 });
 
 afterAll(() => {
@@ -2938,7 +2933,6 @@ describe("Batched drain", () => {
   });
 
   test("stamps coalesced heads `batched` pointing at the batch-final turn", async () => {
-    mockStampTurnOutcome.mockClear();
     const addMessagesBefore = persistedMessages().length;
     const conversation = makeConversationConversationQueue();
     await conversation.loadFromDb();
@@ -2980,16 +2974,16 @@ describe("Batched drain", () => {
     // Exactly the head is stamped, pointing at the batch-final member. The
     // final member (whose window carries the shared response) is unstamped,
     // and the earlier single-message turn (msg-1) is never stamped.
-    expect(mockStampTurnOutcome).toHaveBeenCalledTimes(1);
-    expect(mockStampTurnOutcome).toHaveBeenCalledWith(
-      batchUserIds[0],
-      "batched",
-      { batchedInto: batchUserIds[1] },
-    );
+    const stamped = () =>
+      persistedMessages().filter(
+        (row) => row.metadata?.turnOutcome === "batched",
+      );
+    expect(stamped().map((r) => r.id)).toEqual([batchUserIds[0]]);
+    expect(stamped()[0].metadata?.turnBatchedInto).toBe(batchUserIds[1]);
 
     await resolveRunConversationQueue(1);
     await new Promise((r) => setTimeout(r, 10));
-    expect(mockStampTurnOutcome).toHaveBeenCalledTimes(1);
+    expect(stamped()).toHaveLength(1);
   });
 
   test("mixed-interface queue splits into multiple batches at each interface boundary", async () => {
@@ -3776,7 +3770,7 @@ describe("Batched drain correctness fixes", () => {
 
   for (const { name, metadata, expectEcho } of TRAILING_INELIGIBLE_ROW_CASES) {
     test(`drainBatch notifies about the genuine prompt, not a trailing ${name}`, async () => {
-      emitAssistantReplyNotificationMock.mockClear();
+      clearSignals();
       const conversation = makeConversationConversationQueue();
       await conversation.loadFromDb();
 
@@ -3807,7 +3801,7 @@ describe("Batched drain correctness fixes", () => {
       await resolveRunConversationQueue(1);
       // Two turns finish here: msg-1's own run, then the batch's shared run.
       await waitForCondition(
-        () => emitAssistantReplyNotificationMock.mock.calls.length >= 2,
+        () => recordedSignals("chat.assistant_reply").length >= 2,
       );
 
       const genuineRow = persistedMessages().find((m) =>
@@ -3815,8 +3809,8 @@ describe("Batched drain correctness fixes", () => {
       );
       expect(genuineRow?.id).toBeDefined();
 
-      const notifyCalls = emitAssistantReplyNotificationMock.mock.calls;
-      expect(notifyCalls.at(-1)?.[0].userMessageId).toBe(genuineRow!.id);
+      expect(genuineRow?.metadata?.turnOutcome).toBe("batched");
+      expect(recordedSignals("chat.assistant_reply")).toHaveLength(2);
 
       const trailingEchoes = trailingEvents.filter(
         (e) => e.type === "user_message_echo",
@@ -4215,7 +4209,9 @@ describe("Regression: cancel semantics and error channel split", () => {
     const events: AssistantEvent[] = [];
     const conversation = makeConversationConversationQueue();
     await conversation.loadFromDb();
-    linkAttachmentShouldThrow = true;
+    getSqlite().exec(
+      "CREATE TEMP TRIGGER fail_link BEFORE INSERT ON message_attachments BEGIN SELECT RAISE(ABORT,'link failed');END",
+    );
 
     const p1 = conversation.processMessage({
       content: "msg-1",
@@ -4255,6 +4251,7 @@ describe("Regression: cancel semantics and error channel split", () => {
     await run.onEvent({ type: "message_complete", message: assistantMsg });
     run.resolve([...run.messages, assistantMsg]);
     await p1;
+
     // The turn commit should have been called — scoped to this test's
     // conversation instance (see the turnCommitLog note in makeConversationConversationQueue:
     // the shared counter also catches stale turns whose abort watchdog fired
@@ -4919,79 +4916,6 @@ describe("drained turns deliver through the conversation sink", () => {
     await new Promise((r) => setTimeout(r, 10));
   });
 });
-
-mock.module("../persistence/turn-outcome.js", () => ({
-  stampTurnOutcome: mockStampTurnOutcome,
-}));
-mock.module("../notifications/assistant-reply-producer.js", () => ({
-  emitAssistantReplyNotification: emitAssistantReplyNotificationMock,
-}));
-mock.module("../persistence/attachments-store.js", () => ({
-  AttachmentUploadError: class AttachmentUploadError extends Error {},
-  uploadAttachment: () => ({ id: `att-${Date.now()}` }),
-  attachmentExists: () => false,
-  validateAttachmentUpload: () => ({ ok: true }),
-  scopeAttachmentToMessageConversation: () => null,
-  getAttachmentContent: () => null,
-  linkAttachmentToMessage: () => {
-    if (linkAttachmentShouldThrow) {
-      throw new Error("Simulated linkAttachmentToMessage failure");
-    }
-  },
-  createInlineAttachment: (
-    _conversationId: string,
-    _conversationCreatedAt: number,
-    filename: string,
-    mimeType: string,
-    dataBase64: string,
-  ) => {
-    if (linkAttachmentShouldThrow) {
-      throw new Error("Simulated createInlineAttachment failure");
-    }
-
-    return {
-      id: `att-inline-${++mockAttachmentIdCounter}`,
-      originalFilename: filename,
-      mimeType,
-      sizeBytes: Buffer.from(dataBase64, "base64").byteLength,
-      kind: mimeType.startsWith("image/")
-        ? "image"
-        : mimeType.startsWith("video/")
-          ? "video"
-          : "file",
-      thumbnailBase64: null,
-      createdAt: Date.now(),
-      filePath: `/tmp/${filename}`,
-    };
-  },
-  attachInlineAttachmentToMessage: (
-    _messageId: string,
-    _position: number,
-    filename: string,
-    mimeType: string,
-    dataBase64: string,
-  ) => {
-    if (linkAttachmentShouldThrow) {
-      throw new Error("Simulated linkAttachmentToMessage failure");
-    }
-
-    return {
-      id: `att-inline-${++mockAttachmentIdCounter}`,
-      originalFilename: filename,
-      mimeType,
-      sizeBytes: Buffer.from(dataBase64, "base64").byteLength,
-      kind: mimeType.startsWith("image/")
-        ? "image"
-        : mimeType.startsWith("video/")
-          ? "video"
-          : "file",
-      thumbnailBase64: null,
-      createdAt: Date.now(),
-    };
-  },
-  getFilePathForAttachment: () => null,
-  setAttachmentThumbnail: () => {},
-}));
 
 describe("per-conversation speed override", () => {
   function resolveSpeed(

@@ -10,8 +10,7 @@ import { initializeDb } from "../persistence/db-init.js";
 
 await initializeDb();
 
-import { mock } from "bun:test";
-import { beforeEach } from "bun:test";
+import { afterEach, beforeEach } from "bun:test";
 import { beforeAll } from "bun:test";
 import { it } from "bun:test";
 
@@ -26,6 +25,10 @@ import {
 } from "../persistence/conversation-crud.js";
 import { getDb } from "../persistence/db-connection.js";
 import { getRequestLogsByConversationId } from "../persistence/llm-request-log-store.js";
+import {
+  createContextWindowManager,
+  disposeContextWindowManager,
+} from "../plugins/defaults/compaction/manager-store.js";
 import { ContextWindowManager } from "../plugins/defaults/compaction/window-manager.js";
 import type { Message, Provider } from "../providers/types.js";
 import type { ContentBlock } from "../providers/types.js";
@@ -129,200 +132,66 @@ Alice asked to dedupe a list. Earlier setup is complete.
   });
 });
 
-/**
- * Tests for the default compaction plugin (`defaultCompact`).
- *
- * The agent loop calls {@link defaultCompact} directly with a
- * {@link CompactionContext} rather than routing through a middleware pipeline.
- * These tests assert that the default implementation resolves the
- * conversation's {@link ContextWindowManager} from the compaction store and
- * forwards the request's conversational options verbatim. The orchestrator
- * integration path (conversation-agent-loop) is exercised by
- * `conversation-agent-loop-overflow.test.ts`.
- */
+/** Exercise the public compaction entry point with a registered manager and a scripted provider. */
 
-// `defaultCompact` resolves the manager from the per-conversation compaction
-// store. Register each test's canned stub in a map the mocked store reads from.
-const fakeContextWindowManagers = new Map<string, unknown>();
-
-const { defaultCompact } =
-  await import("../plugins/defaults/compaction/compact.js");
-
-type ContextWindowResultShape = {
-  compacted: boolean;
-  summaryText: string;
-  messages: Message[];
-  previousEstimatedInputTokens: number;
-  estimatedInputTokens: number;
-  maxInputTokens: number;
-  thresholdTokens: number;
-  compactedMessages: number;
-  compactedPersistedMessages: number;
-  summaryCalls: number;
-  summaryInputTokens: number;
-  summaryOutputTokens: number;
-  summaryModel: string;
-  reason?: string;
-};
-
-function makeResult(
-  overrides: Partial<ContextWindowResultShape> = {},
-): ContextWindowResultShape {
-  return {
-    compacted: true,
-    summaryText: "default-summary",
-    messages: [],
-    previousEstimatedInputTokens: 1000,
-    estimatedInputTokens: 100,
-    maxInputTokens: 100000,
-    thresholdTokens: 80000,
-    compactedMessages: 3,
-    compactedPersistedMessages: 3,
-    summaryCalls: 1,
-    summaryInputTokens: 500,
-    summaryOutputTokens: 120,
-    summaryModel: "default-model",
-    ...overrides,
-  };
-}
-
-/** Register a stub manager under a conversation id and return its recorder. */
-function registerManager(
-  conversationId: string,
-  result: ContextWindowResultShape,
-) {
-  const observed: {
-    messages: unknown;
-    signal: unknown;
-    options: unknown;
-  }[] = [];
-  fakeContextWindowManagers.set(conversationId, {
-    maybeCompact: async (
-      messages: unknown,
-      signal: unknown,
-      options: unknown,
-    ) => {
-      observed.push({ messages, signal, options });
-      return result;
-    },
-  });
-  return observed;
-}
-
+import { defaultCompact } from "../plugins/defaults/compaction/compact.js";
 describe("defaultCompact", () => {
-  test("delegates to the manager and returns its result unchanged", async () => {
-    // GIVEN a manager whose maybeCompact records its arguments
-    const expected = makeResult({
-      summaryText: "manager-summary",
-      compactedMessages: 7,
+  const conversationId = "conv-delegates";
+  const counter = { calls: 0 };
+  beforeEach(() => {
+    counter.calls = 0;
+    createContextWindowManager({
+      conversationId,
+      provider: makeSummaryProvider(counter),
+      config: makeConfig(),
     });
-    const observed = registerManager("conv-delegates", expected);
-    const messages: Message[] = [
-      { role: "user", content: [{ type: "text", text: "hi" }] },
-    ];
-    const signal = new AbortController().signal;
-
-    // WHEN defaultCompact runs with those messages and a signal
+  });
+  afterEach(() => disposeContextWindowManager(conversationId));
+  test("returns the original messages when below the threshold", async () => {
+    const messages = [userText("hi")];
+    const result = await defaultCompact({ conversationId, messages });
+    expect(result.messages).toEqual(messages);
+    expect(result.compacted).toBe(false);
+    expect(counter.calls).toBe(0);
+  });
+  test("force bypasses the threshold and preserves the supplied estimate", async () => {
     const result = await defaultCompact({
-      conversationId: "conv-delegates",
+      conversationId,
+      messages: makeLongMessages(12),
+      force: true,
+      precomputedEstimate: 1234,
+      minKeepRecentUserTurns: 0,
+      actorTrustClass: "guardian",
+      overrideProfile: "fast-profile",
+    });
+    expect(result.previousEstimatedInputTokens).toBe(1234);
+    expect(result.compacted).toBe(true);
+    expect(counter.calls).toBeGreaterThan(0);
+  });
+  test("a fixed boundary preserves the requested tail", async () => {
+    const messages = makeLongMessages(8);
+    const result = await defaultCompact({
+      conversationId,
       messages,
-      signal,
-    });
-
-    // THEN the manager saw the same messages and signal
-    expect(observed).toHaveLength(1);
-    expect(observed[0]!.messages).toBe(messages);
-    expect(observed[0]!.signal).toBe(signal);
-
-    // AND the returned result is the manager's object, unmodified
-    expect(result).toBe(expected);
-    expect(result.summaryText).toBe("manager-summary");
-    expect(result.compactedMessages).toBe(7);
-  });
-
-  test("forwards the request's compaction options to the manager", async () => {
-    // GIVEN a manager and a fully-populated compaction context
-    const observed = registerManager("conv-options", makeResult());
-
-    // WHEN defaultCompact runs with force/profile/trust options
-    await defaultCompact({
-      conversationId: "conv-options",
-      messages: [],
-      force: true,
-      overrideProfile: "fast-profile",
-      precomputedEstimate: 1234,
-      minKeepRecentUserTurns: 0,
-      actorTrustClass: "guardian",
-    });
-
-    // THEN the manager received exactly those options, and the conversation id,
-    // messages, and signal are not leaked into the options bag
-    expect(observed).toHaveLength(1);
-    expect(observed[0]!.options).toEqual({
-      force: true,
-      overrideProfile: "fast-profile",
-      precomputedEstimate: 1234,
-      minKeepRecentUserTurns: 0,
-      actorTrustClass: "guardian",
-    });
-  });
-
-  test("forwards fixedTailStartIndex to the manager", async () => {
-    // GIVEN a manager and a fixed-boundary compaction context
-    const observed = registerManager("conv-fixed", makeResult());
-
-    // WHEN defaultCompact runs with a fixed tail boundary
-    await defaultCompact({
-      conversationId: "conv-fixed",
-      messages: [],
       force: true,
       fixedTailStartIndex: 4,
     });
-
-    // THEN the manager received the boundary in its options bag
-    expect(observed).toHaveLength(1);
-    expect(observed[0]!.options).toEqual({
-      force: true,
-      fixedTailStartIndex: 4,
-    });
+    expect(result.compactedMessages).toBe(4);
+    expect(result.messages.slice(-12)).toEqual(messages.slice(4));
   });
-
   test("rejects overflowSignal combined with fixedTailStartIndex", async () => {
-    // GIVEN a manager that records any compaction entry point
-    const calls: string[] = [];
-    fakeContextWindowManagers.set("conv-conflict", {
-      maybeCompact: async () => {
-        calls.push("maybeCompact");
-        return makeResult();
-      },
-      recoverContextOverflow: async () => {
-        calls.push("recoverContextOverflow");
-        return makeResult();
-      },
-    });
-
-    // WHEN defaultCompact runs with both an overflow signal and a fixed boundary
     // THEN the request is rejected before reaching the manager
     await expect(
       defaultCompact({
-        conversationId: "conv-conflict",
+        conversationId,
         messages: [],
         overflowSignal: { actualTokens: 250_000, isInteractive: true },
         fixedTailStartIndex: 4,
       }),
     ).rejects.toThrow(/mutually exclusive/);
-    expect(calls).toEqual([]);
+    expect(counter.calls).toBe(0);
   });
 });
-
-mock.module("../plugins/defaults/compaction/manager-store.js", () => ({
-  createContextWindowManager: () => undefined,
-  getContextWindowManager: (conversationId: string) =>
-    fakeContextWindowManagers.get(conversationId),
-  disposeContextWindowManager: (conversationId: string) => {
-    fakeContextWindowManagers.delete(conversationId);
-  },
-}));
 
 /**
  * Tests that successful compaction LLM calls land an `llm_request_logs`

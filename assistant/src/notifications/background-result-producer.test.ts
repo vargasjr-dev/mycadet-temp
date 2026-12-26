@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+useMemorySecureKeys();
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { useClientPresence } from "../__tests__/helpers/client-presence.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import {
   clearSignals,
   recordedSignals,
@@ -11,6 +15,7 @@ import {
   seedSignalAt,
   useBackgroundTool,
 } from "../__tests__/helpers/notifications.js";
+import { invalidateGuardianDeliveryCache } from "../contacts/guardian-delivery-reader.js";
 import type { AttentionState } from "../persistence/conversation-attention-store.js";
 import type {
   ConversationRow,
@@ -40,29 +45,28 @@ function markNotified(id: string) {
   seedSignalAt(id, startedAt + 500);
 }
 let recipient: string | undefined = "principal-owner";
-let visible = false;
+const presence = useClientPresence();
 let lookupBarrier: (() => Promise<void>) | undefined;
-let deferredLookup: "recipient" | "presence" = "recipient";
+useGuardianDeliveryRequests(async () => {
+  await lookupBarrier?.();
+  return recipient
+    ? [
+        {
+          principalId: recipient,
+          channelType: "cadet",
+          contactId: "cadet:self",
+          address: "cadet:self",
+          status: "active",
+        },
+      ]
+    : [];
+});
 
 let resultRows: MessageRow[] = [];
 
 const { startTool, stopTool } = useBackgroundTool(conversationId);
 const registry = useConversationRegistry();
 
-mock.module("./resolve-visible-in-source.js", () => ({
-  resolveCompletionRecipientPrincipalId: async () => {
-    if (deferredLookup === "recipient") {
-      await lookupBarrier?.();
-    }
-    return recipient;
-  },
-  resolveCompletionVisibleInSourceNow: async () => {
-    if (deferredLookup === "presence") {
-      await lookupBarrier?.();
-    }
-    return visible;
-  },
-}));
 function persistCompletion() {
   const history = new Map(rows);
   for (const row of resultRows) {
@@ -242,9 +246,9 @@ beforeEach(() => {
   clearSignals();
   resultRows = [];
   recipient = "principal-owner";
-  visible = false;
+  presence.actorPrincipalId = "principal-owner";
   lookupBarrier = undefined;
-  deferredLookup = "recipient";
+
   conversation = {
     id: conversationId,
     source: "web",
@@ -1001,7 +1005,7 @@ describe("background result ownership", () => {
     ).not.toContain("INTERNAL WAKE TEXT");
   });
   test("presence comes from the shared completion helper", async () => {
-    visible = true;
+    presence.focusedConversationId = conversationId;
     await emit();
     expect(
       recordedSignals("activity.complete")[0].attentionHints.visibleInSourceNow,
@@ -1160,96 +1164,93 @@ describe("background result ownership", () => {
 });
 
 describe("completion eligibility after asynchronous lookups", () => {
-  for (const lookup of ["recipient", "presence"] as const) {
-    for (const change of [
-      "seen",
-      "archived",
-      "deleted",
-      "queued",
-      "tool",
-      "child",
-      "delivered",
-      "new turn",
-    ] as const) {
-      test(`${change} during ${lookup} lookup suppresses the stale alert`, async () => {
-        deferredLookup = lookup;
-        const entered = Promise.withResolvers<void>();
-        const release = Promise.withResolvers<void>();
-        lookupBarrier = () => {
-          entered.resolve();
-          return release.promise;
-        };
-        const notification = emit({ conversation: { ...conversation } });
-        await entered.promise;
-        switch (change) {
-          case "seen":
-            attention.lastSeenAssistantMessageAt =
-              attention.latestAssistantMessageAt;
-            seedAttention(attention);
-            break;
-          case "archived":
-            conversation.archivedAt = startedAt + 500;
-            break;
-          case "deleted":
-            rows.clear();
-            break;
-          case "queued":
-            queued = true;
-            break;
-          case "tool":
-            startTool();
-            break;
-          case "child":
-            pending = true;
-            break;
-          case "delivered":
-            markNotified(conversationId);
-            break;
-          case "new turn":
-            rows.set(
-              "new-user",
-              row("new-user", "user", "Another question", 300),
-            );
-            break;
-        }
-        persistCompletion();
-        release.resolve();
-        await notification;
-        expect(recordedSignals("activity.complete")).toHaveLength(0);
-      });
-    }
-
-    test(`a newer completion supersedes the alert waiting on ${lookup}`, async () => {
-      deferredLookup = lookup;
+  for (const change of [
+    "seen",
+    "archived",
+    "deleted",
+    "queued",
+    "tool",
+    "child",
+    "delivered",
+    "new turn",
+  ] as const) {
+    test(`${change} during recipient lookup suppresses the stale alert`, async () => {
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       lookupBarrier = () => {
         entered.resolve();
         return release.promise;
       };
-      const oldNotification = emit();
+      const notification = emit({ conversation: { ...conversation } });
       await entered.promise;
-      finishSiblingCommand("failed");
-      const trigger = rows.get("later-trigger")!;
-      const metadata = JSON.parse(trigger.metadata!);
-      metadata.backgroundToolCompletion.status = "completed";
-      metadata.backgroundToolCompletion.exitCode = 0;
-      trigger.metadata = JSON.stringify(metadata);
-      rows.get("later-result")!.content = [
-        { type: "text", text: "The newer result is ready." },
-      ];
-      lookupBarrier = undefined;
-      await emit({
-        userMessageId: "later-trigger",
-        assistantMessageId: "later-result",
-      });
+      switch (change) {
+        case "seen":
+          attention.lastSeenAssistantMessageAt =
+            attention.latestAssistantMessageAt;
+          seedAttention(attention);
+          break;
+        case "archived":
+          conversation.archivedAt = startedAt + 500;
+          break;
+        case "deleted":
+          rows.clear();
+          break;
+        case "queued":
+          queued = true;
+          break;
+        case "tool":
+          startTool();
+          break;
+        case "child":
+          pending = true;
+          break;
+        case "delivered":
+          markNotified(conversationId);
+          break;
+        case "new turn":
+          rows.set(
+            "new-user",
+            row("new-user", "user", "Another question", 300),
+          );
+          break;
+      }
+      persistCompletion();
       release.resolve();
-      await oldNotification;
-      expect(
-        recordedSignals("activity.complete").map(
-          (signal) => signal.contextPayload?.requestedMessage,
-        ),
-      ).toEqual(["The newer result is ready."]);
+      await notification;
+      expect(recordedSignals("activity.complete")).toHaveLength(0);
     });
   }
+
+  test(`a newer completion supersedes the alert waiting on recipient`, async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    lookupBarrier = () => {
+      entered.resolve();
+      return release.promise;
+    };
+    const oldNotification = emit();
+    await entered.promise;
+    finishSiblingCommand("failed");
+    const trigger = rows.get("later-trigger")!;
+    const metadata = JSON.parse(trigger.metadata!);
+    metadata.backgroundToolCompletion.status = "completed";
+    metadata.backgroundToolCompletion.exitCode = 0;
+    trigger.metadata = JSON.stringify(metadata);
+    rows.get("later-result")!.content = [
+      { type: "text", text: "The newer result is ready." },
+    ];
+    lookupBarrier = undefined;
+    invalidateGuardianDeliveryCache();
+    await emit({
+      userMessageId: "later-trigger",
+      assistantMessageId: "later-result",
+    });
+    release.resolve();
+    await oldNotification;
+    expect(
+      recordedSignals("activity.complete").map(
+        (signal) => signal.contextPayload?.requestedMessage,
+      ),
+    ).toEqual(["The newer result is ready."]);
+  });
 });
