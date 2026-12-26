@@ -43,9 +43,11 @@ import { recordDeliveredChannelPost } from "./delivered-post-record.js";
 import {
   createDelivery,
   findDeliveryByDecisionAndChannel,
+  type NotificationDeliveryRow,
   updateDeliveryStatus,
 } from "./deliveries-store.js";
 import { resolveDestinations } from "./destination-resolver.js";
+import { isGuardianRequestSignalEvent } from "./guardian-feed-projection.js";
 import {
   buildGuardianRequestCodeInstruction,
   buildQuestionAnswerActions,
@@ -59,16 +61,17 @@ import { nonEmpty, readPayloadString } from "./notification-utils.js";
 import type { RenderedChannelCopy } from "./rendered-channel-copy.js";
 import type { NotificationSignal } from "./signal.js";
 import type { ToolApprovalSourceView } from "./tool-approval-source-view.js";
-import type {
-  ChannelAdapter,
-  ChannelDeliveryObserver,
-  ChannelDeliveryPayload,
-  ChannelDestination,
-  ConversationAction,
-  DeliveryResult,
-  NotificationChannel,
-  NotificationDecision,
-  NotificationDeliveryResult,
+import {
+  type ChannelAdapter,
+  type ChannelDeliveryObserver,
+  type ChannelDeliveryPayload,
+  type ChannelDestination,
+  type ConversationAction,
+  type DeliveryResult,
+  type NotificationChannel,
+  type NotificationDecision,
+  type NotificationDeliveryResult,
+  RETRY_LATER_ERROR_CODE,
 } from "./types.js";
 
 const log = getLogger("notif-broadcaster");
@@ -294,6 +297,28 @@ interface PendingChannelDispatch {
   destinationLabel: string;
   pairing: PairingResult;
   hasPersistedDecision: boolean;
+  isRetry?: boolean;
+}
+
+type DeliverySignal = Pick<
+  NotificationSignal,
+  "signalId" | "sourceEventName" | "attentionHints"
+>;
+
+/**
+ * Whether a failed delivery is worth sending late. Only urgent notifications
+ * are. Anything tied to a guardian request is not: the request may be settled
+ * or expired by then, and its card is tracked by the producer that sent it.
+ */
+export function canRetryNotification(signal: DeliverySignal): boolean {
+  const { urgency } = signal.attentionHints;
+  return (
+    (signal.attentionHints.deadlineAt === undefined ||
+      signal.attentionHints.deadlineAt > Date.now()) &&
+    (urgency === "high" || urgency === "critical") &&
+    signal.sourceEventName !== "guardian.channel_activation" &&
+    !isGuardianRequestSignalEvent(signal.sourceEventName)
+  );
 }
 
 /**
@@ -853,6 +878,50 @@ export class NotificationBroadcaster {
   }
 
   /**
+   * Send a claimed delivery again and record the outcome on its existing row.
+   * `text` replaces the body that was first rendered.
+   */
+  async redeliver(
+    signal: DeliverySignal,
+    delivery: NotificationDeliveryRow,
+    destination: ChannelDestination,
+    text: string,
+  ): Promise<void> {
+    const { channel } = destination;
+    const adapter = this.adapters.get(channel);
+    if (!adapter) {
+      throw new Error(`No adapter for channel: ${channel}`);
+    }
+    await this.sendAndRecord(
+      {
+        adapter,
+        channel,
+        destination,
+        payload: {
+          deliveryId: delivery.id,
+          correlationId: signal.signalId,
+          sourceEventName: signal.sourceEventName,
+          copy: { title: delivery.renderedTitle ?? "", body: text },
+          urgency: signal.attentionHints.urgency,
+        },
+        deliveryId: delivery.id,
+        destinationLabel: destination.endpoint ?? channel,
+        pairing: {
+          conversationId: delivery.conversationId,
+          messageId: null,
+          strategy: "continue_existing_conversation",
+          createdNewConversation: false,
+          conversationFallbackUsed: false,
+        },
+        hasPersistedDecision: true,
+        isRetry: true,
+      },
+      signal,
+      [],
+    );
+  }
+
+  /**
    * Record a channel delivery the adapter just acknowledged as an assistant
    * row in the chat's home conversation, and return that row's id.
    *
@@ -866,7 +935,7 @@ export class NotificationBroadcaster {
    */
   private async recordDeliveredPost(
     dispatch: PendingChannelDispatch,
-    signal: NotificationSignal,
+    signal: DeliverySignal,
     providerMessageId: string | undefined,
   ): Promise<string | undefined> {
     const { channel, destination, payload, pairing } = dispatch;
@@ -907,7 +976,7 @@ export class NotificationBroadcaster {
    */
   private async sendAndRecord(
     dispatch: PendingChannelDispatch,
-    signal: NotificationSignal,
+    signal: DeliverySignal,
     results: NotificationDeliveryResult[],
     observer?: ChannelDeliveryObserver,
   ): Promise<DeliveryResult | null> {
@@ -985,14 +1054,31 @@ export class NotificationBroadcaster {
         );
       } else {
         const status = adapterResult.skipped ? "skipped" : "failed";
+        const retryLater =
+          hasPersistedDecision &&
+          !adapterResult.skipped &&
+          adapterResult.undelivered === true &&
+          canRetryNotification(signal);
         if (hasPersistedDecision) {
-          updateDeliveryStatus(deliveryId, status, {
-            message: adapterResult.error,
-          });
+          updateDeliveryStatus(
+            deliveryId,
+            status,
+            {
+              ...(retryLater ? { code: RETRY_LATER_ERROR_CODE } : {}),
+              message: adapterResult.error,
+            },
+            retryLater && !dispatch.isRetry
+              ? { renderedBody: resolveMessageText(payload) }
+              : undefined,
+          );
         }
         results.push(
           buildDeliveryResult(dispatch, status, {
-            errorMessage: adapterResult.error,
+            // Callers relay this, so it says why not to send it again.
+            errorMessage: retryLater
+              ? `${adapterResult.error} (queued for automatic retry)`
+              : adapterResult.error,
+            ...(retryLater ? { errorCode: RETRY_LATER_ERROR_CODE } : {}),
           }),
         );
       }

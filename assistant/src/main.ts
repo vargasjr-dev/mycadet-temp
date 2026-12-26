@@ -30,6 +30,7 @@ import { startCliIpcServer } from "./ipc/assistant-server.js";
 import { startLiveVoiceManager } from "./live-voice/live-voice-manager.js";
 import { startConfiguredMcpServers } from "./mcp/startup.js";
 import { startMonitoring } from "./monitoring/control.js";
+import { startNotificationRetrySweep } from "./notifications/delivery-retry.js";
 import { startEmbeddingRuntimeManager } from "./persistence/embeddings/embedding-backend.js";
 import { startLexicalBackfillOnUpgrade } from "./persistence/job-handlers/message-lexical-backfill.js";
 import { initializeProviders } from "./providers/registry.js";
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
     startResumeConversations,
     startWatcherEngine,
     startChannelRetrySweep,
+    startNotificationRetrySweep,
     startEmbeddingRuntimeManager,
   ];
 

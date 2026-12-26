@@ -21,6 +21,7 @@
 import type { OAuthConnection } from "../../../oauth/connection.js";
 import { getLogger } from "../../../util/logger.js";
 import { MAX_RETRY_AFTER_MS, parseRetryAfterMs } from "../../../util/retry.js";
+import { isConnectFailure, ProviderUnavailableError } from "../retry-policy.js";
 import { slackApiResponseSchema } from "./response-schemas.js";
 import type { SlackApiResponse } from "./types.js";
 
@@ -91,10 +92,12 @@ export class SlackApiError extends Error {
   readonly slackError: string;
   readonly category: SlackErrorCategory;
   readonly status: number;
+  /** True when Slack cannot have acted on the request, on any attempt. */
+  readonly refused: boolean;
 
   constructor(
     slackError: string | undefined,
-    opts: { status?: number; message?: string } = {},
+    opts: { status?: number; message?: string; refused?: boolean } = {},
   ) {
     const code = slackError ?? "unknown_error";
     super(opts.message ?? `Slack API error: ${code}`);
@@ -102,6 +105,7 @@ export class SlackApiError extends Error {
     this.slackError = code;
     this.category = classifySlackError(slackError);
     this.status = opts.status ?? deriveStatus(this.category);
+    this.refused = opts.refused ?? false;
   }
 }
 
@@ -193,14 +197,25 @@ export async function rawSlackRequest(
   opts: SlackRequestOptions = {},
 ): Promise<SlackApiResponse> {
   const { url, init } = buildRequest(token, method, opts);
+  let refused = true;
 
   for (let attempt = 0; attempt <= MAX_RATE_LIMIT_RETRIES; attempt++) {
-    const resp = await fetch(url, init);
+    const resp = await fetch(url, init).catch((err: unknown) => {
+      // A later connection failure cannot undo an earlier ambiguous write.
+      if (!refused && isConnectFailure(err)) {
+        throw new ProviderUnavailableError(
+          "Slack connection failed after a server error",
+          false,
+        );
+      }
+      throw err;
+    });
 
     if (resp.status === 429) {
       if (attempt >= MAX_RATE_LIMIT_RETRIES) {
         throw new SlackApiError("rate_limited", {
           status: 429,
+          refused,
           message: "Slack API rate limited",
         });
       }
@@ -211,6 +226,7 @@ export async function rawSlackRequest(
     }
 
     if (resp.status >= 500) {
+      refused = false;
       if (attempt >= MAX_RATE_LIMIT_RETRIES) {
         throw new SlackApiError(`http_${resp.status}`, {
           status: resp.status,
@@ -307,6 +323,7 @@ async function connectionSlackRequest(
       if (attempt >= MAX_RATE_LIMIT_RETRIES) {
         throw new SlackApiError("rate_limited", {
           status: 429,
+          refused: true,
           message: "Slack API rate limited",
         });
       }

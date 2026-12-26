@@ -6,14 +6,20 @@
  * (decision, channel, destination) are tracked via the `attempt` counter.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 
 import { getDb } from "../persistence/db-connection.js";
 import { rawChanges } from "../persistence/raw-query.js";
-import { notificationDeliveries } from "../persistence/schema/notifications.js";
-import type {
-  NotificationChannel,
-  NotificationDeliveryStatus,
+import {
+  notificationDecisions,
+  notificationDeliveries,
+  notificationEvents,
+} from "../persistence/schema/notifications.js";
+import type { NotificationEventRow } from "./events-store.js";
+import {
+  type NotificationChannel,
+  type NotificationDeliveryStatus,
+  RETRY_LATER_ERROR_CODE,
 } from "./types.js";
 
 export interface NotificationDeliveryRow {
@@ -141,7 +147,11 @@ export function updateDeliveryStatus(
   id: string,
   status: NotificationDeliveryStatus,
   error?: { code?: string; message?: string },
-  patch?: { messageId?: string; canonicalMessageId?: string },
+  patch?: {
+    messageId?: string;
+    canonicalMessageId?: string;
+    renderedBody?: string;
+  },
 ): boolean {
   const db = getDb();
   const now = Date.now();
@@ -156,6 +166,9 @@ export function updateDeliveryStatus(
   if (error?.message) {
     updates.errorMessage = error.message;
   }
+  if (patch?.renderedBody !== undefined) {
+    updates.renderedBody = patch.renderedBody;
+  }
   if (patch?.messageId !== undefined) {
     updates.messageId = patch.messageId;
   }
@@ -168,6 +181,83 @@ export function updateDeliveryStatus(
     .where(eq(notificationDeliveries.id, id))
     .run();
 
+  return rawChanges() > 0;
+}
+
+export interface RetryableDelivery {
+  delivery: NotificationDeliveryRow;
+  event: Pick<
+    NotificationEventRow,
+    "id" | "sourceEventName" | "attentionHintsJson"
+  >;
+}
+
+/** Deliveries marked for another attempt, created since `sinceMs`. */
+export function findRetryableDeliveries(sinceMs: number): RetryableDelivery[] {
+  return getDb()
+    .select({
+      delivery: notificationDeliveries,
+      event: {
+        id: notificationEvents.id,
+        sourceEventName: notificationEvents.sourceEventName,
+        attentionHintsJson: notificationEvents.attentionHintsJson,
+      },
+    })
+    .from(notificationDeliveries)
+    .innerJoin(
+      notificationDecisions,
+      eq(
+        notificationDeliveries.notificationDecisionId,
+        notificationDecisions.id,
+      ),
+    )
+    .innerJoin(
+      notificationEvents,
+      eq(notificationDecisions.notificationEventId, notificationEvents.id),
+    )
+    .where(
+      and(
+        eq(notificationDeliveries.status, "failed"),
+        eq(notificationDeliveries.errorCode, RETRY_LATER_ERROR_CODE),
+        gte(notificationDeliveries.createdAt, sinceMs),
+      ),
+    )
+    .orderBy(asc(notificationDeliveries.createdAt))
+    .all()
+    .map(({ delivery, event }) => ({
+      delivery: rowToDelivery(delivery),
+      event,
+    }));
+}
+
+/**
+ * Take a marked delivery for its next attempt. Returns false when another
+ * process already took it.
+ *
+ * The row becomes `pending` with the mark cleared before anything is sent, so
+ * a crash during the send loses the retry rather than sending twice.
+ */
+export function claimDeliveryRetry(
+  delivery: Pick<NotificationDeliveryRow, "id" | "attempt">,
+): boolean {
+  getDb()
+    .update(notificationDeliveries)
+    .set({
+      status: "pending",
+      attempt: delivery.attempt + 1,
+      errorCode: null,
+      errorMessage: null,
+      updatedAt: Date.now(),
+    })
+    .where(
+      and(
+        eq(notificationDeliveries.id, delivery.id),
+        eq(notificationDeliveries.status, "failed"),
+        eq(notificationDeliveries.attempt, delivery.attempt),
+        eq(notificationDeliveries.errorCode, RETRY_LATER_ERROR_CODE),
+      ),
+    )
+    .run();
   return rawChanges() > 0;
 }
 
