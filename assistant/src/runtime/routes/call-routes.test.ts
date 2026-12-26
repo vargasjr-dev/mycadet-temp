@@ -22,14 +22,13 @@ import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { conversations } from "../../persistence/schema/conversations.js";
 import { credentialKey } from "../../security/credential-key.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer } from "../http-server.js";
 import {
   cancelCallResponseSchema,
   startCallResponseSchema,
 } from "./call-routes.js";
 
-const requestRoute = globalThis.fetch;
 beforeEach(() => {
   mockHttp().on("api.twilio.com/", () =>
     Response.json({ sid: "CA_mock_sid_123", status: "queued" }),
@@ -116,34 +115,20 @@ function resetTables() {
 useCompletedMigrations();
 
 describe("runtime call routes — HTTP layer", () => {
-  let server: RuntimeHttpServer;
-  let port: number;
-
   beforeEach(() => {
     resetTables();
   });
 
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  async function stopServer(): Promise<void> {
-    await server?.stop();
-  }
-
   function callsUrl(path = ""): string {
-    return `http://127.0.0.1:${port}/v1/calls${path}`;
+    return `/v1/calls${path}`;
   }
 
   // ── POST /v1/calls/start ────────────────────────────────────────────
 
   test("POST /v1/calls/start returns 201 with call session", async () => {
-    await startServer();
     ensureConversation("conv-start-1");
 
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -162,14 +147,10 @@ describe("runtime call routes — HTTP layer", () => {
     expect(body.status).toBe("initiated");
     expect(body.toNumber).toBe("+15559998888");
     expect(body.fromNumber).toBe("+15550001111");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start returns 400 when conversationId missing", async () => {
-    await startServer();
-
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -181,15 +162,12 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(400);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("conversationId");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start returns 400 for invalid phone number", async () => {
-    await startServer();
     ensureConversation("conv-start-2");
 
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -202,29 +180,22 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(400);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("E.164");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start returns 400 for malformed JSON", async () => {
-    await startServer();
-
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
     });
 
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start with callerIdentityMode user_number is accepted", async () => {
-    await startServer();
     ensureConversation("conv-start-identity-1");
 
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -240,15 +211,12 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(400);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("user_number");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start without callerIdentityMode defaults to assistant_number", async () => {
-    await startServer();
     ensureConversation("conv-start-identity-2");
 
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -266,15 +234,12 @@ describe("runtime call routes — HTTP layer", () => {
     expect(body.callSid).toBe("CA_mock_sid_123");
     expect(body.fromNumber).toBe("+15550001111");
     expect(body.callerIdentityMode).toBe("assistant_number");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/start returns 400 for invalid callerIdentityMode", async () => {
-    await startServer();
     ensureConversation("conv-start-identity-bogus");
 
-    const res = await requestRoute(callsUrl("/start"), {
+    const res = await requestRuntime(callsUrl("/start"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -291,14 +256,11 @@ describe("runtime call routes — HTTP layer", () => {
     expect(body.error.message).toContain("bogus");
     expect(body.error.message).toContain("assistant_number");
     expect(body.error.message).toContain("user_number");
-
-    await stopServer();
   });
 
   // ── GET /v1/calls/:id ───────────────────────────────────────────────
 
   test("GET /v1/calls/:id returns call status", async () => {
-    await startServer();
     ensureConversation("conv-get-1");
 
     const session = createCallSession({
@@ -309,7 +271,7 @@ describe("runtime call routes — HTTP layer", () => {
       task: "Test task",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}`), {
       headers: AUTH_HEADERS,
     });
 
@@ -323,26 +285,19 @@ describe("runtime call routes — HTTP layer", () => {
     expect(body.fromNumber).toBe("+15550001111");
     expect(body.task).toBe("Test task");
     expect(body.pendingQuestion).toBeNull();
-
-    await stopServer();
   });
 
   test("GET /v1/calls/:id returns 404 for unknown session", async () => {
-    await startServer();
-
-    const res = await requestRoute(callsUrl("/nonexistent-id"), {
+    const res = await requestRuntime(callsUrl("/nonexistent-id"), {
       headers: AUTH_HEADERS,
     });
 
     expect(res.status).toBe(404);
-
-    await stopServer();
   });
 
   // ── POST /v1/calls/:id/cancel ──────────────────────────────────────
 
   test("POST /v1/calls/:id/cancel transitions to cancelled", async () => {
-    await startServer();
     ensureConversation("conv-cancel-1");
 
     const session = createCallSession({
@@ -352,7 +307,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/cancel`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/cancel`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ reason: "User requested" }),
@@ -363,12 +318,9 @@ describe("runtime call routes — HTTP layer", () => {
     const body = cancelCallResponseSchema.parse(await res.json());
     expect(body.callSessionId).toBe(session.id);
     expect(body.status).toBe("cancelled");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/cancel returns 409 for already-ended call", async () => {
-    await startServer();
     ensureConversation("conv-cancel-2");
 
     const session = createCallSession({
@@ -380,35 +332,28 @@ describe("runtime call routes — HTTP layer", () => {
 
     updateCallSession(session.id, { status: "completed", endedAt: Date.now() });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/cancel`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/cancel`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
     });
 
     expect(res.status).toBe(409);
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/cancel returns 404 for unknown session", async () => {
-    await startServer();
-
-    const res = await requestRoute(callsUrl("/nonexistent-id/cancel"), {
+    const res = await requestRuntime(callsUrl("/nonexistent-id/cancel"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
     });
 
     expect(res.status).toBe(404);
-
-    await stopServer();
   });
 
   // ── POST /v1/calls/:id/answer ──────────────────────────────────────
 
   test("POST /v1/calls/:id/answer returns 400 for malformed JSON", async () => {
-    await startServer();
     ensureConversation("conv-answer-badjson");
 
     const session = createCallSession({
@@ -418,19 +363,16 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
     });
 
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/answer returns 404 when no pending question", async () => {
-    await startServer();
     ensureConversation("conv-answer-1");
 
     const session = createCallSession({
@@ -440,7 +382,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "Yes, please" }),
@@ -449,12 +391,9 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(409);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("No active controller");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/answer returns 400 when answer is empty", async () => {
-    await startServer();
     ensureConversation("conv-answer-2");
 
     const session = createCallSession({
@@ -464,19 +403,16 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "" }),
     });
 
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/answer returns 409 when no orchestrator", async () => {
-    await startServer();
     ensureConversation("conv-answer-3");
 
     const session = createCallSession({
@@ -489,7 +425,7 @@ describe("runtime call routes — HTTP layer", () => {
     // Create a pending question but no orchestrator
     createPendingQuestion(session.id, "What date do you prefer?");
 
-    const res = await requestRoute(callsUrl(`/${session.id}/answer`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/answer`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ answer: "Tomorrow" }),
@@ -498,14 +434,11 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(409);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("No active controller");
-
-    await stopServer();
   });
 
   // ── POST /v1/calls/:id/instruction ────────────────────────────────
 
   test("POST /v1/calls/:id/instruction returns 400 for malformed JSON", async () => {
-    await startServer();
     ensureConversation("conv-instr-badjson");
 
     const session = createCallSession({
@@ -515,19 +448,16 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: "not-json{{",
     });
 
     expect(res.status).toBe(400);
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/instruction returns 400 when instruction is empty", async () => {
-    await startServer();
     ensureConversation("conv-instr-empty");
 
     const session = createCallSession({
@@ -537,7 +467,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "" }),
@@ -546,12 +476,9 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(400);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("instructionText");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/instruction returns 400 when instruction field is missing", async () => {
-    await startServer();
     ensureConversation("conv-instr-missing");
 
     const session = createCallSession({
@@ -561,7 +488,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({}),
@@ -570,14 +497,10 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(400);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("instructionText");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/instruction returns 404 for unknown session", async () => {
-    await startServer();
-
-    const res = await requestRoute(callsUrl("/nonexistent-id/instruction"), {
+    const res = await requestRuntime(callsUrl("/nonexistent-id/instruction"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),
@@ -586,12 +509,9 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(404);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("No call session found");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/instruction returns 409 for ended call", async () => {
-    await startServer();
     ensureConversation("conv-instr-ended");
 
     const session = createCallSession({
@@ -603,7 +523,7 @@ describe("runtime call routes — HTTP layer", () => {
 
     updateCallSession(session.id, { status: "completed", endedAt: Date.now() });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),
@@ -612,12 +532,9 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(409);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("not active");
-
-    await stopServer();
   });
 
   test("POST /v1/calls/:id/instruction returns 409 when no orchestrator", async () => {
-    await startServer();
     ensureConversation("conv-instr-no-orch");
 
     const session = createCallSession({
@@ -627,7 +544,7 @@ describe("runtime call routes — HTTP layer", () => {
       toNumber: "+15559998888",
     });
 
-    const res = await requestRoute(callsUrl(`/${session.id}/instruction`), {
+    const res = await requestRuntime(callsUrl(`/${session.id}/instruction`), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ instruction: "Speed things up" }),
@@ -636,7 +553,5 @@ describe("runtime call routes — HTTP layer", () => {
     expect(res.status).toBe(409);
     const body = errorResponseSchema.parse(await res.json());
     expect(body.error.message).toContain("No active controller");
-
-    await stopServer();
   });
 });

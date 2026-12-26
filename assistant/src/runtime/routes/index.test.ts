@@ -20,8 +20,8 @@ import {
 } from "../../persistence/conversation-crud.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer } from "../http-server.js";
 import { ROUTES } from "./index.js";
 
 const EXPECTED_OPERATION_IDS = [
@@ -78,18 +78,9 @@ const READ_ONLY_HEADERS = {
 };
 
 describe("POST /v1/conversations/fork", () => {
-  let server: RuntimeHttpServer | null = null;
+  beforeEach(clearTables);
 
-  beforeEach(async () => {
-    await server?.stop();
-    server = null;
-    clearTables();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
-    resetDbForTesting();
-  });
+  afterAll(resetDbForTesting);
 
   test("returns the same conversation summary shape as GET /v1/conversations/:id", async () => {
     const source = createConversation("Roadmap draft");
@@ -103,9 +94,7 @@ describe("POST /v1/conversations/fork", () => {
       skipIndexing: true,
     });
 
-    await startServer();
-
-    const forkResponse = await fetch(url("/conversations/fork"), {
+    const forkResponse = await requestRuntime("/v1/conversations/fork", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({
@@ -146,8 +135,8 @@ describe("POST /v1/conversations/fork", () => {
       },
     });
 
-    const detailResponse = await fetch(
-      url(`/conversations/${forkBody.conversation.id}`),
+    const detailResponse = await requestRuntime(
+      `/v1/conversations/${forkBody.conversation.id}`,
       { headers: AUTH_HEADERS },
     );
     expect(detailResponse.status).toBe(200);
@@ -177,9 +166,7 @@ describe("POST /v1/conversations/fork", () => {
   test("rejects empty source conversations", async () => {
     const source = createConversation("Empty source");
 
-    await startServer();
-
-    const response = await fetch(url("/conversations/fork"), {
+    const response = await requestRuntime("/v1/conversations/fork", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ conversationId: source.id }),
@@ -195,9 +182,7 @@ describe("POST /v1/conversations/fork", () => {
   });
 
   test("returns NOT_FOUND when the source conversation does not exist", async () => {
-    await startServer();
-
-    const response = await fetch(url("/conversations/fork"), {
+    const response = await requestRuntime("/v1/conversations/fork", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
       body: JSON.stringify({ conversationId: "missing-conversation" }),
@@ -225,16 +210,17 @@ describe("POST /v1/conversations/fork", () => {
       { skipIndexing: true },
     );
 
-    await startServer();
-
-    const missingMessageResponse = await fetch(url("/conversations/fork"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
-      body: JSON.stringify({
-        conversationId: source.id,
-        throughMessageId: "missing-message-id",
-      }),
-    });
+    const missingMessageResponse = await requestRuntime(
+      "/v1/conversations/fork",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+        body: JSON.stringify({
+          conversationId: source.id,
+          throughMessageId: "missing-message-id",
+        }),
+      },
+    );
 
     expect(missingMessageResponse.status).toBe(404);
     expect(await missingMessageResponse.json()).toEqual({
@@ -244,14 +230,17 @@ describe("POST /v1/conversations/fork", () => {
       },
     });
 
-    const crossConversationResponse = await fetch(url("/conversations/fork"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
-      body: JSON.stringify({
-        conversationId: source.id,
-        throughMessageId: otherMessage.id,
-      }),
-    });
+    const crossConversationResponse = await requestRuntime(
+      "/v1/conversations/fork",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+        body: JSON.stringify({
+          conversationId: source.id,
+          throughMessageId: otherMessage.id,
+        }),
+      },
+    );
 
     expect(crossConversationResponse.status).toBe(404);
     expect(await crossConversationResponse.json()).toEqual({
@@ -265,9 +254,7 @@ describe("POST /v1/conversations/fork", () => {
   test("requires chat.write scope", async () => {
     const source = createConversation("Auth gated");
 
-    await startServer();
-
-    const response = await fetch(url("/conversations/fork"), {
+    const response = await requestRuntime("/v1/conversations/fork", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...READ_ONLY_HEADERS },
       body: JSON.stringify({ conversationId: source.id }),
@@ -287,11 +274,6 @@ describe("POST /v1/conversations/fork", () => {
     });
   });
 
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-  }
-
   function clearTables(): void {
     const db = getDb();
     db.run("DELETE FROM conversation_assistant_attention_state");
@@ -299,13 +281,6 @@ describe("POST /v1/conversations/fork", () => {
     db.run("DELETE FROM conversation_keys");
     db.run("DELETE FROM messages");
     db.run("DELETE FROM conversations");
-  }
-
-  function url(pathname: string): string {
-    if (!server) {
-      throw new Error("server not started");
-    }
-    return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
   }
 });
 
@@ -326,25 +301,15 @@ describe("POST /v1/conversations/fork", () => {
 await initializeDb();
 
 describe("GET /v1/conversations includes source discriminator", () => {
-  let server: RuntimeHttpServer | null = null;
+  beforeEach(clearTables);
 
-  beforeEach(async () => {
-    await server?.stop();
-    server = null;
-    clearTables();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
-    resetDbForTesting();
-  });
+  afterAll(resetDbForTesting);
 
   test("returns source for every listed conversation", async () => {
     createConversation("First conversation");
     createConversation("Second conversation");
-    await startServer();
 
-    const response = await fetch(url("/conversations"), {
+    const response = await requestRuntime("/v1/conversations", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -370,9 +335,8 @@ describe("GET /v1/conversations includes source discriminator", () => {
 
   test('defaults source to "user" for conversations created without an explicit source', async () => {
     const created = createConversation("Default-source conversation");
-    await startServer();
 
-    const response = await fetch(url("/conversations"), {
+    const response = await requestRuntime("/v1/conversations", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -399,9 +363,8 @@ describe("GET /v1/conversations includes source discriminator", () => {
       title: "Auto-analysis conversation",
       source: "auto-analysis",
     });
-    await startServer();
 
-    const response = await fetch(url("/conversations"), {
+    const response = await requestRuntime("/v1/conversations", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -430,18 +393,6 @@ describe("GET /v1/conversations includes source discriminator", () => {
     db.run("DELETE FROM conversation_keys");
     db.run("DELETE FROM messages");
     db.run("DELETE FROM conversations");
-  }
-
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-  }
-
-  function url(pathname: string): string {
-    if (!server) {
-      throw new Error("server not started");
-    }
-    return `http://127.0.0.1:${server.actualPort}/v1${pathname}`;
   }
 });
 

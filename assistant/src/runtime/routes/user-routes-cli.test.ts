@@ -18,7 +18,7 @@ import {
   getWorkspacePluginsDir,
   getWorkspaceRoutesDir,
 } from "../../util/layout.js";
-import { RuntimeHttpServer } from "../http-server.js";
+import { requestRuntime } from "../__tests__/runtime-request.js";
 import { BadRequestError } from "./errors.js";
 import { ROUTES } from "./user-routes-cli.js";
 
@@ -196,20 +196,8 @@ describe("routes inspect", () => {
 });
 
 describe("public URL", () => {
-  let server: RuntimeHttpServer;
-
-  beforeEach(async () => {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-  });
-
-  afterEach(async () => {
-    await server.stop();
-  });
-
   test("both spellings of the namespace serve the route", async () => {
     writeWorkspaceRoute("ping.ts");
-    const origin = `http://127.0.0.1:${server.actualPort}`;
     const headers = {
       "x-cadet-subject": "actor:self:test-principal",
       "x-cadet-principal-type": "actor",
@@ -220,7 +208,7 @@ describe("public URL", () => {
     // identically, trailing slash or not — the bare form is what clients
     // and docs naturally write, and list/inspect report it as routePath.
     for (const path of ["/x/ping", "/x/ping/", "/v1/x/ping", "/v1/x/ping/"]) {
-      const res = await fetch(`${origin}${path}`, { headers });
+      const res = await requestRuntime(path, { headers });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true });
     }
@@ -228,7 +216,6 @@ describe("public URL", () => {
 
   test("a bare path that names no route 404s naturally", async () => {
     writeWorkspaceRoute("ping.ts");
-    const origin = `http://127.0.0.1:${server.actualPort}`;
     const headers = {
       "x-cadet-subject": "actor:self:test-principal",
       "x-cadet-principal-type": "actor",
@@ -237,7 +224,7 @@ describe("public URL", () => {
 
     // Bare paths match the route table under their own name; this one names
     // nothing, so it 404s in the matcher rather than being refused up front.
-    const res = await fetch(`${origin}/user-routes-cli-probe`, { headers });
+    const res = await requestRuntime("/user-routes-cli-probe", { headers });
     expect(res.status).toBe(404);
   });
 });

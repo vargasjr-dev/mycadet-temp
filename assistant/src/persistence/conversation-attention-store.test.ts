@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { afterAll, beforeAll } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { requestRuntime } from "../runtime/__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { ROUTES } from "../runtime/routes/index.js";
 import {
   getAttentionStateByConversationIds,
@@ -915,31 +914,6 @@ function routePolicy(endpoint: string, method?: string) {
 
 describe("POST /v1/conversations/unread", () => {
   useCompletedMigrations();
-  let server: RuntimeHttpServer;
-  let port: number;
-
-  beforeAll(async () => {
-    await initializeDb();
-  });
-
-  afterAll(async () => {
-    await server?.stop();
-  });
-
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  async function stopServer(): Promise<void> {
-    await server?.stop();
-  }
-
-  function unreadUrl(): string {
-    return `http://127.0.0.1:${port}/v1/conversations/unread`;
-  }
-
   test("registers the unread route with chat.write policy", () => {
     expect(routePolicy("conversations/unread")).toEqual({
       requiredScopes: ["chat.write"],
@@ -948,9 +922,7 @@ describe("POST /v1/conversations/unread", () => {
   });
 
   test("returns BAD_REQUEST when conversationId is missing", async () => {
-    await startServer();
-
-    const res = await fetch(unreadUrl(), {
+    const res = await requestRuntime("/v1/conversations/unread", {
       method: "POST",
       headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({}),
@@ -963,17 +935,13 @@ describe("POST /v1/conversations/unread", () => {
         message: "Missing conversationId",
       },
     });
-
-    await stopServer();
   });
 
   test("marks a conversation unread", async () => {
     ensureConversationExists("conv-123", "telegram");
     addMessage("conv-123", "assistant", "the only assistant reply");
 
-    await startServer();
-
-    const res = await fetch(unreadUrl(), {
+    const res = await requestRuntime("/v1/conversations/unread", {
       method: "POST",
       headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: "conv-123" }),
@@ -989,8 +957,6 @@ describe("POST /v1/conversations/unread", () => {
     );
     expect(state?.latestAssistantMessageId).not.toBeNull();
     expect(state?.lastSeenAssistantMessageId).toBeNull();
-
-    await stopServer();
   });
 
   test("returns UNPROCESSABLE_ENTITY when the conversation has no assistant message", async () => {
@@ -998,9 +964,7 @@ describe("POST /v1/conversations/unread", () => {
     // unread against, and markConversationUnread throws this exact UserError.
     ensureConversationExists("conv-no-assistant", "telegram");
 
-    await startServer();
-
-    const res = await fetch(unreadUrl(), {
+    const res = await requestRuntime("/v1/conversations/unread", {
       method: "POST",
       headers: { ...actorIdentityHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: "conv-no-assistant" }),
@@ -1013,7 +977,5 @@ describe("POST /v1/conversations/unread", () => {
         message: "Conversation has no assistant message to mark unread",
       },
     });
-
-    await stopServer();
   });
 });

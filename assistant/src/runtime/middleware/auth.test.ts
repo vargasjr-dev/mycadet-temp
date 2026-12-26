@@ -19,7 +19,7 @@ import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 // keys configured, no keychain access.
 useMemorySecureKeyMap();
 
-import { RuntimeHttpServer } from "../http-server.js";
+import { startTestRuntime } from "../__tests__/runtime-request.js";
 import { isPrivateAddress } from "./auth.js";
 
 // ---------------------------------------------------------------------------
@@ -57,16 +57,15 @@ const errorResponseSchema = z.object({
 useCompletedMigrations();
 
 describe("gateway-only ingress enforcement", () => {
-  let server: RuntimeHttpServer;
+  let server: Awaited<ReturnType<typeof startTestRuntime>>;
   let port: number;
 
   // Share a single server across all tests to avoid EADDRINUSE flakes from
   // rapid port allocation/deallocation when creating a server per test.
   // All tests are read-only (HTTP requests checking status codes) so sharing is safe.
   beforeAll(async () => {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
+    server = await startTestRuntime();
+    port = server.port;
   });
 
   afterAll(async () => {

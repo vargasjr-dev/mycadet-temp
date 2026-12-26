@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
+import { requestRuntime } from "../runtime/__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../runtime/__tests__/runtime-ws-test-utils.js";
-import { RuntimeHttpServer } from "../runtime/http-server.js";
 import { APP_VERSION } from "../version.js";
 import {
   finishMigrations,
@@ -105,22 +105,14 @@ describe("daemon-readiness", () => {
 });
 
 describe("DB migration readiness HTTP gate", () => {
-  let server: RuntimeHttpServer | null = null;
-  let port = 0;
-
   beforeEach(() => {
     resetReadinessForTest();
   });
 
-  afterEach(async () => {
-    await server?.stop();
-    server = null;
-    resetReadinessForTest();
-  });
+  afterEach(resetReadinessForTest);
 
   test("before migrations the daemon reports not_started and refuses database work", async () => {
-    await startServer();
-    const probe = await fetch(`http://127.0.0.1:${port}/readyz`);
+    const probe = await requestRuntime(`/readyz`);
     expect(probe.status).toBe(200);
     expect(await probe.json()).toMatchObject({
       ready: false,
@@ -130,7 +122,7 @@ describe("DB migration readiness HTTP gate", () => {
         reason: "db_migrations_not_started",
       },
     });
-    const response = await fetch(url("/conversations"));
+    const response = await requestRuntime("/v1/conversations");
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       reason: "db_migrations_not_started",
@@ -139,9 +131,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("returns 503 for DB-backed API routes while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(url("/conversations"));
+    const response = await requestRuntime("/v1/conversations");
     expect(response.status).toBe(503);
 
     const body = jsonObjectSchema.parse(await response.json());
@@ -151,9 +142,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("continues serving detailed health while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(url("/health"), {
+    const response = await requestRuntime("/v1/health", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -166,9 +156,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("continues serving healthz while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+    const response = await requestRuntime(`/healthz`);
     expect(response.status).toBe(200);
 
     const body = jsonObjectSchema.parse(await response.json());
@@ -177,9 +166,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("continues serving readyz while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(`http://127.0.0.1:${port}/readyz`);
+    const response = await requestRuntime(`/readyz`);
     // 200 keeps the k8s pod in service; the body reports the real state.
     expect(response.status).toBe(200);
 
@@ -192,9 +180,8 @@ describe("DB migration readiness HTTP gate", () => {
   test("allows the migration-repair surface only in the failed state", async () => {
     // While migrations RUN, rollback stays gated (it would race the runner).
     setDbMigrating();
-    await startServer();
 
-    let response = await fetch(url("/admin/rollback-migrations"), {
+    let response = await requestRuntime("/v1/admin/rollback-migrations", {
       method: "POST",
     });
     expect(response.status).toBe(503);
@@ -204,14 +191,14 @@ describe("DB migration readiness HTTP gate", () => {
     // In the terminal FAILED state the repair surface passes the migration
     // gate (the request proceeds to auth — anything but the gate's 503 body).
     setDbMigrationFailed(new Error("boom"));
-    response = await fetch(url("/admin/rollback-migrations"), {
+    response = await requestRuntime("/v1/admin/rollback-migrations", {
       method: "POST",
     });
     body = jsonObjectSchema.parse(await response.json().catch(() => ({})));
     expect(body.reason).not.toBe("db_migrations_failed");
 
     // Non-repair routes stay gated in the failed state.
-    response = await fetch(url("/conversations"));
+    response = await requestRuntime("/v1/conversations");
     expect(response.status).toBe(503);
     body = jsonObjectSchema.parse(await response.json());
     expect(body.reason).toBe("db_migrations_failed");
@@ -219,9 +206,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("continues serving debug/database while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(url("/debug/database"), {
+    const response = await requestRuntime("/v1/debug/database", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -240,9 +226,8 @@ describe("DB migration readiness HTTP gate", () => {
       deferredMigrations: [{ name: "dependentStep", missing: ["flakyStep"] }],
       validationError: "schema mismatch",
     });
-    await startServer();
 
-    const response = await fetch(url("/debug/database"), {
+    const response = await requestRuntime("/v1/debug/database", {
       headers: actorIdentityHeaders,
     });
     expect(response.status).toBe(200);
@@ -260,15 +245,14 @@ describe("DB migration readiness HTTP gate", () => {
     ]);
     expect(body.validationError).toBe("schema mismatch");
 
-    const conversations = await fetch(url("/conversations"));
+    const conversations = await requestRuntime("/v1/conversations");
     expect(conversations.status).toBe(503);
   });
 
   test("blocks config schema while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(url("/config/schema"));
+    const response = await requestRuntime("/v1/config/schema");
     expect(response.status).toBe(503);
 
     const body = jsonObjectSchema.parse(await response.json());
@@ -278,9 +262,8 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("returns 503 for Twilio webhooks before validation while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(url("/calls/twilio/voice-webhook"), {
+    const response = await requestRuntime("/v1/calls/twilio/voice-webhook", {
       method: "POST",
     });
     expect(response.status).toBe(503);
@@ -292,26 +275,12 @@ describe("DB migration readiness HTTP gate", () => {
 
   test("returns 503 for shared pages while migrations are running", async () => {
     setDbMigrating();
-    await startServer();
 
-    const response = await fetch(`http://127.0.0.1:${port}/pages/app-123`);
+    const response = await requestRuntime(`/pages/app-123`);
     expect(response.status).toBe(503);
 
     const body = jsonObjectSchema.parse(await response.json());
     expect(body.ready).toBe(false);
     expect(body.reason).toBe("db_migrations_running");
   });
-
-  async function startServer(): Promise<void> {
-    server = new RuntimeHttpServer();
-    await server.start(0);
-    port = server.actualPort;
-  }
-
-  function url(pathname: string): string {
-    if (!server) {
-      throw new Error("server not started");
-    }
-    return `http://127.0.0.1:${port}/v1${pathname}`;
-  }
 });
