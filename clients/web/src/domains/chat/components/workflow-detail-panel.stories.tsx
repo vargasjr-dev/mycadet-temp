@@ -79,7 +79,6 @@ export const Interrupted: Story = {
   args: {
     entry: { ...runningEntry, status: "interrupted" },
     onClose: () => {},
-    onResume: async () => {},
   },
 };
 

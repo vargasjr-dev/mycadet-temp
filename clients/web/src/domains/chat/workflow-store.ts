@@ -682,9 +682,6 @@ const useWorkflowStoreBase = create<WorkflowStore>()((set, get) => ({
 
   resumeRun: async (runId) => {
     const assistantId = getActiveAssistantId();
-    if (!assistantId) {
-      return "failed";
-    }
     const generation = get().generation;
     try {
       const { response } = await workflowsRunsByIdResumePost({

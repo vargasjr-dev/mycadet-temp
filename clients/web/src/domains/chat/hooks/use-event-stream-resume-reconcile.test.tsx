@@ -224,8 +224,14 @@ describe("useEventStream - sse.opened reconcile triggers", () => {
     useWorkflowStore.setState({ reconcileActiveRuns: reread });
     try {
       renderEventStream({ activeConversationId: "conv-A" });
-      publish("sse.opened", { assistantId: "asst-1", cause: "error" });
-      expect(reread.mock.calls).toEqual([["asst-1"]]);
+      publish("sse.opened", { assistantId: "asst-other", cause: "error" });
+      publish("sse.opened", { assistantId: "asst-1", cause: "fresh" });
+      publish("sse.opened", { assistantId: "asst-1", cause: "anchor" });
+      expect(reread).not.toHaveBeenCalled();
+      for (const cause of ["error", "resume", "watchdog"] as const) {
+        publish("sse.opened", { assistantId: "asst-1", cause });
+      }
+      expect(reread.mock.calls).toEqual([["asst-1"], ["asst-1"], ["asst-1"]]);
     } finally {
       useWorkflowStore.setState({ reconcileActiveRuns });
     }

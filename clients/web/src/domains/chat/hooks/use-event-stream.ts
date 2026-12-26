@@ -27,7 +27,6 @@ import { useSubagentStore } from "@/domains/chat/subagent-store";
 import { createReconcileOnReopen } from "@/domains/chat/streaming/reconcile-on-reopen";
 import { createSseEventConsumer } from "@/domains/chat/streaming/sse-event-consumer";
 import { endTurn } from "@/domains/chat/turn-coordinator";
-import { useWorkflowStore } from "@/domains/chat/workflow-store";
 import { useBusSubscription } from "@/hooks/use-bus-subscription";
 import { recordLifecycleDiagnostic } from "@/lib/diagnostics";
 import type { EventStream } from "@/lib/streaming/stream-transport";
@@ -39,8 +38,8 @@ import type { AssistantEvent } from "@/types/event-types";
 
 /** Params accepted by {@link useEventStream}. */
 export interface UseEventStreamParams {
-  /** Resolved assistant ID (null when not yet loaded). */
-  assistantId: string | null;
+  /** Resolved assistant ID. */
+  assistantId: string;
   /** Currently active conversation key. */
   activeConversationId: string | null;
   /** Whether the active conversation has been persisted on the server. */
@@ -99,7 +98,7 @@ export function useEventStream({
   }, [activeConversationId]);
 
   useEffect(() => {
-    if (!assistantId || !activeConversationId) {
+    if (!activeConversationId) {
       return;
     }
     if (!conversationExistsOnServer) {
@@ -134,7 +133,7 @@ export function useEventStream({
   }, [assistantId, activeConversationId, conversationExistsOnServer]);
 
   const consumer = useMemo(() => {
-    if (!assistantId || !activeConversationId || !conversationExistsOnServer) {
+    if (!activeConversationId || !conversationExistsOnServer) {
       return null;
     }
     // Refs read inside closures that run at event-dispatch time, not during render.
@@ -156,7 +155,7 @@ export function useEventStream({
   }, [assistantId, activeConversationId, conversationExistsOnServer]);
 
   const reconcileHandler = useMemo(() => {
-    if (!assistantId || !activeConversationId) {
+    if (!activeConversationId) {
       return null;
     }
     // Refs read inside closures that run at event-dispatch time, not during render.
@@ -190,13 +189,10 @@ export function useEventStream({
 
   useBusSubscription("sse.opened", (payload) => {
     reconcileHandler?.handleSseOpened(payload);
-    if (assistantId && payload.assistantId === assistantId) {
-      void useWorkflowStore.getState().reconcileActiveRuns(assistantId);
-    }
   });
 
   useBusSubscription("sse.closed", ({ reason }) => {
-    if (!assistantId || !activeConversationId) {
+    if (!activeConversationId) {
       return;
     }
     const streamState = useStreamStore.getState();

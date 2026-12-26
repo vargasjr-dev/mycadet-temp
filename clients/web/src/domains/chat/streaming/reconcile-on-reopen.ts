@@ -1,5 +1,6 @@
 import { captureError } from "@/lib/error-reporting/capture-error";
 
+import { useWorkflowStore } from "@/domains/chat/workflow-store";
 import { useStreamStore } from "@/domains/chat/stream-store";
 import {
   recordDiagnostic,
@@ -50,6 +51,8 @@ export function createReconcileOnReopen(
       if (cause === "fresh" || cause === "anchor") {
         return;
       }
+      // A daemon restart can interrupt a workflow without emitting a final event.
+      void useWorkflowStore.getState().reconcileActiveRuns(assistantId);
       if (cause === "watchdog" || cause === "error") {
         void runTransportRecoveryReconcile(deps, epoch, cause);
         return;
