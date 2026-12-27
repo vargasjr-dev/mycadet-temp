@@ -1846,8 +1846,8 @@ jobs:
       - name: Notarize DMG
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
         # The submit + timestamped wait live in the script (see its docblock
         # for why the wait is a poll and not `--wait`).
         run: bun scripts/notarize.ts "${{ steps.dmg.outputs.dmg_path }}"

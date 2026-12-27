@@ -335,7 +335,7 @@ jobs:
       # re-testing the secret here — the two decisions have to agree.
       - name: Generate ExportOptions.plist
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           BUNDLE_ID: ${{ steps.config.outputs.bundle_id }}
           PROFILE_NAME: ${{ steps.config.outputs.profile_name }}
           EXT_BUNDLE_ID: ${{ steps.config.outputs.ext_bundle_id }}
@@ -406,7 +406,7 @@ jobs:
       # automatic signing and pick up no specifier at all.
       - name: Archive
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         working-directory: clients/ios/App
         run: |
           xcodebuild archive \
@@ -430,11 +430,11 @@ jobs:
       - name: Validate and upload to TestFlight
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          APPLE_APP_ID_DEV: ${{ secrets.APPLE_APP_ID_DEV }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          APPLE_APP_ID_DEV: ${{ vars.APPLE_APP_ID_DEV }}
           APPLE_APP_ID_STAGING: ${{ secrets.APPLE_APP_ID_STAGING }}
-          APPLE_APP_ID_PROD: ${{ secrets.APPLE_APP_ID_PROD }}
+          APPLE_APP_ID_PROD: ${{ vars.APPLE_APP_ID_PROD }}
           BUNDLE_ID: ${{ steps.config.outputs.bundle_id }}
           DISPLAY_VERSION: ${{ steps.version.outputs.display_version }}
           BUILD_VERSION: ${{ steps.version.outputs.build_version }}
@@ -445,7 +445,7 @@ jobs:
           APPLE_APP_ID_KEY="${{ steps.config.outputs.apple_app_id_key }}"
           APPLE_APP_ID="${!APPLE_APP_ID_KEY}"
           if [ -z "$APPLE_APP_ID" ]; then
-            echo "::error::Apple App ID secret $APPLE_APP_ID_KEY is empty"
+            echo "::error::Apple App ID $APPLE_APP_ID_KEY is empty"
             exit 1
           fi
 
