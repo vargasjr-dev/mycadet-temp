@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { ROUTES } from "../runtime/routes/workspace-routes.js";
 import { getFileHistory, getFileVersionDiff } from "./file-history.js";
@@ -90,6 +90,13 @@ describe("file history", () => {
     expect((await getFileHistory("*.md")).versions).toHaveLength(0);
   });
 
+  test("a directory cannot expose the history or diff of its children", async () => {
+    await commit("folder/notes.md", "private");
+    const [first] = (await getFileHistory("folder/notes.md")).versions;
+    expect((await getFileHistory("folder")).versions).toHaveLength(0);
+    expect(await getFileVersionDiff("folder", first!.id)).toBeNull();
+  });
+
   test("reading history does not create a repository", async () => {
     write("notes.md", "one\n");
 
@@ -136,6 +143,63 @@ describe("restoring a file", () => {
     expect(versions).toHaveLength(3);
     await restore("notes.md", versions[1]!.id);
     expect(read("notes.md")).toBe("never committed\n");
+  });
+
+  test("keeps an edit made while the requested version is loading", async () => {
+    await commit("notes.md", "first");
+    await commit("notes.md", "second");
+    const [, first] = (await getFileHistory("notes.md")).versions;
+    const git = getWorkspaceGitService(workspace);
+    const readBlob = git.readBlob.bind(git);
+    const reader = spyOn(git, "readBlob").mockImplementationOnce(async (id) => {
+      const bytes = await readBlob(id);
+      write("notes.md", "new edit");
+      return bytes;
+    });
+    try {
+      await expect(restore("notes.md", first!.id)).rejects.toThrow(
+        "nothing was restored",
+      );
+      expect(read("notes.md")).toBe("new edit");
+    } finally {
+      reader.mockRestore();
+    }
+  });
+
+  test("leaves unrelated edits out of both restore commits", async () => {
+    await commit("notes.md", "first");
+    const [first] = (await getFileHistory("notes.md")).versions;
+    write("notes.md", "draft");
+    write("other.md", "unrelated");
+    await getWorkspaceGitService(workspace).runWithMutex(async (exec) => {
+      await exec(["add", "other.md"]);
+    });
+    await restore("notes.md", first!.id);
+    expect(read("notes.md")).toBe("first");
+    expect((await getFileHistory("other.md")).versions).toHaveLength(0);
+    const { stdout } = await getWorkspaceGitService(workspace).runReadOnlyGit([
+      "diff",
+      "--cached",
+      "--name-only",
+    ]);
+    expect(stdout.trim()).toBe("other.md");
+  });
+
+  test("refuses to overwrite a link or an oversized edit", async () => {
+    await commit("notes.md", "first");
+    const [first] = (await getFileHistory("notes.md")).versions;
+    write("notes.md", Buffer.alloc(300000));
+    await expect(restore("notes.md", first!.id)).rejects.toThrow(
+      "nothing was restored",
+    );
+    expect(read("notes.md").length).toBe(300000);
+    rmSync(join(workspace, "notes.md"));
+    write("other.md", "keep");
+    symlinkSync("other.md", join(workspace, "notes.md"));
+    await expect(restore("notes.md", first!.id)).rejects.toThrow(
+      "nothing was restored",
+    );
+    expect(read("other.md")).toBe("keep");
   });
 
   test("brings back binary files byte for byte", async () => {

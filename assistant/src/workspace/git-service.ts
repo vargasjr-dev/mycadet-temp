@@ -858,7 +858,7 @@ export class WorkspaceGitService {
     };
   }
 
-  private maxFileSizeBytes(): number {
+  maxFileSizeBytes(): number {
     return (
       getConfig().workspaceGit?.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
     );
@@ -2140,9 +2140,7 @@ export class WorkspaceGitService {
       {
         cwd: this.workspaceDir,
         encoding: "buffer",
-        // A file is only stored if it is under the size limit, which a later
-        // config change may have lowered.
-        maxBuffer: Number.POSITIVE_INFINITY,
+        maxBuffer: this.maxFileSizeBytes(),
         timeout: workspaceGit.interactiveGitTimeoutMs,
         env: cleanGitEnv(this.workspaceDir),
         windowsHide: true,
