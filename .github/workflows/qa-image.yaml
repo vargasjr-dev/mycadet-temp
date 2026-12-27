@@ -25,8 +25,6 @@ permissions:
 jobs:
   build-and-push:
     if: github.ref == 'refs/heads/main'
-    # The Docker Hub credential lives in the environment's secret store —
-    # the release pipeline's push jobs read it the same way.
     environment: dev
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -44,7 +42,6 @@ jobs:
           DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
           username: mycadet
-          password: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID == '' && secrets.DOCKERHUB_ACCESS_TOKEN || '' }}
 
       # The Baseten sandboxes run linux/amd64; the runner is amd64 natively,
       # so no cross-arch machinery is needed.

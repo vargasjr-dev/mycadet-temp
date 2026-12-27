@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/**"
+      - ".github/tests/test_docker_publish.py"
       - ".github/actions/**"
   workflow_dispatch:
 
@@ -33,3 +34,6 @@ jobs:
         env:
           GOGC: "off"
         run: /tmp/actionlint -shellcheck= -ignore 'constant expression "false" in condition' -ignore 'label "xcode-27(-xlarge)?" is unknown' -color
+
+      - name: Verify Docker Hub publishing requires OIDC
+        run: /usr/bin/python3 .github/tests/test_docker_publish.py
