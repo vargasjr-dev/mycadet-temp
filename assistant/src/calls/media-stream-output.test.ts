@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import type { TtsSynthesisRequest, TtsSynthesisResult } from "../tts/types.js";
-import type { ResolvedCallTts } from "./resolve-call-tts-provider.js";
 
 // ---------------------------------------------------------------------------
-// Module mocks
+
 // ---------------------------------------------------------------------------
 
 // Mock TTS provider for synthesis tests
@@ -15,22 +15,10 @@ const mockSynthesize = mock(
   },
 );
 const mockProvider = {
-  id: "test-provider",
+  id: "elevenlabs",
   capabilities: { supportsStreaming: false, supportedFormats: ["wav"] },
   synthesize: mockSynthesize,
 };
-
-const mockResolveCallTtsProvider = jest.fn(
-  (): Omit<ResolvedCallTts, "provider"> & { provider: unknown } => ({
-    provider: mockProvider,
-    useSynthesizedPath: false,
-    audioFormat: "pcm",
-  }),
-);
-
-mock.module("./resolve-call-tts-provider.js", () => ({
-  resolveCallTtsProvider: mockResolveCallTtsProvider,
-}));
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { mulawToPcm16, pcm16ToMulaw } from "./media-stream-audio-transcode.js";
@@ -191,14 +179,24 @@ function makeOutput(
   return output;
 }
 
-/** Install a resolveCallTtsProvider mock returning the given provider. */
-function useProvider(provider: unknown): void {
-  mockResolveCallTtsProvider.mockImplementation(() => ({
-    provider,
-    useSynthesizedPath: false,
-    audioFormat: "pcm",
-  }));
+import { beforeEach } from "bun:test";
+
+import {
+  _resetTtsProviderOverridesForTests,
+  _setTtsProviderForTests,
+} from "../tts/provider-catalog.js";
+import type { TtsProvider } from "../tts/types.js";
+useMemorySecureKeys({
+  "credential/deepgram/api_key": "test",
+  "credential/elevenlabs/api_key": "test",
+});
+function useProvider(provider: TtsProvider) {
+  _setTtsProviderForTests(provider);
 }
+beforeEach(() => {
+  setConfig("services", { tts: { provider: "elevenlabs" } });
+  useProvider(mockProvider);
+});
 
 /** Count sign changes in a PCM16 LE buffer (proxy for tone frequency). */
 function countZeroCrossings(pcm: Buffer): number {
@@ -228,12 +226,7 @@ afterEach(() => {
   }
   activeOutputs.length = 0;
   mockSynthesize.mockReset();
-  // Restore the default resolveCallTtsProvider mock
-  mockResolveCallTtsProvider.mockImplementation(() => ({
-    provider: mockProvider,
-    useSynthesizedPath: false,
-    audioFormat: "pcm",
-  }));
+  _resetTtsProviderOverridesForTests();
 });
 
 // ---------------------------------------------------------------------------
@@ -1424,7 +1417,7 @@ describe("MediaStreamOutput", () => {
       // 640 samples at 16 kHz -> 320 samples at 8 kHz = two whole frames.
       const chunk = pcm16Buffer(sineSamples(640, 440, 16000));
       useProvider({
-        id: "streaming-pcm",
+        id: "elevenlabs",
         capabilities: { supportsStreaming: true, supportedFormats: ["pcm"] },
         synthesize: jest.fn(),
         async synthesizeStream(
@@ -1468,7 +1461,7 @@ describe("MediaStreamOutput", () => {
         .slice(0, -1)
         .map((start, i) => full.subarray(start, cuts[i + 1]));
       useProvider({
-        id: "streaming-pcm",
+        id: "elevenlabs",
         capabilities: { supportsStreaming: true, supportedFormats: ["pcm"] },
         synthesize: jest.fn(),
         async synthesizeStream(
@@ -1501,7 +1494,7 @@ describe("MediaStreamOutput", () => {
       });
       const chunk = pcm16Buffer(sineSamples(640, 440, 16000));
       useProvider({
-        id: "streaming-pcm",
+        id: "elevenlabs",
         capabilities: { supportsStreaming: true, supportedFormats: ["pcm"] },
         synthesize: jest.fn(),
         async synthesizeStream(
@@ -1540,7 +1533,7 @@ describe("MediaStreamOutput", () => {
       let midStreamFrames = -1;
       const sentRef: { sent: string[] } = { sent: [] };
       useProvider({
-        id: "streaming-wav",
+        id: "elevenlabs",
         capabilities: { supportsStreaming: true, supportedFormats: ["wav"] },
         synthesize: jest.fn(),
         async synthesizeStream(

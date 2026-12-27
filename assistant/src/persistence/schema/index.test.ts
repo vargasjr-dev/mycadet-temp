@@ -1,3 +1,30 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import {
+  embeddingConfig,
+  useEmbeddingRequests,
+} from "../../__tests__/helpers/embedding-requests.js";
+import { mockHttp } from "../../__tests__/requests-mock.js";
+import { seedV2SkillEntries } from "../../plugins/defaults/memory/substrate/skill-store.js";
+import { getWorkspaceSkillsDir } from "../../util/layout.js";
+let skillSeeded = false;
+useEmbeddingRequests({ failure: () => new Error("offline") });
+beforeEach(async () => {
+  if (skillSeeded) {
+    return;
+  }
+  setConfig("memory", embeddingConfig);
+  mockHttp().on("/v1/skills/", { skills: [] });
+  const dir = join(getWorkspaceSkillsDir(), "test-skill");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    "---\nname: test-skill\ndescription: A test skill\n---\nskill body",
+  );
+  await seedV2SkillEntries();
+  skillSeeded = true;
+});
 /**
  * Tests for the memory-v3 injection layer (`injector.ts`): frozen net-new
  * sections + per-turn pointer.
@@ -33,7 +60,6 @@
  * every stub delegates to the real implementation unless this file's tests
  * are running (`injectionMockActive`) — mirrors the sibling test files.
  */
-
 import type { Database } from "bun:sqlite";
 import {
   afterAll,
@@ -45,12 +71,12 @@ import {
   test,
 } from "bun:test";
 
+import { seedConceptPage } from "../../__tests__/helpers/concept-pages.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { useTestDatabases } from "../../__tests__/helpers/test-database.js";
 import { clearConversations } from "../../daemon/conversation-registry.js";
 import { unwrapMemoryBlock } from "../../plugins/defaults/memory/memory-marker.js";
-import { isCapabilitySlug } from "../../plugins/defaults/memory/v3/capabilities.js";
 import type { OrchestrateResult } from "../../plugins/defaults/memory/v3/orchestrate.js";
 import { ensureMemoryV3InjectedSectionsSchema } from "../../plugins/defaults/memory/v3/plugin-schema.js";
 import { sectionHeadLine } from "../../plugins/defaults/memory/v3/sections.js";
@@ -61,9 +87,6 @@ import {
 } from "../../plugins/defaults/memory/v3/types.js";
 import type { InjectionBlock } from "../../plugins/types.js";
 
-const realPageContent = {
-  ...(await import("../../plugins/defaults/memory/v3/page-content.js")),
-};
 const realShadowPlugin = {
   ...(await import("../../plugins/defaults/memory/v3/shadow-plugin.js")),
 };
@@ -132,33 +155,10 @@ function makeDb() {
 
 const registry = useConversationRegistry();
 
-/** The lead render the entry stub produces for a page (no disk pages here). */
+/** The lead produced from a seeded workspace page. */
 function leadRender(slug: Slug): string {
   return `# memory/concepts/${slug}.md\n# ${slug}\nlead for ${slug}`;
 }
-
-mock.module("../../plugins/defaults/memory/v3/page-content.js", () => ({
-  ...realPageContent,
-  // Pages do not exist on disk in this unit, so the entry renderer is stubbed
-  // at the injector's seam: a matched section renders through the REAL
-  // section renderer, an unmatched page renders a synthetic lead, a
-  // capability slug renders its capability form, and `missing-page` renders
-  // nothing (a deleted page).
-  renderV3InjectionEntry: async (slug: Slug, section: Section | undefined) => {
-    if (!injectionMockActive) {
-      return realPageContent.renderV3InjectionEntry(slug, section);
-    }
-    if (slug === "missing-page") {
-      return "";
-    }
-    if (isCapabilitySlug(slug)) {
-      return `# Skill: ${slug.slice("skills/".length)}\nskill body`;
-    }
-    return section
-      ? realPageContent.renderV3SectionInjection(slug, section)
-      : leadRender(slug);
-  },
-}));
 
 mock.module("../../plugins/defaults/memory/v3/shadow-plugin.js", () => ({
   ...realShadowPlugin,
@@ -344,6 +344,9 @@ beforeEach(async () => {
   // so it lands against that test's DB instead of bleeding into this one.
   await flushPruneValveForTests();
   injectionMockActive = true;
+  for (const slug of ["page-a", "page-b", "page-c", "page-d"]) {
+    seedConceptPage(slug, "# " + slug + "\nlead for " + slug);
+  }
   liveEnabled = false;
   memoryEnabled = true;
   pruneConfig = null;
@@ -698,7 +701,7 @@ describe("memoryV3Injector: frozen net-new sections", () => {
 
   test("a queued valve that runs between classification and the commit ranks a re-selected resident section by this turn's stamp and evicts the stale ones instead", async () => {
     liveEnabled = true;
-    // Each stubbed lead is 52 bytes. Turn 0 injects three with the valve
+    // Each seeded lead is 52 bytes. Turn 0 injects three with the valve
     // unconfigured, then the cap is set below their 156 resident bytes so the
     // next valve run must free two of them.
     turnResults.set(0, result(["page-a", "page-b", "page-d"]));
@@ -866,7 +869,7 @@ describe("memoryV3Injector: frozen net-new sections", () => {
 
   test("end-of-turn prune valve: fires deferred after live injection, with no lane exemptions", async () => {
     liveEnabled = true;
-    // Each stubbed lead is 52 bytes; cap so the second turn tips over and
+    // Each seeded lead is 52 bytes; cap so the second turn tips over and
     // one prune reaches the target.
     pruneConfig = { maxResidentBytes: 80, targetResidentBytes: 60 };
     const t0 = result(["page-a"]);

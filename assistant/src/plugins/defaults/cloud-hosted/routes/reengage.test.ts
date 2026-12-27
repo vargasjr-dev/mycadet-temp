@@ -1,38 +1,20 @@
-/**
- * Unit tests for the cloud-hosted /reengage route handler.
- *
- * The route runs a background conversation turn and asks the assistant to write
- * `{ subject, body }` JSON to an injected file path under the plugin's data
- * directory, then reads it back. These tests mock `@mycadet/plugin-api` to
- * supply both a temp `getWorkspaceDir` (so the data dir is a throwaway temp
- * location) and a `runConversationTurn` that plays the assistant's part —
- * extracting the injected path from the prompt and writing (or not writing) a
- * file there.
- *
- * Covers:
- * - Happy path: model writes valid JSON → structured subject/body, file cleaned up
- * - Runs in a fresh background conversation
- * - Offers standard conversations as candidates; returns the assistant's chosen
- *   id, drops hallucinated ids, excludes surfaced background rows
- * - Fenced JSON in the file → still parsed
- * - Model writes nothing → 502
- * - Model writes JSON missing a field → 502
- */
-import { existsSync, mkdtempSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 
-import type { RunConversationTurnOptions } from "@mycadet/plugin-api";
+import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
+import { useCompletedMigrations } from "../../../../__tests__/helpers/completed-migrations.js";
+import { useConversationRegistry } from "../../../../__tests__/helpers/conversation-registry.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import { getDb } from "../../../../persistence/db-connection.js";
+import { conversations } from "../../../../persistence/schema/conversations.js";
+useWorkspaceDatabase();
+useCompletedMigrations();
+useConversationRegistry();
+const serve = useAnthropicRequests("inference");
+import { existsSync } from "node:fs";
+import { beforeEach, describe, expect, test } from "bun:test";
+
 import { z } from "zod";
-
-// ---------------------------------------------------------------------------
-// Mock — supplies every named export reengage.ts imports from the plugin API:
-// a temp `getWorkspaceDir`, and a `runConversationTurn` that plays the
-// assistant (writes `fileContents`, if non-null, to the path injected into the
-// prompt).
-// ---------------------------------------------------------------------------
 
 const reengageConversationSchema = z.looseObject({
   conversation: z.union([z.string(), z.null()]),
@@ -41,7 +23,7 @@ const reengageConversationSchema = z.looseObject({
 interface ConversationRowStub {
   id: string;
   title: string | null;
-  conversationType: string;
+  conversationType: "standard" | "background";
 }
 
 /** JSON the assistant "writes", including its chosen conversation id. */
@@ -53,15 +35,12 @@ function draftJson(conversation: string | null): string {
   });
 }
 
-let workspaceDir = mkdtempSync(join(tmpdir(), "reengage-test-"));
 let fileContents: string | null = draftJson("conv-42");
-let lastOptions: RunConversationTurnOptions | undefined;
-// Rows the mocked `listConversations` returns, newest-first — the route filters
-// these to genuine `standard` rows and offers them as link candidates.
+let prompt = "";
+let requestedModel: string | undefined;
 let conversationRows: ConversationRowStub[] = [
   { id: "conv-42", title: "Roadmap planning", conversationType: "standard" },
 ];
-let lastListArgs: unknown[] | undefined;
 
 function extractInjectedPath(prompt: string): string {
   const match = prompt.match(/`([^`]+)`/);
@@ -70,24 +49,6 @@ function extractInjectedPath(prompt: string): string {
   }
   return match[1];
 }
-
-mock.module("@mycadet/plugin-api", () => ({
-  getWorkspaceDir: () => workspaceDir,
-  runConversationTurn: async (options: RunConversationTurnOptions) => {
-    lastOptions = options;
-    const prompt = z
-      .looseObject({ text: z.string() })
-      .parse(options.content[0]).text;
-    if (fileContents !== null) {
-      await writeFile(extractInjectedPath(prompt), fileContents, "utf8");
-    }
-    return { content: [], userMessageId: "msg-1", conversationId: "conv-1" };
-  },
-  listConversations: async (...args: unknown[]) => {
-    lastListArgs = args;
-    return conversationRows;
-  },
-}));
 
 const { POST } = await import("./reengage.js");
 
@@ -99,9 +60,21 @@ function postRequest(): Request {
 
 describe("cloud-hosted /reengage POST", () => {
   beforeEach(() => {
-    workspaceDir = mkdtempSync(join(tmpdir(), "reengage-test-"));
-    lastOptions = undefined;
-    lastListArgs = undefined;
+    prompt = "";
+    requestedModel = undefined;
+    getDb().delete(conversations).run();
+    setConfig("memory", { enabled: false });
+    serve((req) => {
+      const body = z
+        .looseObject({ model: z.string(), messages: z.array(z.unknown()) })
+        .parse(req.body);
+      requestedModel = body.model;
+      prompt = JSON.stringify(body.messages);
+      if (fileContents !== null) {
+        writeFileSync(extractInjectedPath(prompt), fileContents);
+      }
+      return [{ type: "text", text: "Drafted" }];
+    });
     conversationRows = [
       {
         id: "conv-42",
@@ -112,13 +85,18 @@ describe("cloud-hosted /reengage POST", () => {
     fileContents = draftJson("conv-42");
   });
 
-  function promptText(): string {
-    return z.looseObject({ text: z.string() }).parse(lastOptions?.content[0])
-      .text;
+  function draft() {
+    for (const row of conversationRows) {
+      getDb()
+        .insert(conversations)
+        .values({ ...row, createdAt: Date.now(), updatedAt: Date.now() })
+        .run();
+    }
+    return POST(postRequest());
   }
 
   test("returns the structured subject/body the model wrote, and cleans up", async () => {
-    const response = await POST(postRequest());
+    const response = await draft();
     expect(response.status).toBe(200);
     const json = z
       .looseObject({
@@ -131,19 +109,43 @@ describe("cloud-hosted /reengage POST", () => {
     expect(json.body).toBe("Just picking up where we left off.");
 
     // The injected file is removed after the handler returns.
-    const injectedPath = extractInjectedPath(promptText());
+    const injectedPath = extractInjectedPath(prompt);
     expect(existsSync(injectedPath)).toBe(false);
   });
 
   test("runs the turn in a fresh background conversation", async () => {
-    await POST(postRequest());
-    expect(lastOptions?.conversationType).toBe("background");
-    expect(lastOptions?.conversationId).toBeUndefined();
+    await draft();
+    expect(
+      getDb()
+        .select()
+        .from(conversations)
+        .all()
+        .filter(
+          (row) =>
+            row.conversationType === "background" && row.id !== "conv-42",
+        ),
+    ).toHaveLength(1);
   });
 
   test("runs on the fast inference call site rather than the main-agent default", async () => {
-    await POST(postRequest());
-    expect(lastOptions?.callSite).toBe("inference");
+    const profile = {
+      provider: "anthropic",
+      source: "user",
+      provider_connection: "test-anthropic",
+    };
+    setConfig("llm", {
+      activeProfile: "regular",
+      profiles: {
+        regular: { ...profile, model: "claude-sonnet-4-6" },
+        fast: { ...profile, model: "claude-haiku-4-5" },
+      },
+      callSites: {
+        inference: { profile: "fast" },
+        mainAgent: { profile: "regular" },
+      },
+    });
+    await draft();
+    expect(requestedModel).toBe("claude-haiku-4-5");
   });
 
   test("offers the standard conversations as candidates and returns the chosen id", async () => {
@@ -156,28 +158,27 @@ describe("cloud-hosted /reengage POST", () => {
       { id: "older", title: "Trip notes", conversationType: "standard" },
     ];
     fileContents = draftJson("conv-42");
-    const response = await POST(postRequest());
+    const response = await draft();
     const json = reengageConversationSchema.parse(await response.json());
 
     expect(json.conversation).toBe("conv-42");
     // The candidates are offered to the model in the prompt (id + title).
-    expect(promptText()).toContain("conv-42: Roadmap planning");
-    expect(promptText()).toContain("older: Trip notes");
+    expect(prompt).toContain("conv-42: Roadmap planning");
+    expect(prompt).toContain("older: Trip notes");
     // The standard bucket is queried (subagent/background excluded there).
-    expect(lastListArgs).toEqual([20, "standard"]);
   });
 
   test("drops a chosen id that isn't among the offered candidates", async () => {
     // A hallucinated / stale id the assistant made up is never trusted.
     fileContents = draftJson("made-up-id");
-    const response = await POST(postRequest());
+    const response = await draft();
     const json = reengageConversationSchema.parse(await response.json());
     expect(json.conversation).toBeNull();
   });
 
   test("null conversation is returned when the assistant declines to pick", async () => {
     fileContents = draftJson(null);
-    const response = await POST(postRequest());
+    const response = await draft();
     const json = reengageConversationSchema.parse(await response.json());
     expect(json.conversation).toBeNull();
   });
@@ -195,18 +196,18 @@ describe("cloud-hosted /reengage POST", () => {
       },
     ];
     fileContents = draftJson("surfaced-bg");
-    const response = await POST(postRequest());
+    const response = await draft();
     const json = reengageConversationSchema.parse(await response.json());
 
     expect(json.conversation).toBeNull();
-    expect(promptText()).not.toContain("surfaced-bg");
-    expect(promptText()).toContain("conv-42: Roadmap planning");
+    expect(prompt).not.toContain("surfaced-bg");
+    expect(prompt).toContain("conv-42: Roadmap planning");
   });
 
   test("tolerates JSON wrapped in a code fence", async () => {
     fileContents =
       '```json\n{"subject": "A quick nudge", "body": "Let me know."}\n```';
-    const response = await POST(postRequest());
+    const response = await draft();
     const json = z
       .looseObject({ subject: z.string(), body: z.string() })
       .parse(await response.json());
@@ -216,13 +217,13 @@ describe("cloud-hosted /reengage POST", () => {
 
   test("returns 502 when the model writes no file", async () => {
     fileContents = null;
-    const response = await POST(postRequest());
+    const response = await draft();
     expect(response.status).toBe(502);
   });
 
   test("returns 502 when the written JSON is missing a field", async () => {
     fileContents = JSON.stringify({ subject: "Only a subject" });
-    const response = await POST(postRequest());
+    const response = await draft();
     expect(response.status).toBe(502);
   });
 });

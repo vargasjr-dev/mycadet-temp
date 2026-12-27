@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { AssistantConfigSchema } from "../config/schema.js";
@@ -798,25 +799,20 @@ function makeConfig(
   });
 }
 
-// The closed-session delivery route writes into the parent conversation, which
-// needs a live conversation store. Stub the seam so the assertion is about
-// where the answer went, not about conversation plumbing.
-//
-// `mock.module` is process-global in Bun and leaks into sibling files that run
-// in the same process — run this file on its own (`bun test <path>`).
-const injectMessageIntoParentMock = mock(
-  (
-    _parentConversationId: string,
-    _message: string,
-    _metadata?: Record<string, unknown>,
-    _opts?: { cronRunId?: string | null; bypassLiveVoice?: boolean },
-  ) => {},
-);
-mock.module("../subagent/notify.js", () => ({
-  injectMessageIntoParent: injectMessageIntoParentMock,
-  notifyParentFromChild: mock(async () => {}),
-}));
-
+const parents = useConversationRegistry();
+import type { EnqueueMessageOptions } from "../daemon/conversation-messaging.js";
+const queued: EnqueueMessageOptions[] = [];
+beforeEach(() => {
+  queued.length = 0;
+  parents.register("conversation-123", {
+    isStale: () => false,
+    enqueueMessage(options) {
+      queued.push(options);
+      return { queued: true, requestId: crypto.randomUUID() };
+    },
+    kickDrainQueue: async () => {},
+  });
+});
 const SAMPLE_RATE = 24_000;
 
 const VAD_START_FRAME = {
@@ -1370,7 +1366,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
       streamTtsAudio: immediateTts(),
       continuationAnnounceSilenceMs: 20,
     });
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     await session.start();
     try {
       session.receiveSubagentNotification(outcome("task-1"));
@@ -1393,7 +1389,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
     } finally {
       await session.close("client_end");
     }
-    expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+    expect(queued.length).toBe(before);
   });
 
   test("silently consumes a redundant update and still speaks the next useful result", async () => {
@@ -1406,7 +1402,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
       streamTtsAudio: immediateTts(),
       continuationAnnounceSilenceMs: 10,
     });
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     await session.start();
     try {
       session.receiveSubagentNotification(outcome("task-1", "running"));
@@ -1421,7 +1417,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
     } finally {
       await session.close("client_end");
     }
-    expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+    expect(queued.length).toBe(before);
   });
 
   test("an interrupted silent decision leaves the update pending", async () => {
@@ -1435,7 +1431,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
       continuationAnnounceSilenceMs: 10,
     });
     const first = outcome("task-1");
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     await session.start();
     session.receiveSubagentNotification(first);
     await waitFor(() => callbacks !== undefined);
@@ -1443,13 +1439,14 @@ describe("LiveVoiceSession subagent outcomes", () => {
     await session.handleClientFrame({ type: "interrupt" });
     callbacks?.message_complete?.(makeMessageComplete());
     await session.close("client_end");
-    expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-      [
-        "conversation-123",
-        first.message,
-        first.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ],
+    expect(queued.slice(before)).toEqual([
+      {
+        content: first.message,
+        metadata: { ...first.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      },
     ]);
   });
 
@@ -1575,24 +1572,26 @@ describe("LiveVoiceSession subagent outcomes", () => {
     await session.start();
     const first = outcome("task-1");
     const second = outcome("task-2", "running");
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     session.receiveSubagentNotification(first);
     session.receiveSubagentNotification(second);
     await session.close("client_end");
     await session.close("client_end");
-    expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-      [
-        "conversation-123",
-        first.message,
-        first.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ],
-      [
-        "conversation-123",
-        second.message,
-        second.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ],
+    expect(queued.slice(before)).toEqual([
+      {
+        content: first.message,
+        metadata: { ...first.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      },
+      {
+        content: second.message,
+        metadata: { ...second.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      },
     ]);
     expect(session.receiveSubagentNotification(outcome("task-3"))).toBe(false);
   });
@@ -1613,23 +1612,24 @@ describe("LiveVoiceSession subagent outcomes", () => {
     const first = outcome("task-1");
     session.receiveSubagentNotification(first);
     await waitFor(() => startVoiceTurn.mock.calls.length === 1);
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     const closing = session.close("client_end");
     const duringClose = outcome("task-2");
     expect(session.receiveSubagentNotification(duringClose)).toBe(true);
     await waitFor(() => abort.mock.calls.length > 0);
     const duringTeardown = outcome("task-3");
     expect(session.receiveSubagentNotification(duringTeardown)).toBe(true);
-    expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+    expect(queued.length).toBe(before);
     finishTeardown();
     await closing;
-    expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual(
-      [first, duringClose, duringTeardown].map((notification) => [
-        "conversation-123",
-        notification.message,
-        notification.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ]),
+    expect(queued.slice(before)).toEqual(
+      [first, duringClose, duringTeardown].map((notification) => ({
+        content: notification.message,
+        metadata: { ...notification.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      })),
     );
   });
 
@@ -1662,27 +1662,28 @@ describe("LiveVoiceSession subagent outcomes", () => {
       });
       await session.start();
       const first = outcome("task-1");
-      const before = injectMessageIntoParentMock.mock.calls.length;
+      const before = queued.length;
       session.receiveSubagentNotification(first);
       await waitFor(() => turn !== undefined);
       const closing = session.close("client_end");
       await waitFor(() => turn?.signal?.aborted === true);
       expect(registeredTeardown).toBeUndefined();
-      expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+      expect(queued.length).toBe(before);
       finishStartup();
       if (mode === "resolved") {
         await waitFor(() => abort.mock.calls.length > 0);
-        expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+        expect(queued.length).toBe(before);
       }
       finishTeardown();
       await closing;
-      expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-        [
-          "conversation-123",
-          first.message,
-          first.metadata,
-          { cronRunId: "run-123", bypassLiveVoice: true },
-        ],
+      expect(queued.slice(before)).toEqual([
+        {
+          content: first.message,
+          metadata: { ...first.metadata, scripted: true },
+          cronRunId: "run-123",
+          isInteractive: false,
+          queueWhenIdle: true,
+        },
       ]);
     },
   );
@@ -1741,19 +1742,20 @@ describe("LiveVoiceSession subagent outcomes", () => {
       });
       await session.start();
       const first = outcome("task-1");
-      const before = injectMessageIntoParentMock.mock.calls.length;
+      const before = queued.length;
       session.receiveSubagentNotification(first);
       await waitFor(() => countType(frames, "tts_done") === 1);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(calls).toHaveLength(1);
       await session.close("client_end");
-      expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-        [
-          "conversation-123",
-          first.message,
-          first.metadata,
-          { cronRunId: "run-123", bypassLiveVoice: true },
-        ],
+      expect(queued.slice(before)).toEqual([
+        {
+          content: first.message,
+          metadata: { ...first.metadata, scripted: true },
+          cronRunId: "run-123",
+          isInteractive: false,
+          queueWhenIdle: true,
+        },
       ]);
     },
   );
@@ -1781,7 +1783,7 @@ describe("LiveVoiceSession subagent outcomes", () => {
       progressNarrator: { generateProgressText: async () => "Still working." },
     });
     const first = outcome("task-1");
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     await session.start();
     try {
       session.receiveSubagentNotification(first);
@@ -1793,13 +1795,14 @@ describe("LiveVoiceSession subagent outcomes", () => {
     } finally {
       await session.close("client_end");
     }
-    expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-      [
-        "conversation-123",
-        first.message,
-        first.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ],
+    expect(queued.slice(before)).toEqual([
+      {
+        content: first.message,
+        metadata: { ...first.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      },
     ]);
   });
 
@@ -1850,17 +1853,18 @@ describe("LiveVoiceSession subagent outcomes", () => {
     });
     await session.start();
     const first = outcome("task-1");
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     session.receiveSubagentNotification(first);
     await waitFor(() => countType(frames, "tts_done") === 1);
     await session.close("client_end");
-    expect(injectMessageIntoParentMock.mock.calls.slice(before)).toEqual([
-      [
-        "conversation-123",
-        first.message,
-        first.metadata,
-        { cronRunId: "run-123", bypassLiveVoice: true },
-      ],
+    expect(queued.slice(before)).toEqual([
+      {
+        content: first.message,
+        metadata: { ...first.metadata, scripted: true },
+        cronRunId: "run-123",
+        isInteractive: false,
+        queueWhenIdle: true,
+      },
     ]);
   });
 });
@@ -4031,9 +4035,9 @@ describe("LiveVoiceSession server VAD", () => {
     );
     expect(announcementOf(calls)?.directEscalated).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 30));
-    const before = injectMessageIntoParentMock.mock.calls.length;
+    const before = queued.length;
     await session.close("client_end");
-    expect(injectMessageIntoParentMock.mock.calls.length).toBe(before);
+    expect(queued.length).toBe(before);
   });
 
   // Deepgram Flux sends interim updates through silence, each an empty
@@ -4400,7 +4404,7 @@ describe("LiveVoiceSession server VAD", () => {
   });
 
   test("closing the room delivers a queued announcement into the conversation", async () => {
-    injectMessageIntoParentMock.mockClear();
+    queued.length = 0;
     const continuation = makeControlledContinuation();
     const { startVoiceTurn } = makeResurfaceTurnStarter();
     const { frames, session } = createHarness({
@@ -4425,24 +4429,26 @@ describe("LiveVoiceSession server VAD", () => {
 
     continuation.finish("THE_RESULT");
     await flushAsyncCallbacks();
-    expect(injectMessageIntoParentMock).not.toHaveBeenCalled();
+    expect(queued).toHaveLength(0);
 
     // The user hangs up before the silence elapses. Neither armed route can
     // still run, so the finished answer takes the closed-session route into the
     // thread instead of being dropped.
     await session.close("client_end");
-    expect(injectMessageIntoParentMock).toHaveBeenCalledTimes(1);
-    const [conversationId, message, metadata] =
-      injectMessageIntoParentMock.mock.calls[0] ?? [];
-    expect(conversationId).toBe("conversation-123");
+    expect(queued).toHaveLength(1);
+    const { content: message, metadata } = queued[0]!;
     expect(message).toContain("THE_RESULT");
     expect(message).toContain("[Background work finished]");
     expect(message).toContain("first question");
-    expect(metadata).toEqual({ hidden: true, voiceContinuationResult: true });
+    expect(metadata).toEqual({
+      hidden: true,
+      voiceContinuationResult: true,
+      scripted: true,
+    });
   });
 
   test("closing during an active announcement delivers the result into the conversation", async () => {
-    injectMessageIntoParentMock.mockClear();
+    queued.length = 0;
     const continuation = makeControlledContinuation();
     const { startVoiceTurn, calls } = makeNeverCompletingTurnStarter();
     const { frames, session } = createHarness({
@@ -4466,21 +4472,23 @@ describe("LiveVoiceSession server VAD", () => {
 
     continuation.finish("THE_RESULT");
     await waitFor(() => announcementOf(calls) !== undefined);
-    expect(injectMessageIntoParentMock).not.toHaveBeenCalled();
+    expect(queued).toHaveLength(0);
 
     await session.close("client_end");
-    expect(injectMessageIntoParentMock).toHaveBeenCalledTimes(1);
-    const [conversationId, message, metadata] =
-      injectMessageIntoParentMock.mock.calls[0] ?? [];
-    expect(conversationId).toBe("conversation-123");
+    expect(queued).toHaveLength(1);
+    const { content: message, metadata } = queued[0]!;
     expect(message).toContain("THE_RESULT");
     expect(message).toContain("[Background work finished]");
     expect(message).toContain("first question");
-    expect(metadata).toEqual({ hidden: true, voiceContinuationResult: true });
+    expect(metadata).toEqual({
+      hidden: true,
+      voiceContinuationResult: true,
+      scripted: true,
+    });
   });
 
   test("a continuation finishing after the room closes stays hidden in the conversation", async () => {
-    injectMessageIntoParentMock.mockClear();
+    queued.length = 0;
     const continuation = makeControlledContinuation();
     const { startVoiceTurn } = makeResurfaceTurnStarter();
     const { frames, session } = createHarness({
@@ -4498,15 +4506,17 @@ describe("LiveVoiceSession server VAD", () => {
       () => continuation.spawnBackgroundContinuation.mock.calls.length === 1,
     );
     await session.close("client_end");
-    expect(injectMessageIntoParentMock).not.toHaveBeenCalled();
+    expect(queued).toHaveLength(0);
 
     continuation.finish("THE_RESULT");
-    await waitFor(() => injectMessageIntoParentMock.mock.calls.length === 1);
-    const [conversationId, message, metadata] =
-      injectMessageIntoParentMock.mock.calls[0] ?? [];
-    expect(conversationId).toBe("conversation-123");
+    await waitFor(() => queued.length === 1);
+    const { content: message, metadata } = queued[0]!;
     expect(message).toContain("THE_RESULT");
-    expect(metadata).toEqual({ hidden: true, voiceContinuationResult: true });
+    expect(metadata).toEqual({
+      hidden: true,
+      voiceContinuationResult: true,
+      scripted: true,
+    });
   });
 
   test("a speculative user reply preserves the pending announcement", async () => {

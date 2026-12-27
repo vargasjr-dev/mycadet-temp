@@ -4,7 +4,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   spyOn,
   test,
 } from "bun:test";
@@ -82,28 +81,9 @@ function seed(id: string, createdAt = 1000) {
 function remove(id: string) {
   getDb().delete(conversations).where(eq(conversations.id, id)).run();
 }
-/**
- * Set to hold an acquire inside its setup work until the test resolves it,
- * which is what lets a second acquire join the first one's flight and lets a
- * delete land while both are waiting on it.
- */
-let holdSetup: Promise<void> | null = null;
-
-mock.module("../prompts/system-prompt.js", () => ({
-  buildSystemPrompt: async () => {
-    // Awaited by the acquire between its first read of the row and the insert,
-    // so this is the window a delete has to land in.
-
-    if (holdSetup) {
-      await holdSetup;
-    }
-    return "system prompt";
-  },
-}));
-
+// Acquires yield during real setup. Issue competing calls and deletes synchronously before awaiting them.
 function resetAcquireState(): void {
   clearAllActiveConversations();
-  holdSetup = null;
 }
 describe("getOrCreateConversation ephemeral flag", () => {
   test("ephemeral call does not persist a conversations row", async () => {
@@ -135,10 +115,6 @@ describe("acquisitions sharing one flight", () => {
     // its own queue.
     resetAcquireState();
     seed("herd-conversation");
-    let releaseSetup = () => {};
-    holdSetup = new Promise<void>((resolve) => {
-      releaseSetup = resolve;
-    });
 
     // Passes its up-front row read, then shares the flight in the queue.
     const observing = getOrCreateConversation("herd-conversation", {
@@ -150,7 +126,6 @@ describe("acquisitions sharing one flight", () => {
 
     // The delete the ephemeral joiner's caller will fence on when it wakes.
     remove("herd-conversation");
-    releaseSetup();
 
     const observer = await observing;
     const first = await firstCreating;
@@ -174,10 +149,6 @@ describe("acquisitions sharing one flight", () => {
     // conversation on screen can still accept.
     resetAcquireState();
     seed("rejoin-conversation");
-    let releaseSetup = () => {};
-    holdSetup = new Promise<void>((resolve) => {
-      releaseSetup = resolve;
-    });
 
     // Passes its up-front row read, then shares the flight in the queue.
     const doomed = getOrCreateConversation("rejoin-conversation", {
@@ -199,7 +170,6 @@ describe("acquisitions sharing one flight", () => {
     const joining = getOrCreateConversation("rejoin-conversation", {
       ephemeral: true,
     });
-    releaseSetup();
 
     const conversation = await joining;
     expect(conversation).not.toBeNull();
@@ -228,10 +198,6 @@ describe("acquisitions sharing one flight", () => {
     // getting the answer its callers reclaim uploads on.
     resetAcquireState();
     seed("rejoin-absent-conversation");
-    let releaseSetup = () => {};
-    holdSetup = new Promise<void>((resolve) => {
-      releaseSetup = resolve;
-    });
 
     const doomed = getOrCreateConversation("rejoin-absent-conversation", {
       ephemeral: true,
@@ -243,7 +209,6 @@ describe("acquisitions sharing one flight", () => {
 
     // Deleted for good, with nothing written back.
     remove("rejoin-absent-conversation");
-    releaseSetup();
 
     expect(await doomed).not.toBeNull();
     expect(await joining).not.toBeNull();

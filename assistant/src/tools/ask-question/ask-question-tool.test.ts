@@ -4,28 +4,34 @@ import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import type {
-  QuestionPromptOutcome,
   QuestionPromptParams,
   QuestionPromptResult,
 } from "../../permissions/question-prompter.js";
 import type { ToolContext } from "../types.js";
 
-// Stub the prompter at the module level. The tool instantiates
-// `new QuestionPrompter(...)` inside `execute()`, so every call goes
-// through this constructor — we record `prompt()` calls into a shared
-// `calls` array and rotate `nextResult` per test via `setNextResult`.
-//
-// `mock.module` is hoisted by bun before any static import of the tool
-// runs, so the import below sees the stubbed prompter even though
-// `askQuestionTool` captures the symbol at module-eval time.
 const finishDesktopHelp = mock(async (_resume: boolean) => {});
 const prepareDesktopHelp = mock(
   async (_context: ToolContext) => finishDesktopHelp,
 );
 let promptError: Error | undefined;
-mock.module("../../desktop/desktop-help.js", () => ({ prepareDesktopHelp }));
 
-const calls: QuestionPromptParams[] = [];
+mock.module("../../desktop/desktop-help.js", () => ({ prepareDesktopHelp }));
+import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
+import { get } from "../../runtime/pending-interactions.js";
+setBroadcastOverrideForTesting((event) => {
+  if (event.type !== "question_request") {
+    return;
+  }
+  calls.push(event);
+  const pending = get(event.requestId)!;
+  if (promptError) {
+    pending.rpcReject?.(promptError);
+  } else {
+    pending.rpcResolve?.(nextResult);
+  }
+});
+import type { QuestionRequestEvent } from "../../api/events/question-request.js";
+const calls: QuestionRequestEvent[] = [];
 let nextResult: QuestionPromptResult = {
   entries: [{ questionId: "q1", decision: "skipped" }],
   overall: "completed",
@@ -34,26 +40,6 @@ function setNextResult(result: QuestionPromptResult): void {
   nextResult = result;
 }
 
-mock.module("../../permissions/question-prompter.js", () => ({
-  QuestionPrompter: class {
-    async prompt(params: QuestionPromptParams): Promise<QuestionPromptOutcome> {
-      calls.push(params);
-      if (promptError) {
-        throw promptError;
-      }
-      // Mirror the real prompter: it mints the request id and assigns the
-      // per-question `q1..qN` ids, then returns them alongside the resolution.
-      return {
-        requestId: "req-stub",
-        questions: params.questions.map((q, i) => ({ id: `q${i + 1}`, ...q })),
-        ...nextResult,
-      };
-    }
-  },
-}));
-
-// Import after the mock so the tool's `import { QuestionPrompter }` binds
-// to the stub class above.
 const { askQuestionTool, formatQuestionsAsTextFallback, toAnsweredQuestion } =
   await import("./ask-question-tool.js");
 
@@ -354,11 +340,13 @@ describe("AskQuestionTool.execute", () => {
   test("propagates abort signal into the prompter", async () => {
     setNextResult(singleCompleted({ decision: "option", optionId: "a" }));
     const ac = new AbortController();
-    await askQuestionTool.execute(
+    ac.abort();
+    const result = await askQuestionTool.execute(
       validInput,
       makeContext({ signal: ac.signal }),
     );
-    expect(calls[0]?.signal).toBe(ac.signal);
+    expect(result.isError).toBe(true);
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -794,7 +782,7 @@ describe("answered-question record", () => {
     const result = await askQuestionTool.execute(validInput, makeContext());
 
     expect(result.answeredQuestion).toEqual({
-      requestId: "req-stub",
+      requestId: expect.any(String),
       questions: [{ id: "q1", ...singleQ }],
       responses: [{ questionId: "q1", decision: "option", optionId: "b" }],
       overall: "completed",

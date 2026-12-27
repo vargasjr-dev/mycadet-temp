@@ -1,28 +1,15 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  createMockProvider,
+  textResponse,
+} from "../../../__tests__/helpers/mock-provider.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
+import { describe, expect, test } from "bun:test";
 
 import { estimatePromptTokens } from "../../../context/token-estimator.js";
 import type { Message } from "../../../providers/types.js";
-import type {
-  CompactionContext,
-  EmergencyCompactionContext,
-} from "./compact.js";
 
 const SYSTEM_PROMPT = "You are a helpful assistant.";
-
-// The reducer's compaction rungs call `defaultCompact` /
-// `defaultEmergencyCompact`, which resolve the conversation's
-// ContextWindowManager from the compaction store. Tests drive these impls to
-// exercise rung progression without a live manager.
-let compactImpl: (context: CompactionContext) => Promise<ContextWindowResult>;
-let emergencyImpl: (
-  context: EmergencyCompactionContext,
-) => Promise<ContextWindowResult>;
-
-mock.module("./compact.js", () => ({
-  defaultCompact: (context: CompactionContext) => compactImpl(context),
-  defaultEmergencyCompact: (context: EmergencyCompactionContext) =>
-    emergencyImpl(context),
-}));
 
 import {
   createInitialReducerState,
@@ -30,18 +17,6 @@ import {
   type ReducerConfig,
   type ReducerState,
 } from "./context-overflow-reducer.js";
-import {
-  type ContextWindowResult,
-  createContextSummaryMessage,
-} from "./window-manager.js";
-
-// The emergency rung (rung 0) runs first on every reduction step. Default it
-// to a no-op so the ladder falls straight through to forced compaction — the
-// rungs most tests exercise. Tests covering the emergency rung override
-// `emergencyImpl` via useEmergencyCompacting().
-beforeEach(() => {
-  emergencyImpl = async ({ messages }) => noOpResult(messages);
-});
 
 function msg(role: "user" | "assistant", text: string): Message {
   return { role, content: [{ type: "text", text }] };
@@ -104,91 +79,36 @@ function makeConfig(overrides?: Partial<ReducerConfig>): ReducerConfig {
   };
 }
 
-/** A compaction result that replaces `messages` with a single summary. */
-function compactedResult(
-  messages: Message[],
-  summaryText: string,
-): ContextWindowResult {
-  const compactedMessages = [createContextSummaryMessage(summaryText)];
-  return {
-    messages: compactedMessages,
-    compacted: true,
-    previousEstimatedInputTokens: estimatePromptTokens(
-      messages,
-      SYSTEM_PROMPT,
-      {
-        providerName: "mock",
-      },
-    ),
-    estimatedInputTokens: estimatePromptTokens(
-      compactedMessages,
-      SYSTEM_PROMPT,
-      {
-        providerName: "mock",
-      },
-    ),
-    maxInputTokens: 2000,
-    thresholdTokens: 1200,
-    compactedMessages: messages.length,
-    compactedPersistedMessages: messages.length,
-    summaryCalls: 1,
-    summaryInputTokens: 100,
-    summaryOutputTokens: 50,
-    summaryModel: "mock-model",
-    summaryText,
-  } satisfies ContextWindowResult;
-}
+import { afterEach } from "bun:test";
 
-/** A compaction result that leaves `messages` untouched (no progress). */
-function noOpResult(messages: Message[]): ContextWindowResult {
-  const estimatedInputTokens = estimatePromptTokens(messages, SYSTEM_PROMPT, {
-    providerName: "mock",
+import {
+  createContextWindowManager,
+  disposeContextWindowManager,
+} from "./manager-store.js";
+function useCompacting(summary = "## Goals\n- compacted summary") {
+  const { provider } = createMockProvider([
+    textResponse(
+      summary
+        ? "<compaction_result>\n<summary>\n" +
+            summary +
+            '\n</summary>\n<key_state>\n- Nothing critical pending.\n</key_state>\n<tail_start preview="Hello" />\n</compaction_result>'
+        : "",
+    ),
+  ]);
+  const config = makeConfig();
+  createContextWindowManager({
+    provider,
+    config: config.contextWindow,
+    conversationId: config.conversationId,
   });
-  return {
-    messages,
-    compacted: false,
-    previousEstimatedInputTokens: estimatedInputTokens,
-    estimatedInputTokens,
-    maxInputTokens: 2000,
-    thresholdTokens: 1200,
-    compactedMessages: 0,
-    compactedPersistedMessages: 0,
-    summaryCalls: 0,
-    summaryInputTokens: 0,
-    summaryOutputTokens: 0,
-    summaryModel: "",
-    summaryText: "",
-    reason: "unable to compact",
-  } satisfies ContextWindowResult;
 }
-
-/**
- * Install a compaction stub that replaces messages with a summary.
- */
-function useCompacting(summaryText = "## Goals\n- compacted summary"): void {
-  compactImpl = async ({ messages }: CompactionContext) =>
-    compactedResult(messages, summaryText);
+function useNoOpCompacting() {
+  useCompacting("");
 }
-
-/**
- * Install a compaction stub that cannot reduce (simulates compaction being
- * unable to make progress).
- */
-function useNoOpCompacting(): void {
-  compactImpl = async ({ messages }: CompactionContext) => noOpResult(messages);
+function useEmergencyCompacting() {
+  useCompacting("## Goals\n- emergency summary");
 }
-
-/**
- * Install an emergency-compaction stub that replaces messages with a summary,
- * letting the emergency rung (rung 0) make progress on the first step.
- */
-function useEmergencyCompacting(
-  summaryText = "## Goals\n- emergency summary",
-): void {
-  emergencyImpl = async ({ messages }: EmergencyCompactionContext) =>
-    compactedResult(messages, summaryText);
-}
-
+afterEach(() => disposeContextWindowManager("conv-overflow-test"));
 describe("context-overflow-reducer", () => {
   describe("monotonic token reduction", () => {
     test("each tier reduces estimated tokens or advances state without loops", async () => {
@@ -211,6 +131,7 @@ describe("context-overflow-reducer", () => {
       useCompacting();
 
       let state: ReducerState | undefined;
+      config.previousEstimatedInputTokens = 20_000;
       let prevTokens = Infinity;
       let currentMessages = messages;
       const tiersApplied: string[] = [];
@@ -259,6 +180,7 @@ describe("context-overflow-reducer", () => {
 
       let currentMessages = messages;
       let state: ReducerState | undefined;
+      config.previousEstimatedInputTokens = 20_000;
       const tokenHistory: number[] = [];
 
       while (!state?.exhausted) {
@@ -320,6 +242,8 @@ describe("context-overflow-reducer", () => {
 
     test("when compaction cannot reduce, tier still advances", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -465,6 +389,8 @@ describe("context-overflow-reducer", () => {
   describe("injection mode progression", () => {
     test("injection mode starts full and ends minimal after all tiers", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -587,6 +513,8 @@ describe("context-overflow-reducer", () => {
   describe("compaction result forwarding", () => {
     test("forced compaction tier includes compactionResult", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -598,14 +526,17 @@ describe("context-overflow-reducer", () => {
 
       expect(result.tier).toBe("forced_compaction");
       expect(result.compactionResult).toBeDefined();
+
       expect(result.compactionResult!.compacted).toBe(true);
-      expect(result.compactionResult!.summaryText).toBe(
+      expect(result.compactionResult!.summaryText).toContain(
         "## Goals\n- compacted summary",
       );
     });
 
     test("non-compaction tiers do not include compactionResult", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -635,7 +566,6 @@ describe("context-overflow-reducer", () => {
       ];
 
       const config = makeConfig();
-      useCompacting();
       useEmergencyCompacting();
 
       const result = await reduceContextOverflow(messages, config, undefined);
@@ -648,6 +578,8 @@ describe("context-overflow-reducer", () => {
 
     test("when emergency cannot reduce, the same step falls through to forced compaction", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -669,6 +601,8 @@ describe("context-overflow-reducer", () => {
   describe("terminal auto-compress rung", () => {
     test("auto-compress runs as the final rung when the policy permits it", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -696,6 +630,8 @@ describe("context-overflow-reducer", () => {
 
     test("auto-compress is skipped when the policy disallows it", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];
@@ -725,6 +661,8 @@ describe("context-overflow-reducer", () => {
   describe("middle-tier attempt budget", () => {
     test("the ladder escalates once maxMiddleTierAttempts middle rungs run", async () => {
       const messages: Message[] = [
+        msg("user", "Early request".repeat(100)),
+        msg("assistant", "Early response".repeat(100)),
         msg("user", "Hello"),
         msg("assistant", "World"),
       ];

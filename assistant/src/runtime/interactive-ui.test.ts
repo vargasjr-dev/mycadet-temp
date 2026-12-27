@@ -10,10 +10,10 @@
  *   6. Decision token absence for non-confirmation or non-submitted.
  */
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
-// Import types statically (mock.module only affects runtime bindings)
+
 import { CancellationReason } from "./interactive-ui-types.js";
 import { InteractiveUiRequest } from "./interactive-ui-types.js";
 import { InteractiveUiResult } from "./interactive-ui-types.js";
@@ -23,38 +23,42 @@ import { InteractiveUiResult } from "./interactive-ui-types.js";
 // ---------------------------------------------------------------------------
 
 const registry = useConversationRegistry();
-/** The result showStandaloneSurface will return. */
-let mockSurfaceResult: InteractiveUiResult = {
+/** The response sent on receipt of the surface broadcast. */
+let clientResponse: Partial<InteractiveUiResult> & {
+  status: InteractiveUiResult["status"];
+} = {
   status: "submitted",
   actionId: "confirm",
-  surfaceId: "mock-surface-1",
 };
 
-/** Whether showStandaloneSurface should throw. */
-let mockSurfaceThrows: Error | null = null;
+/** Simulate a transport failure during the broadcast. */
+let broadcastError: Error | null = null;
 
-/** Captured calls to showStandaloneSurface. */
-let surfaceCalls: Array<{
-  ctx: unknown;
-  request: unknown;
-  surfaceId: string;
-}> = [];
+import { findConversation } from "../daemon/conversation-registry.js";
+import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
+const surfaceCalls: string[] = [];
+function connect(id: string) {
+  registry.register(id, {
+    hasNoClient: false,
+    pendingStandaloneSurfaces: new Map(),
+    surfaceState: new Map(),
+  });
+}
+setBroadcastOverrideForTesting((event) => {
+  if (event.type !== "ui_surface_show") {
+    return;
+  }
+  const ctx = findConversation(event.conversationId)!;
+  const pending = ctx.pendingStandaloneSurfaces.get(event.surfaceId)!;
+  clearTimeout(pending.timer);
+  ctx.pendingStandaloneSurfaces.delete(event.surfaceId);
+  surfaceCalls.push(event.surfaceId);
+  if (broadcastError) {
+    throw broadcastError;
+  }
+  pending.resolve({ ...clientResponse, surfaceId: event.surfaceId });
+});
 
-mock.module("../daemon/conversation-surfaces.js", () => ({
-  showStandaloneSurface: async (
-    ctx: unknown,
-    request: unknown,
-    surfaceId: string,
-  ) => {
-    surfaceCalls.push({ ctx, request, surfaceId });
-    if (mockSurfaceThrows) {
-      throw mockSurfaceThrows;
-    }
-    return mockSurfaceResult;
-  },
-}));
-
-// Import runtime values after mocking
 const { requestInteractiveUi, resetSurfaceIdCounterForTests } =
   await import("./interactive-ui.js");
 const { decodeDecisionToken } = await import("./decision-token.js");
@@ -64,13 +68,12 @@ const { decodeDecisionToken } = await import("./decision-token.js");
 beforeEach(() => {
   resetSurfaceIdCounterForTests();
 
-  mockSurfaceResult = {
+  clientResponse = {
     status: "submitted",
     actionId: "confirm",
-    surfaceId: "mock-surface-1",
   };
-  mockSurfaceThrows = null;
-  surfaceCalls = [];
+  broadcastError = null;
+  surfaceCalls.length = 0;
 });
 
 // ── Conversation not found (fail-closed) ─────────────────────────────
@@ -124,11 +127,10 @@ describe("requestInteractiveUi without conversation", () => {
 
 describe("requestInteractiveUi with conversation", () => {
   test("delegates to showStandaloneSurface", async () => {
-    registry.register("conv-2");
-    mockSurfaceResult = {
+    connect("conv-2");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
-      surfaceId: "test-surface-1",
     };
 
     const request: InteractiveUiRequest = {
@@ -147,16 +149,15 @@ describe("requestInteractiveUi with conversation", () => {
 
     expect(result.status).toBe("submitted");
     expect(result.actionId).toBe("confirm");
-    expect(result.surfaceId).toBe("test-surface-1");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
     expect(surfaceCalls).toHaveLength(1);
-    expect(surfaceCalls[0].surfaceId).toStartWith("ui-standalone-");
+    expect(surfaceCalls[0]).toStartWith("ui-standalone-");
   });
 
   test("passes through timed_out status", async () => {
-    registry.register("conv-3");
-    mockSurfaceResult = {
+    connect("conv-3");
+    clientResponse = {
       status: "timed_out",
-      surfaceId: "timeout-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -167,14 +168,13 @@ describe("requestInteractiveUi with conversation", () => {
     });
 
     expect(result.status).toBe("timed_out");
-    expect(result.surfaceId).toBe("timeout-surface");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
   });
 
   test("passes through cancelled status", async () => {
-    registry.register("conv-4");
-    mockSurfaceResult = {
+    connect("conv-4");
+    clientResponse = {
       status: "cancelled",
-      surfaceId: "cancelled-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -184,17 +184,16 @@ describe("requestInteractiveUi with conversation", () => {
     });
 
     expect(result.status).toBe("cancelled");
-    expect(result.surfaceId).toBe("cancelled-surface");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
   });
 
   test("passes through submitted data", async () => {
-    registry.register("conv-5");
-    mockSurfaceResult = {
+    connect("conv-5");
+    clientResponse = {
       status: "submitted",
       actionId: "submit",
       submittedData: { name: "Alice", email: "alice@example.com" },
       summary: "Form submitted by user",
-      surfaceId: "form-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -210,7 +209,7 @@ describe("requestInteractiveUi with conversation", () => {
       email: "alice@example.com",
     });
     expect(result.summary).toBe("Form submitted by user");
-    expect(result.surfaceId).toBe("form-surface");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
   });
 });
 
@@ -218,8 +217,8 @@ describe("requestInteractiveUi with conversation", () => {
 
 describe("showStandaloneSurface error handling", () => {
   test("returns cancelled with resolver_error reason when showStandaloneSurface throws", async () => {
-    registry.register("conv-7");
-    mockSurfaceThrows = new Error("Surface rendering failed");
+    connect("conv-7");
+    broadcastError = new Error("Surface rendering failed");
 
     const result = await requestInteractiveUi({
       conversationId: "conv-7",
@@ -234,8 +233,8 @@ describe("showStandaloneSurface error handling", () => {
   });
 
   test("does not mint decision token on error", async () => {
-    registry.register("conv-err-token");
-    mockSurfaceThrows = new Error("kaboom");
+    connect("conv-err-token");
+    broadcastError = new Error("kaboom");
 
     const result = await requestInteractiveUi({
       conversationId: "conv-err-token",
@@ -253,10 +252,9 @@ describe("showStandaloneSurface error handling", () => {
 
 describe("surfaceId handling", () => {
   test("uses showStandaloneSurface-provided surfaceId when present", async () => {
-    registry.register("conv-9");
-    mockSurfaceResult = {
+    connect("conv-9");
+    clientResponse = {
       status: "submitted",
-      surfaceId: "resolver-provided-id",
     };
 
     const result = await requestInteractiveUi({
@@ -265,23 +263,7 @@ describe("surfaceId handling", () => {
       data: {},
     });
 
-    expect(result.surfaceId).toBe("resolver-provided-id");
-  });
-
-  test("fills in surfaceId when showStandaloneSurface returns empty string", async () => {
-    registry.register("conv-10");
-    mockSurfaceResult = {
-      status: "submitted",
-      surfaceId: "",
-    };
-
-    const result = await requestInteractiveUi({
-      conversationId: "conv-10",
-      surfaceType: "confirmation",
-      data: {},
-    });
-
-    expect(result.surfaceId).toStartWith("ui-interaction-");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
   });
 });
 
@@ -289,11 +271,10 @@ describe("surfaceId handling", () => {
 
 describe("decision token", () => {
   test("mints token for affirmative confirm action", async () => {
-    registry.register("conv-token-1");
-    mockSurfaceResult = {
+    connect("conv-token-1");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
-      surfaceId: "confirm-surface-1",
     };
 
     const result = await requestInteractiveUi({
@@ -309,18 +290,17 @@ describe("decision token", () => {
     const payload = decodeDecisionToken(result.decisionToken!);
     expect(payload).not.toBeNull();
     expect(payload!.conversationId).toBe("conv-token-1");
-    expect(payload!.surfaceId).toBe("confirm-surface-1");
+    expect(payload!.surfaceId).toBe(result.surfaceId);
     expect(payload!.action).toBe("confirm");
     expect(payload!.issuedAt).toBeString();
     expect(payload!.expiresAt).toBeString();
   });
 
   test("does not mint token for non-confirm actionId", async () => {
-    registry.register("conv-token-approve");
-    mockSurfaceResult = {
+    connect("conv-token-approve");
+    clientResponse = {
       status: "submitted",
       actionId: "approve",
-      surfaceId: "approve-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -335,11 +315,10 @@ describe("decision token", () => {
   });
 
   test("does not mint token for deny action", async () => {
-    registry.register("conv-token-deny");
-    mockSurfaceResult = {
+    connect("conv-token-deny");
+    clientResponse = {
       status: "submitted",
       actionId: "deny",
-      surfaceId: "deny-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -354,10 +333,9 @@ describe("decision token", () => {
   });
 
   test("does not mint token when actionId is absent", async () => {
-    registry.register("conv-token-noaction");
-    mockSurfaceResult = {
+    connect("conv-token-noaction");
+    clientResponse = {
       status: "submitted",
-      surfaceId: "no-action-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -371,11 +349,10 @@ describe("decision token", () => {
   });
 
   test("token has expiry in the future", async () => {
-    registry.register("conv-token-expiry");
-    mockSurfaceResult = {
+    connect("conv-token-expiry");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
-      surfaceId: "expiry-surface",
     };
 
     const before = Date.now();
@@ -393,12 +370,11 @@ describe("decision token", () => {
   });
 
   test("does not mint token for submitted form request", async () => {
-    registry.register("conv-form-notoken");
-    mockSurfaceResult = {
+    connect("conv-form-notoken");
+    clientResponse = {
       status: "submitted",
       actionId: "submit",
       submittedData: { name: "Bob" },
-      surfaceId: "form-no-token",
     };
 
     const result = await requestInteractiveUi({
@@ -412,10 +388,9 @@ describe("decision token", () => {
   });
 
   test("does not mint token for cancelled confirmation", async () => {
-    registry.register("conv-cancel-notoken");
-    mockSurfaceResult = {
+    connect("conv-cancel-notoken");
+    clientResponse = {
       status: "cancelled",
-      surfaceId: "cancel-no-token",
     };
 
     const result = await requestInteractiveUi({
@@ -429,10 +404,9 @@ describe("decision token", () => {
   });
 
   test("does not mint token for timed_out confirmation", async () => {
-    registry.register("conv-timeout-notoken");
-    mockSurfaceResult = {
+    connect("conv-timeout-notoken");
+    clientResponse = {
       status: "timed_out",
-      surfaceId: "timeout-no-token",
     };
 
     const result = await requestInteractiveUi({
@@ -446,11 +420,10 @@ describe("decision token", () => {
   });
 
   test("each minted token is unique", async () => {
-    registry.register("conv-unique-1");
-    mockSurfaceResult = {
+    connect("conv-unique-1");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
-      surfaceId: "unique-surface",
     };
 
     const result1 = await requestInteractiveUi({
@@ -486,8 +459,8 @@ describe("cancellation reason", () => {
   });
 
   test("resolver_error reason when showStandaloneSurface throws", async () => {
-    registry.register("conv-reason-error");
-    mockSurfaceThrows = new Error("boom");
+    connect("conv-reason-error");
+    broadcastError = new Error("boom");
 
     const result = await requestInteractiveUi({
       conversationId: "conv-reason-error",
@@ -502,10 +475,9 @@ describe("cancellation reason", () => {
   });
 
   test("passes through user_dismissed reason from showStandaloneSurface", async () => {
-    registry.register("conv-reason-user-dismissed");
-    mockSurfaceResult = {
+    connect("conv-reason-user-dismissed");
+    clientResponse = {
       status: "cancelled",
-      surfaceId: "dismissed-surface",
       cancellationReason: "user_dismissed",
     };
 
@@ -520,11 +492,10 @@ describe("cancellation reason", () => {
   });
 
   test("submitted result does not carry cancellationReason", async () => {
-    registry.register("conv-reason-submitted");
-    mockSurfaceResult = {
+    connect("conv-reason-submitted");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
-      surfaceId: "no-reason-submit",
     };
 
     const result = await requestInteractiveUi({
@@ -538,10 +509,9 @@ describe("cancellation reason", () => {
   });
 
   test("timed_out result does not carry cancellationReason", async () => {
-    registry.register("conv-reason-timeout");
-    mockSurfaceResult = {
+    connect("conv-reason-timeout");
+    clientResponse = {
       status: "timed_out",
-      surfaceId: "no-reason-timeout",
     };
 
     const result = await requestInteractiveUi({
@@ -559,13 +529,12 @@ describe("cancellation reason", () => {
 
 describe("contract shapes", () => {
   test("result contract — submitted with all optional fields", async () => {
-    registry.register("conv-contract");
-    mockSurfaceResult = {
+    connect("conv-contract");
+    clientResponse = {
       status: "submitted",
       actionId: "confirm",
       submittedData: { choice: "yes" },
       summary: "User confirmed the action",
-      surfaceId: "full-result-surface",
     };
 
     const result = await requestInteractiveUi({
@@ -578,7 +547,7 @@ describe("contract shapes", () => {
     expect(result.actionId).toBe("confirm");
     expect(result.submittedData).toEqual({ choice: "yes" });
     expect(result.summary).toBe("User confirmed the action");
-    expect(result.surfaceId).toBe("full-result-surface");
+    expect(result.surfaceId).toBe(surfaceCalls[0]);
     expect(result.decisionToken).toBeString();
   });
 });

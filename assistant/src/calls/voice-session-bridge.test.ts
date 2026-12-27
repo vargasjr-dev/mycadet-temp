@@ -20,7 +20,13 @@ import {
   createMockProvider,
   textResponse,
 } from "../__tests__/helpers/mock-provider.js";
+import {
+  clearProviderConnections,
+  seedConnection,
+} from "../__tests__/helpers/provider-connections.js";
+import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { mockHttp } from "../__tests__/requests-mock.js";
 import type { AssistantEvent } from "../api/index.js";
 import type {
   TurnChannelContext,
@@ -57,6 +63,7 @@ import {
   messages,
 } from "../persistence/schema/conversations.js";
 import { VOICE_ESCALATION_CONTINUATION_MESSAGE_KIND } from "../plugin-api/constants.js";
+import { clearConnectionProviderCache } from "../providers/connection-provider-cache.js";
 import {
   assistantEventHub,
   broadcastMessage,
@@ -66,6 +73,7 @@ import {
   ESCALATE_VERDICT_TOKEN,
   HOLD_VERDICT_TOKEN,
 } from "./voice-control-protocol.js";
+import { getConversationTurnTeardown } from "./voice-session-bridge.js";
 import {
   cutFrontDoorContentAtVerdict,
   preSpeechLanguageRuleFragment,
@@ -102,23 +110,48 @@ const originalGetConversation = realConversationStore.getOrCreateConversation;
 let fakeConversation: ReturnType<typeof makeFakeConversation>["conversation"];
 
 // The escalation judge's verdict for front-door legs, scripted per test.
-let judgeEscalationCalls: Array<{ utterance: string }> = [];
+let judgeEscalationCalls: unknown[] = [];
+useMemorySecureKeys({ "credential/typesafe/api_key": "test" });
+function useJudge() {
+  beforeEach(() => {
+    clearProviderConnections();
+    clearConnectionProviderCache();
+    seedConnection({
+      name: "judge",
+      provider: "typesafe",
+      auth: { type: "api_key", credential: "credential/typesafe/api_key" },
+    });
+    setConfig("llm", {
+      profiles: {
+        judge: {
+          source: "user",
+          provider: "typesafe",
+          provider_connection: "judge",
+          model: "jev-latest",
+        },
+      },
+      callSites: { voiceEscalationJudge: { profile: "judge" } },
+    });
+    mockHttp().on("api.typesafe.ai/v1/systemone", async (req) => {
+      judgeEscalationCalls.push(req.body);
+      const escalate = judgeEscalationVerdict;
+      await judgeEscalationGate;
+      return {
+        model: "jev-latest",
+        answers: { answer: { type: "noul", noul: escalate ? 1 : 0 } },
+        usage: { input_tokens: 10, output_tokens: 1 },
+      };
+    });
+  });
+  afterEach(() => {
+    setConfig("llm", {});
+    clearProviderConnections();
+    clearConnectionProviderCache();
+  });
+}
 let judgeEscalationVerdict = false;
 // When set, the judge's verdict waits on this before resolving.
 let judgeEscalationGate: Promise<void> | null = null;
-mock.module("./voice-escalation-judge.js", () => ({
-  judgeEscalation: async (args: { utterance: string }) => {
-    judgeEscalationCalls.push({ utterance: args.utterance });
-    if (judgeEscalationGate) {
-      await judgeEscalationGate;
-    }
-    return {
-      escalate: judgeEscalationVerdict,
-      outcome: judgeEscalationVerdict ? "escalate" : "clear",
-      latencyMs: 0,
-    };
-  },
-}));
 
 // Attachment hydration for the parked-camera-frame path. Only `att-frame-*`
 // ids exist; anything else resolves to nothing, which is how an id the client
@@ -2496,6 +2529,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
    * silent or truncated, which is worse than the leak it fixes.
    */
   describe("front-door hub stream gate", () => {
+    useJudge();
     beforeEach(resetCrudLog);
 
     /**
@@ -2723,6 +2757,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
   });
 
   describe("transcript hygiene (teardown pass)", () => {
+    useJudge();
     beforeEach(resetCrudLog);
 
     function makeRow(text: string): MessageRow {
@@ -2772,7 +2807,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       getMessageByIdImpl = () =>
         makeRow("[1] Let me check your calendar. weak answer past the cap");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.updates).toEqual([
@@ -2793,7 +2830,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       const { events } = makeReservedRowConversation();
       getMessageByIdImpl = () => makeRow("[1]");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.updates).toHaveLength(0);
@@ -2814,6 +2853,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
       await flushMicrotasks();
       handle.overrule?.();
       releaseLoop();
+      await handle.escalationJudgement;
       await flushMicrotasks();
 
       // Only the unheard answer goes: the user row stays for the escalated leg.
@@ -2843,8 +2883,10 @@ describe("startVoiceTurn camera-frame attachments", () => {
         await flushMicrotasks();
         expect(crudLog.deletes).toEqual([]);
 
+        const teardown = getConversationTurnTeardown("conv-voice-bridge-test");
         openGate();
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await handle.escalationJudgement;
+        await teardown;
         await flushMicrotasks();
 
         expect(crudLog.deletes).toEqual(["assistant-row-1"]);
@@ -2859,7 +2901,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       const { events } = makeReservedRowConversation();
       getMessageByIdImpl = () => makeRow("It is Tuesday.");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.reads).toEqual(["assistant-row-1"]);
@@ -2872,7 +2916,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       const { events } = makeReservedRowConversation();
       getMessageByIdImpl = () => makeRow("Here we go, watch the overlay. [-1]");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.updates).toEqual([
@@ -2891,7 +2937,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       const { events } = makeReservedRowConversation();
       getMessageByIdImpl = () => makeRow("[-1]");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.updates).toHaveLength(0);
@@ -2937,7 +2985,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
       getMessageByIdImpl = () =>
         makeRow("Muting you for thirty seconds. [MUTE:30]");
 
-      await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" });
+      await (
+        await startVoiceTurn({ ...makeTurnOptions(), routingLeg: "front-door" })
+      ).escalationJudgement;
       await flushMicrotasks();
 
       expect(crudLog.updates).toEqual([
@@ -3503,6 +3553,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
   });
 
   describe("startVoiceTurn escalation judge", () => {
+    useJudge();
     beforeEach(() => {
       judgeEscalationCalls = [];
       judgeEscalationVerdict = false;
@@ -3518,10 +3569,9 @@ describe("startVoiceTurn camera-frame attachments", () => {
         routingLeg: "front-door",
       });
 
-      expect(judgeEscalationCalls).toEqual([
-        { utterance: "Text my mom I'm late." },
-      ]);
       expect(await handle.escalationJudgement).toBe(true);
+      expect(judgeEscalationCalls).toHaveLength(1);
+      expect(JSON.stringify(judgeEscalationCalls)).toContain("Text my mom");
       expect(typeof handle.overrule).toBe("function");
     });
 

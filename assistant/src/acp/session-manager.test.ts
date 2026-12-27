@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { useCredentialRecords } from "../__tests__/helpers/credential-records.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { waitFor } from "../__tests__/helpers/wait-for.js";
 import {
   type AcpSessionUpdateEvent,
@@ -247,23 +248,12 @@ mock.module("./agent-process.js", () => ({
   AcpAgentProcess: FakeAcpAgentProcess,
 }));
 
-// Resolver stub: defaults to resolving every id to the claude adapter.
-type ResolveResult =
-  | {
-      ok: true;
-      agent: { command: string; args: string[]; model?: string };
-    }
-  | { ok: false; reason: "binary_not_found"; hint: string; command: string };
-let resolveImpl: (id: string) => ResolveResult = () => ({
-  ok: true,
-  agent: { command: "claude-agent-acp", args: [] },
-});
-const realResolveModule = await import("./resolve-agent.js");
-mock.module("./resolve-agent.js", () => ({
-  ...realResolveModule,
-  resolveAcpAgent: (id: string) => resolveImpl(id),
-}));
-
+const adapter = "claude-agent-acp";
+const installedAdapter = "/usr/local/bin/claude-agent-acp";
+function configureAdapter(command = adapter, model?: string) {
+  setConfig("acp", { agents: { claude: { command, args: [], model } } });
+  which.setWhich({ [command]: installedAdapter });
+}
 // Auto-install stubs: resume now resolves through resolveAgentWithAutoInstall
 // (the same sandboxed `bun` path as spawn), so a binary_not_found resolution
 // reaches `ensureAdapterInstalled`, which probes `bun` via Bun.which and
@@ -317,15 +307,12 @@ beforeEach(() => {
   setConfigOptionResponder = null;
   cancelCalls.length = 0;
   setConfigOptionCalls.length = 0;
-  resolveImpl = () => ({
-    ok: true,
-    agent: { command: "claude-agent-acp", args: [] },
-  });
+  setConfig("acp", {});
   // Default: bun absent, no install scripts, install cache cleared. Tests
   // that exercise the auto-install path opt in via which/execScripts.
   resetExecStub();
   _resetAdapterInstallCacheForTests();
-  which.setWhich({});
+  configureAdapter();
 });
 
 type Manager = InstanceType<typeof AcpSessionManager>;
@@ -2165,13 +2152,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     // resume-hint gating.
     fakeCaps.resume = true;
     insertHistoryRow({ id: "installed-resume-1" });
-    resolveImpl = () => ({
-      ok: true,
-      agent: {
-        command: "/usr/local/bin/claude-agent-acp",
-        args: [],
-      },
-    });
+    configureAdapter(installedAdapter);
 
     const manager = new AcpSessionManager(4);
     await manager.resumeFromHistory("installed-resume-1", () => {});
@@ -2196,26 +2177,11 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "resume-install-1" });
 
-    // Resolver: binary missing until the install flips `installed`, then the
-    // real installed binary (a full path, as a global bin would resolve).
-    let installed = false;
-    resolveImpl = () =>
-      installed
-        ? {
-            ok: true,
-            agent: { command: "/usr/local/bin/claude-agent-acp", args: [] },
-          }
-        : {
-            ok: false,
-            reason: "binary_not_found",
-            hint: "bun add -g @agentclientprotocol/claude-agent-acp",
-            command: "claude-agent-acp",
-          };
     which.setWhich({ bun: BUN_BIN });
     execScripts.set(BUN_ADD_KEY, {
       stdout: "",
       onCall: () => {
-        installed = true;
+        configureAdapter(installedAdapter);
       },
     });
 
@@ -2277,12 +2243,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   test("install failure on resume surfaces the actionable error (no process spawned)", async () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "resume-install-fail-1" });
-    resolveImpl = () => ({
-      ok: false,
-      reason: "binary_not_found",
-      hint: "bun add -g @agentclientprotocol/claude-agent-acp",
-      command: "claude-agent-acp",
-    });
+
     which.setWhich({ bun: BUN_BIN });
     execScripts.set(BUN_ADD_KEY, { error: new Error("network is down") });
 
@@ -2307,12 +2268,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
 
   test("bun absent on resume surfaces the actionable install hint, attempts no install", async () => {
     insertHistoryRow({ id: "no-bin-1" });
-    resolveImpl = () => ({
-      ok: false,
-      reason: "binary_not_found",
-      hint: "bun add -g @agentclientprotocol/claude-agent-acp",
-      command: "claude-agent-acp",
-    });
+
     which.setWhich({}); // bun not on PATH (the beforeEach default, made explicit)
 
     const manager = new AcpSessionManager(4);
@@ -2467,10 +2423,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     // The bundled Claude profile names opus, but the reattached session was
     // running on sonnet and the adapter reports it back.
-    resolveImpl = () => ({
-      ok: true,
-      agent: { command: "claude-agent-acp", args: [], model: "opus" },
-    });
+    configureAdapter(adapter, "opus");
     resumeConfigOptions = [modelOption("sonnet")];
     insertHistoryRow({ id: "resume-model-2" });
 
@@ -2503,10 +2456,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     // notification: the load itself answers with no config options at all.
     replayConfigOptionUpdates = [[modelOption("sonnet")]];
     resumeConfigOptions = [];
-    resolveImpl = () => ({
-      ok: true,
-      agent: { command: "claude-agent-acp", args: [], model: "opus" },
-    });
+    configureAdapter(adapter, "opus");
     insertHistoryRow({ id: "resume-replay-only" });
 
     const manager = new AcpSessionManager(4);
@@ -2539,10 +2489,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     replayConfigOptionUpdates = [[modelOptionWithoutCurrent()]];
     resumeConfigOptions = [];
     setConfigOptionResult = [nonModelOption()];
-    resolveImpl = () => ({
-      ok: true,
-      agent: { command: "claude-agent-acp", args: [], model: "opus" },
-    });
+    configureAdapter(adapter, "opus");
     insertHistoryRow({
       id: "resume-selector-gone",
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
@@ -2579,10 +2526,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     resumeConfigOptions = [modelOptionWithoutCurrent()];
     setConfigOptionResult = new Error("ACP connection closed");
-    resolveImpl = () => ({
-      ok: true,
-      agent: { command: "claude-agent-acp", args: [], model: "opus" },
-    });
+    configureAdapter(adapter, "opus");
     insertHistoryRow({
       id: "resume-pin-transport",
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
@@ -2608,10 +2552,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     setConfigOptionResult = new AcpConfigOptionRefusedError(
       "Invalid value for config option model: opus",
     );
-    resolveImpl = () => ({
-      ok: true,
-      agent: { command: "claude-agent-acp", args: [], model: "opus" },
-    });
+    configureAdapter(adapter, "opus");
     insertHistoryRow({
       id: "resume-refused-model",
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),

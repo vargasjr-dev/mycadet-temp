@@ -50,23 +50,43 @@ function seedDefaultResolvableKeys(): void {
   }
 }
 
-// ── Call constants mock ──────────────────────────────────────────────
+// Shorten call deadlines at the timer boundary while keeping the real call policy.
 
 let mockConsultationTimeoutMs = 90_000;
 let mockSilenceTimeoutMs = 30_000;
-let mockEndCallListenWindowMs = 0;
+let mockEndCallListenWindowMs: number | null = null;
 let mockEndCallDrainMaxWaitMs = 15_000;
 
-import * as realCallConstants from "./call-constants.js";
+import { afterEach } from "bun:test";
 
-mock.module("./call-constants.js", () => ({
-  ...realCallConstants,
-  getMaxCallDurationMs: () => 12 * 60 * 1000,
-  getUserConsultationTimeoutMs: () => mockConsultationTimeoutMs,
-  getSilenceTimeoutMs: () => mockSilenceTimeoutMs,
-  getEndCallListenWindowMs: () => mockEndCallListenWindowMs,
-  getEndCallDrainMaxWaitMs: () => mockEndCallDrainMaxWaitMs,
-}));
+import {
+  CALLER_SILENCE_NUDGE_MS,
+  END_CALL_DRAIN_MAX_WAIT_MS,
+  END_CALL_LISTEN_WINDOW_MS,
+} from "./call-constants.js";
+const realTimer = globalThis.setTimeout;
+beforeEach(() => {
+  getConfig().calls.userConsultTimeoutSeconds = 90;
+  globalThis.setTimeout = new Proxy(realTimer, {
+    apply(target, receiver, args) {
+      const [cb, ms, ...rest] = args;
+      const delay =
+        ms === END_CALL_LISTEN_WINDOW_MS && mockEndCallListenWindowMs !== null
+          ? mockEndCallListenWindowMs
+          : ms === END_CALL_DRAIN_MAX_WAIT_MS
+            ? mockEndCallDrainMaxWaitMs
+            : ms === CALLER_SILENCE_NUDGE_MS
+              ? mockSilenceTimeoutMs
+              : ms === 90_000
+                ? mockConsultationTimeoutMs
+                : ms;
+      return Reflect.apply(target, receiver, [cb, delay, ...rest]);
+    },
+  });
+});
+afterEach(() => {
+  globalThis.setTimeout = realTimer;
+});
 
 // ── Voice session bridge mock ────────────────────────────────────────
 
@@ -735,6 +755,7 @@ describe("call-controller", () => {
     const { session, relay, controller } = setupController();
 
     await controller.handleCallerUtterance("That is all, thanks");
+    await pollUntil(() => relay.endCalled);
 
     // endSession should have been called
     expect(relay.endCalled).toBe(true);
@@ -2923,6 +2944,7 @@ describe("call-controller", () => {
     const { session, relay, controller } = setupController();
 
     await controller.handleCallerUtterance("Goodbye");
+    await pollUntil(() => relay.endCalled);
 
     expect(relay.endCalled).toBe(true);
     const updatedSession = getCallSession(session.id);
@@ -5144,6 +5166,8 @@ describe("call-controller", () => {
      * was rolled back.
      */
     function mockHoldingBridge(answer = "Sure, checking Cleveland now.") {
+      // The provider commit timer shares the listen-window duration.
+      mockEndCallListenWindowMs = null;
       const legs: { content: string; unifiedVerdict: boolean }[] = [];
       const discarded: string[] = [];
       mockStartVoiceTurn.mockImplementation(

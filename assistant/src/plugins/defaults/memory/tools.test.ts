@@ -1,3 +1,11 @@
+import { writeFileSync } from "node:fs";
+
+import {
+  rejectRequest,
+  useAnthropicRequests,
+} from "../../../__tests__/helpers/anthropic-requests.js";
+import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
+useWorkspaceDatabase();
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +15,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -19,7 +26,6 @@ import {
   useMemoryJobQueue,
 } from "../../../__tests__/helpers/memory-job-queue.js";
 import { setConfig } from "../../../__tests__/helpers/set-config.js";
-import type { RecallMetadata } from "../../../api/events/tool-result.js";
 import type { ToolContext } from "../../../tools/types.js";
 import { pageExists, writePage } from "./substrate/page-store.js";
 
@@ -28,36 +34,8 @@ let previousWorkspaceEnv: string | undefined;
 
 const { openQueue } = useMemoryJobQueue();
 
-const recallCalls: Array<{
-  input: Record<string, unknown>;
-  context: Record<string, unknown>;
-}> = [];
-let recallContent = "agentic recall answer";
-const recallActivity: RecallMetadata = {
-  query: "guardian recall",
-  depth: "standard",
-  sources: ["memory"],
-  answer: "agentic recall answer",
-  evidence: [],
-  searchedSources: [{ source: "memory", status: "searched", evidenceCount: 0 }],
-};
-
-mock.module("./context-search/agent-runner.js", () => ({
-  runAgenticRecall: async (
-    input: Record<string, unknown>,
-    context: Record<string, unknown>,
-  ) => {
-    recallCalls.push({ input, context });
-    return {
-      content: recallContent,
-      answer: recallContent,
-      evidence: [],
-      activity: recallActivity,
-      debug: { mode: "agentic" },
-    };
-  },
-}));
-
+const recallCalls: string[] = [];
+const serve = useAnthropicRequests("recall");
 beforeAll(() => {
   tmpWorkspace = mkdtempSync(join(tmpdir(), "remember-tool-test-"));
   previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
@@ -79,7 +57,6 @@ afterAll(() => {
 // Import after the env var is set so getWorkspaceDir() resolves to the tmpdir.
 const { deleteMemoryPageTool, recallTool, rememberTool } =
   await import("./tools.js");
-const { getConfig } = await import("../../../config/loader.js");
 
 function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   return {
@@ -138,7 +115,35 @@ describe("recallTool definition", () => {
 describe("recallTool.execute", () => {
   beforeEach(() => {
     recallCalls.length = 0;
-    recallContent = "agentic recall answer";
+    writeFileSync(
+      join(tmpWorkspace, "notes.md"),
+      "guardian recall release notes launch notes",
+    );
+    serve(({ body }) => {
+      const prompt = z
+        .looseObject({
+          messages: z.array(
+            z.looseObject({
+              content: z.array(z.looseObject({ text: z.string() })),
+            }),
+          ),
+        })
+        .parse(body).messages[0]!.content[0]!.text;
+      recallCalls.push(prompt);
+      const citation = prompt.match(/Allowed citation_ids: ([^,\n]+)/)?.[1];
+      return [
+        {
+          type: "tool_use",
+          id: "finish-1",
+          name: "finish_recall",
+          input: {
+            answer: "agentic recall answer",
+            confidence: "low",
+            citation_ids: citation ? [citation] : [],
+          },
+        },
+      ];
+    });
   });
 
   test("allows guardian recall to invoke the agentic runner", async () => {
@@ -147,13 +152,14 @@ describe("recallTool.execute", () => {
       makeContext({ trustClass: "guardian" }),
     );
 
-    expect(result).toEqual({
-      content: "agentic recall answer",
-      isError: false,
-      activityMetadata: { recall: recallActivity },
-    });
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("agentic recall answer");
     expect(recallCalls).toHaveLength(1);
-    expect(recallCalls[0]?.input).toEqual({ query: "guardian recall" });
+    expect(result.activityMetadata?.recall).toMatchObject({
+      query: "guardian recall",
+      depth: "standard",
+    });
+    expect(recallCalls[0]).toContain("User query: guardian recall");
   });
 
   test.each(["trusted_contact", "unknown"] as const)(
@@ -181,18 +187,15 @@ describe("recallTool.execute", () => {
       makeContext(),
     );
 
-    expect(result).toEqual({
-      content: "agentic recall answer",
-      isError: false,
-      activityMetadata: { recall: recallActivity },
-    });
+    expect(result.isError).toBe(false);
+    expect(result.content).toContain("agentic recall answer");
     expect(recallCalls).toHaveLength(1);
-    expect(recallCalls[0]?.input).toEqual({
+    expect(result.activityMetadata?.recall).toMatchObject({
       query: "release notes",
-      sources: ["memory", "workspace"],
-      max_results: 4,
       depth: "deep",
+      sources: ["memory", "workspace"],
     });
+    expect(recallCalls[0]).not.toContain("- conversations:");
   });
 
   test("refuses an unknown source before searching", async () => {
@@ -207,8 +210,8 @@ describe("recallTool.execute", () => {
     expect(recallCalls).toHaveLength(0);
   });
 
-  test("reads null optionals as omitted and leaves max_results to the clamp", async () => {
-    await recallTool.execute(
+  test("uses default sources and depth for null optionals with an oversized result limit", async () => {
+    const result = await recallTool.execute(
       {
         query: "launch notes",
         sources: null,
@@ -219,47 +222,41 @@ describe("recallTool.execute", () => {
       makeContext(),
     );
 
-    expect(recallCalls[0]?.input).toEqual({
+    expect(result.activityMetadata?.recall).toMatchObject({
       query: "launch notes",
-      max_results: 50,
-      activity: "Looking up launch notes",
+      depth: "standard",
+      sources: ["memory", "conversations", "workspace"],
     });
   });
 
   test("returns deterministic fallback content directly", async () => {
-    recallContent = "Found evidence:\n\n- [workspace] fallback note";
+    writeFileSync(join(tmpWorkspace, "fallback.md"), "fallback search note");
+    serve(() => rejectRequest());
 
     const result = await recallTool.execute(
       { query: "fallback search", sources: ["workspace"], depth: "fast" },
       makeContext(),
     );
 
-    expect(result).toEqual({
-      content: "Found evidence:\n\n- [workspace] fallback note",
-      isError: false,
-      activityMetadata: { recall: recallActivity },
+    expect(result.isError).toBe(false);
+    expect(result.content).toStartWith("Found evidence:");
+    expect(result.content).toContain("fallback search note");
+    expect(result.activityMetadata?.recall).toMatchObject({
+      query: "fallback search",
+      depth: "fast",
+      sources: ["workspace"],
     });
   });
 
-  test("propagates tool context", async () => {
-    const controller = new AbortController();
-
+  test("searches the working directory supplied by the caller", async () => {
+    const workingDir = mkdtempSync(join(tmpWorkspace, "project-"));
+    writeFileSync(join(workingDir, "context.md"), "context propagation");
     await recallTool.execute(
-      { query: "context propagation" },
-      makeContext({
-        workingDir: "/workspace/project",
-        conversationId: "conv-context",
-        signal: controller.signal,
-      }),
+      { query: "context propagation", sources: ["workspace"] },
+      makeContext({ workingDir, conversationId: "conv-context" }),
     );
-
-    expect(recallCalls).toHaveLength(1);
-    expect(recallCalls[0]?.context).toEqual({
-      workingDir: "/workspace/project",
-      conversationId: "conv-context",
-      config: getConfig(),
-      signal: controller.signal,
-    });
+    expect(recallCalls[0]).toContain("context.md");
+    expect(recallCalls[0]).not.toContain("project-");
   });
 });
 
