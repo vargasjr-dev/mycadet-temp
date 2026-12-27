@@ -41,9 +41,7 @@
  * evidence that steady-state per-turn fresh cost is net-new + pointer, not
  * O(working set).
  *
- * `mock.module` is process-global, so every stub delegates to the real
- * implementation unless this file's tests are running (`carryMockActive`) —
- * mirrors the sibling test files. Slugs/terms are generic placeholders.
+
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +49,7 @@ import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
 import type { Database } from "bun:sqlite";
 import { beforeEach } from "bun:test";
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import type {
   ContentBlock,
@@ -109,11 +107,6 @@ import {
 } from "./types.js";
 
 // ---------------------------------------------------------------------------
-// Module stubs (installed before the dynamic imports below; each delegates to
-// the real implementation while `carryMockActive` is false).
-// ---------------------------------------------------------------------------
-
-let carryMockActive = false;
 
 let testSqlite: Database;
 // Selection and section-store rows live on the dedicated memory connection,
@@ -169,16 +162,13 @@ function setHistory(id: string, messages: Message[]) {
 // recency ranking is deterministic regardless of wall-clock resolution.
 const { orchestrate } = await import("./orchestrate.js");
 const { buildPoolRecord } = await import("./pool-log-store.js");
-const realShadowPlugin = { ...(await import("./shadow-plugin.js")) };
+import { attributeSelections,writeTurnLog } from "./shadow-plugin.js";
 
 /** The scripted query per (conversation, turn) — the selector's `keep` list
  *  lives in the module-level `keep` the provider stub reads. */
 const scriptedTurns = new Map<string, string>();
 
 async function scriptedObserveTurn(conversationId: string, turnIndex: number) {
-  if (!carryMockActive) {
-    return realShadowPlugin.observeTurn(conversationId, turnIndex);
-  }
   const query = scriptedTurns.get(`${conversationId}:${turnIndex}`);
   if (query === undefined) {
     throw new Error(`no scripted turn for ${conversationId}:${turnIndex}`);
@@ -202,10 +192,10 @@ async function scriptedObserveTurn(conversationId: string, turnIndex: number) {
       prefixCards: lanes.prefixCards,
     },
   );
-  realShadowPlugin.writeTurnLog(
+  writeTurnLog(
     conversationId,
     turnIndex,
-    realShadowPlugin.attributeSelections(result),
+    attributeSelections(result),
     buildPoolRecord(result),
   );
   memorySqlite
@@ -219,16 +209,12 @@ async function scriptedObserveTurn(conversationId: string, turnIndex: number) {
   return result;
 }
 
-mock.module("./shadow-plugin.js", () => ({
-  ...realShadowPlugin,
-  observeTurn: scriptedObserveTurn,
-}));
-
+import { createMemoryV3Injectors } from "./injector.js";
 const {
   memoryV3Injector,
   memoryV3PointerInjector,
   resetMemoryV3InjectorStateForTests,
-} = await import("./injector.js");
+} = createMemoryV3Injectors(scriptedObserveTurn);
 const {
   clearConversation,
   forkEverInjected,
@@ -1093,7 +1079,6 @@ const SCRIPT: Array<{ query: string; keep: Slug[]; expectNetNew: string[] }> = [
 ];
 
 beforeAll(async () => {
-  carryMockActive = true;
   for (const [slug, raw] of Object.entries(RAW)) {
     seedConceptPage(slug, raw);
   }
@@ -1192,7 +1177,7 @@ afterAll(async () => {
   for (const id of histories.keys()) {
     deleteConversation(id);
   }
-  carryMockActive = false;
+
   if (workspaceDir) {
     rmSync(workspaceDir, { recursive: true, force: true });
   }

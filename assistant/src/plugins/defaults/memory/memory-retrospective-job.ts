@@ -166,6 +166,7 @@ export type MemoryRetrospectiveOutcome =
 export async function memoryRetrospectiveJob(
   job: MemoryJob<{ conversationId?: string }>,
   config: AssistantConfig,
+  wake = wakeAgentForOpportunity,
 ): Promise<MemoryRetrospectiveOutcome> {
   const sourceConversationId = job.payload.conversationId;
   if (!sourceConversationId) {
@@ -188,6 +189,7 @@ export async function memoryRetrospectiveJob(
   }
 
   return await runForkBasedRetrospective(sourceConversationId, config, {
+    wake,
     enforceSweepLookback: true,
     enforceUserActivityGate: true,
   });
@@ -208,6 +210,7 @@ export async function runForkBasedRetrospective(
   sourceConversationId: string,
   config: AssistantConfig,
   opts?: {
+    wake?: typeof wakeAgentForOpportunity;
     /**
      * Skip the run when the source's last message is older than
      * `memory.retrospective.sweepLookbackMs`. The queue handler passes this so
@@ -487,7 +490,7 @@ export async function runForkBasedRetrospective(
   let wakeExitReason: AgentLoopExitReason | undefined;
   let threw: unknown;
   try {
-    const result = await wakeAgentForOpportunity({
+    const result = await (opts?.wake ?? wakeAgentForOpportunity)({
       conversationId: forkId,
       hint: "",
       source: MEMORY_RETROSPECTIVE_SOURCE,

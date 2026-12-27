@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import type {
   BatchTranscriber,
@@ -15,25 +7,23 @@ import type {
   SttTranscribeRequest,
 } from "../stt/types.js";
 
-// ---------------------------------------------------------------------------
-// Module mocks — must be declared before the module under test is imported.
-// ---------------------------------------------------------------------------
-
-// Mock the STT resolve module
 const mockResolveTelephonySttCapability = jest.fn();
 const mockResolveBatchTranscriber = jest.fn();
 const mockResolveStreamingTranscriber = jest.fn();
 
-mock.module("../providers/speech-to-text/resolve.js", () => ({
-  resolveTelephonySttCapability: mockResolveTelephonySttCapability,
-  resolveBatchTranscriber: mockResolveBatchTranscriber,
-  resolveStreamingTranscriber: mockResolveStreamingTranscriber,
-}));
-
-// Now import the mocked modules and the module under test.
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { MediaStreamSttSession } from "./media-stream-stt-session.js";
+import { MediaStreamSttSession as Session } from "./media-stream-stt-session.js";
 
+function createSession(
+  config: ConstructorParameters<typeof Session>[0],
+  callbacks: ConstructorParameters<typeof Session>[1],
+) {
+  return new Session(config, callbacks, {
+    resolveTelephonySttCapability: mockResolveTelephonySttCapability,
+    resolveBatchTranscriber: mockResolveBatchTranscriber,
+    resolveStreamingTranscriber: mockResolveStreamingTranscriber,
+  });
+}
 /**
  * Seed the session's `calls.voice` settings in the real workspace config.
  * `utteranceEndMs` defaults to the schema default (1000).
@@ -219,7 +209,7 @@ describe("MediaStreamSttSession", () => {
 
   test("fires onSpeechStart when first audio chunk arrives", () => {
     const onSpeechStart = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 500 } },
       { onSpeechStart },
     );
@@ -236,7 +226,7 @@ describe("MediaStreamSttSession", () => {
 
   test("fires onDtmf for DTMF events", () => {
     const onDtmf = jest.fn();
-    const session = new MediaStreamSttSession({}, { onDtmf });
+    const session = createSession({}, { onDtmf });
 
     session.handleMessage(makeStartMessage());
     session.handleMessage(makeDtmfMessage("9"));
@@ -251,7 +241,7 @@ describe("MediaStreamSttSession", () => {
 
   test("fires onMark once with the mark name for mark events", () => {
     const onMark = jest.fn();
-    const session = new MediaStreamSttSession({}, { onMark });
+    const session = createSession({}, { onMark });
 
     session.handleMessage(makeStartMessage());
     session.handleMessage(makeMarkMessage("drain-42"));
@@ -263,7 +253,7 @@ describe("MediaStreamSttSession", () => {
   });
 
   test("a session without onMark does not throw on mark events", () => {
-    const session = new MediaStreamSttSession({}, {});
+    const session = createSession({}, {});
 
     session.handleMessage(makeStartMessage());
     expect(() => session.handleMessage(makeMarkMessage())).not.toThrow();
@@ -273,10 +263,7 @@ describe("MediaStreamSttSession", () => {
 
   test("non-mark frames do not fire onMark", () => {
     const onMark = jest.fn();
-    const session = new MediaStreamSttSession(
-      {},
-      { onMark, onDtmf: jest.fn() },
-    );
+    const session = createSession({}, { onMark, onDtmf: jest.fn() });
 
     session.handleMessage(makeStartMessage());
     session.handleMessage(makeMediaMessage());
@@ -292,7 +279,7 @@ describe("MediaStreamSttSession", () => {
 
   test("fires onStop when stop event is received", () => {
     const onStop = jest.fn();
-    const session = new MediaStreamSttSession({}, { onStop });
+    const session = createSession({}, { onStop });
 
     session.handleMessage(makeStartMessage());
     session.handleMessage(makeStopMessage());
@@ -309,7 +296,7 @@ describe("MediaStreamSttSession", () => {
     mockResolveBatchTranscriber.mockResolvedValue(mockTranscriber);
 
     const onTranscriptFinal = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onTranscriptFinal },
     );
@@ -344,7 +331,7 @@ describe("MediaStreamSttSession", () => {
     });
 
     const onError = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onError },
     );
@@ -376,7 +363,7 @@ describe("MediaStreamSttSession", () => {
     });
 
     const onError = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onError },
     );
@@ -409,7 +396,7 @@ describe("MediaStreamSttSession", () => {
     });
 
     const onError = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onError },
     );
@@ -437,7 +424,7 @@ describe("MediaStreamSttSession", () => {
     mockResolveBatchTranscriber.mockResolvedValue(null);
 
     const onError = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onError },
     );
@@ -481,7 +468,7 @@ describe("MediaStreamSttSession", () => {
     mockResolveBatchTranscriber.mockResolvedValue(slowTranscriber);
 
     const onError = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       {
         turnDetector: { silenceThresholdMs: 300 },
         transcriptionTimeoutMs: 1000,
@@ -517,7 +504,7 @@ describe("MediaStreamSttSession", () => {
 
   test("ignores media events with outbound track", () => {
     const onSpeechStart = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 500 } },
       { onSpeechStart },
     );
@@ -546,7 +533,7 @@ describe("MediaStreamSttSession", () => {
 
   test("silently drops malformed frames", () => {
     const onError = jest.fn();
-    const session = new MediaStreamSttSession({}, { onError });
+    const session = createSession({}, { onError });
 
     // Should not throw
     session.handleMessage("not json");
@@ -562,7 +549,7 @@ describe("MediaStreamSttSession", () => {
   test("dispose makes the session inert", () => {
     const onSpeechStart = jest.fn();
     const onStop = jest.fn();
-    const session = new MediaStreamSttSession({}, { onSpeechStart, onStop });
+    const session = createSession({}, { onSpeechStart, onStop });
 
     session.dispose();
 
@@ -578,7 +565,7 @@ describe("MediaStreamSttSession", () => {
 
   test("fires onTranscriptFinal with empty text for silence-only turns", async () => {
     const onTranscriptFinal = jest.fn();
-    const session = new MediaStreamSttSession(
+    const session = createSession(
       { turnDetector: { silenceThresholdMs: 300 } },
       { onTranscriptFinal },
     );
@@ -627,7 +614,7 @@ describe("MediaStreamSttSession", () => {
 
       const onTranscriptFinal = jest.fn();
       const onSpeechStart = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 400 } },
         { onTranscriptFinal, onSpeechStart },
       );
@@ -700,7 +687,7 @@ describe("MediaStreamSttSession", () => {
     test("continuous silence-only stream does not trigger transcription", async () => {
       const onTranscriptFinal = jest.fn();
       const onSpeechStart = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 400 } },
         { onTranscriptFinal, onSpeechStart },
       );
@@ -732,7 +719,7 @@ describe("MediaStreamSttSession", () => {
 
   test("flag off: never resolves a streaming transcriber", async () => {
     seedCallsVoice(false);
-    const session = new MediaStreamSttSession({}, {});
+    const session = createSession({}, {});
 
     session.handleMessage(makeStartMessage());
     await flushAsync();
@@ -750,16 +737,16 @@ describe("MediaStreamSttSession", () => {
 
     /** Start a session with an already-started streaming transcriber. */
     async function startStreamingSession(
-      callbacks: ConstructorParameters<typeof MediaStreamSttSession>[1] = {},
-      config: ConstructorParameters<typeof MediaStreamSttSession>[0] = {},
+      callbacks: ConstructorParameters<typeof Session>[1] = {},
+      config: ConstructorParameters<typeof Session>[0] = {},
     ): Promise<{
-      session: MediaStreamSttSession;
+      session: Session;
       fake: FakeStreamingTranscriber;
     }> {
       const fake = new FakeStreamingTranscriber();
       mockResolveStreamingTranscriber.mockResolvedValue(fake);
 
-      const session = new MediaStreamSttSession(config, callbacks);
+      const session = createSession(config, callbacks);
       session.handleMessage(makeStartMessage());
       await flushAsync();
 
@@ -798,7 +785,7 @@ describe("MediaStreamSttSession", () => {
       const fake = new FakeStreamingTranscriber({ deferStart: true });
       mockResolveStreamingTranscriber.mockResolvedValue(fake);
 
-      const session = new MediaStreamSttSession({}, {});
+      const session = createSession({}, {});
       session.handleMessage(makeStartMessage());
       await flushAsync();
 
@@ -829,10 +816,7 @@ describe("MediaStreamSttSession", () => {
       const fake = new FakeStreamingTranscriber({ deferStart: true });
       mockResolveStreamingTranscriber.mockResolvedValue(fake);
 
-      const session = new MediaStreamSttSession(
-        { streamingStartupBufferFrames: 2 },
-        {},
-      );
+      const session = createSession({ streamingStartupBufferFrames: 2 }, {});
       session.handleMessage(makeStartMessage());
       await flushAsync();
 
@@ -1057,7 +1041,7 @@ describe("MediaStreamSttSession", () => {
     test("falls back to batch when no streaming transcriber is available", async () => {
       mockResolveStreamingTranscriber.mockResolvedValue(null);
       const onTranscriptFinal = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 300 } },
         { onTranscriptFinal },
       );
@@ -1141,7 +1125,7 @@ describe("MediaStreamSttSession", () => {
       mockResolveStreamingTranscriber.mockResolvedValue(fake);
 
       const onTranscriptFinal = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 300 } },
         { onTranscriptFinal },
       );
@@ -1185,7 +1169,7 @@ describe("MediaStreamSttSession", () => {
       });
 
       const onTranscriptFinal = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 300 } },
         { onTranscriptFinal },
       );
@@ -1237,7 +1221,7 @@ describe("MediaStreamSttSession", () => {
       mockResolveStreamingTranscriber.mockResolvedValue(fake);
 
       const onTranscriptFinal = jest.fn();
-      const session = new MediaStreamSttSession(
+      const session = createSession(
         { turnDetector: { silenceThresholdMs: 300 } },
         { onTranscriptFinal },
       );

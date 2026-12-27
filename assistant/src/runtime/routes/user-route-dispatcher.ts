@@ -113,16 +113,21 @@ export class UserRouteDispatcher {
    * lazily on the client's first `invoke` — so a dispatcher whose host is never
    * enabled never spawns one.
    */
-  private readonly routeHostClient: RouteHostClient;
+  private readonly routeHostClient: { invoke: RouteHostClient["invoke"] };
 
-  constructor(options: { handlerTimeoutMs?: number } = {}) {
+  constructor(
+    options: { handlerTimeoutMs?: number } = {},
+    createHost: (options: { invokeTimeoutMs: number }) => {
+      invoke: RouteHostClient["invoke"];
+    } = (options) => new RouteHostClient(options),
+  ) {
     this.handlerTimeoutMs =
       options.handlerTimeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS;
     // Both execution paths — in-process ({@link executeHandler}) and the route
     // host subprocess — must honor the same per-request timeout, so the host
     // client's hard-kill deadline is driven by the dispatcher's timeout rather
     // than its own independent default.
-    this.routeHostClient = new RouteHostClient({
+    this.routeHostClient = createHost({
       invokeTimeoutMs: this.handlerTimeoutMs,
     });
   }

@@ -694,6 +694,7 @@ const QUIESCE_DEFER_MS = 30_000;
 
 export async function runDueSchedulesOnce(
   now: number = Date.now(),
+  runJob = runBackgroundJob,
 ): Promise<SchedulerDueWorkResult> {
   const result: SchedulerDueWorkResult = {
     claimed: 0,
@@ -1261,7 +1262,7 @@ export async function runDueSchedulesOnce(
       // The runner fires `onConversationCreated` synchronously after bootstrap
       // (before `processMessage` starts) so the macOS sidebar gets the new
       // conversation immediately rather than after the up-to-30-min job ends.
-      const result = await runBackgroundJob({
+      const result = await runJob({
         jobName: `schedule:${job.id}`,
         source: "schedule",
         prompt: job.message,

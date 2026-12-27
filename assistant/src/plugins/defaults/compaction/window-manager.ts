@@ -411,7 +411,14 @@ export class ContextWindowManager {
     | { targetTokens: number; estimatedInputTokens: number }
     | undefined;
 
-  constructor(options: ContextWindowManagerOptions) {
+  constructor(
+    options: ContextWindowManagerOptions,
+    private readonly compaction = {
+      runAssistantDrivenCompaction,
+      runEmergencyCompaction,
+      reduceContextOverflow,
+    },
+  ) {
     this.provider = options.provider;
     this.config = options.config;
     this.toolTokenBudget = options.toolTokenBudget ?? 0;
@@ -631,7 +638,7 @@ export class ContextWindowManager {
       allowAutoCompressLatestTurn: options.allowAutoCompressLatestTurn,
     };
 
-    const step = await reduceContextOverflow(
+    const step = await this.compaction.reduceContextOverflow(
       messages,
       config,
       this._overflowReducerState,
@@ -794,7 +801,7 @@ export class ContextWindowManager {
     // no retry ladder (a retry would re-summarize the already-summarized
     // history past the boundary the user picked).
     if (options?.fixedTailStartIndex != null) {
-      const result = await runAssistantDrivenCompaction({
+      const result = await this.compaction.runAssistantDrivenCompaction({
         ...buildBaseArgs(),
         force: true,
         fixedTailStartIndex: options.fixedTailStartIndex,
@@ -827,7 +834,7 @@ export class ContextWindowManager {
     // or signal `exhausted` so reducers escalate.
     const maxAttempts = this.config.overflowRecovery.maxAttempts;
 
-    let result = await runAssistantDrivenCompaction({
+    let result = await this.compaction.runAssistantDrivenCompaction({
       ...baseArgs,
       targetTokens,
     });
@@ -862,7 +869,7 @@ export class ContextWindowManager {
     // compactor and another attempt won't help.
     let previousEstimate = estimatedInputTokens;
     for (let attempt = 2; attempt <= maxAttempts; attempt++) {
-      const nextResult = await runAssistantDrivenCompaction({
+      const nextResult = await this.compaction.runAssistantDrivenCompaction({
         ...baseArgs,
         targetTokens,
         messages: result.messages,
@@ -919,7 +926,7 @@ export class ContextWindowManager {
         "ContextWindowManager has no conversationId — cannot run emergency compaction",
       );
     }
-    const result = await runEmergencyCompaction({
+    const result = await this.compaction.runEmergencyCompaction({
       conversationId: this.conversationId,
       messages,
       provider: this.provider,

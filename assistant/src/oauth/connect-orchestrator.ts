@@ -102,6 +102,7 @@ export interface OAuthConnectOptions {
  */
 export async function orchestrateOAuthConnect(
   options: OAuthConnectOptions,
+  flow = { prepareOAuth2Flow, startOAuth2Flow },
 ): Promise<OAuthConnectResult> {
   log.info(
     {
@@ -220,7 +221,7 @@ export async function orchestrateOAuthConnect(
         }
       }
 
-      const prepared = await prepareOAuth2Flow(
+      const prepared = await flow.prepareOAuth2Flow(
         oauthConfig,
         callbackTransport === "loopback"
           ? { callbackTransport, loopbackPort }
@@ -312,42 +313,43 @@ export async function orchestrateOAuthConnect(
     "orchestrateOAuthConnect: entering interactive path",
   );
   try {
-    const { tokens, grantedScopes, rawTokenResponse } = await startOAuth2Flow(
-      oauthConfig,
-      {
-        openUrl: (url) => {
-          log.info(
-            { service: options.service, urlLength: url.length },
-            "orchestrateOAuthConnect: openUrl callback fired, delivering auth URL to client",
-          );
-          if (options.openUrl) {
-            log.info("orchestrateOAuthConnect: using options.openUrl");
-            options.openUrl(url);
-          } else if (options.sendToClient) {
+    const { tokens, grantedScopes, rawTokenResponse } =
+      await flow.startOAuth2Flow(
+        oauthConfig,
+        {
+          openUrl: (url) => {
             log.info(
-              "orchestrateOAuthConnect: using sendToClient with open_url event",
+              { service: options.service, urlLength: url.length },
+              "orchestrateOAuthConnect: openUrl callback fired, delivering auth URL to client",
             );
-            options.sendToClient({
-              type: "open_url",
-              url,
-              title: `Connect ${options.service}`,
-              ...(options.conversationId
-                ? { conversationId: options.conversationId }
-                : {}),
-            });
-          } else {
-            log.warn(
-              "orchestrateOAuthConnect: no openUrl or sendToClient available — auth URL will not reach the user",
-            );
-          }
+            if (options.openUrl) {
+              log.info("orchestrateOAuthConnect: using options.openUrl");
+              options.openUrl(url);
+            } else if (options.sendToClient) {
+              log.info(
+                "orchestrateOAuthConnect: using sendToClient with open_url event",
+              );
+              options.sendToClient({
+                type: "open_url",
+                url,
+                title: `Connect ${options.service}`,
+                ...(options.conversationId
+                  ? { conversationId: options.conversationId }
+                  : {}),
+              });
+            } else {
+              log.warn(
+                "orchestrateOAuthConnect: no openUrl or sendToClient available — auth URL will not reach the user",
+              );
+            }
+          },
         },
-      },
-      callbackTransport === "loopback"
-        ? { callbackTransport, loopbackPort }
-        : callbackTransport === "gateway"
-          ? { callbackTransport }
-          : undefined,
-    );
+        callbackTransport === "loopback"
+          ? { callbackTransport, loopbackPort }
+          : callbackTransport === "gateway"
+            ? { callbackTransport }
+            : undefined,
+      );
 
     log.info(
       { service: options.service, grantedScopeCount: grantedScopes.length },

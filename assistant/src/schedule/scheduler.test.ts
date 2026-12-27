@@ -7,6 +7,10 @@ import {
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { resetReadinessForTest } from "../daemon/daemon-readiness.js";
+import type {
+  RunBackgroundJobOptions,
+  RunBackgroundJobResult,
+} from "../runtime/background-job-runner.js";
 
 const registerTurn = useMessageTurns();
 
@@ -84,7 +88,7 @@ import {
   upsertDeclaredSchedule,
 } from "./schedule-store.js";
 import {
-  runDueSchedulesOnce,
+  runDueSchedulesOnce as runDue,
   runScheduleOnce,
   startScheduler,
 } from "./scheduler.js";
@@ -122,78 +126,73 @@ let runBackgroundJobBootstrapFails = false;
 // USD of LLM spend the stubbed run records against its cron run, the way real
 // usage rows are stamped with `cron_run_id`.
 let runBackgroundJobSpendUsd = 0;
-mock.module("../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: async (opts: {
-    prompt: string;
-    groupId?: string;
-    conversationType?: "background" | "scheduled";
-    scheduleJobId?: string;
-    suppressFailureNotifications?: boolean;
-    onConversationCreated?: (id: string) => void;
-    cronRunId?: string;
-  }) => {
-    runBackgroundJobOptions.push({
-      conversationType: opts.conversationType,
-      scheduleJobId: opts.scheduleJobId,
-      groupId: opts.groupId,
-      suppressFailureNotifications: opts.suppressFailureNotifications,
-      onConversationCreated: opts.onConversationCreated,
-    });
-    // Bootstrap-failure path: the real runner returns conversationId: ""
-    // when `bootstrapConversation` throws before assignment. Skip the
-    // callback (it was never reached) and surface the empty id to the
-    // scheduler so it can exercise the sentinel guard.
-    if (runBackgroundJobBootstrapFails) {
-      return {
-        conversationId: "",
-        ok: false,
-        error: new Error("Bootstrap failure"),
-        errorKind: "exception" as const,
-      };
-    }
-    const conv = createConversation({
-      title: "(test stub)",
-      conversationType: opts.conversationType ?? "background",
-      source: "schedule",
-      ...(opts.groupId ? { groupId: opts.groupId } : {}),
-      ...(opts.scheduleJobId ? { scheduleJobId: opts.scheduleJobId } : {}),
-    });
-    // Mirror the real runner's contract: fire the SSE callback synchronously
-    // BEFORE the job's processMessage finishes, with the bootstrap-returned
-    // conversation id.
-    registerTurn(conv.id, (id, message) => processMessageImpl(id, message));
-    opts.onConversationCreated?.(conv.id);
-    processedMessages.push({ conversationId: conv.id, message: opts.prompt });
-    onRunBackgroundJobPrompt?.({
-      conversationId: conv.id,
-      prompt: opts.prompt,
-    });
-    if (runBackgroundJobSpendUsd > 0 && opts.cronRunId) {
-      getSqlite().run(
-        `INSERT INTO llm_usage_events
+function runDueSchedulesOnce() {
+  return runDue(undefined, runJob);
+}
+const runJob = async (
+  opts: RunBackgroundJobOptions,
+): Promise<RunBackgroundJobResult> => {
+  runBackgroundJobOptions.push({
+    conversationType: opts.conversationType,
+    scheduleJobId: opts.scheduleJobId,
+    groupId: opts.groupId,
+    suppressFailureNotifications: opts.suppressFailureNotifications,
+    onConversationCreated: opts.onConversationCreated,
+  });
+  // Bootstrap-failure path: the real runner returns conversationId: ""
+  // when `bootstrapConversation` throws before assignment. Skip the
+  // callback (it was never reached) and surface the empty id to the
+  // scheduler so it can exercise the sentinel guard.
+  if (runBackgroundJobBootstrapFails) {
+    return {
+      conversationId: "",
+      ok: false,
+      error: new Error("Bootstrap failure"),
+      errorKind: "exception" as const,
+    };
+  }
+  const conv = createConversation({
+    title: "(test stub)",
+    conversationType: opts.conversationType ?? "background",
+    source: "schedule",
+    ...(opts.groupId ? { groupId: opts.groupId } : {}),
+    ...(opts.scheduleJobId ? { scheduleJobId: opts.scheduleJobId } : {}),
+  });
+  // Mirror the real runner's contract: fire the SSE callback synchronously
+  // BEFORE the job's processMessage finishes, with the bootstrap-returned
+  // conversation id.
+  registerTurn(conv.id, (id, message) => processMessageImpl(id, message));
+  opts.onConversationCreated?.(conv.id);
+  processedMessages.push({ conversationId: conv.id, message: opts.prompt });
+  onRunBackgroundJobPrompt?.({
+    conversationId: conv.id,
+    prompt: opts.prompt,
+  });
+  if (runBackgroundJobSpendUsd > 0 && opts.cronRunId) {
+    getSqlite().run(
+      `INSERT INTO llm_usage_events
            (id, created_at, cron_run_id, actor, provider, model,
             input_tokens, output_tokens, estimated_cost_usd, pricing_status)
          VALUES (?, ?, ?, 'main_agent', 'test', 'test-model', 0, 0, ?, 'priced')`,
-        [
-          crypto.randomUUID(),
-          Date.now(),
-          opts.cronRunId,
-          runBackgroundJobSpendUsd,
-        ],
-      );
-    }
-    if (runBackgroundJobShouldFail) {
-      return {
-        conversationId: conv.id,
-        ok: false,
-        error: new Error("Simulated failure"),
-        errorKind: "exception" as const,
-      };
-    }
-    delegateOnRun?.(conv.id);
-    return { conversationId: conv.id, ok: true };
-  },
-}));
+      [
+        crypto.randomUUID(),
+        Date.now(),
+        opts.cronRunId,
+        runBackgroundJobSpendUsd,
+      ],
+    );
+  }
+  if (runBackgroundJobShouldFail) {
+    return {
+      conversationId: conv.id,
+      ok: false,
+      error: new Error("Simulated failure"),
+      errorKind: "exception" as const,
+    };
+  }
+  delegateOnRun?.(conv.id);
+  return { conversationId: conv.id, ok: true };
+};
 
 // The scheduler's reuse path dispatches into the existing conversation through
 // `processMessage`; capture those calls into the same shared log as the

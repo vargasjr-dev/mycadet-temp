@@ -813,6 +813,7 @@ export function backfillMemoryV3SelectionMessageId(
 export async function observeTurn(
   conversationId: string,
   turnIndex: number,
+  select = orchestrate,
 ): Promise<OrchestrateResult | null> {
   try {
     const turn = await buildShadowTurn(conversationId, turnIndex);
@@ -848,7 +849,7 @@ export async function observeTurn(
       v3.selectorPromptPath,
       getWorkspaceDir(),
     );
-    const result = await orchestrate(turn, {
+    const result = await select(turn, {
       sectionIndex: lanes.sectionIndex,
       needle: lanes.needle,
       entityIndex: lanes.entityIndex,

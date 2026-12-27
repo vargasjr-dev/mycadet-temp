@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import pino from "pino";
 
@@ -7,6 +7,10 @@ import {
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import type {
+  RunBackgroundJobOptions,
+  RunBackgroundJobResult,
+} from "../runtime/background-job-runner.js";
 
 // The scheduler's fresh-bootstrap path routes through `runBackgroundJob`,
 // which invokes the real `processMessage` from `daemon/process-message.ts`
@@ -28,37 +32,36 @@ let runnerFailureClassification: {
   errorKind: "timeout" | "model_provider" | "exception";
   failureCode?: string;
 } | null = null;
-mock.module("../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: async (opts: {
-    jobName: string;
-    prompt: string;
-    onConversationCreated?: (conversationId: string) => void;
-  }) => {
-    runnerCalls.push(opts);
-    const conversationId = `mock-conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    opts.onConversationCreated?.(conversationId);
-    try {
-      if (injectedProcessMessageForRunner) {
-        await injectedProcessMessageForRunner(conversationId, opts.prompt);
-      }
-      return { conversationId, ok: true };
-    } catch (err) {
-      const error = err instanceof Error ? err : new Error(String(err));
-      const classification = runnerFailureClassification ?? {
-        errorKind: "exception" as const,
-      };
-      return {
-        conversationId,
-        ok: false,
-        error,
-        errorKind: classification.errorKind,
-        ...(classification.failureCode !== undefined
-          ? { turnFailure: { failureCode: classification.failureCode } }
-          : {}),
-      };
+function runDueSchedulesOnce() {
+  return runDue(undefined, runJob);
+}
+const runJob = async (
+  opts: RunBackgroundJobOptions,
+): Promise<RunBackgroundJobResult> => {
+  runnerCalls.push({ ...opts });
+  const conversationId = `mock-conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  opts.onConversationCreated?.(conversationId);
+  try {
+    if (injectedProcessMessageForRunner) {
+      await injectedProcessMessageForRunner(conversationId, opts.prompt);
     }
-  },
-}));
+    return { conversationId, ok: true };
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err));
+    const classification = runnerFailureClassification ?? {
+      errorKind: "exception" as const,
+    };
+    return {
+      conversationId,
+      ok: false,
+      error,
+      errorKind: classification.errorKind,
+      ...(classification.failureCode !== undefined
+        ? { turnFailure: { failureCode: classification.failureCode } }
+        : {}),
+    };
+  }
+};
 
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -75,7 +78,10 @@ import {
   scheduleRetry,
 } from "./schedule-store.js";
 import type { SchedulerHandle } from "./scheduler.js";
-import { runDueSchedulesOnce, runScheduleDueWorkOnce } from "./scheduler.js";
+import {
+  runDueSchedulesOnce as runDue,
+  runScheduleDueWorkOnce,
+} from "./scheduler.js";
 import type { ScheduleMessageProcessor } from "./scheduler-types.js";
 
 /**

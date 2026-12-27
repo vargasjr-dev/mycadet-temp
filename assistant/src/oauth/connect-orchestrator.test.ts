@@ -1,6 +1,6 @@
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 useMemorySecureKeys();
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -11,70 +11,54 @@ import { oauthProviders } from "../persistence/schema/oauth.js";
 await initializeDb();
 
 // ---------------------------------------------------------------------------
-// Mocks — must be set up BEFORE importing the module under test
-// ---------------------------------------------------------------------------
-
 // Track calls to prepareOAuth2Flow and startOAuth2Flow
-let lastPrepareArgs: { config: unknown; options: unknown } | null = null;
+let lastPrepareArgs: {
+  config: OAuth2Config;
+  options?: OAuth2FlowOptions;
+} | null = null;
 let lastStartArgs: {
-  config: unknown;
-  callbacks: unknown;
-  options: unknown;
+  config: OAuth2Config;
+  callbacks: OAuth2FlowCallbacks;
+  options?: OAuth2FlowOptions;
 } | null = null;
 
-let mockPrepareResult: {
-  authorizeUrl: string;
-  state: string;
-  completion: Promise<{
-    tokens: { accessToken: string; refreshToken?: string };
-    grantedScopes: string[];
-    rawTokenResponse: Record<string, unknown>;
-  }>;
-} = {
-  authorizeUrl: "https://provider.example.com/authorize?prepared",
-  state: "mock-state-123",
-  completion: new Promise(() => {}), // never resolves by default
-};
-
-let mockStartResult: {
-  tokens: { accessToken: string; refreshToken?: string };
-  grantedScopes: string[];
-  rawTokenResponse: Record<string, unknown>;
-} = {
-  tokens: { accessToken: "mock-access-token" },
-  grantedScopes: ["read", "write"],
-  rawTokenResponse: { access_token: "mock-access-token" },
-};
-
-mock.module("../security/oauth2.js", () => ({
-  prepareOAuth2Flow: async (config: unknown, options: unknown) => {
-    lastPrepareArgs = { config, options };
-    return mockPrepareResult;
-  },
-  startOAuth2Flow: async (
-    config: unknown,
-    callbacks: unknown,
-    options: unknown,
-  ) => {
-    lastStartArgs = { config, callbacks, options };
-    return mockStartResult;
-  },
-}));
-
-// Mock token persistence — just returns the accountInfo
-
-// No scope policy mock needed — scope validation has been removed.
-// The orchestrator uses requestedScopes directly or falls back to defaultScopes.
-
+import type {
+  OAuth2Config,
+  OAuth2FlowCallbacks,
+  OAuth2FlowOptions,
+} from "../security/oauth2.js";
+function orchestrateOAuthConnect(options: OAuthConnectOptions) {
+  return connect(options, {
+    async prepareOAuth2Flow(config, options) {
+      lastPrepareArgs = { config, options };
+      return {
+        authorizeUrl: "https://provider.example.com/authorize?prepared",
+        state: "mock-state-123",
+        completion: new Promise<never>(() => {}),
+      };
+    },
+    async startOAuth2Flow(config, callbacks, options) {
+      lastStartArgs = { config, callbacks, options };
+      return {
+        tokens: { accessToken: "mock-access-token" },
+        grantedScopes: ["read", "write"],
+        rawTokenResponse: { access_token: "mock-access-token" },
+      };
+    },
+  });
+}
 type ProviderRow = typeof oauthProviders.$inferInsert;
 function seedProvider(row: ProviderRow) {
   getDb().insert(oauthProviders).values(row).run();
 }
-// Import module under test AFTER mocks are in place
+
 // ---------------------------------------------------------------------------
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
-import { orchestrateOAuthConnect } from "./connect-orchestrator.js";
+import {
+  type OAuthConnectOptions,
+  orchestrateOAuthConnect as connect,
+} from "./connect-orchestrator.js";
 
 /** Seed `ingress.publicBaseUrl` in the real workspace config. */
 function setPublicBaseUrl(url: string): void {
@@ -143,17 +127,6 @@ beforeEach(() => {
   setPublicBaseUrl("");
 
   getDb().delete(oauthProviders).run();
-  mockPrepareResult = {
-    authorizeUrl: "https://provider.example.com/authorize?prepared",
-    state: "mock-state-123",
-    completion: new Promise(() => {}),
-  };
-
-  mockStartResult = {
-    tokens: { accessToken: "mock-access-token" },
-    grantedScopes: ["read", "write"],
-    rawTokenResponse: { access_token: "mock-access-token" },
-  };
 });
 
 // ---------------------------------------------------------------------------

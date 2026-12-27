@@ -4,9 +4,10 @@
  * relies on the binary `exhausted` signal — these tests pin down when
  * the manager flips it.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
+import type { CompactionRunResult } from "../../../context/compactor.js";
 import {
   estimatePromptTokens,
   estimateToolsTokens,
@@ -15,30 +16,11 @@ import {
   deleteConversation,
   setConversation,
 } from "../../../daemon/conversation-registry.js";
-
-// ── Module-level mock state ───────────────────────────────────────────
-// Per-test mocks key off these — keeps closures simple and avoids the
-// "declared after mockImplementation references it" TDZ trap.
-
-interface CompactionRunResult {
-  messages: unknown;
-  compacted: boolean;
-  previousEstimatedInputTokens: number;
-  estimatedInputTokens: number;
-  maxInputTokens: number;
-  thresholdTokens: number;
-  compactedMessages: number;
-  compactedPersistedMessages: number;
-  summaryCalls: number;
-  summaryInputTokens: number;
-  summaryOutputTokens: number;
-  summaryModel: string;
-  summaryText: string;
-  reason?: string;
-  summaryFailed?: boolean;
-  tailFloorReached?: boolean;
-}
-
+import type {
+  ReducerState,
+  ReducerStepResult,
+  ReducerTier,
+} from "./context-overflow-reducer.js";
 let runCalls: Array<{
   messages: unknown;
   previousEstimatedInputTokens: number;
@@ -53,45 +35,9 @@ let runResults: CompactionRunResult[] = [];
 let emergencyCalls: Record<string, unknown>[] = [];
 let emergencyResult: CompactionRunResult | undefined;
 
-mock.module("../../../context/compactor.js", () => ({
-  isSyntheticCompactionMessage: () => false,
-  runAssistantDrivenCompaction: async (args: {
-    messages: unknown;
-    previousEstimatedInputTokens: number;
-    force: boolean | undefined;
-    targetTokens: number | undefined;
-    fixedTailStartIndex: number | undefined;
-  }): Promise<CompactionRunResult> => {
-    runCalls.push({
-      messages: args.messages,
-      previousEstimatedInputTokens: args.previousEstimatedInputTokens,
-      force: args.force,
-      targetTokens: args.targetTokens,
-      fixedTailStartIndex: args.fixedTailStartIndex,
-    });
-    const idx = runCalls.length - 1;
-    const result = runResults[idx];
-    if (!result) {
-      throw new Error(
-        `Mock compactor called ${runCalls.length} time(s) but only ${runResults.length} result(s) seeded`,
-      );
-    }
-    return result;
-  },
-  runEmergencyCompaction: async (
-    args: Record<string, unknown>,
-  ): Promise<CompactionRunResult> => {
-    emergencyCalls.push(args);
-    if (!emergencyResult) {
-      throw new Error("emergencyResult not seeded");
-    }
-    return emergencyResult;
-  },
-}));
-
 import type { Message, Provider } from "../../../providers/types.js";
 import { ToolDefinition } from "../../../tools/tool-types.js";
-import { ContextWindowManager } from "./window-manager.js";
+import { ContextWindowManager as Manager } from "./window-manager.js";
 
 function makeProvider(): Provider {
   return {
@@ -163,6 +109,47 @@ function makeConfig(maxAttempts: number = 3) {
   };
 }
 
+class ContextWindowManager extends Manager {
+  constructor(options: ConstructorParameters<typeof Manager>[0]) {
+    super(options, {
+      runAssistantDrivenCompaction: async (args) => {
+        runCalls.push({
+          messages: args.messages,
+          previousEstimatedInputTokens: args.previousEstimatedInputTokens,
+          force: args.force,
+          targetTokens: args.targetTokens,
+          fixedTailStartIndex: args.fixedTailStartIndex,
+        });
+        const idx = runCalls.length - 1;
+        const result = runResults[idx];
+        if (!result) {
+          throw new Error(
+            `Mock compactor called ${runCalls.length} time(s) but only ${runResults.length} result(s) seeded`,
+          );
+        }
+        return result;
+      },
+      runEmergencyCompaction: async (args) => {
+        emergencyCalls.push({ ...args });
+        if (!emergencyResult) {
+          throw new Error("emergencyResult not seeded");
+        }
+        return emergencyResult;
+      },
+      reduceContextOverflow: async (messages, config, state) => {
+        reduceCalls.push({ messages, config: { ...config }, state });
+        const idx = reduceCalls.length - 1;
+        const step = reduceSteps[idx];
+        if (!step) {
+          throw new Error(
+            `Mock reducer called ${reduceCalls.length} time(s) but only ${reduceSteps.length} step(s) seeded`,
+          );
+        }
+        return step;
+      },
+    });
+  }
+}
 function buildManager(maxAttempts: number = 3): ContextWindowManager {
   return new ContextWindowManager({
     provider: makeProvider(),
@@ -582,23 +569,10 @@ describe("ContextWindowManager.emergencyCompact", () => {
  * orchestration without exercising the full reduction ladder.
  */
 
-// ── Module-level mock state ───────────────────────────────────────────
+// ── Scripted reduction steps ───────────────────────────────────────────
 // The reducer call is captured so tests can assert which state and config the
 // manager fed in; the returned step is seeded per call so tests can drive the
 // ladder forward across rungs.
-
-interface ReducerState {
-  appliedTiers: string[];
-  injectionMode: string;
-  exhausted: boolean;
-}
-
-interface ReducerStepResult {
-  messages: unknown;
-  tier: string;
-  state: ReducerState;
-  estimatedTokens: number;
-}
 
 let reduceCalls: Array<{
   messages: unknown;
@@ -608,7 +582,7 @@ let reduceCalls: Array<{
 let reduceSteps: ReducerStepResult[] = [];
 
 function makeStep(
-  appliedTiers: string[],
+  appliedTiers: ReducerTier[],
   exhausted: boolean = false,
 ): ReducerStepResult {
   return {
@@ -803,26 +777,3 @@ describe("ContextWindowManager.reduceOverflowOneRung", () => {
     expect(reduceCalls[0]?.config.maxMiddleTierAttempts).toBe(3);
   });
 });
-
-mock.module("./context-overflow-reducer.js", () => ({
-  createInitialReducerState: (): ReducerState => ({
-    appliedTiers: [],
-    injectionMode: "full",
-    exhausted: false,
-  }),
-  reduceContextOverflow: async (
-    messages: unknown,
-    config: Record<string, unknown>,
-    state: ReducerState | undefined,
-  ): Promise<ReducerStepResult> => {
-    reduceCalls.push({ messages, config, state });
-    const idx = reduceCalls.length - 1;
-    const step = reduceSteps[idx];
-    if (!step) {
-      throw new Error(
-        `Mock reducer called ${reduceCalls.length} time(s) but only ${reduceSteps.length} step(s) seeded`,
-      );
-    }
-    return step;
-  },
-}));

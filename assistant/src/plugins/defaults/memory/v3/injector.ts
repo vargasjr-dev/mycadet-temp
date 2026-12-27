@@ -126,7 +126,6 @@ const log = getLogger("memory-v3-shadow");
  * entries until it fits again.
  */
 const MAX_TRACKED_CONVERSATIONS = 256;
-let trackedConversationsCap = MAX_TRACKED_CONVERSATIONS;
 
 /**
  * Whether the conversation's turn is running: the live conversation's
@@ -151,7 +150,12 @@ function turnInFlight(conversationId: string): boolean {
  * of a tracked key, that finds the rest of the map at the cap, and takes
  * the least-recently-touched entries whose turn is not in flight.
  */
-function lruSet<V>(map: Map<string, V>, key: string, value: V): void {
+function lruSet<V>(
+  map: Map<string, V>,
+  key: string,
+  value: V,
+  trackedConversationsCap: number,
+): void {
   map.delete(key);
   // Evict idle entries, least recently touched first, until the entry fits
   // the cap: a burst of turns in flight can carry the map past it, and the
@@ -167,11 +171,6 @@ function lruSet<V>(map: Map<string, V>, key: string, value: V): void {
     }
   }
   map.set(key, value);
-}
-
-/** Test-only: the memo's current size. */
-export function memoryV3TurnMemoSizeForTests(): number {
-  return observedTurns.size;
 }
 
 /** What the turn still got when the selector could not run: nothing (the
@@ -265,56 +264,183 @@ interface ObservedTurn {
   rendered?: ReadonlyMap<Slug, ReadonlyMap<string, string>>;
 }
 
-/** Latest observed turn per conversation (both injectors + re-entry sites
- *  share one orchestration per turn). */
-const observedTurns = new Map<string, ObservedTurn>();
+/** Sections and pointers share the same per-turn selections within a pair. */
+export function createMemoryV3Injectors(
+  observe: (id: string, turn: number) => Promise<OrchestrateResult | null>,
+) {
+  let trackedConversationsCap = MAX_TRACKED_CONVERSATIONS;
+  /** Latest observed turn per conversation (both injectors + re-entry sites
+   *  share one orchestration per turn). */
+  const observedTurns = new Map<string, ObservedTurn>();
 
-/**
- * Run {@link observeTurn} once per (conversation, turn) and memoize the
- * promise. The sections and pointer injectors both consume the result, and
- * re-entry assemblies within the same turn (overflow convergence,
- * post-compaction re-injection) reuse the turn's selections rather than
- * paying a second selector call. A new `turnIndex` replaces the entry, so the
- * memo never holds more than one turn per conversation.
- */
-function observeTurnOnce(
-  conversationId: string,
-  turnIndex: number,
-): Promise<OrchestrateResult | null> {
-  const cached = observedTurns.get(conversationId);
-  if (cached && cached.turnIndex === turnIndex) {
-    return cached.result;
+  /**
+   * Run {@link observeTurn} once per (conversation, turn) and memoize the
+   * promise. The sections and pointer injectors both consume the result, and
+   * re-entry assemblies within the same turn (overflow convergence,
+   * post-compaction re-injection) reuse the turn's selections rather than
+   * paying a second selector call. A new `turnIndex` replaces the entry, so the
+   * memo never holds more than one turn per conversation.
+   */
+  function observeTurnOnce(
+    conversationId: string,
+    turnIndex: number,
+  ): Promise<OrchestrateResult | null> {
+    const cached = observedTurns.get(conversationId);
+    if (cached && cached.turnIndex === turnIndex) {
+      return cached.result;
+    }
+    const result = observe(conversationId, turnIndex);
+    lruSet(
+      observedTurns,
+      conversationId,
+      { turnIndex, result },
+      trackedConversationsCap,
+    );
+    return result;
   }
-  const result = observeTurn(conversationId, turnIndex);
-  lruSet(observedTurns, conversationId, { turnIndex, result });
-  return result;
-}
 
-function observedTurn(
-  conversationId: string,
-  turnIndex: number,
-): ObservedTurn | undefined {
-  const cached = observedTurns.get(conversationId);
-  return cached && cached.turnIndex === turnIndex ? cached : undefined;
-}
-
-function rememberPointerEntries(
-  conversationId: string,
-  turnIndex: number,
-  entries: SectionRef[],
-): void {
-  const cached = observedTurn(conversationId, turnIndex);
-  if (cached) {
-    cached.pointer = entries;
+  function observedTurn(
+    conversationId: string,
+    turnIndex: number,
+  ): ObservedTurn | undefined {
+    const cached = observedTurns.get(conversationId);
+    return cached && cached.turnIndex === turnIndex ? cached : undefined;
   }
+
+  /** Test-only reset for the per-turn memo and its cap; a `capacity` shrinks
+   *  the cap so eviction is reachable with a handful of conversations. */
+  function resetMemoryV3InjectorStateForTests(
+    capacity: number = MAX_TRACKED_CONVERSATIONS,
+  ): void {
+    observedTurns.clear();
+    trackedConversationsCap = capacity;
+  }
+
+  // ─── injectors ───────────────────────────────────────────────────────────────
+
+  const memoryV3Injector: Injector = {
+    name: "memory-v3-shadow",
+    // High order so it sorts last; the live `<memory>` block uses the
+    // after-memory-prefix placement so it lands at the memory boundary regardless
+    // of this sort key, which only orders content-producing injectors.
+    order: 1000,
+    async produce(ctx: TurnContext): Promise<InjectionBlock | null> {
+      if (!turnIsEligible(ctx)) {
+        return null;
+      }
+
+      let observed: OrchestrateResult | null;
+      try {
+        observed = await observeTurnOnce(ctx.conversationId, ctx.turnIndex);
+      } catch (err) {
+        if (err instanceof MemoryV3RetrievalUnavailableError) {
+          queueMemoryV3ConversationNotice(err, ctx, "none");
+          log.error(
+            {
+              err: err.message,
+              conversationId: ctx.conversationId,
+              mode: "live",
+            },
+            "memory-v3 selection failed; skipping v3 memory for this turn",
+          );
+        }
+        return null;
+      }
+      if (!observed) {
+        return null;
+      }
+      const block = await renderSelections(
+        ctx,
+        observed,
+        observedTurn(ctx.conversationId, ctx.turnIndex),
+      );
+      // A selector that could not run left the stable prefix unjudged in
+      // `selections`. The person is told what this turn drew on only once the
+      // render is known: the prefix when a block carries it (an empty-text
+      // block means the sections already ride history), nothing when no block
+      // attaches.
+      if (observed.selectorFailure) {
+        queueMemoryV3ConversationNotice(
+          observed.selectorFailure,
+          ctx,
+          block === null ? "none" : "stable-prefix",
+        );
+        log.warn(
+          {
+            err: observed.selectorFailure.message,
+            conversationId: ctx.conversationId,
+            stableCount: observed.selections.length,
+            attached: block !== null,
+            mode: "live",
+          },
+          "memory-v3 selector unavailable; the stable prefix stands in unjudged",
+        );
+      }
+      return block;
+    },
+  };
+
+  const memoryV3PointerInjector: Injector = {
+    name: "memory-v3-pointer",
+    // After the sections injector, whose produce records the resident
+    // selections of this assembly on the shared memo (a re-entry recomputes
+    // them, so the pointer follows what its own block re-emitted or rendered).
+    order: 1001,
+    async produce(ctx: TurnContext): Promise<InjectionBlock | null> {
+      if (!turnIsEligible(ctx)) {
+        return null;
+      }
+      const remembered = observedTurn(
+        ctx.conversationId,
+        ctx.turnIndex,
+      )?.pointer;
+      if (!remembered || remembered.length === 0) {
+        return null;
+      }
+      // Re-validate against the store at render time: the sections injector
+      // classified these pairs as resident before awaiting its page reads, and
+      // a prune valve queued by an earlier turn's commit can fire in that
+      // window and tombstone one of them, stripping its body from the live
+      // history. A pair no longer active is dropped rather than pointed at; it
+      // is simply absent this turn and re-injects on its next selection.
+      const active = getActiveSections(ctx.conversationId);
+      const entries = remembered.filter(({ slug, key }) =>
+        sectionRefSetHas(active, slug, key),
+      );
+      if (entries.length === 0) {
+        return null;
+      }
+      return {
+        id: MEMORY_V3_POINTER_BLOCK_ID,
+        text: wrapMemoryPointerBlock(renderPointerInner(entries)),
+        // Immediately after the frozen `<memory>` blocks: `countMemoryPrefixBlocks`
+        // counts `<memory>` but not `<memory_pointer>`, so this lands between
+        // the sections and NOW.md / user text.
+        placement: "after-memory-prefix",
+      };
+    },
+  };
+
+  return {
+    memoryV3Injector,
+    memoryV3PointerInjector,
+    resetMemoryV3InjectorStateForTests,
+    memoryV3TurnMemoSizeForTests: () => observedTurns.size,
+  };
+}
+export const { memoryV3Injector, memoryV3PointerInjector } =
+  createMemoryV3Injectors(observeTurn);
+/** One unit this assembly's block carries, in selection order: `text` is
+ *  the first produce's entry when re-emitted by a re-entry, and is rendered
+ *  here otherwise. */
+interface BlockSlot extends InjectionUnit {
+  text: string | undefined;
 }
 
 function rememberRendered(
-  conversationId: string,
-  turnIndex: number,
+  cached: ObservedTurn | undefined,
   entries: ReadonlyArray<SectionRef & { text: string }>,
 ): void {
-  const cached = observedTurn(conversationId, turnIndex);
   if (!cached) {
     return;
   }
@@ -330,82 +456,6 @@ function rememberRendered(
   cached.rendered = rendered;
 }
 
-/** Test-only reset for the per-turn memo and its cap; a `capacity` shrinks
- *  the cap so eviction is reachable with a handful of conversations. */
-export function resetMemoryV3InjectorStateForTests(
-  capacity: number = MAX_TRACKED_CONVERSATIONS,
-): void {
-  observedTurns.clear();
-  trackedConversationsCap = capacity;
-}
-
-// ─── injectors ───────────────────────────────────────────────────────────────
-
-/** One unit this assembly's block carries, in selection order: `text` is
- *  the first produce's entry when re-emitted by a re-entry, and is rendered
- *  here otherwise. */
-interface BlockSlot extends InjectionUnit {
-  text: string | undefined;
-}
-
-export const memoryV3Injector: Injector = {
-  name: "memory-v3-shadow",
-  // High order so it sorts last; the live `<memory>` block uses the
-  // after-memory-prefix placement so it lands at the memory boundary regardless
-  // of this sort key, which only orders content-producing injectors.
-  order: 1000,
-  async produce(ctx: TurnContext): Promise<InjectionBlock | null> {
-    if (!turnIsEligible(ctx)) {
-      return null;
-    }
-
-    let observed: OrchestrateResult | null;
-    try {
-      observed = await observeTurnOnce(ctx.conversationId, ctx.turnIndex);
-    } catch (err) {
-      if (err instanceof MemoryV3RetrievalUnavailableError) {
-        queueMemoryV3ConversationNotice(err, ctx, "none");
-        log.error(
-          {
-            err: err.message,
-            conversationId: ctx.conversationId,
-            mode: "live",
-          },
-          "memory-v3 selection failed; skipping v3 memory for this turn",
-        );
-      }
-      return null;
-    }
-    if (!observed) {
-      return null;
-    }
-    const block = await renderSelections(ctx, observed);
-    // A selector that could not run left the stable prefix unjudged in
-    // `selections`. The person is told what this turn drew on only once the
-    // render is known: the prefix when a block carries it (an empty-text
-    // block means the sections already ride history), nothing when no block
-    // attaches.
-    if (observed.selectorFailure) {
-      queueMemoryV3ConversationNotice(
-        observed.selectorFailure,
-        ctx,
-        block === null ? "none" : "stable-prefix",
-      );
-      log.warn(
-        {
-          err: observed.selectorFailure.message,
-          conversationId: ctx.conversationId,
-          stableCount: observed.selections.length,
-          attached: block !== null,
-          mode: "live",
-        },
-        "memory-v3 selector unavailable; the stable prefix stands in unjudged",
-      );
-    }
-    return block;
-  },
-};
-
 /**
  * Render a turn's selections into its `<memory>` block, or `null` when the
  * turn attaches nothing: an empty selection (the user-prompt-submit hook
@@ -416,6 +466,7 @@ export const memoryV3Injector: Injector = {
 async function renderSelections(
   ctx: TurnContext,
   result: OrchestrateResult,
+  cached: ObservedTurn | undefined,
 ): Promise<InjectionBlock | null> {
   if (result.selections.length === 0) {
     return null;
@@ -453,7 +504,7 @@ async function renderSelections(
     // block in memory only as the prompt's single copy. A Slack
     // conversation whose transcript injector is absent is not replaced and
     // injects as an ordinary committed turn.
-    const rendered = observedTurn(ctx.conversationId, ctx.turnIndex)?.rendered;
+    const rendered = cached?.rendered;
     const firstProduce = rendered === undefined;
     const replaced = ctx.replacesRunMessages === true;
     const active = replaced ? null : getActiveSections(ctx.conversationId);
@@ -477,11 +528,8 @@ async function renderSelections(
       }
       slots.push({ slug, key, matched, text: undefined });
     }
-    rememberPointerEntries(
-      ctx.conversationId,
-      ctx.turnIndex,
-      resident.filter(({ slug }) => !isCapabilitySlug(slug)),
-    );
+    if (cached)
+      {cached.pointer = resident.filter(({ slug }) => !isCapabilitySlug(slug));}
     // The turn's selection time, stamped on the resident pairs NOW, in the
     // same synchronous segment as the classification above: the page reads
     // below yield to the event loop, and a prune valve queued by an earlier
@@ -538,7 +586,7 @@ async function renderSelections(
       return block;
     }
 
-    rememberRendered(ctx.conversationId, ctx.turnIndex, entries);
+    rememberRendered(cached, entries);
     // A block rendered for a run-messages replacement rides that prompt
     // only: no copy of it persists, so the store must not claim its
     // sections and the valve has nothing new to account for.
@@ -590,41 +638,3 @@ async function renderSelections(
     return null;
   }
 }
-
-export const memoryV3PointerInjector: Injector = {
-  name: "memory-v3-pointer",
-  // After the sections injector, whose produce records the resident
-  // selections of this assembly on the shared memo (a re-entry recomputes
-  // them, so the pointer follows what its own block re-emitted or rendered).
-  order: 1001,
-  async produce(ctx: TurnContext): Promise<InjectionBlock | null> {
-    if (!turnIsEligible(ctx)) {
-      return null;
-    }
-    const remembered = observedTurn(ctx.conversationId, ctx.turnIndex)?.pointer;
-    if (!remembered || remembered.length === 0) {
-      return null;
-    }
-    // Re-validate against the store at render time: the sections injector
-    // classified these pairs as resident before awaiting its page reads, and
-    // a prune valve queued by an earlier turn's commit can fire in that
-    // window and tombstone one of them, stripping its body from the live
-    // history. A pair no longer active is dropped rather than pointed at; it
-    // is simply absent this turn and re-injects on its next selection.
-    const active = getActiveSections(ctx.conversationId);
-    const entries = remembered.filter(({ slug, key }) =>
-      sectionRefSetHas(active, slug, key),
-    );
-    if (entries.length === 0) {
-      return null;
-    }
-    return {
-      id: MEMORY_V3_POINTER_BLOCK_ID,
-      text: wrapMemoryPointerBlock(renderPointerInner(entries)),
-      // Immediately after the frozen `<memory>` blocks: `countMemoryPrefixBlocks`
-      // counts `<memory>` but not `<memory_pointer>`, so this lands between
-      // the sections and NOW.md / user text.
-      placement: "after-memory-prefix",
-    };
-  },
-};

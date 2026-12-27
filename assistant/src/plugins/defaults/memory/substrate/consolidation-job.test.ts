@@ -4,6 +4,10 @@ import {
   recordedSignals,
 } from "../../../../__tests__/helpers/notifications.js";
 import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import type {
+  RunBackgroundJobOptions,
+  RunBackgroundJobResult,
+} from "../../../../runtime/background-job-runner.js";
 useWorkspaceDatabase();
 import {
   appendFileSync,
@@ -23,7 +27,6 @@ import {
   beforeEach,
   describe,
   expect,
-  mock,
   test,
 } from "bun:test";
 
@@ -107,14 +110,7 @@ const runnerSucceeds = async (): Promise<{
   conversationId: string;
   ok: boolean;
 }> => ({ conversationId: "conv-1", ok: true });
-let runnerImpl: () => Promise<{
-  conversationId: string;
-  ok: boolean;
-  error?: Error;
-  errorKind?: string;
-  failureCode?: string;
-  skipReason?: string;
-}> = runnerSucceeds;
+let runnerImpl: () => Promise<RunBackgroundJobResult> = runnerSucceeds;
 
 // ── SQLite fixture: the run's persisted messages ──────────────────
 //
@@ -141,20 +137,20 @@ const FILED_ONE_PAGE: RunMessage[] = [
 ];
 let runMessages: RunMessage[] = FILED_ONE_PAGE;
 
-mock.module("../../../../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: async (opts: Record<string, unknown>) => {
-    runnerCalls += 1;
-    runnerLastArgs = opts;
-    const result = await runnerImpl();
-    if (result.ok && result.conversationId) {
-      seedHistory(
-        result.conversationId,
-        runMessages.map((row) => ({ ...row, id: crypto.randomUUID() })),
-      );
-    }
-    return result;
-  },
-}));
+const runJob = async (
+  opts: RunBackgroundJobOptions,
+): Promise<RunBackgroundJobResult> => {
+  runnerCalls += 1;
+  runnerLastArgs = { ...opts };
+  const result = await runnerImpl();
+  if (result.ok && result.conversationId) {
+    seedHistory(
+      result.conversationId,
+      runMessages.map((row) => ({ ...row, id: crypto.randomUUID() })),
+    );
+  }
+  return result;
+};
 
 import {
   deleteMemoryCheckpoint,
@@ -180,8 +176,12 @@ afterAll(() => {
   rmSync(tmpWorkspace, { recursive: true, force: true });
 });
 
-const { memoryV2ConsolidateJob, CONSOLIDATION_FAILURE_CHECKPOINT_KEY } =
-  await import("./consolidation-job.js");
+const {
+  memoryV2ConsolidateJob: consolidate,
+  CONSOLIDATION_FAILURE_CHECKPOINT_KEY,
+} = await import("./consolidation-job.js");
+const memoryV2ConsolidateJob: typeof consolidate = (job, config, deps) =>
+  consolidate(job, config, { ...deps, runBackgroundJob: runJob });
 const { CUTOFF_PLACEHOLDER, CONSOLIDATION_PROMPT } =
   await import("./prompts/consolidation.js");
 const { invalidatePageIndex } = await import("./page-index.js");

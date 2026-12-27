@@ -54,17 +54,6 @@ import {
   type SelectionSource,
 } from "./types.js";
 
-// `mock.module` is process-global and, in Bun, neither `mock.restore()` nor a
-// re-mock in `afterAll` reverts it for files that load LATER in the same
-// `bun test src/plugins/defaults/memory/v3/` run. Sibling files import
-// these same modules for real, so an unconditional stub here would leak in and
-// break them. Instead each stub below DELEGATES to the real implementation
-// unless this test is actively running (`shadowMockActive`, toggled in
-// beforeEach/afterAll).
-//
-// Snapshot the real exports into plain objects NOW: a module namespace object
-// is a live view, so reading the real export *after* the stub is installed
-// would resolve back to the stub (infinite recursion).
 const realSectionDenseStore = {
   ...(await import("./section-dense-store.js")),
 };
@@ -89,7 +78,6 @@ const versionFile = join(
   "default-memory",
   "lanes-version",
 );
-let shadowMockActive = false;
 
 // ─── mutable test state, read by the mocks below ────────────────────────────
 
@@ -285,24 +273,8 @@ function seedMemoryConfig(): void {
   });
 }
 
-// ─── module mocks (installed before the plugin import) ──────────────────────
-
 // `pageContent` (live mode) reads the full page via `readPage`/`renderPageContent`.
 
-// Captured after the substrate mocks above: orchestrate reaches
-// `capabilities.ts`, whose default resolvers bind the skill and CLI stores
-// at evaluation, so an earlier import would bind the real stores.
-const realOrchestrate = { ...(await import("./orchestrate.js")) };
-
-mock.module("./orchestrate.js", () => ({
-  ...realOrchestrate,
-  orchestrate: (...args: Parameters<typeof realOrchestrate.orchestrate>) =>
-    shadowMockActive
-      ? orchestrateSpy(...args)
-      : realOrchestrate.orchestrate(...args),
-}));
-
-// Import AFTER mocks so the plugin binds to them.
 const {
   observeTurn: observeTurnImpl,
   resetShadowLanesForTests,
@@ -311,8 +283,9 @@ const {
   writeTurnLog,
   backfillMemoryV3SelectionMessageId,
 } = await import("./shadow-plugin.js");
+import { createMemoryV3Injectors } from "./injector.js";
 const { memoryV3Injector, resetMemoryV3InjectorStateForTests } =
-  await import("./injector.js");
+  createMemoryV3Injectors(observeTurn);
 const { MemoryV3RetrievalUnavailableError, renderFinderLine } =
   await import("./pool-select.js");
 const { buildPoolRecord, readPoolForMessageIds, readPoolText } =
@@ -333,12 +306,10 @@ function seedTurn(conversationId: string) {
 }
 async function observeTurn(conversationId: string, turnIndex: number) {
   seedTurn(conversationId);
-  return observeTurnImpl(conversationId, turnIndex);
+  return observeTurnImpl(conversationId, turnIndex, orchestrateSpy);
 }
 
-afterAll(() => {
-  shadowMockActive = false;
-});
+afterAll(() => {});
 
 function readRows() {
   return memorySqlite
@@ -423,7 +394,6 @@ function poolOf(kept: string[]): OrchestrateResult {
 }
 
 beforeEach(() => {
-  shadowMockActive = true;
   liveEnabled = false;
   memoryEnabled = true;
 

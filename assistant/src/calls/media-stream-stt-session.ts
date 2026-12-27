@@ -264,6 +264,11 @@ export class MediaStreamSttSession {
   constructor(
     config: MediaStreamSttSessionConfig = {},
     callbacks: MediaStreamSttSessionCallbacks = {},
+    private readonly stt = {
+      resolveTelephonySttCapability,
+      resolveBatchTranscriber,
+      resolveStreamingTranscriber,
+    },
   ) {
     this.config = config;
     this.callbacks = callbacks;
@@ -462,7 +467,7 @@ export class MediaStreamSttSession {
   private async startStreaming(): Promise<void> {
     let transcriber: StreamingTranscriber | null = null;
     try {
-      transcriber = await resolveStreamingTranscriber({
+      transcriber = await this.stt.resolveStreamingTranscriber({
         role: "telephony",
         sampleRate: STREAMING_SAMPLE_RATE,
         utteranceBoundaryFinals: true,
@@ -538,7 +543,7 @@ export class MediaStreamSttSession {
     // call. Clear it so the configured pin (or no hint) takes over.
     this.latestUtteranceLanguage = undefined;
     this.startupFrames = [];
-    this.capabilityPromise ??= resolveTelephonySttCapability();
+    this.capabilityPromise ??= this.stt.resolveTelephonySttCapability();
 
     const pending = this.pendingCompletedTurns;
     this.pendingCompletedTurns = [];
@@ -692,7 +697,7 @@ export class MediaStreamSttSession {
   ): Promise<void> {
     // Resolve telephony capability (cached after first call)
     if (!this.capabilityPromise) {
-      this.capabilityPromise = resolveTelephonySttCapability();
+      this.capabilityPromise = this.stt.resolveTelephonySttCapability();
     }
     const capability = await this.capabilityPromise;
     if (this.disposed) {
@@ -725,7 +730,9 @@ export class MediaStreamSttSession {
     // Resolve a batch transcriber for the configured provider.
     let transcriber;
     try {
-      transcriber = await resolveBatchTranscriber({ role: "telephony" });
+      transcriber = await this.stt.resolveBatchTranscriber({
+        role: "telephony",
+      });
     } catch (err) {
       if (this.disposed) {
         return;

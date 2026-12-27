@@ -203,6 +203,7 @@ function renderFencedEvents(
  */
 export async function runWatchersOnce(
   notify: WatcherNotifier,
+  runJob = runBackgroundJob,
 ): Promise<number> {
   const now = Date.now();
   let processed = 0;
@@ -407,7 +408,7 @@ export async function runWatchersOnce(
       "</watcher-disposition>",
     ].join("\n");
 
-    const result = await runBackgroundJob({
+    const result = await runJob({
       jobName: `watcher:${watcher.id}`,
       source: "watcher",
       // Empty prompt tells the runner to use the sandwich postamble as

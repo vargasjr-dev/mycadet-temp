@@ -1,8 +1,12 @@
 /** Serve a Messages response over the SDK's event stream. */
-export function anthropicStream(content: Record<string, unknown>[]) {
+export function anthropicStream(
+  content: Record<string, unknown>[],
+  tokens = { inputTokens: 100, outputTokens: 20 },
+  stopReason = "end_turn",
+) {
   const usage = {
-    input_tokens: 100,
-    output_tokens: 20,
+    input_tokens: tokens.inputTokens,
+    output_tokens: tokens.outputTokens,
     cache_creation_input_tokens: 0,
     cache_read_input_tokens: 0,
   };
@@ -26,7 +30,7 @@ export function anthropicStream(content: Record<string, unknown>[]) {
     ]),
     {
       type: "message_delta",
-      delta: { stop_reason: "end_turn", stop_sequence: null },
+      delta: { stop_reason: stopReason, stop_sequence: null },
       usage,
     },
     { type: "message_stop" },

@@ -12,6 +12,10 @@ import { useOAuthConnections } from "../__tests__/helpers/oauth-connections.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { getDb } from "../persistence/db-connection.js";
 import { oauthConnections } from "../persistence/schema/oauth.js";
+import type {
+  RunBackgroundJobOptions,
+  RunBackgroundJobResult,
+} from "../runtime/background-job-runner.js";
 import { WATCHER_PAYLOAD_TEXT_MAX_CHARS } from "./constants.js";
 
 // ── Module mocks ──────────────────────────────────────────────────────
@@ -143,23 +147,23 @@ function seedMissingToken() {
 }
 
 const runJobCalls: Array<Record<string, unknown>> = [];
-let runJobImpl: () => Promise<{
-  conversationId: string;
-  ok: boolean;
-  error?: Error;
-  errorKind?: string;
-}> = async () => ({ conversationId: "conv-stub", ok: true });
+let runJobImpl: () => Promise<RunBackgroundJobResult> = async () => ({
+  conversationId: "conv-stub",
+  ok: true,
+});
 
-mock.module("../runtime/background-job-runner.js", () => ({
-  runBackgroundJob: (opts: Record<string, unknown>) => {
-    runJobCalls.push(opts);
-    return runJobImpl();
-  },
-}));
+const runJob = async (
+  opts: RunBackgroundJobOptions,
+): Promise<RunBackgroundJobResult> => {
+  runJobCalls.push({ ...opts });
+  return runJobImpl();
+};
 
 // Import after mocks are in place.
-const { runWatchersOnce, _resetAuthNotificationStateForTests } =
+const { runWatchersOnce: tick, _resetAuthNotificationStateForTests } =
   await import("./engine.js");
+const runWatchersOnce = (notify: Parameters<typeof tick>[0]) =>
+  tick(notify, runJob);
 
 // ── Fixtures ──────────────────────────────────────────────────────────
 

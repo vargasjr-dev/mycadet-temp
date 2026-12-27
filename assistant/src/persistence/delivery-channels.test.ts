@@ -16,21 +16,23 @@ import { getObjectProperty } from "../util/object.js";
 
 const registry = useConversationRegistry();
 
-// Approval generators require a configured LLM provider. Expose module-level
-// overrides so individual tests can inject custom generators (e.g. conversation
-// engine mocks) while defaulting to undefined for the plain-text matching path.
-let _testApprovalCopyGenerator: unknown = undefined;
-let _testApprovalConversationGenerator: unknown = undefined;
-
-function setTestApprovalConversationGenerator(gen: unknown): void {
-  _testApprovalConversationGenerator = gen;
+import { useAnthropicRequests } from "../__tests__/helpers/anthropic-requests.js";
+const serve = useAnthropicRequests("approvalConversation");
+function approvalReply(decision: () => Record<string, unknown>) {
+  const requests: string[] = [];
+  serve(({ body }) => {
+    requests.push(JSON.stringify(body));
+    return [
+      {
+        type: "tool_use",
+        id: "decision",
+        name: "approval_decision",
+        input: decision(),
+      },
+    ];
+  });
+  return requests;
 }
-
-mock.module("../daemon/approval-generators.js", () => ({
-  createApprovalCopyGenerator: () => _testApprovalCopyGenerator,
-  createApprovalConversationGenerator: () => _testApprovalConversationGenerator,
-}));
-
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import {
   handleChannelInbound,
@@ -199,8 +201,6 @@ beforeEach(() => {
   ensureTestContact();
   noopProcessMessage.mockClear();
   setAdapterProcessMessage(undefined);
-  _testApprovalCopyGenerator = undefined;
-  _testApprovalConversationGenerator = undefined;
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -336,6 +336,10 @@ describe("inbound text matching approval phrases triggers decision handling", ()
   });
 
   test('text "approve" triggers approve_once decision', async () => {
+    approvalReply(() => ({
+      disposition: "approve_once",
+      replyText: "Approved",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -369,10 +373,10 @@ describe("inbound text matching approval phrases triggers decision handling", ()
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 4. Non-decision messages during pending approval (no conversational engine)
+// 4. Non-decision messages during pending approval
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("non-decision messages during pending approval (no conversational engine)", () => {
+describe("non-decision messages during pending approval", () => {
   beforeEach(() => {
     createGuardianBinding({
       channel: "telegram",
@@ -382,7 +386,11 @@ describe("non-decision messages during pending approval (no conversational engin
     });
   });
 
-  test("sends a status reply when message is not a decision and no conversational engine", async () => {
+  test("sends a status reply when message is not a decision", async () => {
+    approvalReply(() => ({
+      disposition: "keep_pending",
+      replyText: "You have a pending approval request.",
+    }));
     const replySpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -643,7 +651,11 @@ describe("callback requestId validation", () => {
     deliverSpy.mockRestore();
   });
 
-  test("plain-text decisions bypass requestId validation (no requestId in result)", async () => {
+  test("plain-text decisions apply to the sole pending request without a target ID", async () => {
+    approvalReply(() => ({
+      disposition: "approve_once",
+      replyText: "Approved",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -681,7 +693,7 @@ describe("callback requestId validation", () => {
 // 10. No immediate reply after approval decision
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("no immediate reply after approval decision", () => {
+describe("approval decision acknowledgements", () => {
   beforeEach(() => {
     createGuardianBinding({
       channel: "telegram",
@@ -727,7 +739,11 @@ describe("no immediate reply after approval decision", () => {
     deliverSpy.mockRestore();
   });
 
-  test("plain-text decision also does not trigger immediate reply", async () => {
+  test("plain-text approval delivers the engine acknowledgement once", async () => {
+    approvalReply(() => ({
+      disposition: "approve_once",
+      replyText: "Approved",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -750,7 +766,8 @@ describe("no immediate reply after approval decision", () => {
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.approval).toBe("decision_applied");
-    expect(deliverSpy).not.toHaveBeenCalled();
+    expect(deliverSpy).toHaveBeenCalledTimes(1);
+    expect(deliverSpy.mock.calls[0]?.[1].text).toBe("Approved");
 
     deliverSpy.mockRestore();
   });
@@ -840,6 +857,10 @@ describe("plain-text channel approval decisions", () => {
   }
 
   test('plain-text "yes" triggers approve_once decision', async () => {
+    approvalReply(() => ({
+      disposition: "approve_once",
+      replyText: "Approved",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -873,6 +894,7 @@ describe("plain-text channel approval decisions", () => {
   });
 
   test('plain-text "no" triggers reject decision', async () => {
+    approvalReply(() => ({ disposition: "reject", replyText: "Rejected" }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -905,6 +927,10 @@ describe("plain-text channel approval decisions", () => {
   });
 
   test("non-decision message during pending approval sends status reply", async () => {
+    approvalReply(() => ({
+      disposition: "keep_pending",
+      replyText: "You have a pending approval request.",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -1035,12 +1061,11 @@ describe("conversational approval engine — standard path", () => {
 
     deliverSpy.mockClear();
 
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    approvalReply(() => ({
       disposition: "keep_pending" as const,
       replyText:
         "There is a pending shell command. Would you like to approve or deny it?",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({ content: "what does this command do?" });
     const res = await handleChannelInbound(
@@ -1093,11 +1118,10 @@ describe("conversational approval engine — standard path", () => {
 
     deliverSpy.mockClear();
 
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    approvalReply(() => ({
       disposition: "approve_once" as const,
       replyText: "Got it, approving the shell command.",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({ content: "yeah go ahead and run it" });
     const res = await handleChannelInbound(
@@ -1140,11 +1164,10 @@ describe("conversational approval engine — standard path", () => {
 
     deliverSpy.mockClear();
 
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    approvalReply(() => ({
       disposition: "reject" as const,
       replyText: "No problem, I've cancelled the shell command.",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({ content: "nevermind, don't run that" });
     const res = await handleChannelInbound(
@@ -1185,11 +1208,10 @@ describe("conversational approval engine — standard path", () => {
     );
 
     // Mock conversational engine — should NOT be called for callback buttons
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    const requests = approvalReply(() => ({
       disposition: "keep_pending" as const,
       replyText: "This should not be called",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({
       content: "",
@@ -1208,7 +1230,7 @@ describe("conversational approval engine — standard path", () => {
     expect(body.approval).toBe("decision_applied");
 
     // The callback button should have been used directly, not the engine
-    expect(mockConversationGenerator).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(0);
     expect(sessionMock).toHaveBeenCalledWith("req-conv-4", "allow", {
       decisionContext: undefined,
     });
@@ -1254,11 +1276,10 @@ describe("keep_pending remains conversational — standard path", () => {
       "shell",
     );
 
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    approvalReply(() => ({
       disposition: "keep_pending" as const,
       replyText: "Before deciding, can you confirm the intent?",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({ content: "approve" });
     const res = await handleChannelInbound(
@@ -1322,14 +1343,13 @@ describe("engine decision race condition — standard path", () => {
 
     // Engine returns approve_once, but resolves the pending interaction
     // before handleChannelDecision is called (simulating race condition)
-    const mockConversationGenerator = mock(async (_ctx: unknown) => {
+    approvalReply(() => {
       pendingInteractions.resolvePendingInteraction("req-race-1");
       return {
         disposition: "approve_once" as const,
         replyText: "Approved! Running the command now.",
       };
     });
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     const req = makeInboundRequest({ content: "go ahead" });
     const res = await handleChannelInbound(
@@ -1386,6 +1406,10 @@ describe("non-decision status reply for different channels", () => {
   });
 
   test("non-decision message on slack sends status reply", async () => {
+    approvalReply(() => ({
+      disposition: "keep_pending",
+      replyText: "You have a pending approval request.",
+    }));
     const deliverSpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -1430,6 +1454,10 @@ describe("non-decision status reply for different channels", () => {
   });
 
   test("non-decision message on telegram sends status reply", async () => {
+    approvalReply(() => ({
+      disposition: "keep_pending",
+      replyText: "You have a pending approval request.",
+    }));
     const replySpy = spyOn(
       gatewayClient,
       "deliverChannelReply",
@@ -1880,11 +1908,10 @@ describe("trusted-contact self-approval blocked before guardian approval row exi
 
     // The conversational engine would normally classify "yes" as approve_once,
     // but the guard should intercept before the engine runs.
-    const mockConversationGenerator = mock(async (_ctx: unknown) => ({
+    approvalReply(() => ({
       disposition: "approve_once" as const,
       replyText: "Approved!",
     }));
-    setTestApprovalConversationGenerator(mockConversationGenerator);
 
     // Trusted contact sends "yes" to try to self-approve
     const req = makeInboundRequest({

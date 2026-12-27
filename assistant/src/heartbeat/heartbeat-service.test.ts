@@ -49,6 +49,10 @@ import {
   setBroadcastOverrideForTesting,
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
+import type {
+  RunBackgroundJobOptions,
+  RunBackgroundJobResult,
+} from "../runtime/background-job-runner.js";
 import { _resetPreFirstMessageGateCacheForTests } from "../runtime/pre-first-message-gate.js";
 import { getObjectProperty, isObjectRecord } from "../util/object.js";
 import {
@@ -1472,31 +1476,16 @@ describe("shouldRescheduleHeartbeatForTimezoneChange", () => {
 // bootstrap/processMessage/timeout/failure-emit boundary to it.
 const STUB_CONVERSATION_ID = "conv-heartbeat-test";
 
-interface RunBackgroundJobCall {
-  jobName: string;
-  source: string;
-  prompt: string;
-  trustContext: { sourceChannel: string; trustClass: string };
-  callSite: string;
-  timeoutMs: number;
-  origin: string;
-  groupId?: string;
-  onConversationCreated?: (id: string) => void;
-}
-
-const runBackgroundJobCalls: RunBackgroundJobCall[] = [];
-let runBackgroundJobImpl: (opts: RunBackgroundJobCall) => Promise<{
-  conversationId: string;
-  ok: boolean;
-  error?: Error;
-  errorKind?: string;
-}> = async () => ({
+const runBackgroundJobCalls: RunBackgroundJobOptions[] = [];
+let runBackgroundJobImpl: (
+  opts: RunBackgroundJobOptions,
+) => Promise<RunBackgroundJobResult> = async () => ({
   conversationId: STUB_CONVERSATION_ID,
   ok: true,
 });
 
 const backgroundJobStub = {
-  runBackgroundJob: async (opts: RunBackgroundJobCall) => {
+  runBackgroundJob: async (opts: RunBackgroundJobOptions) => {
     runBackgroundJobCalls.push(opts);
     // Mirror the real runner's contract: fire onConversationCreated with the
     // bootstrap-returned id BEFORE the job's processMessage finishes. Stub
@@ -1519,14 +1508,13 @@ function recordHeartbeatSpend(costUsd: number): void {
 }
 function serviceWithSpend() {
   return new HeartbeatService({
+    ...backgroundJobStub,
     readConversationCostUsd: (id) => conversationSpendUsd.get(id) ?? 0,
   });
 }
 
 describe("heartbeat with stubbed background jobs", () => {
   beforeAll(() => {
-    mock.module("../runtime/background-job-runner.js", () => backgroundJobStub);
-
     setPersona(null);
   });
   let origWorkspaceDir: string | undefined;
@@ -1563,7 +1551,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
   describe("HeartbeatService", () => {
     test("invokes runBackgroundJob with expected options on each tick", async () => {
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       await service.runOnce({ force: true });
 
@@ -1589,7 +1577,7 @@ describe("heartbeat with stubbed background jobs", () => {
       const historicalRunAt = Date.now() - 60 * 60 * 1000;
       seedRun("ok", historicalRunAt);
 
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
       expect(service.lastRunAt).toBe(historicalRunAt);
 
       // An in-process run takes over from the rehydrated value.
@@ -1598,7 +1586,7 @@ describe("heartbeat with stubbed background jobs", () => {
     });
 
     test("lastRunAt is null when no run has ever executed", () => {
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
       expect(service.lastRunAt).toBeNull();
     });
 
@@ -1633,7 +1621,7 @@ describe("heartbeat with stubbed background jobs", () => {
         }
       };
 
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       await service.runOnce({ force: true });
 
@@ -1655,7 +1643,7 @@ describe("heartbeat with stubbed background jobs", () => {
         return { conversationId: STUB_CONVERSATION_ID, ok: true };
       };
 
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       await service.runOnce({ force: true });
 
@@ -1670,7 +1658,7 @@ describe("heartbeat with stubbed background jobs", () => {
         errorKind: "exception",
       });
 
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       await service.runOnce({ force: true });
 
@@ -1681,7 +1669,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
     test("scheduled run skips with reason 'pre_first_user_message' when the user has not yet interacted", async () => {
       setReceived(false);
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
       // start() seeds `_pendingRunId` via `scheduleNextRun` so the skip is
       // recorded with the pending run id. Without start() the test still
       // passes the no-LLM-call assertion but the skip record would be a
@@ -1705,7 +1693,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
     test("forced run bypasses the pre-first-message gate (manual operator action)", async () => {
       setReceived(false);
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       await service.runOnce({ force: true });
 
@@ -1717,7 +1705,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
     test("scheduled run skips with reason 'quiesced' while the drain lease is active", async () => {
       setLifecycleQuiesce();
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
       service.start();
 
       try {
@@ -1734,7 +1722,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
     test("forced run bypasses the quiesce gate (manual operator action)", async () => {
       setLifecycleQuiesce();
-      const service = new HeartbeatService();
+      const service = new HeartbeatService(backgroundJobStub);
 
       try {
         await service.runOnce({ force: true });
@@ -1749,7 +1737,7 @@ describe("heartbeat with stubbed background jobs", () => {
     describe("max consecutive runs cap", () => {
       test("skips with reason 'max_consecutive_runs' after the cap is hit", async () => {
         seedHeartbeat({ maxConsecutiveRuns: 2 });
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
 
         expect(await service.runOnce({ force: false })).toBe(true);
         expect(await service.runOnce({ force: false })).toBe(true);
@@ -1763,7 +1751,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       test("resetTimer() clears the counter so auto runs resume", async () => {
         seedHeartbeat({ maxConsecutiveRuns: 1 });
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
         service.start();
         try {
           await service.runOnce({ force: false });
@@ -1793,7 +1781,7 @@ describe("heartbeat with stubbed background jobs", () => {
           return { conversationId: STUB_CONVERSATION_ID, ok: true };
         };
 
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
         service.start();
         try {
           const runPromise = service.runOnce({ force: false });
@@ -1819,7 +1807,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       test("null disables the cap entirely", async () => {
         seedHeartbeat({ maxConsecutiveRuns: null });
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
 
         for (let i = 0; i < 5; i++) {
           expect(await service.runOnce({ force: false })).toBe(true);
@@ -1832,7 +1820,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       test("force runs bypass the cap and do not increment the counter", async () => {
         seedHeartbeat({ maxConsecutiveRuns: 2 });
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
 
         // Five force runs would push us well past the cap if force counted.
         for (let i = 0; i < 5; i++) {
@@ -1850,7 +1838,7 @@ describe("heartbeat with stubbed background jobs", () => {
 
       test("reconfigure() resets the counter", async () => {
         seedHeartbeat({ maxConsecutiveRuns: 1 });
-        const service = new HeartbeatService();
+        const service = new HeartbeatService(backgroundJobStub);
         service.start();
         try {
           await service.runOnce({ force: false });

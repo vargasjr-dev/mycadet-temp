@@ -8,7 +8,7 @@
  * conversation whatever their trust class, and unknown / missing / failed /
  * contradictory verdicts drop fail-closed before any write.
  */
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type { TrustVerdict } from "@mycadet/gateway-client";
 import { z } from "zod";
@@ -112,16 +112,11 @@ let targetRow: {
 
 let dispatchedTurns: Array<Record<string, unknown>> = [];
 let dispatchThrows = false;
-mock.module("./background-dispatch.js", () => ({
-  processChannelMessageInBackground: (params: Record<string, unknown>) => {
-    if (dispatchThrows) {
-      throw new Error("dispatch setup exploded");
-    }
-    dispatchedTurns.push(params);
-  },
-}));
 
-import { handleReactionIntercept } from "./reaction-intercept.js";
+import {
+  handleReactionIntercept as intercept,
+  type ReactionInterceptParams,
+} from "./reaction-intercept.js";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -732,3 +727,10 @@ describe("a re-added reaction records again", () => {
     expect(reactionCount()).toBe(1);
   });
 });
+
+function handleReactionIntercept(params: ReactionInterceptParams) {
+  return intercept(params, (turn) => {
+    if (dispatchThrows) {throw new Error("dispatch setup exploded");}
+    dispatchedTurns.push({ ...turn });
+  });
+}

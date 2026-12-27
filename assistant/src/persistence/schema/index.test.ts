@@ -56,9 +56,7 @@ beforeEach(async () => {
  *
  * Orchestration is stubbed at the `observeTurn` seam (the injectors' shared
  * input); the section store runs REAL against an in-memory SQLite DB so the
- * dedup contract is exercised end-to-end. `mock.module` is process-global, so
- * every stub delegates to the real implementation unless this file's tests
- * are running (`injectionMockActive`) — mirrors the sibling test files.
+ * dedup contract is exercised end-to-end.
  */
 import type { Database } from "bun:sqlite";
 import {
@@ -86,12 +84,6 @@ import {
   type Slug,
 } from "../../plugins/defaults/memory/v3/types.js";
 import type { InjectionBlock } from "../../plugins/types.js";
-
-const realShadowPlugin = {
-  ...(await import("../../plugins/defaults/memory/v3/shadow-plugin.js")),
-};
-
-let injectionMockActive = false;
 
 // ─── mutable test state ──────────────────────────────────────────────────────
 
@@ -160,20 +152,13 @@ function leadRender(slug: Slug): string {
   return `# memory/concepts/${slug}.md\n# ${slug}\nlead for ${slug}`;
 }
 
-mock.module("../../plugins/defaults/memory/v3/shadow-plugin.js", () => ({
-  ...realShadowPlugin,
-  observeTurn: (conversationId: string, turnIndex: number) =>
-    injectionMockActive
-      ? observeTurnSpy(conversationId, turnIndex)
-      : realShadowPlugin.observeTurn(conversationId, turnIndex),
-}));
-
+import { createMemoryV3Injectors } from "../../plugins/defaults/memory/v3/injector.js";
 const {
   memoryV3Injector,
   memoryV3PointerInjector,
   memoryV3TurnMemoSizeForTests,
   resetMemoryV3InjectorStateForTests,
-} = await import("../../plugins/defaults/memory/v3/injector.js");
+} = createMemoryV3Injectors(observeTurnSpy);
 const {
   clearConversation,
   getActiveSections,
@@ -343,7 +328,7 @@ beforeEach(async () => {
   // Drain any prune-valve work the previous test's live injection deferred,
   // so it lands against that test's DB instead of bleeding into this one.
   await flushPruneValveForTests();
-  injectionMockActive = true;
+
   for (const slug of ["page-a", "page-b", "page-c", "page-d"]) {
     seedConceptPage(slug, "# " + slug + "\nlead for " + slug);
   }
@@ -362,7 +347,6 @@ beforeEach(async () => {
 afterAll(async () => {
   // Deferred valve work must finish while the mocks are still active.
   await flushPruneValveForTests();
-  injectionMockActive = false;
 });
 
 // Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.

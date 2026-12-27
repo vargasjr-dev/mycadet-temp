@@ -135,6 +135,7 @@ function recordReengagementTimestamp(): void {
 }
 
 export interface HeartbeatDeps {
+  runBackgroundJob?: typeof runBackgroundJob;
   /** Override for current hour (0-23), for testing. Used when no timezone is resolved. */
   getCurrentHour?: () => number;
   /** Override for "now", for testing timezone-aware active hours. */
@@ -816,7 +817,7 @@ export class HeartbeatService {
         }
       },
     });
-    const result = await runBackgroundJob({
+    const result = await (this.deps.runBackgroundJob ?? runBackgroundJob)({
       jobName: "heartbeat",
       source: "heartbeat",
       prompt,

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -89,7 +89,7 @@ let priorRetroMessages: Array<{
 // tell a finished review from one something else cut short.
 let mockWakeResult: {
   invoked: boolean;
-  reason?: string;
+  reason?: WakeResult["reason"];
   exitReason?: AgentLoopExitReason;
 } = { invoked: true, exitReason: "no_tool_calls" };
 let mockWakeThrows: Error | null = null;
@@ -187,30 +187,27 @@ function storeSurface(surface: {
 
 const registry = useConversationRegistry();
 
-mock.module("../../../runtime/agent-wake.js", () => ({
-  wakeAgentForOpportunity: async (
-    opts: { conversationId: string; hint: string } & Record<string, unknown>,
-  ) => {
-    const id = opts.conversationId;
-    const output = runOutput;
-    for (const [j, row] of output.entries()) {
-      appendHistoryRow(id, j, {
-        ...row,
-        id: crypto.randomUUID(),
-        createdAt: Date.now() + j + 1,
-      });
-    }
-    wakeCalls.push({
-      conversationId: opts.conversationId,
-      hint: opts.hint,
-      opts,
+import type { WakeOptions, WakeResult } from "../../../runtime/agent-wake.js";
+async function wake(opts: WakeOptions): Promise<WakeResult> {
+  const id = opts.conversationId;
+  const output = runOutput;
+  for (const [j, row] of output.entries()) {
+    appendHistoryRow(id, j, {
+      ...row,
+      id: crypto.randomUUID(),
+      createdAt: Date.now() + j + 1,
     });
-    if (mockWakeThrows) {
-      throw mockWakeThrows;
-    }
-    return mockWakeResult;
-  },
-}));
+  }
+  wakeCalls.push({
+    conversationId: opts.conversationId,
+    hint: opts.hint,
+    opts: { ...opts },
+  });
+  if (mockWakeThrows) {
+    throw mockWakeThrows;
+  }
+  return { producedToolCalls: false, ...mockWakeResult };
+}
 
 import type { MemoryJob } from "../../../persistence/jobs-store.js";
 import {
@@ -285,7 +282,7 @@ CREATE TEMP TABLE IF NOT EXISTS deleted(id TEXT);
 }
 function memoryRetrospectiveJob(...args: Parameters<typeof executeJob>) {
   seedSource();
-  return executeJob(...args);
+  return executeJob(args[0], args[1], wake);
 }
 function makeConfig(
   overrides: {
@@ -595,6 +592,7 @@ describe("memoryRetrospectiveJob", () => {
     const outcome = await runForkBasedRetrospective(
       "src-conv-1",
       makeConfig({ requireUserActivity: true }),
+      { wake },
     );
 
     expect(outcome.kind).toBe("invoked");

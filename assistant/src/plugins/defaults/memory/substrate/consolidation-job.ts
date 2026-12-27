@@ -362,6 +362,7 @@ const MAX_LOGGED_DANGLING_LINKS = 20;
  * plugin's job registration (`job-handlers.ts`) supplies them.
  */
 export interface ConsolidationJobDeps {
+  runBackgroundJob?: typeof runBackgroundJob;
   /**
    * Sections over the section-grain retrieval window, for the prompt's
    * over-long-sections repair step. Read only where memory-v3 is live, since
@@ -556,7 +557,7 @@ export async function memoryV2ConsolidateJob(
       },
     );
 
-    const runResult = await runBackgroundJob({
+    const runResult = await (deps.runBackgroundJob ?? runBackgroundJob)({
       jobName: JOB_NAME,
       source: MEMORY_V2_CONSOLIDATION_SOURCE,
       prompt,
