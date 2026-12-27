@@ -7997,7 +7997,12 @@ export async function defaultSpawnBackgroundContinuation(args: {
       // (a side-effecting tool start on a live turn aborts running
       // continuations; see the tool_use_start handler).
       ...(trustContext ? { trustContext } : {}),
-      parentMessages: [...parentConversation.getMessages()],
+      // A warm parent can still hold guardian rows after its turn stamp clears.
+      parentMessages:
+        trustContext && !parentConversation.loadedHistoryStale
+          ? [...parentConversation.getMessages()]
+          : [],
+      parentHistoryTrustClass: parentConversation.loadedHistoryTrustClass,
       parentSystemPrompt: parentConversation.getCurrentSystemPrompt(),
     },
     // Broadcast subagent events to clients attached to this conversation so

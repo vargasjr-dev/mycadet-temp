@@ -80,6 +80,7 @@ describe("subagent_spawn fork parameter", () => {
       "parent-conv-1",
       asConversation({
         messages: FAKE_PARENT_MESSAGES,
+        loadedHistoryTrustClass: "guardian",
         getCurrentSystemPrompt: () => "You are a helpful assistant.",
       }),
     );
@@ -98,6 +99,7 @@ describe("subagent_spawn fork parameter", () => {
       expect(capturedConfig).toBeDefined();
       expect(capturedConfig!.fork).toBe(true);
       expect(capturedConfig!.parentMessages).toEqual(FAKE_PARENT_MESSAGES);
+      expect(capturedConfig!.parentHistoryTrustClass).toBe("guardian");
       expect(capturedConfig!.parentSystemPrompt).toBe(
         "You are a helpful assistant.",
       );

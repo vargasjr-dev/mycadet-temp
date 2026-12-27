@@ -170,6 +170,8 @@ export interface SubagentConfig {
    * Only set when `fork: true`.
    */
   parentMessages?: Message[];
+  /** Scope used to load the snapshot, independent of the actor at spawn time. */
+  parentHistoryTrustClass?: TrustContext["trustClass"];
   /**
    * The parent's current resolved system prompt. Only set when `fork: true`.
    * Distinct from `systemPromptOverride` which replaces the subagent-built prompt;

@@ -2122,13 +2122,23 @@ export class Conversation {
    * Must be called before the first persistUserMessage() call — i.e. while
    * `this.messages` is still empty.
    */
-  injectInheritedContext(messages: Message[]): void {
+  injectInheritedContext(
+    messages: Message[],
+    historyTrustClass: TrustClass | undefined,
+  ): void {
     if (this.messages.length !== 0) {
       throw new Error(
         "injectInheritedContext must be called before any messages have been added",
       );
     }
+    // A fork may start after the parent's active actor has changed. Only
+    // reuse a snapshot loaded for the child's scope. Remember that scope so
+    // the first persist doesn't replace the prefix with empty child history.
+    if (historyTrustClass !== this.trustContext?.trustClass) {
+      return;
+    }
     this.messages = [...messages];
+    this.loadedHistoryTrustClass = historyTrustClass;
     this.contextWindowManager.seedNonPersistedPrefix(messages.length);
   }
 

@@ -1,3 +1,4 @@
+import type { TrustClass } from "@mycadet/gateway-client";
 import { z } from "zod";
 
 import { validateInferenceProfileKey } from "../../config/inference-profile-validation.js";
@@ -244,6 +245,7 @@ async function spawnReservedSubagent(args: {
     | {
         fork: true;
         parentMessages: Message[];
+        parentHistoryTrustClass?: TrustClass;
         parentSystemPrompt: string;
       }
     | undefined;
@@ -259,12 +261,15 @@ async function spawnReservedSubagent(args: {
       };
     }
 
-    const parentMessages = [...parentConversation.messages];
+    const parentMessages = parentConversation.loadedHistoryStale
+      ? []
+      : [...parentConversation.messages];
     const parentSystemPrompt = parentConversation.getCurrentSystemPrompt();
 
     forkFields = {
       fork: true,
       parentMessages,
+      parentHistoryTrustClass: parentConversation.loadedHistoryTrustClass,
       parentSystemPrompt,
     };
   }

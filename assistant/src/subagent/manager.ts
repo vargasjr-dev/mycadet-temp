@@ -730,10 +730,12 @@ export class SubagentManager {
     // Inherit the parent's *turn* trust ahead of its conversation-level slot:
     // the slot holds whichever actor sent most recently, so a spawn during one
     // actor's turn would otherwise run under another's privileges.
+    // Voice continuations resolve their own identity. A lookup miss must not
+    // pick up a different foreground turn that started during hydration.
     const parentTurnTrust = parentConversation?.getTurnOrRestingTrust();
     if (config.trustContext) {
       conversation.setTrustContext({ ...config.trustContext });
-    } else if (parentTurnTrust) {
+    } else if (parentTurnTrust && config.spawnMode !== "voice_continuation") {
       conversation.setTrustContext({ ...parentTurnTrust });
     }
     const parentAuthContext = parentConversation?.getAuthContext();
@@ -971,6 +973,7 @@ export class SubagentManager {
       if (managed.state.isFork && managed.state.config.parentMessages) {
         conversation.injectInheritedContext(
           managed.state.config.parentMessages,
+          managed.state.config.parentHistoryTrustClass,
         );
         // Release the parent message arrays now that they've been injected — holding
         // them in SubagentState.config would retain significant memory until the TTL
