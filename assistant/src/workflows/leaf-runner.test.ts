@@ -127,7 +127,9 @@ beforeEach(() => {
   serve(({ body }) => {
     requests.push(requestSchema.parse(body));
     const next = responseQueue.shift();
-    if (!next) {return rejectRequest("responseQueue exhausted");}
+    if (!next) {
+      return rejectRequest("responseQueue exhausted");
+    }
     const reply = z
       .object({
         content: z.array(z.record(z.string(), z.unknown())),

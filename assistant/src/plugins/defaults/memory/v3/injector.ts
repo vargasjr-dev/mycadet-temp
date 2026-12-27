@@ -528,8 +528,9 @@ async function renderSelections(
       }
       slots.push({ slug, key, matched, text: undefined });
     }
-    if (cached)
-      {cached.pointer = resident.filter(({ slug }) => !isCapabilitySlug(slug));}
+    if (cached) {
+      cached.pointer = resident.filter(({ slug }) => !isCapabilitySlug(slug));
+    }
     // The turn's selection time, stamped on the resident pairs NOW, in the
     // same synchronous segment as the classification above: the page reads
     // below yield to the event loop, and a prune valve queued by an earlier

@@ -730,7 +730,9 @@ describe("a re-added reaction records again", () => {
 
 function handleReactionIntercept(params: ReactionInterceptParams) {
   return intercept(params, (turn) => {
-    if (dispatchThrows) {throw new Error("dispatch setup exploded");}
+    if (dispatchThrows) {
+      throw new Error("dispatch setup exploded");
+    }
     dispatchedTurns.push({ ...turn });
   });
 }

@@ -162,7 +162,7 @@ function setHistory(id: string, messages: Message[]) {
 // recency ranking is deterministic regardless of wall-clock resolution.
 const { orchestrate } = await import("./orchestrate.js");
 const { buildPoolRecord } = await import("./pool-log-store.js");
-import { attributeSelections,writeTurnLog } from "./shadow-plugin.js";
+import { attributeSelections, writeTurnLog } from "./shadow-plugin.js";
 
 /** The scripted query per (conversation, turn) — the selector's `keep` list
  *  lives in the module-level `keep` the provider stub reads. */
