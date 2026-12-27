@@ -13,10 +13,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
-
-import { CancellationReason } from "./interactive-ui-types.js";
-import { InteractiveUiRequest } from "./interactive-ui-types.js";
-import { InteractiveUiResult } from "./interactive-ui-types.js";
+import {
+  CancellationReason,
+  InteractiveUiRequest,
+  InteractiveUiResult,
+} from "./interactive-ui-types.js";
 
 // ---------------------------------------------------------------------------
 // Mock state
