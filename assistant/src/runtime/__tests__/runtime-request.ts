@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { RuntimeHttpServer } from "../http-server.js";
 
 /** Exercise the HTTP pipeline in process, without opening a socket. */
-export function requestRuntime(
+export async function requestRuntime(
   path: string,
   init?: RequestInit,
 ): Promise<Response> {
   const request = new Request(new URL(path, "http://127.0.0.1"), init);
-  return new RuntimeHttpServer().handleRequest(request);
+  const response = await new RuntimeHttpServer().handleRequest(request);
+  assert(response, "Expected an HTTP response");
+  return response;
 }
 
 /** Only transport tests need a real listener. Let the OS allocate its port. */

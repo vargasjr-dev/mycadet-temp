@@ -379,7 +379,7 @@ export class RuntimeHttpServer {
     }
   }
 
-  async handleRequest(req: Request): Promise<Response> {
+  async handleRequest(req: Request): Promise<Response | undefined> {
     if (isShuttingDown()) {
       return new Response("Assistant is shutting down", { status: 503 });
     }

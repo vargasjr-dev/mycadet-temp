@@ -115,11 +115,15 @@ async function callProxy(params: {
   }
 
   const url = new URL(req.url);
-  return dispatchRoute(
+  const response = await dispatchRoute(
     { route: httpRoute, captures: { provider: segment, path } },
     req,
     url,
   );
+  if (!response) {
+    throw new Error("Expected a proxy response");
+  }
+  return response;
 }
 
 const errorEnvelopeSchema = z.looseObject({
