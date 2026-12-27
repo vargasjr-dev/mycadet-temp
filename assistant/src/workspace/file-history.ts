@@ -73,13 +73,16 @@ function blobIdOnDisk(path: string): string | undefined | null {
   const absolute = join(getWorkspaceDir(), path);
   try {
     const stat = lstatSync(absolute, { throwIfNoEntry: false });
-    if (!stat) return undefined;
+    if (!stat) {
+      return undefined;
+    }
     if (
       !stat.isFile() ||
       stat.nlink !== 1 ||
       stat.size > getWorkspaceGitService(getWorkspaceDir()).maxFileSizeBytes()
-    )
+    ) {
       return null;
+    }
     return blobId(readFileSync(absolute));
   } catch {
     return null;
@@ -192,8 +195,12 @@ export async function restoreFileVersion(
     return "not-found";
   }
   const onDisk = blobIdOnDisk(path);
-  if (onDisk === null) return "unsaved-current";
-  if (onDisk === stored) return undefined;
+  if (onDisk === null) {
+    return "unsaved-current";
+  }
+  if (onDisk === stored) {
+    return undefined;
+  }
 
   const contents = await git.readBlob(stored);
   let restored = false;
@@ -212,11 +219,15 @@ export async function restoreFileVersion(
         log.warn({ err, path }, "Could not save current file");
         return;
       }
-      if (onDisk !== (await storedBlob("HEAD", path))) return;
+      if (onDisk !== (await storedBlob("HEAD", path))) {
+        return;
+      }
     }
 
     // Another editor may have written to the file while Git was running.
-    if (blobIdOnDisk(path) !== onDisk) return;
+    if (blobIdOnDisk(path) !== onDisk) {
+      return;
+    }
     write(contents);
     restored = true;
     try {
