@@ -1303,8 +1303,7 @@ describe("call-controller", () => {
     );
     expect(accepted).toBe(true);
 
-    // Give the fire-and-forget LLM call time to complete
-    await new Promise((r) => setTimeout(r, 10));
+    await pollUntil(() => relay.endCalled);
 
     // Step 3: Verify call completed
     const endSession = getCallSession(session.id);

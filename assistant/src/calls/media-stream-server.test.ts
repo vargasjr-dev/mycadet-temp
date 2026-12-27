@@ -1187,13 +1187,7 @@ describe("media-stream setup outcome scenarios", () => {
       );
       expect(clearCommands.length).toBe(0);
 
-      // voice_session_aborted should NOT appear in recorded events
-      const abortEvents = events().filter(
-        (e) =>
-          e.callSessionId === "call-bargein-1" &&
-          e.eventType === "voice_session_aborted",
-      );
-      expect(abortEvents.length).toBe(0);
+      expect(getCallSession("call-bargein-1")?.status).toBe("in_progress");
 
       session.destroy();
     });
