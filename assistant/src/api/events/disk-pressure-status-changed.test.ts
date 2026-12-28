@@ -17,10 +17,7 @@ useChannelDeliveries(deliverChannelReplyMock);
 
 const lockDisk = useDiskPressure();
 
-import {
-  handleChannelInbound,
-  setAdapterProcessMessage,
-} from "../../__tests__/helpers/channel-test-adapter.js";
+import { handleChannelInbound } from "../../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
 import { bridgeState } from "../../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { seedContactChannel } from "../../__tests__/helpers/seed-contact-channel.js";
@@ -83,7 +80,7 @@ describe("channel inbound disk pressure gate", () => {
   beforeEach(() => {
     resetTables();
     seedTrustedContact();
-    setAdapterProcessMessage(undefined);
+
     deliverChannelReplyMock.mockClear();
     deliverChannelReplyMock.mockImplementation(
       async (_callbackUrl: string, _payload: Record<string, unknown>) => {},
@@ -92,11 +89,6 @@ describe("channel inbound disk pressure gate", () => {
   });
 
   test("blocks trusted-contact ingress before payload persistence or processing", async () => {
-    const processMessage = mock(async () => {
-      throw new Error("processMessage should not run");
-    });
-    setAdapterProcessMessage(processMessage);
-
     const res = await handleChannelInbound(makeInboundRequest());
     const body = jsonObjectSchema.parse(await res.json());
 
@@ -107,7 +99,7 @@ describe("channel inbound disk pressure gate", () => {
       diskPressure: "blocked",
       reason: "trusted-contact",
     });
-    expect(processMessage).not.toHaveBeenCalled();
+
     expect(deliverChannelReplyMock).toHaveBeenCalledWith(
       "https://gateway.test/deliver/telegram",
       expect.objectContaining({
@@ -154,11 +146,6 @@ describe("channel inbound disk pressure gate", () => {
       .where(eq(channelInboundEvents.id, inbound.eventId))
       .run();
 
-    const processMessage = mock(async () => {
-      throw new Error("processMessage should not run");
-    });
-    setAdapterProcessMessage(processMessage);
-
     const res = await handleChannelInbound(
       makeInboundRequest({ externalMessageId: "msg-duplicate-blocked" }),
     );
@@ -170,7 +157,7 @@ describe("channel inbound disk pressure gate", () => {
       diskPressure: "blocked",
       reason: "trusted-contact",
     });
-    expect(processMessage).not.toHaveBeenCalled();
+
     expect(deliverChannelReplyMock).not.toHaveBeenCalled();
 
     const event = db
@@ -192,10 +179,6 @@ describe("channel inbound disk pressure gate", () => {
       status: "active",
       policy: "allow",
     });
-    const processMessage = mock(async () => {
-      throw new Error("processMessage should not run");
-    });
-    setAdapterProcessMessage(processMessage);
 
     const res = await handleChannelInbound(
       makeInboundRequest({
@@ -218,7 +201,7 @@ describe("channel inbound disk pressure gate", () => {
       diskPressure: "blocked",
       reason: "trusted-contact",
     });
-    expect(processMessage).not.toHaveBeenCalled();
+
     // Reactions are blocked silently during disk pressure: a passive signal
     // has nothing to "try again", so no block reply is delivered (unlike the
     // message path, which does reply).
@@ -247,10 +230,6 @@ describe("channel inbound disk pressure gate", () => {
       guardianPrincipalId: "guardian-user-1",
     });
     seedTrustedContact();
-    const processMessage = mock(async () => {
-      throw new Error("processMessage should not run");
-    });
-    setAdapterProcessMessage(processMessage);
 
     const res = await handleChannelInbound(
       makeInboundRequest({ externalMessageId: "msg-guardian-bound-blocked" }),
@@ -263,7 +242,6 @@ describe("channel inbound disk pressure gate", () => {
       diskPressure: "blocked",
       reason: "trusted-contact",
     });
-    expect(processMessage).not.toHaveBeenCalled();
 
     const db = getDb();
     const event = db

@@ -182,7 +182,7 @@ describe("non-member access request notification", () => {
 
   test("non-member message is denied with rejection reply", async () => {
     const req = buildInboundRequest();
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.denied).toBe(true);
@@ -213,7 +213,7 @@ describe("non-member access request notification", () => {
     });
 
     const req = buildInboundRequest();
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     // Message is still denied
@@ -262,14 +262,14 @@ describe("non-member access request notification", () => {
 
     // First message
     const req1 = buildInboundRequest();
-    await handleChannelInbound(req1, undefined, TEST_BEARER_TOKEN);
+    await handleChannelInbound(req1);
 
     // Second message from the same user
     const req2 = buildInboundRequest({
       externalMessageId: `msg-second-${Date.now()}`,
       content: "Please let me in!",
     });
-    await handleChannelInbound(req2, undefined, TEST_BEARER_TOKEN);
+    await handleChannelInbound(req2);
 
     // Both messages should be denied with rejection replies
     expect(deliverReplyCalls.length).toBe(2);
@@ -294,7 +294,7 @@ describe("non-member access request notification", () => {
       externalMessageId: `msg-third-${Date.now()}`,
       content: "Still hoping to get access.",
     });
-    await handleChannelInbound(req3, undefined, TEST_BEARER_TOKEN);
+    await handleChannelInbound(req3);
 
     expect(recordedSignals().length).toBe(2);
   });
@@ -322,11 +322,7 @@ describe("non-member access request notification", () => {
     });
 
     // 1) First DM from the unknown sender → guardian is prompted once.
-    await handleChannelInbound(
-      buildInboundRequest(),
-      undefined,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildInboundRequest());
     expect(recordedSignals().length).toBe(1);
 
     const created = listRequests({
@@ -353,8 +349,6 @@ describe("non-member access request notification", () => {
       buildInboundRequest({
         externalMessageId: `msg-after-deny-${Date.now()}`,
       }),
-      undefined,
-      TEST_BEARER_TOKEN,
     );
     const json2 = jsonObjectSchema.parse(await resp2.json());
     // Still not a member, so the message itself is denied at the door...
@@ -377,7 +371,7 @@ describe("non-member access request notification", () => {
     // No guardian binding on any channel — self-heal creates a cadet binding
     // so the access_request (now decisionable) has a guardianPrincipalId.
     const req = buildInboundRequest();
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.denied).toBe(true);
@@ -425,7 +419,7 @@ describe("non-member access request notification", () => {
     });
 
     const req = buildInboundRequest();
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.denied).toBe(true);
@@ -461,7 +455,7 @@ describe("non-member access request notification", () => {
     const req = buildInboundRequest({
       actorExternalId: undefined,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     expect(resp.status).toBe(400);
 
     // No access request notification should fire (no identity to notify about)
@@ -825,7 +819,11 @@ describe("access-request-helper unit tests", () => {
 
     await flushAsyncAccessRequestBookkeeping();
 
-    await waitFor(() => listDeliveries(result.requestId).length > 0);
+    await waitFor(() =>
+      listDeliveries(result.requestId).some(
+        (d) => d.destinationChannel === "cadet" && d.status === "sent",
+      ),
+    );
     const deliveries = listDeliveries(result.requestId);
     const cadet = deliveries.find((d) => d.destinationChannel === "cadet");
     const telegram = deliveries.find(
@@ -872,7 +870,11 @@ describe("access-request-helper unit tests", () => {
 
     await flushAsyncAccessRequestBookkeeping();
 
-    await waitFor(() => listDeliveries(result.requestId).length >= 2);
+    await waitFor(
+      () =>
+        listDeliveries(result.requestId).filter((d) => d.status === "sent")
+          .length >= 2,
+    );
     const deliveries = listDeliveries(result.requestId);
     const cadet = deliveries.find((d) => d.destinationChannel === "cadet");
     const telegram = deliveries.find(

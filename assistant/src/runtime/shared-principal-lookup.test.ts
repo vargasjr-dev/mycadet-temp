@@ -22,6 +22,7 @@ let nextResult: ReadResult = { ok: false };
 
 /** Set to hold the next gateway read open; consumed by that one read. */
 let gate: Promise<void> | null = null;
+let started = Promise.withResolvers<void>();
 
 const gateway = useGatewayRequests();
 beforeEach(() =>
@@ -30,6 +31,7 @@ beforeEach(() =>
     const held = gate;
     gate = null;
     if (held) {
+      started.resolve();
       await held;
     }
     return result.ok
@@ -233,8 +235,10 @@ describe("caching", () => {
 
     // An ordinary read misses the cache and is still waiting on the gateway.
     nextResult = verdict({ trustClass: "trusted_contact" });
+    started = Promise.withResolvers<void>();
     gate = stale.promise;
     const pending = resolveSharedPrincipal(PRINCIPAL);
+    await started.promise;
 
     // The contact is revoked; a fresh read starts later and answers first.
     nextResult = verdict({ trustClass: "unknown", status: "revoked" });

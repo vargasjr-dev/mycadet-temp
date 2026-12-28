@@ -75,6 +75,14 @@ const START_PARAMS = {
 // cooldown window (lastInWaitReplyAt initializes to 0, matching the relay).
 let nowValue = 1_000_000;
 
+// The controller runs on fake timers. Yield to socket I/O without advancing its clock.
+async function waitForGateway(done: () => boolean) {
+  for (let i = 0; i < 10000 && !done(); i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  expect(done()).toBe(true);
+}
+
 function seedRequest(status: GuardianRequestWire["status"]): void {
   sim.seedRequest({ kind: "access_request", id: REQUEST_ID, status });
 }
@@ -184,7 +192,7 @@ describe("GuardianWaitController", () => {
   });
 
   describe("resolution", () => {
-    test("approval: poll observes approved and fires onApproved once", () => {
+    test("approval: poll observes approved and fires onApproved once", async () => {
       seedRequest("pending");
       const { controller, approvals, denials, timeouts } = createController();
       controller.start(START_PARAMS);
@@ -194,6 +202,7 @@ describe("GuardianWaitController", () => {
 
       seedRequest("approved");
       jest.advanceTimersByTime(50);
+      await waitForGateway(() => controller.getState() === "resolved");
 
       expect(approvals).toHaveLength(1);
       expect(approvals[0]).toEqual({
@@ -213,13 +222,14 @@ describe("GuardianWaitController", () => {
       expect(approvals).toHaveLength(1);
     });
 
-    test("denial: poll observes denied and fires onDenied once", () => {
+    test("denial: poll observes denied and fires onDenied once", async () => {
       seedRequest("pending");
       const { controller, approvals, denials, timeouts } = createController();
       controller.start(START_PARAMS);
 
       seedRequest("denied");
       jest.advanceTimersByTime(50);
+      await waitForGateway(() => controller.getState() === "resolved");
 
       expect(denials).toHaveLength(1);
       expect(approvals).toHaveLength(0);
@@ -250,13 +260,14 @@ describe("GuardianWaitController", () => {
       expect(recordedSignals()).toHaveLength(0);
     });
 
-    test("heartbeats and speech stop after resolution", () => {
+    test("heartbeats and speech stop after resolution", async () => {
       seedRequest("pending");
       const { controller, spoken } = createController();
       controller.start(START_PARAMS);
 
       seedRequest("approved");
       jest.advanceTimersByTime(50);
+      await waitForGateway(() => controller.getState() === "resolved");
       const spokenAtResolution = spoken.length;
 
       jest.advanceTimersByTime(10_000);
@@ -474,7 +485,7 @@ describe("GuardianWaitController", () => {
   });
 
   describe("callback handoff exactly-once", () => {
-    test("timeout after opt-in emits the handoff once, before onTimeout", () => {
+    test("timeout after opt-in emits the handoff once, before onTimeout", async () => {
       seedRequest("pending");
       const { controller, timeouts } = createController({
         consultTimeoutMs: 2000,
@@ -483,6 +494,7 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
+      await waitForGateway(() => recordedSignals().length > 0);
       expect(recordedSignals()).toHaveLength(1);
       expect(recordedSignals()[0].dedupeKey).toBe(
         `access-request-callback-handoff:${REQUEST_ID}`,
@@ -491,7 +503,7 @@ describe("GuardianWaitController", () => {
       expect(timeouts[0].callbackOptIn).toBe(true);
     });
 
-    test("disconnect racing timeout does not emit a second handoff", () => {
+    test("disconnect racing timeout does not emit a second handoff", async () => {
       seedRequest("pending");
       const { controller, timeouts } = createController({
         consultTimeoutMs: 2000,
@@ -500,6 +512,7 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
+      await waitForGateway(() => recordedSignals().length > 0);
       expect(recordedSignals()).toHaveLength(1);
 
       // Transport closes right after the timeout resolved the wait.
@@ -518,9 +531,7 @@ describe("GuardianWaitController", () => {
 
       controller.dispose("transport_closed");
       // Let the pending gateway read settle without advancing the fake timeout.
-      for (let turn = 0; turn < 50 && !recordedSignals().length; turn++) {
-        await Promise.resolve();
-      }
+      await waitForGateway(() => recordedSignals().length > 0);
       expect(recordedSignals()).toHaveLength(1);
       expect(recordedSignals()[0].contextPayload).toMatchObject({
         reason: "transport_closed",
@@ -576,11 +587,12 @@ describe("GuardianWaitController", () => {
       ).toHaveLength(0);
     });
 
-    test("is idempotent and preserves a reached resolution", () => {
+    test("is idempotent and preserves a reached resolution", async () => {
       seedRequest("approved");
       const { controller, approvals } = createController();
       controller.start(START_PARAMS);
       jest.advanceTimersByTime(50);
+      await waitForGateway(() => controller.getState() === "resolved");
       expect(approvals).toHaveLength(1);
 
       controller.dispose();

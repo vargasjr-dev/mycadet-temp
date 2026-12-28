@@ -1,11 +1,9 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
-import {
-  handleChannelInbound,
-  setAdapterProcessMessage,
-} from "../__tests__/helpers/channel-test-adapter.js";
+import { handleChannelInbound } from "../__tests__/helpers/channel-test-adapter.js";
+import { prepareChannelTurn } from "../__tests__/helpers/channel-turn.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
 import { resetGatewayAclStore } from "../__tests__/helpers/gateway-acl-store.js";
 import { bridgeState } from "../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
@@ -148,7 +146,7 @@ describe("resolveRoutingState", () => {
 describe("inbound-message-handler trusted-contact interactivity", () => {
   beforeEach(() => {
     resetTables();
-    setAdapterProcessMessage(undefined);
+
     // Insert a test contact so the contacts-based ACL lookup passes
     seedContactChannel({
       sourceChannel: "telegram",
@@ -192,87 +190,36 @@ describe("inbound-message-handler trusted-contact interactivity", () => {
       guardianPrincipalId: "guardian-user-for-tc",
     });
 
-    const processCalls: Array<{ options?: Record<string, unknown> }> = [];
-    const processMessage = mock(
-      async (
-        conversationId: string,
-        _content: string,
-        options?: Record<string, unknown>,
-      ) => {
-        processCalls.push({ options });
-        const messageId = `msg-tc-interactive-${Date.now()}`;
-        const db = getDb();
-        db.insert(messages)
-          .values({
-            id: messageId,
-            conversationId,
-            role: "user",
-            content: JSON.stringify([{ type: "text", text: "hello" }]),
-            createdAt: Date.now(),
-          })
-          .run();
-        return { messageId };
-      },
-    );
-
+    const readTurn = prepareChannelTurn();
     const req = makeInboundRequest({
       externalMessageId: `msg-tc-interactive-${Date.now()}`,
     });
 
-    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
 
-    // Wait for background processing
-    await new Promise((resolve) => setTimeout(resolve, 300));
-
-    expect(processCalls.length).toBeGreaterThan(0);
-    expect(processCalls[0].options?.isInteractive).toBe(true);
+    const turn = await readTurn(body.eventId);
+    expect(turn.isInteractive).toBe(true);
   });
 
   test("trusted contact WITHOUT guardian binding gets non-interactive turn (fail-fast)", async () => {
     // No guardian binding created — trusted contact has no guardian route
     // but findMember still returns an active member (trusted_contact trust class)
 
-    const processCalls: Array<{ options?: Record<string, unknown> }> = [];
-    const processMessage = mock(
-      async (
-        conversationId: string,
-        _content: string,
-        options?: Record<string, unknown>,
-      ) => {
-        processCalls.push({ options });
-        const messageId = `msg-tc-noroute-${Date.now()}`;
-        const db = getDb();
-        db.insert(messages)
-          .values({
-            id: messageId,
-            conversationId,
-            role: "user",
-            content: JSON.stringify([{ type: "text", text: "hello" }]),
-            createdAt: Date.now(),
-          })
-          .run();
-        return { messageId };
-      },
-    );
-
+    const readTurn = prepareChannelTurn();
     const req = makeInboundRequest({
       externalMessageId: `msg-tc-noroute-${Date.now()}`,
     });
 
-    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
-
-    expect(processCalls.length).toBeGreaterThan(0);
+    const turn = await readTurn(body.eventId);
     // Trusted contact without a guardian binding should NOT be interactive
     // to prevent dead-end 300s prompt waits
-    expect(processCalls[0].options?.isInteractive).toBe(false);
+    expect(turn.isInteractive).toBe(false);
   });
 
   test("guardian actors remain interactive regardless", async () => {
@@ -284,42 +231,17 @@ describe("inbound-message-handler trusted-contact interactivity", () => {
       guardianPrincipalId: "telegram-user-default",
     });
 
-    const processCalls: Array<{ options?: Record<string, unknown> }> = [];
-    const processMessage = mock(
-      async (
-        conversationId: string,
-        _content: string,
-        options?: Record<string, unknown>,
-      ) => {
-        processCalls.push({ options });
-        const messageId = `msg-guardian-${Date.now()}`;
-        const db = getDb();
-        db.insert(messages)
-          .values({
-            id: messageId,
-            conversationId,
-            role: "user",
-            content: JSON.stringify([{ type: "text", text: "hello" }]),
-            createdAt: Date.now(),
-          })
-          .run();
-        return { messageId };
-      },
-    );
-
+    const readTurn = prepareChannelTurn();
     const req = makeInboundRequest({
       externalMessageId: `msg-guardian-${Date.now()}`,
     });
 
-    setAdapterProcessMessage(processMessage);
     const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     expect(body.accepted).toBe(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
-
-    expect(processCalls.length).toBeGreaterThan(0);
-    expect(processCalls[0].options?.isInteractive).toBe(true);
+    const turn = await readTurn(body.eventId);
+    expect(turn.isInteractive).toBe(true);
   });
 
   test("unknown actors remain non-interactive (denied at gate)", async () => {
@@ -330,7 +252,7 @@ describe("inbound-message-handler trusted-contact interactivity", () => {
       actorExternalId: "unknown-user-no-member",
     });
 
-    const res = await handleChannelInbound(req, undefined, "test-token");
+    const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
     // Unknown actors are ACL-denied: accepted but denied with reason
     expect(body.accepted).toBe(true);

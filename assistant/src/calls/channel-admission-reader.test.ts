@@ -40,13 +40,10 @@ describe("getChannelAdmissionPolicy", () => {
   });
 
   test("bounds the IPC read with a short timeout so it fails closed promptly", async () => {
-    gateway.on(METHOD, () => ({ policy: "guardian_only" }));
-
-    await getChannelAdmissionPolicy("telegram");
-
-    const call = gateway.calls(METHOD)[0];
-    expect(call?.timeoutMs).toBe(1_000);
-  });
+    gateway.on(METHOD, () => new Promise(() => {}));
+    expect(await getChannelAdmissionPolicy("telegram")).toEqual({ ok: false });
+    expect(gateway.callCount(METHOD)).toBe(1);
+  }, 4000);
 
   test("fails closed when IPC transport fails (undefined)", async () => {
     gateway.on(METHOD, () => undefined);

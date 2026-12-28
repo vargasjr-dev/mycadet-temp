@@ -1,37 +1,13 @@
-/**
- * Backward-compatible test adapter for channel route handlers.
- *
- * The production handlers now accept {@link RouteHandlerArgs} and resolve
- * deps via direct module imports. This adapter preserves the old
- * `(Request, processMessage?, assistantId?)` call convention so existing
- * tests don't need 200+ mechanical call-site changes.
- */
+/** Adapt HTTP requests to the channel handlers and stamp the local gateway verdict. */
 import { isPlainObject } from "../../util/object.js";
 import { useGuardianRequestStore } from "./gateway-guardian-requests-store-bridge.js";
-let _adapterProcessMessage: ((...args: any[]) => any) | undefined;
-
-/**
- * Set or clear the processMessage override used by the adapter.
- * Pass `undefined` to reset to the default no-op stub.
- */
-export function setAdapterProcessMessage(
-  fn: ((...args: any[]) => any) | undefined,
-): void {
-  _adapterProcessMessage = fn;
-}
-
 useGuardianRequestStore();
 
 import type { TrustClass, TrustVerdict } from "@mycadet/gateway-client";
 import { isChannelId } from "@mycadet/service-contracts/channels";
 
 import { findContactChannel } from "../../contacts/contact-store.js";
-import type {
-  ApprovalConversationGenerator,
-  MessageProcessor,
-} from "../../runtime/http-types.js";
 import { getCachedMemberAcl } from "../../runtime/member-verdict-cache.js";
-import { ApprovalCopyGenerator } from "../../runtime/message-composer-types.js";
 import {
   handleChannelDeliveryAck as _handleChannelDeliveryAck,
   handleListDeadLetters as _handleListDeadLetters,
@@ -69,23 +45,10 @@ async function wrapHandler<T>(fn: () => T | Promise<T>): Promise<Response> {
 // handleChannelInbound adapter
 // ---------------------------------------------------------------------------
 
-export async function handleChannelInbound(
-  req: Request,
-  _processMessage?: MessageProcessor,
-  _assistantId?: string,
-  _approvalCopyGenerator?: ApprovalCopyGenerator,
-  _approvalConversationGenerator?: ApprovalConversationGenerator,
-): Promise<Response> {
+export async function handleChannelInbound(req: Request): Promise<Response> {
   const body = await req.json();
   stampTrustVerdict(body);
-  return wrapHandler(() =>
-    _handleChannelInbound(
-      { body },
-      _adapterProcessMessage ??
-        _processMessage ??
-        (async () => ({ messageId: crypto.randomUUID() })),
-    ),
-  );
+  return wrapHandler(() => _handleChannelInbound({ body }));
 }
 
 /**

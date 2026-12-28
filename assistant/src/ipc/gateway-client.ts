@@ -9,6 +9,7 @@
  * The preferred socket path is `{workspaceDir}/gateway.sock`, with a
  * deterministic fallback for long AF_UNIX paths.
  */
+
 import {
   type ClassifyRiskIpcParams,
   type ClassifyRiskIpcResponse,
@@ -28,7 +29,6 @@ import {
 import { getLogger } from "../util/logger.js";
 import { abortableSleep, computeRetryDelay } from "../util/retry.js";
 import { throwIfGatewayIpcConnectFailed } from "./gateway-ipc-errors.js";
-import { gatewayTransportForTests } from "./gateway-transport.js";
 import { resolveIpcSocketPath } from "./socket-path.js";
 
 const log = getLogger("gateway-ipc-client");
@@ -49,9 +49,6 @@ export async function ipcCall(
   params?: Record<string, unknown>,
   timeoutMs?: number,
 ): Promise<unknown> {
-  if (gatewayTransportForTests) {
-    return gatewayTransportForTests.call(method, params, timeoutMs);
-  }
   const socketPath = getGatewaySocketPath();
   return packageIpcCall(socketPath, method, params, log, timeoutMs);
 }
@@ -112,15 +109,8 @@ export async function ipcCallPersistent(
   timeoutMs?: number,
   options?: IpcCallPersistentOptions,
 ): Promise<unknown> {
+  const client = getPersistentClient(options?.retryConnect !== false);
   try {
-    if (gatewayTransportForTests) {
-      return await gatewayTransportForTests.persistent(
-        method,
-        params,
-        timeoutMs,
-      );
-    }
-    const client = getPersistentClient(options?.retryConnect !== false);
     return await client.call(method, params, timeoutMs);
   } catch (err) {
     throwIfGatewayIpcConnectFailed(err);

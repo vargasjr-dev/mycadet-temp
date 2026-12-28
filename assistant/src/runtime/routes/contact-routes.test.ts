@@ -15,14 +15,12 @@ import assert from "node:assert/strict";
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import {
-  IpcCallError,
-  IpcConnectError,
-} from "@mycadet/gateway-client/ipc-client";
+import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { withoutGateway } from "../../__tests__/helpers/missing-gateway.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { useTwilioCalls } from "../../__tests__/helpers/twilio-calls.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
@@ -250,9 +248,9 @@ describe("contacts read API relays from the gateway", () => {
   });
 
   test("list surfaces a missing gateway socket as 503", async () => {
-    ipcError = new IpcConnectError("connect ENOENT", "ENOENT");
-
-    await expect(handleListContacts({ limit: "50" })).rejects.toMatchObject({
+    await expect(
+      withoutGateway(() => handleListContacts({ limit: "50" })),
+    ).rejects.toMatchObject({
       statusCode: 503,
       code: "SERVICE_UNAVAILABLE",
     });
@@ -944,7 +942,6 @@ describe("merge contacts relay", () => {
       {
         method: "merge_contacts",
         params: { keepId: "ct_keep", mergeId: "ct_merge" },
-        timeoutMs: undefined,
       },
     ]);
     expect(result).toEqual(gatewayResponse);
@@ -1091,7 +1088,6 @@ describe("update contact channel relay", () => {
           policy: "deny",
           reason: "user request",
         },
-        timeoutMs: undefined,
       },
     ]);
     expect(result).toEqual(gatewayResponse);
@@ -1111,7 +1107,6 @@ describe("update contact channel relay", () => {
       {
         method: "update_contact_channel",
         params: { contactChannelId: "ch_2", status: "active" },
-        timeoutMs: undefined,
       },
     ]);
     expect(listContacts()).toEqual(initialContacts);
@@ -1198,7 +1193,6 @@ describe("invite relay routes", () => {
           method: "invites_list",
           params: { sourceChannel: "telegram", status: "active" },
           // List uses the default IPC timeout (no longer-timeout relay needed).
-          timeoutMs: undefined,
         },
       ]);
       expect(result).toEqual({
@@ -1212,7 +1206,7 @@ describe("invite relay routes", () => {
       await handleListInvites({ queryParams: {} });
 
       expect(contactRequests()).toEqual([
-        { method: "invites_list", params: {}, timeoutMs: undefined },
+        { method: "invites_list", params: {} },
       ]);
     });
   });
@@ -1250,7 +1244,6 @@ describe("invite relay routes", () => {
           },
           // The gateway mint is a fast native DB write; the LLM presentation
           // step runs daemon-side after the relay, so the default timeout fits.
-          timeoutMs: undefined,
         },
       ]);
       expect(result).toEqual({
@@ -1359,7 +1352,6 @@ describe("invite relay routes", () => {
         {
           method: "invites_revoke",
           params: { id: "i3" },
-          timeoutMs: undefined,
         },
       ]);
       expect(result).toEqual({

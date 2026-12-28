@@ -33,9 +33,9 @@ describe("ipcCall", () => {
     expect(result).toEqual({ key: "value" });
   });
 
-  test("returns undefined when mock simulates error", async () => {
+  test("returns undefined when the gateway drops the connection", async () => {
     const gateway = useGatewayRequests();
-    gateway.failConnect();
+    gateway.failFirstN(3);
 
     const result = await ipcCall("test_method");
     expect(result).toBeUndefined();
@@ -45,7 +45,7 @@ describe("ipcCall", () => {
     const gateway = useGatewayRequests();
     const result = await ipcCall("unconfigured_method", { id: 42 }, 500);
     expect(gateway.calls()).toEqual([
-      { method: "unconfigured_method", params: { id: 42 }, timeoutMs: 500 },
+      { method: "unconfigured_method", params: { id: 42 } },
     ]);
     expect(result).toBeUndefined();
   });
@@ -107,16 +107,16 @@ describe("ipcClassifyRisk retry", () => {
 
     const result = await ipcClassifyRisk(params);
     expect(result?.risk).toBe("low");
-    expect(gateway.persistentCallCount("classify_risk")).toBe(2);
+    expect(gateway.callCount("classify_risk")).toBe(2);
   });
 
   test("returns undefined after exhausting retries (3 attempts)", async () => {
     const gateway = useGatewayRequests();
-    gateway.failConnect();
+    gateway.failFirstN(3);
 
     const result = await ipcClassifyRisk(params);
     expect(result).toBeUndefined();
-    expect(gateway.persistentCallCount("classify_risk")).toBe(3);
+    expect(gateway.callCount("classify_risk")).toBe(3);
   });
 
   test("does NOT retry a structured IpcCallError (fails after 1 attempt)", async () => {
@@ -126,12 +126,12 @@ describe("ipcClassifyRisk retry", () => {
 
     const result = await ipcClassifyRisk(params);
     expect(result).toBeUndefined();
-    expect(gateway.persistentCallCount("classify_risk")).toBe(1);
+    expect(gateway.callCount("classify_risk")).toBe(1);
   });
 
   test("stops retrying once the signal is aborted", async () => {
     const gateway = useGatewayRequests();
-    gateway.failConnect();
+    gateway.failFirstN(3);
     const controller = new AbortController();
     controller.abort();
 
@@ -139,6 +139,6 @@ describe("ipcClassifyRisk retry", () => {
     expect(result).toBeUndefined();
     // An already-aborted signal short-circuits the retry loop after the first
     // failed attempt rather than exhausting all three.
-    expect(gateway.persistentCallCount("classify_risk")).toBe(1);
+    expect(gateway.callCount("classify_risk")).toBe(1);
   });
 });

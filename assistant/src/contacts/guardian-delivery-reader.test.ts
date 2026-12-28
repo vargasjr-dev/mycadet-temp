@@ -53,13 +53,10 @@ describe("getGuardianDelivery", () => {
   });
 
   test("bounds the IPC read with a short timeout", async () => {
-    gateway.on(METHOD, () => ({ guardians: [] }));
-
-    await getGuardianDelivery();
-
-    const call = gateway.calls(METHOD)[0];
-    expect(call?.timeoutMs).toBe(2_000);
-  });
+    gateway.on(METHOD, () => new Promise(() => {}));
+    expect(await getGuardianDelivery()).toBeNull();
+    expect(gateway.callCount(METHOD)).toBe(1);
+  }, 4000);
 
   test("returns null when IPC transport fails (undefined)", async () => {
     gateway.on(METHOD, () => undefined);
@@ -108,21 +105,20 @@ describe("getGuardianDelivery", () => {
   });
 
   test("a burst of concurrent cold-cache calls issues only ONE IPC call (single-flight)", async () => {
-    let resolveIpc: ((value: unknown) => void) | undefined;
-    gateway.on(
-      METHOD,
-      () =>
-        new Promise((resolve) => {
-          resolveIpc = resolve;
-        }),
-    );
+    const { promise, resolve: resolveIpc } = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+    gateway.on(METHOD, () => {
+      started.resolve();
+      return promise;
+    });
 
     const burst = Promise.all([
       getGuardianDelivery(),
       getGuardianDelivery(),
       getGuardianDelivery(),
     ]);
-    resolveIpc?.({ guardians: [telegramGuardian] });
+    await started.promise;
+    resolveIpc({ guardians: [telegramGuardian] });
     const results = await burst;
 
     expect(gateway.callCount(METHOD)).toBe(1);
@@ -134,19 +130,18 @@ describe("getGuardianDelivery", () => {
   });
 
   test("an invalidation DURING an in-flight fetch is not masked — the next call re-fetches", async () => {
-    let resolveIpc: ((value: unknown) => void) | undefined;
-    gateway.on(
-      METHOD,
-      () =>
-        new Promise((resolve) => {
-          resolveIpc = resolve;
-        }),
-    );
+    const { promise, resolve: resolveIpc } = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+    gateway.on(METHOD, () => {
+      started.resolve();
+      return promise;
+    });
 
     // Start a cold fetch, invalidate before it resolves, then resolve it.
     const inFlight = getGuardianDelivery();
     invalidateGuardianDeliveryCache();
-    resolveIpc?.({ guardians: [telegramGuardian] });
+    await started.promise;
+    resolveIpc({ guardians: [telegramGuardian] });
     expect(await inFlight).toEqual([telegramGuardian]);
 
     // The pre-invalidation result must NOT have been cached: the next read
@@ -206,21 +201,20 @@ describe("getGuardianDelivery", () => {
   });
 
   test("a burst of forceRefresh reads still coalesces single-flight", async () => {
-    let resolveIpc: ((value: unknown) => void) | undefined;
-    gateway.on(
-      METHOD,
-      () =>
-        new Promise((resolve) => {
-          resolveIpc = resolve;
-        }),
-    );
+    const { promise, resolve: resolveIpc } = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+    gateway.on(METHOD, () => {
+      started.resolve();
+      return promise;
+    });
 
     const burst = Promise.all([
       getGuardianDeliveryFresh(),
       getGuardianDeliveryFresh(),
       getGuardianDeliveryFresh(),
     ]);
-    resolveIpc?.({ guardians: [telegramGuardian] });
+    await started.promise;
+    resolveIpc({ guardians: [telegramGuardian] });
     await burst;
 
     expect(gateway.callCount(METHOD)).toBe(1);
@@ -229,15 +223,14 @@ describe("getGuardianDelivery", () => {
   test("a fresh read does NOT coalesce with an in-flight non-force fetch (issues its own IPC)", async () => {
     // A normal read starts a fetch that will resolve to the pre-write empty
     // list and is still in flight when the fresh read arrives.
-    let resolveStale: ((value: unknown) => void) | undefined;
-    gateway.on(
-      METHOD,
-      () =>
-        new Promise((resolve) => {
-          resolveStale = resolve;
-        }),
-    );
+    const { promise, resolve: resolveStale } = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<void>();
+    gateway.on(METHOD, () => {
+      started.resolve();
+      return promise;
+    });
     const stale = getGuardianDelivery();
+    await started.promise;
 
     // The gateway-side write lands (not reflected in the in-flight fetch). The
     // fresh read must NOT reuse the stale in-flight promise — it issues its own
@@ -247,7 +240,7 @@ describe("getGuardianDelivery", () => {
     expect(fresh).toEqual([telegramGuardian]);
 
     // Release the stale fetch last; it must not have masked the fresh result.
-    resolveStale?.({ guardians: [] });
+    resolveStale({ guardians: [] });
     expect(await stale).toEqual([]);
     expect(gateway.callCount(METHOD)).toBe(2);
   });

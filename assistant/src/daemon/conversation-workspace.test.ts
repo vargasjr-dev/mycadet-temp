@@ -14,7 +14,6 @@ import {
 import { eq } from "drizzle-orm";
 
 import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
-import type { AgentEvent } from "../agent/loop.js";
 import { getConversationDirName } from "../persistence/conversation-directories.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -46,59 +45,47 @@ beforeEach(() => {
 });
 
 let runCalls: Message[][] = [];
-let agentLoopScript: (onEvent: (event: AgentEvent) => void) => void = () => {};
 let scanCallCount = 0;
+import { createHandlerDeps } from "../__tests__/helpers/native-web-search-harness.js";
+import {
+  createEventHandlerState,
+  handleToolResult,
+} from "./conversation-agent-loop-handlers.js";
 
-// ---------------------------------------------------------------------------
-// Mocks
-// ---------------------------------------------------------------------------
-
-function createConversationFixture(
-  ...args: ConstructorParameters<typeof Conversation>
+async function completeTool(
+  conversation: Conversation,
+  name: string,
+  isError: boolean,
 ) {
-  const conversation = new Conversation(...args);
-
-  conversation.agentLoop.run = async (options) => {
-    const { messages, onEvent } = options;
-    // Prime the assistant row anchor — production code emits this from
-    // `AgentLoop.run` just before `provider.sendMessage`.
-    await onEvent({ type: "llm_call_started" });
-    runCalls.push(messages);
-    agentLoopScript(onEvent);
-    onEvent({
-      type: "usage",
-      inputTokens: 10,
-      outputTokens: 5,
-      model: "mock",
-      providerDurationMs: 10,
-    });
-    const assistantMessage: Message = {
-      role: "assistant",
-      content: [{ type: "text", text: "ok" }],
-    };
-    onEvent({ type: "message_complete", message: assistantMessage });
-    return {
-      history: [...messages, assistantMessage],
-      exitReason: null,
-      newMessages: [assistantMessage],
-    };
-  };
-  return conversation;
+  const state = createEventHandlerState();
+  state.toolUseIdToName.set("tool-1", name);
+  const { deps } = createHandlerDeps();
+  await handleToolResult(
+    state,
+    { ...deps, ctx: conversation },
+    {
+      type: "tool_result",
+      toolUseId: "tool-1",
+      content: isError ? "failed" : "ok",
+      isError,
+    },
+  );
 }
 
 function makeConversation(workingDir = getWorkspaceDir()): Conversation {
   const provider = {
     name: "mock",
-    async sendMessage(): Promise<ProviderResponse> {
+    async sendMessage(messages: Message[]): Promise<ProviderResponse> {
+      runCalls.push(structuredClone(messages));
       return {
-        content: [],
+        content: [{ type: "text", text: "ok" }],
         model: "mock",
         usage: { inputTokens: 0, outputTokens: 0 },
         stopReason: "end_turn",
       };
     },
   };
-  return createConversationFixture(
+  return new Conversation(
     "conv-1",
     provider,
     "system prompt",
@@ -432,7 +419,7 @@ describe("Conversation workspace injection", () => {
   afterEach(() => mock.restore());
   beforeEach(() => {
     runCalls = [];
-    agentLoopScript = () => {};
+
     scanCallCount = 0;
     stubWorkspaceScan();
     clearConversations();
@@ -540,7 +527,7 @@ describe("Conversation workspace injection — subagents", () => {
       },
     };
     const subagentId = "subagent-conv-1";
-    const conversation = createConversationFixture(
+    const conversation = new Conversation(
       subagentId,
       provider,
       "system prompt",
@@ -570,7 +557,7 @@ describe("Conversation workspace dirty-refresh E2E", () => {
   afterEach(() => mock.restore());
   beforeEach(() => {
     runCalls = [];
-    agentLoopScript = () => {};
+
     scanCallCount = 0;
     stubWorkspaceScan();
     clearConversations();
@@ -609,26 +596,14 @@ describe("Conversation workspace dirty-refresh E2E", () => {
     const afterFirst = scanCallCount;
 
     // Simulate a turn where the agent uses file_edit
-    agentLoopScript = (onEvent) => {
-      onEvent({ type: "tool_use", id: "tu-1", name: "file_edit", input: {} });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu-1",
-        content: "done",
-        isError: false,
-      });
-    };
-    await conversation.processMessage({
-      content: "Edit a file",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_edit", false);
 
     // No rescan should happen during the mutation turn itself
     const afterMutation = scanCallCount;
     expect(afterMutation).toBe(afterFirst);
 
     // Next turn should trigger exactly one fresh scan
-    agentLoopScript = () => {};
+
     await conversation.processMessage({
       content: "What happened?",
       attachments: [],
@@ -644,26 +619,14 @@ describe("Conversation workspace dirty-refresh E2E", () => {
     await conversation.processMessage({ content: "Hello", attachments: [] });
     const afterFirst = scanCallCount;
 
-    agentLoopScript = (onEvent) => {
-      onEvent({ type: "tool_use", id: "tu-2", name: "bash", input: {} });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu-2",
-        content: "ok",
-        isError: false,
-      });
-    };
-    await conversation.processMessage({
-      content: "Run a command",
-      attachments: [],
-    });
+    await completeTool(conversation, "bash", false);
 
     // No rescan should happen during the mutation turn itself
     const afterMutation = scanCallCount;
     expect(afterMutation).toBe(afterFirst);
 
     // Next turn should trigger exactly one fresh scan
-    agentLoopScript = () => {};
+
     await conversation.processMessage({
       content: "What now?",
       attachments: [],
@@ -679,21 +642,8 @@ describe("Conversation workspace dirty-refresh E2E", () => {
     await conversation.processMessage({ content: "Hello", attachments: [] });
     const afterFirst = scanCallCount;
 
-    agentLoopScript = (onEvent) => {
-      onEvent({ type: "tool_use", id: "tu-3", name: "file_edit", input: {} });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu-3",
-        content: "error",
-        isError: true,
-      });
-    };
-    await conversation.processMessage({
-      content: "Try editing",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_edit", true);
 
-    agentLoopScript = () => {};
     await conversation.processMessage({
       content: "What happened?",
       attachments: [],
@@ -707,7 +657,6 @@ describe("Conversation workspace dirty-refresh E2E", () => {
 describe("Conversation workspace dirty on file mutations", () => {
   beforeEach(() => {
     clearConversations();
-    agentLoopScript = () => {};
   });
 
   test("successful file_write marks workspace dirty", async () => {
@@ -718,25 +667,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_1",
-        name: "file_write",
-        input: { path: "/tmp/a.txt", content: "hi" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_1",
-        content: "Written",
-        isError: false,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Write a file",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_write", false);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(true);
   });
 
@@ -747,25 +678,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_2",
-        name: "file_edit",
-        input: { path: "/tmp/a.txt", old_str: "a", new_str: "b" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_2",
-        content: "Edited",
-        isError: false,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Edit a file",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_edit", false);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(true);
   });
 
@@ -778,25 +691,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_3",
-        name: "file_write",
-        input: { path: "/tmp/a.txt", content: "hi" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_3",
-        content: "Blocked: secret detected",
-        isError: true,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Write a file",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_write", true);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(true);
   });
 
@@ -807,25 +702,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_5",
-        name: "bash",
-        input: { command: "mkdir /tmp/new-dir" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_5",
-        content: "",
-        isError: false,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Run a command",
-      attachments: [],
-    });
+    await completeTool(conversation, "bash", false);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(true);
   });
 
@@ -836,25 +713,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_6",
-        name: "bash",
-        input: { command: "false" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_6",
-        content: "exit code 1",
-        isError: true,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Run a command",
-      attachments: [],
-    });
+    await completeTool(conversation, "bash", true);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(true);
   });
 
@@ -865,25 +724,7 @@ describe("Conversation workspace dirty on file mutations", () => {
     refreshWorkspaceTopLevelContextIfNeeded(conversation);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
 
-    agentLoopScript = (onEvent) => {
-      onEvent({
-        type: "tool_use",
-        id: "tu_4",
-        name: "file_read",
-        input: { path: "/tmp/a.txt" },
-      });
-      onEvent({
-        type: "tool_result",
-        toolUseId: "tu_4",
-        content: "file contents",
-        isError: false,
-      });
-    };
-
-    await conversation.processMessage({
-      content: "Read a file",
-      attachments: [],
-    });
+    await completeTool(conversation, "file_read", false);
     expect(conversation.isWorkspaceTopLevelDirty()).toBe(false);
   });
 });

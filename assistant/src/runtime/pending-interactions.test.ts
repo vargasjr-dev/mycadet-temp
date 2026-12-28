@@ -234,8 +234,6 @@ function makeInboundRequest(overrides: Record<string, unknown> = {}): Request {
   });
 }
 
-const noopProcessMessage = mock(async () => ({ messageId: "msg-1" }));
-
 function getAttentionEvents(conversationId: string) {
   const db = getDb();
   return db
@@ -248,7 +246,6 @@ function getAttentionEvents(conversationId: string) {
 beforeEach(() => {
   resetTables();
   ensureTestContact();
-  noopProcessMessage.mockClear();
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -259,11 +256,7 @@ describe("Telegram inbound message seen signals", () => {
   test("records inferred seen signal for non-duplicate text message", async () => {
     const req = makeInboundRequest({ content: "Hello there!" });
 
-    const res = await handleChannelInbound(
-      req,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.accepted).toBe(true);
@@ -311,11 +304,7 @@ describe("Telegram inbound message seen signals", () => {
       attachmentIds: [attachmentId],
     });
 
-    const res = await handleChannelInbound(
-      req,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.accepted).toBe(true);
@@ -339,11 +328,7 @@ describe("Telegram inbound message seen signals", () => {
     const longMessage = "A".repeat(120);
     const req = makeInboundRequest({ content: longMessage });
 
-    const res = await handleChannelInbound(
-      req,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.accepted).toBe(true);
@@ -376,7 +361,7 @@ describe("Telegram callback seen signals", () => {
   test("records inferred seen signal for handled callback", async () => {
     // First, send a regular message to establish the conversation
     const initReq = makeInboundRequest({ content: "init" });
-    await handleChannelInbound(initReq, noopProcessMessage, TEST_BEARER_TOKEN);
+    await handleChannelInbound(initReq);
 
     const db = getDb();
     const inboundEvents = db.$client
@@ -431,11 +416,7 @@ describe("Telegram callback seen signals", () => {
       callbackData: "apr:req-cb-test:approve_once",
     });
 
-    const res = await handleChannelInbound(
-      cbReq,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res = await handleChannelInbound(cbReq);
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.accepted).toBe(true);
@@ -466,11 +447,7 @@ describe("duplicate event deduplication", () => {
       content: "first message",
       externalMessageId: fixedMessageId,
     });
-    const res1 = await handleChannelInbound(
-      req1,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res1 = await handleChannelInbound(req1);
     const body1 = jsonObjectSchema.parse(await res1.json());
     expect(body1.duplicate).toBe(false);
 
@@ -479,11 +456,7 @@ describe("duplicate event deduplication", () => {
       content: "first message",
       externalMessageId: fixedMessageId,
     });
-    const res2 = await handleChannelInbound(
-      req2,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res2 = await handleChannelInbound(req2);
     const body2 = jsonObjectSchema.parse(await res2.json());
     expect(body2.duplicate).toBe(true);
 
@@ -514,11 +487,7 @@ describe("non-Telegram channel filtering", () => {
       content: "email message",
     });
 
-    const res = await handleChannelInbound(
-      req,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const res = await handleChannelInbound(req);
     const body = jsonObjectSchema.parse(await res.json());
 
     expect(body.accepted).toBe(true);
