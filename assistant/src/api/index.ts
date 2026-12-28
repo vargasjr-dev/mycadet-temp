@@ -941,11 +941,6 @@ export {
   type WorkResultTone,
   WorkResultToneSchema,
 } from "./surfaces.js";
-export {
-  SEARCH_PROVIDER_CATALOG,
-  SEARCH_PROVIDER_IDS,
-  type SearchProviderCatalogEntry,
-} from "@mycadet/shared/providers/search-provider-catalog";
 
 /**
  * Canonical SSE event schema for the assistant runtime.

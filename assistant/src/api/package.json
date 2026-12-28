@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@mycadet/service-contracts": "workspace:*",
-    "@mycadet/shared": "workspace:*",
     "zod": "4.3.6"
   }
 }

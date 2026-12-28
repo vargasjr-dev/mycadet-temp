@@ -3,12 +3,15 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
-import { loadPendingInteractions } from "../__tests__/helpers/pending-interactions.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { isObjectRecord } from "../util/object.js";
+
+useWorkspaceDatabase();
 
 const messageIdSchema = z.string();
 const observationRequestSchema = z.object({
@@ -64,8 +67,6 @@ captureLogs((level, args) => {
   });
 });
 
-// Use the REAL pending-interactions module — the proxy self-registers here.
-const pendingInteractions = await loadPendingInteractions();
 const { HostCuProxy } = await import("./host-cu-proxy.js");
 
 function stepTimingsLogs(): Record<string, unknown>[] {

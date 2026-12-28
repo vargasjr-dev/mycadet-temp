@@ -8,13 +8,7 @@ import assert from "node:assert/strict";
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { loadPendingInteractions } from "../../__tests__/helpers/pending-interactions.js";
-
-// Use the real pending-interactions module for the guard check.
-const pendingInteractions = await loadPendingInteractions();
-
-// ── Real imports (after mocks) ───────────────────────────────────────
-
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import {
   __resetBrowserSessionEventsForTests,
   BrowserBackend,
@@ -25,6 +19,7 @@ import {
   isTargetInvalidated,
   onCdpEvent,
 } from "../../browser-session/index.js";
+import * as pendingInteractions from "../pending-interactions.js";
 import {
   BadRequestError,
   ConflictError,
@@ -36,6 +31,8 @@ import {
   resolveHostBrowserEvent,
   resolveHostBrowserSessionInvalidated,
 } from "./host-browser-routes.js";
+
+useWorkspaceDatabase();
 
 afterAll(() => {
   mock.restore();

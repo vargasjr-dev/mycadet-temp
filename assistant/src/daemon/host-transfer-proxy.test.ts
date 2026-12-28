@@ -6,12 +6,15 @@ import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
-import { loadPendingInteractions } from "../__tests__/helpers/pending-interactions.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   type BroadcastOverride,
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
+
+useWorkspaceDatabase();
 
 const messageIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
@@ -49,8 +52,6 @@ setHubClientsForTesting({
     cap === "host_file" && mockHasClient ? { id: "mock-client" } : null,
 });
 
-// Use the REAL pending-interactions module — the proxy self-registers here.
-const pendingInteractions = await loadPendingInteractions();
 const { HostTransferProxy } = await import("./host-transfer-proxy.js");
 
 /**

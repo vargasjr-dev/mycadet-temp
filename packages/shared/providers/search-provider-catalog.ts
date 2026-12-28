@@ -12,8 +12,8 @@
  *   4. (Indirect) the vendored catalog copy in `mycadet-platform`
  *      (`mycadet-platform/web/src/lib/generated/web-search-provider-catalog.json`,
  *      maintained by hand today; the scheduled sync workflow is a planned
- *      follow-up). In-repo clients import this catalog directly through
- *      `@mycadet/assistant-api`.
+ *      follow-up). In-repo clients import this catalog from
+ *      `@mycadet/shared/providers/search-provider-catalog`.
  *
  * Mirrors the pattern from `model-catalog.ts` (Provider Expansion Phase 3
  * for LLM providers). When introducing a new built-in web-search provider,
