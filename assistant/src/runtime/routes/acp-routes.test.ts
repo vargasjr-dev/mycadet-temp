@@ -57,12 +57,6 @@ const {
 } = installExecFileStub();
 
 // ---------------------------------------------------------------------------
-// Stub the ACP session manager so tests control the in-memory side without
-// spawning real child processes. The route handler imports
-// `getAcpSessionManager` from `../../../acp/index.js`; we replace that
-// module's export with a getter that returns whatever the current test set.
-// ---------------------------------------------------------------------------
-
 interface FakeSessionState {
   id: string;
   agentId: string;
@@ -129,16 +123,6 @@ const steerOrResumeMock = mock(
     steerOrResumeImpl(id, instruction),
 );
 
-mock.module("../../acp/index.js", () => ({
-  getAcpSessionManager: () => ({
-    getStatus: () => fakeInMemorySessions,
-    getActiveAndPendingIds: () => fakeInMemorySessions.map((s) => s.id),
-    getBufferedUpdates: (id: string) => bufferedUpdates.get(id) ?? [],
-    spawn: spawnMock,
-    steerOrResume: steerOrResumeMock,
-  }),
-}));
-
 // The spawn route and steer's resume branch gate on a high-risk approval
 // (ATL-822) before starting the host agent. These tests pin the
 // resolve/install/resume flow, so the hub mock auto-resolves the freshly
@@ -180,8 +164,22 @@ const { _resetAdapterInstallCacheForTests } =
   await import("../../acp/auto-install.js");
 
 await initializeDb();
+import {
+  getAcpSessionManager,
+  startAcpSessionManager,
+} from "../../acp/index.js";
+const stopManager = startAcpSessionManager();
+const manager = getAcpSessionManager();
+Object.assign(manager, {
+  getStatus: () => fakeInMemorySessions,
+  getActiveAndPendingIds: () => fakeInMemorySessions.map((s) => s.id),
+  getBufferedUpdates: (id: string) => bufferedUpdates.get(id) ?? [],
+  spawn: spawnMock,
+  steerOrResume: steerOrResumeMock,
+});
 
 afterAll(() => {
+  stopManager();
   which.restore();
 });
 

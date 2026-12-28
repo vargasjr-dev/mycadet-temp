@@ -12,15 +12,17 @@ describe("findVisionProfile", () => {
   });
 
   test("skips disabled vision profiles", () => {
-    fixture.profiles = [
-      profile("text-only", { label: "Text", isActive: true }),
-      profile("vision-profile", { label: "Vision", isDisabled: true }),
-    ];
+    fixture.configure({
+      profiles: [
+        profile("text-only", { label: "Text", isActive: true }),
+        profile("vision-profile", { label: "Vision", isDisabled: true }),
+      ],
+    });
     expect(findVisionProfile()).toBeNull();
   });
 
   test("returns null when no profiles support vision", () => {
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
     expect(findVisionProfile()).toBeNull();
   });
 });

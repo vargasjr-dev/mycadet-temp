@@ -1099,15 +1099,21 @@ export async function selectPool(
   pool: SelectorPool,
   turn: MemoryRoutingTurn,
   systemPrompt: string = SYSTEM_PROMPT,
+  selection?: {
+    provider: Provider | null;
+    model: string;
+    maxInputTokens: number;
+  },
 ): Promise<PoolSelection> {
   const originalCandidateCount = pool.stable.length + pool.finder.length;
   if (originalCandidateCount === 0) {
     return { pages: [], keptAll: false, pool, turn };
   }
 
-  const provider = await getConfiguredProvider(MEMORY_V3_SELECT_CALL_SITE, {
-    selectionSeed: turn.conversationId,
-  });
+  const options = { selectionSeed: turn.conversationId };
+  const provider = selection
+    ? selection.provider
+    : await getConfiguredProvider(MEMORY_V3_SELECT_CALL_SITE, options);
   if (!provider) {
     log.warn(
       {
@@ -1124,10 +1130,8 @@ export async function selectPool(
     );
   }
 
-  const effectiveContextWindow = getEffectiveContextWindow(
-    MEMORY_V3_SELECT_CALL_SITE,
-    { selectionSeed: turn.conversationId },
-  );
+  const effectiveContextWindow =
+    selection ?? getEffectiveContextWindow(MEMORY_V3_SELECT_CALL_SITE, options);
   const budget = budgetSelectorPool({
     pool,
     turn,

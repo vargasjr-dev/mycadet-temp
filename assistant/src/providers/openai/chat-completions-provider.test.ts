@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { type ClientOptions, OpenAI } from "openai/client";
+import { OpenAI } from "openai/client";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
@@ -83,6 +83,47 @@ interface CapturedCreateParams extends Record<string, unknown> {
 
 let lastCreateParams: CapturedCreateParams | null = null;
 let lastCreateOptions: Record<string, unknown> | null = null;
+function recordRequests<T extends OpenAIChatCompletionsProvider>(
+  provider: T,
+): T {
+  const client = provider["client"];
+  lastConstructorOptions = {
+    apiKey: client.apiKey,
+    baseURL: client.baseURL,
+    timeout: client.timeout,
+    fetch: client["fetch"],
+  };
+  Object.assign(client.chat.completions, {
+    create: async (
+      params: CapturedCreateParams,
+      options?: Record<string, unknown>,
+    ) => {
+      // The SDK prefers options.body over its default body.
+      lastCreateParams =
+        options?.body === undefined
+          ? params
+          : z
+              .looseObject({
+                messages: z.array(z.record(z.string(), z.unknown())),
+                tools: z.array(z.record(z.string(), z.unknown())).optional(),
+              })
+              .parse(options.body);
+      lastCreateOptions = options ?? null;
+      if (shouldThrow) {
+        throw shouldThrow;
+      }
+
+      return {
+        [Symbol.asyncIterator]: async function* () {
+          for (const chunk of fakeChunks) {
+            yield chunk;
+          }
+        },
+      };
+    },
+  });
+  return provider;
+}
 let lastConstructorOptions: Record<string, unknown> | null = null;
 let shouldThrow: Error | null = null;
 const DEFAULT_SDK_TIMEOUT_MS = 1_860_000;
@@ -100,46 +141,6 @@ function expectOpenAIConstructorOptions(
 function userMsg(text: string): Message {
   return { role: "user", content: [{ type: "text", text }] };
 }
-
-mock.module("openai", () => ({
-  default: class MockOpenAI extends OpenAI {
-    constructor(opts: ClientOptions) {
-      super(opts);
-      lastConstructorOptions = { ...opts };
-      Object.assign(this.chat.completions, {
-        create: async (
-          params: CapturedCreateParams,
-          options?: Record<string, unknown>,
-        ) => {
-          // The SDK prefers options.body over its default body.
-          lastCreateParams =
-            options?.body === undefined
-              ? params
-              : z
-                  .looseObject({
-                    messages: z.array(z.record(z.string(), z.unknown())),
-                    tools: z
-                      .array(z.record(z.string(), z.unknown()))
-                      .optional(),
-                  })
-                  .parse(options.body);
-          lastCreateOptions = options ?? null;
-          if (shouldThrow) {
-            throw shouldThrow;
-          }
-
-          return {
-            [Symbol.asyncIterator]: async function* () {
-              for (const chunk of fakeChunks) {
-                yield chunk;
-              }
-            },
-          };
-        },
-      });
-    }
-  },
-}));
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -300,16 +301,20 @@ describe("OpenAIChatCompletionsProvider extraction", () => {
   test("compatibility providers extend OpenAIChatCompletionsProvider", () => {
     lastConstructorOptions = null;
 
-    const or = new OpenRouterProvider("or-key", "openai/gpt-4o");
+    const or = recordRequests(
+      new OpenRouterProvider("or-key", "openai/gpt-4o"),
+    );
     expect(or).toBeInstanceOf(OpenAIChatCompletionsProvider);
 
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/llama-v3p1-70b-instruct",
+    const fw = recordRequests(
+      new FireworksProvider(
+        "fw-key",
+        "accounts/fireworks/models/llama-v3p1-70b-instruct",
+      ),
     );
     expect(fw).toBeInstanceOf(OpenAIChatCompletionsProvider);
 
-    const ol = new OllamaProvider("llama3.2");
+    const ol = recordRequests(new OllamaProvider("llama3.2"));
     expect(ol).toBeInstanceOf(OpenAIChatCompletionsProvider);
   });
 });
@@ -327,15 +332,17 @@ describe("OpenAIProvider", () => {
     lastCreateOptions = null;
     lastConstructorOptions = null;
     shouldThrow = null;
-    provider = new OpenAIProvider("sk-test-key", "gpt-5.2");
+    provider = recordRequests(new OpenAIProvider("sk-test-key", "gpt-5.2"));
   });
 
   test("supports OpenAI-compatible baseURL/provider metadata", () => {
-    const compatible = new OpenAIProvider("sk-local", "llama3.2", {
-      baseURL: "http://127.0.0.1:11434/v1",
-      providerName: "ollama",
-      providerLabel: "Ollama",
-    });
+    const compatible = recordRequests(
+      new OpenAIProvider("sk-local", "llama3.2", {
+        baseURL: "http://127.0.0.1:11434/v1",
+        providerName: "ollama",
+        providerLabel: "Ollama",
+      }),
+    );
 
     expect(compatible.name).toBe("ollama");
     expectOpenAIConstructorOptions({
@@ -349,7 +356,7 @@ describe("OpenAIProvider", () => {
     const previousBaseUrl = process.env.OLLAMA_BASE_URL;
     try {
       delete process.env.OLLAMA_BASE_URL;
-      const ollama = new OllamaProvider("llama3.2");
+      const ollama = recordRequests(new OllamaProvider("llama3.2"));
       expect(ollama.name).toBe("ollama");
       expectOpenAIConstructorOptions({
         apiKey: "ollama",
@@ -369,9 +376,11 @@ describe("OpenAIProvider", () => {
     const previousBaseUrl = process.env.OLLAMA_BASE_URL;
     try {
       process.env.OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1";
-      const ollama = new OllamaProvider("llama3.2", {
-        baseURL: "http://192.168.1.50:11434/v1",
-      });
+      const ollama = recordRequests(
+        new OllamaProvider("llama3.2", {
+          baseURL: "http://192.168.1.50:11434/v1",
+        }),
+      );
       expect(ollama.name).toBe("ollama");
       expectOpenAIConstructorOptions({
         apiKey: "ollama",
@@ -391,7 +400,7 @@ describe("OpenAIProvider", () => {
     const previousBaseUrl = process.env.OLLAMA_BASE_URL;
     try {
       process.env.OLLAMA_BASE_URL = "   ";
-      const ollama = new OllamaProvider("llama3.2");
+      const ollama = recordRequests(new OllamaProvider("llama3.2"));
       expect(ollama.name).toBe("ollama");
       expectOpenAIConstructorOptions({
         apiKey: "ollama",
@@ -984,7 +993,7 @@ describe("OpenAIProvider", () => {
 
   test("ollama sends the output limit as max_tokens", async () => {
     fakeChunks = [textChunk("OK"), usageChunk(10, 2)];
-    const ollama = new OllamaProvider("llama3.2");
+    const ollama = recordRequests(new OllamaProvider("llama3.2"));
 
     await ollama.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -1399,9 +1408,11 @@ describe("custom baseURL initialization", () => {
   });
 
   test("OpenAIProvider forwards a custom baseURL", () => {
-    const managed = new OpenAIProvider("ast-key-123", "gpt-4o", {
-      baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/openai",
-    });
+    const managed = recordRequests(
+      new OpenAIProvider("ast-key-123", "gpt-4o", {
+        baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/openai",
+      }),
+    );
 
     expect(managed.name).toBe("openai");
     expectOpenAIConstructorOptions({
@@ -1412,34 +1423,38 @@ describe("custom baseURL initialization", () => {
   });
 
   test("OpenAIProvider without baseURL calls provider directly", () => {
-    new OpenAIProvider("sk-user-key", "gpt-4o");
+    recordRequests(new OpenAIProvider("sk-user-key", "gpt-4o"));
 
     expectOpenAIConstructorOptions({
       apiKey: "sk-user-key",
-      baseURL: undefined,
+      baseURL: "https://api.openai.com/v1",
       timeout: DEFAULT_SDK_TIMEOUT_MS,
     });
   });
 
   test("OpenAIProvider passes configured stream timeout plus buffer to SDK", () => {
-    new OpenAIProvider("sk-user-key", "gpt-4o", {
-      streamTimeoutMs: 300_000,
-    });
+    recordRequests(
+      new OpenAIProvider("sk-user-key", "gpt-4o", {
+        streamTimeoutMs: 300_000,
+      }),
+    );
 
     expectOpenAIConstructorOptions({
       apiKey: "sk-user-key",
-      baseURL: undefined,
+      baseURL: "https://api.openai.com/v1",
       timeout: 360_000,
     });
   });
 
   test("FireworksProvider forwards a custom baseURL", () => {
-    const managed = new FireworksProvider(
-      "ast-key-123",
-      "accounts/fireworks/models/llama-v3p1-70b-instruct",
-      {
-        baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/fireworks",
-      },
+    const managed = recordRequests(
+      new FireworksProvider(
+        "ast-key-123",
+        "accounts/fireworks/models/llama-v3p1-70b-instruct",
+        {
+          baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/fireworks",
+        },
+      ),
     );
 
     expect(managed.name).toBe("fireworks");
@@ -1451,9 +1466,11 @@ describe("custom baseURL initialization", () => {
   });
 
   test("FireworksProvider without custom baseURL uses default Fireworks URL", () => {
-    new FireworksProvider(
-      "fw-user-key",
-      "accounts/fireworks/models/llama-v3p1-70b-instruct",
+    recordRequests(
+      new FireworksProvider(
+        "fw-user-key",
+        "accounts/fireworks/models/llama-v3p1-70b-instruct",
+      ),
     );
 
     expectOpenAIConstructorOptions({
@@ -1464,9 +1481,11 @@ describe("custom baseURL initialization", () => {
   });
 
   test("OpenRouterProvider forwards a custom baseURL", () => {
-    const managed = new OpenRouterProvider("ast-key-123", "openai/gpt-4o", {
-      baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/openrouter",
-    });
+    const managed = recordRequests(
+      new OpenRouterProvider("ast-key-123", "openai/gpt-4o", {
+        baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/openrouter",
+      }),
+    );
 
     expect(managed.name).toBe("openrouter");
     expectOpenAIConstructorOptions({
@@ -1477,7 +1496,7 @@ describe("custom baseURL initialization", () => {
   });
 
   test("OpenRouterProvider without custom baseURL uses default OpenRouter URL", () => {
-    new OpenRouterProvider("or-user-key", "openai/gpt-4o");
+    recordRequests(new OpenRouterProvider("or-user-key", "openai/gpt-4o"));
 
     expectOpenAIConstructorOptions({
       apiKey: "or-user-key",
@@ -1487,9 +1506,11 @@ describe("custom baseURL initialization", () => {
   });
 
   test("MinimaxProvider forwards a custom baseURL", () => {
-    const managed = new MinimaxProvider("ast-key-123", "MiniMax-M2.7", {
-      baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/minimax",
-    });
+    const managed = recordRequests(
+      new MinimaxProvider("ast-key-123", "MiniMax-M2.7", {
+        baseURL: "https://test-cloud.mycadet.ai/v1/runtime-proxy/minimax",
+      }),
+    );
 
     expect(managed.name).toBe("minimax");
     expectOpenAIConstructorOptions({
@@ -1500,7 +1521,7 @@ describe("custom baseURL initialization", () => {
   });
 
   test("MinimaxProvider without custom baseURL uses default MiniMax URL", () => {
-    new MinimaxProvider("mm-user-key", "MiniMax-M2.7");
+    recordRequests(new MinimaxProvider("mm-user-key", "MiniMax-M2.7"));
 
     expectOpenAIConstructorOptions({
       apiKey: "mm-user-key",
@@ -1511,7 +1532,9 @@ describe("custom baseURL initialization", () => {
 
   test("MinimaxProvider sends reasoning_split so reasoning never leaks into content as <think> tags", async () => {
     fakeChunks = [textChunk("hello", "stop"), usageChunk(10, 5)];
-    const provider = new MinimaxProvider("mm-user-key", "MiniMax-M3");
+    const provider = recordRequests(
+      new MinimaxProvider("mm-user-key", "MiniMax-M3"),
+    );
 
     await provider.sendMessage([userMsg("hi")]);
 
@@ -1520,7 +1543,9 @@ describe("custom baseURL initialization", () => {
 
   test("MinimaxProvider replays prior assistant thinking via reasoning_content", async () => {
     fakeChunks = [textChunk("done", "stop"), usageChunk(10, 5)];
-    const provider = new MinimaxProvider("mm-user-key", "MiniMax-M3");
+    const provider = recordRequests(
+      new MinimaxProvider("mm-user-key", "MiniMax-M3"),
+    );
 
     await provider.sendMessage([
       userMsg("question"),
@@ -1708,7 +1733,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("sends reasoning.enabled=true with default detailed summary when thinking config is present", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: { thinking: { type: "adaptive" } },
     });
@@ -1721,7 +1748,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("omits reasoning when thinking is explicitly disabled", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: { thinking: { type: "disabled" } },
     });
@@ -1731,7 +1760,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("disabled thinking with effort none sends the flat opt-out and no nested reasoning", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: { thinking: { type: "disabled" }, effort: "none" },
     });
@@ -1742,7 +1773,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("omits reasoning when thinking config is absent", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: {},
     });
@@ -1752,7 +1785,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("omits reasoning when no options are provided", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")]);
 
     expect(lastCreateParams).toBeTruthy();
@@ -1760,7 +1795,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("sends OpenRouter app-attribution headers on OpenAI-compatible requests", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: {
         usageAttributionHeaders: {
@@ -1784,7 +1821,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("backfills placeholder content for a reasoning-only assistant turn", async () => {
-    const provider = new OpenRouterProvider("or-key", "deepseek/deepseek-chat");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "deepseek/deepseek-chat"),
+    );
     await provider.sendMessage([
       userMsg("question"),
       {
@@ -1806,7 +1845,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("RetryProvider + OpenRouterProvider enables thinking end-to-end", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     const retry = new RetryProvider(provider);
 
     // thinking enabled at loop-level → config.thinking set
@@ -1820,7 +1861,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("RetryProvider + OpenRouterProvider omits reasoning when thinking disabled", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4"),
+    );
     const retry = new RetryProvider(provider);
 
     await retry.sendMessage([userMsg("hi")], {
@@ -1830,7 +1873,9 @@ describe("OpenRouterProvider reasoning", () => {
   });
 
   test("nests effort under reasoning and omits top-level reasoning_effort", async () => {
-    const provider = new OpenRouterProvider("or-key", "moonshotai/kimi-k2.6");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "moonshotai/kimi-k2.6"),
+    );
     await provider.sendMessage([userMsg("hi")], {
       config: { thinking: { enabled: true }, effort: "max" },
     });
@@ -1849,7 +1894,9 @@ describe("OpenRouterProvider reasoning", () => {
 
 describe("OpenRouterProvider Anthropic-compatible errors", () => {
   test("retags Anthropic ProviderError instances as OpenRouter errors", async () => {
-    const provider = new OpenRouterProvider("or-key", "anthropic/claude-4.5");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "anthropic/claude-4.5"),
+    );
     const abortReason = createAbortReason(
       "user_cancel",
       "openrouter-provider-test",
@@ -1897,7 +1944,7 @@ describe("OpenAIProvider reasoning_effort", () => {
     lastCreateOptions = null;
     lastConstructorOptions = null;
     shouldThrow = null;
-    provider = new OpenAIProvider("test-key", "gpt-5");
+    provider = recordRequests(new OpenAIProvider("test-key", "gpt-5"));
   });
 
   test('effort: "low" maps to reasoning_effort: "low"', async () => {
@@ -1962,9 +2009,11 @@ describe("OpenAIProvider reasoning_effort", () => {
   });
 
   test("extraCreateParams reasoning_effort is not clobbered when no effort is set", async () => {
-    const providerWithExtra = new OpenAIProvider("test-key", "gpt-5", {
-      extraCreateParams: { reasoning_effort: "medium" },
-    });
+    const providerWithExtra = recordRequests(
+      new OpenAIProvider("test-key", "gpt-5", {
+        extraCreateParams: { reasoning_effort: "medium" },
+      }),
+    );
     await providerWithExtra.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
       config: {},
@@ -1973,9 +2022,11 @@ describe("OpenAIProvider reasoning_effort", () => {
   });
 
   test('maxReasoningEffort: "high" caps "xhigh"/"max" at "high"', async () => {
-    const capped = new OpenAIProvider("test-key", "gpt-5", {
-      maxReasoningEffort: "high",
-    });
+    const capped = recordRequests(
+      new OpenAIProvider("test-key", "gpt-5", {
+        maxReasoningEffort: "high",
+      }),
+    );
     await capped.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
       config: { effort: "xhigh" },
@@ -1994,9 +2045,11 @@ describe("OpenAIProvider reasoning_effort", () => {
   });
 
   test('maxReasoningEffort: "max" passes "max" through unclamped', async () => {
-    const uncapped = new OpenAIProvider("test-key", "gpt-5", {
-      maxReasoningEffort: "max",
-    });
+    const uncapped = recordRequests(
+      new OpenAIProvider("test-key", "gpt-5", {
+        maxReasoningEffort: "max",
+      }),
+    );
     await uncapped.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
       config: { effort: "max" },
@@ -2017,9 +2070,11 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test('DeepSeek V4.1 Flash accepts "max" unclamped', async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/deepseek-v4p1-flash",
+    const fw = recordRequests(
+      new FireworksProvider(
+        "fw-key",
+        "accounts/fireworks/models/deepseek-v4p1-flash",
+      ),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2029,9 +2084,11 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test('DeepSeek V4.1 Flash accepts "xhigh" unclamped', async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/deepseek-v4p1-flash",
+    const fw = recordRequests(
+      new FireworksProvider(
+        "fw-key",
+        "accounts/fireworks/models/deepseek-v4p1-flash",
+      ),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2041,9 +2098,8 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test('MiniMax M3 clamps "xhigh"/"max" down to "high"', async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/minimax-m3",
+    const fw = recordRequests(
+      new FireworksProvider("fw-key", "accounts/fireworks/models/minimax-m3"),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2058,9 +2114,11 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test('unknown Fireworks model falls back to "high" ceiling', async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/some-future-model",
+    const fw = recordRequests(
+      new FireworksProvider(
+        "fw-key",
+        "accounts/fireworks/models/some-future-model",
+      ),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2070,9 +2128,11 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test("effort below ceiling is forwarded verbatim", async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/deepseek-v4p1-flash",
+    const fw = recordRequests(
+      new FireworksProvider(
+        "fw-key",
+        "accounts/fireworks/models/deepseek-v4p1-flash",
+      ),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2082,9 +2142,8 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test('effort: "none" passes through regardless of ceiling', async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/minimax-m3",
+    const fw = recordRequests(
+      new FireworksProvider("fw-key", "accounts/fireworks/models/minimax-m3"),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2094,9 +2153,8 @@ describe("FireworksProvider reasoning_effort ceiling", () => {
   });
 
   test("model override picks ceiling from runtime model, not constructor model", async () => {
-    const fw = new FireworksProvider(
-      "fw-key",
-      "accounts/fireworks/models/minimax-m3",
+    const fw = recordRequests(
+      new FireworksProvider("fw-key", "accounts/fireworks/models/minimax-m3"),
     );
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
@@ -2122,7 +2180,7 @@ describe("FireworksProvider sparse reasoning_effort support (GLM 5.3)", () => {
     model: string,
     effort: "none" | "low" | "medium" | "high" | "xhigh" | "max",
   ) => {
-    const fw = new FireworksProvider("fw-key", model);
+    const fw = recordRequests(new FireworksProvider("fw-key", model));
     await fw.sendMessage([userMsg("hi")], {
       systemPrompt: "system",
       config: { effort },
@@ -2251,9 +2309,8 @@ function stubCreate(provider: OpenAIChatCompletionsProvider): {
 
 describe("chat-completions output-token-limit wire key", () => {
   test("default OpenAI path sends max_completion_tokens and omits max_tokens", async () => {
-    const provider = new OpenAIChatCompletionsProvider(
-      "test-key",
-      "test-model",
+    const provider = recordRequests(
+      new OpenAIChatCompletionsProvider("test-key", "test-model"),
     );
     const { requests } = stubCreate(provider);
 
@@ -2268,7 +2325,9 @@ describe("chat-completions output-token-limit wire key", () => {
   });
 
   test("OpenRouter chat-completions path sends max_tokens and omits max_completion_tokens", async () => {
-    const provider = new OpenRouterProvider("or-key", "@preset/example");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "@preset/example"),
+    );
     const { requests } = stubCreate(provider);
 
     await provider.sendMessage(
@@ -2282,7 +2341,9 @@ describe("chat-completions output-token-limit wire key", () => {
   });
 
   test("OpenRouter GPT-5.2 Codex sends max_completion_tokens and omits max_tokens", async () => {
-    const provider = new OpenRouterProvider("or-key", "openai/gpt-5.2-codex");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "openai/gpt-5.2-codex"),
+    );
     const { requests } = stubCreate(provider);
 
     await provider.sendMessage(
@@ -2296,7 +2357,9 @@ describe("chat-completions output-token-limit wire key", () => {
   });
 
   test("OpenRouter per-call model override uses the overridden model's wire key", async () => {
-    const provider = new OpenRouterProvider("or-key", "x-ai/grok-4.20");
+    const provider = recordRequests(
+      new OpenRouterProvider("or-key", "x-ai/grok-4.20"),
+    );
     const { requests } = stubCreate(provider);
 
     await provider.sendMessage(
@@ -2337,7 +2400,9 @@ class ExtraBodyProvider extends OpenAIChatCompletionsProvider {
 
 describe("chat-completions extraBody", () => {
   test("merges subclass extra body fields onto the SDK create params", async () => {
-    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b");
+    const provider = recordRequests(
+      new ExtraBodyProvider("test-key", "qwen/qwen3-8b"),
+    );
     let seenParams: Record<string, unknown> | undefined;
     let seenOptions: Record<string, unknown> | undefined;
     Object.assign(provider["client"].chat.completions, {
@@ -2366,10 +2431,12 @@ describe("chat-completions extraBody", () => {
   });
 
   test("attaches the SDK create params as ProviderError.rawRequest on 4xx", async () => {
-    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
-      providerName: "cadet",
-      providerLabel: "Cadet",
-    });
+    const provider = recordRequests(
+      new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
+        providerName: "cadet",
+        providerLabel: "Cadet",
+      }),
+    );
     Object.assign(provider["client"].chat.completions, {
       create: async () => {
         throw new OpenAI.APIError(
@@ -2401,10 +2468,12 @@ describe("chat-completions extraBody", () => {
   });
 
   test("attaches the SDK create params as ContextOverflowError.rawRequest", async () => {
-    const provider = new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
-      providerName: "cadet",
-      providerLabel: "Cadet",
-    });
+    const provider = recordRequests(
+      new ExtraBodyProvider("test-key", "qwen/qwen3-8b", {
+        providerName: "cadet",
+        providerLabel: "Cadet",
+      }),
+    );
     Object.assign(provider["client"].chat.completions, {
       create: async () => {
         throw new OpenAI.APIError(
@@ -2477,10 +2546,12 @@ const AUDIO_MODEL = "thinkingmachines/inkling";
 const TEXT_MODEL = "test-model";
 
 function makeProvider(model: string): OpenAIChatCompletionsProvider {
-  return new OpenAIChatCompletionsProvider("test-key", model, {
-    providerName: "baseten",
-    providerLabel: "Baseten",
-  });
+  return recordRequests(
+    new OpenAIChatCompletionsProvider("test-key", model, {
+      providerName: "baseten",
+      providerLabel: "Baseten",
+    }),
+  );
 }
 
 function audioFileBlock(mediaType: string, data = "QUJDRA=="): ContentBlock {
@@ -2672,12 +2743,10 @@ describe("OpenAIChatCompletionsProvider resolvedEndpoint", () => {
   test("reports the base URL observed from the live SDK client", async () => {
     // GIVEN a provider configured with an explicit base URL (as managed
     // inference / Baseten would supply)
-    const provider = new OpenAIChatCompletionsProvider(
-      "test-key",
-      "test-model",
-      {
+    const provider = recordRequests(
+      new OpenAIChatCompletionsProvider("test-key", "test-model", {
         baseURL: "https://inference.example.test/v1",
-      },
+      }),
     );
 
     // AND a stubbed completion stream that leaves the real client instance intact
@@ -2724,10 +2793,8 @@ function stubProviderWithErrors(
   options?: OpenAIChatCompletionsProviderOptions & { model?: string },
 ) {
   const { model = "test-model", ...providerOptions } = options ?? {};
-  const provider = new OpenAIChatCompletionsProvider(
-    "test-key",
-    model,
-    providerOptions,
+  const provider = recordRequests(
+    new OpenAIChatCompletionsProvider("test-key", model, providerOptions),
   );
   const requests: CapturedRequest[] = [];
   const events: ProviderEvent[] = [];
@@ -4982,11 +5049,13 @@ describe("chat-template rejection flatten fallback", () => {
 });
 
 function providerThatThrows(error: unknown): OpenAIChatCompletionsProvider {
-  const provider = new OpenAIChatCompletionsProvider("test-key", "test-model", {
-    baseURL: "http://127.0.0.1:1/v1",
-    providerName: "openai-compatible",
-    providerLabel: "OpenAI-compatible",
-  });
+  const provider = recordRequests(
+    new OpenAIChatCompletionsProvider("test-key", "test-model", {
+      baseURL: "http://127.0.0.1:1/v1",
+      providerName: "openai-compatible",
+      providerLabel: "OpenAI-compatible",
+    }),
+  );
   Object.assign(provider["client"].chat.completions, {
     create: async () => {
       throw error;
@@ -5096,10 +5165,8 @@ function stubChatProvider(
   options?: OpenAIChatCompletionsProviderOptions,
   model = "test-model",
 ) {
-  const provider = new OpenAIChatCompletionsProvider(
-    "test-key",
-    model,
-    options,
+  const provider = recordRequests(
+    new OpenAIChatCompletionsProvider("test-key", model, options),
   );
   return { provider, ...stubCreate(provider) };
 }

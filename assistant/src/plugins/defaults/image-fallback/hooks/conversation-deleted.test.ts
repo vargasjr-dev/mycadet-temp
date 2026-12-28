@@ -33,7 +33,7 @@ describe("image-fallback conversation-deleted hook", () => {
         return sendMessageResponse;
       },
     };
-    fixture.provider = trackingProvider;
+    fixture.configure({ provider: trackingProvider });
 
     // Caption an image in the doomed conversation.
     const ctx1 = makeCtx({
@@ -64,7 +64,7 @@ describe("image-fallback conversation-deleted hook", () => {
         return sendMessageResponse;
       },
     };
-    fixture.provider = trackingProvider;
+    fixture.configure({ provider: trackingProvider });
 
     // The same image is captioned in one conversation and cache-hit in a
     // second, which records the second conversation's association.

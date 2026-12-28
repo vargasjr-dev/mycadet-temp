@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
-import { type ClientOptions, OpenAI } from "openai/client";
+import { OpenAI } from "openai/client";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
@@ -35,6 +35,36 @@ let lastStreamParams: CapturedStreamParams | null = null;
 const responseInputSchema = z.object({ content: z.array(jsonObjectSchema) });
 
 let lastStreamOptions: Record<string, unknown> | null = null;
+function recordRequests<T extends OpenAIResponsesProvider>(provider: T): T {
+  const client = provider["client"];
+  lastConstructorOptions = {
+    apiKey: client.apiKey,
+    baseURL: client.baseURL,
+    timeout: client.timeout,
+    fetch: client["fetch"],
+  };
+  Object.assign(client.responses, {
+    create: async (
+      params: CapturedStreamParams,
+      options?: Record<string, unknown>,
+    ) => {
+      lastStreamParams = params;
+      lastStreamOptions = options ?? null;
+      if (shouldThrow) {
+        throw shouldThrow;
+      }
+
+      return {
+        [Symbol.asyncIterator]: async function* () {
+          for (const event of fakeStreamEvents) {
+            yield event;
+          }
+        },
+      };
+    },
+  });
+  return provider;
+}
 let lastConstructorOptions: Record<string, unknown> | null = null;
 let shouldThrow: Error | null = null;
 const DEFAULT_SDK_TIMEOUT_MS = 1_860_000;
@@ -48,35 +78,6 @@ function expectOpenAIConstructorOptions(
   expect(lastConstructorOptions).toEqual(expect.objectContaining(expected));
   expect(typeof lastConstructorOptions?.fetch).toBe("function");
 }
-
-mock.module("openai", () => ({
-  default: class MockOpenAI extends OpenAI {
-    constructor(opts: ClientOptions) {
-      super(opts);
-      lastConstructorOptions = { ...opts };
-      Object.assign(this.responses, {
-        create: async (
-          params: CapturedStreamParams,
-          options?: Record<string, unknown>,
-        ) => {
-          lastStreamParams = params;
-          lastStreamOptions = options ?? null;
-          if (shouldThrow) {
-            throw shouldThrow;
-          }
-
-          return {
-            [Symbol.asyncIterator]: async function* () {
-              for (const event of fakeStreamEvents) {
-                yield event;
-              }
-            },
-          };
-        },
-      });
-    }
-  },
-}));
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -219,7 +220,9 @@ describe("OpenAIResponsesProvider", () => {
     lastStreamOptions = null;
     lastConstructorOptions = null;
     shouldThrow = null;
-    provider = new OpenAIResponsesProvider("sk-test-key", "gpt-5.2");
+    provider = recordRequests(
+      new OpenAIResponsesProvider("sk-test-key", "gpt-5.2"),
+    );
   });
 
   // -----------------------------------------------------------------------
@@ -233,11 +236,13 @@ describe("OpenAIResponsesProvider", () => {
   // Constructor
   // -----------------------------------------------------------------------
   test("passes apiKey and baseURL to OpenAI client", () => {
-    new OpenAIResponsesProvider("sk-custom", "gpt-5.4", {
-      baseURL: "https://proxy.example.com/v1",
-      providerName: "openai-managed",
-      providerLabel: "Cloud OpenAI",
-    });
+    recordRequests(
+      new OpenAIResponsesProvider("sk-custom", "gpt-5.4", {
+        baseURL: "https://proxy.example.com/v1",
+        providerName: "openai-managed",
+        providerLabel: "Cloud OpenAI",
+      }),
+    );
 
     expectOpenAIConstructorOptions({
       apiKey: "sk-custom",
@@ -247,19 +252,21 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("passes configured stream timeout plus buffer to OpenAI client", () => {
-    new OpenAIResponsesProvider("sk-custom", "gpt-5.4", {
-      streamTimeoutMs: 300_000,
-    });
+    recordRequests(
+      new OpenAIResponsesProvider("sk-custom", "gpt-5.4", {
+        streamTimeoutMs: 300_000,
+      }),
+    );
 
     expectOpenAIConstructorOptions({
       apiKey: "sk-custom",
-      baseURL: undefined,
+      baseURL: "https://api.openai.com/v1",
       timeout: 360_000,
     });
   });
 
   test("defaults providerName to openai", () => {
-    const p = new OpenAIResponsesProvider("sk-key", "gpt-5.2");
+    const p = recordRequests(new OpenAIResponsesProvider("sk-key", "gpt-5.2"));
     expect(p.name).toBe("openai");
   });
 
@@ -678,7 +685,9 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test('GPT-6 Astra effort: "max" is sent as reasoning.effort "max"', async () => {
-    const astraProvider = new OpenAIResponsesProvider("sk-test", "gpt-6-astra");
+    const astraProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-6-astra"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await astraProvider.sendMessage(
@@ -693,7 +702,9 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test('GPT-6 Astra effort: "none" snaps to the lowest accepted value', async () => {
-    const astraProvider = new OpenAIResponsesProvider("sk-test", "gpt-6-astra");
+    const astraProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-6-astra"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await astraProvider.sendMessage(
@@ -827,7 +838,9 @@ describe("OpenAIResponsesProvider", () => {
   test("verbosity is suppressed for non-GPT-5 models", async () => {
     // `text.verbosity` is a GPT-5-series-only parameter; forwarding it to
     // older Responses-API models (o-series, etc.) risks HTTP 400 rejections.
-    const oSeriesProvider = new OpenAIResponsesProvider("sk-test", "o3");
+    const oSeriesProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "o3"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await oSeriesProvider.sendMessage(
@@ -839,7 +852,9 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("verbosity is forwarded when model override is GPT-5", async () => {
-    const oSeriesProvider = new OpenAIResponsesProvider("sk-test", "o3");
+    const oSeriesProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "o3"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await oSeriesProvider.sendMessage(
@@ -851,7 +866,9 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("verbosity is forwarded for GPT-6 Astra", async () => {
-    const astraProvider = new OpenAIResponsesProvider("sk-test", "gpt-6-astra");
+    const astraProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-6-astra"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await astraProvider.sendMessage(
@@ -863,9 +880,8 @@ describe("OpenAIResponsesProvider", () => {
   });
 
   test("verbosity is forwarded for GPT-5 fine-tune IDs", async () => {
-    const ftProvider = new OpenAIResponsesProvider(
-      "sk-test",
-      "ft:gpt-5.2:acme::abc123",
+    const ftProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "ft:gpt-5.2:acme::abc123"),
     );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
@@ -1512,9 +1528,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("maps web_search to native web_search_preview tool when useNativeWebSearch is enabled", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await nativeProvider.sendMessage(
@@ -1528,7 +1546,9 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("keeps web_search as function tool when useNativeWebSearch is disabled", async () => {
-    const nonNativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2");
+    const nonNativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2"),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await nonNativeProvider.sendMessage(
@@ -1551,9 +1571,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("mixes native web_search_preview with regular function tools", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await nativeProvider.sendMessage(
@@ -1580,9 +1602,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("sends all tools as function tools when no web_search is present and native mode is on", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await nativeProvider.sendMessage(
@@ -1610,9 +1634,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   // -----------------------------------------------------------------------
 
   test("emits server_tool_start when web_search_call output item is added", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       webSearchCallAddedEvent("ws_call_1"),
       textDeltaEvent("Search results here."),
@@ -1636,9 +1662,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("emits server_tool_complete on response.completed for tracked web search calls", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       webSearchCallAddedEvent("ws_call_1"),
       textDeltaEvent("Answer with citations."),
@@ -1663,9 +1691,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("emits server_tool_complete for multiple web search calls", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       webSearchCallAddedEvent("ws_call_1"),
       webSearchCallAddedEvent("ws_call_2"),
@@ -1711,9 +1741,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("does not emit server_tool events for non-web-search output items", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       functionCallAddedEvent("call_1", "file_read"),
       functionCallArgsDeltaEvent('{"path":"/tmp/a"}', "call_1"),
@@ -1739,9 +1771,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   // -----------------------------------------------------------------------
 
   test("includes paired server_tool_use + web_search_tool_result content blocks for web search calls", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       webSearchCallAddedEvent("ws_call_1"),
       textDeltaEvent("Here are the results."),
@@ -1773,9 +1807,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("includes paired server_tool_use + web_search_tool_result for multiple web search calls", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       webSearchCallAddedEvent("ws_call_1"),
       webSearchCallAddedEvent("ws_call_2"),
@@ -1823,9 +1859,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("does not include server_tool_use blocks when no web search calls occur", async () => {
-    const nativeProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
-      useNativeWebSearch: true,
-    });
+    const nativeProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.2", {
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [
       textDeltaEvent("No search needed."),
       completedEvent(10, 5),
@@ -1847,9 +1885,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   // codexSubscription — parameter stripping
   // -----------------------------------------------------------------------
   test("codexSubscription: strips max_output_tokens from params", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await codexProvider.sendMessage(
@@ -1861,9 +1901,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: forwards reasoning param when effort is set", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await codexProvider.sendMessage(
@@ -1875,9 +1917,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: forwards text.verbosity param", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await codexProvider.sendMessage(
@@ -1889,9 +1933,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: uses Codex baseURL", async () => {
-    new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
 
     expect(lastConstructorOptions!.baseURL).toBe(
       "https://chatgpt.com/backend-api/codex",
@@ -1899,9 +1945,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: forwards tools param", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     const sampleTool: ToolDefinition = {
@@ -1926,10 +1974,12 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: maps web_search to the Codex native web_search tool", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-      useNativeWebSearch: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+        useNativeWebSearch: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await codexProvider.sendMessage(
@@ -1943,9 +1993,11 @@ describe("OpenAIResponsesProvider — Native Web Search", () => {
   });
 
   test("codexSubscription: still sends model, input, and instructions", async () => {
-    const codexProvider = new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
-      codexSubscription: true,
-    });
+    const codexProvider = recordRequests(
+      new OpenAIResponsesProvider("sk-test", "gpt-5.4", {
+        codexSubscription: true,
+      }),
+    );
     fakeStreamEvents = [textDeltaEvent("OK"), completedEvent(10, 2)];
 
     await codexProvider.sendMessage(
@@ -2020,7 +2072,9 @@ function breakpointedItemIndexes(): number[] {
 }
 
 function makeProvider(model: string, codexSubscription = false) {
-  return new OpenAIResponsesProvider("sk-test", model, { codexSubscription });
+  return recordRequests(
+    new OpenAIResponsesProvider("sk-test", model, { codexSubscription }),
+  );
 }
 
 function sentHeaders(): Record<string, string> | undefined {
@@ -2455,9 +2509,11 @@ describe("OpenAIResponsesProvider resolvedEndpoint", () => {
   test("reports the base URL observed from the live SDK client", async () => {
     // GIVEN a Responses-API provider configured with an explicit base URL
     // (the transport used for managed OpenAI routing)
-    const provider = new OpenAIResponsesProvider("test-key", "test-model", {
-      baseURL: "https://responses.example.test/v1",
-    });
+    const provider = recordRequests(
+      new OpenAIResponsesProvider("test-key", "test-model", {
+        baseURL: "https://responses.example.test/v1",
+      }),
+    );
 
     // AND a stubbed response stream that leaves the real client instance intact
 

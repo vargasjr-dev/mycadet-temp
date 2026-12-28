@@ -5,39 +5,13 @@
  * deps via direct module imports. This adapter preserves the old
  * `(Request, processMessage?, assistantId?)` call convention so existing
  * tests don't need 200+ mechanical call-site changes.
- *
- * ## processMessage mocking
- *
- * The inbound handler imports `processMessage` directly from
- * `daemon/process-message.js`. Tests that need to intercept or spy on
- * processMessage should call `setAdapterProcessMessage(fn)` before
- * invoking `handleChannelInbound`. The mock.module below routes all
- * processMessage calls through the adapter's override when set; when
- * unset it returns a safe no-op result.
- *
- * Tests should reset the override in `beforeEach` via
- * `setAdapterProcessMessage(undefined)`.
  */
-import { mock } from "bun:test";
-
 import { isPlainObject } from "../../util/object.js";
 import { useGuardianRequestStore } from "./gateway-guardian-requests-store-bridge.js";
-
-// ---------------------------------------------------------------------------
-// Module-level processMessage mock.
-//
-// Declared here (in the adapter) rather than in each test file so that
-// the mock is registered BEFORE any transitive import of the handler
-// module (which statically imports process-message.js). Because this
-// file is imported by test files, the mock.module calls execute when
-// the adapter module is first loaded — before the handler's own import
-// of process-message.js resolves.
-// ---------------------------------------------------------------------------
-
 let _adapterProcessMessage: ((...args: any[]) => any) | undefined;
 
 /**
- * Set or clear the processMessage override used by the adapter's mock.
+ * Set or clear the processMessage override used by the adapter.
  * Pass `undefined` to reset to the default no-op stub.
  */
 export function setAdapterProcessMessage(
@@ -45,20 +19,6 @@ export function setAdapterProcessMessage(
 ): void {
   _adapterProcessMessage = fn;
 }
-
-mock.module("../../daemon/process-message.js", () => ({
-  resolveTurnChannel: () => "telegram",
-  resolveTurnInterface: () => "telegram",
-
-  prepareConversationForMessage: async () => ({}),
-  processMessage: (...args: unknown[]) => {
-    if (_adapterProcessMessage) {
-      return _adapterProcessMessage(...args);
-    }
-    return Promise.resolve({ messageId: `mock-msg-adapter-${Date.now()}` });
-  },
-  processMessageInBackground: async () => ({ messageId: "mock-bg" }),
-}));
 
 useGuardianRequestStore();
 
@@ -118,7 +78,14 @@ export async function handleChannelInbound(
 ): Promise<Response> {
   const body = await req.json();
   stampTrustVerdict(body);
-  return wrapHandler(() => _handleChannelInbound({ body }));
+  return wrapHandler(() =>
+    _handleChannelInbound(
+      { body },
+      _adapterProcessMessage ??
+        _processMessage ??
+        (async () => ({ messageId: crypto.randomUUID() })),
+    ),
+  );
 }
 
 /**

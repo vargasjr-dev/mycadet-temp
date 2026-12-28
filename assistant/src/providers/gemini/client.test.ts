@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type {
   Content,
@@ -65,59 +65,43 @@ interface CapturedStreamParams {
 let lastStreamParams: CapturedStreamParams | null = null;
 let lastConstructorOpts: Record<string, unknown> | null = null;
 let shouldThrow: Error | null = null;
-let listShouldThrow: Error | null = null;
 
-class FakeApiError extends Error {
-  status: number;
+import { ApiError } from "@google/genai";
+
+import { mockHttp } from "../../__tests__/requests-mock.js";
+class FakeApiError extends ApiError {
   constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-    this.name = "ApiError";
+    super({ status, message });
   }
 }
+function recordRequests(provider: GeminiProvider) {
+  const client = provider["client"];
+  lastConstructorOpts = {
+    apiKey: client["apiKey"],
+    httpOptions: client["httpOptions"],
+  };
+  Object.assign(client.models, {
+    countTokens: async (params: Record<string, unknown>) => {
+      lastCountParams = params;
+      return countResult;
+    },
+    generateContentStream: async (params: CapturedStreamParams) => {
+      lastStreamParams = params;
+      if (shouldThrow) {
+        throw shouldThrow;
+      }
 
-mock.module("@google/genai", () => ({
-  GoogleGenAI: class MockGoogleGenAI {
-    constructor(opts: Record<string, unknown>) {
-      lastConstructorOpts = opts;
-    }
-    models = {
-      countTokens: async (params: Record<string, unknown>) => {
-        lastCountParams = params;
-        return countResult;
-      },
-      generateContentStream: async (params: CapturedStreamParams) => {
-        lastStreamParams = params;
-        if (shouldThrow) {
-          throw shouldThrow;
-        }
-
-        return {
-          [Symbol.asyncIterator]: async function* () {
-            for (const chunk of fakeChunks) {
-              yield chunk;
-            }
-          },
-        };
-      },
-      list: async () => {
-        if (listShouldThrow) {
-          throw listShouldThrow;
-        }
-        return { models: [] };
-      },
-    };
-  },
-  ApiError: FakeApiError,
-  ThinkingLevel: {
-    MINIMAL: "MINIMAL",
-    LOW: "LOW",
-    MEDIUM: "MEDIUM",
-    HIGH: "HIGH",
-  },
-}));
-
-// Import after mocking
+      return {
+        [Symbol.asyncIterator]: async function* () {
+          for (const chunk of fakeChunks) {
+            yield chunk;
+          }
+        },
+      };
+    },
+  });
+  return provider;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -200,7 +184,9 @@ describe("GeminiProvider", () => {
   let provider: GeminiProvider;
 
   beforeEach(() => {
-    provider = new GeminiProvider("test-api-key", "gemini-3-flash-preview");
+    provider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3-flash-preview"),
+    );
     fakeChunks = [];
     lastStreamParams = null;
     lastConstructorOpts = null;
@@ -353,9 +339,8 @@ describe("GeminiProvider", () => {
     // provider must not forward thinking params even when a thinking config is
     // supplied (gemini is in THINKING_AWARE_PROVIDERS, so retry.ts no longer
     // strips them).
-    const liteProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-2.5-flash-lite",
+    const liteProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-2.5-flash-lite"),
     );
     await liteProvider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -390,9 +375,8 @@ describe("GeminiProvider", () => {
   test("Pro: adaptive with no level pins the documented default (high)", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const proProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.1-pro-preview",
+    const proProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.1-pro-preview"),
     );
     await proProvider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -409,9 +393,8 @@ describe("GeminiProvider", () => {
   test("Pro: disabled maps to the LOW floor, not MINIMAL", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const proProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.1-pro-preview",
+    const proProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.1-pro-preview"),
     );
     await proProvider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -428,9 +411,8 @@ describe("GeminiProvider", () => {
   test("Pro: an explicit minimal level is clamped up to LOW", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const proProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.1-pro-preview-customtools",
+    const proProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.1-pro-preview-customtools"),
     );
     await proProvider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -455,9 +437,8 @@ describe("GeminiProvider", () => {
   test("3.7 Flash: disabled maps to the LOW floor, not MINIMAL", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const flash37Provider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.7-flash",
+    const flash37Provider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.7-flash"),
     );
     await flash37Provider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -474,9 +455,8 @@ describe("GeminiProvider", () => {
   test("3.7 Flash: an explicit minimal level is clamped up to LOW", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const flash37Provider = new GeminiProvider(
-      "test-api-key",
-      "models/gemini-3.7-flash",
+    const flash37Provider = recordRequests(
+      new GeminiProvider("test-api-key", "models/gemini-3.7-flash"),
     );
     await flash37Provider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -501,9 +481,8 @@ describe("GeminiProvider", () => {
   test("3.7 Flash: adaptive with no level keeps Google's default", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const flash37Provider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.7-flash",
+    const flash37Provider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.7-flash"),
     );
     await flash37Provider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -519,9 +498,8 @@ describe("GeminiProvider", () => {
   test("3.8 Flash: disabled maps to the LOW floor, not MINIMAL", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const flash38Provider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.8-flash",
+    const flash38Provider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.8-flash"),
     );
     await flash38Provider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -538,9 +516,8 @@ describe("GeminiProvider", () => {
   test("3.8 Flash: an explicit minimal level is clamped up to LOW", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const flash38Provider = new GeminiProvider(
-      "test-api-key",
-      "models/gemini-3.8-flash",
+    const flash38Provider = recordRequests(
+      new GeminiProvider("test-api-key", "models/gemini-3.8-flash"),
     );
     await flash38Provider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -565,9 +542,8 @@ describe("GeminiProvider", () => {
   test("Pro: a supported explicit level passes through unchanged", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const proProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-3.1-pro-preview",
+    const proProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-3.1-pro-preview"),
     );
     await proProvider.sendMessage(
       [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
@@ -1207,9 +1183,8 @@ describe("GeminiProvider", () => {
   test("adds Gemini 3 fallback thought signature to old unsigned tool_use history", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const overrideProvider = new GeminiProvider(
-      "test-api-key",
-      "gemini-2.5-flash",
+    const overrideProvider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-2.5-flash"),
     );
     await overrideProvider.sendMessage(
       [
@@ -1256,9 +1231,8 @@ describe("GeminiProvider", () => {
   test("does not add fallback thought signature for Gemini 2.5 tool_use history", async () => {
     fakeChunks = [textChunk("OK"), finishChunk("STOP", 10, 2)];
 
-    const gemini25Provider = new GeminiProvider(
-      "test-api-key",
-      "gemini-2.5-flash",
+    const gemini25Provider = recordRequests(
+      new GeminiProvider("test-api-key", "gemini-2.5-flash"),
     );
     await gemini25Provider.sendMessage([
       { role: "user", content: [{ type: "text", text: "Read /tmp/test" }] },
@@ -1970,14 +1944,16 @@ describe("GeminiProvider", () => {
   // Managed transport — constructor configuration
   // -----------------------------------------------------------------------
   test("does not set httpOptions when cloudBaseUrl is not provided", () => {
-    new GeminiProvider("test-key", "gemini-3-flash-preview");
+    recordRequests(new GeminiProvider("test-key", "gemini-3-flash-preview"));
     expect(lastConstructorOpts).toEqual({ apiKey: "test-key" });
   });
 
   test("sets httpOptions.baseUrl when cloudBaseUrl is provided", () => {
-    new GeminiProvider("managed-key", "gemini-3-flash-preview", {
-      cloudBaseUrl: "https://platform.example.com/v1/runtime-proxy/gemini",
-    });
+    recordRequests(
+      new GeminiProvider("managed-key", "gemini-3-flash-preview", {
+        cloudBaseUrl: "https://platform.example.com/v1/runtime-proxy/gemini",
+      }),
+    );
     expect(lastConstructorOpts).toEqual({
       apiKey: "managed-key",
       httpOptions: {
@@ -1987,12 +1963,10 @@ describe("GeminiProvider", () => {
   });
 
   test("managed transport produces same ProviderResponse shape", async () => {
-    const managedProvider = new GeminiProvider(
-      "managed-key",
-      "gemini-3-flash-preview",
-      {
+    const managedProvider = recordRequests(
+      new GeminiProvider("managed-key", "gemini-3-flash-preview", {
         cloudBaseUrl: "https://platform.example.com/v1/runtime-proxy/gemini",
-      },
+      }),
     );
 
     fakeChunks = [textChunk("Hello from managed"), finishChunk("STOP", 15, 8)];
@@ -2012,12 +1986,10 @@ describe("GeminiProvider", () => {
   });
 
   test("managed transport handles tool calls correctly", async () => {
-    const managedProvider = new GeminiProvider(
-      "managed-key",
-      "gemini-3-flash-preview",
-      {
+    const managedProvider = recordRequests(
+      new GeminiProvider("managed-key", "gemini-3-flash-preview", {
         cloudBaseUrl: "https://platform.example.com/v1/runtime-proxy/gemini",
-      },
+      }),
     );
 
     fakeChunks = [
@@ -2047,17 +2019,22 @@ describe("GeminiProvider", () => {
 describe("validateGeminiApiKey", () => {
   beforeEach(() => {
     shouldThrow = null;
-    listShouldThrow = null;
   });
 
   test("returns valid for 403 with empty message (proxy interception)", async () => {
-    listShouldThrow = new FakeApiError(403, "");
+    mockHttp().on("/models", new Response("", { status: 403 }));
     const result = await validateGeminiApiKey("test-key");
     expect(result.valid).toBe(true);
   });
 
   test("returns invalid for 403 with a real message", async () => {
-    listShouldThrow = new FakeApiError(403, "PERMISSION_DENIED");
+    mockHttp().on(
+      "/models",
+      Response.json(
+        { error: { message: "PERMISSION_DENIED", code: 403 } },
+        { status: 403 },
+      ),
+    );
     const result = await validateGeminiApiKey("test-key");
     expect(result.valid).toBe(false);
     if (!result.valid) {
@@ -2079,7 +2056,9 @@ const tools: ToolDefinition[] = [
 describe("GeminiProvider.countInputTokens", () => {
   test("returns totalTokens and forwards model + system + tools", async () => {
     countResult = { totalTokens: 1234 };
-    const provider = new GeminiProvider("key", "gemini-3-flash-preview");
+    const provider = recordRequests(
+      new GeminiProvider("key", "gemini-3-flash-preview"),
+    );
 
     const count = await provider.countInputTokens(
       messages,
@@ -2104,7 +2083,9 @@ describe("GeminiProvider.countInputTokens", () => {
 
   test("throws when the endpoint returns no totalTokens (caller falls back)", async () => {
     countResult = {};
-    const provider = new GeminiProvider("key", "gemini-3-flash-preview");
+    const provider = recordRequests(
+      new GeminiProvider("key", "gemini-3-flash-preview"),
+    );
     await expect(
       provider.countInputTokens(messages, "sys", undefined),
     ).rejects.toThrow();

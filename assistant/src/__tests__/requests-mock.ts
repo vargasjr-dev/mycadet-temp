@@ -34,13 +34,16 @@
  * Call useCliRequests() at suite scope. Each test gets a temporary daemon
  * socket so the real CLI client handles framing, responses and exit codes.
  */
-import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, mock } from "bun:test";
+import { afterEach, beforeEach } from "bun:test";
 
+import {
+  IpcCallError,
+  IpcConnectError,
+} from "@mycadet/gateway-client/ipc-client";
 import {
   IpcFrameReader,
   ipcListenOptions,
@@ -50,7 +53,8 @@ import {
   writeStreamEnd,
 } from "@mycadet/ipc-server-utils";
 
-import { getObjectProperty, isPlainObject } from "../util/object.js";
+import { setGatewayTransportForTests } from "../ipc/gateway-transport.js";
+import { isPlainObject } from "../util/object.js";
 
 // ---------------------------------------------------------------------------
 // Shared matching kernel
@@ -441,55 +445,6 @@ const GET_FEATURE_FLAGS_SENTINEL: Record<string, boolean> = {
   __test_default__: false,
 };
 
-class FakeIpcCallError extends Error {
-  readonly statusCode?: number;
-  readonly errorCode?: string;
-  readonly errorDetails?: unknown;
-
-  constructor(
-    message: string,
-    fields: {
-      statusCode?: number;
-      errorCode?: string;
-      errorDetails?: unknown;
-    } = {},
-  ) {
-    super(message);
-    this.name = "IpcCallError";
-    if (fields.statusCode !== undefined) {
-      this.statusCode = fields.statusCode;
-    }
-    if (fields.errorCode !== undefined) {
-      this.errorCode = fields.errorCode;
-    }
-    if (fields.errorDetails !== undefined) {
-      this.errorDetails = fields.errorDetails;
-    }
-  }
-}
-
-class FakeIpcConnectError extends Error {
-  readonly code?: string;
-
-  constructor(message: string, code?: string) {
-    super(message);
-    this.name = "IpcConnectError";
-    if (code !== undefined) {
-      this.code = code;
-    }
-  }
-}
-
-const RETRYABLE_CONNECT_CODES = new Set(["ENOENT", "ECONNREFUSED"]);
-
-function isRetryableIpcConnectError(err: unknown): boolean {
-  if (typeof err === "object" && err !== null && "code" in err) {
-    const code = getObjectProperty(err, "code");
-    return typeof code === "string" && RETRYABLE_CONNECT_CODES.has(code);
-  }
-  return false;
-}
-
 // Per-test transport state — cleared by resetRequestMockChannels.
 let gatewayDefaults: Record<string, unknown> = {};
 let gatewayConnectError = false;
@@ -498,8 +453,8 @@ let gatewayFailFirstN = 0;
 let gatewayFailFirstNIpcCallError = false;
 const gatewayPersistentCallCounts: Record<string, number> = {};
 
-function mockConnectError(): FakeIpcConnectError {
-  return new FakeIpcConnectError(
+function mockConnectError(): IpcConnectError {
+  return new IpcConnectError(
     "Mock IPC socket error",
     gatewayConnectErrorCode ?? "ENOENT",
   );
@@ -516,72 +471,45 @@ function gatewayDefaultAnswer(method: string): unknown {
   return undefined;
 }
 
-class FakePersistentIpcClient extends EventEmitter {
-  async call(
-    method: string,
-    params?: Record<string, unknown>,
-    timeoutMs?: number,
-  ): Promise<unknown> {
-    gatewayPersistentCallCounts[method] =
-      (gatewayPersistentCallCounts[method] ?? 0) + 1;
-    const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
-    if (dispatched.handled) {
-      if (dispatched.value instanceof Error) {
-        throw dispatched.value;
-      }
-      return dispatched.value;
+async function persistent(
+  method: string,
+  params?: Record<string, unknown>,
+  timeoutMs?: number,
+): Promise<unknown> {
+  gatewayPersistentCallCounts[method] =
+    (gatewayPersistentCallCounts[method] ?? 0) + 1;
+  const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
+  if (dispatched.handled) {
+    if (dispatched.value instanceof Error) {
+      throw dispatched.value;
     }
-    if (gatewayFailFirstN > 0) {
-      gatewayFailFirstN--;
-      if (gatewayFailFirstNIpcCallError) {
-        throw new FakeIpcCallError("Mock deterministic gateway error");
-      }
-      throw mockConnectError();
-    }
-    if (gatewayConnectError) {
-      throw mockConnectError();
-    }
-    return gatewayDefaultAnswer(method);
+    return dispatched.value;
   }
-
-  destroy(): void {
-    /* no-op */
+  if (gatewayFailFirstN > 0) {
+    gatewayFailFirstN--;
+    if (gatewayFailFirstNIpcCallError) {
+      throw new IpcCallError("Mock deterministic gateway error");
+    }
+    throw mockConnectError();
   }
+  if (gatewayConnectError) {
+    throw mockConnectError();
+  }
+  return gatewayDefaultAnswer(method);
 }
 
-/**
- * Swap `@mycadet/gateway-client/ipc-client` for the channel-backed fake.
- * Registered once in the test preload so every test file gets a no-op IPC
- * layer by default — no test accidentally connects to a real gateway socket.
- */
+/** Keep real IPC error mapping and retry policy in the test path. */
 export function installGatewayIpcMock(): void {
-  // Named exports here must cover every ipc-client symbol the package barrel
-  // re-exports. Bun's mock replaces that module for relative and package
-  // imports, so a missing name fails assistant tests at load time.
-  mock.module("@mycadet/gateway-client/ipc-client", () => ({
-    ipcCall: async (
-      _socketPath: string,
-      method: string,
-      params?: Record<string, unknown>,
-      _logger?: unknown,
-      timeoutMs?: number,
-    ): Promise<unknown> => {
+  setGatewayTransportForTests({
+    persistent,
+    async call(method, params, timeoutMs) {
       const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
       if (dispatched.handled) {
-        // Real ipcCall returns undefined on failure — mirror that behavior.
         return dispatched.value instanceof Error ? undefined : dispatched.value;
       }
-      if (gatewayConnectError) {
-        // Real ipcCall returns undefined on failure — mirror that behavior.
-        return undefined;
-      }
-      return gatewayDefaultAnswer(method);
+      return gatewayConnectError ? undefined : gatewayDefaultAnswer(method);
     },
-    IpcCallError: FakeIpcCallError,
-    IpcConnectError: FakeIpcConnectError,
-    isRetryableIpcConnectError,
-    PersistentIpcClient: FakePersistentIpcClient,
-  }));
+  });
 }
 
 // ---------------------------------------------------------------------------

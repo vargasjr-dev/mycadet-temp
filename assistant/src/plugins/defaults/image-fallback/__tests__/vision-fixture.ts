@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeEach, mock, spyOn } from "bun:test";
+import { afterAll, beforeEach } from "bun:test";
 
 import type {
   ContentBlock,
@@ -14,19 +14,34 @@ import type {
   ToolResultContent,
   UserPromptSubmitContext,
 } from "@mycadet/plugin-api";
+import { z } from "zod";
 
-// The current-turn boundary and the vision-rejection classifier are the real
-// host helpers the plugin reaches through `@mycadet/plugin-api`; wire them
-// into the mock so the tests exercise the shipped behavior rather than a
-// stand-in.
-import { lastToolResultUserMessageIndex } from "../../../../context/outbound-sanitize.js";
-import { isVisionNotSupportedError } from "../../../../util/provider-error-patterns.js";
+import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
+import {
+  clearProviderConnections,
+  seedConnection,
+} from "../../../../__tests__/helpers/provider-connections.js";
+import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
+import { DEFAULT_PROFILE_KEYS } from "../../../../config/default-profile-names.js";
+import { getConfig } from "../../../../config/loader.js";
+import { getDb } from "../../../../persistence/db-connection.js";
+import {
+  conversations,
+  messages,
+} from "../../../../persistence/schema/conversations.js";
+import {
+  connectionProviders,
+  getConnectionProviderCacheKey,
+} from "../../../../providers/connection-provider-cache.js";
+import { initializeProviders } from "../../../../providers/registry.js";
+import { credentialKey } from "../../../../security/credential-key.js";
 import {
   closeCaptionStore,
   initCaptionStore,
   resetCaptionCacheForTests,
 } from "../src/caption-cache.js";
-import * as imagePersistence from "../src/image-persist.js";
 
 export const sendMessageResponse = {
   content: [{ type: "text", text: "A red chart showing Q3 revenue." }],
@@ -40,7 +55,7 @@ const defaultProvider = {
 
 interface VisionFixture {
   visionProfiles: Set<string>;
-  visionModels: Set<string>;
+
   profiles: ModelProfileInfo[];
   provider: {
     name: string;
@@ -49,67 +64,104 @@ interface VisionFixture {
       options?: { signal?: AbortSignal },
     ) => Promise<unknown>;
   } | null;
-  persistedCards: Array<{
-    conversationId: string;
-    text: string;
-    metadata: Record<string, unknown>;
-  }>;
-  cardPersistenceFails: boolean;
 }
 
 function defaults(): VisionFixture {
   return {
     visionProfiles: new Set(["vision-profile"]),
-    visionModels: new Set(),
+
     profiles: [
       profile("text-only", { label: "Text Only", isActive: true }),
       profile("vision-profile", { label: "Vision" }),
     ],
     provider: defaultProvider,
-    persistedCards: [],
-    cardPersistenceFails: false,
   };
 }
-const fixture = defaults();
+function configure(fixture: VisionFixture) {
+  const model = "claude-sonnet-4-6";
+  const connection = {
+    name: "vision-test",
+    provider: "anthropic",
+    auth: { type: "none" },
+  };
+  setConfig("llm", {});
+  Object.assign(getConfig().llm, {
+    // The built-in Fast profile follows the default provider. Keep it text-only.
+    default: { provider: "minimax" },
+    profiles: {
+      ...Object.fromEntries(
+        DEFAULT_PROFILE_KEYS.map((k) => [k, { status: "disabled" }]),
+      ),
+      ...Object.fromEntries(
+        fixture.profiles.map((p) => {
+          const enabled = fixture.visionProfiles.has(p.key);
+          return [
+            p.key,
+            {
+              provider: "anthropic",
+              provider_connection: "vision-test",
+              model,
+              label: p.label,
+              status: p.isDisabled ? "disabled" : undefined,
+              inputModalities: { image: { enabled, supported: enabled } },
+            },
+          ];
+        }),
+      ),
+    },
+    activeProfile: fixture.profiles.find((p) => p.isActive)?.key,
+    profileOrder: fixture.profiles.map((p) => p.key),
+  });
+  clearProviderConnections();
+  connectionProviders.clear();
+  const adapter = fixture.provider;
+  if (adapter) {
+    seedConnection(connection);
+    connectionProviders.set(
+      getConnectionProviderCacheKey(connection, model, "anthropic"),
+      {
+        expiresAt: Date.now() + 60000,
+        provider: {
+          name: "anthropic",
+          async sendMessage(messages, options) {
+            const result = await adapter.sendMessage(messages, options);
+            const { content } = z
+              .object({
+                content: z.array(
+                  z.object({ type: z.literal("text"), text: z.string() }),
+                ),
+              })
+              .parse(result);
+            return {
+              content,
+              model,
+              usage: { inputTokens: 1, outputTokens: 1 },
+              stopReason: "end_turn",
+            };
+          },
+        },
+      },
+    );
+  }
+}
 
-// The plugin resolves an image block's bytes via `resolveMediaSourceData`.
-// Media in these tests is inline base64, so mirror the real helper's base64
-// branch; a workspace reference would return null (not exercised here).
-const mockResolveMediaSourceData = (source: ImageContent["source"]) =>
-  source.type === "base64"
-    ? { data: source.data, media_type: source.media_type }
-    : null;
+export function useVisionFixture() {
+  useWorkspaceDatabase();
+  useMemorySecureKeys({
+    [credentialKey("anthropic", "api_key")]: "sk-ant-test",
+  });
+  let fixture = defaults();
 
-mock.module("@mycadet/plugin-api", () => ({
-  doesSupportVision: (arg: ModelProfileInfo | string) =>
-    typeof arg === "string"
-      ? fixture.visionModels.has(arg)
-      : fixture.visionProfiles.has(arg.key),
-  getModelProfiles: () => fixture.profiles,
-  resolveMediaSourceData: mockResolveMediaSourceData,
-  getConfiguredProvider: async () => fixture.provider,
-  lastToolResultUserMessageIndex,
-  isVisionNotSupportedError,
-  persistSystemCard: async (opts: {
-    conversationId: string;
-    text: string;
-    metadata: Record<string, unknown>;
-  }) => {
-    if (fixture.cardPersistenceFails) {
-      throw new Error("card write failed");
-    }
-    fixture.persistedCards.push(opts);
-    return "card-1";
-  },
-}));
-
-export function useVisionFixture(): VisionFixture {
-  const persistImage = spyOn(imagePersistence, "persistImage").mockReturnValue(
-    "/workspace/data/attachments/mock-hash.png",
-  );
-
-  beforeEach(() => {
-    Object.assign(fixture, defaults());
+  beforeEach(async () => {
+    await initializeProviders();
+    getDb().delete(messages).run();
+    getDb()
+      .insert(conversations)
+      .values({ id: "c1", createdAt: 0, updatedAt: 0 })
+      .onConflictDoNothing()
+      .run();
+    fixture = defaults();
+    configure(fixture);
     resetCaptionCacheForTests();
   });
 
@@ -119,11 +171,33 @@ export function useVisionFixture(): VisionFixture {
   initCaptionStore(STORAGE_DIR);
 
   afterAll(() => {
-    persistImage.mockRestore();
     closeCaptionStore();
     rmSync(STORAGE_DIR, { recursive: true, force: true });
   });
-  return fixture;
+  return {
+    configure(changes: Partial<VisionFixture>) {
+      Object.assign(fixture, changes);
+      configure(fixture);
+    },
+    removeConversation() {
+      getDb().delete(conversations).run();
+    },
+    get persistedCards() {
+      return getDb()
+        .select()
+        .from(messages)
+        .all()
+        .map((row) => ({
+          conversationId: row.conversationId,
+          text: z
+            .array(
+              z.object({ type: z.literal("system_card"), text: z.string() }),
+            )
+            .parse(JSON.parse(row.content))[0].text,
+          metadata: jsonObjectSchema.parse(JSON.parse(row.metadata ?? "{}")),
+        }));
+    },
+  };
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────

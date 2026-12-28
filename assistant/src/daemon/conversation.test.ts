@@ -61,7 +61,6 @@ import { z } from "zod";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { waitFor } from "../__tests__/helpers/wait-for.js";
-import { CompactionCircuit } from "../agent/compaction-circuit.js";
 import type { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
 import type {
   CheckpointDecision,
@@ -98,7 +97,7 @@ function makeConversation(): Conversation {
       stopReason: "end_turn",
     }),
   };
-  const conv = new Conversation(
+  const conv = createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -455,7 +454,7 @@ function makeCallSiteConversation(
       };
     },
   };
-  return new Conversation(
+  return createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -495,24 +494,24 @@ describe("processMessage callSite threading", () => {
     expect(captured.callSite).toBe("mainAgent");
   });
 
-  test("does not pin default maxTokens when maxResponseTokens is absent", async () => {
+  test("uses the loop default maxTokens when maxResponseTokens is absent", async () => {
     clearCaptured();
     clearAllActiveConversations();
 
-    await getOrCreateConversation("conv-store-default");
+    const created = await getOrCreateConversation("conv-store-default");
 
-    expect(captured.constructorConfig?.maxTokens).toBeUndefined();
+    expect(created.agentLoop["config"].maxTokens).toBe(64000);
   });
 
   test("preserves explicit maxResponseTokens at conversation creation", async () => {
     clearCaptured();
     clearAllActiveConversations();
 
-    await getOrCreateConversation("conv-store-explicit", {
+    const created = await getOrCreateConversation("conv-store-explicit", {
       maxResponseTokens: 1234,
     });
 
-    expect(captured.constructorConfig?.maxTokens).toBe(1234);
+    expect(created.agentLoop["config"].maxTokens).toBe(1234);
   });
 
   test("applies clientTimezone in the create and reuse transport metadata path", async () => {
@@ -572,107 +571,88 @@ describe("processMessage callSite threading", () => {
   });
 });
 
-mock.module("../agent/loop.js", () => ({
-  AgentLoop: class {
-    compactionCircuit = new CompactionCircuit("test-conv");
-    constructor(options?: {
-      provider?: unknown;
-      systemPrompt?: string;
-      config?: Record<string, unknown>;
-    }) {
-      captured.constructorConfig = options?.config;
+function createConversationFixture(
+  ...args: ConstructorParameters<typeof Conversation>
+) {
+  const conversation = new Conversation(...args);
+  captured.constructorConfig = { ...conversation.agentLoop["config"] };
+  conversation.agentLoop.run = async (options) => {
+    const { messages, onEvent } = options;
+    if (queueFakeMode === "slash") {
+      const history = await new Promise<Message[]>((resolve, reject) => {
+        pendingRuns.push({ resolve, reject, messages, onEvent });
+      });
+      return {
+        history,
+        exitReason: null,
+        newMessages: history.slice(messages.length),
+      };
     }
-    getToolTokenBudget() {
-      return 0;
-    }
-    getResolvedTools() {
-      return [];
-    }
-    async run(options: {
-      messages: Message[];
-      onEvent: (event: AgentEvent) => void | Promise<void>;
-      callSite?: string;
-      onCheckpoint?: (
-        checkpoint: CheckpointInfo,
-      ) => CheckpointDecision | Promise<CheckpointDecision>;
-    }): Promise<AgentLoopRunResult> {
-      const { messages, onEvent } = options;
-      if (queueFakeMode === "slash") {
-        const history = await new Promise<Message[]>((resolve, reject) => {
-          pendingRuns.push({ resolve, reject, messages, onEvent });
-        });
-        return {
-          history,
+    if (queueFakeMode === "big") {
+      return new Promise<AgentLoopRunResult>((resolveResult, reject) => {
+        const pending: PendingRunConversationQueue = {
+          resolve: (history: Message[]) =>
+            resolveResult({
+              history,
+              exitReason: pending.exitReason,
+              newMessages: history.slice(messages.length),
+            }),
+          reject,
+          messages,
+          onEvent,
           exitReason: null,
-          newMessages: history.slice(messages.length),
+          onCheckpoint: options?.onCheckpoint
+            ? async (checkpoint) => {
+                const decision = await options.onCheckpoint!(checkpoint);
+                pending.exitReason = decision === "continue" ? null : decision;
+                return decision;
+              }
+            : undefined,
         };
-      }
-      if (queueFakeMode === "big") {
-        return new Promise<AgentLoopRunResult>((resolveResult, reject) => {
-          const pending: PendingRunConversationQueue = {
-            resolve: (history: Message[]) =>
-              resolveResult({
-                history,
-                exitReason: pending.exitReason,
-                newMessages: history.slice(messages.length),
-              }),
-            reject,
-            messages,
-            onEvent,
-            exitReason: null,
-            onCheckpoint: options?.onCheckpoint
-              ? async (checkpoint) => {
-                  const decision = await options.onCheckpoint!(checkpoint);
-                  pending.exitReason =
-                    decision === "continue" ? null : decision;
-                  return decision;
-                }
-              : undefined,
-          };
-          pendingRuns.push(pending);
-        });
-      }
-      captured.callSite = options.callSite;
-      // Prime the assistant row anchor — production code emits this from
-      // `AgentLoop.run` just before `provider.sendMessage`.
-      await onEvent({ type: "llm_call_started" });
-      agentLoopRunCount++;
-      agentLoopRunCalled = true;
-      const shouldError = firstRunErrorMode === "ordering";
-      if (shouldError) {
-        onEvent({
-          type: "usage",
-          inputTokens: 0,
-          outputTokens: 0,
-          model: "mock",
-          providerDurationMs: 0,
-        });
-        onEvent({
-          type: "error",
-          error: new Error(
-            "tool_result blocks that are not immediately after a tool_use block",
-          ),
-        });
-        return { history: [...messages], exitReason: null, newMessages: [] };
-      }
+        pendingRuns.push(pending);
+      });
+    }
+    captured.callSite = options.callSite;
+    // Prime the assistant row anchor — production code emits this from
+    // `AgentLoop.run` just before `provider.sendMessage`.
+    await onEvent({ type: "llm_call_started" });
+    agentLoopRunCount++;
+    agentLoopRunCalled = true;
+    const shouldError = firstRunErrorMode === "ordering";
+    if (shouldError) {
       onEvent({
         type: "usage",
-        inputTokens: 10,
-        outputTokens: 20,
+        inputTokens: 0,
+        outputTokens: 0,
         model: "mock",
-        providerDurationMs: 50,
+        providerDurationMs: 0,
       });
-      const history = [...messages];
-      const assistantMsg: Message = {
-        role: "assistant",
-        content: [{ type: "text", text: "response" }],
-      };
-      history.push(assistantMsg);
-      onEvent({ type: "message_complete", message: assistantMsg });
-      return { history, exitReason: null, newMessages: [assistantMsg] };
+      onEvent({
+        type: "error",
+        error: new Error(
+          "tool_result blocks that are not immediately after a tool_use block",
+        ),
+      });
+      return { history: [...messages], exitReason: null, newMessages: [] };
     }
-  },
-}));
+    onEvent({
+      type: "usage",
+      inputTokens: 10,
+      outputTokens: 20,
+      model: "mock",
+      providerDurationMs: 50,
+    });
+    const history = [...messages];
+    const assistantMsg: Message = {
+      role: "assistant",
+      content: [{ type: "text", text: "response" }],
+    };
+    history.push(assistantMsg);
+    onEvent({ type: "message_complete", message: assistantMsg });
+    return { history, exitReason: null, newMessages: [assistantMsg] };
+  };
+  return conversation;
+}
 
 // Disable memory for real so no memory subsystem work runs inside these turns.
 setConfig("memory", { enabled: false, v2: { enabled: false } });
@@ -697,7 +677,7 @@ function makeConversationConversationProviderRetryRepair(): Conversation {
       };
     },
   };
-  return new Conversation(
+  return createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -800,7 +780,7 @@ function makeConversationConversationSlashUnknown(): Conversation {
       };
     },
   };
-  return new Conversation(
+  return createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -883,7 +863,7 @@ function makeConversationConversationSlashQueue(): Conversation {
       };
     },
   };
-  const conversation = new Conversation(
+  const conversation = createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -1265,7 +1245,7 @@ function makeConversationConversationQueue(
     },
   };
   const conversationWithWorkspaceDeps: ConversationWithWorkspaceDeps =
-    new Conversation(
+    createConversationFixture(
       "conv-1",
       provider,
       "system prompt",
@@ -4970,7 +4950,7 @@ describe("Conversation.waitForIdle", () => {
   function makeConversation(): Conversation {
     conversationSeq += 1;
     seedHistory(`conv-wait-for-idle-${conversationSeq}`, []);
-    return new Conversation(
+    return createConversationFixture(
       `conv-wait-for-idle-${conversationSeq}`,
       makeProvider(),
       "system prompt",

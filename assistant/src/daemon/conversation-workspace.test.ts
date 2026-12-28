@@ -14,8 +14,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
-import { CompactionCircuit } from "../agent/compaction-circuit.js";
-import type { AgentEvent, AgentLoopRunResult } from "../agent/loop.js";
+import type { AgentEvent } from "../agent/loop.js";
 import { getConversationDirName } from "../persistence/conversation-directories.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -54,49 +53,38 @@ let scanCallCount = 0;
 // Mocks
 // ---------------------------------------------------------------------------
 
-mock.module("../agent/loop.js", () => ({
-  AgentLoop: class {
-    compactionCircuit = new CompactionCircuit("test-conv");
-    constructor() {}
-    getToolTokenBudget() {
-      return 0;
-    }
-    getResolvedTools() {
-      return [];
-    }
-    getActiveModel() {
-      return undefined;
-    }
-    async run(options: {
-      messages: Message[];
-      onEvent: (event: AgentEvent) => void;
-    }): Promise<AgentLoopRunResult> {
-      const { messages, onEvent } = options;
-      // Prime the assistant row anchor — production code emits this from
-      // `AgentLoop.run` just before `provider.sendMessage`.
-      await onEvent({ type: "llm_call_started" });
-      runCalls.push(messages);
-      agentLoopScript(onEvent);
-      onEvent({
-        type: "usage",
-        inputTokens: 10,
-        outputTokens: 5,
-        model: "mock",
-        providerDurationMs: 10,
-      });
-      const assistantMessage: Message = {
-        role: "assistant",
-        content: [{ type: "text", text: "ok" }],
-      };
-      onEvent({ type: "message_complete", message: assistantMessage });
-      return {
-        history: [...messages, assistantMessage],
-        exitReason: null,
-        newMessages: [assistantMessage],
-      };
-    }
-  },
-}));
+function createConversationFixture(
+  ...args: ConstructorParameters<typeof Conversation>
+) {
+  const conversation = new Conversation(...args);
+
+  conversation.agentLoop.run = async (options) => {
+    const { messages, onEvent } = options;
+    // Prime the assistant row anchor — production code emits this from
+    // `AgentLoop.run` just before `provider.sendMessage`.
+    await onEvent({ type: "llm_call_started" });
+    runCalls.push(messages);
+    agentLoopScript(onEvent);
+    onEvent({
+      type: "usage",
+      inputTokens: 10,
+      outputTokens: 5,
+      model: "mock",
+      providerDurationMs: 10,
+    });
+    const assistantMessage: Message = {
+      role: "assistant",
+      content: [{ type: "text", text: "ok" }],
+    };
+    onEvent({ type: "message_complete", message: assistantMessage });
+    return {
+      history: [...messages, assistantMessage],
+      exitReason: null,
+      newMessages: [assistantMessage],
+    };
+  };
+  return conversation;
+}
 
 function makeConversation(workingDir = getWorkspaceDir()): Conversation {
   const provider = {
@@ -110,7 +98,7 @@ function makeConversation(workingDir = getWorkspaceDir()): Conversation {
       };
     },
   };
-  return new Conversation(
+  return createConversationFixture(
     "conv-1",
     provider,
     "system prompt",
@@ -552,7 +540,7 @@ describe("Conversation workspace injection — subagents", () => {
       },
     };
     const subagentId = "subagent-conv-1";
-    const conversation = new Conversation(
+    const conversation = createConversationFixture(
       subagentId,
       provider,
       "system prompt",

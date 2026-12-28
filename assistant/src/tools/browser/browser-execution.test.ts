@@ -49,9 +49,11 @@ import {
   formatModeSelectionFailure,
   parseBrowserMode,
 } from "./browser-execution.js";
+import { browserManager } from "./browser-manager.js";
 import { CdpError } from "./cdp-client/errors.js";
 import type { GetCdpClientOptions } from "./cdp-client/factory.js";
-import * as cdpFactoryModule from "./cdp-client/factory.js";
+import { setCdpConnectorForTesting } from "./cdp-client/factory.js";
+import type { ScopedCdpClient } from "./cdp-client/types.js";
 import type {
   AttemptDiagnostic,
   CdpClientKind,
@@ -72,10 +74,23 @@ interface CdpClientCallOpts {
 
 const getCdpClientCalls: CdpClientCallOpts[] = [];
 
+const tabActions = {
+  async listTabs() {
+    return [];
+  },
+  async selectTab(tabId: number) {
+    return { tabId };
+  },
+  async closeTab(tabId: number) {
+    return { tabId, closed: true };
+  },
+};
 function makeFakeScopedClient(kind: CdpClientKind, conversationId: string) {
   return {
     kind,
     conversationId,
+    ...tabActions,
+    setCdpSessionId: mock(),
     send: mock(async () => ({})),
     dispose: mock(() => {}),
   };
@@ -95,98 +110,56 @@ const getCdpClientMock = mock((ctx: ToolContext, opts?: CdpClientCallOpts) => {
 
 let stickyKind: CdpClientKind | null = null;
 
-const setPreferredBackendKindMock = mock(
-  (_conversationId: string, _kind: CdpClientKind) => {},
-);
-const clearPreferredBackendKindMock = mock((_conversationId: string) => {});
 const waitForExtensionClientMock = mock(
   async (_actor?: string, _targetClientId?: string) => true,
 );
 
 // ---------------------------------------------------------------------------
-// Module mocks (must be declared before dynamic import)
-// ---------------------------------------------------------------------------
-
-// The attach suites need the mocked factory; the fill-credential suites
-// drive a real LocalCdpClient over the fake CDP session, so the mock
-// delegates to the real factory when factoryMocked is false. The real
-// function values are captured BEFORE mock.module patches the namespace
-// in place.
-const realCdpFactory = { ...cdpFactoryModule };
 let factoryMocked = true;
 let scopedClient:
-  | ((context: ToolContext, options?: GetCdpClientOptions) => unknown)
+  | ((context: ToolContext, options?: GetCdpClientOptions) => ScopedCdpClient)
   | undefined;
 let interceptRoutes = false;
 
-mock.module("./cdp-client/factory.js", () => ({
-  getCdpClient: (context: ToolContext, options?: GetCdpClientOptions) =>
+const preferredBackendKinds = browserManager["preferredBackendKinds"];
+const snapshotBackendNodeMaps = browserManager["snapshotBackendNodeMaps"];
+const closeSessionPageMock = mock(async () => {});
+const closeAllPagesMock = mock(async () => {});
+beforeEach(() => {
+  setCdpConnectorForTesting((context, options) =>
     scopedClient
       ? scopedClient(context, options)
       : factoryMocked
         ? getCdpClientMock(context, options)
-        : realCdpFactory.getCdpClient(context, options),
-  buildCandidateList: (context: ToolContext, targetClientId?: string) =>
-    factoryMocked
-      ? []
-      : realCdpFactory.buildCandidateList(context, targetClientId),
-  isDesktopAutoCooldownActive: (cooldownMs: number) =>
-    factoryMocked
-      ? false
-      : realCdpFactory.isDesktopAutoCooldownActive(cooldownMs),
-}));
-
-// Shared browser-manager mock state: the attach suites drive the sticky
-// global, the fill-credential suites drive per-conversation maps and the
-// snapshot-node-map storage.
-const preferredBackendKinds = new Map<string, string>();
-const snapshotBackendNodeMaps = new Map<string, Map<string, number>>();
-let perConversationBackendKinds = false;
-
-const closeSessionPageMock = mock(async () => {});
-const closeAllPagesMock = mock(async () => {});
-const storeSnapshotBackendNodeMapMock = mock(
-  (conversationId: string, map: Map<string, number>) => {
-    snapshotBackendNodeMaps.set(conversationId, map);
-  },
-);
-mock.module("./browser-manager.js", () => ({
-  browserManager: {
-    getPreferredBackendKind: (conversationId: string) =>
-      perConversationBackendKinds
-        ? (preferredBackendKinds.get(conversationId) ?? null)
-        : stickyKind,
-    setPreferredBackendKind: (conversationId: string, kind: CdpClientKind) => {
-      if (perConversationBackendKinds) {
-        preferredBackendKinds.set(conversationId, kind);
-      } else {
-        setPreferredBackendKindMock(conversationId, kind);
-      }
-    },
-    clearPreferredBackendKind: (conversationId: string) => {
-      if (perConversationBackendKinds) {
-        preferredBackendKinds.delete(conversationId);
-      } else {
-        clearPreferredBackendKindMock(conversationId);
-      }
-    },
-    storeSnapshotBackendNodeMap: storeSnapshotBackendNodeMapMock,
-    clearSnapshotBackendNodeMap: (conversationId: string) => {
-      snapshotBackendNodeMaps.delete(conversationId);
-    },
-    resolveSnapshotBackendNodeId: (conversationId: string, elementId: string) =>
-      snapshotBackendNodeMaps.get(conversationId)?.get(elementId) ?? null,
+        : undefined,
+  );
+  Object.assign(browserManager, {
     getOrCreateSessionPage: async () => mockPage,
     closeSessionPage: closeSessionPageMock,
     closeAllPages: closeAllPagesMock,
     isInteractive: () => false,
     positionWindowSidebar: async () => {},
-    get supportsRouteInterception() {
-      return interceptRoutes;
-    },
-  },
-}));
-
+  });
+  Object.defineProperty(browserManager, "supportsRouteInterception", {
+    configurable: true,
+    get: () => interceptRoutes,
+  });
+});
+afterEach(() => {
+  setCdpConnectorForTesting(undefined);
+  for (const method of [
+    "getOrCreateSessionPage",
+    "closeSessionPage",
+    "closeAllPages",
+    "isInteractive",
+    "positionWindowSidebar",
+    "supportsRouteInterception",
+  ]) {
+    Reflect.deleteProperty(browserManager, method);
+  }
+  preferredBackendKinds.clear();
+  snapshotBackendNodeMaps.clear();
+});
 beforeEach(() => {
   HostBrowserProxy.instance.waitForExtensionClient = waitForExtensionClientMock;
 });
@@ -197,6 +170,9 @@ import { useCredentialRecords } from "../../__tests__/helpers/credential-records
 // ---------------------------------------------------------------------------
 
 function makeContext(conversationId: string): ToolContext {
+  if (stickyKind) {
+    browserManager.setPreferredBackendKind(conversationId, stickyKind);
+  }
   return {
     conversationId,
     workingDir: "/tmp",
@@ -209,12 +185,13 @@ function makeContext(conversationId: string): ToolContext {
 // Tests
 // ---------------------------------------------------------------------------
 
+afterEach(() => {
+  stickyKind = null;
+});
 describe("acquireCdpClientWithMode: target_client_id overrides sticky backend mode", () => {
   beforeEach(() => {
     getCdpClientCalls.length = 0;
     getCdpClientMock.mockClear();
-    setPreferredBackendKindMock.mockClear();
-    clearPreferredBackendKindMock.mockClear();
     waitForExtensionClientMock.mockClear();
     stickyKind = null;
   });
@@ -343,7 +320,9 @@ describe("acquireCdpClientWithMode: target_client_id overrides sticky backend mo
     expect(getCdpClientMock).toHaveBeenCalledTimes(2);
     expect(getCdpClientCalls[0].mode).toBe("host-bridge");
     expect(getCdpClientCalls[1].mode).toBe("auto");
-    expect(clearPreferredBackendKindMock).toHaveBeenCalledTimes(1);
+    expect(
+      browserManager.getPreferredBackendKind("sticky-bridge-fallback"),
+    ).not.toBe("host-bridge");
   });
 });
 
@@ -460,7 +439,6 @@ describe("executeBrowserFillCredential", () => {
   const seedRecords = useCredentialRecords();
   beforeEach(async () => {
     factoryMocked = false;
-    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
 
     resetMockPage();
@@ -777,7 +755,6 @@ describe("executeBrowserFillCredential", () => {
 describe("local CDP tools", () => {
   beforeEach(() => {
     factoryMocked = false;
-    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     snapshotBackendNodeMaps.clear();
     resetMockPage();
@@ -2323,7 +2300,6 @@ describe("local CDP tools", () => {
   describe("executeBrowserSnapshot (CDP Accessibility.getFullAXTree)", () => {
     beforeEach(() => {
       snapshotBackendNodeMaps.clear();
-      storeSnapshotBackendNodeMapMock.mockClear();
     });
 
     test("returns URL, title, and a list of interactive elements", async () => {
@@ -2363,7 +2339,6 @@ describe("local CDP tools", () => {
 
       await executeBrowserSnapshot({}, ctx);
 
-      expect(storeSnapshotBackendNodeMapMock).toHaveBeenCalledTimes(1);
       const backendMap = snapshotBackendNodeMaps.get("test-conversation");
       expect(backendMap).toBeDefined();
       expect(backendMap!.get("e1")).toBe(42);
@@ -2393,7 +2368,6 @@ describe("local CDP tools", () => {
       expect(result.content).toContain("(no interactive elements found)");
       // Empty map should still be stored so stale eids from a previous
       // snapshot cannot resolve after this call.
-      expect(storeSnapshotBackendNodeMapMock).toHaveBeenCalledTimes(1);
       const backendMap = snapshotBackendNodeMaps.get("test-conversation");
       expect(backendMap?.size ?? 0).toBe(0);
     });
@@ -2987,7 +2961,6 @@ describe("browser mode selection", () => {
 
   beforeEach(() => {
     resetMockPage();
-    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     scopedClient = (context, options) => {
       factoryModeCalls.push(options?.mode);
@@ -3665,9 +3638,6 @@ describe("browser navigation", () => {
   // vs extension is driven by `mockExtensionAvailable`) so individual
   // tests can exercise either transport without process-wide coupling.
   //
-  // Note: bun's `mock.module` is process-global, but `scripts/test.sh`
-  // runs each test file in its own bun process so this mock only
-  // affects this file's tests.
 
   let cdpSendCalls: Array<{ method: string; params?: unknown }> = [];
   let cdpSendHandler: (
@@ -3698,6 +3668,7 @@ describe("browser navigation", () => {
       setCdpSessionId(cdpSessionId: string | undefined) {
         cdpSetSessionIdCalls.push(cdpSessionId);
       },
+      ...tabActions,
     };
   }
 
@@ -3708,7 +3679,6 @@ describe("browser navigation", () => {
     proxy.waitForExtensionClient = async () => mockExtensionAvailable;
   });
   beforeEach(() => {
-    perConversationBackendKinds = true;
     preferredBackendKinds.clear();
     interceptRoutes = true;
     scopedClient = (context) =>

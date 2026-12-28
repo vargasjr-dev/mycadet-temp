@@ -113,6 +113,7 @@ import {
 } from "../access-request-helper.js";
 import { DAEMON_INTERNAL_ASSISTANT_ID } from "../assistant-scope.js";
 import { deliverChannelReply } from "../gateway-client.js";
+import type { MessageProcessor } from "../http-types.js";
 import { publishConversationMessagesChanged } from "../sync/resource-sync-events.js";
 import { trustContextFromVerdict } from "../trust-verdict-consumer.js";
 import { BadRequestError } from "./errors.js";
@@ -282,9 +283,10 @@ export function _setDeleteLookupConfigForTests(
   deleteLookupDelayMs = delayMs;
 }
 
-export async function handleChannelInbound({
-  body: rawBody = {},
-}: RouteHandlerArgs) {
+export async function handleChannelInbound(
+  { body: rawBody = {} }: RouteHandlerArgs,
+  processTurn: MessageProcessor = processMessage,
+) {
   // Gateway-origin proof is enforced by route-policy middleware (svc_gateway
   // principal type required) before this handler runs. The exchange JWT
   // itself proves gateway origin.
@@ -1582,7 +1584,7 @@ export async function handleChannelInbound({
       // The onEvent callback in processMessage registers pending interactions, and
       // approval interception (above) handles decisions via the pending-interactions tracker.
       processChannelMessageInBackground({
-        processMessage,
+        processMessage: processTurn,
         conversationId: result.conversationId,
         eventId: result.eventId,
         content: contentForProcessing,

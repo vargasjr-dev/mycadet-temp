@@ -5,7 +5,7 @@
  * Steps run in order and the first failure stops the pass, so a red run's
  * output starts at the step that failed. Each step streams its own output.
  *
- * The ESLint warning cap tracks remaining module mocks and CLI IPC calls.
+ * The ESLint warning cap tracks remaining CLI IPC calls.
  * Lower it as warnings are removed. Never raise it.
  */
 
@@ -32,7 +32,7 @@ const steps: Step[] = [
   },
   {
     name: "eslint",
-    command: ["bunx", "eslint", ".", "--max-warnings", "309"],
+    command: ["bunx", "eslint", ".", "--max-warnings", "292"],
   },
   {
     name: "knip",

@@ -3,7 +3,7 @@ useWorkspaceDatabase();
 import { useMemorySecureKeys } from "../../../../__tests__/helpers/secure-keys.js";
 useMemorySecureKeys();
 import assert from "node:assert/strict";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import type {
   Message,
@@ -62,7 +62,7 @@ import type { MemoryRoutingTurn, Section } from "./types.js";
 // ---------------------------------------------------------------------------
 
 let providerStub: Provider | null = null;
-let selectorContextMockActive = false;
+
 let selectorMaxInputTokens = 200_000;
 import { initializeProviders } from "../../../../providers/registry.js";
 const cloud = useCloudIdentity();
@@ -74,22 +74,6 @@ interface ProviderCall {
 const providerCalls: ProviderCall[] = [];
 const warnCalls: Array<{ args: unknown[] }> = [];
 
-const realPluginApi = await import("@mycadet/plugin-api");
-mock.module("@mycadet/plugin-api", () => ({
-  ...realPluginApi,
-  getConfiguredProvider: async () => providerStub,
-  getEffectiveContextWindow: (
-    ...args: Parameters<typeof realPluginApi.getEffectiveContextWindow>
-  ) =>
-    selectorContextMockActive
-      ? {
-          provider: providerStub?.name ?? "stub",
-          model: providerStub?.defaultModel ?? "stub-model",
-          maxInputTokens: selectorMaxInputTokens,
-        }
-      : realPluginApi.getEffectiveContextWindow(...args),
-}));
-
 captureLogs((level, args) => {
   if (level !== "warn") {
     return;
@@ -98,11 +82,22 @@ captureLogs((level, args) => {
 });
 
 const {
-  selectPool,
+  selectPool: selectWithContext,
   MemoryV3RetrievalUnavailableError,
   TYPE_SAFE_POOL_KEEP_NOUL,
 } = await import("./pool-select.js");
-type SelectorPool = Parameters<typeof selectPool>[0];
+type SelectorPool = Parameters<typeof selectWithContext>[0];
+function selectPool(
+  pool: SelectorPool,
+  turn: MemoryRoutingTurn,
+  systemPrompt?: string,
+) {
+  return selectWithContext(pool, turn, systemPrompt, {
+    provider: providerStub,
+    model: providerStub?.defaultModel ?? "stub-model",
+    maxInputTokens: selectorMaxInputTokens,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Helpers.
@@ -249,14 +244,10 @@ function warnPayloads(): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   providerStub = null;
-  selectorContextMockActive = true;
+
   selectorMaxInputTokens = 200_000;
   providerCalls.length = 0;
   warnCalls.length = 0;
-});
-
-afterAll(() => {
-  selectorContextMockActive = false;
 });
 
 // ---------------------------------------------------------------------------

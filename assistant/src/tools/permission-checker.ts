@@ -77,6 +77,7 @@ export type PermissionDecision =
     };
 
 export class PermissionChecker {
+  private readonly evaluatePolicy = check;
   private prompter: PermissionPrompter;
 
   constructor(prompter: PermissionPrompter) {
@@ -144,7 +145,7 @@ export class PermissionChecker {
     // low risk, degrading audit/alert accuracy for high-risk attempts.
     try {
       const policyContext = buildPolicyContext(tool, context, input);
-      const result = await check(
+      const result = await this.evaluatePolicy(
         name,
         input,
         context.workingDir,

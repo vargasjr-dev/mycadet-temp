@@ -199,6 +199,15 @@ export interface GetCdpClientOptions {
   targetClientId?: string;
 }
 
+type CdpConnector = (
+  context: ToolContext,
+  options?: GetCdpClientOptions,
+) => ScopedCdpClient | undefined;
+let testConnector: CdpConnector | undefined;
+export function setCdpConnectorForTesting(connector: CdpConnector | undefined) {
+  testConnector = connector;
+}
+
 /**
  * Select the appropriate CdpClient implementation for a tool
  * invocation based on the ToolContext and config. Three backends are
@@ -250,6 +259,10 @@ export function getCdpClient(
   context: ToolContext,
   options?: GetCdpClientOptions,
 ): ScopedCdpClient {
+  const connection = testConnector?.(context, options);
+  if (connection) {
+    return connection;
+  }
   const mode: InternalBrowserMode = options?.mode ?? "auto";
   const targetClientId = options?.targetClientId;
   const candidates =

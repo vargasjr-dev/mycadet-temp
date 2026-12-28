@@ -263,7 +263,24 @@ const GEMINI_OVERLOAD_PATTERNS = /overload/i;
  * filter intercepted the request before it reached Google.
  */
 function hasEmptyMessage(error: ApiError): boolean {
-  return (error.message ?? "").trim().length === 0;
+  const message = (error.message ?? "").trim();
+  if (!message) {
+    return true;
+  }
+  // The SDK wraps an empty HTTP response in a serialized error envelope.
+  try {
+    return z
+      .object({
+        error: z.object({
+          message: z.literal(""),
+          code: z.literal(error.status),
+          status: z.literal(""),
+        }),
+      })
+      .safeParse(JSON.parse(message)).success;
+  } catch {
+    return false;
+  }
 }
 
 /**

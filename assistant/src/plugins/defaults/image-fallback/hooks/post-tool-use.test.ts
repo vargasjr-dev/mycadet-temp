@@ -27,9 +27,8 @@ describe("image-fallback post-tool-use hook", () => {
   });
 
   test("is a no-op when the model that ran supports vision", async () => {
-    fixture.visionModels = new Set(["vision-model"]);
     const ctx = makeToolCtx({
-      model: "vision-model",
+      model: "claude-sonnet-4-6",
       toolResponse: toolResult([imageBlock("shot1")]),
     });
     await postToolUse(ctx);
@@ -57,7 +56,7 @@ describe("image-fallback post-tool-use hook", () => {
   });
 
   test("uses fail-open placeholder when no vision profile is configured", async () => {
-    fixture.visionProfiles = new Set<string>(); // no vision profiles
+    fixture.configure({ visionProfiles: new Set<string>() }); // no vision profiles
     const ctx = makeToolCtx({
       toolResponse: toolResult([imageBlock("shot1")]),
     });
@@ -74,7 +73,7 @@ describe("image-fallback post-tool-use hook", () => {
         throw new DOMException("The operation timed out", "TimeoutError");
       },
     };
-    fixture.provider = timeoutProvider;
+    fixture.configure({ provider: timeoutProvider });
     const ctx = makeToolCtx({
       toolResponse: toolResult([imageBlock("shot1")]),
     });
@@ -104,12 +103,15 @@ describe("image-fallback post-tool-use hook", () => {
     // The active profile is vision-capable, but the model that actually ran
     // (ctx.model) is text-only — the model that ran must win, so the image is
     // captioned.
-    fixture.profiles = [
-      profile("vision-active", { isActive: true }),
-      profile("vision-profile", {}),
-    ];
-    fixture.visionProfiles = new Set(["vision-active", "vision-profile"]);
-    fixture.visionModels = new Set<string>(); // "text-only-model" is text-only
+    fixture.configure({
+      profiles: [
+        profile("vision-active", { isActive: true }),
+        profile("vision-profile", {}),
+      ],
+    });
+    fixture.configure({
+      visionProfiles: new Set(["vision-active", "vision-profile"]),
+    });
     const ctx = makeToolCtx({
       model: "text-only-model",
       toolResponse: toolResult([imageBlock("shot1")]),

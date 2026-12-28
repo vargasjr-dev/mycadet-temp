@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useThresholdRequests } from "../__tests__/gateway-threshold-reader-mock.js";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
@@ -45,6 +37,16 @@ useWorkspaceDatabase();
 
 const { gateway, setThreshold } = useThresholdRequests();
 
+function makeExecutor(prompter: PermissionPrompter) {
+  const executor = new ToolExecutor(prompter);
+  Object.assign(executor["permissionChecker"], {
+    evaluatePolicy: async () => {
+      abortDuringCheck?.abort();
+      return { decision: checkerDecision, reason: checkerReason };
+    },
+  });
+  return executor;
+}
 let checkerDecision: "allow" | "prompt" | "deny" = "allow";
 let checkerReason = "allowed";
 let checkerRisk = "low";
@@ -83,34 +85,6 @@ const promptCalls: Array<{
   riskLevel: string;
   conversationId?: string;
 }> = [];
-
-mock.module("../permissions/checker.js", () => ({
-  isDynamicSkillLoadInvocation: () => false,
-  // Mirrors the real classifier's two failure modes: it throws on an aborted
-  // signal before doing anything, and it throws when the gateway is
-  // unreachable.
-  classifyRisk: async (
-    _name: string,
-    _input: Record<string, unknown>,
-    _workingDir?: string,
-    _preParsed?: unknown,
-    _manifestOverride?: unknown,
-    signal?: AbortSignal,
-  ) => {
-    signal?.throwIfAborted();
-    if (classifyThrow) {
-      throw classifyThrow;
-    }
-    return { level: checkerRisk };
-  },
-  check: async () => {
-    // Lets a test abort the turn after risk classification (which rethrows an
-    // aborted signal) but before the prompt is surfaced.
-    abortDuringCheck?.abort();
-    return { decision: checkerDecision, reason: checkerReason };
-  },
-  generateScopeOptions: () => [{ label: "/tmp", scope: "/tmp" }],
-}));
 
 function testTool(
   name: string,
@@ -214,6 +188,16 @@ beforeEach(() => {
   checkerDecision = "allow";
   checkerReason = "allowed";
   checkerRisk = "low";
+  gateway.on(
+    "classify_risk",
+    () =>
+      classifyThrow ?? {
+        risk: checkerRisk,
+        reason: "",
+        matchType: "registry",
+        scopeOptions: [],
+      },
+  );
   classifyThrow = null;
   promptDecision = "allow";
   fakeToolResult = { content: "ok", isError: false };
@@ -236,7 +220,7 @@ beforeEach(() => {
 
 describe("ToolExecutor audit terminals", () => {
   test("records executed terminal for allowed execution", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     // Open a profiling window so the executor's recordToolCompletion terminal
     // (co-located with recordToolExecuted) is exercised, not a silent no-op.
     startToolProfilingRequest("conversation-1");
@@ -265,7 +249,7 @@ describe("ToolExecutor audit terminals", () => {
     // A prior tool this turn was interactively approved (turn-level
     // `approvedViaPrompt` already true), but THIS call is auto-approved, so it
     // surfaces no prompt and lands directly on the executed terminal.
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "file_read",
@@ -284,7 +268,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerRisk = "medium";
     promptDecision = "deny";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "bash",
@@ -311,7 +295,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerRisk = "medium";
     promptDecision = "allow";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "bash",
@@ -330,7 +314,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerRisk = "high";
     promptDecision = "deny";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "bash",
@@ -364,7 +348,7 @@ describe("ToolExecutor audit terminals", () => {
       checkerReason = "medium risk: requires approval";
       checkerRisk = "medium";
 
-      const executor = new ToolExecutor(makePrompter(async () => response));
+      const executor = makeExecutor(makePrompter(async () => response));
 
       const result = await executor.execute(
         "bash",
@@ -388,7 +372,7 @@ describe("ToolExecutor audit terminals", () => {
     // sees a prompt and neither half of the pair may be recorded.
     const controller = new AbortController();
     abortDuringCheck = controller;
-    const executor = new ToolExecutor(
+    const executor = makeExecutor(
       makePrompter(async () => ({ decision: "deny", wasAbort: true })),
     );
 
@@ -409,7 +393,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerReason = "medium risk: requires approval";
     checkerRisk = "medium";
 
-    const executor = new ToolExecutor(
+    const executor = makeExecutor(
       makePrompter(async () => {
         throw new Error("Prompter disposed");
       }),
@@ -436,7 +420,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerReason = "guardrail prompt";
     checkerRisk = "high";
 
-    const executor = new ToolExecutor(
+    const executor = makeExecutor(
       makePrompter(async () => ({
         decision: "deny",
         decisionContext:
@@ -461,7 +445,7 @@ describe("ToolExecutor audit terminals", () => {
   // executionTarget is no longer carried on any audit-terminal payload, so
   // routing can only be observed as "the host tool ran to completion".
   test("records executed terminal for host tools", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "host_file_read",
@@ -478,7 +462,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerDecision = "deny";
     checkerReason = "Blocked by deny rule: rm *";
 
-    const executor = new ToolExecutor(
+    const executor = makeExecutor(
       makePrompter(async () => {
         throw new Error("prompter should not be called");
       }),
@@ -503,7 +487,7 @@ describe("ToolExecutor audit terminals", () => {
   test("records error terminal when tool execution throws", async () => {
     toolThrow = new Error("boom");
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     startToolProfilingRequest("conversation-1");
 
     const result = await executor.execute(
@@ -528,7 +512,7 @@ describe("ToolExecutor audit terminals", () => {
   test("marks ToolError failures as expected", async () => {
     toolThrow = new ToolError("tool failed", "file_read");
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "file_read",
@@ -543,7 +527,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("records error terminal for unknown tools", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "unknown_tool",
@@ -564,7 +548,7 @@ describe("ToolExecutor audit terminals", () => {
   // the emitted lifecycle event. That field is gone from the audit terminals,
   // so they now verify the routed tool still runs to an executed terminal.
   test("bash tool executes to an executed terminal", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute("bash", { command: "echo hello" }, makeContext());
 
@@ -573,7 +557,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("host_bash tool executes to an executed terminal", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "host_bash",
@@ -586,7 +570,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("executes a skill tool whose context.executionTarget is host", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "skill_host_tool",
@@ -599,7 +583,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("executes a host_-named tool whose context.executionTarget is sandbox", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "host_skill_sandboxed",
@@ -635,7 +619,7 @@ describe("ToolExecutor audit terminals", () => {
   };
 
   test("forwards context.attribution into the executed terminal", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "file_read",
@@ -650,7 +634,7 @@ describe("ToolExecutor audit terminals", () => {
   test("forwards context.attribution into the error terminal", async () => {
     toolThrow = new Error("boom");
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "file_read",
@@ -663,7 +647,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("missing context.attribution yields null on the executed terminal without throwing", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "file_read",
@@ -684,7 +668,7 @@ describe("ToolExecutor audit terminals", () => {
   test("missing context.attribution yields null on the error terminal without throwing", async () => {
     toolThrow = new Error("boom");
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "file_read",
@@ -703,7 +687,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("stamps attribution on pre-execution gate error terminals (unknown tool)", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "unknown_tool",
@@ -718,7 +702,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("missing attribution yields null on pre-execution gate error terminals", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "unknown_tool",
@@ -737,7 +721,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("stamps attribution on the aborted pre-execution gate error terminal", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const controller = new AbortController();
     controller.abort();
 
@@ -757,7 +741,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("records raw argument size and redacted input on success", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const rawInput = { path: "README.md", token: "t-1" };
 
@@ -777,7 +761,7 @@ describe("ToolExecutor audit terminals", () => {
   test("records raw argument size and redacted input on error", async () => {
     toolThrow = new Error("boom");
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const rawInput = { path: "README.md", api_key: "k-1" };
 
@@ -800,7 +784,7 @@ describe("ToolExecutor audit terminals", () => {
       'Your invite: <cadet-sensitive-output kind="invite_code" value="SECRET-CODE-123" /> use SECRET-CODE-123';
     fakeToolResult = { content: rawContent, isError: false };
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute("file_read", { path: "a" }, makeContext());
 
@@ -816,7 +800,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("stamps resultBytes for non-sensitive results too (raw equals emitted content)", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute("file_read", { path: "a" }, makeContext());
 
@@ -826,7 +810,7 @@ describe("ToolExecutor audit terminals", () => {
   });
 
   test("executes a skill tool whose manifest declares a sandbox target", async () => {
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "skill_sandbox_tool",
@@ -852,7 +836,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerRisk = "low";
     promptDecision = "allow";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "bash",
@@ -871,7 +855,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerReason = "allowed";
     checkerRisk = "low";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute(
       "file_read",
@@ -893,7 +877,7 @@ describe("ToolExecutor audit terminals", () => {
     checkerRisk = "low";
     promptDecision = "allow";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     const result = await executor.execute(
       "file_edit",
@@ -918,7 +902,7 @@ describe("ToolExecutor audit terminals", () => {
 
   test("a gate-denied call records the classified risk, not a placeholder", async () => {
     checkerRisk = "high";
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     // Verification control-plane paths are guardian-only; an unknown actor is
     // denied by the gate before any permission check.
@@ -935,7 +919,7 @@ describe("ToolExecutor audit terminals", () => {
 
   test("a gate-errored call records the classified risk", async () => {
     checkerRisk = "medium";
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     await executor.execute("unknown_tool", { test: true }, makeContext());
 
@@ -960,7 +944,7 @@ describe("ToolExecutor audit terminals", () => {
         expiresAt: Date.now() + 60000,
       }).ok,
     ).toBe(true);
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     // A sensitive tool from an unknown actor routes through the scoped-grant
     // consume; a consumed grant skips the permission check entirely, so this
@@ -982,7 +966,7 @@ describe("ToolExecutor audit terminals", () => {
 
   test("a call whose classification never completes records 'unclassified', not 'low'", async () => {
     classifyThrow = new Error("gateway unreachable");
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
 
     // Gate error path: the row says the risk was never assessed.
     await executor.execute("unknown_tool", { test: true }, makeContext());
@@ -1000,13 +984,13 @@ describe("ToolExecutor audit terminals", () => {
     expect(result.isError).toBe(true);
     expect(executions()).toHaveLength(0);
     expect(errors()).toHaveLength(1);
-    expect(errors()[0].result).toContain("gateway unreachable");
+    expect(errors()[0].result).toContain("gateway is unreachable");
     expect(errors()[0].riskLevel).toBe("unclassified");
   });
 
   test("a call aborted before it starts records 'unclassified' on its cancelled row", async () => {
     checkerRisk = "high";
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const controller = new AbortController();
     controller.abort();
 
@@ -1036,7 +1020,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1061,7 +1045,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     await executor.execute(
       "host_bash",
       { command: "echo hello" },
@@ -1085,7 +1069,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1108,7 +1092,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1136,7 +1120,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1155,7 +1139,7 @@ describe("cloud-hosted bash auto-approval", () => {
     checkerDecision = "deny";
     checkerReason = "Explicitly denied";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "rm -rf /" },
@@ -1182,7 +1166,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     const result = await executor.execute(
       "bash",
       { command: "rm -rf /tmp/stuff" },
@@ -1207,7 +1191,7 @@ describe("cloud-hosted bash auto-approval", () => {
       return { decision: "allow" };
     });
 
-    const executor = new ToolExecutor(trackingPrompter);
+    const executor = makeExecutor(trackingPrompter);
     await executor.execute(
       "file_write",
       { path: "/tmp/test.txt", content: "hello" },
@@ -1265,7 +1249,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1293,7 +1277,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     gateway.on("resolve_channel_permission_threshold", {
       resolved: { threshold: "none", scope: "channel" },
     });
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1319,7 +1303,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1339,7 +1323,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1354,7 +1338,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "gmail_archive",
       { query: "in:inbox", confidence: 0.92 },
@@ -1369,7 +1353,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "gmail_send_draft",
       { draft_id: "draft-123", confidence: 0.99 },
@@ -1389,7 +1373,7 @@ describe("requireFreshApproval: non-interactive guardian denial", () => {
     checkerDecision = "prompt";
     checkerReason = "Needs approval";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const result = await executor.execute(
       "bash",
       { command: "echo hello" },
@@ -1414,7 +1398,7 @@ describe("requireFreshApproval: context flag propagation", () => {
     checkerDecision = "allow";
     checkerReason = "Matched trust rule";
 
-    const executor = new ToolExecutor(makePrompter());
+    const executor = makeExecutor(makePrompter());
     const ctx = makeApprovalContext();
     await executor.execute("bash", { command: "echo hello" }, ctx);
 
@@ -1451,7 +1435,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // A grant of `bash` would normally auto-allow (mocked check() returns
     // allow); requireFreshApproval promotes it to an interactive prompt.
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1470,7 +1454,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     async (threshold) => {
       setThreshold(threshold);
       const state = { prompted: false };
-      const executor = new ToolExecutor(trackingPrompter(state));
+      const executor = makeExecutor(trackingPrompter(state));
       const ctx = makeApprovalContext();
 
       const result = await executor.execute(
@@ -1490,7 +1474,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // requireFreshApproval promotion is skipped — the grant auto-allows.
     setThreshold("high");
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1513,7 +1497,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     checkerReason = "blocked by rule";
     setThreshold("high");
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1531,7 +1515,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     checkerReason = "blocked by rule";
     setThreshold("medium");
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1548,7 +1532,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // No requireFreshApproval means the allow stands untouched at any posture.
     setThreshold("medium");
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1564,7 +1548,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("run_workflow granting host functions prompts at launch", async () => {
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1582,7 +1566,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("read-only run_workflow launches silently (no fresh approval, no prompt)", async () => {
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1598,7 +1582,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("workflow-mode schedule_create granting side-effecting tools prompts at creation", async () => {
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1619,7 +1603,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("workflow-mode schedule_create granting host functions prompts at creation", async () => {
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1639,7 +1623,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
 
   test("workflow-mode schedule_create with a read-only manifest stays silent", async () => {
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     const result = await executor.execute(
@@ -1662,7 +1646,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
     // The capabilities field is workflow-mode only; an execute-mode schedule
     // must not be promoted to a fresh approval by a stray capabilities object.
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1688,7 +1672,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
       conversationId: "conversation-1",
     });
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1704,7 +1688,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("manage_workflows resume of a read-only run stays silent", async () => {
     seedWorkflow({ capabilities: {}, conversationId: "conversation-1" });
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1725,7 +1709,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
       conversationId: "conversation-1",
     });
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1741,7 +1725,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
   test("manage_workflows resume of an unknown run does not gate (run not found)", async () => {
     getDb().delete(workflowRuns).run();
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext();
 
     await executor.execute(
@@ -1763,7 +1747,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
       conversationId: "other-conversation",
     });
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext({
       trustClass: "trusted_contact",
       conversationId: "conversation-1",
@@ -1785,7 +1769,7 @@ describe("requireFreshApproval: workflow capability grants", () => {
       conversationId: "conversation-1",
     });
     const state = { prompted: false };
-    const executor = new ToolExecutor(trackingPrompter(state));
+    const executor = makeExecutor(trackingPrompter(state));
     const ctx = makeApprovalContext({
       trustClass: "trusted_contact",
       conversationId: "conversation-1",
@@ -1803,37 +1787,31 @@ describe("requireFreshApproval: workflow capability grants", () => {
 });
 
 describe("Tool policy and execution gates", () => {
-  beforeAll(() => {
-    mock.module("../permissions/checker.js", () => ({
-      isDynamicSkillLoadInvocation: () => false,
-      classifyRisk: async () => ({
-        level: classificationOverride?.riskLevel ?? "low",
-        reason: classificationOverride?.reason,
-        scopeOptions: classificationOverride?.scopeOptions ?? [],
-        allowlistOptions: classificationOverride?.allowlistOptions,
-        directoryScopeOptions: classificationOverride?.directoryScopeOptions,
-        matchType: classificationOverride?.matchType ?? "unknown",
-      }),
-      check: async (
+  beforeEach(() => {
+    gateway.on("classify_risk", () => ({
+      risk: classificationOverride?.riskLevel ?? "low",
+      reason: classificationOverride?.reason ?? "",
+      scopeOptions: classificationOverride?.scopeOptions ?? [],
+      allowlistOptions: classificationOverride?.allowlistOptions,
+      directoryScopeOptions: classificationOverride?.directoryScopeOptions,
+      matchType: classificationOverride?.matchType ?? "registry",
+    }));
+  });
+  function makeExecutor(prompter: PermissionPrompter) {
+    const executor = new ToolExecutor(prompter);
+    Object.assign(executor["permissionChecker"], {
+      evaluatePolicy: async (
         toolName: string,
         input: Record<string, unknown>,
         workingDir: string,
         policyContext?: PolicyContext,
       ) => {
         lastCheckArgs = { toolName, input, workingDir, policyContext };
-        if (checkFnOverride) {
-          return checkFnOverride(toolName, input, workingDir, policyContext);
-        }
-        if (checkResultOverride) {
-          return checkResultOverride;
-        }
-        return { decision: "allow", reason: "allowed" };
+        return checkResultOverride ?? { decision: "allow", reason: "allowed" };
       },
-      generateScopeOptions: () =>
-        scopeOptionsOverride ?? [{ label: "/tmp", scope: "/tmp" }],
-    }));
-  });
-
+    });
+    return executor;
+  }
   /** Captured arguments from the last check() call, for assertion in tests. */
   let lastCheckArgs:
     | {
@@ -1846,19 +1824,6 @@ describe("Tool policy and execution gates", () => {
 
   /** Override the check() result for tests that need to trigger prompting. */
   let checkResultOverride: { decision: string; reason: string } | undefined;
-
-  /** Function override for check() — when set, takes precedence over the static override. */
-  let checkFnOverride:
-    | ((
-        toolName: string,
-        input: Record<string, unknown>,
-        workingDir: string,
-        policyContext?: PolicyContext,
-      ) => Promise<{ decision: string; reason: string }>)
-    | undefined;
-
-  /** Override for generateScopeOptions — when set, returns this value instead of the default. */
-  let scopeOptionsOverride: ScopeOption[] | undefined;
 
   /**
    * Override for the classification `classifyRisk` returns; when unset the
@@ -1900,12 +1865,12 @@ describe("Tool policy and execution gates", () => {
     beforeEach(() => {
       lastCheckArgs = undefined;
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
     });
 
     test("executes normally when allowedToolNames is not set", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -1916,7 +1881,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("executes normally when tool is in the allowed set", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["file_read", "file_write", "bash"]);
       const result = await executor.execute(
         "file_read",
@@ -1928,7 +1893,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("canonicalizes app-builder create_app alias before active-tool gating", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["app_create"]);
       const result = await executor.execute(
         "create_app",
@@ -1941,7 +1906,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("canonicalizes legacy computer_use_press_key alias before active-tool gating", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["computer_use_key"]);
       const result = await executor.execute(
         "computer_use_press_key",
@@ -1963,7 +1928,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("lowercases legacy computer_use_press_key key-only input", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["computer_use_key"]);
       const result = await executor.execute(
         "computer_use_press_key",
@@ -1983,7 +1948,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("preserves exact active create_app tool before applying compatibility aliases", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       registerTool(testTool("create_app"));
       const allowed = new Set(["create_app", "app_create"]);
       const result = await executor.execute(
@@ -1997,7 +1962,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("blocks execution when tool is NOT in the allowed set", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["file_read", "bash"]);
       const result = await executor.execute(
         "file_write",
@@ -2009,7 +1974,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("error message includes the blocked tool name and the active set", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["bash"]);
       const result = await executor.execute(
         "file_edit",
@@ -2023,7 +1988,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("empty allowed set blocks all tools", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set<string>();
       const result = await executor.execute(
         "file_read",
@@ -2039,7 +2004,7 @@ describe("Tool policy and execution gates", () => {
       // Surfacing every globally registered tool would leak tools active in
       // other sessions and misdirect the model to tools it cannot invoke.
       registerSkillTools("secret", [testTool("secret_skill_tool")]);
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["file_read", "file_write"]);
       const result = await executor.execute(
         "unknown_tool",
@@ -2058,7 +2023,7 @@ describe("Tool policy and execution gates", () => {
       // hit the "not currently active. Load the skill that provides this tool
       // first." gate, which sent the model chasing a nonexistent skill. The
       // registry-lookup gate runs first now so the model sees the real list.
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const allowed = new Set(["file_read"]);
       const result = await executor.execute(
         "unknown_tool",
@@ -2071,7 +2036,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test("inactive skill tool names the owning skill in the load hint", async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       registerSkillTools("my-skill", [testTool("skill_tool_x", "sandbox")]);
       const allowed = new Set(["file_read"]);
       const result = await executor.execute(
@@ -2090,14 +2055,14 @@ describe("Tool policy and execution gates", () => {
     beforeEach(() => {
       lastCheckArgs = undefined;
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
     });
 
     test("passes PolicyContext with executionTarget for skill-origin tools", async () => {
       registerSkillTools("my-skill-123", [testTool("skill_tool", "sandbox")]);
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "skill_tool",
         { action: "run" },
@@ -2126,7 +2091,7 @@ describe("Tool policy and execution gates", () => {
     test("passes undefined policyContext for core tools (no origin)", async () => {
       // Default getTool returns core tools with no origin field
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "test.txt" },
@@ -2146,7 +2111,7 @@ describe("Tool policy and execution gates", () => {
     });
 
     test('passes undefined policyContext for tools with origin "core"', async () => {
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "test.txt" },
@@ -2168,7 +2133,7 @@ describe("Tool policy and execution gates", () => {
     test('includes executionTarget "host" from skill tool metadata', async () => {
       registerSkillTools("host-skill", [testTool("host_skill_tool", "host")]);
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "host_skill_tool",
         { action: "run" },
@@ -2200,7 +2165,7 @@ describe("Tool policy and execution gates", () => {
     beforeEach(() => {
       lastCheckArgs = undefined;
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
       promptCalled = false;
     });
@@ -2219,7 +2184,7 @@ describe("Tool policy and execution gates", () => {
       // check() returns allow (simulating a matched trust rule)
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "bash",
         { command: "echo hello" },
@@ -2237,7 +2202,7 @@ describe("Tool policy and execution gates", () => {
         reason: "Policy denies this tool",
       };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "bash",
         { command: "rm -rf /" },
@@ -2254,7 +2219,7 @@ describe("Tool policy and execution gates", () => {
       // check() returns allow for a read-only tool
       checkResultOverride = { decision: "allow", reason: "Allowed by default" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2269,7 +2234,7 @@ describe("Tool policy and execution gates", () => {
     test("side-effect tool is auto-allowed when forcePromptSideEffects is false", async () => {
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "file_write",
         { path: "test.txt", content: "data" },
@@ -2284,7 +2249,7 @@ describe("Tool policy and execution gates", () => {
     test("side-effect tool is auto-allowed when forcePromptSideEffects is undefined", async () => {
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "file_edit",
         { path: "test.txt", old_string: "a", new_string: "b" },
@@ -2316,7 +2281,7 @@ describe("Tool policy and execution gates", () => {
 
       for (const { name, input } of sideEffectTools) {
         promptCalled = false;
-        const executor = new ToolExecutor(makeTrackingPrompter());
+        const executor = makeExecutor(makeTrackingPrompter());
         const result = await executor.execute(
           name,
           input,
@@ -2340,7 +2305,7 @@ describe("Tool policy and execution gates", () => {
         return { decision: "allow" };
       });
 
-      const executor = new ToolExecutor(countingPrompter);
+      const executor = makeExecutor(countingPrompter);
       const result = await executor.execute(
         "bash",
         { command: "ls" },
@@ -2358,7 +2323,7 @@ describe("Tool policy and execution gates", () => {
     test("schedule_delete forces prompt under forcePromptSideEffects", async () => {
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "schedule_delete",
         { id: "sched-1" },
@@ -2378,7 +2343,7 @@ describe("Tool policy and execution gates", () => {
         reason: "Workspace-scoped low-risk operation auto-allowed",
       };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "file_write",
         { path: "/tmp/project/test.txt", content: "data" },
@@ -2394,7 +2359,7 @@ describe("Tool policy and execution gates", () => {
     test("schedule_create forces prompt under forcePromptSideEffects", async () => {
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "schedule_create",
         {
@@ -2412,7 +2377,7 @@ describe("Tool policy and execution gates", () => {
     test("schedule_list does NOT force prompt under forcePromptSideEffects", async () => {
       checkResultOverride = { decision: "allow", reason: "Matched trust rule" };
 
-      const executor = new ToolExecutor(makeTrackingPrompter());
+      const executor = makeExecutor(makeTrackingPrompter());
       const result = await executor.execute(
         "schedule_list",
         {},
@@ -2428,7 +2393,6 @@ describe("Tool policy and execution gates", () => {
   describe("integration regressions — prompt payload (PR 11)", () => {
     beforeEach(() => {
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
     });
 
     test("shell command prompt payload carries the classifier's ladder and the scope options", async () => {
@@ -2472,7 +2436,7 @@ describe("Tool policy and execution gates", () => {
         },
       );
 
-      const executor = new ToolExecutor(prompter);
+      const executor = makeExecutor(prompter);
       await executor.execute(
         "bash",
         { command: "npm install" },
@@ -2500,7 +2464,7 @@ describe("Tool policy and execution gates", () => {
     beforeEach(() => {
       lastCheckArgs = undefined;
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
     });
 
@@ -2515,7 +2479,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2535,7 +2499,7 @@ describe("Tool policy and execution gates", () => {
       // classificationOverride is unset: the classifier answered low with no
       // reason and no options, which is what a tool with no dedicated classifier
       // (registry default risk) looks like.
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2560,7 +2524,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "bash",
         { command: "rm -rf /" },
@@ -2590,7 +2554,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "bash",
         { command: "npm install lodash" },
@@ -2622,7 +2586,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "/workspace/scratch/out.txt" },
@@ -2646,7 +2610,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2668,7 +2632,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "/tmp/foo.txt" },
@@ -2708,7 +2672,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2746,7 +2710,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2764,7 +2728,7 @@ describe("Tool policy and execution gates", () => {
 
     test("riskAllowlistOptions is undefined when the classifier produced none", async () => {
       // classificationOverride is unset: no allowlist options on the answer.
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "README.md" },
@@ -2795,7 +2759,7 @@ describe("Tool policy and execution gates", () => {
         matchType: "registry",
       };
 
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         { path: "anything" },
@@ -2847,7 +2811,7 @@ describe("Tool policy and execution gates", () => {
   describe("ToolExecutor thrown-value rendering", () => {
     beforeEach(() => {
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
     });
 
@@ -2862,7 +2826,7 @@ describe("Tool policy and execution gates", () => {
 
     test("a tagged AbortReason renders as a cancellation, not [object Object]", async () => {
       throwingTool("web_search", createAbortReason("user_cancel", "test"));
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute("web_search", {}, makeContext());
 
       expect(result.isError).toBe(true);
@@ -2878,7 +2842,7 @@ describe("Tool policy and execution gates", () => {
         reason: createAbortReason("preempted_by_new_message", "test"),
       });
       throwingTool("web_search", err);
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute("web_search", {}, makeContext());
 
       expect(result.isError).toBe(true);
@@ -2889,7 +2853,7 @@ describe("Tool policy and execution gates", () => {
 
     test("a thrown plain object renders as JSON, not [object Object]", async () => {
       throwingTool("web_search", { status: 429, error: "rate_limited" });
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute("web_search", {}, makeContext());
 
       expect(result.isError).toBe(true);
@@ -2899,7 +2863,7 @@ describe("Tool policy and execution gates", () => {
 
     test("a thrown string passes through unchanged", async () => {
       throwingTool("web_search", "boom");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute("web_search", {}, makeContext());
 
       expect(result.isError).toBe(true);
@@ -2910,7 +2874,7 @@ describe("Tool policy and execution gates", () => {
   describe("ToolExecutor input-schema validation gate", () => {
     beforeEach(() => {
       checkResultOverride = undefined;
-      checkFnOverride = undefined;
+
       classificationOverride = undefined;
     });
 
@@ -2941,7 +2905,7 @@ describe("Tool policy and execution gates", () => {
 
     test("malformed input for a built-in tool returns a clean error without executing", async () => {
       const probe = ownedTool("file_write", "default");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_write",
         { path: 42, content: "hello" },
@@ -2956,7 +2920,7 @@ describe("Tool policy and execution gates", () => {
 
     test("valid input executes with catch-recovered data, unknown keys intact", async () => {
       const probe = ownedTool("file_read", "default");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_read",
         {
@@ -2976,7 +2940,7 @@ describe("Tool policy and execution gates", () => {
 
     test("a non-default owner shadowing a registered name skips registry validation", async () => {
       const probe = ownedTool("file_write", "workspace");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_write",
         { path: 42 },
@@ -2989,7 +2953,7 @@ describe("Tool policy and execution gates", () => {
 
     test("a built-in tool with no registered schema executes unchanged", async () => {
       const probe = ownedTool("web_search", "default");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "web_search",
         { query: 42 },
@@ -3006,7 +2970,7 @@ describe("Tool policy and execution gates", () => {
       // must short-circuit BEFORE that point — the validation error proves the
       // call never reached grant consumption or guardian escalation.
       const probe = ownedTool("file_write", "default");
-      const executor = new ToolExecutor(makePrompter());
+      const executor = makeExecutor(makePrompter());
       const result = await executor.execute(
         "file_write",
         { path: 42 },

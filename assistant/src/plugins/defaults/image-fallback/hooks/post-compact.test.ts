@@ -22,7 +22,7 @@ const postCompact = (await import("./post-compact.js")).default;
 
 describe("image-fallback post-compact hook", () => {
   test("is a no-op when the compacted turn's model supports vision", async () => {
-    fixture.visionProfiles = new Set(["text-only"]); // active profile supports vision
+    fixture.configure({ visionProfiles: new Set(["text-only"]) }); // active profile supports vision
     const history = [imageMsg("retained")];
     const ctx = makeCompactCtx({ history });
     await postCompact(ctx);
@@ -75,7 +75,7 @@ describe("image-fallback post-compact hook", () => {
         return sendMessageResponse;
       },
     };
-    fixture.provider = trackingProvider;
+    fixture.configure({ provider: trackingProvider });
 
     // The image is captioned once at ingestion (turn-start sweep)...
     const ctx1 = makeCtx({ latestMessages: [imageMsg("compacted-image")] });
@@ -91,7 +91,7 @@ describe("image-fallback post-compact hook", () => {
   });
 
   test("uses fail-open placeholder when no vision profile is configured", async () => {
-    fixture.visionProfiles = new Set<string>(); // no vision profiles
+    fixture.configure({ visionProfiles: new Set<string>() }); // no vision profiles
     const ctx = makeCompactCtx({ history: [imageMsg("retained")] });
     await postCompact(ctx);
     expect(ctx.history[0].content[0].type).toBe("text");

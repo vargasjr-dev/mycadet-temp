@@ -83,17 +83,19 @@ function makeStopCtx(): StopContext {
 beforeEach(() => {
   resetVisionRecoveryStoreForTests();
 
-  fixture.profiles = [
-    {
-      key: "vision-profile",
-      label: "Vision profile",
-      description: null,
-      isActive: false,
-      isDisabled: false,
-      isMix: false,
-    },
-  ];
-  fixture.visionProfiles = new Set(["vision-profile"]);
+  fixture.configure({
+    profiles: [
+      {
+        key: "vision-profile",
+        label: "Vision profile",
+        description: null,
+        isActive: false,
+        isDisabled: false,
+        isMix: false,
+      },
+    ],
+  });
+  fixture.configure({ visionProfiles: new Set(["vision-profile"]) });
 });
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -187,8 +189,8 @@ describe("image-fallback post-model-call vision recovery", () => {
   });
 
   test("substitutes a fail-open placeholder when no vision profile exists", async () => {
-    fixture.profiles = [];
-    fixture.visionProfiles = new Set();
+    fixture.configure({ profiles: [] });
+    fixture.configure({ visionProfiles: new Set() });
     const messages = [userMessage(makeImage())];
     const ctx = makeCtx({ messages, error: new Error(VISION_ERROR_MESSAGE) });
 

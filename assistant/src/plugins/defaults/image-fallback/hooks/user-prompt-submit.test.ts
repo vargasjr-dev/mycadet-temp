@@ -21,7 +21,7 @@ const { CAPTION_TIMEOUT_MS } = await import("../src/vision-caption.js");
 
 describe("image-fallback user-prompt-submit hook", () => {
   test("is a no-op when the active model supports vision", async () => {
-    fixture.visionProfiles = new Set(["text-only"]); // active profile supports vision
+    fixture.configure({ visionProfiles: new Set(["text-only"]) }); // active profile supports vision
     const messages = [imageMsg()];
     const ctx = makeCtx({ latestMessages: messages });
     await userPromptSubmit(ctx);
@@ -29,7 +29,7 @@ describe("image-fallback user-prompt-submit hook", () => {
   });
 
   test("uses the model id fallback when no named profile exists", async () => {
-    fixture.profiles = [];
+    fixture.configure({ profiles: [] });
     const messages = [imageMsg()];
     const ctx = makeCtx({
       latestMessages: messages,
@@ -40,12 +40,11 @@ describe("image-fallback user-prompt-submit hook", () => {
   });
 
   test("leaves images alone when the profileless model id supports vision", async () => {
-    fixture.profiles = [];
-    fixture.visionModels = new Set(["vision-model"]);
+    fixture.configure({ profiles: [] });
     const messages = [imageMsg()];
     const ctx = makeCtx({
       latestMessages: messages,
-      modelProfileKey: "vision-model",
+      modelProfileKey: "claude-sonnet-4-6",
     });
     await userPromptSubmit(ctx);
     expect(ctx.latestMessages[0].content[0].type).toBe("image");
@@ -121,7 +120,7 @@ describe("image-fallback user-prompt-submit hook", () => {
   });
 
   test("uses fail-open placeholder when no vision profile is configured", async () => {
-    fixture.visionProfiles = new Set<string>(); // no vision profiles
+    fixture.configure({ visionProfiles: new Set<string>() }); // no vision profiles
     const messages = [imageMsg()];
     const ctx = makeCtx({ latestMessages: messages });
     await userPromptSubmit(ctx);
@@ -132,7 +131,7 @@ describe("image-fallback user-prompt-submit hook", () => {
   });
 
   test("uses fail-open placeholder when provider resolution returns null", async () => {
-    fixture.provider = null;
+    fixture.configure({ provider: null });
     const messages = [imageMsg()];
     const ctx = makeCtx({ latestMessages: messages });
     await userPromptSubmit(ctx);
@@ -163,7 +162,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         throw new DOMException("The operation timed out", "TimeoutError");
       },
     };
-    fixture.provider = timeoutProvider;
+    fixture.configure({ provider: timeoutProvider });
 
     // AND a turn that submits an image to a text-only model
     const messages = [imageMsg()];
@@ -187,7 +186,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         throw new DOMException("This operation was aborted", "AbortError");
       },
     };
-    fixture.provider = abortProvider;
+    fixture.configure({ provider: abortProvider });
 
     const ctx = makeCtx({ latestMessages: [imageMsg()] });
     await userPromptSubmit(ctx);
@@ -203,7 +202,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         throw new Error("upstream 500");
       },
     };
-    fixture.provider = failingProvider;
+    fixture.configure({ provider: failingProvider });
 
     const ctx = makeCtx({ latestMessages: [imageMsg()] });
     await userPromptSubmit(ctx);
@@ -225,7 +224,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         return sendMessageResponse;
       },
     };
-    fixture.provider = timeoutThenOk;
+    fixture.configure({ provider: timeoutThenOk });
 
     const ctx1 = makeCtx({ latestMessages: [imageMsg("timeout-then-ok")] });
     await userPromptSubmit(ctx1);
@@ -254,7 +253,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         return sendMessageResponse;
       },
     };
-    fixture.provider = trackingProvider;
+    fixture.configure({ provider: trackingProvider });
 
     await userPromptSubmit(makeCtx({ latestMessages: [imageMsg()] }));
     expect(seenSignal).toBeDefined();
@@ -275,7 +274,7 @@ describe("image-fallback user-prompt-submit hook", () => {
         return new Promise(() => {});
       },
     };
-    fixture.provider = hungProvider;
+    fixture.configure({ provider: hungProvider });
 
     const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
     const timeoutSpy = mock((ms: number) => {
@@ -307,7 +306,7 @@ describe("image-fallback user-prompt-submit hook", () => {
       },
     };
     // Override the mock to track calls.
-    fixture.provider = trackingProvider;
+    fixture.configure({ provider: trackingProvider });
 
     const messages1 = [imageMsg("same-data")];
     const ctx1 = makeCtx({ latestMessages: messages1 });
@@ -368,7 +367,7 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN a workspace with no vision-capable profile to caption with
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a turn that submits prose plus an image
     const submitted: Message = {
@@ -393,7 +392,7 @@ describe("image-fallback dropped-image notice", () => {
     expect(fixture.persistedCards[0].text).toBe(
       "The image you attached was not sent to the model: no vision-capable model is configured to describe it. Configure one to use images in this conversation.",
     );
-    expect(fixture.persistedCards[0].metadata).toEqual({
+    expect(fixture.persistedCards[0].metadata).toMatchObject({
       plugin: "image-fallback",
       droppedImageCount: 1,
     });
@@ -406,7 +405,7 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN no vision-capable profile
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a turn that submits two images
     const submitted: Message = {
@@ -434,7 +433,7 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN no vision-capable profile
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a submitted message carrying an image
     const submitted: Message = {
@@ -490,7 +489,7 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN no vision-capable profile
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a history whose earlier turn holds a raw image, with this turn
     // submitting text only
@@ -516,7 +515,7 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN no vision-capable profile
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a submitted message carrying a tool result with a screenshot
     const ctx = makeCtx({
@@ -543,10 +542,10 @@ describe("image-fallback dropped-image notice", () => {
      */
 
     // GIVEN no vision-capable profile
-    fixture.visionProfiles = new Set<string>();
+    fixture.configure({ visionProfiles: new Set<string>() });
 
     // AND a transcript that rejects the card write
-    fixture.cardPersistenceFails = true;
+    fixture.removeConversation();
     const ctx = makeCtx({ latestMessages: [imageMsg("dropped")] });
 
     // WHEN the turn starts
