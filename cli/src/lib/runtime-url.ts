@@ -1,9 +1,9 @@
-import { isCloudEntry } from "@mycadet/local-mode/contract";
+import { isCloudEntry } from "@mycadet/operator/contract";
 import { hostname } from "node:os";
 
 import { getLocalLanIPv4 } from "./lan-ip.js";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 /**
  * Resolve the URL for a generic runtime endpoint under `/v1/<subpath>`,

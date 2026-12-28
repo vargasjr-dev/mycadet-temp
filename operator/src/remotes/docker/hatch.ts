@@ -517,8 +517,8 @@ function resolveDockerHatchMode(opts: {
  * source tree; the pull path never needs one.
  */
 function findRepoRoot(): string | null {
-  // cli/src/lib/ -> repo root (works when running from source via bun)
-  const sourceTreeRoot = join(import.meta.dir, "..", "..", "..");
+  // operator/src/remotes/docker -> repo root
+  const sourceTreeRoot = join(import.meta.dir, "..", "..", "..", "..");
   if (existsSync(join(sourceTreeRoot, "assistant", "Dockerfile"))) {
     return sourceTreeRoot;
   }

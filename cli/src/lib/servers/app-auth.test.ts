@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveConfigDir } from "@mycadet/local-mode";
+import { resolveConfigDir } from "@mycadet/operator";
 import {
   appAuthSettings,
   createAppAuthorizer,

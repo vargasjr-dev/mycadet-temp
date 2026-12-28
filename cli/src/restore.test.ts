@@ -1,4 +1,4 @@
-import { resolveLockfilePath } from "@mycadet/local-mode";
+import { resolveLockfilePath } from "@mycadet/operator";
 import {
   afterAll,
   afterEach,
@@ -25,7 +25,7 @@ import {
 } from "./__tests__/helpers/lockfile-entry.js";
 
 // The recovery/extraction mechanics live in the package now
-// (packages/local-mode operations/restore + remotes/local/restore) and are
+// (operator operations/restore + remotes/local/restore) and are
 // covered there. This file keeps the command's UX contract: usage text and
 // the error taxonomy.
 

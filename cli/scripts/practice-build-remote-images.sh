@@ -2,7 +2,7 @@
 # practice-build-remote-images.sh — build every remote sandbox image locally.
 #
 # Discovers each remote's Dockerfile
-# (packages/local-mode/src/remotes/*/Dockerfile), stages its build context
+# (operator/src/remotes/*/Dockerfile), stages its build context
 # through the CLI's own staging code — the exact bytes
 # `cadet hatch --remote <name>` uploads — and docker builds it.
 #
@@ -22,7 +22,7 @@ published=$(npm view mycadet version)
 echo "Practice-building remote images against published mycadet@${published}"
 
 shopt -s nullglob
-dockerfiles=(packages/local-mode/src/remotes/*/Dockerfile)
+dockerfiles=(operator/src/remotes/*/Dockerfile)
 [ ${#dockerfiles[@]} -gt 0 ] || { echo "::error::no remote Dockerfiles found"; exit 1; }
 
 for dockerfile in "${dockerfiles[@]}"; do

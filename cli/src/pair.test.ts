@@ -33,7 +33,7 @@ const mintCalls: Array<{ command: string; args: readonly string[] }> = [];
 // config, so the mint carries no url argument; the mock echoes the base the
 // test seeded there.
 let mintReplyBase = "";
-const actualLocalMode = await import("@mycadet/local-mode");
+const actualLocalMode = await import("@mycadet/operator");
 const mockMint = (entry: { assistantId: string }): Promise<string> => {
   mintCalls.push({
     command: "gateway",
@@ -60,7 +60,7 @@ const execViaTerminalSessionMock = mock(
     exitCode: 0,
   }),
 );
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...actualLocalMode,
   pairLocal: mockMint,
   pairDocker: mockMint,

@@ -7,13 +7,13 @@ import {
   checkHealth,
   resolveConfigDir,
   setLocalSourceRoot,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 import { buildCadetProgram } from "./program";
 import { client } from "./commands/client";
 import { red } from "./lib/color";
 import { setActiveAssistant } from "./lib/assistant-config";
-import { findAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
 
 // Report where the source tree lives for local file resolution. Compiled
 // or bundled hosts have a virtual import.meta.dir that is not on disk —

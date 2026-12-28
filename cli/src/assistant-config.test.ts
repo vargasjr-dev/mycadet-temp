@@ -29,7 +29,7 @@ import {
   loadAllAssistants,
   removeLockfileAssistant,
   saveLockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 afterAll(() => {
   if (prevConfigHome === undefined) {

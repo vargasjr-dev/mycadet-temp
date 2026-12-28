@@ -1,11 +1,12 @@
 {
-  "name": "@mycadet/local-mode",
+  "name": "@mycadet/operator",
   "version": "0.0.1",
   "private": true,
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./cloud": "./src/cloud.ts",
     "./contract": "./src/lockfile-contract.ts",
     "./environment": "./src/environment.ts",
     "./teleport-backup-policy": "./src/teleport-backup-policy.ts",

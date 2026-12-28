@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getCloudBaseUrl } from "@mycadet/shared";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import {
   authHeadersForKnownOrganization,
   cliCommand,
@@ -10,11 +10,11 @@ import {
   loadGuardianToken,
   loopbackSafeFetch,
   readCloudToken,
-} from "@mycadet/local-mode";
-import { isCloudEntry } from "@mycadet/local-mode/contract";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { isCloudEntry } from "@mycadet/operator/contract";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
-import { leaseGuardianToken } from "@mycadet/local-mode";
+import { leaseGuardianToken } from "@mycadet/operator";
 
 // Renew a cached guardian token that is about to lapse instead of starting
 // a long export on it.

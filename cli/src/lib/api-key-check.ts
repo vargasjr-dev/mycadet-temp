@@ -1,4 +1,4 @@
-import { LLM_PROVIDER_ENV_VAR_NAMES } from "@mycadet/local-mode";
+import { LLM_PROVIDER_ENV_VAR_NAMES } from "@mycadet/operator";
 
 export interface ApiKeyCheckResult {
   hasKey: boolean;

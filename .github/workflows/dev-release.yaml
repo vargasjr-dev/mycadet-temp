@@ -236,7 +236,7 @@ jobs:
         run: bun run test
         working-directory: credential-executor
 
-  ci-local-mode:
+  ci-operator:
     needs: authorize-dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -250,16 +250,16 @@ jobs:
           bun-version: "1.3.11"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile --filter=@mycadet/local-mode
-        working-directory: packages/local-mode
+        run: bun install --frozen-lockfile --filter=@mycadet/operator
+        working-directory: operator
 
       - name: Typecheck
         run: bun run typecheck
-        working-directory: packages/local-mode
+        working-directory: operator
 
       - name: Test
         run: bun run test
-        working-directory: packages/local-mode
+        working-directory: operator
 
   ci-cli:
     needs: authorize-dispatch

@@ -3,7 +3,7 @@ import {
   findAssistant,
   getActiveAssistant,
   getAssistantDisplayName,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { setActiveAssistant } from "../lib/assistant-config.js";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 

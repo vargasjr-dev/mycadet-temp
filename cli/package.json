@@ -29,7 +29,7 @@
     "@mycadet/assistant-api": "workspace:*",
     "@mycadet/avatar-manifest": "workspace:*",
     "@mycadet/ipc-server-utils": "workspace:*",
-    "@mycadet/local-mode": "workspace:*",
+    "@mycadet/operator": "workspace:*",
     "@mycadet/service-contracts": "workspace:*",
     "@mycadet/shared": "workspace:*",
     "chalk": "5.6.2",
@@ -45,7 +45,7 @@
     "@mycadet/assistant-api",
     "@mycadet/avatar-manifest",
     "@mycadet/ipc-server-utils",
-    "@mycadet/local-mode",
+    "@mycadet/operator",
     "@mycadet/shared",
     "@mycadet/service-contracts"
   ],

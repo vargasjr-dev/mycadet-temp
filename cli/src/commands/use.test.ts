@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { getActiveAssistant } from "@mycadet/local-mode";
+import { getActiveAssistant } from "@mycadet/operator";
 import { join } from "node:path";
 
 import { setActiveAssistant } from "../lib/assistant-config.js";

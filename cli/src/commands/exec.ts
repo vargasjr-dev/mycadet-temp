@@ -3,11 +3,11 @@ import {
   DEFAULT_EXEC_TIMEOUT,
   execCommand,
   type ServiceName,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 import { red } from "../lib/color";
 
-import { findAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
 
 const SERVICE_ALIASES: Record<string, ServiceName> = {
   assistant: "assistant",

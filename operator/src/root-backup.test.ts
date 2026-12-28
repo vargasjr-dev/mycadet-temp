@@ -25,7 +25,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tar from "tar";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 import {
   createRootBackup,
   initializeRootArchive,
@@ -39,8 +39,8 @@ import {
 import { STATE_ROOTS } from "./state-roots";
 import { getBackupsDir } from "./backup-ops";
 import * as localCapture from "./remotes/local/capture";
-import * as localMode from "@mycadet/local-mode";
-import { mockCommands } from "../../../cli/src/__tests__/commands-mock.js";
+import * as localMode from "@mycadet/operator";
+import { mockCommands } from "../../cli/src/__tests__/commands-mock.js";
 
 // The backup/restore lifecycle constructs its own storage and sleep now, so
 // the tests simulate service state through the real seams: the storage
@@ -63,13 +63,13 @@ const sleepMock = spyOn(localMode, "sleepAssistant");
 const wakeMock = mock(async (_entry: { assistantId: string }) => ({
   ok: true as const,
 }));
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...localMode,
   wakeAssistant: wakeMock,
 }));
 
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => localMode);
+  mock.module("@mycadet/operator", () => localMode);
 });
 
 let running: boolean | undefined;

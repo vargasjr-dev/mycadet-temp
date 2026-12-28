@@ -10,7 +10,7 @@ import {
   ngrokOnlineEndpoint,
   staleTrackedNgrokAgent,
 } from "./ngrok.js";
-import type { TunnelProcessRecord } from "@mycadet/local-mode/contract";
+import type { TunnelProcessRecord } from "@mycadet/operator/contract";
 
 describe("buildNgrokSpawnArgs", () => {
   test("spawns a plain http agent against the loopback edge", () => {

@@ -10,7 +10,7 @@ import {
   wakeAssistant,
   type MachineMutationResult,
   type MachinePlanChange,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 /**
  * `cadet machine` — the policy surface for host-independent machine settings.

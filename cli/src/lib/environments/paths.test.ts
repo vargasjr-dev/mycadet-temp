@@ -41,7 +41,7 @@ const {
   resolveConfigDir,
   resolveEnvironmentName,
   resolveLockfilePath,
-} = await import("@mycadet/local-mode");
+} = await import("@mycadet/operator");
 const XDG_ENV_VARS = [
   "XDG_DATA_HOME",
   "XDG_CONFIG_HOME",

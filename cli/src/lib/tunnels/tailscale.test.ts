@@ -20,7 +20,7 @@ import {
   type TailscaleCommandResult,
   type TailscaleDeps,
 } from "./tailscale.js";
-import { resolveLockfilePath } from "@mycadet/local-mode";
+import { resolveLockfilePath } from "@mycadet/operator";
 import { snapshotEnv } from "../../__tests__/helpers/env.js";
 
 describe("Tailscale discovery", () => {

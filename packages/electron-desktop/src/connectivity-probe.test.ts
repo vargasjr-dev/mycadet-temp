@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { electronMock } from "../test-setup";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -48,9 +48,9 @@ let mockActive: string | null = null;
 
 // The real entry-to-address mapping, captured before the module is mocked
 // away — one reader of the mapping, and pure over the entry.
-const realLocalMode = await import("@mycadet/local-mode");
+const realLocalMode = await import("@mycadet/operator");
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   // The probe resolves through the consolidated findAssistant; the fake
   // runs the same bare-spelling rule (active, or the sole entry) over the
   // mock registry, and a failed read degrades to no entry at all.

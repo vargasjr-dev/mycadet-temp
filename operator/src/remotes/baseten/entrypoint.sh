@@ -24,7 +24,7 @@
 set -eu
 
 SHIM_DIR=$(bun -e '
-  const { readLockfile, ensureLocalBinShims } = require("@mycadet/local-mode");
+  const { readLockfile, ensureLocalBinShims } = require("@mycadet/operator");
   const entry = readLockfile().assistants.find((a) => a.cloud === "local");
   if (entry) process.stdout.write(ensureLocalBinShims(entry).dir);
 ' 2>/dev/null || true)

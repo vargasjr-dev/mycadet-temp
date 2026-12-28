@@ -7,15 +7,15 @@ const testDir = mkdtempSync(join(tmpdir(), "pair-asleep-test-"));
 const ORIGINAL_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
 process.env.XDG_CONFIG_HOME = testDir;
 
-const actualLocalMode = await import("@mycadet/local-mode");
-mock.module("@mycadet/local-mode", () => ({
+const actualLocalMode = await import("@mycadet/operator");
+mock.module("@mycadet/operator", () => ({
   ...actualLocalMode,
   pairLocal: () => Promise.reject(new Error("gateway exited with code 1")),
 }));
 const { pair } = await import("./commands/pair.js");
 
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => actualLocalMode);
+  mock.module("@mycadet/operator", () => actualLocalMode);
   if (ORIGINAL_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
   else process.env.XDG_CONFIG_HOME = ORIGINAL_CONFIG_HOME;
   rmSync(testDir, { recursive: true, force: true });

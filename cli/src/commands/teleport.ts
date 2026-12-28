@@ -1,6 +1,6 @@
-import { cliCommand, teleportAssistant } from "@mycadet/local-mode";
+import { cliCommand, teleportAssistant } from "@mycadet/operator";
 
-import { findAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
 
 function printHelp(): void {
   console.log(

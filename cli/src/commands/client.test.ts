@@ -20,7 +20,7 @@ const ORIGINAL_XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
 const ORIGINAL_ARGV = [...process.argv];
 
 import { parseArgs } from "./client.js";
-import { saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
 
 // A clearly non-local recorded host so getGatewayUrl yields a remote URL
 // and the test pins that the runtime URL comes from the ENTRY, not flags.

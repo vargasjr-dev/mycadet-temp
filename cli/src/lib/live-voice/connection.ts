@@ -7,10 +7,10 @@ import {
   getAssistantDisplayName,
   loadFreshGuardianToken,
   readCloudToken,
-} from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
-import { isCloudEntry } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
+import { isCloudEntry } from "@mycadet/operator/contract";
 import {
   buildTunnelLiveVoiceUrl,
   mintTunnelWsToken,

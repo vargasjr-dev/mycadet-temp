@@ -8,15 +8,15 @@ import {
 } from "fs";
 import { dirname, join } from "path";
 
-import { readLockfile, withLockfileLock } from "@mycadet/local-mode";
+import { readLockfile, withLockfileLock } from "@mycadet/operator";
 import {
   type AppProcessRecord,
   type Lockfile,
   type LockfileAssistant,
   type TunnelProcessRecord,
-} from "@mycadet/local-mode/contract";
+} from "@mycadet/operator/contract";
 
-import { resolveConfigDir, resolveLockfilePath } from "@mycadet/local-mode";
+import { resolveConfigDir, resolveLockfilePath } from "@mycadet/operator";
 
 /** Either lockfile-root process record, keyed by `RootProcessKind`. */
 export type RootProcessRecord = TunnelProcessRecord | AppProcessRecord;
@@ -97,7 +97,7 @@ export function readRootProcesses(): RootProcessRecords {
   return { tunnel: data.tunnel, app: data.app };
 }
 
-import { loadAllAssistants } from "@mycadet/local-mode";
+import { loadAllAssistants } from "@mycadet/operator";
 
 export function loadLatestAssistant(): LockfileAssistant | null {
   const entries = loadAllAssistants();

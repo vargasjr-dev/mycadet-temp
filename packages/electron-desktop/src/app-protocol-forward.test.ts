@@ -36,11 +36,11 @@ mock.module("electron", () =>
   }),
 );
 
-import * as realLocalMode from "@mycadet/local-mode";
+import * as realLocalMode from "@mycadet/operator";
 
 const forwardOperator = mock(async (): Promise<Response | null> => null);
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   forwardOperatorRequest: forwardOperator,
 }));
@@ -57,7 +57,7 @@ let runtimeWebDist: string | undefined;
 let voicePort: number | undefined;
 let cliInstallDir: string;
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   readLockfile: () => ({ assistants: [] }),
   servedConfigFromLockfile: () => servedConfig,
   servedAssistantFromLockfile: () =>

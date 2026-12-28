@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as localMode from "@mycadet/local-mode";
+import * as localMode from "@mycadet/operator";
 import {
   TAILSCALE_PROVIDER,
   stopTailscaleTunnel,
@@ -17,7 +17,7 @@ import {
 import * as ngrok from "./lib/tunnels/ngrok.js";
 import { tunnel } from "./commands/tunnel.js";
 import { readRootProcesses, stampRootProcess } from "./lib/assistant-config.js";
-import { saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
 
 const originalArgv = process.argv;
 const originalConfig = process.env.XDG_CONFIG_HOME;

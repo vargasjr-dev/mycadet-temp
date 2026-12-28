@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import * as localMode from "@mycadet/local-mode";
-import { consoleLifecycleReporter } from "@mycadet/local-mode";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
-import type { SleepResult } from "@mycadet/local-mode";
+import * as localMode from "@mycadet/operator";
+import { consoleLifecycleReporter } from "@mycadet/operator";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
+import type { SleepResult } from "@mycadet/operator";
 import { restart } from "./restart.js";
 
 const lookup = spyOn(localMode, "findAssistant");

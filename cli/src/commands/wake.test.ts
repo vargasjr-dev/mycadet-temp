@@ -12,9 +12,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import * as localModeModule from "@mycadet/local-mode";
+import * as localModeModule from "@mycadet/operator";
 import * as rootSigningKey from "../lib/root-signing-key.js";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 const realLocalMode = { ...localModeModule };
 const realRootSigningKey = { ...rootSigningKey };
@@ -38,7 +38,7 @@ const wakeAssistantMock = mock<typeof localModeModule.wakeAssistant>(
 const waitForDaemonReadyMock = mock<typeof localModeModule.waitForDaemonReady>(
   async () => true,
 );
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   findAssistant: findAssistantMock,
   saveLockfileAssistant: saveLockfileAssistantMock,
@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => realLocalMode);
+  mock.module("@mycadet/operator", () => realLocalMode);
   mock.module("../lib/root-signing-key.js", () => realRootSigningKey);
 });
 

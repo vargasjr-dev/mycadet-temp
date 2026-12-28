@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { RemoteSchema } from "@mycadet/local-mode/contract";
+import { RemoteSchema } from "@mycadet/operator/contract";
 
 function publicUrl(value: string): boolean {
   if (/[\\\u0000-\u0020]/.test(value) || value.startsWith("//")) {

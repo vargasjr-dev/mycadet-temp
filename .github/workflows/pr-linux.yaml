@@ -14,7 +14,7 @@ on:
   #     - "packages/electron-desktop/**"
   #     - "packages/ipc-contract/**"
   #     - "packages/native-sidecar/**"
-  #     - "packages/local-mode/**"
+  #     - "operator/**"
   #     - "packages/environments/**"
   #     - ".github/workflows/pr-linux.yaml"
   #

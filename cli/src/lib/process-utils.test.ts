@@ -13,7 +13,7 @@ import {
   pathListDelimiter,
   stopProcessByPidFile,
   windowsCommandLineLookupArgs,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { parseRemotePs } from "./process-utils";
 
 test("uses Windows executable suffixes without changing Unix names", () => {

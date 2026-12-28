@@ -26,7 +26,7 @@ mock.module("electron-log/main", () => {
 });
 
 const localModeMocks: Record<string, unknown> = {};
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   readLockfile: (...args: unknown[]) => localModeMocks.readLockfile?.(...args),
   getGatewayUrl: (...args: unknown[]) =>
     localModeMocks.getGatewayUrl?.(...args),

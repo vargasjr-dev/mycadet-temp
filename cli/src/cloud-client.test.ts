@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { readCloudToken } from "@mycadet/local-mode";
+import { readCloudToken } from "@mycadet/operator";
 import { getCloudBaseUrl } from "@mycadet/shared";
 import { mock } from "bun:test";
 

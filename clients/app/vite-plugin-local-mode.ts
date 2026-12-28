@@ -10,7 +10,7 @@ import {
   originIsAllowed,
   hasSameOriginCredentialProof,
   forwardOperatorRequest,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 // The local host's own routes live at the conductor's /v1 shapes: pairing
 // under the gateway's remote-web namespace, device management at the

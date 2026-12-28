@@ -9,7 +9,7 @@ import {
   readRootProcesses,
   stampRootProcess,
 } from "./lib/assistant-config.js";
-import { clearAppProcessRecord } from "@mycadet/local-mode";
+import { clearAppProcessRecord } from "@mycadet/operator";
 
 // Create a temp directory and set XDG_CONFIG_HOME so the real lockfile
 // helpers resolve inside it (the sleep.test.ts fixture pattern).

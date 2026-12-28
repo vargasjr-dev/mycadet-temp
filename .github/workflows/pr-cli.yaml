@@ -6,7 +6,7 @@ on:
     paths:
       - "patches/**"
       - "cli/**"
-      - "packages/local-mode/**"
+      - "operator/**"
       - "packages/environments/**"
       - "packages/avatar-manifest/**"
       - "packages/shared/**"

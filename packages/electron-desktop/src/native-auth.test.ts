@@ -101,7 +101,7 @@ mock.module("./session-token-store", () => ({
   },
   onSessionTokenChange: () => () => undefined,
 }));
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   resolveLocalConfigFromEnv: () => ({ cloudUrl: "https://platform.example" }),
 }));
 

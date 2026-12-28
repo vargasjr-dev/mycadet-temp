@@ -27,7 +27,7 @@ import type { LockfileAssistant } from "../../lockfile-contract";
 // The subprocess-fake harness stays cli-side (its other consumers are the
 // CLI's teleport tests); this docker-flow test is a monorepo-level one and
 // reaches across for it.
-import { mockCommands } from "../../../../../cli/src/__tests__/commands-mock.js";
+import { mockCommands } from "../../../../cli/src/__tests__/commands-mock.js";
 import { dockerResourceNames } from "./common";
 
 // The sleep operation probes the gateway's health itself now — the flow's

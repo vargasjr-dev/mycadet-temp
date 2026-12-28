@@ -4,8 +4,8 @@ import { createInterface } from "readline";
 import { watch } from "fs";
 import { join } from "path";
 
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
-import { findAssistant } from "@mycadet/local-mode";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
+import { findAssistant } from "@mycadet/operator";
 
 import {
   cliCommand,
@@ -13,7 +13,7 @@ import {
   extractHostFromEntry,
   resolveLogDir,
   execOutput,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 // ── Arg parsing ─────────────────────────────────────────────────
 

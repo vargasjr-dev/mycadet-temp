@@ -1,4 +1,4 @@
-import type { LifecycleReporter } from "@mycadet/local-mode";
+import type { LifecycleReporter } from "@mycadet/operator";
 import {
   cliCommand,
   consoleLifecycleReporter,
@@ -6,7 +6,7 @@ import {
   loadAllAssistants,
   parseWaitDuration,
   sleepAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 export const sleep = Object.assign(
   async function sleep(): Promise<void> {

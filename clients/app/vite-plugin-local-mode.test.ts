@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import type { ViteDevServer, Connect } from "vite";
 
-import * as actualLocalMode from "@mycadet/local-mode";
-import { guardianTokenPath } from "@mycadet/local-mode";
+import * as actualLocalMode from "@mycadet/operator";
+import { guardianTokenPath } from "@mycadet/operator";
 
 // Per-test stubs for the CLI-spawning device helpers. The rest of the module
 // stays real so the other middlewares under test keep their behavior.
@@ -25,8 +25,8 @@ const runDevicesRevokeMock = mock(
     Promise.resolve({ ok: true }),
 );
 
-mock.module("@mycadet/local-mode", () => {
-  const mocked: Partial<typeof import("@mycadet/local-mode")> = {
+mock.module("@mycadet/operator", () => {
+  const mocked: Partial<typeof import("@mycadet/operator")> = {
     ...actualLocalMode,
     resolveDevCliInvocation: () => ({ command: "cadet", baseArgs: [] }),
     runDevicesList: runDevicesListMock,

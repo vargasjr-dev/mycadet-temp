@@ -29,7 +29,7 @@
  */
 
 import { tunnelHostForCloudHost } from "@mycadet/service-contracts/ingress";
-import { cloudAuthHeaders } from "@mycadet/local-mode";
+import { cloudAuthHeaders } from "@mycadet/operator";
 import { z } from "zod";
 
 /** Production tunnel, when the cloud host implies nothing more specific. */

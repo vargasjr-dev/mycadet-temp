@@ -22,7 +22,7 @@ const ORIGINAL_CLOUD_URL = process.env.CADET_CLOUD_URL;
 const ORIGINAL_FETCH = globalThis.fetch;
 
 import { AssistantClient } from "./lib/assistant-client.js";
-import { saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
 import { clearCloudToken, saveCloudToken } from "./lib/cloud-client.js";
 
 const PLATFORM_URL = "https://platform.example.com";

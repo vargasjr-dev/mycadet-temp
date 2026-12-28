@@ -9,7 +9,7 @@
  */
 
 import { pollingCloudLogin } from "./cloud-login-poll.js";
-import { fetchCurrentUser, readCloudToken } from "@mycadet/local-mode";
+import { fetchCurrentUser, readCloudToken } from "@mycadet/operator";
 import { getCloudBaseUrl } from "@mycadet/shared";
 
 import { openBrowser } from "./open-browser.js";

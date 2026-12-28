@@ -13,11 +13,11 @@ import {
   checkHealth,
   findAssistant,
   getAssistantDisplayName,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { HATCH_ART, HATCHED_EMOJI } from "../lib/constants";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import { loadFreshGuardianToken } from "@mycadet/local-mode";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import { loadFreshGuardianToken } from "@mycadet/operator";
 import { appendHistory, loadHistory } from "../lib/input-history";
 import { tuiLog } from "../lib/tui-log";
 import {

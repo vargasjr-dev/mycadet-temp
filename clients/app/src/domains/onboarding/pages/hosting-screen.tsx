@@ -20,7 +20,7 @@ import { useAuthStore } from "@app/stores/auth-store";
 import { useTranslation } from "@app/i18n";
 import { docsUrl, routes } from "@app/utils/routes";
 import { Button } from "@mycadet/design-library/components/button";
-import type { Remote } from "@mycadet/local-mode/contract";
+import type { Remote } from "@mycadet/operator/contract";
 
 interface HostingOption {
   mode: Remote;

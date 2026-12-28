@@ -1,7 +1,7 @@
-import { findAssistant } from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import { cliCommand, loadFreshGuardianToken } from "@mycadet/local-mode";
-import { ensureProviderApiKey, formatProviderName } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import { cliCommand, loadFreshGuardianToken } from "@mycadet/operator";
+import { ensureProviderApiKey, formatProviderName } from "@mycadet/operator";
 import { yellow } from "../lib/color.js";
 
 function parseSetupArgs(args: string[]): { provider?: string } {

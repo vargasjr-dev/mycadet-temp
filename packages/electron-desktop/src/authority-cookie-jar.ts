@@ -11,7 +11,7 @@ import {
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { CookieJar } from "@mycadet/local-mode";
+import type { CookieJar } from "@mycadet/operator";
 
 type Cookie = Awaited<ReturnType<CookieJar["get"]>>[number];
 interface Encryption {

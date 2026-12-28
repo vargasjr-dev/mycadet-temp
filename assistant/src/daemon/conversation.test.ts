@@ -1,3 +1,4 @@
+import { useGuardianDeliveryRequests } from "../__tests__/helpers/guardian-delivery-requests.js";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { useCloudIdentity } from "../__tests__/helpers/cloud.js";
@@ -3405,6 +3406,9 @@ describe("Batched drain", () => {
 // ---------------------------------------------------------------------------
 
 describe("Batched drain correctness fixes", () => {
+  useGuardianDeliveryRequests(() => [
+    { channelType: "cadet", contactId: "guardian-contact", address: "local", status: "active", principalId: "guardian-1" },
+  ]);
   beforeEach(() => {
     pendingRuns = [];
     getSqlite().exec("DELETE FROM messages");

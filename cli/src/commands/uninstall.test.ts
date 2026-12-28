@@ -21,7 +21,7 @@ import {
   resolveDataDir,
   resolveLogDir,
   type LockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { makeEntry } from "../__tests__/helpers/lockfile-entry.js";
 
 // The command reads its argv at call time.
@@ -38,8 +38,8 @@ let onRetireDocker: ((entry: LockfileAssistant) => void) | undefined;
 // uninstall imports the retirement legs from the package now; the mock
 // replaces retireDocker at that seam (the one retirement path with
 // observable side effects) while the rest of the surface stays real.
-const realLocalMode = { ...(await import("@mycadet/local-mode")) };
-mock.module("@mycadet/local-mode", () => ({
+const realLocalMode = { ...(await import("@mycadet/operator")) };
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   retireDocker: (entry: LockfileAssistant) => {
     retireDockerCalls.push(entry);

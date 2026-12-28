@@ -4,7 +4,7 @@
  * Pair this machine with an assistant running elsewhere and register it
  * locally so `cadet client`/`message`/`events <name>` work against it. The
  * device-code exchange and the token write live in
- * `pairingStart`/`pairingPoll` (`@mycadet/local-mode`); this command owns the
+ * `pairingStart`/`pairingPoll` (`@mycadet/operator`); this command owns the
  * argv parsing, the polling cadence, the lockfile registration, and the
  * output copy.
  */
@@ -14,7 +14,7 @@ import {
   pairingPoll,
   pairingStart,
   registerImportedPairing,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { isRetryablePairingReason } from "@mycadet/service-contracts/remote-web-pairing";
 
 import { STALE_CLI_UPDATE_HINT } from "../../lib/stale-cli-hint.js";

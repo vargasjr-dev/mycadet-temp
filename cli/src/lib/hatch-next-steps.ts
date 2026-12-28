@@ -1,4 +1,4 @@
-import { cliCommand } from "@mycadet/local-mode";
+import { cliCommand } from "@mycadet/operator";
 
 export function logHatchNextSteps(log: (message: string) => void): void {
   const command = cliCommand();

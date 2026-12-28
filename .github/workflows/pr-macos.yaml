@@ -18,7 +18,7 @@ on:
   #     # change here can break the macOS type check with no macOS file touched.
   #     - "packages/ipc-contract/**"
   #     - "packages/native-sidecar/**"
-  #     - "packages/local-mode/**"
+  #     - "operator/**"
   #     - "packages/environments/**"
   #     - "packages/avatar-catalog/**"
   #     - "packages/avatar-manifest/**"

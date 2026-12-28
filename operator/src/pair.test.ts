@@ -1036,6 +1036,7 @@ describe("pairingPoll", () => {
     expect(fetchCalls[0]!.body.platform).toBe("desktop");
     expect(fetchCalls[0]!.body.deviceId).toMatch(/^[A-Za-z0-9_-]{21}$/);
 
+    if (!result.ok || result.status !== "imported") throw new Error("Expected an imported pairing");
     expect(readLockfileFromDisk().activeAssistant).toBe(result.assistantId);
     const entry = (
       readLockfileFromDisk().assistants as Array<Record<string, unknown>>

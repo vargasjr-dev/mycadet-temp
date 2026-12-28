@@ -3,7 +3,7 @@ import {
   resetAppCredentials,
   type AppAuthProvider,
 } from "../lib/servers/app-auth.js";
-import { cliCommand } from "@mycadet/local-mode";
+import { cliCommand } from "@mycadet/operator";
 import {
   ensureAppServer,
   getAppServerPaths,

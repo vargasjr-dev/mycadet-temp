@@ -46,8 +46,8 @@ mock.module("../file-open", () => ({
   onFileOpen: onFileOpenMock,
 }));
 
-const localMode = await import("@mycadet/local-mode");
-mock.module("@mycadet/local-mode", () => ({
+const localMode = await import("@mycadet/operator");
+mock.module("@mycadet/operator", () => ({
   ...localMode,
   getGuardianAccessToken: getGuardianAccessTokenMock,
   readLockfile: () => ({ assistants: [], activeAssistant: null }),

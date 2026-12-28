@@ -3,7 +3,7 @@ import {
   findAssistant,
   loadAllAssistants,
   wakeAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 export const wake = Object.assign(
   async function wake(): Promise<void> {

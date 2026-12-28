@@ -1,4 +1,4 @@
-import { loadAllAssistants } from "@mycadet/local-mode";
+import { loadAllAssistants } from "@mycadet/operator";
 
 /**
  * Commands whose first positional argument is an assistant name — completing

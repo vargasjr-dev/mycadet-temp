@@ -16,17 +16,17 @@ await mockOsHomedir(() => () => testDir);
 const probePortMock = mock<(port: number, host?: string) => Promise<boolean>>(
   () => Promise.resolve(false),
 );
-mock.module("../../packages/local-mode/src/port-probe", () => ({
+mock.module("../../operator/src/port-probe", () => ({
   probePort: probePortMock,
 }));
 
 import { setActiveAssistant } from "./lib/assistant-config.js";
-import { allocateLocalPlacement, findAssistant } from "@mycadet/local-mode";
+import { allocateLocalPlacement, findAssistant } from "@mycadet/operator";
 import {
   getActiveAssistant,
   removeLockfileAssistant,
   saveLockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import {
   DEFAULT_CES_PORT,
   DEFAULT_DAEMON_PORT,

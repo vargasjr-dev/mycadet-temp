@@ -16,7 +16,7 @@ const ORIGINAL_ENV = process.env.CADET_ENVIRONMENT;
 const ORIGINAL_FETCH = globalThis.fetch;
 
 import { maybeRefreshAuthHeaders } from "./DefaultMainScreen";
-import { saveGuardianToken, saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveGuardianToken, saveLockfileAssistant } from "@mycadet/operator";
 
 const RUNTIME = "https://gw.example.com";
 const future = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();

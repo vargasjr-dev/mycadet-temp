@@ -5,9 +5,9 @@ import {
   getGuardianAccessToken,
   readLockfile,
   servedAssistantFromLockfile,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
-import { isLoopbackGatewayCloud } from "@mycadet/local-mode/contract";
+import { isLoopbackGatewayCloud } from "@mycadet/operator/contract";
 
 import { authorityCookieJar } from "./authority-cookie-jar";
 import { on } from "./ipc";

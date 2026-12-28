@@ -1,5 +1,5 @@
 /**
- * @mycadet/local-mode - shared assistant-agnostic operations for assistant operators
+ * @mycadet/operator - shared assistant-agnostic operations for assistant operators
  */
 export {
   isLoopbackAddr,

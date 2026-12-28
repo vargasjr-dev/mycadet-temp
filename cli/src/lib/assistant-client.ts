@@ -11,13 +11,13 @@ import {
   loadGuardianToken,
   loopbackSafeFetch,
   readCloudToken,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import {
   isCloudEntry,
   type LockfileAssistant,
-} from "@mycadet/local-mode/contract";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import { findAssistant } from "@mycadet/local-mode";
+} from "@mycadet/operator/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import { findAssistant } from "@mycadet/operator";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 

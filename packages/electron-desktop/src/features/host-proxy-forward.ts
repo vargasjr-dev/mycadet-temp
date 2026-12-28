@@ -2,7 +2,7 @@ import {
   getGatewayUrl,
   getGuardianAccessToken,
   readLockfile,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 import log from "../app-logger";
 import { HostProxyPoster } from "../host-proxy/poster";

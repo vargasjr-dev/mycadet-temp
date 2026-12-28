@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
-import { saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
 import { completeCadet } from "./completions.js";
 
 const COMMAND_NAMES = [

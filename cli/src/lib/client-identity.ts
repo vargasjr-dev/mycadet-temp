@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { randomUUID } from "crypto";
 import { join } from "path";
 
-import { resolveConfigDir } from "@mycadet/local-mode";
+import { resolveConfigDir } from "@mycadet/operator";
 
 export const CLI_INTERFACE_ID = "cli";
 export const WEB_INTERFACE_ID = "web";

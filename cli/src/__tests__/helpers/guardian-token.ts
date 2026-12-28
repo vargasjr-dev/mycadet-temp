@@ -1,4 +1,4 @@
-import type { GuardianTokenData } from "@mycadet/local-mode";
+import type { GuardianTokenData } from "@mycadet/operator";
 
 /**
  * A complete `GuardianTokenData` fixture with per-test overrides — the type's

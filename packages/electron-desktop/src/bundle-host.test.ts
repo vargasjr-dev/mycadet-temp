@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 // The provider derives its gateway URL through the real getGatewayUrl —
 // one reader of the entry-to-address mapping, and pure over the entry —
 // captured before the module is mocked away.
-const realLocalMode = await import("@mycadet/local-mode");
+const realLocalMode = await import("@mycadet/operator");
 
 // The mock lockfile registry the fake `findAssistant` resolves over.
 let mockEntries: LockfileAssistant[] = [];
@@ -14,7 +14,7 @@ let tokenResult: { ok: boolean; accessToken?: string } | Error = {
   accessToken: "guardian-token",
 };
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   // The provider resolves through the consolidated findAssistant; the fake
   // runs the same bare-spelling rule (active, or the sole entry) over the
   // mock registry, and a failed read degrades to no entry at all.

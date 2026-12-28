@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { saveLockfileAssistant } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
 
 import { AssistantClient } from "./lib/assistant-client.js";
 import { withPreconnect } from "./__tests__/helpers/http.js";

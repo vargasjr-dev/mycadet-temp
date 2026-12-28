@@ -1,15 +1,15 @@
 // Direct import — bun embeds this at compile time so it works in compiled binaries.
 import cliPkg from "../../package.json";
 
-import { consoleLifecycleReporter } from "@mycadet/local-mode";
+import { consoleLifecycleReporter } from "@mycadet/operator";
 import {
   cliCommand,
   dockerResourceNames,
   hatchAssistant,
   readCloudToken,
   validateAssistantName,
-} from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import { checkProviderApiKey } from "../lib/api-key-check.js";
 import {
   describeLoginError,

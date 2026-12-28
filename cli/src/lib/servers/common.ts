@@ -41,7 +41,7 @@ import {
   cliCommand,
   resolveDataDir,
   waitForDaemonReady,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { resolveClientDists } from "../web-dist.js";
 
 /**

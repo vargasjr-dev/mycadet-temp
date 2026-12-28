@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { resetHostDeviceIdCache } from "./device-id";
 import type { DockerStatefulSetSpec } from "./remotes/docker/statefulset";
 import { buildReplayEnv, buildReplayState } from "./upgrade-lifecycle";
-import { snapshotEnv } from "../../../cli/src/__tests__/helpers/env.js";
+import { snapshotEnv } from "../../cli/src/__tests__/helpers/env.js";
 
 const restoreEnv = snapshotEnv([
   "CADET_CLOUD_URL",

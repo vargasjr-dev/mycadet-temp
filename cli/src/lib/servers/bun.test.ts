@@ -24,8 +24,8 @@ import {
   test,
 } from "bun:test";
 
-import { resolveLockfilePath } from "@mycadet/local-mode";
-import * as httpClient from "@mycadet/local-mode";
+import { resolveLockfilePath } from "@mycadet/operator";
+import * as httpClient from "@mycadet/operator";
 import * as versionModule from "@mycadet/shared/version";
 import * as webDistModule from "../web-dist.js";
 
@@ -62,7 +62,7 @@ const waitForDaemonReadyMock = mock<typeof httpClient.waitForDaemonReady>(
   async () => true,
 );
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...httpClient,
   waitForDaemonReady: waitForDaemonReadyMock,
 }));
@@ -89,7 +89,7 @@ mock.module("../web-dist.js", () => ({
 // into sibling test files in the same `bun test` run.
 afterAll(() => {
   mock.module("node:child_process", () => realChildProcess);
-  mock.module("@mycadet/local-mode", () => realHttpClient);
+  mock.module("@mycadet/operator", () => realHttpClient);
   mock.module("@mycadet/shared/version", () => realVersionModule);
   mock.module("../web-dist.js", () => realWebDist);
 });

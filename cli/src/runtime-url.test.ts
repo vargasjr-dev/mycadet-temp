@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { GATEWAY_PORT } from "./lib/constants.js";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 const entry = (overrides: Partial<LockfileAssistant>): LockfileAssistant =>
   ({

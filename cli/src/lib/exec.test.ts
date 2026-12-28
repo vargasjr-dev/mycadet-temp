@@ -9,7 +9,7 @@ import {
   exec,
   execOutput,
   execWithStdin,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 describe("buildExecErrorMessage", () => {
   it("omits the argv from the header so secrets in args can't leak", () => {

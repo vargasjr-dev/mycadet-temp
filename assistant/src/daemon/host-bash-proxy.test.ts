@@ -40,6 +40,8 @@ setHubClientsForTesting({
 });
 
 // Use the REAL pending-interactions module — the proxy self-registers here.
+const { initializeDb } = await import("../persistence/db-init.js");
+await initializeDb();
 const pendingInteractions = await import("../runtime/pending-interactions.js");
 const { HostBashProxy } = await import("./host-bash-proxy.js");
 
