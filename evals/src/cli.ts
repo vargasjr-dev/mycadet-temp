@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { Command, InvalidArgumentError, Option } from "commander";
 
 import { profiles, qwen, type CadetProfile } from "./profile.js";
-import { formatGrade } from "./report.js";
+import { trialProgress } from "./progress.js";
+import { formatGrade, formatConversation } from "./report.js";
 import { loadScenarios } from "./scenarios.js";
 import { runTrial } from "./trial.js";
 import { bare } from "./worlds/bare.js";
@@ -68,11 +69,25 @@ program
         crypto.randomUUID(),
       );
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      console.log(`Running ${profile.id} in ${world.name}`);
+      console.log(`Running ${profile.id} (${profile.model}) in ${world.name}`);
       console.log(`Trial records: ${directory}`);
-      for (const scenario of scenarios) {
-        const grade = await runTrial(scenario, world, directory, profile);
-        console.log(formatGrade(scenario.id, grade));
+      for (const [index, scenario] of scenarios.entries()) {
+        console.error(`\n[${index + 1}/${scenarios.length}] ${scenario.id}`);
+        const progress = trialProgress();
+        let result;
+        try {
+          result = await runTrial(
+            scenario,
+            world,
+            directory,
+            profile,
+            progress.start,
+          );
+        } finally {
+          progress.finish(!!result);
+        }
+        console.log(formatConversation(scenario.prompt, result.reply));
+        console.log(formatGrade(scenario.id, result.grade));
       }
       console.log(
         `${scenarios.length} ${scenarios.length === 1 ? "trial" : "trials"} completed.`,

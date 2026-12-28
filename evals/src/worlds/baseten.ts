@@ -3,7 +3,8 @@ import { collect, encodeRequest } from "./guest.js";
 
 export const baseten: World = {
   name: "baseten",
-  async run(scenario, profile) {
+  async run(scenario, profile, progress) {
+    progress("Running baseten guest");
     const name = "eval-" + crypto.randomUUID().slice(0, 12);
     const sandbox = async (action: string, ...args: string[]) => {
       const key =

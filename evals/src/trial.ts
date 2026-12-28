@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { diagnostic, type Progress } from "./progress.js";
 import { gradeReply } from "./grading.js";
 import { qwen, type CadetProfile } from "./profile.js";
 import type { Scenario } from "./scenarios.js";
@@ -16,7 +17,11 @@ const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
 export interface World {
   name: string;
-  run(scenario: Scenario, profile: CadetProfile): Promise<Evidence>;
+  run(
+    scenario: Scenario,
+    profile: CadetProfile,
+    progress: Progress,
+  ): Promise<Evidence>;
 }
 
 export async function runTrial(
@@ -24,9 +29,15 @@ export async function runTrial(
   world: World,
   directory: string,
   profile: CadetProfile = qwen,
+  progress: Progress = () => {},
 ) {
   let grade: ReturnType<typeof gradeReply> | undefined;
   let evidence: Evidence = { events: [] };
+  let stage = `Running ${world.name} world`;
+  const advance = (next: string) => {
+    stage = next;
+    progress(next);
+  };
   const metadata = {
     world: world.name,
     scenario,
@@ -34,8 +45,9 @@ export async function runTrial(
     startedAt: new Date(),
   };
   try {
-    evidence = await world.run(scenario, profile);
+    evidence = await world.run(scenario, profile, advance);
     if (evidence.error !== undefined) throw new Error(evidence.error);
+    advance("Verifying conversation history");
     if (!evidence.receipt?.accepted || !evidence.events.length)
       throw new Error("Missing trial evidence");
     const reply = verifyHistory(
@@ -43,14 +55,20 @@ export async function runTrial(
       evidence.conversationId,
       evidence.reply,
     );
-    if (rubric) grade = gradeReply(rubric, reply, evidence.events);
-    return grade;
+    if (rubric) {
+      advance("Grading reply");
+      grade = gradeReply(rubric, reply, evidence.events);
+    }
+    return { reply, grade };
   } catch (error) {
     evidence = {
       ...evidence,
-      error: error instanceof Error ? error.message : String(error),
+      failedStage: evidence.failedStage ?? stage,
+      error: diagnostic(error instanceof Error ? error.message : String(error)),
     };
-    throw error;
+    throw new Error(
+      `${scenario.id} — ${evidence.failedStage} failed: ${evidence.error}`,
+    );
   } finally {
     await writeFile(
       join(directory, scenario.id + ".json"),
@@ -75,6 +93,7 @@ const receiptSchema = z.object({
   messageId: z.string().min(1),
 });
 export const evidenceSchema = z.object({
+  failedStage: z.string().optional(),
   error: z.string().optional(),
   receipt: receiptSchema.optional(),
   events: z.array(z.unknown()),
@@ -87,13 +106,21 @@ export type Evidence = z.infer<typeof evidenceSchema>;
 export async function execute(
   scenario: Scenario,
   profile: CadetProfile,
+  progress: Progress = () => {},
 ): Promise<Evidence> {
   const evidence: Evidence = { events: [] };
+  let currentStage: string | undefined;
   try {
-    await runCadet(scenario, profile, evidence);
+    await runCadet(scenario, profile, evidence, (stage) => {
+      currentStage = stage;
+      progress(stage);
+    });
   } catch (error) {
     // Return the partial trace even if the guest cannot finish the trial.
-    evidence.error = error instanceof Error ? error.message : String(error);
+    evidence.failedStage = currentStage;
+    evidence.error = diagnostic(
+      error instanceof Error ? error.message : String(error),
+    );
   }
   return evidence;
 }
@@ -102,9 +129,10 @@ async function runCadet(
   scenario: Scenario,
   profile: CadetProfile,
   evidence: Evidence,
+  progress: Progress,
 ) {
   await using cleanup = new AsyncDisposableStack();
-  const hatchArgs = await profile.setup(cleanup);
+  const hatchArgs = await profile.setup(cleanup, progress);
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
   // A fresh home isolates the CLI's active assistant, credentials and config.
@@ -113,20 +141,57 @@ async function runCadet(
     env: { PATH: process.env.PATH, HOME: home },
   };
   async function cadet(...args: string[]) {
-    const { stdout } = await exec(process.execPath, [cli, ...args], {
+    const command = exec(process.execPath, [cli, ...args], {
       ...options,
       maxBuffer: 16 * 1024 * 1024,
       timeout: args[0] === "hatch" ? 900_000 : 120_000,
     });
-    return stdout;
+    if (args[0] === "hatch" && command.child.stdout) {
+      const lines = createInterface({ input: command.child.stdout });
+      lines.on("line", (line) => {
+        if (
+          /pulling |pull failed|waiting for assistant|acquiring docker images/i.test(
+            line,
+          )
+        )
+          console.error("    " + diagnostic(line));
+      });
+    }
+    try {
+      return (await command).stdout;
+    } catch (error) {
+      if (args[0] !== "hatch" || !(error instanceof Error)) throw error;
+      const stdout = "stdout" in error ? String(error.stdout) : "";
+      const stderr = "stderr" in error ? String(error.stderr) : error.message;
+      // Both profiles configure inference after hatch, so its preflight
+      // warning about a missing API key is expected.
+      const details = stderr
+        .split("\n")
+        .filter(
+          (line) =>
+            !/^(Warning: No LLM provider API key|  To fix, export your key|  export ANTHROPIC_API_KEY=)/.test(
+              line,
+            ),
+        )
+        .join("\n");
+      throw new Error(
+        diagnostic(
+          [stdout.trim().split("\n").slice(-3).join("\n"), details.trim()].join(
+            "\n",
+          ),
+        ) || "Cadet hatch exited without diagnostics",
+      );
+    }
   }
   const inference = (...args: string[]) =>
     cadet("exec", name, "--", "assistant", "inference", ...args);
 
   let hatched = false;
   try {
+    progress("Hatching Cadet");
     await cadet("hatch", ...hatchArgs, "--name", name);
     hatched = true;
+    progress("Configuring inference");
     if (profile.provider === "anthropic") {
       // Supply the key only to setup. Never pass it in Docker args or trial data.
       await exec(process.execPath, [cli, "setup", "--provider", "anthropic"], {
@@ -162,6 +227,7 @@ async function runCadet(
     await inference("profiles", "active", profile.id);
 
     const scope = [name, "--conversation-key", scenario.id, "--json"];
+    progress("Sending Guardian message");
     const receipt = receiptSchema.parse(
       JSON.parse(await cadet("message", ...scope, scenario.prompt)),
     );
@@ -170,40 +236,57 @@ async function runCadet(
 
     // This is a fresh conversation. Replay covers even a reply that finished
     // before the message command returned. Never infer completion from silence.
+    progress("Waiting for Cadet reply");
     const events = spawn(
       process.execPath,
       [cli, "events", ...scope, "--last-seen-seq", "0"],
       {
         ...options,
-        stdio: ["ignore", "pipe", "inherit"],
+        stdio: ["ignore", "pipe", "pipe"],
         timeout: 600_000,
       },
     );
+    let stderr = "";
+    events.stderr.setEncoding("utf8").on("data", (chunk) => {
+      stderr = (stderr + chunk).slice(-4096);
+    });
     try {
       evidence.reply = await readReply(
         createInterface({ input: events.stdout }),
         receipt.messageId,
         evidence,
       );
+    } catch (error) {
+      if (!stderr) throw error;
+      throw new Error(
+        `${error instanceof Error ? error.message : error}\n${diagnostic(stderr)}`,
+      );
     } finally {
       events.kill();
+      if (evidence.reply) progress("Exporting conversation");
       if (evidence.conversationId) {
-        evidence.history = JSON.parse(
-          await cadet(
-            "exec",
-            name,
-            "--",
-            "assistant",
-            "conversations",
-            "export",
-            evidence.conversationId,
-            "--format",
-            "json",
-          ),
-        );
+        try {
+          evidence.history = JSON.parse(
+            await cadet(
+              "exec",
+              name,
+              "--",
+              "assistant",
+              "conversations",
+              "export",
+              evidence.conversationId,
+              "--format",
+              "json",
+            ),
+          );
+        } catch (error) {
+          // Preserve the original stream error if the partial export also failed.
+          if (evidence.reply) throw error;
+        }
       }
     }
   } finally {
+    if (evidence.reply && evidence.history) progress("Retiring Cadet");
     if (hatched) {
       try {
         await cadet("retire", name, "--yes");

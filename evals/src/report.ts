@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import type { gradeReply } from "./grading.js";
 
 export function formatGrade(
@@ -19,4 +20,10 @@ export function formatGrade(
   if (grade.checks.some((check) => check.required && !check.passed))
     lines.push("A required check failed, so the score is zero.");
   return lines.join("\n");
+}
+
+export function formatConversation(prompt: string, reply: string) {
+  const indent = (text: string) =>
+    stripVTControlCharacters(text).replace(/\r/g, "").replace(/^/gm, "  ");
+  return `\nGuardian\n${indent(prompt)}\n\nCadet\n${indent(reply)}\n`;
 }

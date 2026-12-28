@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { formatGrade } from "./report.js";
+import { formatGrade, formatConversation } from "./report.js";
 
 test("a single result explains a required failure and the observed word count", () => {
   const output = formatGrade("example", {
@@ -30,4 +30,10 @@ test("a single result explains a required failure and the observed word count", 
   expect(output).toContain("PASS  Speak first.");
   expect(output).toContain("required check failed");
   expect(formatGrade("example", undefined)).toBe("example  ungraded");
+});
+
+test("conversation preserves lines without interpreting terminal escapes", () => {
+  expect(formatConversation("Hello", "\x1b[31mHi!\x1b[0m\nHow are you?")).toBe(
+    "\nGuardian\n  Hello\n\nCadet\n  Hi!\n  How are you?\n",
+  );
 });

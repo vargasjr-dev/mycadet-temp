@@ -785,7 +785,14 @@ export async function hatchDocker(
               await pullImage(ref, log);
               break;
             } catch (err) {
-              if (attempt === MAX_PULL_RETRIES) throw err;
+              // Repeating a large pull on a full disk hides the cause and
+              // can exhaust the space needed to write diagnostics again.
+              if (
+                attempt === MAX_PULL_RETRIES ||
+                (err instanceof Error &&
+                  /no space left on device|\bENOSPC\b/i.test(err.message))
+              )
+                throw err;
               const delaySec = 2 ** attempt;
               log(
                 `   ⚠ pull failed (attempt ${attempt}/${MAX_PULL_RETRIES}), retrying in ${delaySec}s...`,

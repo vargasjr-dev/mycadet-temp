@@ -1,3 +1,4 @@
+import { readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -53,4 +54,26 @@ test("accepts only one profile and checks Opus prerequisites before hatch", () =
   expect(
     evals("run", "--profile", "opus-5.6", "--world", "firecracker").stderr,
   ).toContain("offline");
+});
+
+test("a missing Docker executable identifies the active stage and saves the error", () => {
+  const result = evals("run", "--filter", "greet");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("[1/1] greeting");
+  expect(result.stderr).toContain("Starting Ollama failed");
+  expect(result.stderr).toContain("docker");
+  const directory = result.stdout.match(/Trial records: (.+)/)?.[1];
+  if (!directory) throw new Error("Missing trial directory");
+  try {
+    const record = JSON.parse(
+      readFileSync(join(directory, "greeting.json"), "utf8"),
+    );
+    expect(record).toMatchObject({
+      status: "invalid",
+      failedStage: "Starting Ollama",
+    });
+    expect(record.error).toContain("docker");
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });

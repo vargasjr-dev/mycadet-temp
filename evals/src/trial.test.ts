@@ -130,7 +130,7 @@ test("a world returns its evidence and the runner retains partial traces", async
     JSON.parse(await readFile(join(directory, "example.json"), "utf8"));
   try {
     const events = [echo, delta, complete].map((message) => ({ message }));
-    const grade = await runTrial(
+    const { grade, reply } = await runTrial(
       { ...scenario, rubric },
       {
         name: "test",
@@ -158,6 +158,7 @@ test("a world returns its evidence and the runner retains partial traces", async
       directory,
       opus,
     );
+    expect(reply).toBe(delta.text);
     expect(grade?.score).toBe(0);
     expect(await record()).toMatchObject({
       grade,

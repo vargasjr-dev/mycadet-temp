@@ -17,7 +17,8 @@ import { collect, encodeRequest } from "./guest.js";
 const exec = promisify(execFile);
 export const firecracker: World = {
   name: "firecracker",
-  async run(scenario, profile) {
+  async run(scenario, profile, progress) {
+    progress("Running firecracker guest");
     const kernel =
       process.env.FIRECRACKER_KERNEL || join(import.meta.dir, "vmlinux");
     const rootfs =
