@@ -87,11 +87,14 @@ mock.module("@mycadet/operator", () => ({
   }),
   // Every other name the package's sources import at top level resolves
   // against this mock; the dock itself never reads any of them.
+  findAssistant: () => undefined,
   forwardOperatorRequest: () => undefined,
   getGatewayUrl: () => undefined,
   getGuardianAccessToken: () => undefined,
+  localRuntimeWebDist: () => undefined,
   resolveConfigDir: () => "/tmp/cadet-config",
   resolveLocalConfigFromEnv: () => undefined,
+  servedAssistantFromLockfile: () => undefined,
   servedConfigFromLockfile: () => undefined,
 }));
 
