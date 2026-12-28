@@ -3407,7 +3407,13 @@ describe("Batched drain", () => {
 
 describe("Batched drain correctness fixes", () => {
   useGuardianDeliveryRequests(() => [
-    { channelType: "cadet", contactId: "guardian-contact", address: "local", status: "active", principalId: "guardian-1" },
+    {
+      channelType: "cadet",
+      contactId: "guardian-contact",
+      address: "local",
+      status: "active",
+      principalId: "guardian-1",
+    },
   ]);
   beforeEach(() => {
     pendingRuns = [];
