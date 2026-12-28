@@ -3789,10 +3789,13 @@ describe("Batched drain correctness fixes", () => {
       await p1;
       await waitForPendingRun(2);
       await resolveRunConversationQueue(1);
-      // Two turns finish here: msg-1's own run, then the batch's shared run.
-      await waitForCondition(
-        () => recordedSignals("chat.assistant_reply").length >= 2,
-      );
+      // The queued turn can supersede the first reply before its deferred
+      // notification runs. Only the batch's own reply must notify once.
+      const batchSignals = () =>
+        recordedSignals("chat.assistant_reply").filter(
+          (signal) => signal.contextPayload.requestedMessage === "reply-1",
+        );
+      await waitForCondition(() => batchSignals().length > 0);
 
       const genuineRow = persistedMessages().find((m) =>
         m.content.includes("batch-prompt-genuine"),
@@ -3800,7 +3803,7 @@ describe("Batched drain correctness fixes", () => {
       expect(genuineRow?.id).toBeDefined();
 
       expect(genuineRow?.metadata?.turnOutcome).toBe("batched");
-      expect(recordedSignals("chat.assistant_reply")).toHaveLength(2);
+      expect(batchSignals()).toHaveLength(1);
 
       const trailingEchoes = trailingEvents.filter(
         (e) => e.type === "user_message_echo",
