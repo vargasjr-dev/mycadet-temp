@@ -140,6 +140,9 @@ const seedBackupsDir = (): string => {
     "a1-readme.txt",
   ]) {
     fs.writeFileSync(path.join(dir, name), "archive bytes");
+    // Writes can share an mtime on the runner. Make the ordering explicit.
+    const timestamp = name === A1_ARCHIVE ? 1000 : 2000;
+    fs.utimesSync(path.join(dir, name), timestamp, timestamp);
   }
   return dir;
 };

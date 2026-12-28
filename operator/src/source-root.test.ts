@@ -18,8 +18,8 @@ import { setLocalSourceRoot } from "./source-root";
 // globally installed published build from the host PATH. These tests pin the
 // shim contents: each binary's entry point must match its package's own bin.
 // In a checkout with no runtime install, resolution falls through to the
-// repo-root source tree — three levels up from this file.
-const repoRoot = join(import.meta.dir, "..", "..", "..");
+// repo-root source tree — two levels up from this file.
+const repoRoot = join(import.meta.dir, "..", "..");
 
 // Shim resolution reads the reported source tree — the same report the
 // CLI's entrypoint makes in production.

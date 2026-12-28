@@ -26,7 +26,7 @@ import { beforeEach, spyOn } from "bun:test";
 
 // resolveCesDir walks the reported source tree for a credential-executor
 // sibling — the same report the CLI's entrypoint makes in production.
-setLocalSourceRoot(join(import.meta.dir, "..", "..", ".."));
+setLocalSourceRoot(join(import.meta.dir, "..", ".."));
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -212,7 +212,7 @@ describe("startCes", () => {
       expect(resolved).toBe(cesDir);
     } finally {
       setLocalSourceRoot(
-        reportedRoot ?? join(import.meta.dir, "..", "..", ".."),
+        reportedRoot ?? join(import.meta.dir, "..", ".."),
       );
       rmSync(root, { recursive: true, force: true });
     }
