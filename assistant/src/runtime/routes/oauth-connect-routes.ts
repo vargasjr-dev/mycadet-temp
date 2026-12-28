@@ -35,11 +35,14 @@ const connectStartBody = z.object({
   requestedScopes: z.array(z.string()).optional(),
 });
 
-async function handleOAuthConnectStart({
-  body,
-}: {
-  body?: Record<string, unknown>;
-}): Promise<{ auth_url: string; state: string }> {
+async function handleOAuthConnectStart(
+  {
+    body,
+  }: {
+    body?: Record<string, unknown>;
+  },
+  ops: { orchestrateOAuthConnect: typeof orchestrateOAuthConnect },
+): Promise<{ auth_url: string; state: string }> {
   const { service, callbackTransport } = body ?? {};
   if (typeof service !== "string" || !service) {
     throw new BadRequestError("service is required");
@@ -126,7 +129,7 @@ async function handleOAuthConnectStart({
 
   let result: Awaited<ReturnType<typeof orchestrateOAuthConnect>>;
   try {
-    result = await orchestrateOAuthConnect({
+    result = await ops.orchestrateOAuthConnect({
       service,
       clientId,
       clientSecret,
@@ -210,40 +213,45 @@ function handleOAuthConnectStatus({
   };
 }
 
-export const ROUTES: RouteDefinition[] = [
-  {
-    operationId: "internal_oauth_connect_start",
-    endpoint: "internal/oauth/connect/start",
-    method: "POST",
-    policy: {
-      requiredScopes: ["internal.write"],
-      allowedPrincipalTypes: GATEWAY_PRINCIPALS,
-    },
-    summary: "Start daemon-owned OAuth connect flow",
-    description:
-      "Starts an OAuth connect flow in the daemon and returns the authorization URL for the CLI to open in the browser.",
-    tags: ["internal"],
-    requestBody: connectStartBody,
-    handler: handleOAuthConnectStart,
-  },
-  {
-    operationId: "internal_oauth_connect_status",
-    endpoint: "internal/oauth/connect/status/:state",
-    method: "GET",
-    policy: {
-      requiredScopes: ["internal.write"],
-      allowedPrincipalTypes: GATEWAY_PRINCIPALS,
-    },
-    summary: "Poll daemon OAuth connect flow status",
-    description:
-      "Returns the current status of an in-flight daemon-owned OAuth connect flow (pending/complete/error).",
-    tags: ["internal"],
-    pathParams: [{ name: "state" }],
-    additionalResponses: {
-      "404": {
-        description: "No active OAuth connect flow for the given state token",
+export function createOAuthConnectRoutes(
+  ops = { orchestrateOAuthConnect },
+): RouteDefinition[] {
+  return [
+    {
+      operationId: "internal_oauth_connect_start",
+      endpoint: "internal/oauth/connect/start",
+      method: "POST",
+      policy: {
+        requiredScopes: ["internal.write"],
+        allowedPrincipalTypes: GATEWAY_PRINCIPALS,
       },
+      summary: "Start daemon-owned OAuth connect flow",
+      description:
+        "Starts an OAuth connect flow in the daemon and returns the authorization URL for the CLI to open in the browser.",
+      tags: ["internal"],
+      requestBody: connectStartBody,
+      handler: (args) => handleOAuthConnectStart(args, ops),
     },
-    handler: handleOAuthConnectStatus,
-  },
-];
+    {
+      operationId: "internal_oauth_connect_status",
+      endpoint: "internal/oauth/connect/status/:state",
+      method: "GET",
+      policy: {
+        requiredScopes: ["internal.write"],
+        allowedPrincipalTypes: GATEWAY_PRINCIPALS,
+      },
+      summary: "Poll daemon OAuth connect flow status",
+      description:
+        "Returns the current status of an in-flight daemon-owned OAuth connect flow (pending/complete/error).",
+      tags: ["internal"],
+      pathParams: [{ name: "state" }],
+      additionalResponses: {
+        "404": {
+          description: "No active OAuth connect flow for the given state token",
+        },
+      },
+      handler: handleOAuthConnectStatus,
+    },
+  ];
+}
+export const ROUTES = createOAuthConnectRoutes();

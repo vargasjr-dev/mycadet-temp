@@ -16,22 +16,25 @@ import type { ChannelReplySession } from "./channel-reply-session.js";
  * reads the already-persisted segment count and calls
  * `deliverReplyViaCallback` directly.
  */
-export async function finalizeEventDelivery(params: {
-  eventId: string;
-  conversationId: string;
-  externalChatId: string;
-  replyCallbackUrl: string;
-  assistantId: string | undefined;
-  replyMessageId: string | undefined;
-  userMessageId: string | undefined;
-  replySession: ChannelReplySession | undefined;
-  /**
-   * `ts` of a Slack message streamed on a previous, failed attempt. A retry
-   * has no live stream of its own, so it edits this message in place rather
-   * than posting a duplicate reply.
-   */
-  priorStreamMessageTs?: string;
-}): Promise<void> {
+export async function finalizeEventDelivery(
+  params: {
+    eventId: string;
+    conversationId: string;
+    externalChatId: string;
+    replyCallbackUrl: string;
+    assistantId: string | undefined;
+    replyMessageId: string | undefined;
+    userMessageId: string | undefined;
+    replySession: ChannelReplySession | undefined;
+    /**
+     * `ts` of a Slack message streamed on a previous, failed attempt. A retry
+     * has no live stream of its own, so it edits this message in place rather
+     * than posting a duplicate reply.
+     */
+    priorStreamMessageTs?: string;
+  },
+  deliver = deliverReplyViaCallback,
+): Promise<void> {
   const {
     eventId,
     conversationId,
@@ -62,7 +65,7 @@ export async function finalizeEventDelivery(params: {
 
   try {
     updateDeliveredSegmentCount(eventId, startFromSegment);
-    await deliverReplyViaCallback(
+    await deliver(
       conversationId,
       externalChatId,
       replyCallbackUrl,

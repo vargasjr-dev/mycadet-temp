@@ -56,11 +56,13 @@ function extractScreenshots(
 
 // ── Handler ──────────────────────────────────────────────────────────
 
-async function handleBrowserExecute({
-  body = {},
-  headers = {},
-  abortSignal,
-}: RouteHandlerArgs) {
+async function handleBrowserExecute(
+  { body = {}, headers = {}, abortSignal }: RouteHandlerArgs,
+  ops: {
+    executeBrowserOperation: typeof executeBrowserOperation;
+    executeDesktopBrowserOperation: typeof executeDesktopBrowserOperation;
+  },
+) {
   const { operation, input, sessionId, conversationId, desktop } =
     BrowserExecuteParams.parse(body);
 
@@ -72,8 +74,8 @@ async function handleBrowserExecute({
   );
   const { context } = resolved;
   const execute = shouldUseVirtualDesktopBrowser(desktop, input, context)
-    ? executeDesktopBrowserOperation
-    : executeBrowserOperation;
+    ? ops.executeDesktopBrowserOperation
+    : ops.executeBrowserOperation;
   const result = await execute(operation, input, context);
 
   const screenshots = extractScreenshots(result.contentBlocks);
@@ -87,32 +89,37 @@ async function handleBrowserExecute({
 
 // ── Routes ───────────────────────────────────────────────────────────
 
-export const ROUTES: RouteDefinition[] = [
-  {
-    operationId: "browser_execute",
-    endpoint: "browser/execute",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+export function createBrowserRoutes(
+  ops = { executeBrowserOperation, executeDesktopBrowserOperation },
+): RouteDefinition[] {
+  return [
+    {
+      operationId: "browser_execute",
+      endpoint: "browser/execute",
+      method: "POST",
+      policy: {
+        requiredScopes: ["settings.write"],
+        allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      },
+      handler: (args) => handleBrowserExecute(args, ops),
+      summary: "Execute a browser operation",
+      description:
+        "Invoke a browser operation (navigate, click, type, screenshot, etc.) via the headless browser subsystem.",
+      tags: ["browser"],
+      requestBody: BrowserExecuteParams,
+      responseBody: z.object({
+        content: z.string(),
+        isError: z.boolean(),
+        screenshots: z
+          .array(
+            z.object({
+              mediaType: z.string(),
+              data: z.string(),
+            }),
+          )
+          .optional(),
+      }),
     },
-    handler: handleBrowserExecute,
-    summary: "Execute a browser operation",
-    description:
-      "Invoke a browser operation (navigate, click, type, screenshot, etc.) via the headless browser subsystem.",
-    tags: ["browser"],
-    requestBody: BrowserExecuteParams,
-    responseBody: z.object({
-      content: z.string(),
-      isError: z.boolean(),
-      screenshots: z
-        .array(
-          z.object({
-            mediaType: z.string(),
-            data: z.string(),
-          }),
-        )
-        .optional(),
-    }),
-  },
-];
+  ];
+}
+export const ROUTES = createBrowserRoutes();

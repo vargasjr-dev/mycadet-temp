@@ -116,8 +116,23 @@ interface BufferedAcpUpdate {
   byteSize: number;
 }
 
+interface AgentProcess {
+  spawn: AcpAgentProcess["spawn"];
+  initialize(): Promise<unknown>;
+  readonly supportsLoadSession: boolean;
+  readonly supportsSessionResume: boolean;
+  createSession: AcpAgentProcess["createSession"];
+  loadSession: AcpAgentProcess["loadSession"];
+  resumeSession: AcpAgentProcess["resumeSession"];
+  setConfigOption: AcpAgentProcess["setConfigOption"];
+  prompt: AcpAgentProcess["prompt"];
+  cancel: AcpAgentProcess["cancel"];
+  kill: AcpAgentProcess["kill"];
+  markStderr: AcpAgentProcess["markStderr"];
+  stderrSince: AcpAgentProcess["stderrSince"];
+}
 interface SessionEntry {
-  process: AcpAgentProcess;
+  process: AgentProcess;
   state: AcpSessionState;
   clientHandler: CadetAcpClientHandler;
   /** Wrapped sender that also appends to the ring buffer. */
@@ -216,7 +231,15 @@ export class AcpSessionManager {
    */
   private disposed = false;
 
-  constructor(private readonly maxConcurrent: number) {
+  constructor(
+    private readonly maxConcurrent: number,
+    private readonly createProcess: (
+      id: string,
+      config: AcpAgentConfig,
+      client: CadetAcpClientHandler,
+    ) => AgentProcess = (id, config, client) =>
+      new AcpAgentProcess(id, config, () => client),
+  ) {
     this.cleanupStaleRunningRows();
   }
 
@@ -673,10 +696,10 @@ export class AcpSessionManager {
       },
     );
 
-    const agentProcess = new AcpAgentProcess(
+    const agentProcess = this.createProcess(
       opts.agentId,
       opts.agentConfig,
-      (_agent) => clientHandler,
+      clientHandler,
     );
 
     const state: AcpSessionState = {

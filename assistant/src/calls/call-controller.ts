@@ -341,6 +341,7 @@ export class CallController {
    */
   private speculativeDiscardPending = false;
 
+  private readonly startTurn: typeof startVoiceTurn;
   constructor(
     callSessionId: string,
     transport: CallTransport,
@@ -354,8 +355,10 @@ export class CallController {
       progressNarrator?: VoiceProgressNarrator | null;
       progressConfig?: VoiceProgressConfig;
       frontModelConfig?: VoiceFrontModelConfig;
+      startVoiceTurn?: typeof startVoiceTurn;
     },
   ) {
+    this.startTurn = opts?.startVoiceTurn ?? startVoiceTurn;
     this.callSessionId = callSessionId;
     this.transport = transport;
     this.task = task;
@@ -1618,7 +1621,7 @@ export class CallController {
         this.markTurnMetric((turnId) =>
           this.metrics.markAssistantDispatch(turnId),
         );
-        startVoiceTurn({
+        this.startTurn({
           conversationId: this.conversationId,
           callSessionId: this.callSessionId,
           // The call session is the phone analogue of a live-voice session:

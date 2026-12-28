@@ -46,42 +46,12 @@ let gatewayGuardians: GuardianDelivery[] | null = null;
 // binding ⇒ binding-based channels (telegram) are not reported connected.
 useGuardianDeliveryRequests(() => gatewayGuardians);
 
-// Capture the real enforcement before the module mock below replaces it:
-// the single_channel interplay tests exercise the genuine cap logic against
-// the urgency force-add's channel ordering.
 const { enforceRoutingIntent: realEnforceRoutingIntent } =
   await import("./decision-engine.js");
 
-mock.module("./decision-engine.js", () => ({
-  evaluateSignal: async (
-    signal: NotificationSignal,
-    channels: NotificationChannel[],
-  ) => {
-    const decision: NotificationDecision = await evaluateSignalMock(
-      signal,
-      channels,
-    );
-    if (decision?.persistedDecisionId) {
-      createDecision({
-        ...decision,
-        id: decision.persistedDecisionId,
-        notificationEventId: signal.signalId,
-      });
-    }
-    return decision;
-  },
-  enforceRoutingIntent: (...args: Parameters<EnforceRoutingIntent>) =>
-    enforceRoutingIntentMock(...args),
-}));
-
-mock.module("./runtime-dispatch.js", () => ({
-  dispatchDecision: (...args: Parameters<DispatchDecision>) =>
-    dispatchDecisionMock(...args),
-}));
-
 import {
   classifyNotificationReceipt,
-  emitNotificationSignal,
+  emitNotificationSignal as emit,
   getConnectedChannels,
 } from "./emit-signal.js";
 
@@ -1138,3 +1108,27 @@ describe("emitNotificationSignal dedupe claim on failure", () => {
     expect(dispatchDecisionMock).toHaveBeenCalledTimes(1);
   });
 });
+
+function emitNotificationSignal<T extends string>(params: EmitSignalParams<T>) {
+  return emit(params, {
+    evaluateSignal: async (
+      signal: NotificationSignal,
+      channels: NotificationChannel[],
+    ) => {
+      const decision: NotificationDecision = await evaluateSignalMock(
+        signal,
+        channels,
+      );
+      if (decision?.persistedDecisionId) {
+        createDecision({
+          ...decision,
+          id: decision.persistedDecisionId,
+          notificationEventId: signal.signalId,
+        });
+      }
+      return decision;
+    },
+    enforceRoutingIntent: enforceRoutingIntentMock,
+    dispatchDecision: dispatchDecisionMock,
+  });
+}

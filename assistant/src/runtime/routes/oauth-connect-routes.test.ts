@@ -1,29 +1,12 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-
-// ── Module mocks (must precede imports) ───────────────────────────────────────
-
-type OrchestrateOptions = {
-  service: string;
-  clientId: string;
-  clientSecret?: string;
-  callbackTransport?: string;
-  requestedScopes?: string[];
-  isInteractive: boolean;
-  onDeferredComplete?: (r: {
-    success: boolean;
-    service: string;
-    accountInfo?: string;
-    grantedScopes?: string[];
-    error?: string;
-  }) => void;
-};
-
+import type { OAuthConnectOptions as OrchestrateOptions } from "../../oauth/connect-orchestrator.js";
+import type { OAuthConnectResult } from "../../oauth/connect-types.js";
 let capturedOnDeferredComplete:
   | OrchestrateOptions["onDeferredComplete"]
   | undefined;
-let mockOrchestrateResult: Record<string, unknown> = {
+let mockOrchestrateResult: OAuthConnectResult = {
   success: true,
   deferred: true,
   authorizeUrl: "https://accounts.google.com/o/oauth2/auth?client_id=test",
@@ -31,20 +14,19 @@ let mockOrchestrateResult: Record<string, unknown> = {
   service: "google",
 };
 
-mock.module("../../oauth/connect-orchestrator.js", () => ({
-  orchestrateOAuthConnect: async (opts: OrchestrateOptions) => {
-    capturedOnDeferredComplete = opts.onDeferredComplete;
-    return mockOrchestrateResult;
-  },
-}));
-
 import { eq } from "drizzle-orm";
 
 import { useOAuthConnections } from "../../__tests__/helpers/oauth-connections.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { oauthApps, oauthProviders } from "../../persistence/schema/oauth.js";
 const { app, keys, seedProvider } = useOAuthConnections();
-const { ROUTES } = await import("./oauth-connect-routes.js");
+import { createOAuthConnectRoutes } from "./oauth-connect-routes.js";
+const ROUTES = createOAuthConnectRoutes({
+  orchestrateOAuthConnect: async (opts: OrchestrateOptions) => {
+    capturedOnDeferredComplete = opts.onDeferredComplete;
+    return mockOrchestrateResult;
+  },
+});
 const { BadRequestError, InternalError, NotFoundError } =
   await import("./errors.js");
 const { _clearAllOAuthConnectStates, getOAuthConnectState } =
@@ -140,7 +122,6 @@ describe("oauth-connect-routes", () => {
       mockOrchestrateResult = {
         success: false,
         error: "provider configuration error",
-        deferred: false,
       };
       await expect(
         findRoute("internal_oauth_connect_start").handler({
@@ -175,7 +156,6 @@ describe("oauth-connect-routes", () => {
       mockOrchestrateResult = {
         success: true,
         deferred: false,
-        service: "google",
         grantedScopes: [],
       };
       await expect(

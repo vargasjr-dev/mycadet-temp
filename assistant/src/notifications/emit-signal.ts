@@ -345,6 +345,7 @@ function hasChannelSideEffect(
  */
 export async function emitNotificationSignal<TEventName extends string>(
   params: EmitSignalParams<TEventName>,
+  routing = { evaluateSignal, enforceRoutingIntent, dispatchDecision },
 ): Promise<EmitSignalResult> {
   const signalId = uuid();
 
@@ -443,7 +444,7 @@ export async function emitNotificationSignal<TEventName extends string>(
       "connected channels resolved",
     );
 
-    let decision = await evaluateSignal(signal, connectedChannels);
+    let decision = await routing.evaluateSignal(signal, connectedChannels);
 
     // Baseline for the re-persist check below. Captured before the policy
     // steps (2.5a/2.5b/2.5c) so any of them replacing the decision triggers
@@ -537,7 +538,7 @@ export async function emitNotificationSignal<TEventName extends string>(
       };
     }
     if (!exclusiveAllowlist) {
-      decision = enforceRoutingIntent(
+      decision = routing.enforceRoutingIntent(
         decision,
         signal.routingIntent,
         connectedChannels,
@@ -635,7 +636,7 @@ export async function emitNotificationSignal<TEventName extends string>(
     // than after all channel deliveries complete, so a slow Telegram delivery
     // cannot delay it.
     const broadcaster = getBroadcaster();
-    const dispatchResult = await dispatchDecision(
+    const dispatchResult = await routing.dispatchDecision(
       signal,
       decision,
       broadcaster,

@@ -37,11 +37,6 @@ import type {
  * must be dropped rather than delivered with a synthesized body.
  */
 
-// ── Module mocks ────────────────────────────────────────────────────────
-//
-// `mock.module` is hoisted, so these intercepts apply before the module
-// under test resolves its imports. State is reset in `beforeEach`.
-
 let onGuardianRead: () => Promise<void> = async () => {};
 
 useGuardianDeliveryRequests(async () => {
@@ -84,39 +79,37 @@ let pairingInputs: Array<{
 }> = [];
 let onPairing: (channel: string) => Promise<void> = async () => {};
 
-mock.module("./conversation-pairing.js", () => ({
-  pairDeliveryWithConversation: async (
-    signal: NotificationSignal,
-    channel: string,
-    _copy: unknown,
-    options?: PairingOptions,
-  ) => {
-    pairingInputs.push({ channel, signal, options });
-    pairedChannels.push(channel);
-    await onPairing(channel);
-    const error = pairingErrorByChannel[channel];
-    if (error) {
-      throw error;
-    }
-    if (pairingByChannel[channel]) {
-      return pairingByChannel[channel];
-    }
-    if (nextPairingResult) {
-      const result = nextPairingResult;
-      nextPairingResult = null;
-      return result;
-    }
-    if (createPairing) {
-      return {
-        ...defaultPairing(),
-        conversationId: "mock-conv-" + pairedChannels.length,
-        messageId: "mock-msg-" + pairedChannels.length,
-        createdNewConversation: true,
-      };
-    }
-    return defaultPairing();
-  },
-}));
+const pair = async (
+  signal: NotificationSignal,
+  channel: string,
+  _copy: unknown,
+  options?: PairingOptions,
+) => {
+  pairingInputs.push({ channel, signal, options });
+  pairedChannels.push(channel);
+  await onPairing(channel);
+  const error = pairingErrorByChannel[channel];
+  if (error) {
+    throw error;
+  }
+  if (pairingByChannel[channel]) {
+    return pairingByChannel[channel];
+  }
+  if (nextPairingResult) {
+    const result = nextPairingResult;
+    nextPairingResult = null;
+    return result;
+  }
+  if (createPairing) {
+    return {
+      ...defaultPairing(),
+      conversationId: "mock-conv-" + pairedChannels.length,
+      messageId: "mock-msg-" + pairedChannels.length,
+      createdNewConversation: true,
+    };
+  }
+  return defaultPairing();
+};
 
 function deliveries() {
   return getDb().select().from(notificationDeliveries).all();
@@ -134,7 +127,12 @@ function posts() {
 let destinationBindingContexts: Record<string, DestinationBindingContext> = {};
 let destinationGuardianPrincipalId: string | undefined;
 
-const { NotificationBroadcaster } = await import("./broadcaster.js");
+import { NotificationBroadcaster } from "./broadcaster.js";
+function broadcasterFor(
+  adapters: ConstructorParameters<typeof NotificationBroadcaster>[0],
+) {
+  return new NotificationBroadcaster(adapters, pair);
+}
 
 // ── Test fixtures ───────────────────────────────────────────────────────
 
@@ -264,7 +262,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
       remotePushAccepted: true,
     });
     const slack = makeCapturingAdapter("slack");
-    const broadcaster = new NotificationBroadcaster([
+    const broadcaster = broadcasterFor([
       local.adapter,
       mobile.adapter,
       slack.adapter,
@@ -318,10 +316,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
     saveRawConfig({ notifications: { newMessageEnabled: false } });
     const local = makeCapturingAdapter("cadet");
     const mobile = makeCapturingAdapter("platform");
-    await new NotificationBroadcaster([
-      local.adapter,
-      mobile.adapter,
-    ]).broadcastDecision(
+    await broadcasterFor([local.adapter, mobile.adapter]).broadcastDecision(
       makeSignal({
         sourceEventName,
         attentionHints: { ...reply().attentionHints, urgency: "critical" },
@@ -343,10 +338,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
   test("rechecks the preference after pairing and an awaited creation callback", async () => {
     const local = makeCapturingAdapter("cadet");
     const mobile = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([
-      local.adapter,
-      mobile.adapter,
-    ]);
+    const broadcaster = broadcasterFor([local.adapter, mobile.adapter]);
     const created = mock(() => {});
     broadcaster.setOnConversationCreated(created);
     await broadcaster.broadcastDecision(reply(), decision(), {
@@ -386,7 +378,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
         remotePushAccepted: true,
         remotePushPlatforms: ["ios"],
       });
-      const results = await new NotificationBroadcaster([
+      const results = await broadcasterFor([
         local.adapter,
         mobile.adapter,
       ]).broadcastDecision(reply(), decision());
@@ -413,7 +405,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
     };
     const local = makeCapturingAdapter("cadet");
     const mobile = makeCapturingAdapter("platform");
-    const results = await new NotificationBroadcaster([
+    const results = await broadcasterFor([
       local.adapter,
       mobile.adapter,
     ]).broadcastDecision(reply(), decision());
@@ -442,10 +434,10 @@ describe("NotificationBroadcaster chat reply preference", () => {
         };
       },
     };
-    await new NotificationBroadcaster([
-      local.adapter,
-      mobile,
-    ]).broadcastDecision(reply(), decision());
+    await broadcasterFor([local.adapter, mobile]).broadcastDecision(
+      reply(),
+      decision(),
+    );
     expect(local.sends[0]?.payload).toMatchObject({
       silent: true,
       remotePushDispatched: true,
@@ -461,7 +453,7 @@ describe("NotificationBroadcaster chat reply preference", () => {
       error: "Chat reply notifications are disabled",
       remotePushAccepted: false,
     });
-    const results = await new NotificationBroadcaster([
+    const results = await broadcasterFor([
       local.adapter,
       mobile.adapter,
     ]).broadcastDecision(reply(), decision());
@@ -488,10 +480,10 @@ describe("NotificationBroadcaster chat reply preference", () => {
     saveRawConfig({ notifications: { newMessageEnabled: true } });
     const local = makeCapturingAdapter("cadet");
     const mobile = makeCapturingAdapter("platform");
-    await new NotificationBroadcaster([
-      local.adapter,
-      mobile.adapter,
-    ]).broadcastDecision(reply(), selected);
+    await broadcasterFor([local.adapter, mobile.adapter]).broadcastDecision(
+      reply(),
+      selected,
+    );
     expect(local.sends[0]?.payload.silent).toBe(false);
     expect(mobile.sends).toHaveLength(1);
   });
@@ -523,7 +515,7 @@ describe("NotificationBroadcaster completion delivery", () => {
       const transports = channels.map((channel) =>
         makeCapturingAdapter(channel),
       );
-      const broadcaster = new NotificationBroadcaster(
+      const broadcaster = broadcasterFor(
         transports.map(({ adapter }) => adapter),
       );
       const renderedCopy = Object.fromEntries(
@@ -572,7 +564,7 @@ describe("NotificationBroadcaster completion delivery", () => {
       seedHistory("conv-result", []);
       seedHistory("conv-source", []);
       const { adapter, sends } = makeCapturingAdapter(channel);
-      const broadcaster = new NotificationBroadcaster([adapter]);
+      const broadcaster = broadcasterFor([adapter]);
       const result = await broadcaster.broadcastDecision(
         makeSignal({
           sourceContextId: "conv-source",
@@ -609,7 +601,7 @@ describe("NotificationBroadcaster completion delivery", () => {
       const transports = channels.map((channel) =>
         makeCapturingAdapter(channel),
       );
-      const broadcaster = new NotificationBroadcaster(
+      const broadcaster = broadcasterFor(
         transports.map(({ adapter }) => adapter),
       );
       const result = await broadcaster.broadcastDecision(
@@ -661,10 +653,7 @@ describe("NotificationBroadcaster completion delivery", () => {
       pairingErrorByChannel.platform = new Error("must not pair for push");
       const local = makeCapturingAdapter("cadet");
       const mobile = makeCapturingAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        local.adapter,
-        mobile.adapter,
-      ]);
+      const broadcaster = broadcasterFor([local.adapter, mobile.adapter]);
       const result = await broadcaster.broadcastDecision(
         makeSignal({
           sourceEventName: "activity.complete",
@@ -708,10 +697,7 @@ describe("NotificationBroadcaster completion delivery", () => {
     async (sourceEventName) => {
       const local = makeCapturingAdapter("cadet");
       const mobile = makeCapturingAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        local.adapter,
-        mobile.adapter,
-      ]);
+      const broadcaster = broadcasterFor([local.adapter, mobile.adapter]);
       const result = await broadcaster.broadcastDecision(
         makeSignal({ sourceEventName }),
         makeDecision({
@@ -735,7 +721,7 @@ describe("NotificationBroadcaster completion delivery", () => {
   test("requires a recipient before pairing or sending a completion locally", async () => {
     pairingErrorByChannel.cadet = new Error("must not pair");
     const { adapter, sends } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
     const result = await broadcaster.broadcastDecision(
       makeSignal({ sourceEventName: "chat.assistant_reply" }),
       makeDecision({
@@ -756,7 +742,7 @@ describe("NotificationBroadcaster completion delivery", () => {
     destinationGuardianPrincipalId = "principal-1";
     pairingByChannel.cadet = { ...defaultPairing(), conversationId: "conv-1" };
     const { adapter, sends } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
     const paired = mock(() => {});
     const result = await broadcaster.broadcastDecision(
       makeSignal({ sourceEventName: "chat.assistant_reply" }),
@@ -790,7 +776,7 @@ describe("NotificationBroadcaster last-resort copy resolution", () => {
     // refuse to deliver empty-body copy rather than passing it through.
 
     const { adapter, sends } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const signal = makeSignal();
     const decision = makeDecision({ renderedCopy: {} });
@@ -804,7 +790,7 @@ describe("NotificationBroadcaster last-resort copy resolution", () => {
 
   test("delivers normally when fallback composer returns a usable body", async () => {
     const { adapter, sends } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const signal = makeSignal({
       contextPayload: {
@@ -835,7 +821,7 @@ describe("NotificationBroadcaster delivery status recording", () => {
     );
 
     const { adapter, sends } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const results = await broadcaster.broadcastDecision(
       makeSignal({
@@ -873,7 +859,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       success: true,
       messageId: "1756800000.000100",
     });
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const results = await broadcaster.broadcastDecision(
       makeSignal({
@@ -916,7 +902,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       error: "rate limited",
       undelivered: true,
     });
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
     const signal = makeSignal();
     signal.attentionHints.urgency = "critical";
 
@@ -947,7 +933,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       success: false,
       error: "channel_not_found",
     });
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const results = await broadcaster.broadcastDecision(
       makeSignal({
@@ -976,7 +962,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
       success: true,
       messageId: "1756800000.000100",
     });
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const results = await broadcaster.broadcastDecision(
       makeSignal({
@@ -998,7 +984,7 @@ describe("NotificationBroadcaster records a channel delivery after acknowledgeme
 
   test("a cadet delivery is not recorded through this path", async () => {
     const { adapter } = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     await broadcaster.broadcastDecision(
       makeSignal({
@@ -1019,7 +1005,7 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
     seedHistory("conv-origin-1", []);
 
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
@@ -1046,7 +1032,7 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
     // conv-stale is NOT in knownConversations
 
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
@@ -1069,7 +1055,7 @@ describe("NotificationBroadcaster platform deep-link from contextPayload", () =>
 
   test("omits deepLinkConversationId when not present in contextPayload", async () => {
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     const signal = makeSignal({
       sourceContextId: "schedule-job-1",
@@ -1107,10 +1093,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       success: true,
       remotePushAccepted: true,
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1132,10 +1115,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       success: false,
       error: "HTTP 503",
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1153,10 +1133,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       error: "FCM failed",
       remotePushPlatforms: ["ios"],
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1172,10 +1149,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       success: true,
       remotePushAccepted: false,
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1189,10 +1163,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
   test("cadet payload carries false when the cloud result omits remotePushAccepted", async () => {
     const cadet = makeCapturingAdapter("cadet");
     const platform = makeCapturingAdapter("platform", { success: true });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1211,7 +1182,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
         throw new Error("boom");
       },
     };
-    const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1234,10 +1205,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       success: true,
       remotePushAccepted: true,
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await expect(
       broadcaster.broadcastDecision(
@@ -1271,7 +1239,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       },
     };
     const cadet = makeCapturingAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1303,7 +1271,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
         return { success: true, remotePushAccepted: true };
       },
     };
-    const broadcaster = new NotificationBroadcaster([cadet.adapter, platform]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform]);
 
     const results = await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1332,7 +1300,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
         return { success: true, remotePushAccepted: true };
       },
     };
-    const broadcaster = new NotificationBroadcaster([cadet, platform]);
+    const broadcaster = broadcasterFor([cadet, platform]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1358,10 +1326,7 @@ describe("NotificationBroadcaster remotePushDispatched flag", () => {
       success: true,
       remotePushAccepted: true,
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       bothChannelsSignal(),
@@ -1386,10 +1351,7 @@ describe("NotificationBroadcaster forced-platform copy reuse", () => {
       success: true,
       remotePushAccepted: true,
     });
-    const broadcaster = new NotificationBroadcaster([
-      cadet.adapter,
-      platform.adapter,
-    ]);
+    const broadcaster = broadcasterFor([cadet.adapter, platform.adapter]);
 
     await broadcaster.broadcastDecision(
       makeSignal({
@@ -1432,7 +1394,7 @@ describe("NotificationBroadcaster question option actions", () => {
 
   test("renders pending_question options as answer-token actions plus Skip", async () => {
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     await broadcaster.broadcastDecision(
       questionSignal({
@@ -1463,7 +1425,7 @@ describe("NotificationBroadcaster question option actions", () => {
 
   test("an option-less pending_question (voice) carries the typed-reply instruction and no actions", async () => {
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     await broadcaster.broadcastDecision(
       questionSignal({
@@ -1491,7 +1453,7 @@ describe("NotificationBroadcaster question option actions", () => {
 
   test("a coded question that fails strict parsing still carries its typed-reply instruction", async () => {
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     await broadcaster.broadcastDecision(
       questionSignal({
@@ -1516,7 +1478,7 @@ describe("NotificationBroadcaster question option actions", () => {
 
   test("tool_approval payloads keep the approve/reject action pair", async () => {
     const { adapter, sends } = makeCapturingAdapter("platform");
-    const broadcaster = new NotificationBroadcaster([adapter]);
+    const broadcaster = broadcasterFor([adapter]);
 
     await broadcaster.broadcastDecision(
       questionSignal({
@@ -1612,7 +1574,7 @@ describe("notification broadcaster", () => {
   });
   test("dispatches to the cadet adapter when selected", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision();
@@ -1629,7 +1591,7 @@ describe("notification broadcaster", () => {
   test("skips channels without registered adapters", async () => {
     // Register only cadet, but decision selects both
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1653,7 +1615,7 @@ describe("notification broadcaster", () => {
   test("reports failed delivery when adapter returns error", async () => {
     const cadetAdapter = new MockAdapter("cadet");
     cadetAdapter.shouldFail = true;
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision();
@@ -1667,7 +1629,7 @@ describe("notification broadcaster", () => {
 
   test("passes deepLinkTarget through to adapter payload", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1693,10 +1655,7 @@ describe("notification broadcaster", () => {
   test("multiple channels receive independent copy from the decision", async () => {
     const cadetAdapter = new MockAdapter("cadet");
     const telegramAdapter = new MockAdapter("telegram");
-    const broadcaster = new NotificationBroadcaster([
-      cadetAdapter,
-      telegramAdapter,
-    ]);
+    const broadcaster = broadcasterFor([cadetAdapter, telegramAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1718,7 +1677,7 @@ describe("notification broadcaster", () => {
 
   test("uses fallback copy when decision is missing copy for a channel", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal({ sourceEventName: "schedule.notify" });
     const decision = testDecision({
@@ -1736,7 +1695,7 @@ describe("notification broadcaster", () => {
 
   test("adapter receives concise copy (title/body), not the conversation seed message", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1762,7 +1721,7 @@ describe("notification broadcaster", () => {
 
   test("empty selectedChannels produces no deliveries", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1779,7 +1738,7 @@ describe("notification broadcaster", () => {
 
   test("fires onConversationCreated when a new cadet conversation is created (start_new)", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const conversationCreatedCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
       conversationCreatedCalls.push(info);
@@ -1798,7 +1757,7 @@ describe("notification broadcaster", () => {
 
   test("fires per-dispatch onConversationCreated callback on new conversation", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const dispatchCalls: ConversationCreatedInfo[] = [];
 
     const signal = testSignal();
@@ -1815,7 +1774,7 @@ describe("notification broadcaster", () => {
 
   test("does NOT fire class-level onConversationCreated when reusing an existing conversation", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const eventCalls: ConversationCreatedInfo[] = [];
     const dispatchCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
@@ -1866,7 +1825,7 @@ describe("notification broadcaster", () => {
 
   test("Telegram delivery carries destination binding context into pairing (additional)", async () => {
     const telegramAdapter2 = new MockAdapter("telegram");
-    const broadcaster = new NotificationBroadcaster([telegramAdapter2]);
+    const broadcaster = broadcasterFor([telegramAdapter2]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1889,7 +1848,7 @@ describe("notification broadcaster", () => {
 
   test("Telegram delivery carries destination binding context into pairing", async () => {
     const telegramAdapter = new MockAdapter("telegram");
-    const broadcaster = new NotificationBroadcaster([telegramAdapter]);
+    const broadcaster = broadcasterFor([telegramAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1912,7 +1871,7 @@ describe("notification broadcaster", () => {
 
   test("Slack delivery carries destination binding context into pairing", async () => {
     const slackAdapter = new MockAdapter("slack");
-    const broadcaster = new NotificationBroadcaster([slackAdapter]);
+    const broadcaster = broadcasterFor([slackAdapter]);
 
     const signal = testSignal();
     const decision = testDecision({
@@ -1935,7 +1894,7 @@ describe("notification broadcaster", () => {
 
   test("reused conversation via binding-key continuation does NOT emit class-level onConversationCreated", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const eventCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
       eventCalls.push(info);
@@ -1964,7 +1923,7 @@ describe("notification broadcaster", () => {
 
   test("fresh conversation for continue_existing_conversation does NOT emit class-level onConversationCreated", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const eventCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
       eventCalls.push(info);
@@ -1994,7 +1953,7 @@ describe("notification broadcaster", () => {
 
   test("per-dispatch onConversationCreated fires for reused binding-key conversation", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const dispatchCalls: ConversationCreatedInfo[] = [];
 
     // Binding-key reuse: conversation already exists
@@ -2023,7 +1982,7 @@ describe("notification broadcaster", () => {
 
   test("cadet delivery does NOT carry binding context into pairing", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
 
     const signal = testSignal();
     const decision = testDecision();
@@ -2039,7 +1998,7 @@ describe("notification broadcaster", () => {
 
   test("onConversationCreated includes groupId and source from conversationMetadata", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const createdCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
       createdCalls.push(info);
@@ -2065,7 +2024,7 @@ describe("notification broadcaster", () => {
 
   test("onConversationCreated omits groupId and source when conversationMetadata is absent", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const createdCalls: ConversationCreatedInfo[] = [];
     broadcaster.setOnConversationCreated((info) => {
       createdCalls.push(info);
@@ -2083,7 +2042,7 @@ describe("notification broadcaster", () => {
 
   test("per-dispatch callback receives conversationMetadata fields", async () => {
     const cadetAdapter = new MockAdapter("cadet");
-    const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+    const broadcaster = broadcasterFor([cadetAdapter]);
     const dispatchCalls: ConversationCreatedInfo[] = [];
 
     const signal = testSignal({
@@ -2114,7 +2073,7 @@ describe("notification deep-link metadata", () => {
   describe("NotificationBroadcaster deep-link injection", () => {
     test("broadcaster merges pairing conversationId into deepLinkTarget for cadet", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       nextPairingResult = {
         conversationId: "conv-paired-abc",
@@ -2137,7 +2096,7 @@ describe("notification deep-link metadata", () => {
 
     test("broadcaster merges pairing messageId into deepLinkTarget for cadet", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       nextPairingResult = {
         conversationId: "conv-paired-def",
@@ -2160,7 +2119,7 @@ describe("notification deep-link metadata", () => {
 
     test("reused conversation deep-link points to the reused conversationId", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       nextPairingResult = {
         conversationId: "conv-reused-xyz",
@@ -2191,7 +2150,7 @@ describe("notification deep-link metadata", () => {
 
     test("deep-link conversationId is stable across multiple deliveries to the same reused conversation", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       const stableConvId = "conv-stable-reuse-001";
 
@@ -2235,7 +2194,7 @@ describe("notification deep-link metadata", () => {
 
     test("falls back to signal.sourceContextId for deep link when pairing returns no conversation and sourceContextId resolves", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       // Passive cadet signal: pairing skips creation, returns null.
       nextPairingResult = {
@@ -2262,7 +2221,7 @@ describe("notification deep-link metadata", () => {
 
     test("omits conversationId from deep link when pairing returns no conversation and sourceContextId is a sentinel", async () => {
       const cadetAdapter = new MockAdapter("cadet");
-      const broadcaster = new NotificationBroadcaster([cadetAdapter]);
+      const broadcaster = broadcasterFor([cadetAdapter]);
 
       nextPairingResult = {
         conversationId: null,
@@ -2294,7 +2253,7 @@ describe("notification deep-link metadata", () => {
 
     test("broadcaster merges pairing conversationId and messageId into deepLinkTarget for platform", async () => {
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+      const broadcaster = broadcasterFor([cloudAdapter]);
 
       nextPairingResult = {
         conversationId: "conv-paired-platform",
@@ -2323,7 +2282,7 @@ describe("notification deep-link metadata", () => {
 
     test("platform deep link falls back to signal.sourceContextId when pairing returns no conversation", async () => {
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+      const broadcaster = broadcasterFor([cloudAdapter]);
 
       // Production platform pairing: push_only strategy pairs no conversation.
       nextPairingResult = {
@@ -2355,7 +2314,7 @@ describe("notification deep-link metadata", () => {
 
     test("platform deep link omits conversationId when sourceContextId is a sentinel", async () => {
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([cloudAdapter]);
+      const broadcaster = broadcasterFor([cloudAdapter]);
 
       nextPairingResult = {
         conversationId: null,
@@ -2384,10 +2343,7 @@ describe("notification deep-link metadata", () => {
     test("cadet and platform each receive deep-link enrichment in the same broadcast", async () => {
       const cadetAdapter = new MockAdapter("cadet");
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        cadetAdapter,
-        cloudAdapter,
-      ]);
+      const broadcaster = broadcasterFor([cadetAdapter, cloudAdapter]);
 
       // Cadet is ordered first and consumes the queued pairing result;
       // the cloud pairing call then receives the mock's auto-generated
@@ -2435,10 +2391,7 @@ describe("notification deep-link metadata", () => {
     test("platform deep link carries the cadet-created conversation in a mixed broadcast", async () => {
       const cadetAdapter = new MockAdapter("cadet");
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        cadetAdapter,
-        cloudAdapter,
-      ]);
+      const broadcaster = broadcasterFor([cadetAdapter, cloudAdapter]);
 
       pairingByChannel = {
         cadet: {
@@ -2494,10 +2447,7 @@ describe("notification deep-link metadata", () => {
     test("platform prefers the cadet pairing over the source-context fallback in a mixed broadcast", async () => {
       const cadetAdapter = new MockAdapter("cadet");
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        cadetAdapter,
-        cloudAdapter,
-      ]);
+      const broadcaster = broadcasterFor([cadetAdapter, cloudAdapter]);
 
       pairingByChannel = {
         cadet: {
@@ -2541,10 +2491,7 @@ describe("notification deep-link metadata", () => {
     test("platform deep link carries the conversation from a duplicate cadet delivery on retry", async () => {
       const cadetAdapter = new MockAdapter("cadet");
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        cadetAdapter,
-        cloudAdapter,
-      ]);
+      const broadcaster = broadcasterFor([cadetAdapter, cloudAdapter]);
 
       // Persisted-decision retry: the cadet delivery row already exists
       // (with the paired conversation), so the cadet channel skips as a
@@ -2607,10 +2554,7 @@ describe("notification deep-link metadata", () => {
     test("platform falls back to sourceContextId in a mixed broadcast when cadet pairs no conversation", async () => {
       const cadetAdapter = new MockAdapter("cadet");
       const cloudAdapter = new MockAdapter("platform");
-      const broadcaster = new NotificationBroadcaster([
-        cadetAdapter,
-        cloudAdapter,
-      ]);
+      const broadcaster = broadcasterFor([cadetAdapter, cloudAdapter]);
 
       // Passive cadet signal: pairing skips conversation creation.
       pairingByChannel = {
@@ -2652,7 +2596,7 @@ describe("notification deep-link metadata", () => {
 
     test("channels other than cadet and platform do not receive deterministic enrichment", async () => {
       const telegramAdapter = new MockAdapter("telegram");
-      const broadcaster = new NotificationBroadcaster([telegramAdapter]);
+      const broadcaster = broadcasterFor([telegramAdapter]);
 
       nextPairingResult = {
         conversationId: "conv-telegram-paired",

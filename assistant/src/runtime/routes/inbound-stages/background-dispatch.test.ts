@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { hasDeliverableAssistantText } from "@mycadet/service-contracts/no-response";
 import { eq } from "drizzle-orm";
@@ -24,15 +16,20 @@ import {
 } from "../../../daemon/conversation-registry.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
 import { slackTransport } from "../../../messaging/providers/slack/transport.js";
-import { getDb } from "../../../persistence/db-connection.js";
+import { getDb, getSqlite } from "../../../persistence/db-connection.js";
 import { initializeDb } from "../../../persistence/db-init.js";
 import { storeStreamedReplyTs } from "../../../persistence/delivery-crud.js";
-import { channelInboundEvents } from "../../../persistence/schema/conversations.js";
+import {
+  channelInboundEvents,
+  conversations,
+  messages,
+} from "../../../persistence/schema/conversations.js";
 import * as approvals from "../../channel-approvals.js";
 import type { MessageProcessor } from "../../http-types.js";
 import {
+  type BackgroundProcessingParams,
   isBoundGuardianActor,
-  processChannelMessageInBackground,
+  processChannelMessageInBackground as dispatch,
   shouldShowActivityImmediately,
 } from "./background-dispatch.js";
 import { __resetChannelTurnAdmissionForTests } from "./channel-turn-admission.js";
@@ -74,25 +71,129 @@ function payload(id: string) {
       ),
     );
 }
-let payloadAtCompletion: unknown;
+function payloadAtCompletion() {
+  const row = getSqlite()
+    .query<
+      { payload: string },
+      []
+    >("SELECT payload FROM completion_payloads LIMIT 1")
+    .get();
+  return JSON.parse(row?.payload ?? "{}");
+}
+function events() {
+  return getDb()
+    .select()
+    .from(channelInboundEvents)
+    .all()
+    .filter((e) => e.id !== "evt-original");
+}
+function processedIds() {
+  return events()
+    .filter((e) => e.processingStatus === "processed")
+    .map((e) => e.id);
+}
+function processingFailureIds() {
+  return events()
+    .filter((e) => e.processingAttempts > 0)
+    .map((e) => e.id);
+}
+function deliveredIds() {
+  return events()
+    .filter((e) => e.deliveryStatus === "delivered")
+    .map((e) => e.id);
+}
+function failedDeliveryIds() {
+  return events()
+    .filter((e) => e.deliveryStatus === "failed")
+    .map((e) => e.id);
+}
+function deferredIds() {
+  return events()
+    .filter(
+      (e) =>
+        e.processingStatus === "failed" &&
+        e.processingAttempts === 0 &&
+        e.retryAfter !== null,
+    )
+    .map((e) => e.id);
+}
+const deliver = async (...args: unknown[]) => {
+  const options = z
+    .looseObject({
+      messageId: z.string().optional(),
+      startFromSegment: z.number().optional(),
+      messageTs: z.string().optional(),
+    })
+    .optional()
+    .parse(args[4]);
+  const call: (typeof replyDeliveryCalls)[number] = {
+    messageId: options?.messageId,
+  };
+  if (options?.startFromSegment !== undefined) {
+    call.startFromSegment = options.startFromSegment;
+  }
+  if (options?.messageTs !== undefined) {
+    call.messageTs = options.messageTs;
+  }
+  replyDeliveryCalls.push(call);
+  return deliverReplyViaCallbackImpl(...args);
+};
+function processChannelMessageInBackground(params: BackgroundProcessingParams) {
+  const { eventId: id, conversationId, sourceChannel, externalChatId } = params;
+  const now = Date.now();
+  getDb()
+    .insert(conversations)
+    .values({ id: conversationId, createdAt: now, updatedAt: now })
+    .onConflictDoNothing()
+    .run();
+  getDb()
+    .insert(channelInboundEvents)
+    .values({
+      id,
+      conversationId,
+      sourceChannel,
+      externalChatId,
+      externalMessageId: id,
+      createdAt: now,
+      updatedAt: now,
+      rawPayload: "{}",
+    })
+    .onConflictDoNothing()
+    .run();
+  dispatch(
+    {
+      ...params,
+      processMessage: async (...args) => {
+        const result = await params.processMessage(...args);
+        getDb()
+          .insert(messages)
+          .values({
+            id: result.messageId,
+            conversationId,
+            role: "user",
+            content: params.content,
+            createdAt: now,
+          })
+          .onConflictDoNothing()
+          .run();
+        return result;
+      },
+    },
+    deliver,
+  );
+}
+
 useMemorySecureKeys();
 
 const deliveredChannelReplies: Array<{
   callbackUrl: string;
   payload: Record<string, unknown>;
 }> = [];
-const markedProcessedEvents: string[] = [];
-const processingFailureEvents: string[] = [];
-const retryableFailureEvents: string[] = [];
-const deferredRetryEvents: string[] = [];
-const deliveredEvents: string[] = [];
-const deliveryFailureEvents: string[] = [];
 const replyDeliveryCalls: Array<{
   messageId?: string;
   startFromSegment?: number;
   messageTs?: string;
 }> = [];
-let siblingDeliveryStatuses: string[] = [];
 
 let deliverChannelReplyImpl: (
   callbackUrl: string,
@@ -101,32 +202,6 @@ let deliverChannelReplyImpl: (
 let deliverReplyViaCallbackImpl: (
   ...args: unknown[]
 ) => Promise<void> = async () => {};
-
-mock.module("../../../persistence/delivery-status.js", () => ({
-  isDeduplicatedDeliveryOwnedBySibling: () =>
-    siblingDeliveryStatuses.some((status) => status !== "pending"),
-  markDeliveryDelivered: (eventId: string) => {
-    deliveredEvents.push(eventId);
-  },
-  markProcessed: (eventId: string) => {
-    payloadAtCompletion = payload(eventId);
-    markedProcessedEvents.push(eventId);
-  },
-  recordDeliveryFailure: (eventId: string) => {
-    deliveryFailureEvents.push(eventId);
-  },
-  recordProcessingFailure: (eventId: string) => {
-    payloadAtCompletion = payload(eventId);
-    processingFailureEvents.push(eventId);
-  },
-  markRetryableFailure: (eventId: string) => {
-    retryableFailureEvents.push(eventId);
-  },
-  deferRetryUntilIdle: (eventId: string) => {
-    deferredRetryEvents.push(eventId);
-  },
-  getSiblingEventDeliveryStatuses: () => siblingDeliveryStatuses,
-}));
 
 useChannelDeliveries(async (url, payload) => {
   deliveredChannelReplies.push({ callbackUrl: url, payload });
@@ -176,29 +251,6 @@ beforeEach(() => {
     return sendChannelStreamOpImpl(op);
   };
 });
-mock.module("../../channel-reply-delivery.js", () => ({
-  deliverReplyViaCallback: async (...args: unknown[]) => {
-    const options = z
-      .looseObject({
-        messageId: z.string().optional(),
-        startFromSegment: z.number().optional(),
-        messageTs: z.string().optional(),
-      })
-      .optional()
-      .parse(args[4]);
-    const call: (typeof replyDeliveryCalls)[number] = {
-      messageId: options?.messageId,
-    };
-    if (options?.startFromSegment !== undefined) {
-      call.startFromSegment = options.startFromSegment;
-    }
-    if (options?.messageTs !== undefined) {
-      call.messageTs = options.messageTs;
-    }
-    replyDeliveryCalls.push(call);
-    return deliverReplyViaCallbackImpl(...args);
-  },
-}));
 
 await initializeDb();
 beforeEach(() => {
@@ -210,15 +262,15 @@ beforeEach(() => {
   sentActivity.length = 0;
   setChannelActivityImpl = () => ({ ok: true });
 
-  markedProcessedEvents.length = 0;
-  processingFailureEvents.length = 0;
-  retryableFailureEvents.length = 0;
-  deferredRetryEvents.length = 0;
-  deliveredEvents.length = 0;
-  deliveryFailureEvents.length = 0;
-  payloadAtCompletion = undefined;
+  getDb().delete(channelInboundEvents).run();
+  getDb().delete(messages).where(eq(messages.id, "user-msg-dedup")).run();
+  // Snapshot the payload at the status transition so a later write cannot hide an ordering bug.
+  getSqlite()
+    .exec(`CREATE TEMP TABLE IF NOT EXISTS completion_payloads(payload TEXT);
+DELETE FROM completion_payloads;
+CREATE TEMP TRIGGER IF NOT EXISTS record_completion AFTER UPDATE OF processing_status ON channel_inbound_events
+BEGIN INSERT INTO completion_payloads VALUES(new.raw_payload); END;`);
   replyDeliveryCalls.length = 0;
-  siblingDeliveryStatuses = [];
 
   deliverChannelReplyImpl = async () => ({ ok: true });
   deliverReplyViaCallbackImpl = async () => {};
@@ -347,16 +399,16 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     await flush();
 
-    expect(markedProcessedEvents).toEqual(["evt-delivery-failure"]);
-    expect(processingFailureEvents).toEqual([]);
+    expect(processedIds()).toEqual(["evt-delivery-failure"]);
+    expect(processingFailureIds()).toEqual([]);
     expect(payload("evt-delivery-failure").replyMessageId).toBe(
       "assistant-msg-delivery-failure",
     );
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-delivery-failure", startFromSegment: 0 },
     ]);
-    expect(deliveryFailureEvents).toEqual(["evt-delivery-failure"]);
-    expect(deliveredEvents).toEqual([]);
+    expect(failedDeliveryIds()).toEqual(["evt-delivery-failure"]);
+    expect(deliveredIds()).toEqual([]);
   });
 
   test("stores assistant reply ids returned by non-agent-loop fast paths", async () => {
@@ -384,14 +436,14 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     await flush();
 
-    expect(markedProcessedEvents).toEqual(["evt-fast-path"]);
+    expect(processedIds()).toEqual(["evt-fast-path"]);
     expect(payload("evt-fast-path").replyMessageId).toBe(
       "assistant-msg-fast-path",
     );
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-fast-path", startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-fast-path"]);
+    expect(deliveredIds()).toEqual(["evt-fast-path"]);
   });
 
   test("stores the reply id before marking the event processed", async () => {
@@ -420,7 +472,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     await flush();
 
-    expect(payloadAtCompletion).toMatchObject({
+    expect(payloadAtCompletion()).toMatchObject({
       replyMessageId: "assistant-msg-order",
     });
   });
@@ -433,7 +485,12 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // key, so processMessage skips the agent loop and returns `deduplicated`.
     // The original sibling event already reached `delivered`, so re-emitting
     // the reply would duplicate it.
-    siblingDeliveryStatuses = ["delivered"];
+    seedEvent("evt-original", conversationId, "user-msg-dedup", true);
+    getDb()
+      .update(channelInboundEvents)
+      .set({ deliveryStatus: "delivered" })
+      .where(eq(channelInboundEvents.id, "evt-original"))
+      .run();
     const processMessage: MessageProcessor = async () => ({
       messageId: "user-msg-dedup",
       deduplicated: true,
@@ -459,10 +516,10 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // row left `pending` would read as still owing one and the
     // stranded-delivery recovery step would re-post the sibling's reply
     // after a restart.
-    expect(markedProcessedEvents).toEqual(["evt-dedup-delivered"]);
+    expect(processedIds()).toEqual(["evt-dedup-delivered"]);
     expect(replyDeliveryCalls).toEqual([]);
     expect(deliveredChannelReplies).toEqual([]);
-    expect(deliveredEvents).toEqual(["evt-dedup-delivered"]);
+    expect(deliveredIds()).toEqual(["evt-dedup-delivered"]);
   });
 
   test("skips reply delivery when a deduplicated redelivery's prior attempt failed (sweep owns recovery)", async () => {
@@ -471,7 +528,12 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     // The original sibling event's delivery failed and is owned by the
     // delivery-retry sweep; the redelivery must not race it.
-    siblingDeliveryStatuses = ["failed"];
+    seedEvent("evt-original", conversationId, "user-msg-dedup", true);
+    getDb()
+      .update(channelInboundEvents)
+      .set({ deliveryStatus: "failed" })
+      .where(eq(channelInboundEvents.id, "evt-original"))
+      .run();
     const processMessage: MessageProcessor = async () => ({
       messageId: "user-msg-dedup",
       deduplicated: true,
@@ -495,10 +557,10 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // Same settlement as the delivered-sibling case. Marking THIS row
     // delivered does not touch the sibling's `failed` status, so the sweep
     // still owns and retries the real delivery.
-    expect(markedProcessedEvents).toEqual(["evt-dedup-failed"]);
+    expect(processedIds()).toEqual(["evt-dedup-failed"]);
     expect(replyDeliveryCalls).toEqual([]);
     expect(deliveredChannelReplies).toEqual([]);
-    expect(deliveredEvents).toEqual(["evt-dedup-failed"]);
+    expect(deliveredIds()).toEqual(["evt-dedup-failed"]);
   });
 
   test("recovers the reply when a deduplicated redelivery's prior attempt is stuck pending (crash window)", async () => {
@@ -509,7 +571,12 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // delivery outcome, leaving the original sibling event stuck `pending`.
     // The sweep only selects `failed`, so this redelivery is the only path
     // that can recover the undelivered reply.
-    siblingDeliveryStatuses = ["pending"];
+    seedEvent("evt-original", conversationId, "user-msg-dedup", true);
+    getDb()
+      .update(channelInboundEvents)
+      .set({ deliveryStatus: "pending" })
+      .where(eq(channelInboundEvents.id, "evt-original"))
+      .run();
     const processMessage: MessageProcessor = async () => ({
       messageId: "user-msg-dedup",
       deduplicated: true,
@@ -533,11 +600,11 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // finalizeEventDelivery runs: it re-delivers the original turn's reply via
     // `sinceMessageId` (no targeted `messageId`, since no agent loop ran) and
     // marks this event delivered.
-    expect(markedProcessedEvents).toEqual(["evt-dedup-pending"]);
+    expect(processedIds()).toEqual(["evt-dedup-pending"]);
     expect(replyDeliveryCalls).toEqual([
       { messageId: undefined, startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-dedup-pending"]);
+    expect(deliveredIds()).toEqual(["evt-dedup-pending"]);
   });
 
   test("edits the sibling's streamed Slack reply in place when recovering a deduplicated redelivery in the crash window", async () => {
@@ -550,7 +617,6 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // finalizing delivery, leaving the sibling stuck `pending`. Reposting the
     // persisted reply would duplicate the already-visible streamed message, so
     // recovery must reuse the recorded `ts` to edit that message in place.
-    siblingDeliveryStatuses = ["pending"];
     seedEvent("evt-original", conversationId, "user-msg-dedup", true);
     storeStreamedReplyTs("evt-original", streamTs);
     const processMessage: MessageProcessor = async () => ({
@@ -575,11 +641,11 @@ describe("processChannelMessageInBackground — reply delivery", () => {
 
     // The reply is delivered onto the existing streamed message (`messageTs`
     // reused) rather than posted anew, and the event is marked delivered.
-    expect(markedProcessedEvents).toEqual(["evt-dedup-pending-streamed"]);
+    expect(processedIds()).toEqual(["evt-dedup-pending-streamed"]);
     expect(replyDeliveryCalls).toEqual([
       { messageId: undefined, startFromSegment: 0, messageTs: streamTs },
     ]);
-    expect(deliveredEvents).toEqual(["evt-dedup-pending-streamed"]);
+    expect(deliveredIds()).toEqual(["evt-dedup-pending-streamed"]);
   });
 
   test("falls back to durable delivery for a non-threaded Slack DM", async () => {
@@ -630,7 +696,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-no-thread", startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-no-thread"]);
+    expect(deliveredIds()).toEqual(["evt-no-thread"]);
   });
 
   test("streams a threaded Slack DM reply and reconciles durable delivery to the stream", async () => {
@@ -698,7 +764,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     // The stream `ts` is durably recorded the moment the stream opens, so a
     // crash before delivery finalizes leaves a breadcrumb for recovery.
     expect(payload("evt-streamed").slackStreamMessageTs).toBe(streamTs);
-    expect(deliveredEvents).toEqual(["evt-streamed"]);
+    expect(deliveredIds()).toEqual(["evt-streamed"]);
   });
 
   test("keeps Slack channel replies on the existing final delivery path", async () => {
@@ -762,7 +828,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-channel-final", startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-channel-final-delivery"]);
+    expect(deliveredIds()).toEqual(["evt-channel-final-delivery"]);
   });
 
   test("falls back to durable delivery when the Slack stream fails to start", async () => {
@@ -808,7 +874,7 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-stream-start-fails", startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-stream-start-fails"]);
+    expect(deliveredIds()).toEqual(["evt-stream-start-fails"]);
   });
 
   test("finalizes the stream and records a processing failure when processing throws", async () => {
@@ -864,8 +930,8 @@ describe("processChannelMessageInBackground — reply delivery", () => {
     expect(payload("evt-stream-processing-failure").slackStreamMessageTs).toBe(
       streamTs,
     );
-    expect(processingFailureEvents).toEqual(["evt-stream-processing-failure"]);
-    expect(payloadAtCompletion).toMatchObject({
+    expect(processingFailureIds()).toEqual(["evt-stream-processing-failure"]);
+    expect(payloadAtCompletion()).toMatchObject({
       slackStreamMessageTs: streamTs,
     });
   });
@@ -957,9 +1023,8 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     await flush();
     // Mid-turn: the reply is deferred — not dropped, not run concurrently.
     expect(processed).toBe(false);
-    expect(markedProcessedEvents).toEqual([]);
-    expect(processingFailureEvents).toEqual([]);
-    expect(retryableFailureEvents).toEqual([]);
+    expect(processedIds()).toEqual([]);
+    expect(processingFailureIds()).toEqual([]);
 
     busy.release();
     await flush();
@@ -967,11 +1032,11 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     // The instant the in-flight turn frees the lock, the deferred reply runs
     // and delivers.
     expect(processed).toBe(true);
-    expect(markedProcessedEvents).toEqual(["evt-admission-defer"]);
+    expect(processedIds()).toEqual(["evt-admission-defer"]);
     expect(replyDeliveryCalls).toEqual([
       { messageId: "assistant-msg-admission", startFromSegment: 0 },
     ]);
-    expect(deliveredEvents).toEqual(["evt-admission-defer"]);
+    expect(deliveredIds()).toEqual(["evt-admission-defer"]);
   });
 
   test("routes a busy error after admission to the retry sweep instead of dead-lettering", async () => {
@@ -1001,11 +1066,11 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     await flush();
 
     // Re-scheduled for the sweep without burning an attempt or dead-lettering.
-    expect(deferredRetryEvents).toEqual(["evt-admission-busy-race"]);
-    expect(retryableFailureEvents).toEqual([]);
-    expect(processingFailureEvents).toEqual([]);
-    expect(markedProcessedEvents).toEqual([]);
-    expect(deliveredEvents).toEqual([]);
+    expect(deferredIds()).toEqual(["evt-admission-busy-race"]);
+
+    expect(processingFailureIds()).toEqual([]);
+    expect(processedIds()).toEqual([]);
+    expect(deliveredIds()).toEqual([]);
   });
 
   test("a busy loss with a caller fallback degrades there, never to the sweep", async () => {
@@ -1036,9 +1101,9 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     // from, so its processing lane must never see it: the degradation is
     // the fallback alone.
     expect(fellBack).toBe(1);
-    expect(deferredRetryEvents).toEqual([]);
-    expect(retryableFailureEvents).toEqual([]);
-    expect(processingFailureEvents).toEqual([]);
+    expect(deferredIds()).toEqual([]);
+
+    expect(processingFailureIds()).toEqual([]);
   });
 
   test("a non-busy failure with a caller fallback records nothing for the sweep", async () => {
@@ -1068,8 +1133,8 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
     // Best-effort turn lost; a failure record would only feed the sweep an
     // event it cannot rebuild. The fallback is busy-specific and stays uncalled.
     expect(fellBack).toBe(0);
-    expect(processingFailureEvents).toEqual([]);
-    expect(deferredRetryEvents).toEqual([]);
+    expect(processingFailureIds()).toEqual([]);
+    expect(deferredIds()).toEqual([]);
   });
 
   test("ingress row extensions reach processMessage", async () => {
@@ -1480,7 +1545,7 @@ describe("trusted-contact pending-approval notifier", () => {
       finish();
     }
     try {
-      await waitFor(() => markedProcessedEvents.length === count);
+      await waitFor(() => processedIds().length === count);
     } finally {
       restore();
     }

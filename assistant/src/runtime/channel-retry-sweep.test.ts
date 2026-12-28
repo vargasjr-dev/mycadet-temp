@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, mock, test } from "bun:test";
+import { beforeEach, describe, expect, it, test } from "bun:test";
 
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
@@ -18,7 +18,7 @@ import {
   channelInboundEvents,
   messages,
 } from "../persistence/schema/conversations.js";
-import { sweepFailedEvents } from "./channel-retry-sweep.js";
+import { sweepFailedEvents as sweep } from "./channel-retry-sweep.js";
 import type { RuntimeMessageConversationOptions } from "./http-types.js";
 
 const deliveryCalls: Array<{
@@ -42,65 +42,37 @@ let deliverChannelReplyImpl: (
   payload: Record<string, unknown>,
 ) => Promise<{ ok: boolean; ts?: string }> = async () => ({ ok: true });
 
-mock.module("./channel-reply-delivery.js", () => ({
-  deliverReplyViaCallback: async (
-    conversationId: string,
-    externalChatId: string,
-    callbackUrl: string,
-    assistantId?: string,
-    options?: {
-      messageId?: string;
-      startFromSegment?: number;
-      messageTs?: string;
-    },
-  ) => {
-    const call: (typeof deliveryCalls)[number] = {
-      conversationId,
-      externalChatId,
-      callbackUrl,
-      assistantId,
-      messageId: options?.messageId,
-      startFromSegment: options?.startFromSegment,
-    };
-    if (options?.messageTs !== undefined) {
-      call.messageTs = options.messageTs;
-    }
-    deliveryCalls.push(call);
-    return deliverReplyViaCallbackImpl(
-      conversationId,
-      externalChatId,
-      callbackUrl,
-      assistantId,
-      options,
-    );
+const deliver = async (
+  conversationId: string,
+  externalChatId: string,
+  callbackUrl: string,
+  assistantId?: string,
+  options?: {
+    messageId?: string;
+    startFromSegment?: number;
+    messageTs?: string;
   },
-  findAssistantReplyMessageIdForTurn: (
-    conversationId: string,
-    userMessageId: string,
-  ): string | undefined => {
-    const rows = getDb()
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, conversationId))
-      .orderBy(asc(messages.createdAt))
-      .all();
-    const userIndex = rows.findIndex((row) => row.id === userMessageId);
-    if (userIndex === -1) {
-      return undefined;
-    }
-    let candidate: string | undefined;
-    for (let i = userIndex + 1; i < rows.length; i++) {
-      const row = rows[i];
-      if (row.role === "user") {
-        break;
-      }
-      if (row.role === "assistant") {
-        candidate = row.id;
-      }
-    }
-    return candidate;
-  },
-}));
+) => {
+  const call: (typeof deliveryCalls)[number] = {
+    conversationId,
+    externalChatId,
+    callbackUrl,
+    assistantId,
+    messageId: options?.messageId,
+    startFromSegment: options?.startFromSegment,
+  };
+  if (options?.messageTs !== undefined) {
+    call.messageTs = options.messageTs;
+  }
+  deliveryCalls.push(call);
+  return deliverReplyViaCallbackImpl(
+    conversationId,
+    externalChatId,
+    callbackUrl,
+    assistantId,
+    options,
+  );
+};
 
 useChannelDeliveries(
   async (callbackUrl: string, payload: Record<string, unknown>) => {
@@ -1591,3 +1563,7 @@ it("retry sweep always provides an explicit trustContext (never undefined)", () 
       "defaults from granting implicit guardian trust on replay.",
   ).toBe(true);
 });
+
+function sweepFailedEvents(processMessage: Parameters<typeof sweep>[0]) {
+  return sweep(processMessage, deliver);
+}

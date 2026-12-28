@@ -346,7 +346,10 @@ export class NotificationBroadcaster {
   private adapters: Map<NotificationChannel, ChannelAdapter>;
   private onConversationCreated: OnConversationCreatedFn | null = null;
 
-  constructor(adapters: ChannelAdapter[]) {
+  constructor(
+    adapters: ChannelAdapter[],
+    private readonly pair = pairDeliveryWithConversation,
+  ) {
     this.adapters = new Map();
     for (const adapter of adapters) {
       this.adapters.set(adapter.channel, adapter);
@@ -619,15 +622,10 @@ export class NotificationBroadcaster {
 
         // Pair the delivery with a conversation before sending, passing the conversation action
         // and destination binding context for channel-scoped continuation
-        const pairing = await pairDeliveryWithConversation(
-          signal,
-          channel,
-          copy,
-          {
-            conversationAction,
-            bindingContext: destination.bindingContext,
-          },
-        );
+        const pairing = await this.pair(signal, channel, copy, {
+          conversationAction,
+          bindingContext: destination.bindingContext,
+        });
 
         if (channel === "cadet" && pairing.conversationId) {
           cadetPairing = {

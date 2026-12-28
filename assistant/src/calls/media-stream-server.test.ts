@@ -89,15 +89,7 @@ afterEach(() => {
   }
 });
 import { writeFileSync } from "node:fs";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  jest,
-  mock,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import type { TrustVerdict } from "@mycadet/gateway-client";
 
@@ -105,7 +97,7 @@ import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 // ---------------------------------------------------------------------------
-// Module mocks — declared before imports of the module under test.
+// Persisted call sessions and transport fixtures
 // ---------------------------------------------------------------------------
 
 const seededSessions = new Map<string, Record<string, unknown>>();
@@ -135,32 +127,41 @@ const mockHandleBargeIn = jest.fn((_onAccepted?: () => void) => false);
 // session arms the barge-in guard only while a turn is in flight.
 let mockControllerState: "idle" | "processing" | "speaking" = "idle";
 
-const mockCallController = jest.fn().mockImplementation(() => ({
-  startInitialGreeting: mockStartInitialGreeting,
-  startPostVerificationGreeting: mockStartPostVerificationGreeting,
-  markNextCallerTurnAsOpeningAck: mockMarkNextCallerTurnAsOpeningAck,
-  handleCallerUtterance: mockHandleCallerUtterance,
-  handleCallerPartial: mockHandleCallerPartial,
-  handleInterrupt: mockHandleInterrupt,
-  handleBargeIn: mockHandleBargeIn,
-  destroy: mockDestroy,
-  getState: jest.fn(() => mockControllerState),
-  setTrustContext: jest.fn(),
-  getPendingConsultationQuestionId: jest.fn(),
-  handleUserAnswer: jest.fn(),
-  handleUserInstruction: jest.fn(),
-}));
-
+import { CallController } from "./call-controller.js";
+const controllerOptions: ConstructorParameters<typeof CallController>[3][] = [];
+class TestController extends CallController {
+  constructor(...args: ConstructorParameters<typeof CallController>) {
+    super(...args);
+    controllerOptions.push(args[3]);
+  }
+  override startInitialGreeting = mockStartInitialGreeting;
+  override startPostVerificationGreeting = mockStartPostVerificationGreeting;
+  override markNextCallerTurnAsOpeningAck = mockMarkNextCallerTurnAsOpeningAck;
+  override handleCallerUtterance = mockHandleCallerUtterance;
+  override handleCallerPartial = mockHandleCallerPartial;
+  override handleInterrupt = mockHandleInterrupt;
+  override handleBargeIn = mockHandleBargeIn;
+  override destroy() {
+    mockDestroy();
+    super.destroy();
+  }
+  override getState() {
+    return mockControllerState;
+  }
+}
 // Mock the relay setup router so handleStart() doesn't query the database.
 // Default returns normal_call; individual tests can override via
 // `mockRouteSetupResult` to exercise deny and unsupported-flow branches.
 let mockRouteSetupResult: {
-  outcome: { action: string; [key: string]: unknown };
+  outcome: SetupOutcome;
   resolved: {
     assistantId: string;
     isInbound: boolean;
     otherPartyNumber: string;
-    actorTrust: { trustClass: string; memberRecord: null };
+    actorTrust: {
+      trustClass: SetupResolved["actorTrust"]["trustClass"];
+      memberRecord: null;
+    };
   };
 } = {
   outcome: { action: "normal_call" as const, isInbound: true },
@@ -179,7 +180,7 @@ let mockRouteSetupResult: {
 // teardown (e.g. the outbound unusable-verdict abort).
 let mockRouteSetupError: Error | null = null;
 
-const mockRouteSetup = jest.fn(() => {
+const mockRouteSetup = jest.fn(async () => {
   if (mockRouteSetupError) {
     throw mockRouteSetupError;
   }
@@ -189,11 +190,8 @@ const mockRouteSetup = jest.fn(() => {
     resolved: {
       ...resolved,
       actorTrust: {
+        ...unresolvedActorTrust(resolved.otherPartyNumber),
         ...resolved.actorTrust,
-        actorMetadata: {
-          channel: "phone",
-          identifier: resolved.otherPartyNumber,
-        },
       },
     },
   };
@@ -270,13 +268,7 @@ beforeEach(() => {
 });
 afterEach(_resetTtsProviderOverridesForTests);
 
-// Mock scoped approval grants (used in handleTransportClosed and early teardown)
-
-// Mock the TTS provider resolution so that the dynamic import inside
-// MediaStreamOutput.processSynthesizeItem() doesn't pull in the real
-// config/provider chain (which would hang or error in a test environment).
-
-// ── Setup-flow dependency mocks ─────────────────────────────────────────
+// ── Setup flow ─────────────────────────────────────────
 // MediaStreamCallSession drives every routeSetup outcome through a real
 // CallSetupFlow (and, for name capture, a real GuardianWaitController).
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -296,14 +288,7 @@ import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/in
 
 import { getWorkspacePromptPath } from "../util/layout.js";
 import { getObjectProperty } from "../util/object.js";
-import { routeSetup } from "./call-setup-router.js";
-mock.module("./call-controller.js", () => ({
-  CallController: mockCallController,
-}));
-mock.module("./call-setup-router.js", () => ({
-  routeSetup: mockRouteSetup,
-}));
-
+import type { SetupOutcome, SetupResolved } from "./call-setup-router.js";
 import {
   getCallController,
   registerCallCompletionNotifier,
@@ -314,8 +299,21 @@ import {
 } from "./call-state.js";
 import {
   activeMediaStreamSessions,
-  MediaStreamCallSession,
+  MediaStreamCallSession as Session,
 } from "./media-stream-server.js";
+import { unresolvedActorTrust } from "./unresolved-caller-trust.js";
+class MediaStreamCallSession extends Session {
+  constructor(
+    ws: ConstructorParameters<typeof Session>[0],
+    id: string,
+    config?: ConstructorParameters<typeof Session>[2],
+  ) {
+    super(ws, id, config, {
+      CallController: TestController,
+      routeSetup: mockRouteSetup,
+    });
+  }
+}
 
 writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Aria\n");
 
@@ -451,7 +449,7 @@ beforeEach(() => {
   mockHandleBargeIn.mockReturnValue(false);
   mockControllerState = "idle";
   mockDestroy.mockClear();
-  mockCallController.mockClear();
+  controllerOptions.length = 0;
 
   mockRouteSetup.mockClear();
   mockRouteSetupError = null;
@@ -1431,7 +1429,7 @@ describe("media-stream setup outcome scenarios", () => {
       });
       expect(gateway.callCount("resolve_guardian_delivery")).toBe(0);
 
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({
           callSessionId: "call-floor-thread-1",
           admissionPolicy: "guardian_only",
@@ -1477,7 +1475,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Policy was passed into routeSetup.
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({ admissionPolicy: "guardian_only" }),
       );
 
@@ -1527,7 +1525,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Null policy is still threaded through (router skips the floor).
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({ admissionPolicy: null }),
       );
 
@@ -1558,7 +1556,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Fail closed promptly: no routing.
-      expect(routeSetup).not.toHaveBeenCalled();
+      expect(mockRouteSetup).not.toHaveBeenCalled();
 
       // Standard deny teardown: unavailable copy spoken, session failed,
       // no controller, finalization ran.
@@ -1618,7 +1616,7 @@ describe("media-stream setup outcome scenarios", () => {
       // Outbound routes normally; the failed read degrades to a null policy
       // and a null verdict (the router ignores admission on outbound and owns
       // the missing-verdict abort posture).
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({ admissionPolicy: null, verdict: null }),
       );
       expect(getCallController("call-outbound-unavail-1")).toBeDefined();
@@ -1744,7 +1742,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Setup must have aborted: routeSetup never ran, no controller, no greeting.
-      expect(routeSetup).not.toHaveBeenCalled();
+      expect(mockRouteSetup).not.toHaveBeenCalled();
       expect(
         [...seededSessions.keys()].some((id) => getCallController(id)),
       ).toBe(false);
@@ -1797,7 +1795,7 @@ describe("media-stream setup outcome scenarios", () => {
         actorExternalId: "+14155550000",
       });
       // Verdict threaded into routeSetup.
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({ verdict: mockInboundVerdict }),
       );
     });
@@ -1850,7 +1848,7 @@ describe("media-stream setup outcome scenarios", () => {
       await session.whenSetupSettled();
 
       // Verdict was passed into routeSetup, which denied the caller.
-      expect(routeSetup).toHaveBeenCalledWith(
+      expect(mockRouteSetup).toHaveBeenCalledWith(
         expect.objectContaining({ verdict: mockInboundVerdict }),
       );
       await waitFor(() =>
@@ -1998,7 +1996,7 @@ describe("setup flows over the media-stream transport", () => {
 
   function setupCall(opts: {
     callId: string;
-    outcome: { action: string; [key: string]: unknown };
+    outcome: SetupOutcome;
     resolved?: Partial<(typeof mockRouteSetupResult)["resolved"]>;
     session?: Record<string, unknown>;
   }) {
@@ -2105,7 +2103,7 @@ describe("setup flows over the media-stream transport", () => {
 
       // Flow completed: controller created + initial greeting fired.
       expect(getCallController("call-verif-ok")).toBeDefined();
-      expect(mockCallController.mock.calls[0]?.[3]).toMatchObject({
+      expect(controllerOptions[0]).toMatchObject({
         assistantId: "self",
       });
       expect(mockStartInitialGreeting).toHaveBeenCalled();
@@ -2381,7 +2379,7 @@ describe("setup flows over the media-stream transport", () => {
   });
 
   describe("name capture and guardian wait", () => {
-    function nameCaptureOutcome() {
+    function nameCaptureOutcome(): SetupOutcome {
       return {
         action: "name_capture",
         assistantId: "self",
@@ -2425,7 +2423,7 @@ describe("setup flows over the media-stream transport", () => {
         "awaiting_guardian_decision",
       );
       expect(session.getController()).toBeNull();
-      expect(mockCallController).not.toHaveBeenCalled();
+      expect(controllerOptions).toHaveLength(0);
       expect(
         [...seededSessions.keys()].some((id) => getCallController(id)),
       ).toBe(false);

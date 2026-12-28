@@ -4,15 +4,7 @@ import assert from "node:assert/strict";
  *
  * Seed live conversations in the registry and intercept browser operations.
  */
-import {
-  afterAll,
-  afterEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -41,7 +33,25 @@ let mockOperationCalls: Array<{
 
 const registry = useConversationRegistry();
 
-mock.module("../../browser/operations.js", () => ({
+let desktopEnabled = false;
+let desktopReady = false;
+let desktopFailure = false;
+const enabledSpy = spyOn(
+  desktopFeature,
+  "isVirtualDesktopEnabled",
+).mockImplementation(() => desktopEnabled);
+const readySpy = spyOn(desktopDependencies, "getStatus").mockImplementation(
+  () => ({ state: desktopReady ? "ready" : "failed" }),
+);
+afterAll(() => {
+  enabledSpy.mockRestore();
+  readySpy.mockRestore();
+});
+
+let desktopContext: import("../../tools/types.js").ToolContext | undefined;
+
+import { createBrowserRoutes } from "./browser-routes.js";
+const ROUTES = createBrowserRoutes({
   executeBrowserOperation: async (
     operation: string,
     input: Record<string, unknown>,
@@ -62,35 +72,6 @@ mock.module("../../browser/operations.js", () => ({
     });
     return mockOperationResult;
   },
-}));
-
-let desktopEnabled = false;
-let desktopReady = false;
-let desktopFailure = false;
-const enabledSpy = spyOn(
-  desktopFeature,
-  "isVirtualDesktopEnabled",
-).mockImplementation(() => desktopEnabled);
-const readySpy = spyOn(desktopDependencies, "getStatus").mockImplementation(
-  () => ({ state: desktopReady ? "ready" : "failed" }),
-);
-afterAll(() => {
-  enabledSpy.mockRestore();
-  readySpy.mockRestore();
-});
-
-let desktopContext: import("../../tools/types.js").ToolContext | undefined;
-mock.module("../../desktop/desktop-browser-operations.js", () => ({
-  executeDesktopBrowserTabs: async (
-    _params: unknown,
-    context: import("../../tools/types.js").ToolContext,
-  ) => {
-    desktopContext = context;
-    return {
-      content: JSON.stringify({ ok: true, tabs: [{ tabId: 1 }] }),
-      isError: false,
-    };
-  },
   executeDesktopBrowserOperation: async (
     _operation: string,
     _input: Record<string, unknown>,
@@ -102,10 +83,7 @@ mock.module("../../desktop/desktop-browser-operations.js", () => ({
       isError: desktopFailure,
     };
   },
-}));
-
-// Import after mocking — now from the shared routes location
-const { ROUTES } = await import("./browser-routes.js");
+});
 const { browserCliConversationKey } = await import("./browser-context.js");
 
 const browserExecuteHandler = ROUTES.find(
@@ -617,7 +595,19 @@ test("native clients can explicitly select the streamed browser", async () => {
 
 test("web tab commands share the streamed browser default", async () => {
   webConversation();
-  const { ROUTES } = await import("./browser-tabs-routes.js");
+  const { createTabRoutes } = await import("./browser-tabs-routes.js");
+  const ROUTES = createTabRoutes({
+    executeDesktopBrowserTabs: async (
+      _params: unknown,
+      context: import("../../tools/types.js").ToolContext,
+    ) => {
+      desktopContext = context;
+      return {
+        content: JSON.stringify({ ok: true, tabs: [{ tabId: 1 }] }),
+        isError: false,
+      };
+    },
+  });
   const result = await ROUTES[0].handler({
     body: { command: "list", conversationId: "conv-default-browser" },
   });

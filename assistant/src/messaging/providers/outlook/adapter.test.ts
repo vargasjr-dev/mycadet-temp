@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import type { OAuthConnection } from "../../../oauth/connection.js";
-// Import client functions directly before mock.module so we get the real implementations
+import { outlookMessagingProvider } from "./adapter.js";
 import {
   getAttachment,
   getMessageWithHeaders,
@@ -11,155 +11,6 @@ import {
   updateMessageCategories,
   updateMessageFlag,
 } from "./client.js";
-import type {
-  OutlookDraftMessage,
-  OutlookMailFolder,
-  OutlookMessage,
-} from "./types.js";
-
-// ── Mocks ───────────────────────────────────────────────────────────────────
-
-const mockGetProfile = mock(() =>
-  Promise.resolve({
-    displayName: "Test User",
-    mail: "test@outlook.com",
-    userPrincipalName: "test@outlook.com",
-  }),
-);
-
-const mockListMailFolders = mock(() =>
-  Promise.resolve([
-    {
-      id: "inbox-id",
-      displayName: "Inbox",
-      totalItemCount: 100,
-      unreadItemCount: 5,
-      childFolderCount: 2,
-    } satisfies OutlookMailFolder,
-  ]),
-);
-
-const mockListMessages = mock(
-  async (): Promise<{ value?: OutlookMessage[] }> => ({ value: [] }),
-);
-
-const mockSearchMessages = mock(
-  async (): Promise<{ value: OutlookMessage[]; "@odata.count"?: number }> => ({
-    value: [],
-    "@odata.count": 0,
-  }),
-);
-
-const mockSendMessage = mock(() => Promise.resolve(undefined));
-const mockMarkMessageRead = mock(() => Promise.resolve(undefined));
-const mockReplyToMessage = mock(() => Promise.resolve(undefined));
-const mockCreateDraft = mock(() =>
-  Promise.resolve({
-    id: "draft-1",
-    conversationId: "conv-draft",
-    subject: "Draft Subject",
-    bodyPreview: "Draft preview",
-    body: { contentType: "text" as const, content: "Draft body" },
-    toRecipients: [],
-    ccRecipients: [],
-    receivedDateTime: "2024-06-15T10:30:00Z",
-    isRead: true,
-    hasAttachments: false,
-    parentFolderId: "drafts-id",
-    categories: [],
-    flag: { flagStatus: "notFlagged" as const },
-  } satisfies OutlookMessage),
-);
-const mockSendDraft = mock(() => Promise.resolve(undefined));
-const mockCreateReplyDraft = mock(() =>
-  Promise.resolve({
-    id: "reply-draft-1",
-    conversationId: "conv-reply",
-    subject: "Re: Original",
-    bodyPreview: "",
-    body: { contentType: "text" as const, content: "" },
-    toRecipients: [],
-    ccRecipients: [],
-    receivedDateTime: "2024-06-15T10:30:00Z",
-    isRead: true,
-    hasAttachments: false,
-    parentFolderId: "drafts-id",
-    categories: [],
-    flag: { flagStatus: "notFlagged" as const },
-  } satisfies OutlookMessage),
-);
-const mockCreateReplyAllDraft = mock(() =>
-  Promise.resolve({
-    id: "reply-all-draft-1",
-    conversationId: "conv-reply-all",
-    subject: "Re: Original",
-    bodyPreview: "",
-    body: { contentType: "text" as const, content: "" },
-    toRecipients: [],
-    ccRecipients: [],
-    receivedDateTime: "2024-06-15T10:30:00Z",
-    isRead: true,
-    hasAttachments: false,
-    parentFolderId: "drafts-id",
-    categories: [],
-    flag: { flagStatus: "notFlagged" as const },
-  } satisfies OutlookMessage),
-);
-const mockCreateForwardDraft = mock(() =>
-  Promise.resolve({
-    id: "forward-draft-1",
-    conversationId: "conv-fwd",
-    subject: "Fw: Original",
-    bodyPreview: "",
-    body: { contentType: "text" as const, content: "" },
-    toRecipients: [],
-    ccRecipients: [],
-    receivedDateTime: "2024-06-15T10:30:00Z",
-    isRead: true,
-    hasAttachments: false,
-    parentFolderId: "drafts-id",
-    categories: [],
-    flag: { flagStatus: "notFlagged" as const },
-  } satisfies OutlookMessage),
-);
-const mockListMailRules = mock(() => Promise.resolve({ value: [] }));
-const mockCreateMailRule = mock(() => Promise.resolve({}));
-const mockDeleteMailRule = mock(() => Promise.resolve(undefined));
-const mockGetAutoReplySettings = mock(() => Promise.resolve({}));
-const mockUpdateAutoReplySettings = mock(() => Promise.resolve(undefined));
-const mockListMessagesDelta = mock(() => Promise.resolve({ value: [] }));
-
-mock.module("./client.js", () => ({
-  getProfile: mockGetProfile,
-  listMailFolders: mockListMailFolders,
-  listMessages: mockListMessages,
-  searchMessages: mockSearchMessages,
-  sendMessage: mockSendMessage,
-  markMessageRead: mockMarkMessageRead,
-  replyToMessage: mockReplyToMessage,
-  createDraft: mockCreateDraft,
-  sendDraft: mockSendDraft,
-  createReplyDraft: mockCreateReplyDraft,
-  createReplyAllDraft: mockCreateReplyAllDraft,
-  createForwardDraft: mockCreateForwardDraft,
-  listMailRules: mockListMailRules,
-  createMailRule: mockCreateMailRule,
-  deleteMailRule: mockDeleteMailRule,
-  getAutoReplySettings: mockGetAutoReplySettings,
-  updateAutoReplySettings: mockUpdateAutoReplySettings,
-  listMessagesDelta: mockListMessagesDelta,
-  toOutlookFileAttachments: (
-    attachments: Array<{ filename: string; mimeType: string; data: Buffer }>,
-  ) =>
-    attachments.map((att) => ({
-      "@odata.type": "#microsoft.graph.fileAttachment",
-      name: att.filename,
-      contentType: att.mimeType,
-      contentBytes: att.data.toString("base64"),
-    })),
-}));
-
-import { outlookMessagingProvider } from "./adapter.js";
 import {
   createDraft,
   createForwardDraft,
@@ -167,16 +18,24 @@ import {
   createReplyDraft,
   sendDraft,
 } from "./client.js";
+import type {
+  OutlookDraftMessage,
+  OutlookMailFolder,
+  OutlookMessage,
+} from "./types.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-function createMockConnection(): OAuthConnection {
+function createClientMockConnection(
+  responseBody: unknown = {},
+  status = 200,
+): OAuthConnection {
   return {
     id: "outlook-conn-1",
     provider: "outlook",
     accountInfo: "test@outlook.com",
     request: mock(() =>
-      Promise.resolve({ status: 200, headers: {}, body: {} }),
+      Promise.resolve({ status, headers: {}, body: responseBody }),
     ),
     withToken: <T>(fn: (token: string) => Promise<T>) =>
       fn("mock-access-token"),
@@ -217,29 +76,20 @@ function createMockOutlookMessage(
 // ── Tests ───────────────────────────────────────────────────────────────────
 
 describe("Outlook messaging provider", () => {
-  beforeEach(() => {
-    mockGetProfile.mockClear();
-    mockListMailFolders.mockClear();
-    mockListMessages.mockClear();
-    mockSearchMessages.mockClear();
-    mockSendMessage.mockClear();
-    mockMarkMessageRead.mockClear();
-    mockReplyToMessage.mockClear();
-    mockCreateDraft.mockClear();
-    mockSendDraft.mockClear();
-    mockCreateReplyDraft.mockClear();
-    mockCreateReplyAllDraft.mockClear();
-    mockCreateForwardDraft.mockClear();
-  });
-
   // ── testConnection ──────────────────────────────────────────────────────
 
   describe("testConnection", () => {
     test("returns connected info when connection is valid", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        displayName: "Test User",
+        mail: "test@outlook.com",
+        userPrincipalName: "test@outlook.com",
+      });
       const result = await outlookMessagingProvider.testConnection(conn);
 
-      expect(mockGetProfile).toHaveBeenCalledWith(conn);
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({ method: "GET", path: "/v1.0/me" }),
+      );
       expect(result).toEqual({
         connected: true,
         user: "test@outlook.com",
@@ -248,15 +98,11 @@ describe("Outlook messaging provider", () => {
     });
 
     test("uses userPrincipalName when mail is empty", async () => {
-      mockGetProfile.mockImplementation(() =>
-        Promise.resolve({
-          displayName: "Test User",
-          mail: "",
-          userPrincipalName: "upn@outlook.com",
-        }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        displayName: "Test User",
+        mail: "",
+        userPrincipalName: "upn@outlook.com",
+      });
       const result = await outlookMessagingProvider.testConnection(conn);
 
       expect(result.user).toBe("upn@outlook.com");
@@ -273,11 +119,26 @@ describe("Outlook messaging provider", () => {
 
   describe("listConversations", () => {
     test("maps mail folders to conversations", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        value: [
+          {
+            id: "inbox-id",
+            displayName: "Inbox",
+            totalItemCount: 100,
+            unreadItemCount: 5,
+            childFolderCount: 2,
+          } satisfies OutlookMailFolder,
+        ],
+      });
       const conversations =
         await outlookMessagingProvider.listConversations(conn);
 
-      expect(mockListMailFolders).toHaveBeenCalledWith(conn);
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/mailFolders",
+        }),
+      );
       expect(conversations).toHaveLength(1);
       expect(conversations[0]).toMatchObject({
         id: "inbox-id",
@@ -304,44 +165,44 @@ describe("Outlook messaging provider", () => {
   describe("getHistory", () => {
     test("calls listMessages with folder ID and maps results", async () => {
       const msg = createMockOutlookMessage();
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
       );
 
-      expect(mockListMessages).toHaveBeenCalledWith(conn, {
-        folderId: "folder-id",
-        top: 50,
-        orderby: "receivedDateTime desc",
-        select: expect.stringContaining("id,conversationId"),
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/mailFolders/folder-id/messages",
+          query: expect.objectContaining({
+            $top: "50",
+            $orderby: "receivedDateTime desc",
+            $select: expect.stringContaining("id,conversationId"),
+          }),
+        }),
+      );
       expect(messages).toHaveLength(1);
       expect(messages[0].id).toBe("msg-1");
     });
 
     test("respects limit option", async () => {
-      mockListMessages.mockImplementation(() => Promise.resolve({ value: [] }));
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [] });
       await outlookMessagingProvider.getHistory(conn, "folder-id", {
         limit: 10,
       });
 
-      expect(mockListMessages).toHaveBeenCalledWith(
-        conn,
-        expect.objectContaining({ top: 10 }),
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/mailFolders/folder-id/messages",
+          query: expect.objectContaining({ $top: "10" }),
+        }),
       );
     });
 
     test("returns empty array when response has no value", async () => {
-      mockListMessages.mockImplementation(async () => ({}));
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({});
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
@@ -362,19 +223,23 @@ describe("Outlook messaging provider", () => {
   describe("search", () => {
     test("calls searchMessages with query and returns SearchResult", async () => {
       const msg = createMockOutlookMessage();
-      mockSearchMessages.mockImplementation(() =>
-        Promise.resolve({
-          value: [msg],
-          "@odata.count": 1,
-        }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        value: [msg],
+        "@odata.count": 1,
+      });
       const result = await outlookMessagingProvider.search(conn, "test query");
 
-      expect(mockSearchMessages).toHaveBeenCalledWith(conn, "test query", {
-        top: 20,
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/messages",
+          query: {
+            $top: "20",
+            $search: JSON.stringify("test query"),
+            $count: "true",
+          },
+        }),
+      );
       expect(result).toEqual({
         total: 1,
         messages: expect.arrayContaining([
@@ -385,34 +250,34 @@ describe("Outlook messaging provider", () => {
     });
 
     test("sets hasMore when @odata.nextLink is present", async () => {
-      mockSearchMessages.mockImplementation(() =>
-        Promise.resolve({
-          value: [],
-          "@odata.count": 50,
-          "@odata.nextLink": "https://graph.microsoft.com/next",
-        }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        value: [],
+        "@odata.count": 50,
+        "@odata.nextLink": "https://graph.microsoft.com/next",
+      });
       const result = await outlookMessagingProvider.search(conn, "test query");
 
       expect(result.hasMore).toBe(true);
     });
 
     test("uses count option for top parameter", async () => {
-      mockSearchMessages.mockImplementation(() =>
-        Promise.resolve({
-          value: [],
-          "@odata.count": 0,
-        }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({
+        value: [],
+        "@odata.count": 0,
+      });
       await outlookMessagingProvider.search(conn, "query", { count: 5 });
 
-      expect(mockSearchMessages).toHaveBeenCalledWith(conn, "query", {
-        top: 5,
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/messages",
+          query: {
+            $top: "5",
+            $search: JSON.stringify("query"),
+            $count: "true",
+          },
+        }),
+      );
     });
 
     test("throws when connection is undefined", async () => {
@@ -426,7 +291,7 @@ describe("Outlook messaging provider", () => {
 
   describe("sendMessage", () => {
     test("sends a new message with correct recipient, subject, and body", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       const result = await outlookMessagingProvider.sendMessage!(
         conn,
         "recipient@example.com",
@@ -434,41 +299,53 @@ describe("Outlook messaging provider", () => {
         { subject: "Test Subject" },
       );
 
-      expect(mockSendMessage).toHaveBeenCalledWith(conn, {
-        message: {
-          subject: "Test Subject",
-          body: { contentType: "text", content: "Hello!" },
-          toRecipients: [
-            { emailAddress: { address: "recipient@example.com" } },
-          ],
-        },
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: {
+            message: {
+              subject: "Test Subject",
+              body: { contentType: "text", content: "Hello!" },
+              toRecipients: [
+                { emailAddress: { address: "recipient@example.com" } },
+              ],
+            },
+          },
+        }),
+      );
       expect(result).toMatchObject({
         conversationId: "recipient@example.com",
       });
     });
 
     test("uses empty string for subject when not provided", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       await outlookMessagingProvider.sendMessage!(
         conn,
         "recipient@example.com",
         "Hello!",
       );
 
-      expect(mockSendMessage).toHaveBeenCalledWith(conn, {
-        message: {
-          subject: "",
-          body: { contentType: "text", content: "Hello!" },
-          toRecipients: [
-            { emailAddress: { address: "recipient@example.com" } },
-          ],
-        },
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: {
+            message: {
+              subject: "",
+              body: { contentType: "text", content: "Hello!" },
+              toRecipients: [
+                { emailAddress: { address: "recipient@example.com" } },
+              ],
+            },
+          },
+        }),
+      );
     });
 
     test("calls replyToMessage when inReplyTo is provided", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       const result = await outlookMessagingProvider.sendMessage!(
         conn,
         "conv-id",
@@ -476,13 +353,14 @@ describe("Outlook messaging provider", () => {
         { inReplyTo: "original-msg-id", threadId: "thread-123" },
       );
 
-      expect(mockReplyToMessage).toHaveBeenCalledWith(
-        conn,
-        "original-msg-id",
-        "Reply text",
-        undefined,
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/original-msg-id/reply",
+          body: { comment: "Reply text" },
+        }),
       );
-      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(conn.request).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         conversationId: "conv-id",
         threadId: "thread-123",
@@ -490,7 +368,7 @@ describe("Outlook messaging provider", () => {
     });
 
     test("attaches files to a new message as Graph file attachments", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       await outlookMessagingProvider.sendMessage!(
         conn,
         "recipient@example.com",
@@ -507,27 +385,33 @@ describe("Outlook messaging provider", () => {
         },
       );
 
-      expect(mockSendMessage).toHaveBeenCalledWith(conn, {
-        message: {
-          subject: "Docs",
-          body: { contentType: "text", content: "See attached" },
-          toRecipients: [
-            { emailAddress: { address: "recipient@example.com" } },
-          ],
-          attachments: [
-            {
-              "@odata.type": "#microsoft.graph.fileAttachment",
-              name: "report.pdf",
-              contentType: "application/pdf",
-              contentBytes: Buffer.from("pdf-bytes").toString("base64"),
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/sendMail",
+          body: {
+            message: {
+              subject: "Docs",
+              body: { contentType: "text", content: "See attached" },
+              toRecipients: [
+                { emailAddress: { address: "recipient@example.com" } },
+              ],
+              attachments: [
+                {
+                  "@odata.type": "#microsoft.graph.fileAttachment",
+                  name: "report.pdf",
+                  contentType: "application/pdf",
+                  contentBytes: Buffer.from("pdf-bytes").toString("base64"),
+                },
+              ],
             },
-          ],
-        },
-      });
+          },
+        }),
+      );
     });
 
     test("forwards attachments to replyToMessage when replying", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       await outlookMessagingProvider.sendMessage!(
         conn,
         "conv-id",
@@ -544,18 +428,24 @@ describe("Outlook messaging provider", () => {
         },
       );
 
-      expect(mockReplyToMessage).toHaveBeenCalledWith(
-        conn,
-        "original-msg-id",
-        "Reply body",
-        [
-          {
-            "@odata.type": "#microsoft.graph.fileAttachment",
-            name: "report.pdf",
-            contentType: "application/pdf",
-            contentBytes: Buffer.from("pdf-bytes").toString("base64"),
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/original-msg-id/reply",
+          body: {
+            comment: "Reply body",
+            message: {
+              attachments: [
+                {
+                  "@odata.type": "#microsoft.graph.fileAttachment",
+                  name: "report.pdf",
+                  contentType: "application/pdf",
+                  contentBytes: Buffer.from("pdf-bytes").toString("base64"),
+                },
+              ],
+            },
           },
-        ],
+        }),
       );
     });
 
@@ -574,17 +464,23 @@ describe("Outlook messaging provider", () => {
 
   describe("markRead", () => {
     test("calls markMessageRead with the message ID", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       await outlookMessagingProvider.markRead!(conn, "folder-id", "msg-42");
 
-      expect(mockMarkMessageRead).toHaveBeenCalledWith(conn, "msg-42");
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "PATCH",
+          path: "/v1.0/me/messages/msg-42",
+          body: { isRead: true },
+        }),
+      );
     });
 
     test("does not call markMessageRead when messageId is undefined", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
       await outlookMessagingProvider.markRead!(conn, "folder-id");
 
-      expect(mockMarkMessageRead).not.toHaveBeenCalled();
+      expect(conn.request).not.toHaveBeenCalled();
     });
 
     test("throws when connection is undefined", async () => {
@@ -599,31 +495,31 @@ describe("Outlook messaging provider", () => {
   describe("getThreadReplies", () => {
     test("calls listMessages with conversationId filter", async () => {
       const msg = createMockOutlookMessage({ conversationId: "thread-abc" });
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getThreadReplies!(
         conn,
         "folder-id",
         "thread-abc",
       );
 
-      expect(mockListMessages).toHaveBeenCalledWith(conn, {
-        filter: "conversationId eq 'thread-abc'",
-        top: 50,
-        orderby: "receivedDateTime asc",
-        select: expect.stringContaining("id,conversationId"),
-      });
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/messages",
+          query: expect.objectContaining({
+            $top: "50",
+            $orderby: "receivedDateTime asc",
+            $select: expect.stringContaining("id,conversationId"),
+            $filter: "conversationId eq 'thread-abc'",
+          }),
+        }),
+      );
       expect(messages).toHaveLength(1);
       expect(messages[0].id).toBe("msg-1");
     });
 
     test("respects limit option", async () => {
-      mockListMessages.mockImplementation(() => Promise.resolve({ value: [] }));
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [] });
       await outlookMessagingProvider.getThreadReplies!(
         conn,
         "folder-id",
@@ -631,9 +527,12 @@ describe("Outlook messaging provider", () => {
         { limit: 25 },
       );
 
-      expect(mockListMessages).toHaveBeenCalledWith(
-        conn,
-        expect.objectContaining({ top: 25 }),
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1.0/me/messages",
+          query: expect.objectContaining({ $top: "25" }),
+        }),
       );
     });
 
@@ -653,11 +552,7 @@ describe("Outlook messaging provider", () => {
   describe("message mapping (via getHistory)", () => {
     test("maps all fields correctly from OutlookMessage to Message", async () => {
       const msg = createMockOutlookMessage();
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
@@ -694,11 +589,7 @@ describe("Outlook messaging provider", () => {
         },
         bodyPreview: "HTML preview text",
       });
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
@@ -713,11 +604,7 @@ describe("Outlook messaging provider", () => {
           emailAddress: { address: "noname@example.com" },
         },
       });
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
@@ -730,11 +617,7 @@ describe("Outlook messaging provider", () => {
 
     test("maps hasAttachments correctly", async () => {
       const msg = createMockOutlookMessage({ hasAttachments: true });
-      mockListMessages.mockImplementation(() =>
-        Promise.resolve({ value: [msg] }),
-      );
-
-      const conn = createMockConnection();
+      const conn = createClientMockConnection({ value: [msg] });
       const messages = await outlookMessagingProvider.getHistory(
         conn,
         "folder-id",
@@ -776,7 +659,14 @@ describe("Outlook messaging provider", () => {
 
   describe("createDraft", () => {
     test("sends POST to /v1.0/me/messages with correct body", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "draft-1",
+          subject: "Draft Subject",
+          conversationId: "conv-draft",
+          parentFolderId: "drafts-id",
+        }),
+      );
       const draft: OutlookDraftMessage = {
         subject: "Draft Subject",
         body: { contentType: "text", content: "Draft body" },
@@ -787,7 +677,13 @@ describe("Outlook messaging provider", () => {
 
       const result = await createDraft(conn, draft);
 
-      expect(mockCreateDraft).toHaveBeenCalledWith(conn, draft);
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages",
+          body: { ...draft, isDraft: true },
+        }),
+      );
       expect(result).toMatchObject({
         id: "draft-1",
         subject: "Draft Subject",
@@ -795,7 +691,14 @@ describe("Outlook messaging provider", () => {
     });
 
     test("returns the created OutlookMessage with id and subject", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "draft-1",
+          subject: "Draft Subject",
+          conversationId: "conv-draft",
+          parentFolderId: "drafts-id",
+        }),
+      );
       const draft: OutlookDraftMessage = {
         subject: "Test",
         body: { contentType: "text", content: "Test body" },
@@ -813,15 +716,20 @@ describe("Outlook messaging provider", () => {
 
   describe("sendDraft", () => {
     test("sends POST to /v1.0/me/messages/{id}/send", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
 
       await sendDraft(conn, "draft-msg-123");
 
-      expect(mockSendDraft).toHaveBeenCalledWith(conn, "draft-msg-123");
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/draft-msg-123/send",
+        }),
+      );
     });
 
     test("returns void on success", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection();
 
       const result = await sendDraft(conn, "draft-msg-123");
 
@@ -833,14 +741,23 @@ describe("Outlook messaging provider", () => {
 
   describe("createReplyDraft", () => {
     test("sends POST to /v1.0/me/messages/{id}/createReply with comment", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       const result = await createReplyDraft(conn, "orig-msg-1", "My reply");
 
-      expect(mockCreateReplyDraft).toHaveBeenCalledWith(
-        conn,
-        "orig-msg-1",
-        "My reply",
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-1/createReply",
+          body: { comment: "My reply" },
+        }),
       );
       expect(result).toMatchObject({
         id: "reply-draft-1",
@@ -849,15 +766,35 @@ describe("Outlook messaging provider", () => {
     });
 
     test("sends POST without comment when not provided", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       await createReplyDraft(conn, "orig-msg-1");
 
-      expect(mockCreateReplyDraft).toHaveBeenCalledWith(conn, "orig-msg-1");
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-1/createReply",
+          body: {},
+        }),
+      );
     });
 
     test("returns OutlookMessage for the reply draft", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       const result = await createReplyDraft(conn, "orig-msg-1");
 
@@ -870,7 +807,14 @@ describe("Outlook messaging provider", () => {
 
   describe("createReplyAllDraft", () => {
     test("sends POST to /v1.0/me/messages/{id}/createReplyAll with comment", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-all-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply-all",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       const result = await createReplyAllDraft(
         conn,
@@ -878,10 +822,12 @@ describe("Outlook messaging provider", () => {
         "Reply all text",
       );
 
-      expect(mockCreateReplyAllDraft).toHaveBeenCalledWith(
-        conn,
-        "orig-msg-2",
-        "Reply all text",
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-2/createReplyAll",
+          body: { comment: "Reply all text" },
+        }),
       );
       expect(result).toMatchObject({
         id: "reply-all-draft-1",
@@ -889,15 +835,35 @@ describe("Outlook messaging provider", () => {
     });
 
     test("sends POST without comment when not provided", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-all-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply-all",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       await createReplyAllDraft(conn, "orig-msg-2");
 
-      expect(mockCreateReplyAllDraft).toHaveBeenCalledWith(conn, "orig-msg-2");
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-2/createReplyAll",
+          body: {},
+        }),
+      );
     });
 
     test("returns OutlookMessage for the reply-all draft", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "reply-all-draft-1",
+          subject: "Re: Original",
+          conversationId: "conv-reply-all",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       const result = await createReplyAllDraft(conn, "orig-msg-2");
 
@@ -910,7 +876,14 @@ describe("Outlook messaging provider", () => {
 
   describe("createForwardDraft", () => {
     test("sends POST to /v1.0/me/messages/{id}/createForward with recipients and comment", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "forward-draft-1",
+          subject: "Fw: Original",
+          conversationId: "conv-fwd",
+          parentFolderId: "drafts-id",
+        }),
+      );
       const recipients = [
         { emailAddress: { address: "forward-to@example.com" } },
       ];
@@ -922,11 +895,12 @@ describe("Outlook messaging provider", () => {
         "FYI",
       );
 
-      expect(mockCreateForwardDraft).toHaveBeenCalledWith(
-        conn,
-        "orig-msg-3",
-        recipients,
-        "FYI",
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-3/createForward",
+          body: { comment: "FYI", toRecipients: recipients },
+        }),
       );
       expect(result).toMatchObject({
         id: "forward-draft-1",
@@ -935,15 +909,35 @@ describe("Outlook messaging provider", () => {
     });
 
     test("sends POST without recipients or comment when not provided", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "forward-draft-1",
+          subject: "Fw: Original",
+          conversationId: "conv-fwd",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       await createForwardDraft(conn, "orig-msg-3");
 
-      expect(mockCreateForwardDraft).toHaveBeenCalledWith(conn, "orig-msg-3");
+      expect(conn.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1.0/me/messages/orig-msg-3/createForward",
+          body: {},
+        }),
+      );
     });
 
     test("returns OutlookMessage for the forward draft", async () => {
-      const conn = createMockConnection();
+      const conn = createClientMockConnection(
+        createMockOutlookMessage({
+          id: "forward-draft-1",
+          subject: "Fw: Original",
+          conversationId: "conv-fwd",
+          parentFolderId: "drafts-id",
+        }),
+      );
 
       const result = await createForwardDraft(conn, "orig-msg-3");
 
@@ -956,22 +950,6 @@ describe("Outlook messaging provider", () => {
 // ── Outlook client function tests ──────────────────────────────────────────
 
 describe("Outlook client functions", () => {
-  function createClientMockConnection(
-    responseBody: unknown = {},
-    status = 200,
-  ): OAuthConnection {
-    return {
-      id: "outlook-conn-1",
-      provider: "outlook",
-      accountInfo: "test@outlook.com",
-      request: mock(() =>
-        Promise.resolve({ status, headers: {}, body: responseBody }),
-      ),
-      withToken: <T>(fn: (token: string) => Promise<T>) =>
-        fn("mock-access-token"),
-    };
-  }
-
   // ── listAttachments ──────────────────────────────────────────────────
 
   describe("listAttachments", () => {

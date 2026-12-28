@@ -253,12 +253,6 @@ const CHAT_REPLY_PREAMBLE =
 
 // ── Tool ────────────────────────────────────────────────────────────
 
-/**
- * `ask_question` tool definition. Tests stub the prompter by mocking
- * `../../permissions/question-prompter.js` via `bun:test`'s `mock.module`
- * before importing this file — see `ask-question-tool.test.ts` for the
- * pattern.
- */
 export const askQuestionTool = {
   name: "ask_question",
   description: DESCRIPTION,
@@ -270,173 +264,171 @@ export const askQuestionTool = {
   // in the description and the Zod refine, not in the wire schema.
   input_schema: toToolInputSchema(askQuestionInputSchema),
 
-  async execute(
-    input: Record<string, unknown>,
-    context: ToolContext,
-  ): Promise<ToolExecutionResult> {
-    const parsed = askQuestionInputSchema.safeParse(input);
-    if (!parsed.success) {
-      return invalidToolInputResult("ask_question", parsed.error);
+  execute: executeAskQuestion,
+} satisfies ToolDefinition;
+
+export async function executeAskQuestion(
+  input: Record<string, unknown>,
+  context: ToolContext,
+  prepare?: typeof import("../../desktop/desktop-help.js").prepareDesktopHelp,
+): Promise<ToolExecutionResult> {
+  const parsed = askQuestionInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return invalidToolInputResult("ask_question", parsed.error);
+  }
+
+  const { desktopHelp } = parsed.data;
+  const questions: QuestionPromptParamsEntry[] = desktopHelp
+    ? [
+        {
+          question: desktopHelp.message,
+          options: [
+            { id: "done", label: desktopHelp.doneLabel },
+            { id: "skip", label: desktopHelp.skipLabel },
+          ],
+          presentation: "virtual_desktop",
+        },
+      ]
+    : parsed.data.questions!;
+
+  // No interactive user is present to answer (scheduled/headless/background
+  // turn). Don't park the turn on a prompt no one can resolve — proceed with
+  // defaults immediately. Non-interactive turns are already instructed not to
+  // ask (NON_INTERACTIVE_CONTEXT_BLOCK); this is the backstop for when the
+  // model asks anyway, so it doesn't wait out the full response timeout.
+  if (context.isInteractive === false) {
+    return {
+      content: desktopHelp
+        ? "No interactive user is present to help in the virtual desktop. The obstacle remains unresolved."
+        : "No interactive user is present to answer; proceeding with reasonable defaults.",
+      isError: false,
+    };
+  }
+
+  if (desktopHelp && context.supportsDynamicUi === false) {
+    return {
+      content:
+        "This channel cannot show the virtual desktop preview or Step In. Ask the user to continue in the Cadet app to complete this step. The obstacle remains unresolved.",
+      isError: true,
+    };
+  }
+
+  // Channel turns (no dynamic UI) park only when the question can reach the
+  // user as a guardian-request card with tappable options: a single-question
+  // batch, asked by the guardian, on a channel whose notification adapter
+  // renders card actions. The prompter's promotion then delivers the card
+  // through the guardian-request pipeline, and a tap / request-code reply /
+  // bare-text answer resolves the parked prompt.
+  //
+  // Every other channel turn degrades to text: hand the model the formatted
+  // question(s) and options to present in its reply — which IS what gets
+  // delivered to the channel — and wait for a free-text answer. Mirrors the
+  // isInteractive guard above: return immediately instead of parking on a
+  // prompt the surface can't answer. (UI surface tools like ui_show are
+  // instead dropped from the wire for these channels; ask_question stays
+  // available because a question with options reads cleanly as text.)
+  const canDeliverGuardianQuestionCard =
+    questions.length === 1 &&
+    context.trustClass === "guardian" &&
+    context.supportsGuardianQuestionCards === true;
+  if (context.supportsDynamicUi === false && !canDeliverGuardianQuestionCard) {
+    return {
+      content: formatQuestionsAsTextFallback(questions),
+      isError: false,
+    };
+  }
+
+  let finishDesktopHelp: ((resume: boolean) => Promise<void>) | undefined;
+  if (desktopHelp) {
+    const prepareDesktopHelp =
+      prepare ??
+      (await import("../../desktop/desktop-help.js")).prepareDesktopHelp;
+    const prepared = await prepareDesktopHelp(context);
+    if (typeof prepared !== "function") {
+      return prepared;
     }
+    finishDesktopHelp = prepared;
+  }
 
-    const { desktopHelp } = parsed.data;
-    const questions: QuestionPromptParamsEntry[] = desktopHelp
-      ? [
-          {
-            question: desktopHelp.message,
-            options: [
-              { id: "done", label: desktopHelp.doneLabel },
-              { id: "skip", label: desktopHelp.skipLabel },
-            ],
-            presentation: "virtual_desktop",
-          },
-        ]
-      : parsed.data.questions!;
+  const prompter = new QuestionPrompter();
+  let result: QuestionPromptOutcome;
+  let resumeDesktop = false;
+  try {
+    result = await prompter.prompt({
+      conversationId: context.conversationId,
+      questions,
+      toolUseId: context.toolUseId,
+      signal: context.signal,
+    });
+    const answer = result.entries[0];
+    resumeDesktop =
+      result.overall === "completed" &&
+      (answer?.decision === "free_text" ||
+        (answer?.decision === "option" && answer.optionId === "done"));
+  } finally {
+    await finishDesktopHelp?.(resumeDesktop);
+  }
 
-    // No interactive user is present to answer (scheduled/headless/background
-    // turn). Don't park the turn on a prompt no one can resolve — proceed with
-    // defaults immediately. Non-interactive turns are already instructed not to
-    // ask (NON_INTERACTIVE_CONTEXT_BLOCK); this is the backstop for when the
-    // model asks anyway, so it doesn't wait out the full response timeout.
-    if (context.isInteractive === false) {
+  // Format the aggregated transcript. Each line is keyed by the original
+  // question text (not the daemon-assigned id) — the LLM never sees those
+  // ids, and human-readable labels read better in the result content.
+  const lines = result.entries.map((entry, i) => {
+    const q = questions[i]!;
+    const prefix = `Question "${q.question}" →`;
+    if (entry.decision === "option") {
+      const chosen = q.options.find((o) => o.id === entry.optionId);
+      const label = chosen?.label ?? "(unknown)";
+      return `${prefix} Option: ${entry.optionId} (${label})`;
+    }
+    if (entry.decision === "free_text") {
+      return `${prefix} Free text: ${entry.text ?? ""}`;
+    }
+    return `${prefix} Skipped`;
+  });
+
+  // The user's decision belongs in the transcript, not just in the string
+  // handed to the model: the daemon persists this on the tool call so the
+  // answered card survives a conversation switch, reload, or history reopen.
+  const answeredQuestion = toAnsweredQuestion(result);
+
+  switch (result.overall) {
+    case "completed": {
+      let content = result.answeredInChat
+        ? [CHAT_REPLY_PREAMBLE, ...lines].join("\n")
+        : lines.join("\n");
+      if (desktopHelp) {
+        const entry = result.entries[0];
+        if (entry?.decision === "free_text") {
+          content +=
+            "\nTake a fresh browser snapshot before continuing; do not assume the obstacle was resolved.";
+        } else if (entry?.decision === "option" && entry.optionId === "done") {
+          content =
+            "The user finished interacting with the virtual desktop. Take a fresh browser snapshot and verify the result before continuing.";
+        } else {
+          content =
+            "The user skipped helping in the virtual desktop. The obstacle may still be present. Use another approach or explain what remains blocked.";
+        }
+      }
+      return { content, isError: false, answeredQuestion };
+    }
+    case "closed": {
+      const summary =
+        "User closed the question card without answering. All questions skipped.";
       return {
-        content: desktopHelp
-          ? "No interactive user is present to help in the virtual desktop. The obstacle remains unresolved."
-          : "No interactive user is present to answer; proceeding with reasonable defaults.",
+        content: [summary, ...lines].join("\n"),
         isError: false,
+        answeredQuestion,
       };
     }
-
-    if (desktopHelp && context.supportsDynamicUi === false) {
+    case "timed_out":
       return {
-        content:
-          "This channel cannot show the virtual desktop preview or Step In. Ask the user to continue in the Cadet app to complete this step. The obstacle remains unresolved.",
+        content: "User did not respond within timeout",
         isError: true,
       };
-    }
-
-    // Channel turns (no dynamic UI) park only when the question can reach the
-    // user as a guardian-request card with tappable options: a single-question
-    // batch, asked by the guardian, on a channel whose notification adapter
-    // renders card actions. The prompter's promotion then delivers the card
-    // through the guardian-request pipeline, and a tap / request-code reply /
-    // bare-text answer resolves the parked prompt.
-    //
-    // Every other channel turn degrades to text: hand the model the formatted
-    // question(s) and options to present in its reply — which IS what gets
-    // delivered to the channel — and wait for a free-text answer. Mirrors the
-    // isInteractive guard above: return immediately instead of parking on a
-    // prompt the surface can't answer. (UI surface tools like ui_show are
-    // instead dropped from the wire for these channels; ask_question stays
-    // available because a question with options reads cleanly as text.)
-    const canDeliverGuardianQuestionCard =
-      questions.length === 1 &&
-      context.trustClass === "guardian" &&
-      context.supportsGuardianQuestionCards === true;
-    if (
-      context.supportsDynamicUi === false &&
-      !canDeliverGuardianQuestionCard
-    ) {
+    case "aborted":
       return {
-        content: formatQuestionsAsTextFallback(questions),
-        isError: false,
+        content: "Question aborted",
+        isError: true,
       };
-    }
-
-    let finishDesktopHelp: ((resume: boolean) => Promise<void>) | undefined;
-    if (desktopHelp) {
-      const { prepareDesktopHelp } =
-        await import("../../desktop/desktop-help.js");
-      const prepared = await prepareDesktopHelp(context);
-      if (typeof prepared !== "function") {
-        return prepared;
-      }
-      finishDesktopHelp = prepared;
-    }
-
-    const prompter = new QuestionPrompter();
-    let result: QuestionPromptOutcome;
-    let resumeDesktop = false;
-    try {
-      result = await prompter.prompt({
-        conversationId: context.conversationId,
-        questions,
-        toolUseId: context.toolUseId,
-        signal: context.signal,
-      });
-      const answer = result.entries[0];
-      resumeDesktop =
-        result.overall === "completed" &&
-        (answer?.decision === "free_text" ||
-          (answer?.decision === "option" && answer.optionId === "done"));
-    } finally {
-      await finishDesktopHelp?.(resumeDesktop);
-    }
-
-    // Format the aggregated transcript. Each line is keyed by the original
-    // question text (not the daemon-assigned id) — the LLM never sees those
-    // ids, and human-readable labels read better in the result content.
-    const lines = result.entries.map((entry, i) => {
-      const q = questions[i]!;
-      const prefix = `Question "${q.question}" →`;
-      if (entry.decision === "option") {
-        const chosen = q.options.find((o) => o.id === entry.optionId);
-        const label = chosen?.label ?? "(unknown)";
-        return `${prefix} Option: ${entry.optionId} (${label})`;
-      }
-      if (entry.decision === "free_text") {
-        return `${prefix} Free text: ${entry.text ?? ""}`;
-      }
-      return `${prefix} Skipped`;
-    });
-
-    // The user's decision belongs in the transcript, not just in the string
-    // handed to the model: the daemon persists this on the tool call so the
-    // answered card survives a conversation switch, reload, or history reopen.
-    const answeredQuestion = toAnsweredQuestion(result);
-
-    switch (result.overall) {
-      case "completed": {
-        let content = result.answeredInChat
-          ? [CHAT_REPLY_PREAMBLE, ...lines].join("\n")
-          : lines.join("\n");
-        if (desktopHelp) {
-          const entry = result.entries[0];
-          if (entry?.decision === "free_text") {
-            content +=
-              "\nTake a fresh browser snapshot before continuing; do not assume the obstacle was resolved.";
-          } else if (
-            entry?.decision === "option" &&
-            entry.optionId === "done"
-          ) {
-            content =
-              "The user finished interacting with the virtual desktop. Take a fresh browser snapshot and verify the result before continuing.";
-          } else {
-            content =
-              "The user skipped helping in the virtual desktop. The obstacle may still be present. Use another approach or explain what remains blocked.";
-          }
-        }
-        return { content, isError: false, answeredQuestion };
-      }
-      case "closed": {
-        const summary =
-          "User closed the question card without answering. All questions skipped.";
-        return {
-          content: [summary, ...lines].join("\n"),
-          isError: false,
-          answeredQuestion,
-        };
-      }
-      case "timed_out":
-        return {
-          content: "User did not respond within timeout",
-          isError: true,
-        };
-      case "aborted":
-        return {
-          content: "Question aborted",
-          isError: true,
-        };
-    }
-  },
-} satisfies ToolDefinition;
+  }
+}

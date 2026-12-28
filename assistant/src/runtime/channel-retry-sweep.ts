@@ -277,6 +277,7 @@ function buildReplayChannelInbound(params: {
  */
 export async function sweepFailedEvents(
   processMessage: MessageProcessor,
+  deliver = deliverReplyViaCallback,
 ): Promise<void> {
   const events = getRetryableEvents();
   const deliveryEvents = getRetryableDeliveryEvents();
@@ -655,17 +656,20 @@ export async function sweepFailedEvents(
       markDeliveryDelivered(event.id);
     } else if (replyCallbackUrl && externalChatId) {
       try {
-        await finalizeEventDelivery({
-          eventId: event.id,
-          conversationId: event.conversationId,
-          externalChatId,
-          replyCallbackUrl,
-          assistantId,
-          replyMessageId,
-          userMessageId,
-          replySession: undefined,
-          priorStreamMessageTs,
-        });
+        await finalizeEventDelivery(
+          {
+            eventId: event.id,
+            conversationId: event.conversationId,
+            externalChatId,
+            replyCallbackUrl,
+            assistantId,
+            replyMessageId,
+            userMessageId,
+            replySession: undefined,
+            priorStreamMessageTs,
+          },
+          deliver,
+        );
       } catch (err) {
         log.error(
           { err, eventId: event.id },
@@ -741,7 +745,7 @@ export async function sweepFailedEvents(
     }
 
     try {
-      await deliverReplyViaCallback(
+      await deliver(
         event.conversationId,
         externalChatId,
         replyCallbackUrl,

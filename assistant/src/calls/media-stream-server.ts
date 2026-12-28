@@ -214,6 +214,7 @@ export class MediaStreamCallSession {
     ws: ConstructorParameters<typeof MediaStreamOutput>[0],
     callSessionId: string,
     sttConfig?: MediaStreamSttSessionConfig,
+    private readonly setup = { routeSetup, CallController },
   ) {
     this.callSessionId = callSessionId;
 
@@ -527,7 +528,7 @@ export class MediaStreamCallSession {
       // routeSetup fails closed on a missing/failed verdict (inbound deny,
       // outbound setup-failure teardown). Outbound calls never consult
       // admission, so a failed read degrades to a null policy here.
-      routed = await routeSetup({
+      routed = await this.setup.routeSetup({
         callSessionId: this.callSessionId,
         session: session ?? null,
         from,
@@ -696,7 +697,7 @@ export class MediaStreamCallSession {
       return;
     }
 
-    const controller = new CallController(
+    const controller = new this.setup.CallController(
       this.callSessionId,
       this.output,
       session?.task ?? null,

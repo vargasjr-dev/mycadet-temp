@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import * as acp from "@agentclientprotocol/sdk";
@@ -97,7 +97,9 @@ class FakeAcpAgentProcess {
   loadSessionCalls: Array<{ sessionId: string; cwd: string }> = [];
   resumeSessionCalls: Array<{ sessionId: string; cwd: string }> = [];
   promptCalls: Array<{ sessionId: string; text: string }> = [];
-  resolvePrompt: ((v: { stopReason: string }) => void) | null = null;
+  resolvePrompt:
+    | ((v: Awaited<ReturnType<AcpAgentProcess["prompt"]>>) => void)
+    | null = null;
 
   constructor(
     public readonly agentId: string,
@@ -217,7 +219,10 @@ class FakeAcpAgentProcess {
     });
   }
 
-  prompt(sessionId: string, text: string): Promise<{ stopReason: string }> {
+  prompt(
+    sessionId: string,
+    text: string,
+  ): Promise<Awaited<ReturnType<AcpAgentProcess["prompt"]>>> {
     if (promptThrowsSync) {
       throw new Error("prompt transport dead");
     }
@@ -243,10 +248,6 @@ class FakeAcpAgentProcess {
     this.killed = true;
   }
 }
-
-mock.module("./agent-process.js", () => ({
-  AcpAgentProcess: FakeAcpAgentProcess,
-}));
 
 const adapter = "claude-agent-acp";
 const installedAdapter = "/usr/local/bin/claude-agent-acp";
@@ -315,12 +316,18 @@ beforeEach(() => {
   configureAdapter();
 });
 
+function createManager(limit: number) {
+  return new AcpSessionManager(
+    limit,
+    (id, config, client) => new FakeAcpAgentProcess(id, config, () => client),
+  );
+}
 type Manager = InstanceType<typeof AcpSessionManager>;
 describe("AcpSessionManager — parentConversationId population", () => {
   const noopSend = () => {};
 
   test("getStatus(id) returns parentConversationId matching the spawn argument", async () => {
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     const { acpSessionId } = await manager.spawn(
       "agent-1",
@@ -336,7 +343,7 @@ describe("AcpSessionManager — parentConversationId population", () => {
   });
 
   test("getStatus() returns an array where every entry has parentConversationId populated", async () => {
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     await manager.spawn(
       "agent-1",
@@ -366,7 +373,7 @@ describe("AcpSessionManager — cancelForParent", () => {
 
   test("cancels only the sessions spawned by the given parent", async () => {
     cancelCalls.length = 0;
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     const a1 = await manager.spawn(
       "agent-a1",
@@ -419,7 +426,7 @@ describe("AcpSessionManager — cancelForParent", () => {
 
   test("returns 0 and dispatches nothing when the parent has no sessions", () => {
     cancelCalls.length = 0;
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     expect(manager.cancelForParent("parent-with-nothing")).toBe(0);
     expect(cancelCalls).toEqual([]);
@@ -443,7 +450,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
     effectiveModel?: string;
     modelWarning?: string;
   }> {
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const { acpSessionId, requestedModel, effectiveModel, modelWarning } =
       await manager.spawn(
@@ -487,7 +494,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
   test("the spawn result owns requested-model normalization", async () => {
     scriptedConfigOptions = [[modelOption("default")]];
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const result = await manager.spawn(
       "agent-model",
       { command: "echo", args: ["hi"] },
@@ -622,7 +629,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       "Invalid value for config option model: nope",
     );
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const result = await manager.spawn(
       "agent-model",
@@ -655,7 +662,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       "Claude refused the configured credential",
     );
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const spawned = manager.spawn(
       "agent-model",
@@ -685,7 +692,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       details: "Failed to authenticate. Please run /login",
     });
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const spawned = manager.spawn(
       "claude",
@@ -723,7 +730,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       "Failed to authenticate. Please run /login",
     );
 
-    const failure = await new AcpSessionManager(5)
+    const failure = await createManager(5)
       .spawn(
         "claude",
         { command: "claude-agent-acp", args: [] },
@@ -751,7 +758,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       details: "Not logged in",
     });
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const failure = await manager
       .spawn(
         "claude",
@@ -777,7 +784,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
     // or the process exits: not the adapter's answer, so not a refusal.
     setConfigOptionResult = new Error("ACP connection closed");
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     await expect(
       manager.spawn(
@@ -804,7 +811,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
     // model selection at all.
     setConfigOptionResult = [nonModelOption()];
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const result = await manager.spawn(
       "agent-model",
@@ -850,7 +857,7 @@ describe("AcpSessionManager: model selection at spawn", () => {
       return [nonModelOption()];
     };
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const spawned = manager.spawn(
       "agent-model",
@@ -944,7 +951,7 @@ async function spawnSwitchable(conversationId: string): Promise<{
   sent: AssistantEvent[];
 }> {
   scriptedConfigOptions = [[modelOption("sonnet")]];
-  const manager = new AcpSessionManager(5);
+  const manager = createManager(5);
   const sent: AssistantEvent[] = [];
   const { acpSessionId } = await manager.spawn(
     "agent-model",
@@ -1041,7 +1048,7 @@ describe("AcpSessionManager: unsolicited model updates", () => {
 
   test("a selector appearing mid-run publishes the picker", async () => {
     scriptedConfigOptions = [[nonModelOption()]];
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const { acpSessionId } = await manager.spawn(
       "agent-model",
@@ -1078,7 +1085,7 @@ describe("AcpSessionManager: unsolicited model updates", () => {
       release = resolve;
     });
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const spawning = manager.spawn(
       "agent-model",
@@ -1119,7 +1126,7 @@ describe("AcpSessionManager: unsolicited model updates", () => {
       release = resolve;
     });
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const sent: AssistantEvent[] = [];
     const spawning = manager.spawn(
       "agent-model",
@@ -1168,7 +1175,7 @@ describe("AcpSessionManager: a resumed id and the process it replaced", () => {
       return [];
     };
 
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
     const controller = new AbortController();
     const sent: AssistantEvent[] = [];
     const spawned = manager.spawn(
@@ -1236,7 +1243,7 @@ describe("AcpSessionManager — latestUsage tracking", () => {
   const noopSend = () => {};
 
   test("records latestUsage from a usage_update on the session state", async () => {
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     const { acpSessionId } = await manager.spawn(
       "agent-usage",
@@ -1270,7 +1277,7 @@ describe("AcpSessionManager — latestUsage tracking", () => {
   });
 
   test("latestUsage omits cost fields when usage_update carries no cost", async () => {
-    const manager = new AcpSessionManager(5);
+    const manager = createManager(5);
 
     const { acpSessionId } = await manager.spawn(
       "agent-usage-nocost",
@@ -1322,7 +1329,7 @@ function buildSessionWithFakeProcess(opts: {
   rejectPrompt: (e: Error) => void;
   emitUpdate: (update: AcpSessionUpdateEvent) => void;
 } {
-  const manager = new AcpSessionManager(1);
+  const manager = createManager(1);
   const sent: AssistantEvent[] = [];
   const sendToCadet = (msg: AssistantEvent) => sent.push(msg);
 
@@ -1907,7 +1914,7 @@ describe("AcpSessionManager — startup cleanup", () => {
   test("flips a 'running' row to cancelled+daemon_restarted on construction", () => {
     insertRow({ id: "stale-running-1", status: "running" });
 
-    new AcpSessionManager(1);
+    createManager(1);
 
     const row = readHistoryRow("stale-running-1");
     expect(row).not.toBeNull();
@@ -1919,7 +1926,7 @@ describe("AcpSessionManager — startup cleanup", () => {
   test("flips an 'initializing' row to cancelled+daemon_restarted on construction", () => {
     insertRow({ id: "stale-init-1", status: "initializing" });
 
-    new AcpSessionManager(1);
+    createManager(1);
 
     const row = readHistoryRow("stale-init-1");
     expect(row).not.toBeNull();
@@ -1946,7 +1953,7 @@ describe("AcpSessionManager — startup cleanup", () => {
       completedAt: 2000,
     });
 
-    new AcpSessionManager(1);
+    createManager(1);
 
     const completed = readHistoryRow("completed-1");
     expect(completed!.status).toBe("completed");
@@ -1968,7 +1975,7 @@ describe("AcpSessionManager — startup cleanup", () => {
   test("is idempotent — second construction is a no-op", () => {
     insertRow({ id: "stale-running-2", status: "running" });
 
-    new AcpSessionManager(1);
+    createManager(1);
 
     const firstPass = readHistoryRow("stale-running-2");
     expect(firstPass!.status).toBe("cancelled");
@@ -1977,7 +1984,7 @@ describe("AcpSessionManager — startup cleanup", () => {
 
     // A second manager constructed on top of the same DB must not re-touch
     // rows that are already terminal.
-    new AcpSessionManager(1);
+    createManager(1);
 
     const secondPass = readHistoryRow("stale-running-2");
     expect(secondPass!.status).toBe("cancelled");
@@ -1989,7 +1996,7 @@ describe("AcpSessionManager — startup cleanup", () => {
   });
 
   test("handles an empty table without error", () => {
-    expect(() => new AcpSessionManager(1)).not.toThrow();
+    expect(() => createManager(1)).not.toThrow();
   });
 });
 
@@ -2009,7 +2016,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-1", (msg) => sent.push(msg));
 
@@ -2072,7 +2079,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify(persisted),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-seq-1", (msg) => sent.push(msg));
 
@@ -2093,7 +2100,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "resume-2" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("resume-2", () => {});
 
     const fake = fakeInstances[0]!;
@@ -2108,7 +2115,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   test("legacy row with null cwd raises an actionable error", async () => {
     insertHistoryRow({ id: "legacy-1", cwd: null });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await expect(
       manager.resumeFromHistory("legacy-1", () => {}),
     ).rejects.toThrow(/recorded before resume support/);
@@ -2116,7 +2123,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   });
 
   test("missing row raises the spawn-style not-found error", async () => {
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await expect(manager.resumeFromHistory("nope-1", () => {})).rejects.toThrow(
       'ACP session "nope-1" not found',
     );
@@ -2125,7 +2132,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   test("row with an empty protocol session id raises an actionable error", async () => {
     insertHistoryRow({ id: "no-proto-1", acpSessionId: "" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await expect(
       manager.resumeFromHistory("no-proto-1", () => {}),
     ).rejects.toThrow(/no protocol session id/);
@@ -2134,7 +2141,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
   test("agent without either capability errors and kills the process", async () => {
     insertHistoryRow({ id: "no-caps-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await expect(
       manager.resumeFromHistory("no-caps-1", () => {}),
     ).rejects.toThrow('ACP agent "claude" does not support session resume');
@@ -2154,7 +2161,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     insertHistoryRow({ id: "installed-resume-1" });
     configureAdapter(installedAdapter);
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("installed-resume-1", () => {});
 
     const fake = fakeInstances[0]!;
@@ -2190,7 +2197,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "should-not-leak";
     process.env.GEMINI_API_KEY = "should-not-leak-either";
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     try {
       await manager.resumeFromHistory("resume-install-1", () => {});
     } finally {
@@ -2247,7 +2254,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     which.setWhich({ bun: BUN_BIN });
     execScripts.set(BUN_ADD_KEY, { error: new Error("network is down") });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const promise = manager.resumeFromHistory(
       "resume-install-fail-1",
       () => {},
@@ -2271,7 +2278,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
 
     which.setWhich({}); // bun not on PATH (the beforeEach default, made explicit)
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await expect(
       manager.resumeFromHistory("no-bin-1", () => {}),
     ).rejects.toThrow(
@@ -2284,13 +2291,13 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "active-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("active-1", () => {});
     await expect(
       manager.resumeFromHistory("active-1", () => {}),
     ).rejects.toThrow('ACP session "active-1" is already active');
 
-    const full = new AcpSessionManager(0);
+    const full = createManager(0);
     await expect(full.resumeFromHistory("active-1", () => {})).rejects.toThrow(
       /ACP concurrency limit reached \(max 0\)/,
     );
@@ -2303,7 +2310,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("resume-up-1", () => {});
     await manager.steer("resume-up-1", "continue the work");
 
@@ -2349,7 +2356,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       costCurrency: "USD",
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("resume-meta-1", () => {});
     await manager.steer("resume-meta-1", "keep going");
 
@@ -2383,7 +2390,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       costCurrency: "USD",
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("resume-meta-2", () => {});
     await manager.steer("resume-meta-2", "keep going");
 
@@ -2410,7 +2417,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     resumeConfigOptions = [modelOption("default")];
     insertHistoryRow({ id: "resume-model-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("resume-model-1", () => {});
 
     expect(setConfigOptionCalls).toEqual([]);
@@ -2427,7 +2434,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     resumeConfigOptions = [modelOption("sonnet")];
     insertHistoryRow({ id: "resume-model-2" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-model-2", (msg) => sent.push(msg));
 
@@ -2459,7 +2466,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     configureAdapter(adapter, "opus");
     insertHistoryRow({ id: "resume-replay-only" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-replay-only", (msg) =>
       sent.push(msg),
@@ -2495,7 +2502,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-selector-gone", (msg) =>
       sent.push(msg),
@@ -2532,7 +2539,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await expect(
       manager.resumeFromHistory("resume-pin-transport", (msg) =>
@@ -2558,7 +2565,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     await manager.resumeFromHistory("resume-refused-model", (msg) =>
       sent.push(msg),
@@ -2587,7 +2594,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "race-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     const [a, b] = await Promise.allSettled([
       manager.resumeFromHistory("race-1", (msg) => sent.push(msg)),
@@ -2618,7 +2625,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     insertHistoryRow({ id: "cap-1" });
     insertHistoryRow({ id: "cap-2" });
 
-    const manager = new AcpSessionManager(1);
+    const manager = createManager(1);
     const [a, b] = await Promise.allSettled([
       manager.resumeFromHistory("cap-1", () => {}),
       manager.resumeFromHistory("cap-2", () => {}),
@@ -2640,7 +2647,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "pending-vis-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const promise = manager.resumeFromHistory("pending-vis-1", () => {});
 
     // Mid-resume: no SessionEntry yet (getStatus throws not-found), but the
@@ -2660,7 +2667,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "dispose-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const promise = manager.resumeFromHistory("dispose-1", () => {});
     manager.dispose();
 
@@ -2680,7 +2687,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
       eventLogJson: JSON.stringify([PERSISTED_EVENT]),
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("idle-1", () => {});
 
     // No prompt is in flight, so cancel() itself must own the terminal
@@ -2708,7 +2715,7 @@ describe("AcpSessionManager.steerOrResume", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "sor-live-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     await manager.resumeFromHistory("sor-live-1", () => {});
     expect(fakeInstances).toHaveLength(1);
 
@@ -2729,7 +2736,7 @@ describe("AcpSessionManager.steerOrResume", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "sor-resume-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     const result = await manager.steerOrResume(
       "sor-resume-1",
@@ -2753,7 +2760,7 @@ describe("AcpSessionManager.steerOrResume", () => {
   });
 
   test("missing history row keeps the typed not-found error", async () => {
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const promise = manager.steerOrResume("sor-missing-1", "go", () => {});
     await expect(promise).rejects.toBeInstanceOf(AcpSessionNotFoundError);
   });
@@ -2761,7 +2768,7 @@ describe("AcpSessionManager.steerOrResume", () => {
   test("resume failure surfaces as AcpResumeError with the actionable hint", async () => {
     insertHistoryRow({ id: "sor-legacy-1", cwd: null });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const promise = manager.steerOrResume("sor-legacy-1", "go", () => {});
     await expect(promise).rejects.toBeInstanceOf(AcpResumeError);
     await expect(promise).rejects.toThrow(/recorded before resume support/);
@@ -2771,7 +2778,7 @@ describe("AcpSessionManager.steerOrResume", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "sor-race-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     const [a, b] = await Promise.all([
       manager.steerOrResume("sor-race-1", "first instruction", (msg) =>
@@ -2808,7 +2815,7 @@ describe("AcpSessionManager.steerOrResume", () => {
       release = res;
     });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     const sent: AssistantEvent[] = [];
     const first = manager.steerOrResume(
       "sor-init-1",
@@ -2863,7 +2870,7 @@ describe("AcpSessionManager.steerOrResume", () => {
     fakeCaps.resume = true;
     insertHistoryRow({ id: "sor-fail-1" });
 
-    const manager = new AcpSessionManager(4);
+    const manager = createManager(4);
     promptThrowsSync = true;
     const promise = manager.steerOrResume("sor-fail-1", "go", () => {});
     await expect(promise).rejects.toBeInstanceOf(AcpResumeError);

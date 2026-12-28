@@ -1336,10 +1336,7 @@ const capturedQueuedOptions: Array<{
  * and routes to the resolved provider's transport when it differs from the
  * default.
  *
- * This test stubs the `Conversation` constructor and the provider registry
- * so we can capture the provider that `SubagentManager` passes into
- * `Conversation`, then verify it's a `CallSiteRoutingProvider` that selects
- * the right transport for the `subagentSpawn` callSite.
+ * Capture the provider supplied to each child to verify routing for subagentSpawn.
  */
 
 // Capture the provider passed to Conversation.
@@ -1352,7 +1349,7 @@ interface CapturedConversationState {
   userMessages: string[];
 
   trustContext: unknown;
-  authContext: unknown;
+  authContext: ReturnType<Conversation["getAuthContext"]>;
   assistantId: string | undefined;
   enabledPlugins: string[] | null | undefined;
 }
@@ -1361,16 +1358,13 @@ const capturedConversations: CapturedConversationState[] = [];
 
 // Stub Conversation so spawn() doesn't try to actually run an agent loop —
 // we only care about what provider it was constructed with.
+function captureChild(id: string, provider: unknown, systemPrompt: string) {
+  return asConversation(new FakeConversation(id, provider, systemPrompt));
+}
 class FakeConversation {
   private readonly capturedState: CapturedConversationState;
 
-  constructor(
-    _id: string,
-    provider: unknown,
-    systemPrompt: string,
-    _maxTokens: number,
-    _sendToClient: (msg: AssistantEvent) => void,
-  ) {
+  constructor(_id: string, provider: unknown, systemPrompt: string) {
     capturedProvider = provider;
     this.capturedState = {
       systemPrompt,
@@ -1389,7 +1383,7 @@ class FakeConversation {
   setTrustContext(ctx: unknown) {
     this.capturedState.trustContext = ctx ?? undefined;
   }
-  setAuthContext(ctx: unknown) {
+  setAuthContext(ctx: Parameters<Conversation["setAuthContext"]>[0]) {
     this.capturedState.authContext = ctx ?? undefined;
   }
   getAuthContext() {
@@ -1407,14 +1401,12 @@ class FakeConversation {
   set hasSystemPromptOverride(value: boolean) {
     this.capturedState.hasSystemPromptOverride = value;
   }
-  setSubagentAllowedTools(tools: Set<string>) {
+  setSubagentAllowedTools(tools: Set<string> | undefined) {
     this.capturedState.allowedTools = tools;
   }
   setSubagentDenySideEffects() {}
   setSubagentSuppressParentNotifications() {}
   setPreactivatedSkillIds() {}
-  preactivateSkills() {}
-  preactivateSkillsAsync() {}
   setSpawnHints() {}
   injectInheritedContext() {}
   setActiveBranchId() {}
@@ -1424,17 +1416,15 @@ class FakeConversation {
   setForkParentSystemPrompt() {}
   enqueueMessage(options: { content: string; cronRunId?: string | null }) {
     capturedQueuedOptions.push(options);
-    return { rejected: false, queued: queueFollowup };
+    return { rejected: false, queued: queueFollowup, requestId: "followup" };
   }
   abort() {}
   dispose() {}
   messages = [];
-  subagentDeniedToolNames: string[] = [];
+  subagentDeniedToolNames = new Set<string>();
   usageStats = { inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
   sendToClient() {}
-  loadFromDb() {
-    return Promise.resolve();
-  }
+
   persistUserMessage(args: { content: string }) {
     this.capturedState.userMessages.push(args.content);
     return Promise.resolve({ id: "msg-id", deduplicated: false });
@@ -1455,10 +1445,6 @@ class FakeConversation {
   }
 }
 
-mock.module("../daemon/conversation.js", () => ({
-  Conversation: FakeConversation,
-}));
-
 useWorkspaceDatabase();
 const keys = useMemorySecureKeys();
 beforeEach(() => {
@@ -1472,7 +1458,6 @@ beforeEach(() => {
     });
   }
 });
-// ── Imports (after mocks) ───────────────────────────────────────────────────
 
 // Seed the workspace `llm` config per-case. The real loader schema-merges the
 // raw fragment over defaults exactly as the code path reads it.
@@ -1512,7 +1497,7 @@ describe("SubagentManager — provider call-site routing", () => {
     setLlmConfig(makeLlmFixture());
 
     capturedProvider = undefined;
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     await manager.spawn(
       {
         parentConversationId: "parent-1",
@@ -1548,7 +1533,7 @@ describe("SubagentManager — provider call-site routing", () => {
     );
 
     capturedProvider = undefined;
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     await manager.spawn(
       {
         parentConversationId: "parent-2",
@@ -1573,7 +1558,7 @@ describe("SubagentManager — provider call-site routing", () => {
     setLlmConfig(makeLlmFixture());
 
     capturedProvider = undefined;
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     await manager.spawn(
       {
         parentConversationId: "parent-3",
@@ -1604,7 +1589,7 @@ describe("SubagentManager — provider call-site routing", () => {
 
     capturedConversations.length = 0;
     clearConversations();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     setConversation(
       "parent-perms",
       asConversation({
@@ -1643,7 +1628,7 @@ describe("SubagentManager — provider call-site routing", () => {
 
     capturedConversations.length = 0;
     clearConversations();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     setConversation(
       "parent-scoped",
       asConversation({
@@ -1675,7 +1660,7 @@ describe("SubagentManager — provider call-site routing", () => {
 
     capturedConversations.length = 0;
     clearConversations();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     setConversation(
       "parent-unscoped",
       asConversation({
@@ -1861,7 +1846,7 @@ describe("scheduled subagent turns", () => {
     test("passes the config's cronRunId into the spawned subagent's runAgentLoop", async () => {
       capturedRunAgentLoopOptions.length = 0;
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(captureChild);
       await manager.spawn(
         {
           parentConversationId: "parent-cron-1",
@@ -1881,7 +1866,7 @@ describe("scheduled subagent turns", () => {
     test("omits cronRunId when the SubagentConfig does not carry one", async () => {
       capturedRunAgentLoopOptions.length = 0;
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(captureChild);
       await manager.spawn(
         {
           parentConversationId: "parent-cron-2",
@@ -1900,7 +1885,7 @@ describe("scheduled subagent turns", () => {
       holdRunAgentLoop = true;
 
       try {
-        const manager = new SubagentManager();
+        const manager = new SubagentManager(captureChild);
         const subagentId = await manager.spawn(
           {
             parentConversationId: "parent-cron-3",
@@ -1938,7 +1923,7 @@ describe("scheduled subagent turns", () => {
         holdRunAgentLoop = true;
         queueFollowup = true;
         try {
-          const manager = new SubagentManager();
+          const manager = new SubagentManager(captureChild);
           const subagentId = await manager.spawn(
             {
               parentConversationId: "parent-cron-queued",
@@ -1969,7 +1954,7 @@ describe("scheduled subagent turns", () => {
       holdRunAgentLoop = true;
 
       try {
-        const manager = new SubagentManager();
+        const manager = new SubagentManager(captureChild);
         const subagentId = await manager.spawn(
           {
             parentConversationId: "parent-cron-4",
@@ -2357,7 +2342,7 @@ function makeForkState(
 describe("Fork completion notifications", () => {
   test("fork completion notification includes last_n: 1 guidance", async () => {
     registerNotificationParent();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "fork-1";
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2379,7 +2364,7 @@ describe("Fork completion notifications", () => {
 
   test("fork completion notification includes internal-processing instruction", async () => {
     registerNotificationParent();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "fork-1";
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2418,7 +2403,7 @@ describe("Fork completion notifications", () => {
 
   test("fork failure notification uses [Fork prefix", async () => {
     registerNotificationParent();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "fork-1";
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2447,7 +2432,7 @@ describe("Fork completion notifications", () => {
 
 describe("Status response includes isFork", () => {
   test("getState includes isFork for fork sub-agents", () => {
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "fork-1";
     const state = makeForkState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2458,7 +2443,7 @@ describe("Status response includes isFork", () => {
   });
 
   test("getState includes isFork: false for regular sub-agents", () => {
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "sub-1";
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2469,7 +2454,7 @@ describe("Status response includes isFork", () => {
   });
 
   test("getChildrenOf includes isFork in each child state", () => {
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     injectFakeSubagent(manager, "sub-1", makeState("sub-1"));
     injectFakeSubagent(manager, "fork-1", makeForkState("fork-1"));
 
@@ -2486,7 +2471,7 @@ describe("Status response includes isFork", () => {
 describe("Regular sub-agent notifications are unchanged", () => {
   test("regular completed subagent uses [Subagent prefix", async () => {
     registerNotificationParent();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "sub-1";
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2512,7 +2497,7 @@ describe("Regular sub-agent notifications are unchanged", () => {
 
   test("regular failed subagent uses [Subagent prefix", async () => {
     registerNotificationParent();
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "sub-1";
     const state = makeState(subagentId);
     injectFakeSubagent(manager, subagentId, state);
@@ -2551,7 +2536,7 @@ const FAKE_PARENT_MESSAGES: Message[] = [
 
 describe("SubagentManager fork spawn", () => {
   test("fork injects inherited context before persistUserMessage", async () => {
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "sub-fork-1";
 
     const injectedMessages: Message[][] = [];
@@ -2586,7 +2571,7 @@ describe("SubagentManager fork spawn", () => {
   });
 
   test("non-fork spawn does not inject inherited context", async () => {
-    const manager = new SubagentManager();
+    const manager = new SubagentManager(captureChild);
     const subagentId = "sub-normal-1";
 
     let injectCalled = false;
@@ -2636,7 +2621,7 @@ describe("SubagentManager fork — prompt source and role decoupling", () => {
     setLlmConfig(makeLlmFixture());
     clearConversations();
     capturedConversations.length = 0;
-    manager = new SubagentManager();
+    manager = new SubagentManager(captureChild);
   });
 
   afterEach(() => {
@@ -2856,7 +2841,7 @@ describe("Subagent persistence", () => {
         }),
       );
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       const { rehydrated, interrupted } = mgr.rehydrateFromDb();
 
       expect(rehydrated).toBe(2);
@@ -2892,7 +2877,7 @@ describe("Subagent persistence", () => {
         record({ id: "loose", label: "loose", parentToolUseId: null }),
       );
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       mgr.rehydrateFromDb();
 
       expect(mgr.getState("anchored")?.config.parentToolUseId).toBe("toolu-1");
@@ -2908,7 +2893,7 @@ describe("Subagent persistence", () => {
     });
 
     test("returns zero counts when there are no persisted records", () => {
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       expect(mgr.rehydrateFromDb()).toEqual({ rehydrated: 0, interrupted: 0 });
       mgr.disposeAll();
     });
@@ -2938,7 +2923,7 @@ describe("Subagent persistence", () => {
         }),
       );
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       mgr.rehydrateFromDb();
 
       expect(mgr.getByLabel("Reused worker", "parent-1")?.config.id).toBe(
@@ -2976,7 +2961,7 @@ describe("Subagent persistence", () => {
         }),
       );
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       mgr.rehydrateFromDb();
 
       expect(mgr.getByLabel("Concurrent worker", "parent-1")?.config.id).toBe(
@@ -3026,7 +3011,7 @@ describe("Subagent persistence", () => {
         )?.id,
       ).toBe("tie-second");
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       mgr.rehydrateFromDb();
 
       expect(mgr.getByLabel("Tied worker", "parent-1")?.config.id).toBe(
@@ -3064,7 +3049,7 @@ describe("Subagent persistence", () => {
         }),
       );
 
-      const mgr = new SubagentManager();
+      const mgr = new SubagentManager(captureChild);
       const { rehydrated, interrupted } = mgr.rehydrateFromDb();
 
       expect(rehydrated).toBe(REHYDRATION_CAP + 1);
@@ -3171,6 +3156,9 @@ describe("Synchronous and budget-limited subagent runs", () => {
   let lastTrustContext: unknown;
   /** Options the most recent `bootstrapConversation` call received. */
 
+  function createChild(...args: ConstructorParameters<typeof Conversation>) {
+    return asConversation(new FakeConversation(...args));
+  }
   class FakeConversation {
     messages: Message[];
     usageStats = { inputTokens: 10, outputTokens: 5, estimatedCost: 0.001 };
@@ -3183,7 +3171,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     conversationType = "background";
     hasSystemPromptOverride = false;
 
-    private sendToClient: (msg: AssistantEvent) => void;
+    sendToClient: (msg: AssistantEvent) => void;
     private readonly cfg: FakeConversationConfig;
     private aborted = false;
     private resolveAbort?: () => void;
@@ -3229,7 +3217,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     }
     injectInheritedContext() {}
 
-    persistUserMessage(args: { content: string }) {
+    async persistUserMessage(args: { content: string }) {
       lastPersistedUserMessage = args.content;
       return { id: "msg-id", deduplicated: false };
     }
@@ -3298,9 +3286,6 @@ describe("Synchronous and budget-limited subagent runs", () => {
     migrateCreateSubagentsTable();
     migrateAddSubagentParentToolUseId(getDb());
     migrateAddSubagentBudgetStopReason(getDb());
-    mock.module("../daemon/conversation.js", () => ({
-      Conversation: FakeConversation,
-    }));
   });
   function makeConfig(overrides: Record<string, unknown> = {}) {
     return {
@@ -3338,6 +3323,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     setConversation(
       parentConversationId,
       asConversation({
+        kickDrainQueue: async () => {},
         // Accessors read by setUpSubagent when copying trust/auth context.
         trustContext: undefined,
         getAuthContext: () => undefined,
@@ -3374,7 +3360,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("wires denySideEffectTools onto the subagent conversation (read-only)", async () => {
       nextConversationConfig = {};
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(
         makeConfig({ denySideEffectTools: true }),
         () => {},
@@ -3386,7 +3372,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("leaves denySideEffectTools off by default", async () => {
       nextConversationConfig = {};
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(makeConfig(), () => {});
 
       expect(lastDenySideEffects).toBeUndefined();
@@ -3395,7 +3381,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("an explicit config trustContext lands on the subagent conversation", async () => {
       nextConversationConfig = {};
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       // No parent conversation is registered here, so inheritance would leave
       // trust unset — the explicit config value must be applied regardless (the
       // live-voice continuation path, where the parent's per-turn trust has
@@ -3416,7 +3402,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("suppresses mid-run parent notifications on the synchronous path", async () => {
       nextConversationConfig = {};
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(makeConfig(), () => {});
 
       // The awaiting caller is the child's only parent channel: notify_parent
@@ -3427,7 +3413,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("stamps the parent conversation id on the subagent's conversation", async () => {
       nextConversationConfig = {};
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const config = makeConfig();
       await manager.spawnAndAwait(config, () => {});
 
@@ -3455,7 +3441,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const text = await manager.spawnAndAwait(makeConfig(), () => {});
 
       expect(text).toBe("Final answer.");
@@ -3471,7 +3457,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const text = await manager.spawnAndAwait(makeConfig(), () => {});
 
       expect(text).toBe("");
@@ -3491,7 +3477,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(cfg, () => {});
 
       expect(parent.enqueuedCount()).toBe(0);
@@ -3502,7 +3488,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       nextConversationConfig = { waitForAbort: true };
 
       const controller = new AbortController();
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const promise = manager.spawnAndAwait(makeConfig(), () => {}, {
         signal: controller.signal,
       });
@@ -3519,7 +3505,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const controller = new AbortController();
       controller.abort();
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await expect(
         manager.spawnAndAwait(makeConfig(), () => {}, {
           signal: controller.signal,
@@ -3536,7 +3522,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
 
       const events: AssistantEvent[] = [];
       const controller = new AbortController();
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const promise = manager.spawnAndAwait(
         makeConfig(),
         (msg) => events.push(msg),
@@ -3573,7 +3559,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         onLoopStart: () => controller.abort(),
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const err = await manager
         .spawnAndAwait(makeConfig(), () => {}, { signal: controller.signal })
         .then(
@@ -3595,7 +3581,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       controller.abort();
 
       const events: AssistantEvent[] = [];
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await expect(
         manager.spawnAndAwait(makeConfig(), (msg) => events.push(msg), {
           signal: controller.signal,
@@ -3614,7 +3600,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("a failing run rejects (does not silently resolve)", async () => {
       nextConversationConfig = { runError: new Error("boom") };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await expect(
         manager.spawnAndAwait(makeConfig(), () => {}),
       ).rejects.toThrow("boom");
@@ -3638,7 +3624,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("a fork still wraps the objective in FORK TASK framing", async () => {
       nextConversationConfig = trailingText;
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(
         makeConfig({
           objective: "Investigate the bug.",
@@ -3658,7 +3644,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     test("a non-fork subagent sends the bare objective (no FORK TASK wrapper)", async () => {
       nextConversationConfig = trailingText;
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawnAndAwait(
         makeConfig({ objective: "Do the thing." }),
         () => {},
@@ -3677,7 +3663,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const id = await manager.spawn(makeConfig(), () => {});
 
       expect(typeof id).toBe("string");
@@ -3695,7 +3681,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawn(cfg, () => {});
 
       // The run kicks off asynchronously; let the microtask/macrotask queue drain.
@@ -3718,7 +3704,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const controller = new AbortController();
       controller.abort();
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await expect(
         manager.spawn(makeConfig(), () => {}, { signal: controller.signal }),
       ).rejects.toBeInstanceOf(SubagentSpawnCancelledError);
@@ -3741,7 +3727,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const controller = new AbortController();
 
       const parentConversationId = "parent-cancelled-mid-setup";
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const spawning = manager.spawn(
         makeConfig({ parentConversationId }),
         () => {},
@@ -3778,7 +3764,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       };
       const controller = new AbortController();
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(makeConfig(), () => {}, {
         signal: controller.signal,
       });
@@ -3826,7 +3812,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         },
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 80));
 
@@ -3866,7 +3852,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         status: string;
         usage?: { inputTokens: number; outputTokens: number };
       }[] = [];
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawn(cfg, (msg) => {
         if (msg.type === "subagent_status_changed") {
           statusEvents.push(msg);
@@ -3896,7 +3882,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       // the window the parent's stop has to land in.
       nextConversationConfig = { waitForAbort: true, unwindDelayMs: 60 };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       // Let the budget timer mark the child aborted, with its loop still unwinding.
       await new Promise((resolve) => setTimeout(resolve, 40));
@@ -3925,7 +3911,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const parent = registerFakeParent(cfg.parentConversationId);
       nextConversationConfig = { waitForAbort: true, unwindDelayMs: 60 };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
       expect(manager.getState(subagentId)?.status).toBe("aborted");
@@ -3954,7 +3940,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       parent.watchChildrenOf(manager);
       await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
@@ -3971,7 +3957,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const parent = registerFakeParent(cfg.parentConversationId);
       nextConversationConfig = { waitForAbort: true, unwindDelayMs: 40 };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       parent.watchChildrenOf(manager);
       await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 140));
@@ -3990,7 +3976,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       registerFakeParent(cfg.parentConversationId);
       nextConversationConfig = { waitForAbort: true, unwindDelayMs: 60 };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -4011,7 +3997,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       // Runs until something aborts it, which here is the budget timer.
       nextConversationConfig = { waitForAbort: true };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 80));
 
@@ -4040,7 +4026,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -4064,7 +4050,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         flushOnAbort: "Lead with the data model.",
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 80));
 
@@ -4088,7 +4074,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         emitDeltas: [toolCallEvent("tool-1"), toolCallEvent("tool-2")],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -4107,7 +4093,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       const parent = registerFakeParent(cfg.parentConversationId);
       nextConversationConfig = { waitForAbort: true };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 80));
 
@@ -4133,7 +4119,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ],
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -4154,7 +4140,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
         ),
       };
 
-      const manager = new SubagentManager();
+      const manager = new SubagentManager(createChild);
       const subagentId = await manager.spawn(cfg, () => {});
       await new Promise((resolve) => setTimeout(resolve, 40));
 

@@ -444,6 +444,11 @@ export class SubagentSpawnCancelledError extends Error {
 }
 
 export class SubagentManager {
+  constructor(
+    private readonly createConversation: (
+      ...args: ConstructorParameters<typeof Conversation>
+    ) => Conversation = (...args) => new Conversation(...args),
+  ) {}
   /** subagentId → CloudSubagent */
   private subagents = new Map<string, CloudSubagent>();
   /** parentConversationId → Set<subagentId> */
@@ -696,7 +701,7 @@ export class SubagentManager {
       this.countToolCallAgainstBudget(managed, msg);
     };
 
-    const conversation = new Conversation(
+    const conversation = this.createConversation(
       conversationRecord.id,
       provider,
       systemPrompt,

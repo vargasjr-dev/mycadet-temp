@@ -130,7 +130,9 @@ function createMockVoiceTurn(tokens: string[]) {
   };
 }
 
-let mockStartVoiceTurn: Mock<any>;
+const mockStartVoiceTurn: Mock<any> = mock(
+  createMockVoiceTurn(["Hello", " there"]),
+);
 
 // Guardian principalId is resolved from the gateway binding reader. Mirror the
 // cadet binding seeded by resetTables so guardian dispatch can resolve it.
@@ -143,13 +145,6 @@ useGuardianDeliveryRequests(() => [
     status: "active",
   },
 ]);
-
-mock.module("./voice-session-bridge.js", () => {
-  mockStartVoiceTurn = mock(createMockVoiceTurn(["Hello", " there"]));
-  return {
-    startVoiceTurn: (...args: unknown[]) => mockStartVoiceTurn(...args),
-  };
-});
 
 // ── TTS provider override setup ──────────────────────────────────────
 // Install test adapters that shadow the static catalog adapters so
@@ -208,8 +203,6 @@ function registerTestTtsProviders(): void {
 
 // Register providers immediately so they're available for all tests
 registerTestTtsProviders();
-
-// ── Import source modules after all mocks are registered ────────────
 
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
 import { createGuardianBinding } from "../__tests__/helpers/create-guardian-binding.js";
@@ -439,6 +432,7 @@ function setupController(
     });
   }
   const controller = new CallController(session.id, transport, task ?? null, {
+    startVoiceTurn: mockStartVoiceTurn,
     assistantId: opts?.assistantId,
     trustContext: opts?.trustContext,
     resolveSynthesisLanguage: opts?.resolveSynthesisLanguage,
@@ -487,12 +481,9 @@ function setupControllerWithOrigin(task?: string) {
     startedAt: Date.now() - 30_000,
   });
   const transport = createMockTransport();
-  const controller = new CallController(
-    session.id,
-    transport,
-    task ?? null,
-    {},
-  );
+  const controller = new CallController(session.id, transport, task ?? null, {
+    startVoiceTurn: mockStartVoiceTurn,
+  });
   return { session, relay: transport, controller };
 }
 

@@ -36,11 +36,10 @@ const BrowserTabsParams = z.object({
   targetClientId: z.string().min(1).optional(),
 });
 
-async function handleBrowserTabs({
-  body = {},
-  headers = {},
-  abortSignal,
-}: RouteHandlerArgs) {
+async function handleBrowserTabs(
+  { body = {}, headers = {}, abortSignal }: RouteHandlerArgs,
+  ops: { executeDesktopBrowserTabs: typeof executeDesktopBrowserTabs },
+) {
   const {
     command,
     sessionId,
@@ -78,7 +77,7 @@ async function handleBrowserTabs({
         "--virtual-desktop cannot target a personal browser client",
       );
     }
-    const result = await executeDesktopBrowserTabs(
+    const result = await ops.executeDesktopBrowserTabs(
       { command, tabId, url },
       context,
     );
@@ -218,39 +217,44 @@ async function handleBrowserTabs({
   throw new BadRequestError(`Unknown tabs command: ${command}`);
 }
 
-export const ROUTES: RouteDefinition[] = [
-  {
-    operationId: "browser_tabs",
-    endpoint: "browser/tabs",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+export function createTabRoutes(
+  ops = { executeDesktopBrowserTabs },
+): RouteDefinition[] {
+  return [
+    {
+      operationId: "browser_tabs",
+      endpoint: "browser/tabs",
+      method: "POST",
+      policy: {
+        requiredScopes: ["settings.write"],
+        allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      },
+      handler: (args) => handleBrowserTabs(args, ops),
+      summary: "Manage browser tabs",
+      description:
+        "List, create, select, or close browser tabs in the Chrome extension or streamed desktop browser.",
+      tags: ["browser"],
+      requestBody: BrowserTabsParams,
+      responseBody: z.object({
+        ok: z.boolean(),
+        tabs: z
+          .array(
+            z.object({
+              tabId: z.number().optional(),
+              windowId: z.number().optional(),
+              url: z.string().optional(),
+              title: z.string().optional(),
+              active: z.boolean(),
+              pinned: z.boolean(),
+            }),
+          )
+          .optional(),
+        tab: z.unknown().optional(),
+        tabId: z.number().optional(),
+        clientId: z.string().optional(),
+        closed: z.boolean().optional(),
+      }),
     },
-    handler: handleBrowserTabs,
-    summary: "Manage browser tabs",
-    description:
-      "List, create, select, or close browser tabs in the Chrome extension or streamed desktop browser.",
-    tags: ["browser"],
-    requestBody: BrowserTabsParams,
-    responseBody: z.object({
-      ok: z.boolean(),
-      tabs: z
-        .array(
-          z.object({
-            tabId: z.number().optional(),
-            windowId: z.number().optional(),
-            url: z.string().optional(),
-            title: z.string().optional(),
-            active: z.boolean(),
-            pinned: z.boolean(),
-          }),
-        )
-        .optional(),
-      tab: z.unknown().optional(),
-      tabId: z.number().optional(),
-      clientId: z.string().optional(),
-      closed: z.boolean().optional(),
-    }),
-  },
-];
+  ];
+}
+export const ROUTES = createTabRoutes();
