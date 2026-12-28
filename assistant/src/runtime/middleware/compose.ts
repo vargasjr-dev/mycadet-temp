@@ -1,13 +1,7 @@
-import type { Server } from "bun";
-
-import type { HttpMatch } from "../http-router.js";
-import type { AllWebSocketData } from "../routes/websocket-routes.js";
+import type { HttpContext } from "../http-types.js";
 
 export type HttpHandler = (
-  match: HttpMatch,
-  req: Request,
-  url: URL,
-  server?: Server<AllWebSocketData> | null,
+  context: HttpContext,
 ) => Promise<Response | undefined>;
 
 /** Wrap the next handler or return early. A successful Bun upgrade consumes

@@ -5,19 +5,20 @@ import { composeMiddleware, type HttpMiddleware } from "./compose.js";
 describe("HTTP middleware", () => {
   const url = new URL("http://localhost/v1/test");
   const req = new Request(url);
+  const server = { requestIP: () => null, upgrade: () => false };
 
   test("passes a transformed match downstream and unwinds responses in reverse order", async () => {
     const trace: string[] = [];
-    const outer: HttpMiddleware = (next) => async (match, req, url, server) => {
+    const outer: HttpMiddleware = (next) => async (context) => {
+      const { match } = context;
       trace.push("outer");
-      const response = await next(
-        match && "route" in match
-          ? { ...match, captures: { id: "updated" } }
-          : match,
-        req,
-        url,
-        server,
-      );
+      const response = await next({
+        ...context,
+        match:
+          match && "route" in match
+            ? { ...match, captures: { id: "updated" } }
+            : match,
+      });
       trace.push("outer response");
       response?.headers.append("x-order", "outer");
       return response;
@@ -31,12 +32,15 @@ describe("HTTP middleware", () => {
         response?.headers.append("x-order", "inner");
         return response;
       };
-    const dispatch = composeMiddleware([outer, inner], async (match) => {
+    const dispatch = composeMiddleware([outer, inner], async ({ match }) => {
       trace.push("handler");
       return new Response(match && "route" in match ? match.captures.id : null);
     });
-    const response = await dispatch(
-      {
+    const response = await dispatch({
+      req,
+      url,
+      server,
+      match: {
         route: {
           endpoint: "test",
           method: "GET",
@@ -46,9 +50,7 @@ describe("HTTP middleware", () => {
         },
         captures: { id: "original" },
       },
-      req,
-      url,
-    );
+    });
     expect(await response?.text()).toBe("updated");
     expect(response?.headers.get("x-order")).toBe("inner, outer");
     expect(trace).toEqual([
@@ -66,6 +68,8 @@ describe("HTTP middleware", () => {
     const dispatch = composeMiddleware([deny], async () => {
       throw new Error("unexpected dispatch");
     });
-    expect((await dispatch(null, req, url))?.status).toBe(403);
+    expect((await dispatch({ match: null, req, url, server }))?.status).toBe(
+      403,
+    );
   });
 });

@@ -2,6 +2,7 @@
  * Shared types for the runtime HTTP server and its route handlers.
  */
 import { ChannelId } from "@mycadet/service-contracts/channels";
+import type { Server } from "bun";
 
 import type { AssistantEvent } from "../api/index.js";
 import type { InterfaceId } from "../channels/types.js";
@@ -16,6 +17,24 @@ import type { SupportedLocale } from "../i18n/index.js";
 // Re-export so route modules (background-dispatch, etc.) can pull the type
 // from the runtime barrel without reaching into daemon internals.
 import type { AssistantEventHub } from "./assistant-event-hub.js";
+import type { RouteDefinition } from "./routes/types.js";
+import type {
+  AllWebSocketData,
+  WebSocketRoute,
+} from "./routes/websocket-routes.js";
+
+export type RouteMatch = {
+  route: RouteDefinition;
+  captures: Record<string, string>;
+};
+export type HttpMatch = RouteMatch | { upgrade: WebSocketRoute } | null;
+
+export interface HttpContext {
+  req: Request;
+  url: URL;
+  server: Pick<Server<AllWebSocketData>, "requestIP" | "upgrade">;
+  match: HttpMatch;
+}
 
 // ---------------------------------------------------------------------------
 // Approval conversation flow types

@@ -13,6 +13,7 @@ import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
+import type { HttpContext, HttpMatch, RouteMatch } from "./http-types.js";
 import {
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
@@ -24,17 +25,18 @@ import {
 } from "./middleware/compose.js";
 import { withRequestLogging } from "./middleware/request-logger.js";
 import { RouteError } from "./routes/errors.js";
-import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
+import {
+  dbMigrationUnavailableResponse,
+  handleHealth,
+  handleReadyz,
+} from "./routes/identity-routes.js";
 import { ROUTES } from "./routes/index.js";
 import {
   IDENTITY_HEADERS,
   type RouteDefinition,
   RouteResponse,
 } from "./routes/types.js";
-import {
-  ROUTES as WEBSOCKET_ROUTES,
-  type WebSocketRoute,
-} from "./routes/websocket-routes.js";
+import { ROUTES as WEBSOCKET_ROUTES } from "./routes/websocket-routes.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
 const log = getLogger("http-router");
@@ -73,9 +75,6 @@ function pathPattern(route: RouteDefinition): RegExp {
   patterns.set(route, pattern);
   return pattern;
 }
-
-type RouteMatch = { route: RouteDefinition; captures: Record<string, string> };
-export type HttpMatch = RouteMatch | { upgrade: WebSocketRoute } | null;
 
 export function matchRoute(method: string, endpoint: string): RouteMatch | null;
 export function matchRoute(
@@ -118,7 +117,7 @@ export function matchRoute(
 
 const middleware: readonly HttpMiddleware[] = [withRequestLogging];
 
-const handleRoute: HttpHandler = async (match, req, url, server) => {
+const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
   const path = url.pathname;
   const versioned = path.startsWith("/v1/");
   if (
@@ -132,13 +131,6 @@ const handleRoute: HttpHandler = async (match, req, url, server) => {
   }
 
   if (match && "upgrade" in match) {
-    if (!server) {
-      return httpError(
-        "SERVICE_UNAVAILABLE",
-        "WebSocket server unavailable",
-        503,
-      );
-    }
     if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
       return httpError(
         "FORBIDDEN",
@@ -325,7 +317,28 @@ const handleRoute: HttpHandler = async (match, req, url, server) => {
   }
 };
 
-export const dispatchRoute = composeMiddleware(middleware, handleRoute);
+export const dispatchMatchedRoute = composeMiddleware(middleware, handleRoute);
+
+export async function dispatchRoute(
+  req: Request,
+  server: HttpContext["server"],
+) {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  if (path === "/healthz" && req.method === "GET") {
+    return handleHealth();
+  }
+  if (path === "/readyz" && req.method === "GET") {
+    return handleReadyz();
+  }
+
+  const versioned = path.startsWith("/v1/");
+  const endpoint = versioned ? path.slice("/v1/".length) : path.slice(1);
+  const websocket =
+    versioned && req.headers.get("upgrade")?.toLowerCase() === "websocket";
+  const match = matchRoute(req.method, endpoint, websocket);
+  return dispatchMatchedRoute({ req, url, server, match });
+}
 
 async function enforceTrustClass(
   endpoint: string,

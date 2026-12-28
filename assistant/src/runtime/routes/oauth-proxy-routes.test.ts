@@ -23,7 +23,8 @@ import { z } from "zod";
 import type { OAuthConnectionResponse } from "../../oauth/connection.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { oauthConnections } from "../../persistence/schema/oauth.js";
-import { dispatchRoute } from "../http-router.js";
+import { inProcessServer } from "../__tests__/runtime-request.js";
+import { dispatchMatchedRoute } from "../http-router.js";
 import type { RouteHandlerArgs } from "./types.js";
 
 let captured:
@@ -115,11 +116,12 @@ async function callProxy(params: {
   }
 
   const url = new URL(req.url);
-  const response = await dispatchRoute(
-    { route: httpRoute, captures: { provider: segment, path } },
+  const response = await dispatchMatchedRoute({
+    server: inProcessServer,
+    match: { route: httpRoute, captures: { provider: segment, path } },
     req,
     url,
-  );
+  });
   if (!response) {
     throw new Error("Expected a proxy response");
   }

@@ -62,11 +62,18 @@ const GUARDIAN_ROUTES = ROUTES.filter(
 );
 
 const { resolveScopeProfile } = await import("./auth/scopes.js");
-const { dispatchRoute, matchRoute } = await import("./http-router.js");
+const { inProcessServer } = await import("./__tests__/runtime-request.js");
+import type { HttpMatch } from "./http-types.js";
+const { dispatchMatchedRoute, matchRoute } = await import("./http-router.js");
 import type { AuthContext } from "./auth/types.js";
 
-async function dispatchHttp(...args: Parameters<typeof dispatchRoute>) {
-  const response = await dispatchRoute(...args);
+async function dispatchHttp(match: HttpMatch, req: Request, url: URL) {
+  const response = await dispatchMatchedRoute({
+    match,
+    req,
+    url,
+    server: inProcessServer,
+  });
   if (!response) {
     throw new Error("Expected an HTTP response");
   }

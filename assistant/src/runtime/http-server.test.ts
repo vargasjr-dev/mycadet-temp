@@ -69,7 +69,7 @@ import {
   upgradeHeaders,
   waitForClose,
 } from "./__tests__/runtime-ws-test-utils.js";
-import { startRuntimeHttpServer } from "./http-server.js";
+import { RuntimeHttpServer, startRuntimeHttpServer } from "./http-server.js";
 import * as pendingInteractions from "./pending-interactions.js";
 import { sendMessageResponseSchema } from "./routes/conversation-routes.js";
 
@@ -2620,4 +2620,11 @@ describe("runtime HTTP port collision", () => {
     });
     replacement.stop(true);
   });
+});
+
+test("rejects requests before the HTTP server starts", async () => {
+  const response = await new RuntimeHttpServer().handleRequest(
+    new Request("http://localhost/healthz"),
+  );
+  expect(response?.status).toBe(503);
 });

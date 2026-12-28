@@ -27,8 +27,7 @@ import {
 } from "../stt/stt-stream-session.js";
 import { getErrorCode } from "../util/error-details.js";
 import { getLogger } from "../util/logger.js";
-import { dispatchRoute, matchRoute } from "./http-router.js";
-import { handleHealth, handleReadyz } from "./routes/identity-routes.js";
+import { dispatchRoute } from "./http-router.js";
 import type { AllWebSocketData } from "./routes/websocket-routes.js";
 
 const log = getLogger("runtime-http");
@@ -383,24 +382,11 @@ export class RuntimeHttpServer {
     if (isShuttingDown()) {
       return new Response("Assistant is shutting down", { status: 503 });
     }
-    this.server?.timeout(req, 1800);
-    const url = new URL(req.url);
-    const path = url.pathname;
-    if (path === "/healthz" && req.method === "GET") {
-      return handleHealth();
+    if (!this.server) {
+      return new Response("Runtime HTTP server unavailable", { status: 503 });
     }
-    if (path === "/readyz" && req.method === "GET") {
-      return handleReadyz();
-    }
-
-    const versioned = path.startsWith("/v1/");
-    const endpoint = versioned ? path.slice("/v1/".length) : path.slice(1);
-    const websocket =
-      versioned &&
-      !!this.server &&
-      req.headers.get("upgrade")?.toLowerCase() === "websocket";
-    const match = matchRoute(req.method, endpoint, websocket);
-    return dispatchRoute(match, req, url, this.server);
+    this.server.timeout(req, 1800);
+    return dispatchRoute(req, this.server);
   }
 }
 
