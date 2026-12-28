@@ -8,10 +8,10 @@ import assert from "node:assert/strict";
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { loadPendingInteractions } from "../../__tests__/helpers/pending-interactions.js";
+
 // Use the real pending-interactions module for the guard check.
-const { initializeDb } = await import("../../persistence/db-init.js");
-await initializeDb();
-const pendingInteractions = await import("../pending-interactions.js");
+const pendingInteractions = await loadPendingInteractions();
 
 // ── Real imports (after mocks) ───────────────────────────────────────
 

@@ -1,23 +1,12 @@
 name: PR Linux Checks
 
 on:
-  # rebrand(cadet): PR triggers disabled for the CI-minute budget.
-  # Vargas re-enables by uncommenting this block.
-  # pull_request:
-  #   types: [synchronize, opened, reopened]
-  #   paths:
-  #     - "package.json"
-  #     - "bun.lock"
-  #     - "patches/**"
-  #     - "clients/linux/**"
-  #     - "packages/electron-utils/**"
-  #     - "packages/electron-desktop/**"
-  #     - "packages/ipc-contract/**"
-  #     - "packages/native-sidecar/**"
-  #     - "operator/**"
-  #     - "packages/environments/**"
-  #     - ".github/workflows/pr-linux.yaml"
-  #
+  pull_request:
+    types: [synchronize, opened, reopened]
+    paths:
+      - "patches/**"
+      - "clients/linux/**"
+      - ".github/workflows/pr-linux.yaml"
   workflow_dispatch:
 concurrency:
   group: pr-linux-${{ github.event.pull_request.number }}

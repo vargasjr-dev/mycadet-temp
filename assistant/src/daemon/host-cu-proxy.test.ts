@@ -3,6 +3,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { z } from "zod";
 
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { loadPendingInteractions } from "../__tests__/helpers/pending-interactions.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
@@ -64,9 +65,7 @@ captureLogs((level, args) => {
 });
 
 // Use the REAL pending-interactions module — the proxy self-registers here.
-const { initializeDb } = await import("../persistence/db-init.js");
-await initializeDb();
-const pendingInteractions = await import("../runtime/pending-interactions.js");
+const pendingInteractions = await loadPendingInteractions();
 const { HostCuProxy } = await import("./host-cu-proxy.js");
 
 function stepTimingsLogs(): Record<string, unknown>[] {

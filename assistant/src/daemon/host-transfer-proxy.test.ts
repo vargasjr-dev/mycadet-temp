@@ -6,6 +6,7 @@ import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import { loadPendingInteractions } from "../__tests__/helpers/pending-interactions.js";
 import {
   type BroadcastOverride,
   setBroadcastOverrideForTesting,
@@ -49,9 +50,7 @@ setHubClientsForTesting({
 });
 
 // Use the REAL pending-interactions module — the proxy self-registers here.
-const { initializeDb } = await import("../persistence/db-init.js");
-await initializeDb();
-const pendingInteractions = await import("../runtime/pending-interactions.js");
+const pendingInteractions = await loadPendingInteractions();
 const { HostTransferProxy } = await import("./host-transfer-proxy.js");
 
 /**

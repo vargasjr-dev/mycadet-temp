@@ -40,7 +40,7 @@ import { STATE_ROOTS } from "./state-roots";
 import { getBackupsDir } from "./backup-ops";
 import * as localCapture from "./remotes/local/capture";
 import * as localMode from "@mycadet/operator";
-import { mockCommands } from "../../cli/src/__tests__/commands-mock.js";
+import { mockCommands } from "./__tests__/commands-mock.js";
 
 // The backup/restore lifecycle constructs its own storage and sleep now, so
 // the tests simulate service state through the real seams: the storage

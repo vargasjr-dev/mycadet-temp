@@ -40,3 +40,7 @@ jobs:
       - name: Lint
         working-directory: packages/shared
         run: bun run lint
+
+      - name: Test search provider catalog
+        working-directory: packages/shared
+        run: bun test providers/search-provider-catalog.test.ts

@@ -1,34 +1,18 @@
 import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
+import { SEARCH_PROVIDER_CATALOG } from "@mycadet/shared/providers/search-provider-catalog";
 
-/**
- * LLM provider env var names, keyed by provider ID, derived at import time
- * from the assistant's canonical catalog (via @mycadet/assistant-api) — one
- * source, no mirror.
- */
-export const LLM_PROVIDER_ENV_VAR_NAMES: Record<string, string> =
-  Object.fromEntries(
-    PROVIDER_CATALOG.filter(
-      (p): p is typeof p & { envVar: string } => p.envVar !== undefined,
-    ).map((p) => [p.id, p.envVar]),
-  );
+function providerEnvVars(providers: readonly { id: string; envVar?: string }[]) {
+  const names: Record<string, string> = {};
+  for (const provider of providers) {
+    if (provider.envVar) names[provider.id] = provider.envVar;
+  }
+  return names;
+}
 
-/**
- * Search-provider env var names. Mirrors `SEARCH_PROVIDER_CATALOG` BYOK
- * entries from the canonical catalog in `assistant/src/providers/`. The
- * parity test checks this mirror without adding a runtime dependency.
- */
-export const SEARCH_PROVIDER_ENV_VAR_NAMES: Record<string, string> = {
-  perplexity: "PERPLEXITY_API_KEY",
-  brave: "BRAVE_API_KEY",
-  tavily: "TAVILY_API_KEY",
-  firecrawl: "FIRECRAWL_API_KEY",
-  keenable: "KEENABLE_API_KEY",
-  fastcrw: "FASTCRW_API_KEY",
-  searxng: "SEARXNG_API_KEY",
-  tinyfish: "TINYFISH_API_KEY",
-  exa: "EXA_API_KEY",
-  serply: "SERPLY_API_KEY",
-};
+export const LLM_PROVIDER_ENV_VAR_NAMES = providerEnvVars(PROVIDER_CATALOG);
+export const SEARCH_PROVIDER_ENV_VAR_NAMES = providerEnvVars(
+  SEARCH_PROVIDER_CATALOG,
+);
 
 /**
  * Combined provider env var names — the union of LLM and search providers.

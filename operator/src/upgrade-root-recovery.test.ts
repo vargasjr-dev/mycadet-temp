@@ -1,7 +1,6 @@
 /**
  * The docker upgrade's recovery core: failed-state restore ordering and the
- * versioned rollback's stop → install → wake sequence. The subprocess fake
- * harness stays cli-side (shared with the teleport tests).
+ * versioned rollback's stop → install → wake sequence.
  */
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import * as backups from "./backup-ops";

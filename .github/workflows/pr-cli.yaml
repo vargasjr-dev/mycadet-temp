@@ -6,10 +6,6 @@ on:
     paths:
       - "patches/**"
       - "cli/**"
-      - "operator/**"
-      - "packages/environments/**"
-      - "packages/avatar-manifest/**"
-      - "packages/shared/**"
       - ".github/workflows/pr-cli.yaml"
   workflow_dispatch:
 concurrency:
