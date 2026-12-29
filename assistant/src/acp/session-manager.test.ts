@@ -9,6 +9,7 @@ import { z } from "zod";
 import { useCredentialRecords } from "../__tests__/helpers/credential-records.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { saveEnv } from "../__tests__/helpers/test-env.js";
 import { waitFor } from "../__tests__/helpers/wait-for.js";
 import {
   type AcpSessionUpdateEvent,
@@ -2194,6 +2195,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
 
     // Seed the secrets on the ambient env so we can assert they are stripped
     // from the installer env and only reappear at spawn time.
+    const restoreEnv = saveEnv("CLAUDE_CODE_OAUTH_TOKEN", "GEMINI_API_KEY");
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "should-not-leak";
     process.env.GEMINI_API_KEY = "should-not-leak-either";
 
@@ -2201,8 +2203,7 @@ describe("AcpSessionManager.resumeFromHistory", () => {
     try {
       await manager.resumeFromHistory("resume-install-1", () => {});
     } finally {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-      delete process.env.GEMINI_API_KEY;
+      restoreEnv();
     }
 
     // The install ran via bun (never npm) in a sandboxed temp dir (NOT the

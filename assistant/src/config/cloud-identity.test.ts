@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { credentialKey } from "../security/credential-key.js";
 import {
   getCloudAssistantId,
@@ -310,6 +311,7 @@ describe("resolveCloudAssistantId", () => {
 });
 
 describe("ensureCloudIdentityIds", () => {
+  useTestEnv("CADET_PLATFORM_URL");
   test("an unreachable credential store is non-fatal — identity stays unbound", async () => {
     process.env.CADET_PLATFORM_URL = BASE_URL;
     setUnreachableKey(credentialKey("cadet", "assistant_api_key"));

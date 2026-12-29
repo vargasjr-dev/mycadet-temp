@@ -3,14 +3,15 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import {
   getExternalAssistantId,
   resetExternalAssistantIdCache,
 } from "./external-assistant-id.js";
 
+useTestEnv("CADET_ASSISTANT_NAME");
 afterEach(() => {
   resetExternalAssistantIdCache();
-  delete process.env.CADET_ASSISTANT_NAME;
 });
 
 describe("getExternalAssistantId", () => {

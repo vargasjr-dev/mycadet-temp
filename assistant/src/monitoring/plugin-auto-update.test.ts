@@ -32,6 +32,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
+
 const ROOT = join(
   tmpdir(),
   `plugin-auto-update-test-${process.pid}-${Date.now()}`,
@@ -41,7 +43,7 @@ const MONITORING_DIR = join(ROOT, "data", "monitoring");
 const STAMP = join(MONITORING_DIR, "plugin-auto-update-last-run-at");
 const CONFIG_PATH = join(ROOT, "config.json");
 
-process.env.CADET_WORKSPACE_DIR = ROOT;
+useSuiteEnv("CADET_WORKSPACE_DIR", ROOT);
 mkdirSync(MONITORING_DIR, { recursive: true });
 mkdirSync(PLUGINS_DIR, { recursive: true });
 

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import {
   _resetCredentialMetadataCacheForTests,
@@ -13,7 +12,7 @@ import {
   upsertCredentialMetadata,
 } from "./metadata-store.js";
 
-const session = startTestCesRecordServer();
+const session = useCesRecordServer();
 import type { CredentialInjectionTemplate } from "./policy-types.js";
 
 beforeEach(() => {

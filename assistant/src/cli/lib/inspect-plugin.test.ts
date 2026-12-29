@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import type { FetchLike } from "./fetch-like.js";
 import { inspectPlugin, PluginInspectNotFoundError } from "./inspect-plugin.js";
 import { invalidatePluginCatalogCache } from "./plugin-catalog-cache.js";
@@ -177,10 +178,10 @@ function installPlugin(
 
 let workspace: string;
 
+useTestEnv("IS_CLOUD");
 beforeEach(() => {
   workspace = mkdtempSync(join(tmpdir(), "inspect-plugin-"));
   invalidatePluginCatalogCache();
-  delete process.env.IS_CLOUD;
 });
 
 afterEach(() => {

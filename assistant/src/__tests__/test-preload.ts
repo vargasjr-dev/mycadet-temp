@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "bun:test";
 
+import { saveEnv } from "./helpers/test-env.js";
 import {
   resetRequestMockChannels,
   startGatewayFixture,
@@ -29,6 +30,15 @@ import {
 
 // --- Phase 1: env override (zero source-module imports above this point) ---
 
+const restoreEnv = saveEnv(
+  "CADET_WORKSPACE_DIR",
+  "CADET_CLOUD_URL",
+  "VIPS_CONCURRENCY",
+  "IS_CONTAINERIZED",
+  "CES_CREDENTIAL_URL",
+  "CES_SOCKET_DIR",
+  "GATEWAY_IPC_SOCKET_DIR",
+);
 const tmpRoot = realpathSync(mkdtempSync(join(tmpdir(), "cadet-test-")));
 const testDir = join(tmpRoot, "workspace");
 mkdirSync(testDir);
@@ -54,11 +64,8 @@ if (fixturesDir) {
 // dies with a dead per-process socket dir — deleting the var is not enough,
 // discovery falls back to the hardcoded /run/ces-ipc, which fronts the
 // real vault on containerized dev machines.
-const savedIsContainerized = process.env.IS_CONTAINERIZED;
-const savedCesCredentialUrl = process.env.CES_CREDENTIAL_URL;
 delete process.env.IS_CONTAINERIZED;
 delete process.env.CES_CREDENTIAL_URL;
-const savedCesBootstrapSocketDir = process.env.CES_SOCKET_DIR;
 process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
 
 // A test runs daemon code in-process, so it acts as the main daemon for the
@@ -88,17 +95,7 @@ afterEach(() => {
 afterAll(() => {
   closeGateway();
   process.exitCode = 0;
-  delete process.env.CADET_WORKSPACE_DIR;
-  delete process.env.CADET_CLOUD_URL;
-  if (savedIsContainerized !== undefined) {
-    process.env.IS_CONTAINERIZED = savedIsContainerized;
-  }
-  if (savedCesCredentialUrl !== undefined) {
-    process.env.CES_CREDENTIAL_URL = savedCesCredentialUrl;
-  }
-  if (savedCesBootstrapSocketDir !== undefined) {
-    process.env.CES_SOCKET_DIR = savedCesBootstrapSocketDir;
-  }
+  restoreEnv();
   try {
     rmSync(tmpRoot, { recursive: true, force: true });
   } catch {

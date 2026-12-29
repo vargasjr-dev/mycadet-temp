@@ -10,14 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
+
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 
 const testDataDir = process.env.CADET_WORKSPACE_DIR!;
 
@@ -60,6 +55,7 @@ beforeAll(() => {
   mkdirSync(qdrantBinDir, { recursive: true });
 });
 
+useTestEnv("QDRANT_URL");
 beforeEach(() => {
   // Clear content files but preserve the directory structure
   for (const entry of readdirSync(qdrantDir)) {
@@ -72,11 +68,6 @@ beforeEach(() => {
       rmSync(join(qdrantDir, entry), { recursive: true, force: true });
     }
   }
-  delete process.env.QDRANT_URL;
-});
-
-afterEach(() => {
-  delete process.env.QDRANT_URL;
 });
 
 describe("QdrantManager", () => {

@@ -1,14 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 import { z } from "zod";
@@ -22,8 +12,6 @@ const openedUrl = useBrowserSignal();
 const { registerMcpCommand } = await import("./mcp.js");
 
 // ── Helpers ───────────────────────────────────────────────────────────
-
-let testDataDir: string;
 
 async function runMcp(
   subcommand: string,
@@ -55,9 +43,6 @@ async function runMcp(
     }
     throw exitSignal;
   };
-
-  // Point workspace dir at the test data dir
-  process.env.CADET_WORKSPACE_DIR = testDataDir;
 
   try {
     const program = new Command();
@@ -99,18 +84,6 @@ async function runMcpRemove(name: string) {
 // ── Tests ─────────────────────────────────────────────────────────────
 
 describe("assistant mcp list", () => {
-  beforeAll(() => {
-    testDataDir = join(
-      tmpdir(),
-      `cadet-mcp-cli-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(testDataDir, { recursive: true });
-  });
-
-  afterAll(() => {
-    rmSync(testDataDir, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
     ipc.on(/^internal_mcp_/, () => ({
       ok: true,
@@ -228,18 +201,6 @@ describe("assistant mcp list", () => {
 });
 
 describe("assistant mcp add", () => {
-  beforeAll(() => {
-    testDataDir = join(
-      tmpdir(),
-      `cadet-mcp-add-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(testDataDir, { recursive: true });
-  });
-
-  afterAll(() => {
-    rmSync(testDataDir, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
     ipc.on(/^internal_mcp_/, () => ({ ok: true, result: { added: true } }));
   });
@@ -341,20 +302,6 @@ describe("assistant mcp add", () => {
 });
 
 describe("assistant mcp remove", () => {
-  beforeAll(() => {
-    testDataDir = join(
-      tmpdir(),
-      `cadet-mcp-remove-test-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2)}`,
-    );
-    mkdirSync(testDataDir, { recursive: true });
-  });
-
-  afterAll(() => {
-    rmSync(testDataDir, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
     ipc.on(/^internal_mcp_/, () => ({ ok: true, result: { removed: true } }));
   });
@@ -385,18 +332,6 @@ describe("assistant mcp remove", () => {
 });
 
 describe("assistant mcp reload", () => {
-  beforeAll(() => {
-    testDataDir = join(
-      tmpdir(),
-      `cadet-mcp-reload-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(testDataDir, { recursive: true });
-  });
-
-  afterAll(() => {
-    rmSync(testDataDir, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
     ipc.on(/^internal_mcp_/, () => ({ ok: true }));
   });
@@ -425,18 +360,6 @@ describe("assistant mcp reload", () => {
 });
 
 describe("assistant mcp auth — IPC path", () => {
-  beforeAll(() => {
-    testDataDir = join(
-      tmpdir(),
-      `cadet-mcp-auth-ipc-test-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    );
-    mkdirSync(testDataDir, { recursive: true });
-  });
-
-  afterAll(() => {
-    rmSync(testDataDir, { recursive: true, force: true });
-  });
-
   beforeEach(() => {
     ipc.on(/^internal_mcp_/, () => ({
       ok: false,

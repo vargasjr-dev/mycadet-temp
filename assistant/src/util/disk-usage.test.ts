@@ -1,5 +1,7 @@
 import { statfsSync } from "node:fs";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 
 const PRELOAD_WS = process.env.CADET_WORKSPACE_DIR!;
 const MIB = 1024 * 1024;
@@ -60,15 +62,6 @@ const ENV_VARS = [
   "IS_CLOUD",
 ] as const;
 
-function clearEnvironment(): void {
-  for (const name of ENV_VARS) {
-    delete process.env[name];
-  }
-  process.env.CADET_WORKSPACE_DIR = PRELOAD_WS;
-}
-
-afterAll(clearEnvironment);
-
 async function expectFilesystemUsage(): Promise<void> {
   const before = statfsSnapshot(PRELOAD_WS);
   const usage = await getDiskUsageInfo();
@@ -78,7 +71,7 @@ async function expectFilesystemUsage(): Promise<void> {
 }
 
 describe("disk usage sampler", () => {
-  beforeEach(clearEnvironment);
+  useTestEnv(...ENV_VARS);
 
   test("reports real filesystem usage", expectFilesystemUsage);
 

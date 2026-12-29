@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { getUserHooksFor } from "../hooks/registry.js";
 import { getCachedUserTools, resetPluginCacheForTests } from "./mtime-cache.js";
 import { resetPluginRegistryForTests } from "./registry.js";
@@ -34,7 +35,7 @@ const TEST_WORKSPACE_DIR = join(
   tmpdir(),
   `cadet-user-plugin-loader-test-${process.pid}-${Date.now()}`,
 );
-process.env.CADET_WORKSPACE_DIR = TEST_WORKSPACE_DIR;
+useSuiteEnv("CADET_WORKSPACE_DIR", TEST_WORKSPACE_DIR);
 
 /** The plugins directory the loader will walk. */
 const PLUGINS_DIR = join(TEST_WORKSPACE_DIR, "plugins");

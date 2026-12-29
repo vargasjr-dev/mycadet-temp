@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { Command } from "commander";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import {
   createConversation,
   getDisplayMetaForConversations,
@@ -40,12 +41,12 @@ async function runCommand(args: string[]): Promise<{ exitCode: number }> {
   return { exitCode };
 }
 
+useTestEnv("__CONVERSATION_ID");
 beforeEach(() => {
   const db = getDb();
   db.run(`DELETE FROM conversations`);
   listGroups();
   db.run(`DELETE FROM conversation_groups WHERE is_system_group = 0`);
-  delete process.env.__CONVERSATION_ID;
 });
 
 // ---------------------------------------------------------------------------

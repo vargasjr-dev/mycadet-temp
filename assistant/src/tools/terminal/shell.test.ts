@@ -15,10 +15,10 @@ import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { useWakeTurns } from "../../__tests__/helpers/wake-turns.js";
@@ -690,7 +690,7 @@ describe("shell credentials and proxy sessions", () => {
 
   // The awaited catalog write needs a live CES record backend: serve one over a
   // real socket so seeded credentials persist through the production path.
-  const cesSession = startTestCesRecordServer();
+  const cesSession = useCesRecordServer();
 
   afterEach(async () => {
     cesSession.records.clear();

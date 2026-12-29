@@ -14,6 +14,7 @@ import {
   minimalValidPng,
   pngWithEncoderHole,
 } from "../__tests__/fixtures/image-structure-fixtures.js";
+import { saveEnv } from "../__tests__/helpers/test-env.js";
 import { finalizeTool } from "../tools/tool-defaults.js";
 import type { Tool, ToolContext } from "../tools/types.js";
 import { getObjectProperty } from "./object.js";
@@ -107,6 +108,7 @@ describe("file_read tool (sandbox)", () => {
     const outside = makeTempDir();
     const target = join(outside, "reference.md");
     writeFileSync(target, "install tree content");
+    const restoreEnv = saveEnv("IS_CONTAINERIZED");
     process.env.IS_CONTAINERIZED = "true";
     try {
       const result = await fileReadTool.execute(
@@ -117,7 +119,7 @@ describe("file_read tool (sandbox)", () => {
       expect(result.isError).toBe(false);
       expect(result.content).toContain("install tree content");
     } finally {
-      delete process.env.IS_CONTAINERIZED;
+      restoreEnv();
     }
   });
 });
@@ -219,6 +221,7 @@ describe("file_read image support", () => {
     const dir = makeTempDir();
     const outside = makeTempDir();
     writeFileSync(join(outside, "diagram.jpg"), minimalValidJpeg());
+    const restoreEnv = saveEnv("IS_CONTAINERIZED");
     process.env.IS_CONTAINERIZED = "true";
     try {
       const result = await fileReadTool.execute(
@@ -229,7 +232,7 @@ describe("file_read image support", () => {
       expect(result.isError).toBe(false);
       expect(result.content).toContain("Image loaded");
     } finally {
-      delete process.env.IS_CONTAINERIZED;
+      restoreEnv();
     }
   });
 });

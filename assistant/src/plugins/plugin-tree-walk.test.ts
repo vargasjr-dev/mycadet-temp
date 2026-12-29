@@ -17,15 +17,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { computeFingerprint } from "../cli/lib/plugin-fingerprint.js";
 import { resetHookCacheForTests } from "../hooks/hook-loader.js";
 import {
@@ -64,9 +58,7 @@ function writeInitHook(dir: string, body: string): void {
   writeFileSync(join(hooksDir, "init.ts"), body);
 }
 
-beforeAll(() => {
-  process.env.CADET_WORKSPACE_DIR = ROOT;
-});
+useSuiteEnv("CADET_WORKSPACE_DIR", ROOT);
 
 beforeEach(() => {
   rmSync(ROOT, { recursive: true, force: true });

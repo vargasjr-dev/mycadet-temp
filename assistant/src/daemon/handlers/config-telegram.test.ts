@@ -7,8 +7,7 @@ import {
   test,
 } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
@@ -42,11 +41,10 @@ function registrations() {
     .calls()
     .filter((r) => r.url.endsWith("/callback-routes/register/"));
 }
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 afterAll(async () => {
   await cesRecordBackend.close();
-  await cesSession.stop();
 });
 
 const { getTelegramConfig, setTelegramConfig } =

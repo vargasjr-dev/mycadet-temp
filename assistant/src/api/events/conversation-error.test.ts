@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import OpenAI from "openai";
 
 import { useCloudIdentity } from "../../__tests__/helpers/cloud.js";
+import { saveEnv } from "../../__tests__/helpers/test-env.js";
 import { initializeProviders } from "../../providers/registry.js";
 const seedCloud = useCloudIdentity();
 
@@ -1809,13 +1810,14 @@ describe("ConnectionResolutionError classification", () => {
       "platform_unauthenticated",
       "unavailable",
     );
+    const restoreEnv = saveEnv("IS_CLOUD");
     process.env.IS_CLOUD = "true";
     try {
       const result = classifyConversationError(err, errCtx);
       expect(result.userMessage).toContain("re-provisioned");
       expect(result.userMessage).not.toContain("Log in");
     } finally {
-      delete process.env.IS_CLOUD;
+      restoreEnv();
     }
   });
 

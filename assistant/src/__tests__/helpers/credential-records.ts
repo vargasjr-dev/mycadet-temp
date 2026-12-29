@@ -1,7 +1,5 @@
 import { afterEach, beforeEach } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { credentialKey } from "../../security/credential-key.js";
 import {
@@ -10,9 +8,10 @@ import {
   type CredentialMetadata,
   getCredentialMetadataById,
 } from "../../tools/credentials/metadata-store.js";
+import { useCesRecordServer } from "./ces-record-server.js";
 
 export function useCredentialRecords() {
-  const ces = startTestCesRecordServer();
+  const ces = useCesRecordServer();
   beforeEach(_resetCredentialMetadataCacheForTests);
   afterEach(async () => {
     ces.records.clear();

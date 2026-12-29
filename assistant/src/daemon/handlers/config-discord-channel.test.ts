@@ -10,8 +10,7 @@ import {
   test,
 } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { removeManualTokenConnection } from "../../oauth/manual-token-connection.js";
@@ -34,7 +33,7 @@ await initializeDb();
 const originalFetch = globalThis.fetch;
 
 // The awaited catalog write needs a live CES record backend.
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 const BOT_TOKEN_KEY = credentialKey("discord_channel", "bot_token");
 

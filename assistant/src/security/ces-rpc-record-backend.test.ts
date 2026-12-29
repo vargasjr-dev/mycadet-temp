@@ -8,10 +8,10 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { credentialKey } from "@mycadet/credential-storage";
 import type { CredentialRecord } from "@mycadet/service-contracts/credential-rpc";
 
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import {
   _ensureCesRecordsLoaded,
   _resetCredentialMetadataCacheForTests,
@@ -23,7 +23,7 @@ import { CredentialCatalogUnavailableError } from "../tools/credentials/metadata
 import { getDataDir } from "../util/layout.js";
 import { cesRecordBackend } from "./ces-rpc-record-backend.js";
 
-const session = startTestCesRecordServer();
+const session = useCesRecordServer();
 
 function leftoverPath(): string {
   return join(getDataDir(), "credentials", "metadata.json");

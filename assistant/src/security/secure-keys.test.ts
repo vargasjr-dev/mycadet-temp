@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { cesRecordBackend } from "./ces-rpc-record-backend.js";
 import {
   _resetBackend,
@@ -18,11 +18,12 @@ import {
 
 // The test server IS the CES sibling. Tests whose premise is "no CES
 // reachable" stop it; tests that need a live backend restart it.
-const session = startTestCesRecordServer();
+const session = useCesRecordServer();
 
 describe("secure-keys", () => {
   let memoryKeys: Record<string, string>;
 
+  useTestEnv("IS_CONTAINERIZED", "CES_CREDENTIAL_URL");
   beforeEach(() => {
     _resetBackend();
   });
@@ -39,8 +40,6 @@ describe("secure-keys", () => {
     _resetBackend();
     // Clear any memory-backend pin a describe installed.
     setSecureKeyBackendForTesting(undefined);
-    delete process.env.IS_CONTAINERIZED;
-    delete process.env.CES_CREDENTIAL_URL;
   });
 
   // -----------------------------------------------------------------------

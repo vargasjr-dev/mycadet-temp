@@ -22,14 +22,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 
 const ROOT = join(
   tmpdir(),
@@ -38,9 +33,7 @@ const ROOT = join(
 const PLUGINS_DIR = join(ROOT, "plugins");
 const WORKSPACE_HOOKS_DIR = join(ROOT, "hooks");
 
-beforeAll(() => {
-  process.env.CADET_WORKSPACE_DIR = ROOT;
-});
+useSuiteEnv("CADET_WORKSPACE_DIR", ROOT);
 
 afterAll(() => {
   rmSync(ROOT, { recursive: true, force: true });
