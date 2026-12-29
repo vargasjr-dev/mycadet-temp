@@ -7,11 +7,23 @@ RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 
 WORKDIR /app
 
+# We must include every workspace member's manifest to validate and install the
+# workspace lockfile via --frozen-lockfile.
+# Note that we don't need source code to resolve cross-workspace dependencies.
 COPY package.json bun.lock ./
 COPY patches ./patches
-COPY clients/docs/package.json ./clients/docs/
+COPY --parents clients/*/package.json ./
+COPY cli/package.json ./cli/
+COPY operator/package.json ./operator/
+COPY gateway/package.json ./gateway/
+COPY credential-executor/package.json ./credential-executor/
+COPY assistant/package.json ./assistant/
+COPY assistant/src/api/package.json ./assistant/src/api/
+COPY --parents packages/*/package.json ./
+COPY evals/package.json ./evals/
+COPY qa/package.json ./qa/
 
-RUN --mount=type=bind,source=docker-install.mjs,target=/install.mjs bun /install.mjs --filter=@mycadet/docs
+RUN bun install --frozen-lockfile --ignore-scripts --filter=@mycadet/docs
 
 # Copy source after installing dependencies for better layer caching.
 COPY packages/design-library ./packages/design-library
