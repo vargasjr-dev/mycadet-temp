@@ -332,10 +332,8 @@ export async function dispatchRoute(
     return handleReadyz();
   }
 
-  const versioned = path.startsWith("/v1/");
-  const endpoint = versioned ? path.slice("/v1/".length) : path.slice(1);
-  const websocket =
-    versioned && req.headers.get("upgrade")?.toLowerCase() === "websocket";
+  const endpoint = path.replace(/^\/(?:v1\/)?/, "");
+  const websocket = req.headers.get("upgrade")?.toLowerCase() === "websocket";
   const match = matchRoute(req.method, endpoint, websocket);
   return dispatchMatchedRoute({ req, url, server, match });
 }

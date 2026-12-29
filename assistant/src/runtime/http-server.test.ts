@@ -2326,10 +2326,7 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
     await listener.stop();
   });
 
-  async function upgrade(
-    identity: Record<string, string>,
-    endpoint = "live-voice",
-  ) {
+  async function upgrade(identity: Record<string, string>, path: string) {
     const { runtime } = listener;
     const server = runtime["server"];
     assert(server);
@@ -2340,7 +2337,7 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
     });
     spyOn(server, "upgrade").mockReturnValue(true);
     const response = await runtime.handleRequest(
-      new Request(`http://127.0.0.1/v1/${endpoint}`, {
+      new Request(`http://127.0.0.1${path}`, {
         headers: { ...upgradeHeaders, ...identity },
       }),
     );
@@ -2350,7 +2347,7 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
   test("media upgrades take precedence over the call detail route", async () => {
     const { response, server } = await upgrade(
       gatewayIdentityHeaders,
-      "calls/media-stream?callSessionId=s%26id%3D1",
+      "/v1/calls/media-stream?callSessionId=s%26id%3D1",
     );
     expect(response).toBeUndefined();
     expect(requestLogs).toEqual([
@@ -2369,7 +2366,7 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
   test("forwards the gateway-admitted guardian identity to the session", async () => {
     const { response, server } = await upgrade(
       gatewayIdentityHeaders,
-      "live-voice?guardianPrincipalId=user-123",
+      "/v1/live-voice?guardianPrincipalId=user-123",
     );
     expect(response).toBeUndefined();
     expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
@@ -2377,28 +2374,34 @@ describe("WebSocket routing through the shared runtime upgrade", () => {
     });
   });
 
-  test("accepts gateway clients without a guardian identity", async () => {
-    const { response, server } = await upgrade(gatewayIdentityHeaders);
-    expect(response).toBeUndefined();
-    expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
-      data: { wsType: "live-voice" },
-    });
-  });
+  test.each(["/live-voice", "/v1/live-voice"])(
+    "accepts gateway clients without a guardian identity at %s",
+    async (path) => {
+      const { response, server } = await upgrade(gatewayIdentityHeaders, path);
+      expect(response).toBeUndefined();
+      expect(server.upgrade).toHaveBeenCalledWith(expect.any(Request), {
+        data: { wsType: "live-voice" },
+      });
+    },
+  );
 
   test("rejects a forwarded actor identity — the dial asserts the gateway service", async () => {
     const { response, server } = await upgrade(
       actorIdentityHeaders,
-      "live-voice?guardianPrincipalId=user-123",
+      "/v1/live-voice?guardianPrincipalId=user-123",
     );
     expect(response?.status).toBe(401);
     expect(server.upgrade).not.toHaveBeenCalled();
   });
 
-  test("rejects an upgrade with no forwarded identity", async () => {
-    const { response, server } = await upgrade({});
-    expect(response?.status).toBe(401);
-    expect(server.upgrade).not.toHaveBeenCalled();
-  });
+  test.each(["/live-voice", "/v1/live-voice"])(
+    "rejects an upgrade with no forwarded identity at %s",
+    async (path) => {
+      const { response, server } = await upgrade({}, path);
+      expect(response?.status).toBe(401);
+      expect(server.upgrade).not.toHaveBeenCalled();
+    },
+  );
 });
 
 const APP_ID = "app-under-test";
