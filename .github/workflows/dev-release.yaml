@@ -1899,6 +1899,14 @@ jobs:
     needs: [compute-version]
     if: ${{ github.ref == 'refs/heads/main' && inputs.dry_run != true }}
     uses: ./.github/workflows/release-ios.yaml
+    secrets:
+      DIST_CERTIFICATE_P12: ${{ secrets.DIST_CERTIFICATE_P12 }}
+      DIST_CERTIFICATE_PASSWORD: ${{ secrets.DIST_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_DEV: ${{ secrets.IOS_PROVISIONING_PROFILE_DEV }}
+      IOS_PROVISIONING_PROFILE_EXT_DEV: ${{ secrets.IOS_PROVISIONING_PROFILE_EXT_DEV }}
+      IOS_PROVISIONING_PROFILE_SHARE_DEV: ${{ secrets.IOS_PROVISIONING_PROFILE_SHARE_DEV }}
+      IOS_PROVISIONING_PROFILE_NSE_DEV: ${{ secrets.IOS_PROVISIONING_PROFILE_NSE_DEV }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     with:
       environment: dev
       version: ${{ needs.compute-version.outputs.version }}
@@ -1913,6 +1921,10 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/release-android.yaml
+    secrets:
+      ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+      ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+      ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
     with:
       environment: dev
       version: ${{ needs.compute-version.outputs.version }}

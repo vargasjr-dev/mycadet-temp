@@ -2,6 +2,15 @@ name: Release Android
 
 on:
   workflow_call:
+    secrets:
+      ANDROID_FIREBASE_CONFIG_B64:
+        required: false
+      ANDROID_UPLOAD_KEYSTORE_B64:
+        required: false
+      ANDROID_UPLOAD_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_UPLOAD_KEY_PASSWORD:
+        required: false
     inputs:
       environment:
         description: "Target environment: dev, staging, or production"
@@ -31,7 +40,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 45
     outputs:
-      artifact_name: ${{ steps.config.outputs.artifact_name }}
+      # A tolerated signing failure still produces a config, but no bundle.
+      artifact_name: ${{ steps.upload.outputs.artifact-id && steps.config.outputs.artifact_name || '' }}
       package_id: ${{ steps.config.outputs.package_id }}
       track: ${{ steps.config.outputs.track }}
       version_name: ${{ steps.config.outputs.version_name }}
@@ -160,6 +170,7 @@ jobs:
         run: ./gradlew ":app:bundle${{ steps.config.outputs.flavor }}Release"
 
       - name: Upload signed app bundle artifact
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.config.outputs.artifact_name }}
