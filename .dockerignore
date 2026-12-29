@@ -7,49 +7,10 @@
 !VISION.md
 !patches/
 !patches/**
-# Docs site image: the builder copies the full clients/docs sources (this also
-# covers the clients/docs/package.json manifest the other images install from).
+!docker-install.mjs
 !clients/docs/
 !clients/docs/**
-# Every clients/* workspace member manifest must reach the context: bun's
-# frozen-lockfile install validates the full workspace set, so a member whose
-# package.json is missing fails every image build.
-# Listed explicitly: a `!` pattern with a wildcard before its final path
-# segment disables directory pruning for the entire context walk.
-!clients/android/package.json
-!clients/app/package.json
-!clients/docs/package.json
-!clients/linux/package.json
-!clients/macos/package.json
-!clients/web/package.json
-!clients/windows/package.json
-!cli/package.json
-# Include the evals and QA workspace manifests for frozen installs.
-!evals/package.json
-!qa/package.json
-# Although we have a `**` ignore that correctly excludes large build artifacts from the build context,
-# it seems the walker doesn't prune a directory when there are `!` exceptions that can include files
-# beneath that directory. This manifests as an extremely long build context load time.
-# Adding an explicit exclusion rule seems to help with this.
-clients/.build
 clients/docs/.next
-# dockerignore is last-match-wins: a negation BEFORE an exclude is defeated
-# by it — run #91 delivered bun a name-less clients/ios manifest (the old
-# whitelist lost to the wholesale `clients/ios` exclude) and every image
-# build died `Missing "name" from package.json in clients/ios`. Scope the
-# exclude to the directory's children and re-include the manifests AFTER it:
-# the parent dir itself is never excluded, so the re-include survives, and
-# the walker still prunes the heavy subtrees.
-clients/ios/*
-!clients/ios/package.json
-clients/chrome-extension/*
-!clients/chrome-extension/package.json
-clients/macos/apple-containers-runtime
-clients/macos/dist
-clients/macos/native
-clients/macos/node_modules
-clients/macos/out
-clients/macos/src
 !assistant/
 !assistant/**
 !credential-executor/

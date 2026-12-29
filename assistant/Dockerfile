@@ -17,23 +17,13 @@ RUN apt-get update && apt-get install -y \
 RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"
 ENV PATH="/root/.bun/bin:${PATH}"
 
-# We must include every workspace member's manifest to validate and install the
-# workspace lockfile via --frozen-lockfile.
-# Note that we don't need source code to resolve cross-workspace dependencies.
 COPY package.json bun.lock ./
 COPY patches ./patches
-COPY --parents clients/*/package.json ./
-COPY cli/package.json ./cli/
-COPY gateway/package.json ./gateway/
-COPY credential-executor/package.json ./credential-executor/
-COPY evals/package.json ./evals/
-COPY qa/package.json ./qa/
 COPY assistant/package.json ./assistant/
 COPY assistant/src/api/package.json ./assistant/src/api/
-COPY --parents packages/*/package.json ./
 
-RUN --mount=type=cache,id=bun-install-cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile --ignore-scripts \
+RUN --mount=type=bind,source=docker-install.mjs,target=/install.mjs --mount=type=cache,id=bun-install-cache,target=/root/.bun/install/cache \
+    bun /install.mjs \
     --filter='./assistant' --filter='./assistant/src/api'
 
 # Final stage
