@@ -16,10 +16,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../assistant-event-hub.js";
+
+useWorkspaceDatabase();
 
 interface FakeClient {
   clientId: string;

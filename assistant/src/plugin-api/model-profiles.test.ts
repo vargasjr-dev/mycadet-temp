@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { DEFAULT_PROFILE_KEYS } from "../config/default-profile-names.js";
 import { getConfig } from "../config/loader.js";
 
 // ─── Fixture state ──────────────────────────────────────────────────────────
@@ -122,10 +123,7 @@ describe("getModelProfiles", () => {
       "model-only",
       "provider-only",
       "mix",
-      "balanced",
-      "cost-optimized",
-      "latency-optimized",
-      "quality-optimized",
+      ...DEFAULT_PROFILE_KEYS,
     ]);
   });
 
