@@ -2,6 +2,7 @@ import {
   clearSignals,
   recordedSignals,
 } from "../../../../__tests__/helpers/notifications.js";
+import { waitFor } from "../../../../__tests__/helpers/wait-for.js";
 import { useWorkspaceDatabase } from "../../../../__tests__/helpers/workspace-database.js";
 useWorkspaceDatabase();
 /**
@@ -43,6 +44,7 @@ import { z } from "zod";
 import { useAnthropicRequests } from "../../../../__tests__/helpers/anthropic-requests.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
+import { findLatestDecisionByEventId } from "../../../../notifications/decisions-store.js";
 import type { MessageRole } from "../../../../persistence/conversation-crud.js";
 import { getObjectProperty } from "../../../../util/object.js";
 const serve = useAnthropicRequests("memoryV2Sweep");
@@ -418,6 +420,12 @@ describe("memoryV2SweepJob — recent messages", () => {
     expect(contextPayload.jobName).toBe("memory.v2.sweep");
     expect(contextPayload.errorKind).toBe("exception");
     expect(contextPayload.errorMessage).toContain("simulated provider failure");
+    // Notification routing uses the same provider as the next sweep. Wait for
+    // its decision before the next test replaces the HTTP mock.
+    await waitFor(() => !!findLatestDecisionByEventId(emitted.id), {
+      timeoutMs: 2000,
+      message: "Expected a routing decision for the failed sweep",
+    });
   });
 });
 
