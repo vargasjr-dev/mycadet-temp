@@ -17,6 +17,11 @@ function connection(auth: ProviderConnection["auth"]): ProviderConnection {
 }
 
 describe("default-provider eligibility", () => {
+  test("local and compatible connections can be set as default", () => {
+    expect(isDefaultProviderId("ollama")).toBe(true);
+    expect(isDefaultProviderId("openai-compatible")).toBe(true);
+  });
+
   test("the chatgpt identity row can be set as default", () => {
     expect(isDefaultProviderId("chatgpt")).toBe(true);
   });

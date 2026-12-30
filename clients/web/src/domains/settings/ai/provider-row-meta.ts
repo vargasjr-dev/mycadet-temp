@@ -30,6 +30,8 @@ const DEFAULT_PROVIDER_ELIGIBLE: Record<DefaultProviderId, true> = {
   poolside: true,
   litellm: true,
   opencode: true,
+  ollama: true,
+  "openai-compatible": true,
 };
 
 export function isDefaultProviderId(
