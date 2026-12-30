@@ -1,6 +1,6 @@
 import {
-  catalogModelSupportsText,
-  PROVIDER_CATALOG,
+  DEFAULT_PROVIDER_IDS,
+  KNOWN_LLM_PROVIDERS,
 } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
@@ -43,13 +43,6 @@ import { InputModalitiesSchema } from "../input-modalities.js";
  * carries it. The generic config routes follow this open-string schema;
  * dedicated profile routes apply their own provider selection rules.
  */
-// ChatGPT is a subscription route to OpenAI, without its own catalog entry.
-function providerIds(entries: typeof PROVIDER_CATALOG) {
-  return [...entries.map(({ id }) => id), "chatgpt"];
-}
-
-const KNOWN_LLM_PROVIDERS = providerIds(PROVIDER_CATALOG);
-
 export const LLMProvider = z.string().min(1).meta({ id: "LLMProvider" });
 export type LLMProvider = z.infer<typeof LLMProvider>;
 
@@ -66,13 +59,7 @@ export function unknownLlmProviderIssue(provider: string): string | null {
 }
 
 /** Only providers capable of a chat response can back the default profiles. */
-export const DefaultProviderSchema = z.enum(
-  providerIds(
-    PROVIDER_CATALOG.filter(({ id, defaultModel }) =>
-      catalogModelSupportsText(id, defaultModel),
-    ),
-  ),
-);
+export const DefaultProviderSchema = z.enum(DEFAULT_PROVIDER_IDS);
 
 export function isDefaultProviderChoice(value: string): value is LLMProvider {
   return DefaultProviderSchema.options.includes(value);

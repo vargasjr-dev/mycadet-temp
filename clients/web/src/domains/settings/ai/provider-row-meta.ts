@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER_IDS } from "@mycadet/shared/providers/llm-catalog";
 import { getModelsForProvider } from "@/assistant/llm-model-catalog";
 import { codexServableModels } from "@/domains/settings/ai/codex-subscription-models";
 import {
@@ -11,33 +12,10 @@ import type {
 
 export type DefaultProviderId = NonNullable<DefaultProviderStatus["provider"]>;
 
-// Exhaustive against the generated union: a provider added to or removed
-// from the daemon's default-provider enum fails compilation here.
-const DEFAULT_PROVIDER_ELIGIBLE: Record<DefaultProviderId, true> = {
-  anthropic: true,
-  openai: true,
-  gemini: true,
-  fireworks: true,
-  openrouter: true,
-  chatgpt: true,
-  cadet: true,
-  together: true,
-  "vercel-ai-gateway": true,
-  minimax: true,
-  atlascloud: true,
-  baseten: true,
-  ionet: true,
-  poolside: true,
-  litellm: true,
-  opencode: true,
-  ollama: true,
-  "openai-compatible": true,
-};
-
 export function isDefaultProviderId(
   provider: string,
 ): provider is DefaultProviderId {
-  return provider in DEFAULT_PROVIDER_ELIGIBLE;
+  return DEFAULT_PROVIDER_IDS.includes(provider);
 }
 
 /**

@@ -3154,6 +3154,20 @@ export function catalogModelSupportsText(
   return model?.supportsText !== false;
 }
 
+// ChatGPT routes subscriptions to OpenAI without its own catalog entry.
+function providerIds(entries: ProviderCatalogEntry[]): readonly string[] {
+  return [...entries.map(({ id }) => id), "chatgpt"];
+}
+
+export const KNOWN_LLM_PROVIDERS = providerIds(PROVIDER_CATALOG);
+
+/** Default profiles require a provider whose default model can respond in text. */
+export const DEFAULT_PROVIDER_IDS = providerIds(
+  PROVIDER_CATALOG.filter(({ id, defaultModel }) =>
+    catalogModelSupportsText(id, defaultModel),
+  ),
+);
+
 /** Check if a model ID is in the catalog for a given provider. */
 export function isModelInCatalog(provider: string, modelId: string): boolean {
   const entry = PROVIDER_CATALOG.find((p) => p.id === provider);
