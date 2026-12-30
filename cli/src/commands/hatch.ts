@@ -10,7 +10,7 @@ import {
   readCloudToken,
   validateAssistantName,
 } from "@mycadet/operator";
-import { getGatewayUrl } from "@mycadet/operator/hatch-contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import { checkProviderApiKey } from "../lib/api-key-check.js";
 import {
   describeLoginError,
