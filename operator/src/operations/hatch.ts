@@ -52,6 +52,12 @@ export const HatchAssistantParamsSchema = z
     /** Undefined skips provider credential setup. */
     provider: z.string().nullable().optional(),
     precollectedApiKey: z.string().optional(),
+    providerConfig: z
+      .object({
+        baseUrl: z.string().optional(),
+        models: z.array(z.string()),
+      })
+      .optional(),
     /** In-process narration sink; never accepted from HTTP callers. */
     reporter: z
       .custom<LifecycleReporter>(
@@ -120,6 +126,7 @@ async function hatchRemote(
         version,
         provider,
         precollectedApiKey,
+        providerConfig,
         reporter,
       } = params;
       return await hatchLocal({
@@ -129,6 +136,7 @@ async function hatchRemote(
         version,
         provider,
         precollectedApiKey,
+        providerConfig,
         reporter,
       });
     }
@@ -143,6 +151,7 @@ async function hatchRemote(
         version,
         provider,
         precollectedApiKey,
+        providerConfig,
         reporter,
       } = params;
       return await hatchDocker({
@@ -155,6 +164,7 @@ async function hatchRemote(
         version,
         provider,
         precollectedApiKey,
+        providerConfig,
         reporter,
       });
     }

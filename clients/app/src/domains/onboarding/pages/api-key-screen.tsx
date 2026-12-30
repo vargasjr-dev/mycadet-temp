@@ -16,6 +16,7 @@ import {
   type OnboardingProviderId,
 } from "@app/domains/onboarding/provider-catalog";
 import {
+  parseCustomModels,
   peekPendingProviderKey,
   setPendingProviderKey,
 } from "@app/domains/onboarding/provider-key";
@@ -73,7 +74,9 @@ export function ApiKeyScreen() {
     (!keyRequired || apiKey.trim().length > 0) &&
     (!requiresModel || model.trim().length > 0) &&
     (!isOpenAICompatible ||
-      (baseUrl.trim().length > 0 && customModels.trim().length > 0));
+      (/^https?:\/\//i.test(baseUrl.trim()) &&
+        URL.canParse(baseUrl.trim()) &&
+        parseCustomModels(customModels).length > 0));
 
   const onContinue = () => {
     if (!canContinue) {

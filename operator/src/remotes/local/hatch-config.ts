@@ -1,13 +1,4 @@
-/**
- * Hatch-time config values and their delivery to the assistant.
- *
- * Hatch seeds the onboarding provider and the client's detected timezone,
- * and applies them through the assistant's public config API
- * (`POST /v1/config/set`) after the assistant is up — the same API the web
- * client and `assistant config set` use. There is no side channel: a remote
- * hatch and a local hatch speak the same route.
- */
-
+/** Apply onboarding settings through the newly hatched assistant's gateway. */
 import {
   formatProviderName,
   isSupportedLlmProvider,
@@ -19,30 +10,28 @@ export interface ApplyHatchConfigOptions {
   /** Guardian bearer token leased for this hatch (settings.write scope). */
   bearerToken?: string;
   provider: string | null | undefined;
+  providerConfig?: { baseUrl?: string; models: string[] };
+  precollectedApiKey?: string;
   log?: (message: string) => void;
 }
 
-/**
- * Apply hatch config values through the assistant's config API after it
- * wakes. One `POST /v1/config/set` per dotted path — the same route the web
- * client and `assistant config set` use — so local and remote hatches behave
- * identically and every value rides the daemon's validated, hot-applied
- * config write.
- *
- * Best-effort: a failed key logs a warning and the remaining keys still try,
- * mirroring the provider-credential step that follows it. The assistant is
- * still hatched; the values can be re-applied with `assistant config set`.
- */
+// Ordinary defaults are best-effort. An explicit model must be usable
+// before onboarding can report success and clear the staged settings.
 export async function applyHatchConfig(
   options: ApplyHatchConfigOptions,
 ): Promise<void> {
   const log = options.log ?? console.log;
-  const { provider } = options;
+  const { provider, providerConfig } = options;
   if (!provider) {
     return;
   }
 
   if (!options.bearerToken) {
+    if (providerConfig) {
+      throw new Error(
+        "Cannot configure the chat model without a guardian token.",
+      );
+    }
     log(
       "⚠️  Initial config skipped because the guardian token was not leased.\n" +
         "   The assistant is still hatched. Re-apply with `assistant config set <path> <value>`.",
@@ -51,9 +40,9 @@ export async function applyHatchConfig(
   }
 
   const base = options.gatewayUrl.replace(/\/+$/, "");
-  const post = (endpoint: string, body: unknown) =>
+  const request = (endpoint: string, body: unknown, method = "POST") =>
     fetch(`${base}/v1/${endpoint}`, {
-      method: "POST",
+      method,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${options.bearerToken}`,
@@ -67,7 +56,7 @@ export async function applyHatchConfig(
   if (isSupportedLlmProvider(provider)) {
     const name = `${provider}-personal`;
     try {
-      const response = await post("inference/provider-connections", {
+      const response = await request("inference/provider-connections", {
         name,
         provider,
         label: `${formatProviderName(provider)} (Personal)`,
@@ -87,7 +76,7 @@ export async function applyHatchConfig(
 
   async function setConfig(path: string, value: string) {
     try {
-      const response = await post("config/set", {
+      const response = await request("config/set", {
         path,
         value,
       });
@@ -104,7 +93,57 @@ export async function applyHatchConfig(
     }
   }
 
-  await setConfig("llm.default.provider", provider);
+  // These providers have no managed default. Select an explicit profile
+  // before handing off to chat, or the first turn falls back to Cadet Cloud.
+  if (
+    providerConfig &&
+    (provider === "openai-compatible" || provider === "ollama")
+  ) {
+    const { models, baseUrl } = providerConfig;
+    const model = models[0];
+    if (!model) {
+      throw new Error("Choose a chat model before continuing.");
+    }
+    const name = `${provider}-local`;
+    const configure = async (
+      endpoint: string,
+      body: unknown,
+      method?: string,
+    ) => {
+      const response = await request(endpoint, body, method);
+      if (!response.ok) {
+        throw new Error(
+          `Failed to configure ${provider} at ${endpoint} (HTTP ${response.status}).`,
+        );
+      }
+    };
+    const key = provider === "openai-compatible" && options.precollectedApiKey;
+    if (key) {
+      await configure("secrets", {
+        type: "credential",
+        name: `${name}:api_key`,
+        value: key,
+      });
+    }
+    await configure("inference/provider-connections", {
+      name,
+      provider,
+      ...(provider === "openai-compatible" && {
+        base_url: baseUrl,
+        models: models.map((id) => ({ id })),
+      }),
+      ...(key && { credential: `credential/${name}/api_key` }),
+    });
+    await configure("inference/profiles", {
+      name,
+      provider,
+      model,
+      connection: name,
+    });
+    await configure("inference/active-profile", { name }, "PUT");
+  } else {
+    await setConfig("llm.default.provider", provider);
+  }
   // Anchor recurring schedules to the hatching client's timezone, even if
   // the assistant runs in a UTC container.
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

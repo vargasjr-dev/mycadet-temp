@@ -17,6 +17,30 @@ export interface PendingProviderKey {
   customModels?: string;
 }
 
+export function parseCustomModels(input: string) {
+  return [
+    ...new Set(
+      input
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function hatchProviderConfig(pending: PendingProviderKey | null) {
+  if (pending?.provider === "openai-compatible") {
+    return {
+      baseUrl: pending.baseUrl,
+      models: parseCustomModels(pending.customModels ?? ""),
+    };
+  }
+  if (pending?.provider === "ollama" && pending.model) {
+    return { models: [pending.model] };
+  }
+  return undefined;
+}
+
 export function setPendingProviderKey(value: PendingProviderKey | null): void {
   try {
     if (value === null) {

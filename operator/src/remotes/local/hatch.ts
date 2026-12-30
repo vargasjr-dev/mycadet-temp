@@ -14,7 +14,7 @@ import {
   setStartupLogging,
 } from "./common";
 import { withLocalHatchLock } from "./hatch-lock";
-import { applyHatchConfig } from "./hatch-config";
+import { applyHatchConfig, type ApplyHatchConfigOptions } from "./hatch-config";
 import { waitForReady } from "../../daemon-readiness";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
@@ -88,6 +88,7 @@ export async function hatchLocal(params: {
   /** The caller's provider choice; undefined = skip provider credential setup. */
   provider?: string | null;
   precollectedApiKey?: string;
+  providerConfig?: ApplyHatchConfigOptions["providerConfig"];
   /** The narration sink (defaults to the console reporter). */
   reporter?: LifecycleReporter;
 }): Promise<HatchAssistantResult> {
@@ -217,6 +218,8 @@ export async function hatchLocal(params: {
   // API — the same route the web client uses — now that it is up. Mirrors
   // the overlay's old place in the flow; non-fatal on failure.
   await applyHatchConfig({
+    providerConfig: params.providerConfig,
+    precollectedApiKey,
     gatewayUrl: getGatewayUrl(entry),
     bearerToken: guardianAccessToken,
     provider,

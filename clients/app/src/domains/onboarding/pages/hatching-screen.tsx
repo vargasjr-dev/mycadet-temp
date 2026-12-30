@@ -1,4 +1,5 @@
 import {
+  hatchProviderConfig,
   peekPendingProviderKey,
   setPendingProviderKey,
 } from "@app/domains/onboarding/provider-key";
@@ -201,6 +202,7 @@ export function HatchingScreen() {
           remote,
           provider: pendingProvider?.provider,
           precollectedApiKey: pendingProvider?.key,
+          providerConfig: hatchProviderConfig(pendingProvider),
         });
         if (cancelled) {
           return;

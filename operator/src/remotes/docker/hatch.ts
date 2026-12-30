@@ -22,7 +22,10 @@ import {
 import { arch, platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDevVersion } from "@mycadet/shared";
-import { applyHatchConfig } from "../local/hatch-config";
+import {
+  applyHatchConfig,
+  type ApplyHatchConfigOptions,
+} from "../local/hatch-config";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
 import {
@@ -591,6 +594,7 @@ export interface HatchDockerParams {
    * leases, while the choice is fresh.
    */
   precollectedApiKey?: string;
+  providerConfig?: ApplyHatchConfigOptions["providerConfig"];
   /**
    * The CLI's release version — owns the Docker Hub image resolution (the
    * published images are tagged from it).
@@ -913,6 +917,8 @@ export async function hatchDocker(
       // API — the same route the web client and a local hatch use.
       const guardianAccessToken = guardianToken?.accessToken;
       await applyHatchConfig({
+        providerConfig: params.providerConfig,
+        precollectedApiKey,
         gatewayUrl,
         bearerToken: guardianAccessToken,
         provider,

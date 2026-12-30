@@ -167,6 +167,7 @@ export interface HatchOptions {
   remote?: string;
   provider?: string;
   precollectedApiKey?: string;
+  providerConfig?: { baseUrl?: string; models: string[] };
 }
 
 export async function hatchAssistant(

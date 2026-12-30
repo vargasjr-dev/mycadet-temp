@@ -341,6 +341,20 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     });
   });
 
+  test("preserves the custom endpoint and model order across the hatch route", async () => {
+    const params = {
+      remote: "local",
+      provider: "openai-compatible",
+      precollectedApiKey: "",
+      providerConfig: {
+        baseUrl: "http://localhost:1234/v1",
+        models: ["first", "second"],
+      },
+    };
+    await dispatchAnswered("/v1/assistants/hatch", "POST", params);
+    expect(hatchAssistantMock).toHaveBeenCalledWith(params);
+  });
+
   test("a non-object body degrades to a plain hatch", async () => {
     const response = await dispatchAnswered("/v1/assistants/hatch", "POST", {});
     expect(hatchAssistantMock).toHaveBeenCalledWith({ remote: "local" });

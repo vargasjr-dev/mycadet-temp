@@ -185,6 +185,42 @@ describe("hatching screen", () => {
     expect(sessionStorage.getItem("onboarding.providerKey")).toBeNull();
   });
 
+  test.each([
+    {
+      pending: {
+        provider: "openai-compatible",
+        baseUrl: "http://localhost:1234/v1",
+        customModels: " local-one, local-two, ",
+      },
+      config: {
+        baseUrl: "http://localhost:1234/v1",
+        models: ["local-one", "local-two"],
+      },
+    },
+    {
+      pending: { provider: "ollama", model: "qwen3:4b" },
+      config: { models: ["qwen3:4b"] },
+    },
+  ])(
+    "passes the selected local models through hatch",
+    async ({ pending, config }) => {
+      sessionStorage.setItem(
+        "onboarding.providerKey",
+        JSON.stringify({ ...pending, key: "" }),
+      );
+      render(<HatchingScreen />);
+      await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
+        timeout: 5000,
+      });
+      expect(hatchAssistantMock).toHaveBeenCalledWith({
+        remote: "local",
+        provider: pending.provider,
+        precollectedApiKey: "",
+        providerConfig: config,
+      });
+    },
+  );
+
   test("retains staged provider settings when hatch fails", async () => {
     const pending = JSON.stringify({ provider: "fireworks", key: "fw_test" });
     sessionStorage.setItem("onboarding.providerKey", pending);
