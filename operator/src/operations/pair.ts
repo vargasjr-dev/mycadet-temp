@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { GuardianTokenData } from "../guardian-token";
+import type { GuardianTokenData } from "../guardian-contract";
 import type { LockfileAssistant } from "../lockfile-contract";
 import { pairDocker } from "../remotes/docker/pair";
 import { pairLocal } from "../remotes/local/pair";

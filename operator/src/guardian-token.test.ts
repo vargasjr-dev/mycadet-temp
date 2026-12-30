@@ -11,8 +11,8 @@ import {
   isConfidentialRefreshUrl,
   saveBasetenSandboxToken,
   saveGuardianToken,
-  type GuardianTokenData,
 } from "./guardian-token";
+import type { GuardianTokenData } from "./guardian-contract";
 import { saveLockfileAssistant } from "./lockfile";
 import { isLoopbackPublicUrl } from "@mycadet/service-contracts/remote-web-pairing";
 import type { CliInvocation } from "./util";

@@ -21,8 +21,6 @@ import { resolveDataDir } from "./config";
 import { loadGuardianToken } from "./guardian-token";
 import { waitForReady } from "./daemon-readiness";
 
-export { waitForReady };
-
 import { z } from "zod";
 
 const MigrationGateBodySchema = z.object({

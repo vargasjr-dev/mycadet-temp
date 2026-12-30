@@ -1,6 +1,5 @@
 import type { LockfileAssistant } from "../lockfile-contract";
 import type { LifecycleReporter } from "../lifecycle-reporter";
-export type { LifecycleReporter };
 
 export type HatchAssistantResult =
   | {

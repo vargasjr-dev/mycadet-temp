@@ -33,18 +33,21 @@ export {
 export {
   closeTerminalSession,
   createTerminalSession,
+  sendTerminalInput,
+  subscribeTerminalEvents,
+} from "./remotes/cloud/terminal-client";
+export {
   execViaTerminalSession,
   parseSentinelOutput,
   stripAnsi,
   interactiveSession,
-  sendTerminalInput,
-  subscribeTerminalEvents,
 } from "./remotes/cloud/exec";
 export type {
   ResolvedManagedAssistant,
 } from "./remotes/cloud/exec";
 export { createBackup, formatSize } from "./backup-ops";
 
+export { probePort } from "./port-probe";
 export { type ManagedProcessEntry } from "./daemon-readiness";
 export { compareVersions } from "./version-compat";
 export {
@@ -127,7 +130,6 @@ export {
   DEFAULT_PORTS,
   getDefaultPorts,
   findAvailablePort,
-  probePort,
   ASSISTANT_INTERNAL_PORT,
   GATEWAY_INTERNAL_PORT,
 } from "./ports";
@@ -216,7 +218,7 @@ export {
   pairingCancel,
   registerImportedPairing,
 } from "./pair";
-export type { PairingFailureReason } from "./pair";
+export type { PairingFailureReason } from "@mycadet/service-contracts/remote-web-pairing";
 export {
   parseDeviceRecords,
   runDevicesList,
@@ -241,6 +243,7 @@ export {
   saveGuardianToken,
   loadGuardianToken,
 } from "./guardian-token";
-export type { TokenResult, GuardianTokenData } from "./guardian-token";
+export type { TokenResult } from "./guardian-token";
+export type { GuardianTokenData } from "./guardian-contract";
 
 export { setLocalSourceRoot } from "./source-root";

@@ -33,8 +33,8 @@ import {
 import {
   leaseGuardianToken,
   getGuardianTokenAsCookies,
-  type GuardianTokenData,
 } from "../../guardian-token";
+import type { GuardianTokenData } from "../../guardian-contract";
 import type { HatchAssistantResult } from "../../operations/types";
 import {
   classifyReadyzResponse,

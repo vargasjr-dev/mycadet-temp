@@ -9,7 +9,7 @@
  */
 import { rm } from "node:fs/promises";
 
-import { checkHealth } from "../../daemon-readiness";
+import { checkHealth, waitForReady } from "../../daemon-readiness";
 import { ensureLocalRuntime } from "../local/common";
 import { leaseGuardianToken } from "../../guardian-token";
 import type { LocalAssistant } from "../../lockfile-contract";
@@ -23,7 +23,6 @@ import {
   commitWorkspaceViaGateway,
   UPGRADE_PROGRESS,
   UpgradeError,
-  waitForReady,
 } from "../../upgrade-lifecycle";
 import type { LifecycleReporter } from "../../lifecycle-reporter";
 import { createBackup, pruneOldBackups, restoreBackup } from "../../backup-ops";

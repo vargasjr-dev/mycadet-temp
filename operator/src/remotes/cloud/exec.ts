@@ -6,14 +6,6 @@ import {
   subscribeTerminalEvents,
 } from "./terminal-client";
 
-export {
-  closeTerminalSession,
-  createTerminalSession,
-  resizeTerminalSession,
-  sendTerminalInput,
-  subscribeTerminalEvents,
-} from "./terminal-client";
-
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------

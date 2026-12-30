@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { cliCommand } from "../../environment";
 import { getGatewayUrl } from "../../lockfile-contract";
-import type { LifecycleReporter } from "../../operations/types";
+import type { LifecycleReporter } from "../../lifecycle-reporter";
 import {
   isProcessAlive,
   stopProcessByPidFile,

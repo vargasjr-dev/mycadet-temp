@@ -4,11 +4,8 @@ import type {
   DockerAssistant,
   MachineMemoryPolicy,
 } from "../../lockfile-contract";
-import type {
-  LifecycleReporter,
-  WakeAssistantOptions,
-} from "../../operations/types";
-import { consoleLifecycleReporter } from "../../lifecycle-reporter";
+import type { WakeAssistantOptions } from "../../operations/types";
+import { consoleLifecycleReporter, type LifecycleReporter } from "../../lifecycle-reporter";
 import { exec, execOutput } from "../../exec";
 import { saveLockfileAssistant } from "../../lockfile";
 import { getOrCreateHostDeviceId } from "../../device-id";

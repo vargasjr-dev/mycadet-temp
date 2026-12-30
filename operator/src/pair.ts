@@ -359,13 +359,6 @@ const MAX_PAIRING_RESPONSE_BYTES = 64 * 1024;
 const PAIRING_CHALLENGE_PATH = "/v1/remote-web/pairing-challenge";
 const PAIRING_TOKEN_PATH = "/v1/remote-web/pairing-token";
 
-/**
- * What a pairing attempt failed on. Defined by
- * `@mycadet/service-contracts/remote-web-pairing`, which also owns the
- * retryable classification every pairing surface reads.
- */
-export type { PairingFailureReason };
-
 export interface PairingFailure {
   ok: false;
   reason: PairingFailureReason;

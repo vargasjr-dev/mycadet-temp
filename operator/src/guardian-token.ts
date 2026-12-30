@@ -26,8 +26,6 @@ import {
   type GuardianTokenData,
 } from "./guardian-contract";
 
-export { GuardianTokenFileSchema, type GuardianTokenData };
-
 /**
  * Persist an assistant's guardian token where every host-seam reader resolves
  * it (`guardianTokenPath`). The per-assistant directory is created 0700 and the

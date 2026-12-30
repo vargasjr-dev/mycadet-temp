@@ -3,6 +3,7 @@ import path from "node:path";
 
 import {
   LockfileSchema,
+  stripSensitiveFields,
   parseLockfile,
   type Lockfile,
   type LockfileAssistant,
@@ -11,7 +12,6 @@ import { LockfileAssistantSchema } from "./lockfile-contract";
 import { resolveLockfilePath } from "./config";
 
 import { withLockfileLock } from "./lockfile-lock";
-import { stripSensitiveFields } from "./util";
 
 /**
  * The one lockfile read: the first existing candidate file parsed against the

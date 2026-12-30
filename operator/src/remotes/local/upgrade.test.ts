@@ -25,6 +25,7 @@ import * as wakeModule from "./wake";
 import * as commonModule from "./common";
 import * as guardianModule from "../../guardian-token";
 import * as loopbackModule from "../../loopback-fetch";
+import * as readinessModule from "../../daemon-readiness";
 import * as lifecycle from "../../upgrade-lifecycle";
 import * as backups from "../../backup-ops";
 import { consoleLifecycleReporter } from "../../lifecycle-reporter";
@@ -36,6 +37,7 @@ const realCommon = { ...commonModule };
 const realGuardian = { ...guardianModule };
 const realLoopback = { ...loopbackModule };
 const realLifecycle = { ...lifecycle };
+const readiness = { ...readinessModule };
 const realBackups = { ...backups };
 
 const createBackupMock = mock<typeof backups.createBackup>(
@@ -134,12 +136,15 @@ const broadcastUpgradeEventMock = mock<typeof lifecycle.broadcastUpgradeEvent>(
 const commitWorkspaceViaGatewayMock = mock<
   typeof lifecycle.commitWorkspaceViaGateway
 >(async () => {});
-const waitForReadyMock = mock<typeof lifecycle.waitForReady>(async () => true);
+const waitForReadyMock = mock<typeof readiness.waitForReady>(async () => true);
 
 mock.module("../../upgrade-lifecycle", () => ({
   ...realLifecycle,
   broadcastUpgradeEvent: broadcastUpgradeEventMock,
   commitWorkspaceViaGateway: commitWorkspaceViaGatewayMock,
+}));
+mock.module("../../daemon-readiness", () => ({
+  ...readiness,
   waitForReady: waitForReadyMock,
 }));
 
@@ -243,6 +248,7 @@ afterAll(() => {
   mock.module("./common", () => realCommon);
   mock.module("../../loopback-fetch", () => realLoopback);
   mock.module("../../upgrade-lifecycle", () => realLifecycle);
+  mock.module("../../daemon-readiness", () => readiness);
 });
 
 describe("targetVersionFromCli", () => {

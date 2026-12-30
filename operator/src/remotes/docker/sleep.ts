@@ -1,6 +1,6 @@
 import { exec, execOutput } from "../../exec";
 import type { LockfileAssistant } from "../../lockfile-contract";
-import type { LifecycleReporter } from "../../operations/types";
+import type { LifecycleReporter } from "../../lifecycle-reporter";
 import { consoleLifecycleReporter } from "../../lifecycle-reporter";
 import { dockerResourceNames } from "./common";
 

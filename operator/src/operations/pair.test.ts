@@ -15,8 +15,8 @@ import {
   getGuardianAccessToken,
   loadFreshGuardianToken,
   saveGuardianToken,
-  type GuardianTokenData,
 } from "../guardian-token";
+import type { GuardianTokenData } from "../guardian-contract";
 import { saveLockfileAssistant } from "../lockfile";
 import type { PairDeviceIdentity, PairOperationResult } from "./pair";
 

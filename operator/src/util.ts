@@ -17,8 +17,6 @@ export interface CliInvocation {
   baseArgs: string[];
 }
 
-export { stripSensitiveFields } from "./lockfile-contract";
-
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   return (

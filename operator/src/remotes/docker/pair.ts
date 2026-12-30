@@ -5,8 +5,7 @@ import {
   type PairOperationResult,
 } from "../../operations/pair";
 import type { DockerAssistant } from "../../lockfile-contract";
-import type { GuardianTokenData } from "../../guardian-token";
-import { GuardianTokenFileSchema } from "../../guardian-token";
+import { type GuardianTokenData, GuardianTokenFileSchema } from "../../guardian-contract";
 import { dockerResourceNames } from "./common";
 
 /**

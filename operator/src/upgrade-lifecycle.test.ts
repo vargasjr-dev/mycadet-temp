@@ -12,7 +12,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { waitForReady } from "./upgrade-lifecycle";
+import { waitForReady } from "./daemon-readiness";
 
 type ReadyzResponder = () => Response;
 

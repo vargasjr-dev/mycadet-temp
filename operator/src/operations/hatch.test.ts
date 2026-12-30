@@ -113,7 +113,7 @@ const pairingCancelMock = mock((_handle?: unknown): boolean => true);
 
 import { readLockfile } from "../lockfile";
 import { forwardOperatorRequest } from "./routes";
-import { stripSensitiveFields } from "../util";
+import { stripSensitiveFields } from "../lockfile-contract";
 import { MemoryCookieJar } from "../__tests__/helpers/memory-cookie-jar";
 
 let tmpDir: string;

@@ -4,8 +4,6 @@ import { SEEDS, resolveEnvironmentName, type PortMap } from "@mycadet/shared";
 
 import { probePort } from "./port-probe";
 
-export { probePort };
-
 /**
  * The default port set for an environment, and the port allocators the
  * lifecycle operations share (hatch's placement, wake's port heal, the

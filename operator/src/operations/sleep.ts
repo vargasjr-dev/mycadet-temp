@@ -33,8 +33,6 @@ export type SleepResult =
   | { ok: true; cancelled: true; kind?: undefined; wasRunning: boolean }
   | { ok: false; status: number; error: string; wasRunning: boolean };
 
-export type { SleepServiceStop };
-
 export interface SleepOptions {
   /** Stop even when an active phone-call keepalive lease holds the assistant. */
   force?: boolean;

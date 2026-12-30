@@ -5,8 +5,7 @@ import type {
 } from "../../operations/pair";
 import { pairCliStdoutToResult } from "../../operations/pair";
 import type { LocalAssistant } from "../../lockfile-contract";
-import type { GuardianTokenData } from "../../guardian-token";
-import { GuardianTokenFileSchema } from "../../guardian-token";
+import { type GuardianTokenData, GuardianTokenFileSchema } from "../../guardian-contract";
 import { getLocalInstanceDir } from "./instance";
 import { join } from "node:path";
 

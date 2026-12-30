@@ -8,11 +8,6 @@ import {
 import { recoverRetired, restoreLocal } from "../remotes/local/restore";
 import { restoreDocker } from "../remotes/docker/restore";
 
-export type {
-  CloudRestoreImport,
-  CloudRestorePreflight,
-} from "../remotes/cloud/restore";
-
 /**
  * The restore OPERATION: unpack an assistant's data to its machine
  */
