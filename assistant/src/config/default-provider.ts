@@ -17,8 +17,8 @@ import {
   saveRawConfig,
 } from "./loader.js";
 import {
-  DefaultProviderSchema,
   type DefaultProviderConfig,
+  DefaultProviderSchema,
 } from "./schemas/llm.js";
 
 /**

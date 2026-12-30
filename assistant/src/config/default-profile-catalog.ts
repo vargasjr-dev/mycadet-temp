@@ -606,8 +606,12 @@ function defaultProfileImplForProvider(
   provider: string,
   model?: string,
 ): DefaultProfileTemplate {
-  if (provider === "cadet") return CADET_PROFILE_IMPLS[key];
-  if (provider === "chatgpt") return CHATGPT_PROFILE_IMPLS[key];
+  if (provider === "cadet") {
+    return CADET_PROFILE_IMPLS[key];
+  }
+  if (provider === "chatgpt") {
+    return CHATGPT_PROFILE_IMPLS[key];
+  }
 
   const entry = PROVIDER_CATALOG.find((p) => p.id === provider);
   const { intent, ...settings } = BYOK_PROFILE_IMPLS[key];
