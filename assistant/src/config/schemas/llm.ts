@@ -87,17 +87,14 @@ export function unknownLlmProviderIssue(provider: string): string | null {
 }
 
 /**
- * Providers that can back `llm.default`: the named columns of the
- * default-profile matrix plus every API-key catalog provider whose personal
- * connection can serve the shared BYOK templates (fixed base URL, and a
- * non-empty catalog `defaultModel` for the intent fallback in
- * `resolveModelIntent`). Deliberately narrower than `LLMProvider`: keyless
- * (ollama) and user-endpoint (openai-compatible) providers have no
- * code-resolvable default profile implementation.
+ * Local installations can pin their one installed model in llm.default.
+ * Other providers resolve the managed profiles from the provider catalog.
  */
 export const DEFAULT_PROVIDER_CHOICES: readonly LLMProvider[] = [
   ...new Set<LLMProvider>([
     ...DEFAULT_PROFILE_PROVIDERS,
+    "ollama",
+    "openai-compatible",
     ...PROVIDER_CATALOG.filter(
       (entry) =>
         entry.setupMode === "api-key" &&
@@ -572,8 +569,7 @@ export type LLMConfigFragment = z.infer<typeof LLMConfigFragment>;
  * (`LLMConfigBase` is the all-defaulted VIEW for resolution, never the
  * storage shape). `provider` stays the loose provider set and is clamped at
  * read time via `isDefaultProviderChoice`: a value with no matrix column
- * (keyless ollama, user-endpoint openai-compatible) resolves to the cloud
- * column rather than failing the whole blob.
+ * resolves to the cloud column rather than failing the whole blob.
  */
 export const LLMDefaultConfigSchema = LLMConfigFragment.extend({
   provider_connection: z.string().min(1).optional(),
@@ -731,8 +727,7 @@ export type DefaultProviderConfig = {
  * and the schema must reject it rather than preserve a selection the picker
  * cannot show.
  *
- * A missing blob or a `provider` with no matrix column (keyless ollama,
- * user-endpoint openai-compatible) clamps to the cloud column via
+ * A missing blob or an unknown provider clamps to the cloud column via
  * `isDefaultProviderChoice`, so backups resolve there too.
  */
 export function backupProfilesResolveUnderDefaultProvider(

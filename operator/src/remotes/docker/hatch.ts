@@ -22,10 +22,7 @@ import {
 import { arch, platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDevVersion } from "@mycadet/shared";
-import {
-  applyHatchConfig,
-  type ApplyHatchConfigOptions,
-} from "../local/hatch-config";
+import { applyHatchConfig } from "../local/hatch-config";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
 import {
@@ -44,6 +41,7 @@ import {
   DOCKER_READY_TIMEOUT_MS,
 } from "../../daemon-readiness";
 import { loopbackSafeFetch } from "../../loopback-fetch";
+import type { HatchProvider } from "../../hatch-contract";
 import { configureHatchProviderApiKey } from "../../provider-credentials";
 import { saveLockfileAssistant } from "../../lockfile";
 import { exec, execOutput } from "../../exec";
@@ -581,20 +579,12 @@ export interface HatchDockerParams {
   name?: string | null;
   /** Build from a local source tree and hot-reload on change. */
   watch?: boolean;
-  /** Hatch-time config values (key → value). */
   /**
    * The provider the caller's interactive flow settled on. `undefined` =
    * skip provider credential setup entirely (internal hatches); `null` =
    * setup enabled but no provider chosen.
    */
-  provider?: string | null;
-  /**
-   * Key — or an explicit skip ("") — collected from the user right after
-   * they picked the provider. Configured right after the guardian token
-   * leases, while the choice is fresh.
-   */
-  precollectedApiKey?: string;
-  providerConfig?: ApplyHatchConfigOptions["providerConfig"];
+  provider?: HatchProvider | null;
   /**
    * The CLI's release version — owns the Docker Hub image resolution (the
    * published images are tagged from it).
@@ -643,8 +633,7 @@ export async function hatchDocker(
   let watch = params.watch ?? false;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
-  const provider = params.provider;
-  const precollectedApiKey = params.precollectedApiKey;
+  const provider = params.provider === null ? null : params.provider?.provider;
   const version = params.version ?? "";
   let instanceName: string | undefined;
   let saved = false;
@@ -917,11 +906,9 @@ export async function hatchDocker(
       // API — the same route the web client and a local hatch use.
       const guardianAccessToken = guardianToken?.accessToken;
       await applyHatchConfig({
-        providerConfig: params.providerConfig,
-        precollectedApiKey,
         gatewayUrl,
         bearerToken: guardianAccessToken,
-        provider,
+        provider: params.provider,
         log,
       });
 
@@ -929,7 +916,7 @@ export async function hatchDocker(
         provider,
         guardianAccessToken,
         detached: waitDetached,
-        precollectedKey: precollectedApiKey,
+        precollectedKey: params.provider?.key,
       });
 
       if (providerSetupAction === "defer" && provider !== null) {
@@ -951,7 +938,7 @@ export async function hatchDocker(
           provider,
           bearerToken: guardianAccessToken,
           env: process.env,
-          precollectedKey: precollectedApiKey,
+          precollectedKey: params.provider?.key,
           log,
         });
       }

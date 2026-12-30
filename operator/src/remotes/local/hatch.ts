@@ -14,7 +14,7 @@ import {
   setStartupLogging,
 } from "./common";
 import { withLocalHatchLock } from "./hatch-lock";
-import { applyHatchConfig, type ApplyHatchConfigOptions } from "./hatch-config";
+import { applyHatchConfig } from "./hatch-config";
 import { waitForReady } from "../../daemon-readiness";
 import { generateInstanceName } from "../../naming";
 import { portsReservedByOthers } from "../../operations/lookup";
@@ -27,6 +27,7 @@ import {
   leaseGuardianToken,
   getGuardianTokenAsCookies,
 } from "../../guardian-token";
+import type { HatchProvider } from "../../hatch-contract";
 import { configureHatchProviderApiKey } from "../../provider-credentials";
 import { readCloudToken } from "../../cloud-auth";
 import {
@@ -86,13 +87,12 @@ export async function hatchLocal(params: {
   /** The caller's release version — stamped into the daemon's env. */
   version?: string;
   /** The caller's provider choice; undefined = skip provider credential setup. */
-  provider?: string | null;
-  precollectedApiKey?: string;
-  providerConfig?: ApplyHatchConfigOptions["providerConfig"];
+  provider?: HatchProvider | null;
   /** The narration sink (defaults to the console reporter). */
   reporter?: LifecycleReporter;
 }): Promise<HatchAssistantResult> {
-  const { name, watch = false, provider, precollectedApiKey } = params;
+  const { name, watch = false } = params;
+  const provider = params.provider?.provider;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
   setStartupLogging(params.verbose ?? false);
@@ -218,11 +218,9 @@ export async function hatchLocal(params: {
   // API — the same route the web client uses — now that it is up. Mirrors
   // the overlay's old place in the flow; non-fatal on failure.
   await applyHatchConfig({
-    providerConfig: params.providerConfig,
-    precollectedApiKey,
     gatewayUrl: getGatewayUrl(entry),
     bearerToken: guardianAccessToken,
-    provider,
+    provider: params.provider,
   });
 
   if (provider !== undefined && provider !== null && !guardianAccessToken) {
@@ -236,7 +234,7 @@ export async function hatchLocal(params: {
       provider,
       bearerToken: guardianAccessToken,
       env: process.env,
-      precollectedKey: precollectedApiKey,
+      precollectedKey: params.provider?.key,
     });
   }
 

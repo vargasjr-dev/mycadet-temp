@@ -1,5 +1,4 @@
 import {
-  hatchProviderConfig,
   peekPendingProviderKey,
   setPendingProviderKey,
 } from "@app/domains/onboarding/provider-key";
@@ -200,9 +199,7 @@ export function HatchingScreen() {
         const pendingProvider = peekPendingProviderKey();
         const result = await hatchAssistant({
           remote,
-          provider: pendingProvider?.provider,
-          precollectedApiKey: pendingProvider?.key,
-          providerConfig: hatchProviderConfig(pendingProvider),
+          provider: pendingProvider,
         });
         if (cancelled) {
           return;

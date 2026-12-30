@@ -551,3 +551,9 @@ export function parseLockfile(raw: unknown): Lockfile {
   const parsed = LockfileSchema.safeParse(raw);
   return parsed.success ? parsed.data : LockfileSchema.parse({});
 }
+
+export {
+  HatchProviderSchema,
+  type HatchOptions,
+  type HatchProvider,
+} from "./hatch-contract";

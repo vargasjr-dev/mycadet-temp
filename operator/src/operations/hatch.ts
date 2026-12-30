@@ -1,3 +1,4 @@
+import { HatchOptionsSchema } from "../hatch-contract";
 import { z } from "zod";
 import type { LifecycleReporter } from "../lifecycle-reporter";
 import { ensureLockfile } from "../lockfile";
@@ -31,47 +32,31 @@ import { HatchAssistantResult } from "./types";
  * lease. The cloud arm is the platform hatch call with the caller's stored
  * token. The baseten arm builds, pushes, and creates the sandbox.
  */
-export const HatchAssistantParamsSchema = z
-  .object({
-    remote: z
-      .string()
-      .nullish()
-      .catch(undefined)
-      .transform((remote) => remote ?? "local"),
-    name: z.string().nullable().optional(),
-    watch: z.boolean().optional(),
-    /** Show the arms' per-service startup logs (the local leg). */
-    verbose: z.boolean().optional(),
-    /** The caller's release version. */
-    version: z.string().optional(),
-    /** docker arm: build images from a source tree instead of pulling. */
-    sourcePath: z.string().nullable().optional(),
-    netnsContainer: z.string().optional(),
-    gatewayPort: z.number().optional(),
-    assistantCaCertPath: z.string().optional(),
-    /** Undefined skips provider credential setup. */
-    provider: z.string().nullable().optional(),
-    precollectedApiKey: z.string().optional(),
-    providerConfig: z
-      .object({
-        baseUrl: z.string().optional(),
-        models: z.array(z.string()),
-      })
-      .optional(),
-    /** In-process narration sink; never accepted from HTTP callers. */
-    reporter: z
-      .custom<LifecycleReporter>(
-        (value) =>
-          value !== null &&
-          typeof value === "object" &&
-          ["progress", "log", "warn", "error"].every(
-            (key) =>
-              key in value && typeof Reflect.get(value, key) === "function",
-          ),
-      )
-      .optional(),
-  })
-  .catch({ remote: "local" });
+export const HatchAssistantParamsSchema = HatchOptionsSchema.extend({
+  name: z.string().nullable().optional(),
+  watch: z.boolean().optional(),
+  /** Show the arms' per-service startup logs (the local leg). */
+  verbose: z.boolean().optional(),
+  /** The caller's release version. */
+  version: z.string().optional(),
+  /** docker arm: build images from a source tree instead of pulling. */
+  sourcePath: z.string().nullable().optional(),
+  netnsContainer: z.string().optional(),
+  gatewayPort: z.number().optional(),
+  assistantCaCertPath: z.string().optional(),
+  /** In-process narration sink; never accepted from HTTP callers. */
+  reporter: z
+    .custom<LifecycleReporter>(
+      (value) =>
+        value !== null &&
+        typeof value === "object" &&
+        ["progress", "log", "warn", "error"].every(
+          (key) =>
+            key in value && typeof Reflect.get(value, key) === "function",
+        ),
+    )
+    .optional(),
+});
 
 export type HatchAssistantParams = z.infer<typeof HatchAssistantParamsSchema>;
 
@@ -119,24 +104,13 @@ async function hatchRemote(
   }
   switch (params.remote) {
     case "local": {
-      const {
-        name,
-        watch,
-        verbose,
-        version,
-        provider,
-        precollectedApiKey,
-        providerConfig,
-        reporter,
-      } = params;
+      const { name, watch, verbose, version, provider, reporter } = params;
       return await hatchLocal({
         name,
         watch,
         verbose,
         version,
         provider,
-        precollectedApiKey,
-        providerConfig,
         reporter,
       });
     }
@@ -150,8 +124,6 @@ async function hatchRemote(
         assistantCaCertPath,
         version,
         provider,
-        precollectedApiKey,
-        providerConfig,
         reporter,
       } = params;
       return await hatchDocker({
@@ -163,8 +135,6 @@ async function hatchRemote(
         assistantCaCertPath,
         version,
         provider,
-        precollectedApiKey,
-        providerConfig,
         reporter,
       });
     }

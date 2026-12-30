@@ -526,7 +526,8 @@ if (getCloudUpstream(JEV_MANAGED_PROFILE_TEMPLATE.model ?? "") !== "typesafe") {
 // Provider choices without a named column materialize from the shared BYOK
 // templates; verify each one's resolved model lands in the catalog.
 for (const provider of DEFAULT_PROVIDER_CHOICES) {
-  if (isDefaultProfileProvider(provider)) {
+  // A custom endpoint advertises its own model IDs outside the catalog.
+  if (isDefaultProfileProvider(provider) || provider === "openai-compatible") {
     continue;
   }
   for (const key of DEFAULT_PROFILE_KEYS) {
@@ -694,7 +695,14 @@ export function resolveDefaultProfileForProvider(
 function defaultProfileImplForProvider(
   key: DefaultProfileKey,
   provider: NonNullable<ProfileEntry["provider"]>,
+  model?: string,
 ): DefaultProfileTemplate {
+  // A local server may only serve one model. Keep each managed profile's
+  // budget and reasoning settings while routing all of them to that model.
+  if (provider === "openai-compatible" || (provider === "ollama" && model)) {
+    const { intent: _intent, ...settings } = BYOK_PROFILE_IMPLS[key];
+    return { ...settings, provider, model: model ?? "local-model" };
+  }
   if (!isDefaultProfileProvider(provider)) {
     return { ...BYOK_PROFILE_IMPLS[key], provider };
   }
@@ -730,13 +738,16 @@ function defaultProfileBodyForProvider(
   }
   // The blob's `provider` is the loose provider set: only a value the intent
   // × provider matrix can implement selects a column; anything else — no
-  // provider, a keyless ollama, a user-endpoint openai-compatible — resolves
-  // to the cloud column, which is what the frozen bodies carry.
+  // provider or an unknown one — resolves to the cloud column.
   const provider = defaultBlob?.provider;
   if (provider == null || !isDefaultProviderChoice(provider)) {
     return CODE_DEFAULT_PROFILE_ENTRIES[name];
   }
-  const impl = defaultProfileImplForProvider(name, provider);
+  const impl = defaultProfileImplForProvider(
+    name,
+    provider,
+    defaultBlob?.model,
+  );
   return clampMaxTokensToModelCap({
     ...materializeProfile(
       impl,

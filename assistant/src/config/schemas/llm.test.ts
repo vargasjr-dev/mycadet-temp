@@ -224,12 +224,12 @@ describe("LLMSchema backup profile references vs llm.default", () => {
   test("an absent blob or a non-matrix provider reads as the cloud column", () => {
     // An install predating the blob is managed by definition, so an absent
     // `default` keeps its backups referenceable. A provider value with no
-    // matrix column (keyless ollama, user-endpoint openai-compatible) is
+    // matrix column is
     // clamped to the cloud column at read time rather than failing the
     // blob. A non-string provider is NOT caught — the blob is a plain
     // fragment, so it fails the parse and the loader's leaf recovery strips
     // the bad leaf (covered by the loader tests).
-    for (const blob of [undefined, { provider: "ollama" }]) {
+    for (const blob of [undefined, { provider: "unknown-provider" }]) {
       const result = LLMSchema.safeParse({
         default: blob,
         activeProfile: backupKey,

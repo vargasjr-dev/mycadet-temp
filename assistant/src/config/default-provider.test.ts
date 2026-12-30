@@ -111,10 +111,10 @@ describe("LLMSchema.default (the base blob)", () => {
   // cloud column.
   test("a blob whose provider has no matrix column survives parse and clamps", () => {
     const parsed = LLMSchema.parse({
-      default: { provider: "openai-compatible", model: "gpt-x" },
+      default: { provider: "unknown-provider", model: "gpt-x" },
     });
     expect(parsed.default).toEqual({
-      provider: "openai-compatible",
+      provider: "unknown-provider",
       model: "gpt-x",
     });
     const provider = parsed.default?.provider;

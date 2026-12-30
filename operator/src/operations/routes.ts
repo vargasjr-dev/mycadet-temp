@@ -316,11 +316,21 @@ const UpgradeBodySchema = z
  * ever invokes the CLI as a subprocess.
  */
 async function runHatchRoute(request: OperatorRequest): Promise<Response> {
-  const params = HatchAssistantParamsSchema.parse(
+  const params = HatchAssistantParamsSchema.safeParse(
     await readJsonBody(request.body),
   );
+  if (!params.success) {
+    return json(
+      {
+        ok: false,
+        error:
+          "Invalid hatch options. Check the selected provider, endpoint and model.",
+      },
+      400,
+    );
+  }
   try {
-    const result = await hatchAssistant(params);
+    const result = await hatchAssistant(params.data);
     if (result.ok) {
       // The leg's own lease minted the webview's credential pair. It rides
       // the response as Set-Cookie headers — for natively-jarring browser

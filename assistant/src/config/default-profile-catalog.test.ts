@@ -419,19 +419,35 @@ describe("schema validation", () => {
     expect(
       LLMSchema.parse({ default: { provider: "together" } }).default,
     ).toEqual({ provider: "together" });
-    // User-endpoint and keyless providers have no code-resolvable default
-    // profile implementation. The blob is a partial fragment (stripping the
-    // provider would drop the blob's other fields), so they stay on disk and
-    // the read clamps them to null — resolution treats that as the cloud
-    // column.
-    for (const provider of ["openai-compatible", "ollama"]) {
-      const blobProvider = LLMSchema.parse({ default: { provider } }).default
-        ?.provider;
-      expect(
-        blobProvider != null && isDefaultProviderChoice(blobProvider),
-      ).toBe(false);
-    }
+    expect(isDefaultProviderChoice("unknown-provider")).toBe(false);
   });
+
+  test.each([
+    ["ollama", "qwen3:4b"],
+    ["openai-compatible", "local-model"],
+  ])("balanced has a default for %s without a model pin", (provider, model) => {
+    expect(
+      resolveDefaultProfileForProvider(undefined, "balanced", { provider }),
+    ).toMatchObject({ provider, model });
+  });
+
+  test.each(["ollama", "openai-compatible"])(
+    "every managed %s profile uses the selected model",
+    (provider) => {
+      const model = provider === "ollama" ? "qwen3.5:4b" : "my-model";
+      const llm = LLMSchema.parse({ default: { provider, model } });
+      for (const name of DEFAULT_PROFILE_KEYS) {
+        expect(
+          resolveDefaultProfileForProvider(undefined, name, llm.default),
+        ).toMatchObject({
+          provider,
+          model,
+          provider_connection: provider + "-personal",
+        });
+      }
+      expect(llm.profiles?.balanced).toBeUndefined();
+    },
+  );
 });
 
 describe("resolveDefaultProfileForProvider", () => {

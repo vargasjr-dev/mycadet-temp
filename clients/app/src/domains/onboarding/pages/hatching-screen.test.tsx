@@ -1,3 +1,4 @@
+import type { HatchOptions } from "@mycadet/operator/contract";
 /**
  * Behavioral tests for the hatching screen's app-native port: the hatch rides
  * the shell's one operator route — POST /v1/assistants/hatch with the funnel's
@@ -27,11 +28,9 @@ const navigateMock = mock((_to: string, _opts?: unknown) => {});
 let searchParams = new URLSearchParams();
 
 const hatchAssistantMock = mock(
-  async (_options?: {
-    remote?: string;
-    provider?: string;
-    precollectedApiKey?: string;
-  }): Promise<
+  async (
+    _options?: HatchOptions,
+  ): Promise<
     { ok: true; assistantId: string } | { ok: false; error: string }
   > => ({
     ok: true as const,
@@ -164,60 +163,28 @@ describe("hatching screen", () => {
     composeSvgOverride = null;
   });
 
-  test("passes the staged provider to hatch and clears it on success", async () => {
-    sessionStorage.setItem(
-      "onboarding.providerKey",
-      JSON.stringify({
-        provider: "fireworks",
-        key: "fw_test",
-        model: "accounts/fireworks/models/minimax-m3",
-      }),
-    );
-    render(<HatchingScreen />);
-    await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
-      timeout: 5000,
-    });
-    expect(hatchAssistantMock).toHaveBeenCalledWith({
-      remote: "local",
-      provider: "fireworks",
-      precollectedApiKey: "fw_test",
-    });
-    expect(sessionStorage.getItem("onboarding.providerKey")).toBeNull();
-  });
-
   test.each([
+    { provider: "fireworks", key: "fw_test" },
     {
-      pending: {
-        provider: "openai-compatible",
-        baseUrl: "http://localhost:1234/v1",
-        customModels: " local-one, local-two, ",
-      },
-      config: {
-        baseUrl: "http://localhost:1234/v1",
-        models: ["local-one", "local-two"],
-      },
+      provider: "openai-compatible",
+      baseUrl: "http://localhost:1234/v1",
+      model: "local-one",
+      key: "",
     },
-    {
-      pending: { provider: "ollama", model: "qwen3:4b" },
-      config: { models: ["qwen3:4b"] },
-    },
+    { provider: "ollama", model: "qwen3:4b", key: "" },
   ])(
-    "passes the selected local models through hatch",
-    async ({ pending, config }) => {
-      sessionStorage.setItem(
-        "onboarding.providerKey",
-        JSON.stringify({ ...pending, key: "" }),
-      );
+    "forwards the whole staged provider and clears it on success",
+    async (pending) => {
+      sessionStorage.setItem("onboarding.providerKey", JSON.stringify(pending));
       render(<HatchingScreen />);
       await waitFor(() => expect(navigateMock).toHaveBeenCalled(), {
         timeout: 5000,
       });
       expect(hatchAssistantMock).toHaveBeenCalledWith({
         remote: "local",
-        provider: pending.provider,
-        precollectedApiKey: "",
-        providerConfig: config,
+        provider: pending,
       });
+      expect(sessionStorage.getItem("onboarding.providerKey")).toBeNull();
     },
   );
 
@@ -243,8 +210,7 @@ describe("hatching screen", () => {
     });
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "local",
-      provider: undefined,
-      precollectedApiKey: undefined,
+      provider: null,
     });
     expect(writeSelectionMock).toHaveBeenCalledWith("local-1");
     // The resolution answered notReady once, so the wait loop polled again.
@@ -269,8 +235,7 @@ describe("hatching screen", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeDefined());
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "local",
-      provider: undefined,
-      precollectedApiKey: undefined,
+      provider: null,
     });
     // The 401 is fatal: one query, no polling, no handoff.
     expect(resolutionCallCount).toBe(1);
@@ -286,8 +251,7 @@ describe("hatching screen", () => {
     });
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "docker",
-      provider: undefined,
-      precollectedApiKey: undefined,
+      provider: null,
     });
     expect(navigateMock).toHaveBeenCalledWith(routes.assistant, {
       replace: true,
@@ -304,8 +268,7 @@ describe("hatching screen", () => {
     });
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "cloud",
-      provider: undefined,
-      precollectedApiKey: undefined,
+      provider: null,
     });
     expect(writeSelectionMock).toHaveBeenCalledWith("local-1");
     // The hatch avatar re-home: the freshly hatched assistant's id seeds the

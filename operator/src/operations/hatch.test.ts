@@ -322,8 +322,7 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     // carries configValues parses down to the schema's known keys only.
     const params = {
       remote: "local",
-      provider: "fireworks",
-      precollectedApiKey: "fw_test",
+      provider: { provider: "fireworks", key: "fw_test" },
       configValues: {
         "llm.default.model": "accounts/fireworks/models/minimax-m3",
       },
@@ -336,26 +335,37 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     expect(response.status).toBe(200);
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "local",
-      provider: "fireworks",
-      precollectedApiKey: "fw_test",
+      provider: { provider: "fireworks", key: "fw_test" },
     });
   });
 
-  test("preserves the custom endpoint and model order across the hatch route", async () => {
+  test("preserves the custom endpoint and model across the hatch route", async () => {
     const params = {
       remote: "local",
-      provider: "openai-compatible",
-      precollectedApiKey: "",
-      providerConfig: {
+      provider: {
+        provider: "openai-compatible",
+        key: "",
         baseUrl: "http://localhost:1234/v1",
-        models: ["first", "second"],
+        model: "first",
       },
     };
     await dispatchAnswered("/v1/assistants/hatch", "POST", params);
     expect(hatchAssistantMock).toHaveBeenCalledWith(params);
   });
 
-  test("a non-object body degrades to a plain hatch", async () => {
+  test("rejects an invalid endpoint selection before creating an assistant", async () => {
+    const response = await dispatchAnswered("/v1/assistants/hatch", "POST", {
+      provider: {
+        provider: "openai-compatible",
+        model: "one,two",
+        baseUrl: "http://localhost:1234/v1",
+      },
+    });
+    expect(response.status).toBe(400);
+    expect(hatchAssistantMock).not.toHaveBeenCalled();
+  });
+
+  test("an empty object starts a plain hatch", async () => {
     const response = await dispatchAnswered("/v1/assistants/hatch", "POST", {});
     expect(hatchAssistantMock).toHaveBeenCalledWith({ remote: "local" });
     expect((await response.json()).ok).toBe(true);

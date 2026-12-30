@@ -18,7 +18,10 @@ import type {
   LocalPairingPollResult,
   LocalPairingStartResult,
 } from "@mycadet/ipc-contract";
-import type { LockfileWriteResult } from "@mycadet/operator/contract";
+import type {
+  HatchOptions,
+  LockfileWriteResult,
+} from "@mycadet/operator/contract";
 import { isPublicBaseUrlRejection } from "@app/utils/pairing-address";
 
 /** Fallback when a host returns no usable message of its own. */
@@ -162,13 +165,6 @@ type HatchAssistantResult = {
   assistantId?: string;
   error?: string;
 };
-
-export interface HatchOptions {
-  remote?: string;
-  provider?: string;
-  precollectedApiKey?: string;
-  providerConfig?: { baseUrl?: string; models: string[] };
-}
 
 export async function hatchAssistant(
   options: HatchOptions = {},
