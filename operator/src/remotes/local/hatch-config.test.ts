@@ -40,7 +40,7 @@ describe("hatch-config", () => {
     return applyHatchConfig({
       gatewayUrl: server.url.href,
       bearerToken,
-      provider: provider ? { provider } : undefined,
+      provider: provider ? { name: provider } : undefined,
       log: (message) => warnings.push(message),
     });
   }
@@ -83,7 +83,7 @@ describe("hatch-config", () => {
     gatewayUrl: server.url.href,
     bearerToken: "test-token",
     provider: {
-      provider: "openai-compatible",
+      name: "openai-compatible",
       baseUrl: "http://localhost:1234/v1",
       model: "first",
       key: "",
@@ -129,7 +129,7 @@ describe("hatch-config", () => {
   test("uses the selected Ollama model with the built-in endpoint", async () => {
     await applyHatchConfig({
       ...custom,
-      provider: { provider: "ollama", model: "qwen3:4b" },
+      provider: { name: "ollama", model: "qwen3:4b" },
     });
     expect(calls[0]?.body).toEqual({
       name: "ollama-personal",

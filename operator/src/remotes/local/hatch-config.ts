@@ -17,7 +17,7 @@ export async function applyHatchConfig(
 ): Promise<void> {
   const log = options.log ?? console.log;
   if (!options.provider) return;
-  const { provider, model, baseUrl, key } = options.provider;
+  const { name: provider, model, baseUrl, key } = options.provider;
   if (!options.bearerToken) {
     if (model)
       throw new Error(

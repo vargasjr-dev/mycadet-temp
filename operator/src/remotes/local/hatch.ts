@@ -92,7 +92,7 @@ export async function hatchLocal(params: {
   reporter?: LifecycleReporter;
 }): Promise<HatchAssistantResult> {
   const { name, watch = false } = params;
-  const provider = params.provider?.provider;
+  const provider = params.provider?.name;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
   setStartupLogging(params.verbose ?? false);

@@ -8,12 +8,10 @@ import {
   getCloudUpstream,
   parseCadetModel,
 } from "../../providers/cadet-model-routing.js";
-import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
 import { isCodexSubscriptionModel } from "../../providers/openai/codex-models.js";
 import { getObjectProperty, isPlainObject } from "../../util/object.js";
 import {
   DEFAULT_PROFILE_KEYS,
-  DEFAULT_PROFILE_PROVIDERS,
   FALLBACK_PROFILE_BY_KEY,
   isCloudOnlyProfileKey,
   isDefaultProfileKey,
@@ -45,31 +43,12 @@ import { InputModalitiesSchema } from "../input-modalities.js";
  * carries it. The generic config routes follow this open-string schema;
  * dedicated profile routes apply their own provider selection rules.
  */
-const KNOWN_LLM_PROVIDERS = [
-  "anthropic",
-  "openai",
-  "gemini",
-  "ollama",
-  "fireworks",
-  "openrouter",
-  "vercel-ai-gateway",
-  "openai-compatible",
-  "minimax",
-  "atlascloud",
-  "together",
-  "litellm",
-  "opencode",
-  "baseten",
-  "ionet",
-  "poolside",
-  "typesafe",
-  // Routing identities: "cadet" = the cloud route (upstream
-  // derived from the model at dispatch) and the catalog owner of
-  // Cadet-hosted GPU models; "chatgpt" = the subscription route to OpenAI.
-  // Dispatch substitutes a concrete upstream before adapter lookup.
-  "cadet",
-  "chatgpt",
-] as const;
+// ChatGPT is a subscription route to OpenAI, without its own catalog entry.
+function providerIds(entries: typeof PROVIDER_CATALOG) {
+  return [...entries.map(({ id }) => id), "chatgpt"];
+}
+
+const KNOWN_LLM_PROVIDERS = providerIds(PROVIDER_CATALOG);
 
 export const LLMProvider = z.string().min(1).meta({ id: "LLMProvider" });
 export type LLMProvider = z.infer<typeof LLMProvider>;
@@ -81,38 +60,22 @@ export type LLMProvider = z.infer<typeof LLMProvider>;
  * point share one rule.
  */
 export function unknownLlmProviderIssue(provider: string): string | null {
-  return KNOWN_LLM_PROVIDERS.some((candidate: string) => candidate === provider)
+  return KNOWN_LLM_PROVIDERS.includes(provider)
     ? null
     : `Invalid provider "${provider}". Valid providers: ${KNOWN_LLM_PROVIDERS.join(", ")}.`;
 }
 
-/**
- * Local installations can pin their one installed model in llm.default.
- * Other providers resolve the managed profiles from the provider catalog.
- */
-export const DEFAULT_PROVIDER_CHOICES: readonly LLMProvider[] = [
-  ...new Set<LLMProvider>([
-    ...DEFAULT_PROFILE_PROVIDERS,
-    "ollama",
-    "openai-compatible",
-    ...PROVIDER_CATALOG.filter(
-      (entry) =>
-        entry.setupMode === "api-key" &&
-        !PROVIDERS_REQUIRING_BASE_URL_AND_MODELS.has(entry.id) &&
-        entry.defaultModel !== "" &&
-        catalogModelSupportsText(entry.id, entry.defaultModel),
-    )
-      .map((entry) => entry.id)
-      // A catalog provider outside the known provider set cannot be
-      // referenced by any profile, so it cannot back the defaults either.
-      .filter((id): id is LLMProvider =>
-        KNOWN_LLM_PROVIDERS.some((candidate: string) => candidate === id),
-      ),
-  ]),
-];
+/** Only providers capable of a chat response can back the default profiles. */
+export const DefaultProviderSchema = z.enum(
+  providerIds(
+    PROVIDER_CATALOG.filter(({ id, defaultModel }) =>
+      catalogModelSupportsText(id, defaultModel),
+    ),
+  ),
+);
 
 export function isDefaultProviderChoice(value: string): value is LLMProvider {
-  return DEFAULT_PROVIDER_CHOICES.includes(value);
+  return DefaultProviderSchema.options.includes(value);
 }
 
 /**

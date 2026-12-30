@@ -120,19 +120,17 @@ describe("hatchAssistant", () => {
   });
 
   test("the docker arm routes to the leg and maps the entry back", async () => {
-    const result = await hatchAssistant({
+    const params = {
       remote: "docker",
       name: "leg-entry",
-    });
+      provider: { name: "ollama", model: "qwen3:4b" },
+    };
+    const result = await hatchAssistant(params);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.assistant.assistantId).toBe("leg-entry");
     expect(result.ready).toBe(true);
-    expect(hatchDockerMock.mock.calls[0]?.[0]).toMatchObject({
-      name: "leg-entry",
-      watch: undefined,
-      version: undefined,
-    });
+    expect(hatchDockerMock.mock.calls[0]?.[0]).toBe(params);
   });
 
   test("the docker arm passes the leg's structured failure through untouched", async () => {

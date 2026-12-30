@@ -45,7 +45,7 @@ describe("hatchAssistant — the coalesced hatch", () => {
       bodies.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true, assistantId: "a-1" });
     }) as typeof fetch;
-    const provider = { provider: "fireworks", key: "fw_test" };
+    const provider = { name: "fireworks", key: "fw_test" };
     const changed = { ...provider, key: "fw_changed" };
     await operations.hatchAssistant({ remote: "local", provider });
     await operations.hatchAssistant({ remote: "local", provider });

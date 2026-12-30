@@ -1,4 +1,4 @@
-import type { HatchOptions } from "@mycadet/operator/contract";
+import type { HatchOptions } from "@mycadet/operator/hatch-contract";
 /**
  * Behavioral tests for the hatching screen's app-native port: the hatch rides
  * the shell's one operator route — POST /v1/assistants/hatch with the funnel's
@@ -164,14 +164,14 @@ describe("hatching screen", () => {
   });
 
   test.each([
-    { provider: "fireworks", key: "fw_test" },
+    { name: "fireworks", key: "fw_test" },
     {
-      provider: "openai-compatible",
+      name: "openai-compatible",
       baseUrl: "http://localhost:1234/v1",
       model: "local-one",
       key: "",
     },
-    { provider: "ollama", model: "qwen3:4b", key: "" },
+    { name: "ollama", model: "qwen3:4b", key: "" },
   ])(
     "forwards the whole staged provider and clears it on success",
     async (pending) => {
@@ -189,7 +189,7 @@ describe("hatching screen", () => {
   );
 
   test("retains staged provider settings when hatch fails", async () => {
-    const pending = JSON.stringify({ provider: "fireworks", key: "fw_test" });
+    const pending = JSON.stringify({ name: "fireworks", key: "fw_test" });
     sessionStorage.setItem("onboarding.providerKey", pending);
     hatchAssistantMock.mockImplementationOnce(async () => ({
       ok: false,

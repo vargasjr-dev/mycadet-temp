@@ -17,7 +17,7 @@ import {
   saveRawConfig,
 } from "./loader.js";
 import {
-  DEFAULT_PROVIDER_CHOICES,
+  DefaultProviderSchema,
   type DefaultProviderConfig,
 } from "./schemas/llm.js";
 
@@ -42,7 +42,7 @@ const StoredDefaultBlobSchema = z
  * column.
  */
 export const DefaultProviderSelectionSchema = z.object({
-  provider: z.enum(DEFAULT_PROVIDER_CHOICES),
+  provider: DefaultProviderSchema,
   connectionName: z.string().min(1).optional(),
 });
 

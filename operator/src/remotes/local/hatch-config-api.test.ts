@@ -185,7 +185,7 @@ describe("hatchLocal's config API handoff", () => {
   test("the picked provider rides the config API as llm.default", async () => {
     const result = await hatchLocal({
       name: "config-api-probe",
-      provider: { provider: "fireworks", key: "fw_test" },
+      provider: { name: "fireworks", key: "fw_test" },
       reporter: {
         progress: () => {},
         log: () => {},
@@ -199,7 +199,7 @@ describe("hatchLocal's config API handoff", () => {
     expect(capturedApply?.bearerToken).toBe("test-token");
     expect(capturedApply?.gatewayUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(capturedApply?.provider).toEqual({
-      provider: "fireworks",
+      name: "fireworks",
       key: "fw_test",
     });
   });

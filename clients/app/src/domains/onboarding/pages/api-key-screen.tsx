@@ -1,4 +1,4 @@
-import { HatchProviderSchema } from "@mycadet/operator/contract";
+import { HatchProviderSchema } from "@mycadet/operator/hatch-contract";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -46,7 +46,7 @@ export function ApiKeyScreen() {
   const pendingProviderKey = peekPendingProviderKey();
 
   const initialProvider =
-    onboardingProvider(pendingProviderKey?.provider ?? "") ??
+    onboardingProvider(pendingProviderKey?.name ?? "") ??
     DEFAULT_ONBOARDING_PROVIDER;
   const [provider, setProvider] = useState<OnboardingProviderId>(
     () => initialProvider.id,
@@ -68,7 +68,7 @@ export function ApiKeyScreen() {
   const isOpenAICompatible = provider === "openai-compatible";
   const keyRequired = requiresKey && !isOpenAICompatible;
   const selection = HatchProviderSchema.safeParse({
-    provider,
+    name: provider,
     key: apiKey.trim(),
     ...(requiresModel || isOpenAICompatible ? { model: model.trim() } : {}),
     ...(isOpenAICompatible ? { baseUrl: baseUrl.trim() } : {}),

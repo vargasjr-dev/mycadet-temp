@@ -283,6 +283,8 @@ export interface ProviderCatalogEntry {
   displayName: string;
   models: CatalogModel[];
   defaultModel: string;
+  /** The user's selected model serves every profile on a single-model endpoint. */
+  useConfiguredModel?: boolean;
   apiKeyUrl?: string;
   apiKeyPlaceholder?: string;
   subtitle?: string;
@@ -1146,6 +1148,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   },
   {
     id: "ollama",
+    useConfiguredModel: true,
     displayName: "Ollama",
     models: [
       {
@@ -2819,6 +2822,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   },
   {
     id: "openai-compatible",
+    useConfiguredModel: true,
     displayName: "OpenAI-compatible",
     subtitle:
       "Bring your own OpenAI-compatible endpoint (vLLM, LMStudio, Groq, Together, etc.).",

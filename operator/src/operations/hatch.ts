@@ -103,41 +103,10 @@ async function hatchRemote(
     }
   }
   switch (params.remote) {
-    case "local": {
-      const { name, watch, verbose, version, provider, reporter } = params;
-      return await hatchLocal({
-        name,
-        watch,
-        verbose,
-        version,
-        provider,
-        reporter,
-      });
-    }
-    case "docker": {
-      const {
-        name,
-        watch,
-        sourcePath,
-        netnsContainer,
-        gatewayPort,
-        assistantCaCertPath,
-        version,
-        provider,
-        reporter,
-      } = params;
-      return await hatchDocker({
-        name,
-        watch,
-        sourcePath,
-        netnsContainer,
-        gatewayPort,
-        assistantCaCertPath,
-        version,
-        provider,
-        reporter,
-      });
-    }
+    case "local":
+      return await hatchLocal(params);
+    case "docker":
+      return await hatchDocker(params);
     case "baseten": {
       const { name, verbose, version, reporter } = params;
       return await hatchBaseten({

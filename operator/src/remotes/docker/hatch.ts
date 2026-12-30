@@ -633,7 +633,7 @@ export async function hatchDocker(
   let watch = params.watch ?? false;
   const reporter = params.reporter ?? consoleLifecycleReporter;
   const log = (msg: string) => reporter.log(msg);
-  const provider = params.provider === null ? null : params.provider?.provider;
+  const provider = params.provider === null ? null : params.provider?.name;
   const version = params.version ?? "";
   let instanceName: string | undefined;
   let saved = false;

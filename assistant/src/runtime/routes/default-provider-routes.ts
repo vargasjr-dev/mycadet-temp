@@ -22,7 +22,7 @@ import {
 } from "../../config/default-provider.js";
 import { resolveDefaultConnectionName } from "../../config/default-provider-resolution.js";
 import { getConfigReadOnly } from "../../config/loader.js";
-import { DEFAULT_PROVIDER_CHOICES } from "../../config/schemas/llm.js";
+import { DefaultProviderSchema } from "../../config/schemas/llm.js";
 import { ROUTING_IDENTITY_PROVIDERS } from "../../providers/inference/auth.js";
 import {
   computeConnectionAvailability,
@@ -42,7 +42,7 @@ const availabilitySchema = z.object({
 
 const defaultProviderStatusSchema = z
   .object({
-    provider: z.enum(DEFAULT_PROVIDER_CHOICES).nullable(),
+    provider: DefaultProviderSchema.nullable(),
     /** Explicit connection pin, when the persisted value carries one. */
     connectionName: z.string().optional(),
     /** The connection the default resolves to (explicit pin or convention). */
@@ -86,7 +86,7 @@ async function handlePutDefaultProvider({
   const result = DefaultProviderSelectionSchema.safeParse(body);
   if (!result.success) {
     throw new BadRequestError(
-      `Invalid default provider. "provider" must be one of: ${DEFAULT_PROVIDER_CHOICES.join(
+      `Invalid default provider. "provider" must be one of: ${DefaultProviderSchema.options.join(
         ", ",
       )}; "connectionName" is optional and must be a non-empty string.`,
     );

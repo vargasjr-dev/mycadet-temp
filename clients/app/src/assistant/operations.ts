@@ -18,10 +18,8 @@ import type {
   LocalPairingPollResult,
   LocalPairingStartResult,
 } from "@mycadet/ipc-contract";
-import type {
-  HatchOptions,
-  LockfileWriteResult,
-} from "@mycadet/operator/contract";
+import type { HatchOptions } from "@mycadet/operator/hatch-contract";
+import type { LockfileWriteResult } from "@mycadet/operator/contract";
 import { isPublicBaseUrlRejection } from "@app/utils/pairing-address";
 
 /** Fallback when a host returns no usable message of its own. */

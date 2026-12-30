@@ -1,7 +1,7 @@
 import {
   HatchProviderSchema,
   type HatchProvider,
-} from "@mycadet/operator/contract";
+} from "@mycadet/operator/hatch-contract";
 // Provider settings staged between the API-key screen and hatch. Keep them
 // on failure so a retry can resend; clear them after a successful hatch.
 

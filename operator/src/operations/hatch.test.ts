@@ -322,7 +322,7 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     // carries configValues parses down to the schema's known keys only.
     const params = {
       remote: "local",
-      provider: { provider: "fireworks", key: "fw_test" },
+      provider: { name: "fireworks", key: "fw_test" },
       configValues: {
         "llm.default.model": "accounts/fireworks/models/minimax-m3",
       },
@@ -335,7 +335,7 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     expect(response.status).toBe(200);
     expect(hatchAssistantMock).toHaveBeenCalledWith({
       remote: "local",
-      provider: { provider: "fireworks", key: "fw_test" },
+      provider: { name: "fireworks", key: "fw_test" },
     });
   });
 
@@ -343,7 +343,7 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
     const params = {
       remote: "local",
       provider: {
-        provider: "openai-compatible",
+        name: "openai-compatible",
         key: "",
         baseUrl: "http://localhost:1234/v1",
         model: "first",
@@ -356,7 +356,7 @@ describe("the hatch row — POST /v1/assistants/hatch", () => {
   test("rejects an invalid endpoint selection before creating an assistant", async () => {
     const response = await dispatchAnswered("/v1/assistants/hatch", "POST", {
       provider: {
-        provider: "openai-compatible",
+        name: "openai-compatible",
         model: "one,two",
         baseUrl: "http://localhost:1234/v1",
       },

@@ -1,6 +1,7 @@
 import {
   catalogMaxOutputTokens,
   isModelInCatalog,
+  PROVIDER_CATALOG,
 } from "@mycadet/shared/providers/llm-catalog";
 
 import { getCloudUpstream } from "../providers/cadet-model-routing.js";
@@ -12,13 +13,10 @@ import {
   BACKUP_PROFILE_KEYS,
   type BackupProfileKey,
   DEFAULT_PROFILE_KEYS,
-  DEFAULT_PROFILE_PROVIDERS,
   type DefaultProfileKey,
-  type DefaultProfileProvider,
   FALLBACK_PROFILE_BY_KEY,
   isCloudOnlyProfileKey,
   isDefaultProfileKey,
-  isDefaultProfileProvider,
   JEV_MANAGED_PROFILE_KEY,
 } from "./default-profile-names.js";
 import { resolveDefaultConnectionName } from "./default-provider-resolution.js";
@@ -26,7 +24,7 @@ import { profileSupportsTextGeneration } from "./profile-text-generation.js";
 import {
   backupProfilesResolveUnderDefaultProvider,
   DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS,
-  DEFAULT_PROVIDER_CHOICES,
+  DefaultProviderSchema,
   isDefaultProviderChoice,
   type LLMConfig,
   type LLMDefaultConfig,
@@ -298,8 +296,6 @@ const CHATGPT_PROFILE_IMPLS: ProfileImpls = {
  * non-cadet provider. The concrete model resolves per provider from the
  * `intent` via `resolveModelIntent` at materialization time (falling back to
  * the provider's catalog `defaultModel` when it has no intent table).
- * `provider` is stamped per column for the named matrix columns, and
- * per-request for any other default-capable provider.
  */
 const BYOK_PROFILE_IMPLS: Record<
   DefaultProfileKey,
@@ -345,35 +341,6 @@ const BYOK_PROFILE_IMPLS: Record<
     contextWindow: { maxInputTokens: DEFAULT_CONTEXT_WINDOW_MAX_INPUT_TOKENS },
   },
 };
-
-/**
- * The intent × provider matrix: `PROFILE_IMPLS[key][provider]` is the full
- * implementation of default profile `key` on `provider`.
- */
-function profileImplementations(
-  key: DefaultProfileKey,
-): Record<DefaultProfileProvider, DefaultProfileTemplate> {
-  const byok = BYOK_PROFILE_IMPLS[key];
-  return {
-    anthropic: { ...byok, provider: "anthropic" },
-    openai: { ...byok, provider: "openai" },
-    gemini: { ...byok, provider: "gemini" },
-    fireworks: { ...byok, provider: "fireworks" },
-    openrouter: { ...byok, provider: "openrouter" },
-    chatgpt: CHATGPT_PROFILE_IMPLS[key],
-    cadet: CADET_PROFILE_IMPLS[key],
-  };
-}
-
-export const PROFILE_IMPLS = {
-  balanced: profileImplementations("balanced"),
-  "quality-optimized": profileImplementations("quality-optimized"),
-  "cost-optimized": profileImplementations("cost-optimized"),
-  "latency-optimized": profileImplementations("latency-optimized"),
-} satisfies Record<
-  DefaultProfileKey,
-  Record<DefaultProfileProvider, DefaultProfileTemplate>
->;
 
 /**
  * The cloud Jev profile: TypeSafe's System One decision model through the
@@ -459,39 +426,24 @@ export function materializeProfile(
   };
 }
 
-// ── Consistency validation ───────────────────────────────────────────
-// Eagerly verify every implementation at module-load time (mirroring
-// `PROVIDER_MODEL_INTENTS`' own check): exactly one of `intent`/`model` is
-// set, and every pinned model id exists in PROVIDER_CATALOG for its
-// underlying provider — catching drift when a model is renamed or removed.
-for (const key of DEFAULT_PROFILE_KEYS) {
-  for (const provider of DEFAULT_PROFILE_PROVIDERS) {
-    const impl = PROFILE_IMPLS[key][provider];
-    if ((impl.model == null) === (impl.intent == null)) {
+// Validate the same implementations used for dispatch. Custom endpoints
+// declare their model IDs on the connection, outside the static catalog.
+for (const provider of DefaultProviderSchema.options) {
+  const entry = PROVIDER_CATALOG.find((p) => p.id === provider);
+  for (const key of DEFAULT_PROFILE_KEYS) {
+    const impl = defaultProfileImplForProvider(key, provider);
+    const { model } = materializeProfile(impl, provider);
+    const routable =
+      model &&
+      (provider === "cadet"
+        ? getCloudUpstream(model) !== null
+        : provider === "chatgpt"
+          ? isCodexSubscriptionModel(model)
+          : entry?.models.length === 0 || isModelInCatalog(provider, model));
+    if (!routable) {
       throw new Error(
-        `PROFILE_IMPLS[${key}][${provider}] must set exactly one of \`intent\` or \`model\`.`,
+        `Invalid model "${model}" for ${provider} profile "${key}".`,
       );
-    }
-    if (ROUTING_IDENTITY_PROVIDERS.has(impl.provider) && impl.model == null) {
-      throw new Error(
-        `PROFILE_IMPLS[${key}][${provider}] must pin a \`model\`: routing ` +
-          `identities have no intent table, and the model selects the route.`,
-      );
-    }
-    if (impl.model != null) {
-      const routable =
-        impl.provider === "cadet"
-          ? getCloudUpstream(impl.model) !== null
-          : impl.provider === "chatgpt"
-            ? isCodexSubscriptionModel(impl.model)
-            : isModelInCatalog(impl.provider, impl.model);
-      if (!routable) {
-        throw new Error(
-          `PROFILE_IMPLS[${key}][${provider}] references model "${impl.model}" ` +
-            `which is not ${impl.provider === "cadet" ? "served by any cloud upstream" : impl.provider === "chatgpt" ? "in CODEX_SUBSCRIPTION_MODEL_IDS" : `in PROVIDER_CATALOG for provider "${impl.provider}"`}. ` +
-            `Update model-catalog.ts or default-profile-catalog.ts.`,
-        );
-      }
     }
   }
 }
@@ -523,32 +475,10 @@ if (getCloudUpstream(JEV_MANAGED_PROFILE_TEMPLATE.model ?? "") !== "typesafe") {
   );
 }
 
-// Provider choices without a named column materialize from the shared BYOK
-// templates; verify each one's resolved model lands in the catalog.
-for (const provider of DEFAULT_PROVIDER_CHOICES) {
-  // A custom endpoint advertises its own model IDs outside the catalog.
-  if (isDefaultProfileProvider(provider) || provider === "openai-compatible") {
-    continue;
-  }
-  for (const key of DEFAULT_PROFILE_KEYS) {
-    const { model } = materializeProfile(
-      { ...BYOK_PROFILE_IMPLS[key], provider },
-      provider,
-    );
-    if (model == null || !isModelInCatalog(provider, model)) {
-      throw new Error(
-        `Default provider choice "${provider}" cannot materialize "${key}": ` +
-          `resolved model "${model ?? ""}" is not in PROVIDER_CATALOG. ` +
-          `Update model-catalog.ts or model-intents.ts.`,
-      );
-    }
-  }
-}
-
 function buildDefaultProfileEntries(): Record<string, ProfileEntry> {
   const entries: Record<string, ProfileEntry> = {};
   for (const key of DEFAULT_PROFILE_KEYS) {
-    const impl = PROFILE_IMPLS[key].cadet;
+    const impl = CADET_PROFILE_IMPLS[key];
     entries[key] = materializeProfile(impl, impl.provider);
   }
   for (const key of BACKUP_PROFILE_KEYS) {
@@ -658,24 +588,7 @@ function resolveAgainstBody(
   return merged;
 }
 
-/**
- * Like `getEffectiveProfile`, but a default profile key's code-owned body
- * comes from the default provider's implementation of the intent × provider
- * matrix instead of always the `cadet` column. A blob with no usable
- * `default.provider` and every non-matrix name fall back to
- * `getEffectiveProfile`'s behavior.
- *
- * Non-obvious rules:
- *
- * - The `cadet` column stamps `provider: "cadet"` with no connection —
- *   dispatch derives the upstream from the model per-request. The `chatgpt`
- *   column likewise stamps its routing identity with no connection;
- *   dispatch resolves the canonical subscription row per-request.
- * - A default provider without a named matrix column materializes from the
- *   shared `BYOK_PROFILE_IMPLS` templates, with `resolveModelIntent`
- *   falling back to the provider's catalog `defaultModel`.
- * Default profile content is code-owned whichever provider implements it.
- */
+/** Resolve managed settings for the selected provider before applying workspace overrides. */
 export function resolveDefaultProfileForProvider(
   workspaceProfiles: Record<string, ProfileEntry> | undefined,
   name: string,
@@ -688,25 +601,20 @@ export function resolveDefaultProfileForProvider(
   );
 }
 
-/**
- * The implementation of default profile `key` on `provider`: the named matrix
- * column when the provider has one, the shared BYOK template otherwise.
- */
 function defaultProfileImplForProvider(
   key: DefaultProfileKey,
-  provider: NonNullable<ProfileEntry["provider"]>,
+  provider: string,
   model?: string,
 ): DefaultProfileTemplate {
-  // A local server may only serve one model. Keep each managed profile's
-  // budget and reasoning settings while routing all of them to that model.
-  if (provider === "openai-compatible" || (provider === "ollama" && model)) {
-    const { intent: _intent, ...settings } = BYOK_PROFILE_IMPLS[key];
+  if (provider === "cadet") return CADET_PROFILE_IMPLS[key];
+  if (provider === "chatgpt") return CHATGPT_PROFILE_IMPLS[key];
+
+  const entry = PROVIDER_CATALOG.find((p) => p.id === provider);
+  const { intent, ...settings } = BYOK_PROFILE_IMPLS[key];
+  if (entry?.useConfiguredModel && (model || !entry.defaultModel)) {
     return { ...settings, provider, model: model ?? "local-model" };
   }
-  if (!isDefaultProfileProvider(provider)) {
-    return { ...BYOK_PROFILE_IMPLS[key], provider };
-  }
-  return PROFILE_IMPLS[key][provider];
+  return { ...settings, provider, intent };
 }
 
 /**
