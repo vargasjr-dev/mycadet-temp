@@ -2085,11 +2085,9 @@ jobs:
       tolerate_failure: true
 
   release-android:
-    # build-chrome-extension is offline (its own if: false marker); needs on
-    # a skipped job would silently skip the whole android release.
-    needs: [extract-version]
-    # Canary: a failed android leg (e.g. missing Play publisher secrets on
-    # the environment) must not red the release.
+    # The published GitHub release determines the Android version code.
+    needs: [extract-version, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     permissions:
       contents: read
       id-token: write

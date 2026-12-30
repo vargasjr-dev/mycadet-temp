@@ -623,6 +623,13 @@ environment variables:
 | `CADET_ANDROID_KEY_PASSWORD`      | Upload key password                                  |
 | `CADET_ANDROID_REQUIRE_SIGNING`   | Set to `true` to reject an unsigned bundle           |
 
+Android assigns version codes in GitHub publication order, separately for
+dev and production. Code 1 corresponds to `v0.14.2-dev.202612301457.cb0c676`
+for dev and `v0.14.2` for production. Each subsequent published release in
+that channel adds one. Keep published releases in place to preserve the count.
+Retrying the same tag reuses its code, so publish a new release if Play has
+already accepted that code.
+
 Local debug builds and CI do not need signing credentials. A release build is
 unsigned when no signing input is supplied. Supplying only part of the signing
 set fails during Gradle configuration so a release cannot silently use the
