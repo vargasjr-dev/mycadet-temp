@@ -10,6 +10,7 @@ import { surrogateSafeWindow } from "../../../util/unicode.js";
 import { isAbortLikeError } from "../abort.js";
 import { applyEdit } from "./edit-engine.js";
 import {
+  fileChanged,
   type FsError,
   ioError,
   matchAmbiguous,
@@ -20,6 +21,12 @@ import {
   pathNotAbsolute,
   sizeLimitExceeded,
 } from "./errors.js";
+import {
+  fileVersionOf,
+  isSameFileVersion,
+  lastSeenFileVersion,
+  rememberFileVersion,
+} from "./file-versions.js";
 import type { PathFailureReason, PathResult } from "./path-policy.js";
 import { checkContentSize, checkFileSizeOnDisk } from "./size-guard.js";
 import type {
@@ -115,13 +122,63 @@ function truncationNotice(
   return `\n\n[Truncated: characters ${start}-${end} of ${totalChars}. Read on with start_index=${end}.]`;
 }
 
+export interface FileSystemOpsOptions {
+  sizeLimit?: number;
+  /**
+   * The conversation whose view of files to keep. With it, reads and writes
+   * record the version they saw, and a write or edit refuses a file that
+   * changed since (see `file-versions.ts`). Without it nothing is tracked.
+   */
+  conversationId?: string;
+}
+
 export class FileSystemOps {
   private policy: PathPolicy;
   private sizeLimit: number | undefined;
+  private conversationId: string | undefined;
 
-  constructor(policy: PathPolicy, options?: { sizeLimit?: number }) {
+  constructor(policy: PathPolicy, options?: FileSystemOpsOptions) {
     this.policy = policy;
     this.sizeLimit = options?.sizeLimit;
+    this.conversationId = options?.conversationId;
+  }
+
+  /** Record the version of `filePath` on disk now as the one this conversation saw. */
+  private async rememberVersion(filePath: string): Promise<void> {
+    if (this.conversationId === undefined) {
+      return;
+    }
+    try {
+      rememberFileVersion(
+        this.conversationId,
+        filePath,
+        fileVersionOf(await stat(filePath)),
+      );
+    } catch {
+      // A file that vanished right after the operation has no version to keep.
+    }
+  }
+
+  /**
+   * Whether `filePath` changed since this conversation last saw it. A file it
+   * never saw, or one that no longer exists, has not.
+   */
+  private async changedSinceSeen(filePath: string): Promise<boolean> {
+    if (this.conversationId === undefined) {
+      return false;
+    }
+    const seenVersion = lastSeenFileVersion(this.conversationId, filePath);
+    if (seenVersion === undefined) {
+      return false;
+    }
+    try {
+      return !isSameFileVersion(
+        seenVersion,
+        fileVersionOf(await stat(filePath)),
+      );
+    } catch {
+      return false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -154,6 +211,7 @@ export class FileSystemOps {
 
     try {
       const raw = await readFile(filePath, "utf-8");
+      await this.rememberVersion(filePath);
 
       // A ceiling, not just a default: an uncapped `max_chars` would put an
       // arbitrarily large file inline in a single result.
@@ -211,6 +269,10 @@ export class FileSystemOps {
         input.signal?.throwIfAborted();
         ensureDir(dirname(filePath));
 
+        if (await this.changedSinceSeen(filePath)) {
+          return { ok: false, error: fileChanged(filePath) };
+        }
+
         let oldContent = "";
         const isNewFile = !existsSync(filePath);
         if (!isNewFile) {
@@ -223,6 +285,7 @@ export class FileSystemOps {
 
         input.signal?.throwIfAborted();
         await writeFile(filePath, input.content);
+        await this.rememberVersion(filePath);
 
         return {
           ok: true,
@@ -271,6 +334,10 @@ export class FileSystemOps {
         // Fall through - the read below will surface NOT_FOUND.
       }
 
+      if (await this.changedSinceSeen(filePath)) {
+        return { ok: false, error: fileChanged(filePath) };
+      }
+
       let content: string;
       try {
         content = await readFile(filePath, "utf-8");
@@ -312,6 +379,7 @@ export class FileSystemOps {
 
       try {
         await writeFile(filePath, result.updatedContent);
+        await this.rememberVersion(filePath);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return { ok: false, error: ioError(filePath, msg) };

@@ -85,8 +85,10 @@ export const fileEditTool = {
 
     const replaceAll = parsed.data.replace_all === true;
 
-    const ops = new FileSystemOps((path, opts) =>
-      sandboxPolicyWithHostFallback(path, context.workingDir, opts),
+    const ops = new FileSystemOps(
+      (path, opts) =>
+        sandboxPolicyWithHostFallback(path, context.workingDir, opts),
+      { conversationId: context.conversationId },
     );
 
     throwIfCancelled(context);

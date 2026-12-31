@@ -161,7 +161,9 @@ export const hostFileEditTool = {
       );
     }
 
-    const ops = new FileSystemOps(hostPolicy);
+    const ops = new FileSystemOps(hostPolicy, {
+      conversationId: context.conversationId,
+    });
 
     const result = await ops.editFileSafe({
       path: rawPath,

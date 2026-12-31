@@ -134,7 +134,9 @@ export const hostFileWriteTool = {
       );
     }
 
-    const ops = new FileSystemOps(hostPolicy);
+    const ops = new FileSystemOps(hostPolicy, {
+      conversationId: context.conversationId,
+    });
 
     const result = await ops.writeFileSafe({
       path: rawPath,

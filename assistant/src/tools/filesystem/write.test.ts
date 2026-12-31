@@ -98,6 +98,26 @@ function makeTempDir(): string {
 }
 
 describe("file_write tool (sandbox)", () => {
+  test("refuses to overwrite a change made since its last write, and says to read again", async () => {
+    const dir = makeTempDir();
+    const filePath = join(dir, "plan.md");
+    const context = makeContext(dir);
+    await fileWriteTool.execute(
+      { path: "plan.md", content: "draft one" },
+      context,
+    );
+    writeFileSync(filePath, "the guardian's edits");
+
+    const result = await fileWriteTool.execute(
+      { path: "plan.md", content: "draft two" },
+      context,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("has changed since you last read");
+    expect(readFileSync(filePath, "utf-8")).toBe("the guardian's edits");
+  });
+
   test("creates a new file", async () => {
     const dir = makeTempDir();
 

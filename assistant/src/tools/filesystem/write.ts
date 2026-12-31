@@ -125,8 +125,10 @@ export const fileWriteTool = {
       }
     }
 
-    const ops = new FileSystemOps((path, opts) =>
-      sandboxPolicyWithHostFallback(path, context.workingDir, opts),
+    const ops = new FileSystemOps(
+      (path, opts) =>
+        sandboxPolicyWithHostFallback(path, context.workingDir, opts),
+      { conversationId: context.conversationId },
     );
 
     throwIfCancelled(context);

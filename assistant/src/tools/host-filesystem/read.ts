@@ -189,7 +189,9 @@ export const hostFileReadTool = {
       return { content: legacyArgs, isError: true };
     }
 
-    const ops = new FileSystemOps(hostPolicy);
+    const ops = new FileSystemOps(hostPolicy, {
+      conversationId: context.conversationId,
+    });
 
     const result = await ops.readFileSafe({
       path: rawPath,

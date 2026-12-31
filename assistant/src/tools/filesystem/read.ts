@@ -115,8 +115,9 @@ export const fileReadTool = {
       return { content: legacyArgs, isError: true };
     }
 
-    const ops = new FileSystemOps((path, opts) =>
-      sandboxReadPolicy(path, context.workingDir, opts),
+    const ops = new FileSystemOps(
+      (path, opts) => sandboxReadPolicy(path, context.workingDir, opts),
+      { conversationId: context.conversationId },
     );
 
     const result = await ops.readFileSafe({

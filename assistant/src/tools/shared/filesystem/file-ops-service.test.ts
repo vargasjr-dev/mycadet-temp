@@ -6,6 +6,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1274,5 +1275,177 @@ describe("FileSystemOps custom size limit", () => {
 
     const result = await ops.readFileSafe({ path: "file.txt" });
     expect(result.ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Changes made since the conversation last saw a file
+// ---------------------------------------------------------------------------
+
+describe("FileSystemOps refuses to write over changes it has not seen", () => {
+  let conversation = 0;
+  function opsFor(dir: string, conversationId = `conv-${++conversation}`) {
+    return new FileSystemOps(sandboxPolicyFor(dir), { conversationId });
+  }
+
+  test("a write after someone else changed the file is refused and leaves their change", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "notes.md");
+    writeFileSync(file, "first draft\n");
+    const ops = opsFor(dir);
+    expect((await ops.readFileSafe({ path: "notes.md" })).ok).toBe(true);
+
+    writeFileSync(file, "the guardian's rewrite\n");
+
+    const result = await ops.writeFileSafe({
+      path: "notes.md",
+      content: "assistant overwrite\n",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("FILE_CHANGED");
+      expect(result.error.message).toContain("Read it again");
+    }
+    expect(readFileSync(file, "utf-8")).toBe("the guardian's rewrite\n");
+  });
+
+  test("an edit after someone else changed the file is refused", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "notes.md");
+    writeFileSync(file, "alpha beta\n");
+    const ops = opsFor(dir);
+    await ops.readFileSafe({ path: "notes.md" });
+
+    writeFileSync(file, "alpha beta gamma\n");
+
+    const result = await ops.editFileSafe({
+      path: "notes.md",
+      oldString: "alpha",
+      newString: "omega",
+      replaceAll: false,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("FILE_CHANGED");
+    }
+    expect(readFileSync(file, "utf-8")).toBe("alpha beta gamma\n");
+  });
+
+  test("a change that keeps the size is still caught by its time", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "same-size.txt");
+    writeFileSync(file, "aaaa");
+    const ops = opsFor(dir);
+    await ops.readFileSafe({ path: "same-size.txt" });
+
+    writeFileSync(file, "bbbb");
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(file, later, later);
+
+    const result = await ops.writeFileSafe({
+      path: "same-size.txt",
+      content: "cccc",
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  test("reading the file again lets the write through", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "notes.md");
+    writeFileSync(file, "v1\n");
+    const ops = opsFor(dir);
+    await ops.readFileSafe({ path: "notes.md" });
+    writeFileSync(file, "v2 from elsewhere\n");
+
+    await ops.readFileSafe({ path: "notes.md" });
+    const result = await ops.writeFileSafe({
+      path: "notes.md",
+      content: "v3\n",
+    });
+    expect(result.ok).toBe(true);
+    expect(readFileSync(file, "utf-8")).toBe("v3\n");
+  });
+
+  test("its own writes and edits in a row are never refused", async () => {
+    const dir = makeTempDir();
+    const ops = opsFor(dir);
+    expect(
+      (await ops.writeFileSafe({ path: "a.txt", content: "one two\n" })).ok,
+    ).toBe(true);
+    expect(
+      (
+        await ops.editFileSafe({
+          path: "a.txt",
+          oldString: "one",
+          newString: "uno",
+          replaceAll: false,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await ops.editFileSafe({
+          path: "a.txt",
+          oldString: "two",
+          newString: "dos",
+          replaceAll: false,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(
+      (await ops.writeFileSafe({ path: "a.txt", content: "final\n" })).ok,
+    ).toBe(true);
+  });
+
+  test("a file this conversation never saw is not blocked", async () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "existing.txt"), "old\n");
+    const result = await opsFor(dir).writeFileSafe({
+      path: "existing.txt",
+      content: "new\n",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test("what one conversation saw does not block another", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "shared.txt");
+    writeFileSync(file, "v1\n");
+    await opsFor(dir, "conv-reader").readFileSafe({ path: "shared.txt" });
+    writeFileSync(file, "v2 longer\n");
+
+    const result = await opsFor(dir, "conv-writer").writeFileSafe({
+      path: "shared.txt",
+      content: "v3\n",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test("a file deleted since it was read can be written again", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "gone.txt");
+    writeFileSync(file, "v1\n");
+    const ops = opsFor(dir);
+    await ops.readFileSafe({ path: "gone.txt" });
+    rmSync(file);
+
+    const result = await ops.writeFileSafe({
+      path: "gone.txt",
+      content: "v2\n",
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  test("without a conversation nothing is tracked", async () => {
+    const dir = makeTempDir();
+    const file = join(dir, "free.txt");
+    writeFileSync(file, "v1\n");
+    const ops = new FileSystemOps(sandboxPolicyFor(dir));
+    await ops.readFileSafe({ path: "free.txt" });
+    writeFileSync(file, "v2 elsewhere\n");
+
+    expect(
+      (await ops.writeFileSafe({ path: "free.txt", content: "v3\n" })).ok,
+    ).toBe(true);
   });
 });
