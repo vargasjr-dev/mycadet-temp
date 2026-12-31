@@ -10,17 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { bootstrapPlugins } from "../daemon/external-plugins-bootstrap.js";
 import { _inspectHookCacheForTests } from "../hooks/hook-loader.js";
 import { getUserHooksFor } from "../hooks/registry.js";
@@ -142,9 +136,7 @@ async function publishAndDispatch(): Promise<void> {
 
 // ─── User plugins (mtime-cache lifecycle) ────────────────────────────────────
 
-beforeAll(() => {
-  process.env.CADET_WORKSPACE_DIR = ROOT;
-});
+useSuiteEnv("CADET_WORKSPACE_DIR", ROOT);
 
 beforeEach(() => {
   ensurePluginsDir();

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
+import { preserveTestEnv } from "../../__tests__/helpers/test-env.js";
 import {
   disablePlugin,
   enablePlugin,
@@ -22,6 +23,7 @@ import {
 const TMP_WS_DIR = join(tmpdir(), `toggle-plugin-test-${process.pid}`);
 const TMP_PLUGINS_DIR = join(TMP_WS_DIR, "plugins");
 
+preserveTestEnv("CADET_WORKSPACE_DIR");
 beforeEach(() => {
   rmSync(TMP_WS_DIR, { recursive: true, force: true });
   mkdirSync(TMP_PLUGINS_DIR, { recursive: true });
@@ -30,7 +32,6 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(TMP_WS_DIR, { recursive: true, force: true });
-  delete process.env.CADET_WORKSPACE_DIR;
 });
 
 describe("disablePlugin", () => {

@@ -12,10 +12,10 @@ import {
   test,
 } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { credentialKey } from "@mycadet/credential-storage";
 import { eq } from "drizzle-orm";
 
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import * as conversationStore from "../daemon/conversation-store.js";
 import * as scrub from "../daemon/credential-transcript-scrub.js";
 import * as manualToken from "../oauth/manual-token-connection.js";
@@ -26,7 +26,7 @@ import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import { resolveCredential } from "./resolve-credential.js";
 
 // The awaited catalog write needs a live CES record backend.
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
 import * as secureKeys from "../security/secure-keys.js";

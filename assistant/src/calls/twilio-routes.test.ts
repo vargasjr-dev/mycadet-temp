@@ -14,9 +14,9 @@
  */
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import { fetchMock } from "../__tests__/helpers/fetch-mock.js";
 import {
   reseedMemorySecureKeys,
@@ -71,7 +71,7 @@ import {
   handleInternalVoiceWebhook,
 } from "./twilio-routes.js";
 
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 await initializeDb();
 
@@ -230,7 +230,6 @@ describe("twilio webhook routes", () => {
 
   afterAll(async () => {
     await cesRecordBackend.close();
-    await cesSession.stop();
     globalThis.fetch = originalFetch;
     resetDbForTesting();
   });

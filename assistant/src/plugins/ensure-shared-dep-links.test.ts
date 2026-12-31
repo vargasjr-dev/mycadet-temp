@@ -15,23 +15,14 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+
+import { preserveTestEnv } from "../__tests__/helpers/test-env.js";
 
 const ZOD_REL_PATH = "node_modules/zod";
 
 describe("ensureSharedDepLinks", () => {
-  // Ensure each test gets a fresh import of the linker, since the module
-  // reads getWorkspaceDir() (backed by CADET_WORKSPACE_DIR) at call time
-  // but the module itself may be cached across tests.
-  let prevWorkspaceDir: string | undefined;
-
-  afterEach(() => {
-    if (prevWorkspaceDir !== undefined) {
-      process.env.CADET_WORKSPACE_DIR = prevWorkspaceDir;
-    } else {
-      delete process.env.CADET_WORKSPACE_DIR;
-    }
-  });
+  preserveTestEnv("CADET_WORKSPACE_DIR");
 
   async function importLinker() {
     // Dynamic import so CADET_WORKSPACE_DIR is read fresh each time.
@@ -47,7 +38,6 @@ describe("ensureSharedDepLinks", () => {
 
   test("symlinks the real zod package into workspace node_modules", async () => {
     const workspaceDir = await mkdtemp(join(tmpdir(), "shared-dep-links-"));
-    prevWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
     process.env.CADET_WORKSPACE_DIR = workspaceDir;
 
     const { ensureSharedDepLinks } = await importLinker();
@@ -65,7 +55,6 @@ describe("ensureSharedDepLinks", () => {
 
   test("a fake user plugin can import and USE zod via the symlink", async () => {
     const workspaceDir = await mkdtemp(join(tmpdir(), "shared-dep-links-"));
-    prevWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
     process.env.CADET_WORKSPACE_DIR = workspaceDir;
 
     const { ensureSharedDepLinks } = await importLinker();
@@ -91,7 +80,6 @@ describe("ensureSharedDepLinks", () => {
 
   test("is idempotent — existing links are not clobbered", async () => {
     const workspaceDir = await mkdtemp(join(tmpdir(), "shared-dep-links-"));
-    prevWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
     process.env.CADET_WORKSPACE_DIR = workspaceDir;
 
     const { ensureSharedDepLinks } = await importLinker();
@@ -111,7 +99,6 @@ describe("ensureSharedDepLinks", () => {
     const realPkg = JSON.stringify({ name: "zod", version: "9.9.9" });
     await writeFile(join(realDir, "package.json"), realPkg);
 
-    prevWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
     process.env.CADET_WORKSPACE_DIR = workspaceDir;
 
     const { ensureSharedDepLinks } = await importLinker();

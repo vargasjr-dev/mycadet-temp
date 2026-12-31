@@ -7,8 +7,9 @@
  * module adds: which plugin the route belongs to, the path it composes, the
  * registration type it derives, and what it refuses.
  */
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { AssistantConfigSchema } from "../config/schema.js";
 
 const loader = await import("../config/loader.js");
@@ -18,9 +19,7 @@ const { runInPluginContext } =
   await import("../plugins/plugin-execution-context.js");
 
 describe("resolveWebhookUrl", () => {
-  afterEach(() => {
-    delete process.env.IS_CLOUD;
-  });
+  useTestEnv("IS_CLOUD");
   test("composes the plugin's namespaced path and delegates the tier choice", async () => {
     const spy = spyOn(registration, "resolveCallbackUrl").mockResolvedValue(
       "https://callbacks.mycadet.ai/abc/webhooks/plugins/imessage/events-photon",

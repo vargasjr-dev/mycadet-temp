@@ -10,10 +10,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 
 const WORKSPACE_DIR = mkdtempSync(join(tmpdir(), "skill-md-mtime-refresh-"));
-process.env.CADET_WORKSPACE_DIR = WORKSPACE_DIR;
+useSuiteEnv("CADET_WORKSPACE_DIR", WORKSPACE_DIR);
 
 const {
   _resetSkillMdMtimeStateForTests,

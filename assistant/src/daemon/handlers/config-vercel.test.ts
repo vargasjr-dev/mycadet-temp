@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import {
   reseedMemorySecureKeys,
   useMemorySecureKeys,
@@ -21,11 +20,10 @@ import {
 
 const secureKeyStore = useMemorySecureKeys();
 
-const session = startTestCesRecordServer();
+const session = useCesRecordServer();
 afterAll(async () => {
   _resetCredentialMetadataCacheForTests();
   await cesRecordBackend.close();
-  await session.stop();
 });
 function metadata() {
   return getCredentialMetadata("vercel", "api_token");

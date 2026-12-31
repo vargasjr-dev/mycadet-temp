@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { useTestEnv } from "../../../__tests__/helpers/test-env.js";
 import { getBundledSkillsDir } from "../../../config/skills.js";
 import {
   getBundledSkillsRoot,
@@ -215,9 +216,7 @@ describe("sandboxPolicy", () => {
 // ---------------------------------------------------------------------------
 
 describe("sandboxPolicyWithHostFallback", () => {
-  afterEach(() => {
-    delete process.env.IS_CONTAINERIZED;
-  });
+  useTestEnv("IS_CONTAINERIZED");
 
   test("matches sandboxPolicy for in-bounds paths", () => {
     const boundary = makeTempDir();
@@ -316,9 +315,7 @@ describe("sandboxPolicyWithHostFallback", () => {
 // ---------------------------------------------------------------------------
 
 describe("sandboxReadPolicy", () => {
-  afterEach(() => {
-    delete process.env.IS_CONTAINERIZED;
-  });
+  useTestEnv("IS_CONTAINERIZED");
 
   test("matches sandboxPolicy for in-bounds paths", () => {
     const boundary = makeTempDir();

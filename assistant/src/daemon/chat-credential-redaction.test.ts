@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import {
   OPENAI_PROJECT_KEY_REDACTION_MARKER,
@@ -28,11 +28,10 @@ import {
   resolveRevealCandidates,
 } from "./chat-credential-redaction.js";
 
-const session = startTestCesRecordServer();
+useCesRecordServer();
 afterAll(async () => {
   _resetCredentialMetadataCacheForTests();
   await cesRecordBackend.close();
-  await session.stop();
 });
 /**
  * Tests for the chat-persist sentinel redaction path (LUM-2768).

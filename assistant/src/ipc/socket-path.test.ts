@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { ensureSocketPathFree } from "./socket-cleanup.js";
 import { resolveIpcSocketPath } from "./socket-path.js";
 
@@ -12,6 +13,7 @@ const WS_DIR = join(tmpdir(), "cadet-workspace-test");
 let savedWorkspaceDir: string | undefined;
 let savedGatewayIpcSocketDir: string | undefined;
 
+useTestEnv("EXAMPLE_SERVICE_IPC_SOCKET_DIR");
 beforeEach(() => {
   savedWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   savedGatewayIpcSocketDir = process.env.GATEWAY_IPC_SOCKET_DIR;
@@ -84,8 +86,6 @@ describe("resolveIpcSocketPath", () => {
 
     expect(resolved.source).toBe("env-override");
     expect(resolved.path).toBe("/run/example-ipc/example-service.sock");
-
-    delete process.env.EXAMPLE_SERVICE_IPC_SOCKET_DIR;
   });
 
   test.skipIf(process.platform !== "win32")(

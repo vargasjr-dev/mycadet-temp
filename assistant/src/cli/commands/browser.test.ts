@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Command } from "commander";
 
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { BROWSER_OPERATION_META } from "../../browser/operation-meta.js";
 import { BROWSER_OPERATIONS } from "../../browser/types.js";
@@ -85,6 +86,7 @@ async function runCommand(
 // Setup
 // ---------------------------------------------------------------------------
 
+useTestEnv("__CONVERSATION_ID", "__SKILL_CONTEXT_JSON");
 beforeEach(() => {
   ipc.on(/^browser_(execute|tabs)$/, () => mockIpcResult);
   mockIpcResult = {
@@ -92,8 +94,6 @@ beforeEach(() => {
     result: { content: "ok", isError: false },
   };
   process.exitCode = 0;
-  delete process.env.__CONVERSATION_ID;
-  delete process.env.__SKILL_CONTEXT_JSON;
 });
 
 // ---------------------------------------------------------------------------

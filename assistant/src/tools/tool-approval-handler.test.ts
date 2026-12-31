@@ -4,6 +4,7 @@ import {
   recordedSignals,
 } from "../__tests__/helpers/notifications.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
+import { saveEnv, useTestEnv } from "../__tests__/helpers/test-env.js";
 useMemorySecureKeys();
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -679,6 +680,7 @@ describe("sensitiveToolReach", () => {
       ).toBe("none");
       // Containerized installs keep the hard execution boundary, so the
       // escape never executes and does not need the floor.
+      const restoreEnv = saveEnv("IS_CONTAINERIZED");
       process.env.IS_CONTAINERIZED = "true";
       try {
         expect(
@@ -690,7 +692,7 @@ describe("sensitiveToolReach", () => {
           ),
         ).toBe("none");
       } finally {
-        delete process.env.IS_CONTAINERIZED;
+        restoreEnv();
       }
     } finally {
       rmSync(workingDir, { recursive: true, force: true });
@@ -1521,7 +1523,9 @@ describe("buildInactiveToolMessage", () => {
 });
 
 describe("Guardian approval integration", () => {
+  useTestEnv("GATEWAY_INTERNAL_URL");
   beforeEach(() => {
+    process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
     mockHttp().on("POST", "http://localhost:3000/reply", ({ url, body }) => {
       deliveredReplies.push({
         url,
@@ -1566,8 +1570,6 @@ describe("Guardian approval integration", () => {
   }> = [];
   let failDeliveryWhen: ((payload: Record<string, unknown>) => boolean) | null =
     null;
-
-  process.env.GATEWAY_INTERNAL_URL = "http://localhost:3000";
 
   useVerificationSessionRequests();
   const sim = useGuardianRequests();

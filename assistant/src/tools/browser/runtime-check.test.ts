@@ -2,18 +2,15 @@ import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, test } from "bun:test";
 
-import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import { useSuiteEnv } from "../../__tests__/helpers/test-env.js";
 import { checkBrowserRuntime } from "./runtime-check.js";
-useTestEnv("PLAYWRIGHT_BROWSERS_PATH");
+const browserDir = join(process.env.CADET_WORKSPACE_DIR!, "playwright-test");
+useSuiteEnv("PLAYWRIGHT_BROWSERS_PATH", browserDir);
 let path: string;
 beforeAll(async () => {
-  process.env.PLAYWRIGHT_BROWSERS_PATH = join(
-    process.env.CADET_WORKSPACE_DIR!,
-    "playwright-test",
-  );
   const { chromium } = await import("playwright");
   path = chromium.executablePath();
-  if (!path.startsWith(process.env.PLAYWRIGHT_BROWSERS_PATH + "/")) {
+  if (!path.startsWith(browserDir + "/")) {
     throw new Error("Expected isolated Playwright cache");
   }
 });

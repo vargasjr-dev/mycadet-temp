@@ -12,9 +12,9 @@ import {
   test,
 } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { credentialKey } from "@mycadet/credential-storage";
 
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
 import { cesRecordBackend } from "../security/ces-rpc-record-backend.js";
 import * as secureKeys from "../security/secure-keys.js";
@@ -84,7 +84,7 @@ afterAll(() => {
 
 // The awaited catalog write needs a live CES record backend: serve one over a
 // real socket so seeded credentials persist through the production path.
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 afterEach(async () => {
   cesSession.records.clear();

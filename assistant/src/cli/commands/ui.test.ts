@@ -12,6 +12,7 @@
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 const ipc = useCliRequests();
 import { captureTimeoutDelays } from "../../__tests__/helpers/timeout-delays.js";
@@ -52,9 +53,6 @@ useStdin(() => mockStdinContent);
 
 /** Whether to simulate stdin as a TTY (no piped input). */
 let mockStdinIsTTY: boolean = false;
-
-/** Saved env for restoration. */
-let savedEnv: Record<string, string | undefined> = {};
 
 const { registerUiCommand } = await import("./ui.js");
 
@@ -124,6 +122,7 @@ async function runCommand(
 // Setup
 // ---------------------------------------------------------------------------
 
+useTestEnv("__CONVERSATION_ID", "__SKILL_CONTEXT_JSON");
 beforeEach(() => {
   lastIpcCall = null;
   ipc.on(/.*/, ({ method, params }) => {
@@ -141,24 +140,6 @@ beforeEach(() => {
   mockStdinContent = null;
   mockStdinIsTTY = false;
   process.exitCode = 0;
-
-  // Save and clear env
-  savedEnv = {
-    __SKILL_CONTEXT_JSON: process.env.__SKILL_CONTEXT_JSON,
-  };
-  delete process.env.__SKILL_CONTEXT_JSON;
-});
-
-// Restore env after each test
-import { afterEach } from "bun:test";
-afterEach(() => {
-  for (const [key, value] of Object.entries(savedEnv)) {
-    if (value === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = value;
-    }
-  }
 });
 
 // ---------------------------------------------------------------------------
@@ -1568,7 +1549,6 @@ describe("ui confirm", () => {
 
     test("errors when no conversation ID is available", async () => {
       delete process.env.__SKILL_CONTEXT_JSON;
-      delete process.env.__CONVERSATION_ID;
 
       const { exitCode, stdout } = await runCommand([
         "ui",
@@ -1653,7 +1633,6 @@ describe("ui confirm", () => {
   describe("ui confirm — conversation ID discovery hint", () => {
     test("error message mentions 'assistant conversations list'", async () => {
       delete process.env.__SKILL_CONTEXT_JSON;
-      delete process.env.__CONVERSATION_ID;
 
       const { exitCode, stdout } = await runCommand([
         "ui",

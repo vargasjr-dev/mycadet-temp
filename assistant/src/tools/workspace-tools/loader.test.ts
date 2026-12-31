@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { preserveTestEnv } from "../../__tests__/helpers/test-env.js";
 import {
   __clearRegistryForTesting,
   getCoreToolOverride,
@@ -154,6 +155,7 @@ export default {
 `;
 
 describe("workspace tool loader", () => {
+  preserveTestEnv("CADET_WORKSPACE_DIR");
   beforeEach(() => {
     __clearRegistryForTesting();
     __resetWorkspaceToolCacheForTesting();
@@ -162,7 +164,6 @@ describe("workspace tool loader", () => {
 
   afterAll(() => {
     rmSync(TEST_BASE_DIR, { recursive: true, force: true });
-    delete process.env.CADET_WORKSPACE_DIR;
   });
 
   test("registers a net-new tool from <workspaceDir>/tools/<name>.ts", async () => {

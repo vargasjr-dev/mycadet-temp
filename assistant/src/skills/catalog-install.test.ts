@@ -14,7 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
-process.env.CADET_CLOUD_URL = "https://platform.example.com";
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
+
+useSuiteEnv("CADET_CLOUD_URL", "https://platform.example.com");
 
 import { copyFileSync, mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";

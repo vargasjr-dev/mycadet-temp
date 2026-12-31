@@ -24,6 +24,7 @@ import {
 import type { ClassifyRiskIpcResponse } from "@mycadet/gateway-client";
 import { z } from "zod";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { COMPUTER_USE_TOOL_NAMES } from "../__tests__/test-support/computer-use-skill-harness.js";
 import * as envRegistry from "../config/env-registry.js";
@@ -52,7 +53,7 @@ import * as policy from "./workspace-policy.js";
 const checkerTestDir = process.env.CADET_WORKSPACE_DIR!;
 
 // Point the file-based trust backend at the test temp dir.
-process.env.GATEWAY_SECURITY_DIR = join(checkerTestDir, "protected");
+useSuiteEnv("GATEWAY_SECURITY_DIR", join(checkerTestDir, "protected"));
 
 const requests = useGatewayRequests();
 

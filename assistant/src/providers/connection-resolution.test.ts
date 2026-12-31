@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   clearProviderConnections,
   seedConnection,
 } from "../__tests__/helpers/provider-connections.js";
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
+import { useTestEnv } from "../__tests__/helpers/test-env.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import { credentialKey } from "../security/credential-key.js";
 import { preflightResolvedConfig } from "./connection-resolution.js";
@@ -34,6 +35,7 @@ async function preflightError(
   }
 }
 
+useTestEnv("IS_CLOUD");
 beforeEach(() => {
   secureKeys.clear();
   clearProviderConnections();
@@ -47,11 +49,6 @@ beforeEach(() => {
   });
   secureKeys.set("credential/anthropic/api_key", "sk-ant");
   setAllUnreachable(false);
-  delete process.env.IS_CLOUD;
-});
-
-afterEach(() => {
-  delete process.env.IS_CLOUD;
 });
 
 describe("preflightResolvedConfig", () => {

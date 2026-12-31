@@ -20,6 +20,7 @@ import {
 } from "bun:test";
 
 import { setConfig } from "../../__tests__/helpers/set-config.js";
+import { preserveTestEnv } from "../../__tests__/helpers/test-env.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
 import * as states from "../../config/skill-state.js";
 import type { SkillSummary } from "../../config/skills.js";
@@ -1094,8 +1095,6 @@ describe("skill file endpoints", () => {
     "exit 0",
   ].join("\n");
 
-  let originalPath: string | undefined;
-
   const clawhubCalls = (): string[] => {
     if (!existsSync(shimRecord)) {
       return [];
@@ -1110,7 +1109,7 @@ describe("skill file endpoints", () => {
     writeFileSync(join(shimDir, "npx"), shimScript, { mode: 0o755 });
     process.env.FAKE_NPX_RESPONSE = JSON.stringify(inspectResponse ?? {});
     process.env.FAKE_NPX_RECORD = shimRecord;
-    originalPath = process.env.PATH;
+
     process.env.PATH = `${shimDir}:${process.env.PATH ?? ""}`;
   }
 
@@ -1155,6 +1154,7 @@ describe("skill file endpoints", () => {
     };
   }
 
+  preserveTestEnv("PATH", "FAKE_NPX_RESPONSE", "FAKE_NPX_RECORD");
   beforeEach(() => {
     invalidateCatalogCache();
     _resetFileProvidersForTest();
@@ -1162,12 +1162,6 @@ describe("skill file endpoints", () => {
   });
 
   afterEach(() => {
-    if (originalPath !== undefined) {
-      process.env.PATH = originalPath;
-      originalPath = undefined;
-    }
-    delete process.env.FAKE_NPX_RESPONSE;
-    delete process.env.FAKE_NPX_RECORD;
     rmSync(shimDir, { recursive: true, force: true });
     for (const dir of seededSkillDirs) {
       rmSync(dir, { recursive: true, force: true });

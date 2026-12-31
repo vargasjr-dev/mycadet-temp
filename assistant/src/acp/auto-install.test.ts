@@ -18,6 +18,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
+import { saveEnv } from "../__tests__/helpers/test-env.js";
 import { installExecFileStub } from "./__tests__/helpers/exec-file-stub.js";
 import { installWhichStub } from "./__tests__/helpers/which-stub.js";
 
@@ -88,6 +89,7 @@ describe("ensureAdapterInstalled", () => {
 
   test("runs in a fresh temp dir (NOT the task cwd), token-free env, public registry", async () => {
     // Seed the secrets on the ambient env so we can assert they are stripped.
+    const restoreEnv = saveEnv("CLAUDE_CODE_OAUTH_TOKEN", "GEMINI_API_KEY");
     process.env.CLAUDE_CODE_OAUTH_TOKEN = "should-not-leak";
     process.env.GEMINI_API_KEY = "should-not-leak-either";
     execScripts.set(BUN_ADD_KEY, { stdout: "" });
@@ -95,8 +97,7 @@ describe("ensureAdapterInstalled", () => {
     try {
       await ensureAdapterInstalled("claude-agent-acp");
     } finally {
-      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
-      delete process.env.GEMINI_API_KEY;
+      restoreEnv();
     }
 
     const { cwd, env } = lastInstallOptions();

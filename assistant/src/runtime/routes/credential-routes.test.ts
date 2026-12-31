@@ -1,9 +1,9 @@
 import { afterEach } from "bun:test";
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 import { z } from "zod";
 
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { seedSecret } from "../../__tests__/helpers/conversation-history.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useFaultableSecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
@@ -50,7 +50,7 @@ afterEach(resetReadinessForTest);
 // ---------------------------------------------------------------------------
 
 let transcript: () => string;
-const ces = startTestCesRecordServer();
+const ces = useCesRecordServer();
 afterEach(async () => {
   ces.records.clear();
   ces.failList = false;

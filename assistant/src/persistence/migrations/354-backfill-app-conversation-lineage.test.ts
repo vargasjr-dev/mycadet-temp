@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { preserveTestEnv } from "../../__tests__/helpers/test-env.js";
 import {
   addAppConversationId,
   backfillAppConversationIds,
@@ -77,6 +78,7 @@ function insertConversation(id: string, parentConversationId?: string): void {
 // Setup / teardown
 // ---------------------------------------------------------------------------
 
+preserveTestEnv("CADET_WORKSPACE_DIR");
 beforeEach(() => {
   // Clean database tables between tests
   const db = getDb();

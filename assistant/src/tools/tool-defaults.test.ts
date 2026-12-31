@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { beforeEach } from "bun:test";
 
+import { saveEnv, useTestEnv } from "../__tests__/helpers/test-env.js";
 import { finalizeTool } from "./tool-defaults.js";
 import type { Tool, ToolContext } from "./types.js";
 
@@ -146,6 +147,7 @@ describe("file_edit tool (sandbox)", () => {
 
   test("blocks path traversal escape when containerized", async () => {
     const dir = makeTempDir();
+    const restoreEnv = saveEnv("IS_CONTAINERIZED");
     process.env.IS_CONTAINERIZED = "true";
     try {
       const result = await fileEditTool.execute(
@@ -157,7 +159,7 @@ describe("file_edit tool (sandbox)", () => {
       expect(result.content).toContain("outside the working directory");
       expect(result.content).toContain("host_file_edit");
     } finally {
-      delete process.env.IS_CONTAINERIZED;
+      restoreEnv();
     }
   });
 });
@@ -195,6 +197,7 @@ function makeInstalledSkill(id: string): string {
 }
 
 describe("file_read outside the workspace in a container", () => {
+  useTestEnv("IS_CONTAINERIZED");
   beforeEach(() => {
     // The read allowance only changes behavior where the boundary is hard: on
     // non-containerized installs out-of-workspace reads already fall back to
@@ -204,7 +207,6 @@ describe("file_read outside the workspace in a container", () => {
   });
 
   afterEach(() => {
-    delete process.env.IS_CONTAINERIZED;
     for (const dir of testDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }

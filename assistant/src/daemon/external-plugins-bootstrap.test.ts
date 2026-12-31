@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { HOOKS } from "../plugin-api/constants.js";
 import type { InitContext } from "../plugin-api/types.js";
 import { registerDefaultPlugins } from "../plugins/defaults/index.js";
@@ -60,7 +61,7 @@ const TEST_WORKSPACE_DIR = join(
   tmpdir(),
   `cadet-plugin-bootstrap-test-${process.pid}`,
 );
-process.env.CADET_WORKSPACE_DIR = TEST_WORKSPACE_DIR;
+useSuiteEnv("CADET_WORKSPACE_DIR", TEST_WORKSPACE_DIR);
 
 /**
  * Test helper. Accepts the new `hooks` bag and ALSO legacy top-level

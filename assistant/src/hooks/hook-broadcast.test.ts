@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { isObjectRecord } from "../util/object.js";
 
 // The pipeline's `broadcast` emits through the shared hub. Stub it so tests can
@@ -38,9 +39,9 @@ import { UserPromptSubmitContext } from "./types.js";
 
 // Point the workspace at an empty temp dir so the user-land hook loader finds
 // nothing; only the in-process hooks registered below participate.
-process.env.CADET_WORKSPACE_DIR = join(
-  tmpdir(),
-  `cadet-hook-broadcast-${process.pid}-${Date.now()}`,
+useSuiteEnv(
+  "CADET_WORKSPACE_DIR",
+  join(tmpdir(), `cadet-hook-broadcast-${process.pid}-${Date.now()}`),
 );
 
 function buildPlugin(

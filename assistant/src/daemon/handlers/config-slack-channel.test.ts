@@ -10,8 +10,7 @@ import {
   test,
 } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
+import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
@@ -54,7 +53,7 @@ const metadataPath = join(testDir, "metadata.json");
 const originalFetch = globalThis.fetch;
 
 // The awaited catalog write needs a live CES record backend.
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 afterAll(async () => {
   globalThis.fetch = originalFetch;

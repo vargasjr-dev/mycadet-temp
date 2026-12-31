@@ -18,9 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
-
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
+import { useCesRecordServer } from "../__tests__/helpers/ces-record-server.js";
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { FailedDependencyError } from "../runtime/routes/errors.js";
@@ -131,7 +130,7 @@ function soleInjectionMissWarnFields(): Record<string, unknown> {
 
 // The awaited catalog write needs a live CES record backend: serve one over a
 // real socket so seeded credentials persist through the production path.
-const cesSession = startTestCesRecordServer();
+const cesSession = useCesRecordServer();
 
 afterEach(async () => {
   cesSession.records.clear();

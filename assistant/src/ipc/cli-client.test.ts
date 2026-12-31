@@ -4,6 +4,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { writeMessage } from "@mycadet/ipc-server-utils";
 
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
+import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { ipcError, useCliRequests } from "../__tests__/requests-mock.js";
 import { AssistantIpcServer } from "./assistant-server.js";
 import {
@@ -15,7 +16,7 @@ import {
 
 // Ensure tests use a workspace-based socket path rather than any pre-existing
 // system socket (e.g. stale root-owned /run/assistant-ipc/assistant.sock).
-delete process.env.ASSISTANT_IPC_SOCKET_DIR;
+useSuiteEnv("ASSISTANT_IPC_SOCKET_DIR", undefined);
 
 // ---------------------------------------------------------------------------
 // Fixture routes

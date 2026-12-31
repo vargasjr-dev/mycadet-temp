@@ -22,6 +22,7 @@ import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { preserveTestEnv } from "../../../__tests__/helpers/test-env.js";
 import {
   getMemorySqlite,
   resetDb,
@@ -34,6 +35,7 @@ import {
 
 let testDir: string;
 
+preserveTestEnv("CADET_WORKSPACE_DIR");
 beforeEach(() => {
   testDir = join(
     tmpdir(),

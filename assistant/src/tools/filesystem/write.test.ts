@@ -20,6 +20,7 @@ import {
   test,
 } from "bun:test";
 
+import { saveEnv } from "../../__tests__/helpers/test-env.js";
 import { finalizeTool } from "../tool-defaults.js";
 import type { Tool, ToolContext } from "../types.js";
 
@@ -163,6 +164,7 @@ describe("file_write tool (sandbox)", () => {
 
   test("blocks path traversal escape when containerized", async () => {
     const dir = makeTempDir();
+    const restoreEnv = saveEnv("IS_CONTAINERIZED");
     process.env.IS_CONTAINERIZED = "true";
     try {
       const result = await fileWriteTool.execute(
@@ -174,7 +176,7 @@ describe("file_write tool (sandbox)", () => {
       expect(result.content).toContain("outside the working directory");
       expect(result.content).toContain("host_file_write");
     } finally {
-      delete process.env.IS_CONTAINERIZED;
+      restoreEnv();
     }
   });
 

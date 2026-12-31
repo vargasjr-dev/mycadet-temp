@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import type { FetchLike } from "./fetch-like.js";
 import {
   type GitRunner,
@@ -257,12 +258,12 @@ function sidecarCommit(pluginsDir: string, name: string): string | null {
 let ws: string;
 let pluginsDir: string;
 
+useTestEnv("IS_CLOUD");
 beforeEach(() => {
   ws = mkdtempSync(join(tmpdir(), "upgrade-plugin-"));
   pluginsDir = join(ws, "plugins");
   mkdirSync(pluginsDir, { recursive: true });
   invalidatePluginCatalogCache();
-  delete process.env.IS_CLOUD;
 });
 
 afterEach(() => {
