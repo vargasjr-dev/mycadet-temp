@@ -60,6 +60,7 @@ const WatcherDigestParams = z.object({
 
 const WatcherResponse = z.object({}).passthrough();
 
+// The app only needs summaries. Keep raw provider data on the local CLI.
 const WatcherSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -67,26 +68,14 @@ const WatcherSchema = z.object({
   enabled: z.boolean(),
   pollIntervalMs: z.number(),
   actionPrompt: z.string(),
-  watermark: z.string().nullable(),
-  conversationId: z.string().nullable(),
-  status: z.string(),
-  consecutiveErrors: z.number(),
   lastError: z.string().nullable(),
   lastPollAt: z.number().nullable(),
   nextPollAt: z.number(),
-  configJson: z.string().nullable(),
-  credentialService: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
 });
 
 const WatcherEventSchema = z.object({
   id: z.string(),
-  watcherId: z.string(),
-  externalId: z.string(),
-  eventType: z.string(),
   summary: z.string(),
-  payloadJson: z.string(),
   disposition: z
     .string()
     .describe("pending, silent (processed), notify, escalate or error"),
@@ -94,7 +83,6 @@ const WatcherEventSchema = z.object({
     .string()
     .nullable()
     .describe("What was done with the event, or why processing it failed"),
-  processedAt: z.number().nullable(),
   attempts: z.number().describe("Runs that failed to process the event"),
   retryAt: z
     .number()
@@ -144,25 +132,29 @@ export function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
   });
 }
 
-export function handleWatcherList({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherList({ body = {}, headers }: RouteHandlerArgs) {
   const { watcher_id: watcherId, enabled_only: enabledOnly } = parseBody(
     WatcherListParams,
     body,
   );
 
+  const local = headers?.["x-cadet-principal-type"] === "local";
   if (watcherId) {
     const watcher = getWatcher(watcherId);
     if (!watcher) {
       throw new NotFoundError(`Watcher not found: ${watcherId}`);
     }
     const events = listWatcherEvents({ watcherId, limit: 10 });
-    return { watcher, events };
+    return local
+      ? { watcher, events }
+      : WatcherListResponse.parse({ watcher, events });
   }
 
-  return listWatchers({ enabledOnly });
+  const watchers = listWatchers({ enabledOnly });
+  return local ? watchers : WatcherListResponse.parse(watchers);
 }
 
-export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
   const {
     watcher_id: watcherId,
     name,
@@ -207,7 +199,9 @@ export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
     throw new NotFoundError(`Watcher not found: ${watcherId}`);
   }
 
-  return watcher;
+  return headers?.["x-cadet-principal-type"] === "local"
+    ? watcher
+    : WatcherSchema.parse(watcher);
 }
 
 export function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {

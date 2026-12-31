@@ -35,6 +35,7 @@ import {
   disableWatcher,
   failWatcherPoll,
   getPendingEvents,
+  getWatcher,
   insertWatcherEvent,
   scheduleEventRetry,
   setWatcherConversationId,
@@ -370,7 +371,12 @@ export async function runWatchersOnce(
   // background conversation per tick via `runBackgroundJob`, which
   // applies a timeout and surfaces failures as `activity.failed`
   // notifications on the notification inbox.
-  for (const watcher of claimed) {
+  for (const { id } of claimed) {
+    // A poll can take long enough for the user to pause or edit the watcher.
+    const watcher = getWatcher(id);
+    if (!watcher?.enabled) {
+      continue;
+    }
     const pendingEvents = getPendingEvents(watcher.id);
     if (pendingEvents.length === 0) {
       continue;

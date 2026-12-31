@@ -243,6 +243,19 @@ describe("event retries", () => {
     return detail;
   }
 
+  test("only local callers get raw provider data", () => {
+    const { watcher } = watcherWithEvent();
+    const detail = (principal: string) =>
+      handleWatcherList({
+        body: { watcher_id: watcher.id },
+        headers: { "x-cadet-principal-type": principal },
+      });
+    expect(detail("local")).toHaveProperty("events.0.payloadJson");
+    expect(detail("actor")).not.toHaveProperty("events.0.payloadJson");
+    expect(detail("actor")).not.toHaveProperty("watcher.configJson");
+    expect(detail("actor")).toHaveProperty("events.0.summary", "Flaky CI");
+  });
+
   test("a failed event waits for its retry time and then comes back", () => {
     const { watcher, event } = watcherWithEvent();
 

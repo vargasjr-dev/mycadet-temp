@@ -29,6 +29,7 @@ import {
 import {
   listWatcherEvents,
   listWatchers,
+  updateWatcher,
   type Watcher,
   type WatcherEvent,
 } from "./watcher-store.js";
@@ -322,6 +323,30 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
     expect(listWatcherEvents({ limit: 10 })[0].attempts).toBe(1);
   });
 
+  test("pausing during a poll leaves the events pending", async () => {
+    serveInbox();
+    const watcher = makeOutlookWatcher();
+    seedWatcher(watcher);
+    seedEvents([makeEvent()]);
+    const polling = runWatchersOnce(() => {});
+    updateWatcher(watcher.id, { enabled: false });
+    await polling;
+    expect(runJobCalls).toHaveLength(0);
+    expect(listWatchers()[0].status).toBe("disabled");
+    expect(listWatcherEvents({ limit: 1 })[0].disposition).toBe("pending");
+  });
+
+  test("a successful retry clears the deadline and keeps the failure count", async () => {
+    seedWatcher(makeWatcher());
+    seedEvents([makeEvent({ attempts: 1, retryAt: Date.now() - 1 })]);
+    await runWatchersOnce(() => {});
+    expect(processed()[0]).toMatchObject({
+      disposition: "silent",
+      attempts: 1,
+      retryAt: null,
+    });
+  });
+
   test("on failure: each event waits according to its own attempts, then gives up", async () => {
     seedWatcher(makeWatcher());
     seedEvents([
@@ -349,6 +374,9 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
       WATCHER_EVENT_RETRY_DELAYS_MS[2],
     );
     expect(byId.get("last")!.disposition).toBe("error");
+    expect(byId.get("last")!.attempts).toBe(
+      WATCHER_EVENT_RETRY_DELAYS_MS.length + 1,
+    );
     expect(byId.get("last")!.llmAction).toBe("provider down");
   });
 
@@ -376,7 +404,7 @@ describe("runWatchersOnce — Phase 2 runBackgroundJob integration", () => {
 
     expect(processed()).toHaveLength(1);
     expect(processed()[0].disposition).toBe("error");
-    expect(processed()[0].attempts).toBe(0);
+    expect(processed()[0].attempts).toBe(1);
   });
 
   test("on timeout: marks the events error, since the run is still going", async () => {

@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, gt, gte, isNull, lte, min, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNull,
+  lte,
+  min,
+  or,
+  sql,
+} from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { getDb } from "../persistence/db-connection.js";
@@ -238,7 +250,7 @@ export function completeWatcherPoll(
 
   const now = Date.now();
   const set: Record<string, unknown> = {
-    status: "idle",
+    status: watcher.enabled ? "idle" : "disabled",
     watermark: result.watermark,
     lastPollAt: now,
     nextPollAt: Math.min(
@@ -280,7 +292,7 @@ export function skipWatcherPoll(id: string, reason: string): void {
 
   db.update(watchers)
     .set({
-      status: "idle",
+      status: watcher.enabled ? "idle" : "disabled",
       lastError: truncate(reason, 2000, ""),
       lastPollAt: now,
       nextPollAt: now + backoff,
@@ -307,7 +319,7 @@ export function failWatcherPoll(id: string, error: string): void {
 
   db.update(watchers)
     .set({
-      status: "idle",
+      status: watcher.enabled ? "idle" : "disabled",
       consecutiveErrors: errors,
       lastError: truncate(error, 2000, ""),
       lastPollAt: now,
@@ -427,6 +439,11 @@ export function updateEventDisposition(
       disposition,
       llmAction: llmAction?.slice(0, 5000) ?? null,
       processedAt: Date.now(),
+      retryAt: null,
+      attempts:
+        disposition === "error"
+          ? sql`${watcherEvents.attempts} + 1`
+          : undefined,
     })
     .where(eq(watcherEvents.id, eventId))
     .run();
