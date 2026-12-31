@@ -11,7 +11,7 @@ import {
   cloudAuthHeaders,
   cloudTokenPath,
   loopbackSafeFetch,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { getCloudBaseUrl } from "@mycadet/shared";
 import { z } from "zod";
 

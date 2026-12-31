@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   checks:
-    name: Lint
+    name: Lint and test
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -40,3 +40,7 @@ jobs:
       - name: Lint
         working-directory: packages/shared
         run: bun run lint
+
+      - name: Test
+        working-directory: packages/shared
+        run: bun test

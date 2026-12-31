@@ -2,7 +2,7 @@ import { spawnSync } from "child_process";
 
 import cliPkg from "../../package.json";
 
-import { findAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
 import {
   broadcastUpgradeEvent,
   buildCompleteEvent,
@@ -14,7 +14,7 @@ import {
   resolveLatestStableTag,
   stripVersionPrefix,
   upgradeAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import {
   emitCliError,
   categorizeUpgradeError,

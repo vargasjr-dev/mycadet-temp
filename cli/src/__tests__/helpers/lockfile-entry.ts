@@ -7,9 +7,9 @@ import {
   type LocalAssistant,
   type LockfileAssistant,
   type Remote,
-} from "@mycadet/local-mode/contract";
+} from "@mycadet/operator/contract";
 
-import { resolveLockfilePath } from "@mycadet/local-mode";
+import { resolveLockfilePath } from "@mycadet/operator";
 
 /**
  * A flat, explicit-optional override set — deliberately NOT a

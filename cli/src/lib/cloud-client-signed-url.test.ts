@@ -4,7 +4,7 @@ import {
   VersionMismatchError,
   cloudPollJobStatus,
   cloudRequestSignedUrl,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 const PLATFORM_URL = "https://platform.example.test";
 let savedCloudUrl: string | undefined;

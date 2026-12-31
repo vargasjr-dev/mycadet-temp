@@ -1,3 +1,4 @@
+import { SEARCH_PROVIDER_IDS } from "@mycadet/shared/providers/search-provider-catalog";
 import { Loader2 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -7,7 +8,6 @@ import {
   WEB_SEARCH_KEYLESS_BYOK_PROVIDER_IDS,
   WEB_SEARCH_PROVIDER_DEFAULT_API_BASE,
   WEB_SEARCH_PROVIDER_DISPLAY_NAMES,
-  WEB_SEARCH_PROVIDER_IDS,
   WEB_SEARCH_PROVIDER_KEY_PLACEHOLDERS,
 } from "@/domains/settings/ai/web-search-provider-catalog";
 import { secretPlaceholder } from "@/domains/settings/ai/secret-placeholder";
@@ -238,7 +238,7 @@ export function WebSearchCard() {
             aria-label={t("webSearchCard.providerAriaLabel")}
             value={webSearchProvider}
             onChange={setDraftWebSearchProvider}
-            options={WEB_SEARCH_PROVIDER_IDS.map((p) => ({
+            options={SEARCH_PROVIDER_IDS.map((p) => ({
               value: p,
               label: WEB_SEARCH_PROVIDER_DISPLAY_NAMES[p] ?? p,
             }))}

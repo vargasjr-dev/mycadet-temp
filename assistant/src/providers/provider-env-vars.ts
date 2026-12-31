@@ -19,8 +19,7 @@
  * unknown IDs, and providers outside the helper's scope.
  */
 import { PROVIDER_CATALOG } from "@mycadet/shared/providers/llm-catalog";
-
-import { SEARCH_PROVIDER_CATALOG } from "./search-provider-catalog.js";
+import { SEARCH_PROVIDER_CATALOG } from "@mycadet/shared/providers/search-provider-catalog";
 
 /**
  * Search-provider env var names, derived from `SEARCH_PROVIDER_CATALOG`.

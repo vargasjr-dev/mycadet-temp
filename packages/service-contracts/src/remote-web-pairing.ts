@@ -25,7 +25,7 @@ import { z } from "zod";
  *
  * These shapes mirror those handlers' request/response bodies exactly so the
  * gateway, the `cadet pair` CLI (`cli/src/commands/pair.ts`), the host-side
- * pairing sessions (`packages/local-mode/src/pair.ts`), and the web SPA
+ * pairing sessions (`operator/src/pair.ts`), and the web SPA
  * (`clients/web/src/lib/auth/remote-gateway-session.ts`) share one definition
  * and cannot silently drift.
  *

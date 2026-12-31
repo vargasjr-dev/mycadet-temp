@@ -1,9 +1,9 @@
-import type { LlmProviderId } from "@mycadet/local-mode";
+import type { LlmProviderId } from "@mycadet/operator";
 import {
   formatProviderName,
   LLM_PROVIDER_ENV_VAR_NAMES,
   promptSecret,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { PROVIDER_PICK_ORDER } from "@mycadet/shared/providers/llm-catalog";
 
 function createLineReader(input: NodeJS.ReadStream): {

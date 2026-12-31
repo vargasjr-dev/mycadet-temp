@@ -13,14 +13,14 @@
  * "Platform: …" status without ever entering the cloud fetch path.
  */
 
-import { isCloudEntry } from "@mycadet/local-mode/contract";
+import { isCloudEntry } from "@mycadet/operator/contract";
 import {
   loadAllAssistants,
   removeLockfileAssistant,
   saveLockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { fetchCloudAssistants } from "./cloud-client.js";
-import { cliCommand, fetchCurrentUser } from "@mycadet/local-mode";
+import { cliCommand, fetchCurrentUser } from "@mycadet/operator";
 import { getCloudBaseUrl } from "@mycadet/shared";
 
 export type SyncLogger = (message: string) => void;

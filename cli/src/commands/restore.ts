@@ -2,9 +2,9 @@ import { existsSync, statSync } from "fs";
 
 import { Command } from "commander";
 
-import { findAssistant } from "@mycadet/local-mode";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
-import { cliCommand, restoreAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
+import { cliCommand, restoreAssistant } from "@mycadet/operator";
 
 function fail(message: string): never {
   console.error(message);

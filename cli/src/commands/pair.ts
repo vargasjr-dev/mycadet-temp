@@ -22,7 +22,7 @@ import {
   isAppleContainerEntry,
   isDockerEntry,
   isLocalEntry,
-} from "@mycadet/local-mode/contract";
+} from "@mycadet/operator/contract";
 
 import {
   buildRemoteWebPairingUrl,
@@ -39,15 +39,15 @@ import {
   pairCliStdoutToResult,
   pairDocker,
   pairLocal,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { extractFlag } from "../lib/arg-utils.js";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
-import { findAssistant } from "@mycadet/local-mode";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
+import { findAssistant } from "@mycadet/operator";
 
-import { appleContainerPair } from "@mycadet/local-mode";
+import { appleContainerPair } from "@mycadet/operator";
 
-import { cloudGatewayCommand } from "@mycadet/local-mode";
+import { cloudGatewayCommand } from "@mycadet/operator";
 import { formatWebApproveFailure, parseGatewayErrorCode } from "../lib/pair.js";
 import { STALE_CLI_UPDATE_HINT } from "../lib/stale-cli-hint.js";
 import { RemoteWebPairingChallengeResponseSchema } from "@mycadet/service-contracts/remote-web-pairing";

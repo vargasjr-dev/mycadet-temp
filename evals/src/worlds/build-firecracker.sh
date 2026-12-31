@@ -14,7 +14,7 @@ docker export "$guest" | tar -xf - -C "$work/root"
 
 # Resolve exactly what the checkout CLI will look up when it hatches offline.
 refs=$(bun -e '
-  import { resolveOwnImageRefs } from "./packages/local-mode/src/remotes/docker/hatch.ts";
+  import { resolveOwnImageRefs } from "./operator/src/remotes/docker/hatch.ts";
   import { version } from "./cli/package.json";
   console.log(Object.values(resolveOwnImageRefs(version)).join(" "));
 ')

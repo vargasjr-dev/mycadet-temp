@@ -1,5 +1,5 @@
 import type http from "node:http";
-import { hasSameOriginCredentialProof } from "@mycadet/local-mode";
+import { hasSameOriginCredentialProof } from "@mycadet/operator";
 
 function header(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;

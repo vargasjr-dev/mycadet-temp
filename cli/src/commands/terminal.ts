@@ -17,12 +17,12 @@ import {
   dockerResourceNames,
   extractHostFromEntry,
   readCloudToken,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { getCloudBaseUrl } from "@mycadet/shared";
-import { isCloudEntry } from "@mycadet/local-mode/contract";
+import { isCloudEntry } from "@mycadet/operator/contract";
 import { spawn } from "child_process";
 
-import { findAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
 
 import {
   closeTerminalSession,
@@ -32,7 +32,7 @@ import {
   sshAppleContainer,
   subscribeTerminalEvents,
   type ResolvedManagedAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import type { ChildProcess } from "child_process";
 
 const SSH_OPTS = [

@@ -24,6 +24,7 @@
 !clients/web/package.json
 !clients/windows/package.json
 !cli/package.json
+!operator/package.json
 # Include the evals and QA workspace manifests for frozen installs.
 !evals/package.json
 !qa/package.json

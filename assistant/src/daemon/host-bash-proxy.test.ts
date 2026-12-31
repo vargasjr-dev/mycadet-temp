@@ -2,11 +2,15 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   type BroadcastOverride,
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
 } from "../runtime/assistant-event-hub.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
+
+useWorkspaceDatabase();
 
 const messageIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
@@ -39,8 +43,6 @@ setHubClientsForTesting({
     cap === "host_bash" && mockHasClient ? { id: "mock-client" } : null,
 });
 
-// Use the REAL pending-interactions module — the proxy self-registers here.
-const pendingInteractions = await import("../runtime/pending-interactions.js");
 const { HostBashProxy } = await import("./host-bash-proxy.js");
 
 describe("HostBashProxy", () => {

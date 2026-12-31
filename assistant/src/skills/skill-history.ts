@@ -43,6 +43,10 @@
 import { getWorkspaceDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { getWorkspaceGitService } from "../workspace/git-service.js";
+import {
+  hasCompactedHistory,
+  readGitHistory,
+} from "../workspace/history-read.js";
 import { validateCloudSkillId } from "./cloud-store.js";
 
 const log = getLogger("skill-history");
@@ -82,38 +86,6 @@ export interface SkillHistory {
  * commit hash or an ISO timestamp.
  */
 const FIELD = "\u001f";
-
-/**
- * Diff options that must accompany EVERY git read here.
- *
- * `git show` and `git diff` honour repository-controlled helpers by default:
- * a `.gitattributes` entry can select a diff driver, and a `diff.<driver>.
- * textconv` or `diff.<driver>.command` setting names a program git then
- * EXECUTES while rendering the patch. Workspace files and git metadata are
- * writable by model and tool paths, so without these flags merely viewing a
- * skill's history would run whatever the workspace asked for, inside the
- * daemon, on behalf of any caller holding `settings.read` (ATL-1238).
- *
- * Applied through `readGit` rather than at each call site, so a future reader
- * cannot add a git invocation that quietly omits them.
- */
-const DIFF_HARDENING = ["--no-textconv", "--no-ext-diff"];
-
-/**
- * Run one hardened, non-initializing git read. The subcommand is passed
- * separately because the hardening flags have to follow it.
- */
-async function readGit(
-  git: ReturnType<typeof getWorkspaceGitService>,
-  subcommand: "log" | "show",
-  args: string[],
-): Promise<{ stdout: string; stderr: string }> {
-  return git.runReadOnlyGitWithoutInit([
-    subcommand,
-    ...DIFF_HARDENING,
-    ...args,
-  ]);
-}
 
 /**
  * Read a skill's recent revisions from workspace git.
@@ -159,7 +131,7 @@ export async function getSkillHistory(
 
   let shas: Array<{ sha: string; changedAt: string }>;
   try {
-    const { stdout } = await readGit(git, "log", [
+    const { stdout } = await readGitHistory(git, "log", [
       // Committer date, not author date. `git log` orders by commit date, so
       // reporting the author date could label the list newest-first while its
       // displayed dates disagree with that order.
@@ -194,8 +166,8 @@ export async function getSkillHistory(
     let files: string[];
     try {
       const [diffResult, nameResult] = await Promise.all([
-        readGit(git, "show", ["--format=", sha, "--", ...pathspec]),
-        readGit(git, "show", [
+        readGitHistory(git, "show", ["--format=", sha, "--", ...pathspec]),
+        readGitHistory(git, "show", [
           "--format=",
           "--name-only",
           sha,
@@ -227,24 +199,4 @@ export async function getSkillHistory(
     revisions,
     truncatedByCompaction: await hasCompactedHistory(git),
   };
-}
-
-/**
- * Whether the workspace has squashed older commits, which caps how far back
- * any skill's history can reach. Best-effort: an error here only means the
- * caller loses the caveat, never the history.
- */
-async function hasCompactedHistory(
-  git: ReturnType<typeof getWorkspaceGitService>,
-): Promise<boolean> {
-  try {
-    const { stdout } = await readGit(git, "log", [
-      "--format=%s",
-      "--max-count=1",
-      "--grep=Compacted workspace history",
-    ]);
-    return stdout.trim().length > 0;
-  } catch {
-    return false;
-  }
 }

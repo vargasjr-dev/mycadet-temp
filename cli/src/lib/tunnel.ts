@@ -1,16 +1,16 @@
 import { authenticatedAppServerPort } from "./servers/common.js";
 import { z } from "zod";
 import { TUNNEL_PROVIDERS } from "@mycadet/service-contracts/ingress";
-import { loadAllAssistants } from "@mycadet/local-mode";
+import { loadAllAssistants } from "@mycadet/operator";
 import { clearRootProcess, readRootProcesses } from "./assistant-config.js";
-import { type TunnelProcessRecord } from "@mycadet/local-mode/contract";
-import { isLocalEntry } from "@mycadet/local-mode/contract";
+import { type TunnelProcessRecord } from "@mycadet/operator/contract";
+import { isLocalEntry } from "@mycadet/operator/contract";
 import {
   NGROK_TUNNEL_META,
   NGROK_PROVIDER,
   saveNgrokDomain,
 } from "./tunnels/ngrok.js";
-import { notifyGatewayOfPublicUrl } from "@mycadet/local-mode";
+import { notifyGatewayOfPublicUrl } from "@mycadet/operator";
 import { type TunnelProviderName } from "@mycadet/service-contracts/ingress";
 import { CADET_PROVIDER, CADET_TUNNEL_META } from "./tunnels/cadet.js";
 import {

@@ -4,8 +4,8 @@
  * Pins the asymmetric failure contract: detection returns `null` on ANY
  * failure (fail-soft — the caller falls to the unverified path), while
  * redemption returns the generic `invalid_or_expired` failure outcome on ANY
- * failure (fail-closed — no local fallback). Also pins the forwarded method,
- * params, and timeouts.
+ * failure (fail-closed — no local fallback). Also pins the forwarded method and
+ * params.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -54,14 +54,13 @@ describe("getActiveVoiceInvite", () => {
     expect(await getActiveVoiceInvite(CALLER)).toEqual(VALID_INVITE);
   });
 
-  test("forwards the correct method, params, and timeout", async () => {
+  test("forwards the correct method and params", async () => {
     gateway.on("get_active_voice_invite", () => ({ invite: null }));
 
     await getActiveVoiceInvite(CALLER);
 
     const call = gateway.calls("get_active_voice_invite")[0];
     expect(call?.params).toEqual({ callerExternalUserId: CALLER });
-    expect(call?.timeoutMs).toBe(2_000);
   });
 
   test("returns null when the gateway reports no invite", async () => {
@@ -117,7 +116,6 @@ describe("redeemVoiceInviteViaGateway", () => {
       callerExternalUserId: CALLER,
       code: CODE,
     });
-    expect(call?.timeoutMs).toBe(10_000);
   });
 
   test("passes through the gateway's generic failure", async () => {

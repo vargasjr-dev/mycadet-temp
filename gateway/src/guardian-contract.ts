@@ -3,7 +3,7 @@
  * source of truth for the credential's shape on the gateway's wire: the
  * pairing mint and the device-bound refresh both answer with it.
  *
- * This mirrors `packages/local-mode/src/guardian-contract.ts` (same
+ * This mirrors `operator/src/guardian-contract.ts` (same
  * names, same shape): the gateway can't depend on local-mode because
  * local-mode carries operator-facing APIs the gateway must never see.
  * The duplication is temporary — once the gateway client-generation

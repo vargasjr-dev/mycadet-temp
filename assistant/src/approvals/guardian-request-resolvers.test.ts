@@ -1158,7 +1158,7 @@ describe("Trusted contact lifecycle", () => {
         callbackData: `apr:${testRequestId}:reject`,
       });
 
-      await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(guardianReq);
 
       // A denial emits exactly one lifecycle signal — guardian_decision with
       // decision: "denied". A second event for the same verdict would escape
@@ -1244,7 +1244,7 @@ describe("Trusted contact lifecycle", () => {
         callbackData: `apr:${testRequestId}:approve_once`,
       });
 
-      await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(guardianReq);
 
       // guardian_decision should NOT fire at approval time when verification
       // is still pending — it would cause the notification pipeline to send a
@@ -1323,7 +1323,7 @@ describe("Trusted contact lifecycle", () => {
         callbackData: `apr:${testRequestId}:reject`,
       });
 
-      await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(guardianReq);
 
       const signals = recordedSignals().filter(
         (c) =>
@@ -1397,7 +1397,7 @@ describe("Trusted contact lifecycle", () => {
         callbackData: `apr:${testRequestId}:reject`,
       });
 
-      await handleChannelInbound(guardianReq, undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(guardianReq);
 
       const guardianDecisionSignals = recordedSignals().filter(
         (c) =>
@@ -1441,7 +1441,7 @@ describe("Trusted contact lifecycle", () => {
         actorExternalId: "guardian-user-new",
       });
 
-      await handleChannelInbound(verifyReq, undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(verifyReq);
 
       // Should NOT emit the trusted_contact.activated signal
       const activatedSignals = recordedSignals().filter(

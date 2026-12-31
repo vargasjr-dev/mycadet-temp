@@ -6,20 +6,20 @@ import {
   canPromptForConfirmation,
   confirmAction,
 } from "../lib/confirm-action.js";
-import { isLocalEntry } from "@mycadet/local-mode/contract";
+import { isLocalEntry } from "@mycadet/operator/contract";
 import {
   cliCommand,
   loadAllAssistants,
   resolveEnvironmentName,
   retireDocker,
   retireLocal,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { getSharedStateDir } from "../lib/environments/paths.js";
 import {
   resolveConfigDir,
   resolveDataDir,
   resolveLogDir,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 /** A directory (or file) scheduled for deletion, with what it holds. */
 interface DeleteTarget {

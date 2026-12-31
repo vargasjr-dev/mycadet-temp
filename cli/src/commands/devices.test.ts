@@ -25,10 +25,10 @@ const ORIGINAL_FETCH = globalThis.fetch;
 
 import { createHash } from "node:crypto";
 
-import * as localMode from "@mycadet/local-mode";
+import * as localMode from "@mycadet/operator";
 import { devices } from "./devices.js";
-import { saveLockfileAssistant } from "@mycadet/local-mode";
-import { computeDeviceId } from "@mycadet/local-mode";
+import { saveLockfileAssistant } from "@mycadet/operator";
+import { computeDeviceId } from "@mycadet/operator";
 
 interface FetchCall {
   url: string;

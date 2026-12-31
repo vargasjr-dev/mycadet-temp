@@ -73,7 +73,7 @@ describe("readInboundTrust", () => {
     );
   });
 
-  test("forwards the correct method, params, and timeout to ipcCall", async () => {
+  test("forwards the correct method and params to ipcCall", async () => {
     gateway.on(METHOD, () => ({
       verdict: VALID_VERDICT,
       admissionPolicy: null,
@@ -87,7 +87,6 @@ describe("readInboundTrust", () => {
 
     const call = gateway.calls(METHOD)[0];
     expect(call?.params).toEqual(input);
-    expect(call?.timeoutMs).toBe(2_000);
   });
 
   test("returns { ok: false } when IPC transport fails (undefined)", async () => {

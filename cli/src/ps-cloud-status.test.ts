@@ -27,7 +27,7 @@ process.env.XDG_CONFIG_HOME = testDir;
 
 import * as assistantConfig from "./lib/assistant-config.js";
 import * as cloudClient from "./lib/cloud-client.js";
-import * as localMode from "@mycadet/local-mode";
+import * as localMode from "@mycadet/operator";
 
 const loadAllAssistantsMock = spyOn(
   localMode,

@@ -2,6 +2,39 @@ name: Release iOS
 
 on:
   workflow_call:
+    secrets:
+      DIST_CERTIFICATE_P12:
+        required: false
+      DIST_CERTIFICATE_PASSWORD:
+        required: false
+      IOS_PROVISIONING_PROFILE:
+        required: false
+      IOS_PROVISIONING_PROFILE_STAGING:
+        required: false
+      IOS_PROVISIONING_PROFILE_DEV:
+        required: false
+      IOS_PROVISIONING_PROFILE_EXT:
+        required: false
+      IOS_PROVISIONING_PROFILE_EXT_STAGING:
+        required: false
+      IOS_PROVISIONING_PROFILE_EXT_DEV:
+        required: false
+      IOS_PROVISIONING_PROFILE_SHARE:
+        required: false
+      IOS_PROVISIONING_PROFILE_SHARE_STAGING:
+        required: false
+      IOS_PROVISIONING_PROFILE_SHARE_DEV:
+        required: false
+      IOS_PROVISIONING_PROFILE_NSE:
+        required: false
+      IOS_PROVISIONING_PROFILE_NSE_STAGING:
+        required: false
+      IOS_PROVISIONING_PROFILE_NSE_DEV:
+        required: false
+      ASC_KEY_P8:
+        required: false
+      APPLE_APP_ID_STAGING:
+        required: false
     inputs:
       environment:
         description: "Target environment: dev, staging, or production"

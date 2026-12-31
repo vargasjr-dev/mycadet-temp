@@ -44,10 +44,7 @@ useGuardianDeliveryRequests(() =>
 import type { TrustVerdict } from "@mycadet/gateway-client";
 import { z } from "zod";
 
-import {
-  handleChannelInbound,
-  setAdapterProcessMessage,
-} from "../../__tests__/helpers/channel-test-adapter.js";
+import { handleChannelInbound } from "../../__tests__/helpers/channel-test-adapter.js";
 import * as providers from "../../messaging/providers/index.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
@@ -624,7 +621,6 @@ describe("approval-card edit: inbound message-id handoff", () => {
     resetTables();
     pendingInteractions.clear();
 
-    setAdapterProcessMessage(undefined);
     editSpy = spyOn(providers, "editChannelMessage").mockResolvedValue({
       ok: true,
     });

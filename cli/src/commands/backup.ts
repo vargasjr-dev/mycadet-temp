@@ -1,7 +1,7 @@
-import { cliCommand, formatSize } from "@mycadet/local-mode";
+import { cliCommand, formatSize } from "@mycadet/operator";
 import { stat } from "node:fs/promises";
-import { findAssistant } from "@mycadet/local-mode";
-import { backupAssistant } from "@mycadet/local-mode";
+import { findAssistant } from "@mycadet/operator";
+import { backupAssistant } from "@mycadet/operator";
 
 export const backup = Object.assign(
   async function backup(): Promise<void> {

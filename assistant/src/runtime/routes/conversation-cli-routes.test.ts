@@ -90,7 +90,6 @@ describe("conversation_slack_detach_cli route", () => {
           channelId: "C123",
           threadTs: "1700000000.000100",
         },
-        timeoutMs: 5000,
       },
     ]);
     expect(replies()).toMatchObject([

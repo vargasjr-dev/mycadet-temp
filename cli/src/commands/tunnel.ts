@@ -18,7 +18,7 @@ import {
   stopTunnelProcess,
 } from "../lib/tunnel.js";
 import { cadetTunnelComingSoonError } from "../lib/tunnels/cadet.js";
-import { cliCommand } from "@mycadet/local-mode";
+import { cliCommand } from "@mycadet/operator";
 import { printRootProcessDetail } from "./ps.js";
 
 // The accepted `--provider` values ARE the shared registry, so validation

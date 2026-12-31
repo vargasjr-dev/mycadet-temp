@@ -6,9 +6,9 @@ import path from "node:path";
 const TEST_DIR = path.join(os.tmpdir(), `device-id-test-${process.pid}`);
 const DEVICE_FILE = path.join(TEST_DIR, "device.json");
 
-// Stub @mycadet/local-mode so we control the resolved paths.
+// Stub @mycadet/operator so we control the resolved paths.
 const mockEnvironment = "dev";
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   resolveConfigDir: () => TEST_DIR,
   resolveEnvironmentName: () => mockEnvironment,
 }));

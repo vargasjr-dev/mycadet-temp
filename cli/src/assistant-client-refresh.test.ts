@@ -28,7 +28,7 @@ import {
   loadGuardianToken,
   saveGuardianToken,
   saveLockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 const FUTURE = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
 const PAST = new Date(Date.now() - 60_000).toISOString();

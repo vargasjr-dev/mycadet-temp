@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { resolveConfigDir } from "@mycadet/local-mode";
+import { resolveConfigDir } from "@mycadet/operator";
 import { z } from "zod";
 
 const USERNAME = "cadet";

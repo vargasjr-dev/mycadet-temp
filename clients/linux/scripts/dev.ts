@@ -42,4 +42,8 @@ run(
   path.join(CLIENTS_DIR, "web"),
   ["bun", "run", "build"],
 );
-run("launching electron-vite dev", LINUX_DIR, ["bun", "run", "dev:electron-only"]);
+run("launching electron-vite dev", LINUX_DIR, [
+  "bun",
+  "run",
+  "dev:electron-only",
+]);

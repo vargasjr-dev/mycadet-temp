@@ -27,12 +27,12 @@ import { TUNNEL_PROVIDERS } from "@mycadet/service-contracts/ingress";
 import * as cloudflareTunnel from "./lib/tunnels/cloudflare.js";
 import * as ngrok from "./lib/tunnels/ngrok.js";
 import * as serversLib from "./lib/servers/common.js";
-import * as localModeModule from "@mycadet/local-mode";
+import * as localModeModule from "@mycadet/operator";
 import * as tailscaleTunnel from "./lib/tunnels/tailscale.js";
 import type {
   LocalAssistant,
   LockfileAssistant,
-} from "@mycadet/local-mode/contract";
+} from "@mycadet/operator/contract";
 import { withPreconnect } from "./__tests__/helpers/http.js";
 
 const realCloudflareTunnel = { ...cloudflareTunnel };
@@ -98,7 +98,7 @@ mock.module("./lib/servers/common.js", () => ({
   ...realServersLib,
   authenticatedAppServerPort: authenticatedAppServerPortMock,
 }));
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...localModeModule,
   // servers/nginx.ts no longer re-exports the ingress reads — the tunnel
   // flow imports them from the package, so mock them here. The publisher
@@ -307,7 +307,7 @@ describe("app server targeting", () => {
     mock.module("./lib/tunnels/ngrok", () => realNgrok);
     mock.module("./lib/tunnels/tailscale.js", () => realTailscaleTunnel);
     mock.module("./lib/servers/common.js", () => realServersLib);
-    mock.module("@mycadet/local-mode", () => localModeModule);
+    mock.module("@mycadet/operator", () => localModeModule);
   });
 
   test("starts ngrok against the independently running app server", async () => {
@@ -1227,7 +1227,7 @@ describe("tunnel start runs the providers directly", () => {
       ...realServersLib,
       authenticatedAppServerPort: authenticatedAppServerPortMock,
     }));
-    mock.module("@mycadet/local-mode", () => ({
+    mock.module("@mycadet/operator", () => ({
       ...localModeModule,
       isAppServerRunning: isAppServerRunningMock,
       readAppServerState: readAppServerStateMock,
@@ -1242,7 +1242,7 @@ describe("tunnel start runs the providers directly", () => {
     mock.module("node:child_process", () => realChildProcess);
     mock.module("./lib/tunnels/ngrok", () => realNgrok);
     mock.module("./lib/servers/common.js", () => realServersLib);
-    mock.module("@mycadet/local-mode", () => localModeModule);
+    mock.module("@mycadet/operator", () => localModeModule);
   });
 
   beforeEach(() => {

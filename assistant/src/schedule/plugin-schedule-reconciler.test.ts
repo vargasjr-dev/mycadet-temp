@@ -747,6 +747,7 @@ describe("reconcilePluginSchedules", () => {
       () =>
         getSqlite().query("SELECT 1 FROM notification_decisions").get() !==
         null,
+      { timeoutMs: 5000 },
     );
     await settleEmits();
     await reconcilePluginSchedules();
@@ -802,6 +803,7 @@ describe("reconcilePluginSchedules", () => {
       () =>
         getSqlite().query("SELECT 1 FROM notification_decisions").get() !==
         null,
+      { timeoutMs: 5000 },
     );
     await settleEmits();
     await reconcilePluginSchedules();

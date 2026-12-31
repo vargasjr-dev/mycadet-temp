@@ -8,7 +8,7 @@
  * actually asked.
  */
 
-import { resolveEnvironmentName } from "@mycadet/local-mode";
+import { resolveEnvironmentName } from "@mycadet/operator";
 import { REMOTE_WEB_PAIRING_CODE_TTL_MS } from "@mycadet/service-contracts/remote-web-pairing";
 import { z } from "zod";
 

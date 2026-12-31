@@ -23,8 +23,8 @@ import { join } from "node:path";
 import { afterAll, afterEach } from "bun:test";
 
 import {
-  installGatewayIpcMock,
   resetRequestMockChannels,
+  startGatewayFixture,
 } from "./requests-mock.js";
 
 // --- Phase 1: env override (zero source-module imports above this point) ---
@@ -76,8 +76,8 @@ process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
 // The transport answers a sentinel for `get_feature_flags` to short-circuit
 // the retry loop in `initFeatureFlagOverrides()`. Tests that need specific
 // IPC behavior use `useGatewayRequests()` (`.on`, `.setDefaults`,
-// `.failConnect`, `.failFirstN`).
-installGatewayIpcMock();
+// `.failFirstN`).
+const closeGateway = await startGatewayFixture(tmpRoot);
 
 // requests-mock channels (useGatewayRequests/mockHttp) are per-test by construction:
 // clear registrations + history and restore fetch after every test.
@@ -86,6 +86,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  closeGateway();
   process.exitCode = 0;
   delete process.env.CADET_WORKSPACE_DIR;
   delete process.env.CADET_CLOUD_URL;

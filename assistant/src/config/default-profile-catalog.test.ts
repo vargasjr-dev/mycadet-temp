@@ -14,14 +14,12 @@ import {
   getEffectiveProfiles,
   getEffectiveProfilesForProvider,
   getUserSelectableProfilesForProvider,
-  PROFILE_IMPLS,
   resolveDefaultProfileForProvider,
 } from "./default-profile-catalog.js";
 import { MANAGED_PROFILE_NAMES } from "./default-profile-catalog.js";
 import {
   BACKUP_PROFILE_KEYS,
   DEFAULT_PROFILE_KEYS,
-  DEFAULT_PROFILE_PROVIDERS,
 } from "./default-profile-names.js";
 import { FALLBACK_PROFILE_BY_KEY } from "./default-profile-names.js";
 import {
@@ -29,6 +27,7 @@ import {
   resolveDefaultProfileKey,
 } from "./llm-resolver.js";
 import {
+  DefaultProviderSchema,
   isDefaultProviderChoice,
   LLMCallSiteEnum,
   LLMSchema,
@@ -419,19 +418,35 @@ describe("schema validation", () => {
     expect(
       LLMSchema.parse({ default: { provider: "together" } }).default,
     ).toEqual({ provider: "together" });
-    // User-endpoint and keyless providers have no code-resolvable default
-    // profile implementation. The blob is a partial fragment (stripping the
-    // provider would drop the blob's other fields), so they stay on disk and
-    // the read clamps them to null — resolution treats that as the cloud
-    // column.
-    for (const provider of ["openai-compatible", "ollama"]) {
-      const blobProvider = LLMSchema.parse({ default: { provider } }).default
-        ?.provider;
-      expect(
-        blobProvider != null && isDefaultProviderChoice(blobProvider),
-      ).toBe(false);
-    }
+    expect(isDefaultProviderChoice("unknown-provider")).toBe(false);
   });
+
+  test.each([
+    ["ollama", "qwen3:4b"],
+    ["openai-compatible", "local-model"],
+  ])("balanced has a default for %s without a model pin", (provider, model) => {
+    expect(
+      resolveDefaultProfileForProvider(undefined, "balanced", { provider }),
+    ).toMatchObject({ provider, model });
+  });
+
+  test.each(["ollama", "openai-compatible"])(
+    "every managed %s profile uses the selected model",
+    (provider) => {
+      const model = provider === "ollama" ? "qwen3.5:4b" : "my-model";
+      const llm = LLMSchema.parse({ default: { provider, model } });
+      for (const name of DEFAULT_PROFILE_KEYS) {
+        expect(
+          resolveDefaultProfileForProvider(undefined, name, llm.default),
+        ).toMatchObject({
+          provider,
+          model,
+          provider_connection: provider + "-personal",
+        });
+      }
+      expect(llm.profiles?.balanced).toBeUndefined();
+    },
+  );
 });
 
 describe("resolveDefaultProfileForProvider", () => {
@@ -440,8 +455,8 @@ describe("resolveDefaultProfileForProvider", () => {
     ...(provider_connection ? { provider_connection } : {}),
   });
 
-  test("every matrix column materializes every default profile key", () => {
-    for (const provider of DEFAULT_PROFILE_PROVIDERS) {
+  test("every eligible provider materializes every default profile key", () => {
+    for (const provider of DefaultProviderSchema.options) {
       for (const key of DEFAULT_PROFILE_KEYS) {
         const entry = resolveDefaultProfileForProvider(
           undefined,
@@ -450,7 +465,7 @@ describe("resolveDefaultProfileForProvider", () => {
         );
         expect(entry).toBeDefined();
         expect(typeof entry?.model).toBe("string");
-        expect(entry?.provider).toBeDefined();
+        expect(entry?.provider).toBe(provider);
         // Identity columns stamp no connection; BYOK columns always do.
         if (entry?.provider === "cadet" || entry?.provider === "chatgpt") {
           expect(entry?.provider_connection).toBeUndefined();
@@ -485,7 +500,7 @@ describe("resolveDefaultProfileForProvider", () => {
     expect(effective.balanced?.thinking?.enabled).toBe(true);
   });
 
-  test("a provider without a named matrix column materializes from the shared BYOK templates", () => {
+  test("a provider without an intent table uses its catalog default", () => {
     const entry = resolveDefaultProfileForProvider(
       undefined,
       "balanced",
@@ -524,7 +539,7 @@ describe("resolveDefaultProfileForProvider", () => {
       "balanced",
       dp("anthropic"),
     );
-    expect(entry?.maxTokens).toBe(PROFILE_IMPLS.balanced.anthropic.maxTokens);
+    expect(entry?.maxTokens).toBe(16000);
   });
 
   test("BYOK columns resolve the intent to a provider-specific model and personal connection", () => {
@@ -661,7 +676,7 @@ const cadet = { provider: "cadet" as const };
 describe("fallbackProfile pointers on the cadet column", () => {
   test("every default profile's cadet impl points at an existing backup", () => {
     for (const key of DEFAULT_PROFILE_KEYS) {
-      const impl = PROFILE_IMPLS[key].cadet;
+      const impl = CODE_DEFAULT_PROFILE_ENTRIES[key];
       expect(impl.fallbackProfile).toBe(FALLBACK_PROFILE_BY_KEY[key]);
       const backup = CODE_DEFAULT_PROFILE_ENTRIES[FALLBACK_PROFILE_BY_KEY[key]];
       expect(backup).toBeDefined();
@@ -673,18 +688,15 @@ describe("fallbackProfile pointers on the cadet column", () => {
 
   test("no BYOK or chatgpt column impl carries fallbackProfile", () => {
     for (const key of DEFAULT_PROFILE_KEYS) {
-      for (const provider of DEFAULT_PROFILE_PROVIDERS) {
+      for (const provider of DefaultProviderSchema.options) {
         if (provider === "cadet") {
           continue;
         }
-        expect(PROFILE_IMPLS[key][provider].fallbackProfile).toBeUndefined();
+        const entry = resolveDefaultProfileForProvider(undefined, key, {
+          provider,
+        });
+        expect(entry?.fallbackProfile).toBeUndefined();
       }
-      // A default-capable provider without a named matrix column
-      // materializes from the shared BYOK templates: no pointer either.
-      const entry = resolveDefaultProfileForProvider(undefined, key, {
-        provider: "together",
-      });
-      expect(entry?.fallbackProfile).toBeUndefined();
     }
   });
 });

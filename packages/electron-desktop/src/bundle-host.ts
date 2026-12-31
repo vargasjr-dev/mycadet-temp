@@ -2,7 +2,7 @@ import {
   findAssistant,
   getGatewayUrl,
   getGuardianAccessToken,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 import type {
   ActiveBundleGateway,

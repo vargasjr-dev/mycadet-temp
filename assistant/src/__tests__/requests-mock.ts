@@ -53,7 +53,6 @@ import {
   writeStreamEnd,
 } from "@mycadet/ipc-server-utils";
 
-import { setGatewayTransportForTests } from "../ipc/gateway-transport.js";
 import { isPlainObject } from "../util/object.js";
 
 // ---------------------------------------------------------------------------
@@ -62,7 +61,6 @@ import { isPlainObject } from "../util/object.js";
 
 /** A recorded CLI/gateway IPC request. */
 export interface IpcCallRecord {
-  timeoutMs?: number;
   method: string;
   params?: Record<string, unknown>;
 }
@@ -325,20 +323,12 @@ export interface GatewayTransportControls {
    */
   setDefaults(results: Record<string, unknown>): void;
   /**
-   * Simulate a failed socket connect: the persistent client throws
-   * `IpcConnectError`, the one-shot `ipcCall` returns `undefined` (mirroring
-   * the real module).
-   */
-  failConnect(opts?: { code?: string }): void;
-  /**
-   * Throw a transient (retryable) connect error for the first `n`
-   * persistent-client calls; with `ipcCallError`, a non-retryable
+   * Drop the connection for the first `n`
+   * requests; with `ipcCallError`, a non-retryable
    * `IpcCallError` instead. Consulted AFTER `.on` registrations, so a
    * registered response is never "failed" by these knobs.
    */
   failFirstN(n: number, opts?: { ipcCallError?: boolean }): void;
-  /** Persistent-client `.call` invocations for `method` since the last reset. */
-  persistentCallCount(method: string): number;
 }
 
 function ipcController(target: MockChannel<IpcCallRecord>): IpcMockController {
@@ -361,17 +351,11 @@ export function useGatewayRequests(): IpcMockController &
     setDefaults: (results) => {
       gatewayDefaults = { ...results };
     },
-    failConnect: (opts) => {
-      gatewayConnectError = true;
-      if (opts?.code !== undefined) {
-        gatewayConnectErrorCode = opts.code;
-      }
-    },
+
     failFirstN: (n, opts) => {
       gatewayFailFirstN = n;
       gatewayFailFirstNIpcCallError = opts?.ipcCallError ?? false;
     },
-    persistentCallCount: (method) => gatewayPersistentCallCounts[method] ?? 0,
   };
 }
 
@@ -401,35 +385,6 @@ export function ipcError(
   return result;
 }
 
-/**
- * Hook for the gateway transport fake (below): consult the gateway channel
- * FIRST, falling through to the per-test transport defaults when nothing
- * matches. An `Error`-instance response comes back as the resolved value so
- * the caller can apply the one-shot/persistent failure contract.
- */
-export function dispatchGatewayIpcRequest(
-  method: string,
-  params?: Record<string, unknown>,
-  timeoutMs?: number,
-): { handled: boolean; value?: unknown } {
-  try {
-    const value = gatewayChannel.dispatch(
-      {
-        method,
-        params,
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      },
-      () => unmatchedGatewayRequest,
-    );
-    return value === unmatchedGatewayRequest
-      ? { handled: false }
-      : { handled: true, value };
-  } catch (error) {
-    return { handled: true, value: error };
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Gateway transport fake (installed globally once by test-preload.ts)
 // ---------------------------------------------------------------------------
 
@@ -447,18 +402,8 @@ const GET_FEATURE_FLAGS_SENTINEL: Record<string, boolean> = {
 
 // Per-test transport state — cleared by resetRequestMockChannels.
 let gatewayDefaults: Record<string, unknown> = {};
-let gatewayConnectError = false;
-let gatewayConnectErrorCode: string | undefined;
 let gatewayFailFirstN = 0;
 let gatewayFailFirstNIpcCallError = false;
-const gatewayPersistentCallCounts: Record<string, number> = {};
-
-function mockConnectError(): IpcConnectError {
-  return new IpcConnectError(
-    "Mock IPC socket error",
-    gatewayConnectErrorCode ?? "ENOENT",
-  );
-}
 
 /** The transport's answer for a method no `.on` registration claimed. */
 function gatewayDefaultAnswer(method: string): unknown {
@@ -471,45 +416,87 @@ function gatewayDefaultAnswer(method: string): unknown {
   return undefined;
 }
 
-async function persistent(
+async function replyToGateway(
+  socket: Socket,
+  id: string,
   method: string,
   params?: Record<string, unknown>,
-  timeoutMs?: number,
-): Promise<unknown> {
-  gatewayPersistentCallCounts[method] =
-    (gatewayPersistentCallCounts[method] ?? 0) + 1;
-  const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
-  if (dispatched.handled) {
-    if (dispatched.value instanceof Error) {
-      throw dispatched.value;
+) {
+  try {
+    const dispatched = gatewayChannel.dispatch(
+      { method, params },
+      () => unmatchedGatewayRequest,
+    );
+    if (dispatched === unmatchedGatewayRequest && gatewayFailFirstN > 0) {
+      gatewayFailFirstN--;
+      if (gatewayFailFirstNIpcCallError) {
+        throw new IpcCallError("Mock deterministic gateway error");
+      }
+      socket.destroy();
+      return;
     }
-    return dispatched.value;
-  }
-  if (gatewayFailFirstN > 0) {
-    gatewayFailFirstN--;
-    if (gatewayFailFirstNIpcCallError) {
-      throw new IpcCallError("Mock deterministic gateway error");
+    const result = await (dispatched === unmatchedGatewayRequest
+      ? gatewayDefaultAnswer(method)
+      : dispatched);
+    if (result instanceof Error) {
+      throw result;
     }
-    throw mockConnectError();
+    socket.write(JSON.stringify({ id, result }) + "\n");
+  } catch (error) {
+    if (error instanceof IpcConnectError) {
+      socket.destroy();
+      return;
+    }
+    const fields =
+      error instanceof IpcCallError
+        ? {
+            statusCode: error.statusCode,
+            errorCode: error.errorCode,
+            errorDetails: error.errorDetails,
+          }
+        : {};
+    socket.write(
+      JSON.stringify({
+        id,
+        error: error instanceof Error ? error.message : String(error),
+        ...fields,
+      }) + "\n",
+    );
   }
-  if (gatewayConnectError) {
-    throw mockConnectError();
-  }
-  return gatewayDefaultAnswer(method);
 }
 
-/** Keep real IPC error mapping and retry policy in the test path. */
-export function installGatewayIpcMock(): void {
-  setGatewayTransportForTests({
-    persistent,
-    async call(method, params, timeoutMs) {
-      const dispatched = dispatchGatewayIpcRequest(method, params, timeoutMs);
-      if (dispatched.handled) {
-        return dispatched.value instanceof Error ? undefined : dispatched.value;
-      }
-      return gatewayConnectError ? undefined : gatewayDefaultAnswer(method);
-    },
+/** Serve the gateway's newline-delimited protocol on a private workspace socket. */
+export async function startGatewayFixture(directory: string) {
+  process.env.GATEWAY_IPC_SOCKET_DIR = directory;
+  const { path } = resolveIpcEndpoint("gateway", { workspaceDir: directory });
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    socket.on("error", () => socket.destroy());
+    const reader = new IpcFrameReader(
+      ({ id, method, params }) => {
+        if (!method) {
+          socket.destroy();
+          return;
+        }
+        void replyToGateway(socket, id, method, params);
+      },
+      () => socket.destroy(),
+    );
+    socket.on("data", (chunk) => reader.push(Buffer.from(chunk)));
   });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(ipcListenOptions(path), resolve);
+  });
+  server.unref();
+  return () => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    server.close();
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -895,13 +882,10 @@ export function mockHttp(): HttpMockController {
 export function resetRequestMockChannels(): void {
   gatewayChannel.reset();
   gatewayDefaults = {};
-  gatewayConnectError = false;
-  gatewayConnectErrorCode = undefined;
+
   gatewayFailFirstN = 0;
   gatewayFailFirstNIpcCallError = false;
-  for (const key of Object.keys(gatewayPersistentCallCounts)) {
-    delete gatewayPersistentCallCounts[key];
-  }
+
   if (originalFetch !== undefined) {
     globalThis.fetch = originalFetch;
     originalFetch = undefined;

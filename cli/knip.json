@@ -10,7 +10,7 @@
     "@mycadet/assistant-api",
     "@mycadet/avatar-manifest",
     "@mycadet/ipc-server-utils",
-    "@mycadet/local-mode",
+    "@mycadet/operator",
     "@mycadet/service-contracts",
     "@mycadet/shared",
     "@mycadet/web"

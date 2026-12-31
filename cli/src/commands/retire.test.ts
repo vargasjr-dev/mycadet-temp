@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { loadAllAssistants } from "@mycadet/local-mode";
+import { loadAllAssistants } from "@mycadet/operator";
 import { join } from "node:path";
 
 import { makeEntry, readEntry } from "../__tests__/helpers/lockfile-entry.js";
@@ -29,7 +29,7 @@ const originalStdoutWrite = process.stdout.write;
 // mock replaces the operation at the package seam (the command's import
 // site) while the lookup/display helpers stay real, reading the sandboxed
 // lockfile.
-const realLocalMode = { ...(await import("@mycadet/local-mode")) };
+const realLocalMode = { ...(await import("@mycadet/operator")) };
 const retireAssistantMock = mock(
   async (): Promise<
     { ok: true } | { ok: false; status: number; error: string }
@@ -38,13 +38,13 @@ const retireAssistantMock = mock(
   }),
 );
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   retireAssistant: retireAssistantMock,
 }));
 
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => realLocalMode);
+  mock.module("@mycadet/operator", () => realLocalMode);
 });
 
 import { retire } from "./retire.js";

@@ -1,4 +1,4 @@
-import { resolveLockfilePath, resolveLogDir } from "@mycadet/local-mode";
+import { resolveLockfilePath, resolveLogDir } from "@mycadet/operator";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

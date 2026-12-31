@@ -19,6 +19,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { NEW_ASSISTANT_PARAM } from "@app/domains/onboarding/onboarding-destination";
+import { setPendingProviderKey } from "@app/domains/onboarding/provider-key";
 import { routes } from "@app/utils/routes";
 
 const navigateMock = mock((_to: string, _opts?: unknown) => {});
@@ -64,7 +65,7 @@ describe("onboarding funnel history contract", () => {
   beforeEach(() => {
     navigateMock.mockClear();
     searchParams = new URLSearchParams();
-    sessionStorage.removeItem("onboarding.providerKey");
+    setPendingProviderKey(null);
   });
   afterEach(cleanup);
 
@@ -86,10 +87,7 @@ describe("onboarding funnel history contract", () => {
     // A staged key enables the api-key screen's Continue without the test
     // having to drive the provider inputs — and exercises the same sessionStorage
     // contract the hatching screen consumes.
-    sessionStorage.setItem(
-      "onboarding.providerKey",
-      JSON.stringify({ provider: "anthropic", key: "sk-test" }),
-    );
+    setPendingProviderKey({ name: "anthropic", key: "sk-test" });
     searchParams = new URLSearchParams("hosting=local");
     render(<ApiKeyScreen />);
     click("Back");

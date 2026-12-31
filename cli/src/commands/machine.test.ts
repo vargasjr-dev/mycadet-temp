@@ -1,5 +1,5 @@
-import * as localMode from "@mycadet/local-mode";
-import { resolveLockfilePath } from "@mycadet/local-mode";
+import * as localMode from "@mycadet/operator";
+import { resolveLockfilePath } from "@mycadet/operator";
 import {
   afterAll,
   afterEach,

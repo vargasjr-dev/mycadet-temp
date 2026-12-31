@@ -1,25 +1,35 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { BASETEN_API_KEY_ENV, runBaseten } from "./baseten";
 
 describe("runBaseten", () => {
+  const savedPath = process.env.PATH;
+  afterEach(() => {
+    if (savedPath === undefined) delete process.env.PATH;
+    else process.env.PATH = savedPath;
+  });
+
   test("throws the install message when the CLI is absent from PATH", () => {
-    const savedPath = process.env.PATH;
     process.env.PATH = "";
-    try {
-      expect(() => runBaseten(["sandbox", "list"], "nope")).toThrow(
-        /Baseten CLI was not found on PATH/,
-      );
-    } finally {
-      if (savedPath === undefined) delete process.env.PATH;
-      else process.env.PATH = savedPath;
-    }
+    expect(() => runBaseten(["sandbox", "list"], "nope")).toThrow(
+      /Baseten CLI was not found on PATH/,
+    );
   });
 
   test("throws with the failing command on a non-zero exit", () => {
-    expect(() => runBaseten(["--version-not-a-flag"], "flag probe")).toThrow(
-      /flag probe: baseten --version-not-a-flag exited with/,
-    );
+    const dir = mkdtempSync(join(tmpdir(), "baseten-test-"));
+    try {
+      writeFileSync(join(dir, "baseten"), "#!/bin/sh\nexit 17\n", { mode: 0o755 });
+      process.env.PATH = dir;
+      expect(() => runBaseten(["sandbox", "list"], "probe")).toThrow(
+        "probe: baseten sandbox list exited with 17",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

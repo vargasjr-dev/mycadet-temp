@@ -810,7 +810,7 @@ describe("compaction-call attribution", () => {
     expect(logs.some((l) => l.conversationId === source.id)).toBe(true);
   });
 
-  test("a linked compaction row belongs to the card's own group, not the prior turn", async () => {
+  test("a compaction row stays linked to its card within the shared turn", async () => {
     const conv = createConversation("card-group");
     await addMessage(conv.id, "user", "Chat away", { skipIndexing: true });
     recordRequestLog(conv.id, '{"turn":"main"}', '{"answer":"sure"}');
@@ -839,16 +839,17 @@ describe("compaction-call attribution", () => {
     );
     linkRequestLogsToMessage([compactionLogId!], card.id);
 
-    // The prior turn keeps only its own call…
-    const turnLogs = getRequestLogsByMessageId(reply.id);
-    expect(turnLogs).toHaveLength(1);
-    expect(turnLogs[0]?.messageId).toBe(reply.id);
-
-    // …and the card's group holds exactly the compaction call.
-    const cardLogs = getRequestLogsByMessageId(card.id);
-    expect(cardLogs).toHaveLength(1);
-    expect(cardLogs[0]?.id).toBe(compactionLogId!);
-    expect(cardLogs[0]?.messageId).toBe(card.id);
+    // Both messages show the entire turn, with each call linked to its own row.
+    for (const id of [reply.id, card.id]) {
+      const logs = getRequestLogsByMessageId(id);
+      expect(logs).toHaveLength(2);
+      expect(logs.find((log) => log.id === compactionLogId)?.messageId).toBe(
+        card.id,
+      );
+      expect(logs.find((log) => log.id !== compactionLogId)?.messageId).toBe(
+        reply.id,
+      );
+    }
   });
 
   test("a card that is a user message's only reply is that turn's group (/compact shape)", async () => {
@@ -875,7 +876,7 @@ describe("compaction-call attribution", () => {
     expect(logs[0]?.id).toBe(compactionLogId!);
   });
 
-  test("recovery on the prior turn cannot defeat the deliberate card link", async () => {
+  test("recovery before the card persists cannot defeat the deliberate card link", async () => {
     const conv = createConversation("link-race");
     await addMessage(conv.id, "user", "Chat away", { skipIndexing: true });
     recordRequestLog(conv.id, '{"turn":"main"}', '{"answer":"sure"}');
@@ -914,15 +915,16 @@ describe("compaction-call attribution", () => {
     });
     linkRequestLogsToMessage([compactionLogId!], card.id);
 
-    // The deliberate link wins: the compaction call belongs to the card…
-    const cardLogs = getRequestLogsByMessageId(card.id);
-    expect(cardLogs).toHaveLength(1);
-    expect(cardLogs[0]?.id).toBe(compactionLogId!);
-    expect(cardLogs[0]?.messageId).toBe(card.id);
-
-    // …and the prior turn keeps only its own mainAgent call.
-    const turnLogs = getRequestLogsByMessageId(reply.id);
-    expect(turnLogs).toHaveLength(1);
-    expect(turnLogs[0]?.messageId).toBe(reply.id);
+    // Both messages show the entire turn, with each call linked to its own row.
+    for (const id of [reply.id, card.id]) {
+      const logs = getRequestLogsByMessageId(id);
+      expect(logs).toHaveLength(2);
+      expect(logs.find((log) => log.id === compactionLogId)?.messageId).toBe(
+        card.id,
+      );
+      expect(logs.find((log) => log.id !== compactionLogId)?.messageId).toBe(
+        reply.id,
+      );
+    }
   });
 });

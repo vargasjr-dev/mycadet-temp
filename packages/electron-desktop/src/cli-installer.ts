@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { cliCommand } from "@mycadet/local-mode/environment";
+import { cliCommand } from "@mycadet/operator/environment";
 import { resolveEnvironmentName } from "@mycadet/shared/seeds";
 import { spawn } from "node:child_process";
 import {

@@ -6,20 +6,20 @@ import {
   formatProviderName,
   isSupportedLlmProvider,
   type ProviderSecretFetch,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import {
   shouldPromptForHatchProvider,
   promptLine,
   promptProviderChoice,
 } from "./provider-secrets.js";
-import { ensureProviderApiKey } from "@mycadet/local-mode";
+import { ensureProviderApiKey } from "@mycadet/operator";
 import { PROVIDER_PICK_ORDER } from "@mycadet/shared/providers/llm-catalog";
 
 import {
   injectGatewayApiKey,
   promptSecret,
   readGatewayApiKey,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 interface RecordedFetchCall {
   url: string;

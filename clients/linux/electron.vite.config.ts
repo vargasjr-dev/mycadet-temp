@@ -38,7 +38,7 @@ const BUILD_DEFINES = {
   __CADET_ENVIRONMENT__: JSON.stringify(
     process.env.CADET_ENVIRONMENT || "local",
   ),
-  // The channel version the bundled @mycadet/local-mode resolver classifies —
+  // The channel version the bundled @mycadet/operator resolver classifies —
   // resolveVersion() stamps checkouts `-local.`, so a local build's bundled
   // resolver agrees with the baked __CADET_ENVIRONMENT__ above.
   __CADET_OWN_VERSION__: ownBuildVersion,

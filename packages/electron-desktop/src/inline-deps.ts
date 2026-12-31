@@ -21,5 +21,5 @@ export const SHARED_DESKTOP_INLINE_DEPS = [
   "zod",
   "@mycadet/electron-desktop",
   "@mycadet/ipc-contract",
-  "@mycadet/local-mode",
+  "@mycadet/operator",
 ];

@@ -378,7 +378,7 @@ The preload script exposes a typed `window.cadet` API to the renderer:
   the lockfile that records them. `hatch(species)` and `retire(assistantId)`
   drive the Cadet CLI as a subprocess; `readLockfile()` and
   `replaceCloudAssistants(cloudAssistants)` read and write the lockfile
-  on disk. Every method is a thin wrapper over [`@mycadet/local-mode`](../../packages/local-mode/),
+  on disk. Every method is a thin wrapper over [`@mycadet/operator`](../../operator/),
   the shared host library that also backs the web app's dev-server middleware,
   so the spawn/parse and lockfile logic lives in one place. The renderer-side
   transport seam is [`clients/web/src/runtime/local-mode-host.ts`](../web/src/runtime/local-mode-host.ts),

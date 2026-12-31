@@ -1,15 +1,16 @@
+import type { HatchProvider } from "@mycadet/operator/hatch-contract";
 // Direct import — bun embeds this at compile time so it works in compiled binaries.
 import cliPkg from "../../package.json";
 
-import { consoleLifecycleReporter } from "@mycadet/local-mode";
+import { consoleLifecycleReporter } from "@mycadet/operator";
 import {
   cliCommand,
   dockerResourceNames,
   hatchAssistant,
   readCloudToken,
   validateAssistantName,
-} from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import { checkProviderApiKey } from "../lib/api-key-check.js";
 import {
   describeLoginError,
@@ -229,10 +230,8 @@ export const hatch = Object.assign(
     // after the key check so the two prompts sit back-to-back. With no key
     // in the environment the prompt runs on any TTY; otherwise the daemon
     // resolves the provider from the config the key implies.
-    let provider: string | undefined;
-    let precollectedApiKey: string | undefined;
+    let provider: HatchProvider | undefined;
     const apiKeyCheck = checkProviderApiKey();
-    let pickedProvider = false;
     if (
       shouldPromptForHatchProvider({
         setupProviderCredentials: true,
@@ -242,10 +241,10 @@ export const hatch = Object.assign(
     ) {
       const picked = await promptProviderChoice();
       if (picked) {
-        provider = picked;
-        pickedProvider = true;
-        // Collect the key immediately, while the choice is fresh.
-        precollectedApiKey = await collectProviderApiKey(picked);
+        provider = {
+          name: picked,
+          key: await collectProviderApiKey(picked),
+        };
 
         // Picking Cadet Cloud should feel like signing in, not like a
         // mystery later — open the browser login right here.
@@ -267,7 +266,7 @@ export const hatch = Object.assign(
       }
     }
 
-    if (!apiKeyCheck.hasKey && !pickedProvider) {
+    if (!apiKeyCheck.hasKey && !provider) {
       console.warn(
         "Warning: No LLM provider API key is configured. The assistant will fail when you try to send a message.",
       );
@@ -299,7 +298,6 @@ export const hatch = Object.assign(
       gatewayPort: gatewayPort ?? undefined,
       assistantCaCertPath: assistantCaCert ?? undefined,
       provider,
-      precollectedApiKey,
       reporter: consoleLifecycleReporter,
     });
     if (!result.ok) {

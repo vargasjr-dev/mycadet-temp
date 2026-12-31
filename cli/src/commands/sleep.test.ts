@@ -27,12 +27,12 @@ process.env.XDG_CONFIG_HOME = testDir;
 // flag parsing, target resolution, narration, exit codes — by mocking the
 // operation at the package boundary. Everything else in the namespace stays
 // real (parseWaitDuration, cliCommand, loadAllAssistants read the sandbox).
-const realLocalMode = { ...(await import("@mycadet/local-mode")) };
+const realLocalMode = { ...(await import("@mycadet/operator")) };
 const sleepAssistantMock = mock(
   async (
-    _entry: import("@mycadet/local-mode").LockfileAssistant,
-    _opts?: import("@mycadet/local-mode").SleepOptions,
-  ): Promise<import("@mycadet/local-mode").SleepResult> => ({
+    _entry: import("@mycadet/operator").LockfileAssistant,
+    _opts?: import("@mycadet/operator").SleepOptions,
+  ): Promise<import("@mycadet/operator").SleepResult> => ({
     ok: true,
     kind: "services",
     services: { assistant: "stopped", gateway: "stopped", ces: "stopped" },
@@ -40,7 +40,7 @@ const sleepAssistantMock = mock(
     wasRunning: true,
   }),
 );
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   sleepAssistant: sleepAssistantMock,
 }));
@@ -48,7 +48,7 @@ mock.module("@mycadet/local-mode", () => ({
 // Restore the real module once this file finishes so the mock does not leak
 // into other test files in the same `bun test` run.
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => realLocalMode);
+  mock.module("@mycadet/operator", () => realLocalMode);
 });
 
 import { sleep } from "./sleep.js";

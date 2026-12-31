@@ -1,16 +1,7 @@
-/**
- * UI views over the web-search provider catalog. The catalog itself is
- * defined on the assistant side and imported through
- * `@mycadet/assistant-api`; this module derives the shapes the settings UI
- * needs from it, so the two can never drift.
- */
 import {
   type SearchProviderCatalogEntry,
   SEARCH_PROVIDER_CATALOG,
-} from "@mycadet/assistant-api";
-
-export const WEB_SEARCH_PROVIDER_IDS: readonly string[] =
-  SEARCH_PROVIDER_CATALOG.map((entry) => entry.id);
+} from "@mycadet/shared/providers/search-provider-catalog";
 
 /** Short display name used in picker UI. */
 export const WEB_SEARCH_PROVIDER_DISPLAY_NAMES: Readonly<

@@ -1,4 +1,4 @@
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import { getAppServerPaths } from "../lib/servers/common.js";
 import { join } from "path";
 
@@ -23,9 +23,9 @@ import {
   resolveLogDir,
   type GatewayHealth,
   type ManagedProcessEntry,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
 import { readRootProcesses } from "../lib/assistant-config";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 

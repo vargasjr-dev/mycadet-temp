@@ -21,7 +21,7 @@ import {
   openLogFile,
   resetLogFile,
   writeToLogFile,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 const LOG_FILE = "client-cli.log";
 

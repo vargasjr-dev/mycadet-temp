@@ -21,10 +21,10 @@ import {
   loadGuardianToken,
   parseDeviceRecords,
   runGatewayDevicesCommand,
-} from "@mycadet/local-mode";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
-import type { GuardianTokenData } from "@mycadet/local-mode";
-import { computeDeviceId } from "@mycadet/local-mode";
+} from "@mycadet/operator";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
+import type { GuardianTokenData } from "@mycadet/operator";
+import { computeDeviceId } from "@mycadet/operator";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 import {
   canPromptForConfirmation,

@@ -10,7 +10,7 @@ import {
   servedAssistantFromLockfile,
   readLockfile,
   servedConfigFromLockfile,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { authorityCookieJar } from "./authority-cookie-jar";
 import { planAppProtocolAssetRequest } from "./app-protocol";
 import { ensureCliInstalled, getCliInstallDir } from "./cli-installer";

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, net, powerMonitor } from "electron";
 
-import { findAssistant, getGatewayUrl } from "@mycadet/local-mode";
+import { findAssistant, getGatewayUrl } from "@mycadet/operator";
 import { setBackendReachable } from "./status";
 
 const PROBE_INTERVAL_MS = 10_000;

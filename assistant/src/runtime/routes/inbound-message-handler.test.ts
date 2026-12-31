@@ -1,3 +1,4 @@
+import { prepareChannelTurn } from "../../__tests__/helpers/channel-turn.js";
 import {
   clearSignals,
   recordedSignals,
@@ -26,10 +27,7 @@ import { v4 as uuid } from "uuid";
 import { z } from "zod";
 
 import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
-import {
-  handleChannelInbound,
-  setAdapterProcessMessage,
-} from "../../__tests__/helpers/channel-test-adapter.js";
+import { handleChannelInbound } from "../../__tests__/helpers/channel-test-adapter.js";
 import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
 import {
   gatewayAclByChannelId,
@@ -60,13 +58,11 @@ import {
   setConversation,
 } from "../../daemon/conversation-registry.js";
 import { loadSlackChronologicalContext } from "../../daemon/conversation-runtime-assembly.js";
-import type { TrustContext } from "../../daemon/trust-context-types.js";
 import type {
   Message,
   Message as MessagingMessage,
 } from "../../messaging/provider-types.js";
 import {
-  buildSlackTimezoneMetadata,
   readSlackMetadata,
   readSlackMetadataFromMessageMetadata,
   type SlackMessageMetadata,
@@ -82,7 +78,6 @@ import { messages } from "../../persistence/schema/conversations.js";
 import { contentBlockArraySchema } from "../../providers/content-block-schema.js";
 import { base64Source } from "../../providers/media-resolve.js";
 import type { Message as ProviderMessage } from "../../providers/types.js";
-import type { RuntimeMessageConversationOptions } from "../http-types.js";
 import {
   _backfillTriggerCache,
   _setDeleteLookupConfigForTests,
@@ -289,7 +284,7 @@ describe("Discord delete propagation (unattributed)", () => {
         },
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -361,7 +356,7 @@ describe("Discord delete propagation (unattributed)", () => {
         },
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -432,11 +427,7 @@ describe("Discord delete propagation (unattributed)", () => {
       });
 
     // Deleting the ADDITIONAL post: tracked per id, the row stays visible.
-    const first = await handleChannelInbound(
-      deleteReq(additionalId),
-      undefined,
-      TEST_BEARER_TOKEN,
-    );
+    const first = await handleChannelInbound(deleteReq(additionalId));
     expect(jsonObjectSchema.parse(await first.json()).deleted).toBe(true);
     const afterFirst = readProviderMetadata(
       getDb()
@@ -450,11 +441,7 @@ describe("Discord delete propagation (unattributed)", () => {
 
     // Deleting the PRIMARY post too: every post is gone, the row-level
     // marker lands.
-    const second = await handleChannelInbound(
-      deleteReq(primaryId),
-      undefined,
-      TEST_BEARER_TOKEN,
-    );
+    const second = await handleChannelInbound(deleteReq(primaryId));
     expect(jsonObjectSchema.parse(await second.json()).deleted).toBe(true);
     const afterSecond = readProviderMetadata(
       getDb()
@@ -530,8 +517,6 @@ describe("Discord delete propagation (unattributed)", () => {
           sourceMetadata: { messageId: sentId, actorUnattributed: true },
         }),
       }),
-      undefined,
-      TEST_BEARER_TOKEN,
     );
     expect(jsonObjectSchema.parse(await resp.json()).deleted).toBe(true);
     const meta = readProviderMetadata(
@@ -606,8 +591,6 @@ describe("Discord delete propagation (unattributed)", () => {
           sourceMetadata: { messageId: oldId, actorUnattributed: true },
         }),
       }),
-      undefined,
-      TEST_BEARER_TOKEN,
     );
     const json = jsonObjectSchema.parse(await resp.json());
     expect(json.deleted).toBe(true);
@@ -635,7 +618,7 @@ describe("Discord delete propagation (unattributed)", () => {
         },
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -667,7 +650,7 @@ describe("Slack delete propagation", () => {
       externalChatId: seeded.externalChatId,
       deletedTs: seeded.originalTs,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
     const after = Date.now();
 
@@ -767,7 +750,7 @@ describe("Slack delete propagation", () => {
         },
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -849,7 +832,7 @@ describe("Slack delete propagation", () => {
         },
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
     expect(json.accepted).toBe(true);
     expect(json.deleted).toBe(true);
@@ -888,7 +871,7 @@ describe("Slack delete propagation", () => {
       externalChatId: seeded.externalChatId,
       deletedTs: "9999.9999", // not seeded
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(resp.status).toBe(200);
@@ -922,7 +905,7 @@ describe("Slack delete propagation", () => {
       externalChatId: "C0123CHANNEL",
       deletedTs: "0000.0000",
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -947,7 +930,7 @@ describe("Slack delete propagation", () => {
       externalChatId: seeded.externalChatId,
       deletedTs: seeded.originalTs,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -1006,7 +989,7 @@ describe("Slack delete propagation", () => {
       externalChatId: seeded.externalChatId,
       deletedTs: seeded.originalTs,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
     expect(json.deleted).toBe(true);
 
@@ -1039,7 +1022,7 @@ describe("Slack delete propagation", () => {
       externalChatId: seeded.externalChatId,
       deletedTs: seeded.originalTs,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
     expect(json.accepted).toBe(true);
     expect(json.deleted).toBe(true);
@@ -1079,7 +1062,7 @@ describe("Slack delete propagation", () => {
         // sourceMetadata intentionally omitted
       }),
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -1149,7 +1132,7 @@ describe("Slack delete propagation", () => {
       externalChatId,
       deletedTs: originalTs,
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(resp.status).toBe(200);
@@ -1190,7 +1173,7 @@ describe("Slack delete propagation", () => {
       deletedTs: seeded.originalTs,
       actorExternalId: "U_NON_MEMBER",
     });
-    const resp = await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     // ACL denies the inbound — the response must not carry `deleted: true`.
@@ -1423,12 +1406,6 @@ function makeBackfilledMessage(overrides: Partial<Message> = {}): Message {
   };
 }
 
-function noopProcessMessage(): Promise<{ messageId: string }> {
-  // The agent loop is fire-and-forget in production, so the handler never
-  // awaits a result. Returning a sentinel is enough to satisfy the type.
-  return Promise.resolve({ messageId: "agent-stub" });
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -1466,11 +1443,7 @@ describe("Slack DM cold-start backfill", () => {
     backfillDmMock.mockImplementation(async () => olderMessages);
 
     const req = buildDmRequest("live new DM");
-    const resp = await handleChannelInbound(
-      req,
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const resp = await handleChannelInbound(req);
     const json = jsonObjectSchema.parse(await resp.json());
 
     expect(json.accepted).toBe(true);
@@ -1485,9 +1458,7 @@ describe("Slack DM cold-start backfill", () => {
     expect(optsArg?.before).toMatch(/^1700000000\.10000/);
 
     // All three backfilled rows are persisted with a slackMeta envelope.
-    // The live new DM's row is enqueued on the agent loop's persistence path
-    // (which is mocked out here via `noopProcessMessage`), so the rows we
-    // see in storage are exactly the backfilled ones.
+
     const rows = readPersistedSlackRows();
     expect(rows.length).toBe(3);
 
@@ -1527,11 +1498,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live guardian DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live guardian DM"));
 
     const [row] = readPersistedSlackRows();
     expect(row).toBeDefined();
@@ -1553,11 +1520,7 @@ describe("Slack DM cold-start backfill", () => {
     ]);
 
     // First inbound: cold path, fires backfill.
-    await handleChannelInbound(
-      buildDmRequest("first live DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("first live DM"));
     expect(backfillDmMock).toHaveBeenCalledTimes(1);
     const rowsAfterFirst = readPersistedSlackRows();
     expect(rowsAfterFirst.length).toBe(3);
@@ -1565,11 +1528,7 @@ describe("Slack DM cold-start backfill", () => {
     // Second inbound: storage now has three slackMeta-tagged rows from the
     // backfill, which meets the warm threshold. Backfill MUST NOT be
     // re-invoked.
-    const resp2 = await handleChannelInbound(
-      buildDmRequest("second live DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    const resp2 = await handleChannelInbound(buildDmRequest("second live DM"));
     expect(resp2.status).toBe(200);
     expect(backfillDmMock).toHaveBeenCalledTimes(1);
     expect(readPersistedSlackRows().length).toBe(3);
@@ -1582,8 +1541,6 @@ describe("Slack DM cold-start backfill", () => {
 
     const resp = await handleChannelInbound(
       buildDmRequest("live DM despite backfill failure"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
     );
     const json = jsonObjectSchema.parse(await resp.json());
 
@@ -1606,7 +1563,7 @@ describe("Slack DM cold-start backfill", () => {
         chatType: "channel",
       },
     });
-    await handleChannelInbound(req, noopProcessMessage, TEST_BEARER_TOKEN);
+    await handleChannelInbound(req);
     expect(backfillDmMock).toHaveBeenCalledTimes(0);
   });
 
@@ -1614,30 +1571,17 @@ describe("Slack DM cold-start backfill", () => {
     // Two near-simultaneous DMs into the same cold conversation must not
     // each trigger their own backfill — the in-flight lock dedupes them so
     // Slack history is fetched once and rows are written once.
-    let resolveBackfill: ((messages: Message[]) => void) | null = null;
-    backfillDmMock.mockImplementation(
-      () =>
-        new Promise<Message[]>((resolve) => {
-          resolveBackfill = resolve;
-        }),
-    );
+    const started = Promise.withResolvers<void>();
+    const backfill = Promise.withResolvers<Message[]>();
+    backfillDmMock.mockImplementation(() => {
+      started.resolve();
+      return backfill.promise;
+    });
+    const first = handleChannelInbound(buildDmRequest("first concurrent DM"));
+    const second = handleChannelInbound(buildDmRequest("second concurrent DM"));
 
-    const first = handleChannelInbound(
-      buildDmRequest("first concurrent DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
-    const second = handleChannelInbound(
-      buildDmRequest("second concurrent DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
-
-    // Wait for both handlers to register their await on the in-flight
-    // promise before resolving the underlying backfill fetch.
-    await new Promise((r) => setTimeout(r, 10));
-    expect(resolveBackfill).not.toBeNull();
-    resolveBackfill!([
+    await started.promise;
+    backfill.resolve([
       makeBackfilledMessage({ id: "1700000000.000001", text: "older A" }),
       makeBackfilledMessage({ id: "1700000000.000002", text: "older B" }),
     ]);
@@ -1669,11 +1613,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live new DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live new DM"));
 
     const rows = readPersistedSlackRows();
     expect(rows.length).toBe(2);
@@ -1723,11 +1663,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live new DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live new DM"));
 
     const rows = readPersistedSlackRows();
     const memberRows = rows.filter((r) => r.role === "user");
@@ -1769,11 +1705,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live new DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live new DM"));
 
     const rows = readPersistedSlackRows();
     expect(rows.map((row) => row.rawContent).sort()).toEqual([
@@ -1791,11 +1723,7 @@ describe("Slack DM cold-start backfill", () => {
       makeBackfilledMessage({ id: "1700000000.000001", text: "older A" }),
       makeBackfilledMessage({ id: "1700000000.000002", text: "older B" }),
     ]);
-    await handleChannelInbound(
-      buildDmRequest("first live DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("first live DM"));
     expect(readPersistedSlackRows().length).toBe(2);
 
     // Conversation now has 2 slackMeta rows — still under the warm
@@ -1805,11 +1733,7 @@ describe("Slack DM cold-start backfill", () => {
       makeBackfilledMessage({ id: "1700000000.000001", text: "older A again" }),
       makeBackfilledMessage({ id: "1700000000.000004", text: "older D" }),
     ]);
-    await handleChannelInbound(
-      buildDmRequest("second live DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("second live DM"));
     expect(backfillDmMock).toHaveBeenCalledTimes(2);
 
     const rows = readPersistedSlackRows();
@@ -1830,11 +1754,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live new DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live new DM"));
 
     const [row] = readPersistedSlackRows();
     expect(row).toBeDefined();
@@ -1857,11 +1777,7 @@ describe("Slack DM cold-start backfill", () => {
       }),
     ]);
 
-    await handleChannelInbound(
-      buildDmRequest("live new DM"),
-      noopProcessMessage,
-      TEST_BEARER_TOKEN,
-    );
+    await handleChannelInbound(buildDmRequest("live new DM"));
 
     const rows = readPersistedSlackRows();
     expect(rows.map((r) => r.content)).toEqual(["ordinary older chatter"]);
@@ -3748,7 +3664,6 @@ describe("Slack thread backfill", () => {
     backfillThreadMock.mockImplementation(async () => []);
     backfillDmMock.mockReset();
     backfillDmMock.mockImplementation(async () => []);
-    setAdapterProcessMessage(undefined);
   }
 
   function seedHttpActiveMember(chatId = HTTP_SLACK_CHANNEL_ID): void {
@@ -3877,70 +3792,6 @@ describe("Slack thread backfill", () => {
     });
   }
 
-  interface SlackInboundProcessOptions {
-    attachmentIds?: string[];
-    displayContent?: string;
-    transport?: {
-      channelId?: string;
-      hints?: string[];
-      uxBrief?: string;
-      chatType?: string;
-      clientTimezone?: string;
-    };
-    slackInbound?: {
-      channelId: string;
-      channelTs: string;
-      threadTs?: string;
-      displayName?: string;
-      actorExternalUserId?: string;
-      actorTimezone?: string;
-      actorTimezoneLabel?: string;
-      actorTimezoneOffsetSeconds?: number;
-      timestampTimezone?: string;
-      timestampTimezoneLabel?: string;
-      speakerTimezoneLabel?: string;
-    };
-  }
-
-  function persistSlackInboundFromProcessMessage(
-    conversationId: string,
-    content: string,
-    options?: SlackInboundProcessOptions,
-  ): string {
-    const contentToPersist = options?.displayContent ?? content;
-    const slackInbound = options?.slackInbound;
-    return insertMessage(conversationId, "user", contentToPersist, {
-      ...(slackInbound
-        ? {
-            slackMeta: writeSlackMetadata({
-              source: "slack",
-              channelId: slackInbound.channelId,
-              channelTs: slackInbound.channelTs,
-              ...(slackInbound.threadTs
-                ? { threadTs: slackInbound.threadTs }
-                : {}),
-              ...(slackInbound.displayName
-                ? { displayName: slackInbound.displayName }
-                : {}),
-              ...(slackInbound.actorExternalUserId
-                ? { actorExternalUserId: slackInbound.actorExternalUserId }
-                : {}),
-              ...buildSlackTimezoneMetadata({
-                actorTimezone: slackInbound.actorTimezone,
-                actorTimezoneLabel: slackInbound.actorTimezoneLabel,
-                actorTimezoneOffsetSeconds:
-                  slackInbound.actorTimezoneOffsetSeconds,
-                timestampTimezone: slackInbound.timestampTimezone,
-                timestampTimezoneLabel: slackInbound.timestampTimezoneLabel,
-                speakerTimezoneLabel: slackInbound.speakerTimezoneLabel,
-              }),
-              eventKind: "message",
-            }),
-          }
-        : {}),
-    });
-  }
-
   const SLACK_CHANNEL_CAPS: ChannelCapabilities = {
     channel: "slack",
     dashboardCapable: false,
@@ -3957,12 +3808,6 @@ describe("Slack thread backfill", () => {
       })
       .map((block) => block.text)
       .join("\n");
-  }
-
-  interface CapturedSlackProcessMessage {
-    conversationId: string;
-    content: string;
-    options?: SlackInboundProcessOptions;
   }
 
   function seedAttachment(id: string): void {
@@ -3984,48 +3829,17 @@ describe("Slack thread backfill", () => {
       );
   }
 
-  async function handleAndCaptureLiveSlackProcessMessage(
-    request: Request,
-  ): Promise<CapturedSlackProcessMessage> {
-    let captured: CapturedSlackProcessMessage | undefined;
-    let resolveProcessed: (() => void) | undefined;
-    const processed = new Promise<void>((resolve) => {
-      resolveProcessed = resolve;
-    });
-
-    const processMessage = async (
-      conversationId: string,
-      content: string,
-      options?: SlackInboundProcessOptions,
-    ): Promise<{ messageId: string }> => {
-      captured = { conversationId, content, options };
-      const messageId = persistSlackInboundFromProcessMessage(
-        conversationId,
-        content,
-        options,
-      );
-      resolveProcessed?.();
-      return { messageId };
-    };
-    setAdapterProcessMessage(processMessage);
-
-    const resp = await handleChannelInbound(
-      request,
-      processMessage,
-      TEST_BEARER_TOKEN,
+  async function sendLiveSlackMessage(request: Request) {
+    const readTurn = prepareChannelTurn();
+    const response = await handleChannelInbound(request);
+    expect(response.status).toBe(200);
+    const turn = await readTurn(
+      jsonObjectSchema.parse(await response.json()).eventId,
     );
-    expect(resp.status).toBe(200);
-    await Promise.race([
-      processed,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("processMessage not called")), 250),
-      ),
-    ]);
-
-    if (!captured) {
-      throw new Error("processMessage not called");
-    }
-    return captured;
+    const content = flattenText(
+      turn.messages.filter((m) => m.role === "user").slice(-1),
+    );
+    return { ...turn, content };
   }
 
   describe("handleChannelInbound — Slack thread backfill wiring", () => {
@@ -4057,25 +3871,8 @@ describe("Slack thread backfill", () => {
         }),
       ]);
 
-      let capturedHints: string[] | undefined;
-      const processMessage = async (
-        _conversationId: string,
-        _content: string,
-        options?: {
-          transport?: { hints?: string[] };
-        },
-      ): Promise<{ messageId: string }> => {
-        capturedHints = options?.transport?.hints;
-        return { messageId: "agent-result-id" };
-      };
-      setAdapterProcessMessage(processMessage);
-
       const req = buildThreadReplyRequest("1234.0", "1234.3");
-      const resp = await handleChannelInbound(
-        req,
-        processMessage,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.accepted).toBe(true);
@@ -4118,13 +3915,11 @@ describe("Slack thread backfill", () => {
 
       expect(channelTimestamps.has("1234.0")).toBe(true);
       expect(channelTimestamps.has("1234.1")).toBe(true);
-
-      expect(capturedHints ?? []).toEqual([]);
     });
 
     test("live Slack non-guardian passes raw displayContent while wrapping model content", async () => {
       const rawContent = "live Slack raw text";
-      const captured = await handleAndCaptureLiveSlackProcessMessage(
+      const captured = await sendLiveSlackMessage(
         buildSlackChannelRequest("1700000000.000300", {
           content: rawContent,
           clientTimezone: "America/Los_Angeles",
@@ -4144,30 +3939,18 @@ describe("Slack thread backfill", () => {
       expect(captured.content).toContain(
         `\n${rawContent}\n</external_content>`,
       );
-      expect(captured.options?.displayContent).toBe(rawContent);
-      expect(captured.options?.slackInbound?.actorExternalUserId).toBe(
-        HTTP_SLACK_USER_ID,
-      );
-      expect(captured.options?.transport?.clientTimezone).toBe(
-        "America/Los_Angeles",
-      );
-      expect(captured.options?.slackInbound?.actorTimezone).toBe(
-        "America/New_York",
-      );
-      expect(captured.options?.slackInbound?.timestampTimezone).toBe(
-        "America/Los_Angeles",
-      );
-      expect(captured.options?.slackInbound?.timestampTimezoneLabel).toBe("PT");
-      expect(captured.options?.slackInbound?.speakerTimezoneLabel).toBe(
-        "Eastern Time",
-      );
-
-      const persisted = readMessagesByConversation(captured.conversationId);
+      const persisted = readMessagesByConversation(
+        captured.conversationId,
+      ).filter((r) => r.role === "user");
       expect(persisted).toHaveLength(1);
-      expect(persisted[0].content).toBe(rawContent);
+      expect(resolveMessageContentBlocks(persisted[0].content)).toMatchObject([
+        { type: "text", text: rawContent },
+      ]);
       const [persistedSlackRow] = readPersistedSlackRows(
         captured.conversationId,
       );
+      expect(persistedSlackRow?.actorExternalUserId).toBe(HTTP_SLACK_USER_ID);
+      expect(persistedSlackRow?.actorTimezone).toBe("America/New_York");
       expect(persistedSlackRow?.timestampTimezone).toBe("America/Los_Angeles");
       expect(persistedSlackRow?.timestampTimezoneLabel).toBe("PT");
       expect(persistedSlackRow?.speakerTimezoneLabel).toBe("Eastern Time");
@@ -4176,7 +3959,7 @@ describe("Slack thread backfill", () => {
     test("live Slack attachment-only passes empty raw displayContent for persistence", async () => {
       seedAttachment("att-slack-file");
 
-      const captured = await handleAndCaptureLiveSlackProcessMessage(
+      const captured = await sendLiveSlackMessage(
         buildSlackChannelRequest("1700000000.000350", {
           content: "",
           attachmentIds: ["att-slack-file"],
@@ -4186,19 +3969,20 @@ describe("Slack thread backfill", () => {
       expect(captured.content.match(/<external_content/g)?.length).toBe(1);
       expect(captured.content).toContain('<external_content source="slack"');
       expect(captured.content).toContain("\n\n</external_content>");
-      expect(captured.options?.attachmentIds).toEqual(["att-slack-file"]);
-      expect(captured.options?.displayContent).toBe("");
-
-      const persisted = readMessagesByConversation(captured.conversationId);
+      const persisted = readMessagesByConversation(
+        captured.conversationId,
+      ).filter((r) => r.role === "user");
       expect(persisted).toHaveLength(1);
-      expect(persisted[0].content).toBe("");
+      expect(resolveMessageContentBlocks(persisted[0].content)).toMatchObject([
+        { type: "file", source: { attachmentId: "att-slack-file" } },
+      ]);
       expect(persisted[0].content).not.toContain("<external_content");
     });
 
     test("live Slack guardian keeps raw content without displayContent", async () => {
       seedHttpGuardianMember();
       const rawContent = "guardian live Slack text";
-      const captured = await handleAndCaptureLiveSlackProcessMessage(
+      const captured = await sendLiveSlackMessage(
         buildSlackChannelRequest("1700000000.000400", {
           content: rawContent,
         }),
@@ -4206,53 +3990,17 @@ describe("Slack thread backfill", () => {
 
       expect(captured.content).toBe(rawContent);
       expect(captured.content).not.toContain("<external_content");
-      expect(
-        Object.prototype.hasOwnProperty.call(
-          captured.options ?? {},
-          "displayContent",
-        ),
-      ).toBe(false);
-
-      const persisted = readMessagesByConversation(captured.conversationId);
+      const persisted = readMessagesByConversation(
+        captured.conversationId,
+      ).filter((r) => r.role === "user");
       expect(persisted).toHaveLength(1);
-      expect(persisted[0].content).toBe(rawContent);
+      expect(resolveMessageContentBlocks(persisted[0].content)).toMatchObject([
+        { type: "text", text: rawContent },
+      ]);
     });
 
     test("late app mention sees unseen backfilled replies before the mention", async () => {
-      let capturedTranscript = "";
-      let secondTurnSeen = false;
-      let resolveSecondTurn: (() => void) | undefined;
-      const secondTurnProcessed = new Promise<void>((resolve) => {
-        resolveSecondTurn = resolve;
-      });
-
-      const processMessage = async (
-        conversationId: string,
-        content: string,
-        options?: SlackInboundProcessOptions,
-      ): Promise<{ messageId: string }> => {
-        const messageId = persistSlackInboundFromProcessMessage(
-          conversationId,
-          content,
-          options,
-        );
-        if (options?.slackInbound?.channelTs === "1234.5") {
-          const context = loadSlackChronologicalContext(
-            conversationId,
-            SLACK_CHANNEL_CAPS,
-            {
-              loader: readMessageRowsByConversation,
-              trustClass: "guardian",
-            },
-          );
-          capturedTranscript = context ? flattenText(context.messages) : "";
-          secondTurnSeen = true;
-          resolveSecondTurn?.();
-        }
-        return { messageId };
-      };
-      setAdapterProcessMessage(processMessage);
-
+      const readTurn = prepareChannelTurn();
       const parentInbound = recordInbound(
         "slack",
         HTTP_SLACK_CHANNEL_ID,
@@ -4262,19 +4010,21 @@ describe("Slack thread backfill", () => {
           sourceThreadId: "1234.0",
         },
       );
-      persistSlackInboundFromProcessMessage(
+      insertMessage(
         parentInbound.conversationId,
+        "user",
         "parent already stored",
         {
-          slackInbound: {
+          slackMeta: writeSlackMetadata({
+            source: "slack",
             channelId: HTTP_SLACK_CHANNEL_ID,
             channelTs: "1234.0",
             threadTs: "1234.0",
             displayName: HTTP_SLACK_DISPLAY_NAME,
-          },
+            eventKind: "message",
+          }),
         },
       );
-
       backfillThreadMock.mockReset();
       backfillThreadMock.mockImplementation(async () => [
         makeBackfillMessage({
@@ -4307,17 +4057,18 @@ describe("Slack thread backfill", () => {
             eventType: "app_mention",
           },
         }),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
       expect(mentionResp.status).toBe(200);
 
-      await Promise.race([
-        secondTurnProcessed,
-        new Promise((resolve) => setTimeout(resolve, 250)),
-      ]);
-
-      expect(secondTurnSeen).toBe(true);
+      const turn = await readTurn(
+        jsonObjectSchema.parse(await mentionResp.json()).eventId,
+      );
+      const context = loadSlackChronologicalContext(
+        turn.conversationId,
+        SLACK_CHANNEL_CAPS,
+        { loader: readMessageRowsByConversation, trustClass: "guardian" },
+      );
+      const capturedTranscript = context ? flattenText(context.messages) : "";
       expect(backfillThreadMock).toHaveBeenCalledTimes(1);
       expect(backfillThreadMock.mock.calls[0][2]?.after).toBe("1234.0");
       expect(backfillThreadMock.mock.calls[0][2]?.before).toBe("1234.5");
@@ -4352,23 +4103,8 @@ describe("Slack thread backfill", () => {
         }),
       ]);
 
-      const processMessage = async (
-        conversationId: string,
-        content: string,
-        options?: SlackInboundProcessOptions,
-      ): Promise<{ messageId: string }> => ({
-        messageId: persistSlackInboundFromProcessMessage(
-          conversationId,
-          content,
-          options,
-        ),
-      });
-      setAdapterProcessMessage(processMessage);
-
       const resp = await handleChannelInbound(
         buildSlackDmRequest(dmChannelId, "1700000000.000200"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
 
       expect(resp.status).toBe(200);
@@ -4407,19 +4143,6 @@ describe("Slack thread backfill", () => {
         }),
       ]);
 
-      const processMessage = async (
-        conversationId: string,
-        content: string,
-        options?: SlackInboundProcessOptions,
-      ): Promise<{ messageId: string }> => ({
-        messageId: persistSlackInboundFromProcessMessage(
-          conversationId,
-          content,
-          options,
-        ),
-      });
-      setAdapterProcessMessage(processMessage);
-
       const resp = await handleChannelInbound(
         buildSlackDmRequest(dmChannelId, inboundTs, {
           sourceMetadata: {
@@ -4428,8 +4151,6 @@ describe("Slack thread backfill", () => {
             chatType: "im",
           },
         }),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
 
       expect(resp.status).toBe(200);
@@ -4447,22 +4168,14 @@ describe("Slack thread backfill", () => {
         makeBackfillMessage({ id: "5678.0", text: "parent" }),
       ]);
 
-      const processMessage = async (): Promise<{ messageId: string }> => ({
-        messageId: "agent-result-id",
-      });
-
       const r1 = await handleChannelInbound(
         buildThreadReplyRequest("5678.0", "5678.1"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
       expect(r1.status).toBe(200);
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       const r2 = await handleChannelInbound(
         buildThreadReplyRequest("5678.0", "5678.2"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
       expect(r2.status).toBe(200);
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -4485,14 +4198,8 @@ describe("Slack thread backfill", () => {
         throw new Error("Slack API offline");
       });
 
-      const processMessage = async (): Promise<{ messageId: string }> => ({
-        messageId: "agent-result-id",
-      });
-
       const resp = await handleChannelInbound(
         buildThreadReplyRequest("9999.0", "9999.1"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
 
       expect(resp.status).toBe(200);
@@ -4511,7 +4218,9 @@ describe("Slack thread backfill", () => {
         resolveBackfill = resolve;
       });
 
+      const backfillStarted = Promise.withResolvers<void>();
       backfillThreadMock.mockImplementation(async () => {
+        backfillStarted.resolve();
         await backfillCompleted;
         return [
           makeBackfillMessage({
@@ -4523,23 +4232,11 @@ describe("Slack thread backfill", () => {
         ];
       });
 
-      let agentLoopFired = false;
-      const processMessage = async (): Promise<{ messageId: string }> => {
-        // The agent loop runs *after* backfill. Confirm the parent row is
-        // already visible at this point — that proves the backfill landed
-        // before dispatch.
-        agentLoopFired = true;
-        return { messageId: "agent-result-id" };
-      };
-
       const inboundPromise = handleChannelInbound(
         buildThreadReplyRequest("8888.0", "8888.1"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
 
-      // Give the handler enough microtasks to reach the awaited backfill.
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await backfillStarted.promise;
 
       // Backfill is suspended at the awaited deferred — the parent row should
       // not yet be persisted, and the agent loop must not have fired.
@@ -4568,7 +4265,7 @@ describe("Slack thread backfill", () => {
         })
         .filter((ts): ts is string => ts !== undefined);
       expect(tsBefore.includes("8888.0")).toBe(false);
-      expect(agentLoopFired).toBe(false);
+      expect(rowsBeforeResolve).toHaveLength(0);
 
       // Release the backfill mock; the awaited handler should now finish.
       resolveBackfill!();
@@ -4665,26 +4362,6 @@ describe("inbound routing and trust", () => {
       });
     }
 
-    /** Minimal processor so admitted turns dispatch cleanly. */
-    function installNoopProcessor(): void {
-      setAdapterProcessMessage(async (conversationId: string) => {
-        const messageId = `msg-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}`;
-        getDb()
-          .insert(messages)
-          .values({
-            id: messageId,
-            conversationId,
-            role: "user",
-            content: JSON.stringify([{ type: "text", text: "hello" }]),
-            createdAt: Date.now(),
-          })
-          .run();
-        return { messageId };
-      });
-    }
-
     function makeInboundRequest(
       sourceMetadata: Record<string, unknown>,
       overrides: Record<string, unknown> = {},
@@ -4747,7 +4424,6 @@ describe("inbound routing and trust", () => {
 
     beforeEach(() => {
       resetState();
-      installNoopProcessor();
     });
 
     test("unverified_contact admitted under any_contact fires one admitted-mode card", async () => {
@@ -4925,11 +4601,7 @@ describe("inbound routing and trust", () => {
 
     test("non-member /start iv_<valid token> is denied as a normal non-member, no redemption", async () => {
       const req = buildInviteRequest("some-live-gateway-token");
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       // Standard non-member deny — no invite redemption surface in the response.
@@ -4957,11 +4629,7 @@ describe("inbound routing and trust", () => {
 
     test("non-member bare 6-digit message is denied as a normal message", async () => {
       const req = buildInboundRequest({ content: "123456" });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       // The gateway already judged this message a non-invite; the daemon
@@ -4989,11 +4657,7 @@ describe("inbound routing and trust", () => {
           commandIntent: { type: "start", payload: "gv_some_bootstrap_token" },
         },
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.denied).toBe(true);
@@ -5014,11 +4678,7 @@ describe("inbound routing and trust", () => {
         actorExternalId: "user-active-member",
         conversationExternalId: "chat-active",
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.accepted).toBe(true);
@@ -5040,11 +4700,7 @@ describe("inbound routing and trust", () => {
         actorExternalId: "user-active-member",
         conversationExternalId: "chat-active",
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.accepted).toBe(true);
@@ -5067,30 +4723,6 @@ describe("inbound routing and trust", () => {
     }
 
     /** Capture the `trustContext` the handler dispatches to the agent loop. */
-    function captureTrustContextProcessor(captured: { ctx?: TrustContext }) {
-      return async (
-        conversationId: string,
-        _content: string,
-        options?: RuntimeMessageConversationOptions,
-      ) => {
-        captured.ctx = options?.trustContext;
-        const messageId = `msg-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}`;
-        getDb()
-          .insert(messages)
-          .values({
-            id: messageId,
-            conversationId,
-            role: "user",
-            content: JSON.stringify([{ type: "text", text: "hello" }]),
-            createdAt: Date.now(),
-          })
-          .run();
-        return { messageId };
-      };
-    }
-
     function makeInboundRequest(
       sourceMetadata: Record<string, unknown>,
       overrides: Record<string, unknown> = {},
@@ -5139,7 +4771,6 @@ describe("inbound routing and trust", () => {
 
     beforeEach(() => {
       resetTables();
-      setAdapterProcessMessage(undefined);
     });
 
     test("guardian verdict admits with guardian-class trustCtx and guardian fields", async () => {
@@ -5149,8 +4780,7 @@ describe("inbound routing and trust", () => {
         guardianPrincipalId: "cadet-principal-1",
       });
 
-      const captured: { ctx?: TrustContext } = {};
-      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const readTurn = prepareChannelTurn();
       const res = await handleChannelInbound(
         makeInboundRequest({
           trustVerdict: verdict,
@@ -5161,7 +4791,7 @@ describe("inbound routing and trust", () => {
       expect(body.accepted).toBe(true);
       expect(body.denied).toBeUndefined();
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const captured = await readTurn(body.eventId);
 
       expect(captured.ctx?.trustClass).toBe("guardian");
       expect(captured.ctx?.guardianExternalUserId).toBe("user-1");
@@ -5170,8 +4800,7 @@ describe("inbound routing and trust", () => {
     });
 
     test("trusted_contact admitted under a trusted_contacts floor", async () => {
-      const captured: { ctx?: TrustContext } = {};
-      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const readTurn = prepareChannelTurn();
       const res = await handleChannelInbound(
         makeInboundRequest({
           trustVerdict: memberVerdict("trusted_contact"),
@@ -5182,7 +4811,7 @@ describe("inbound routing and trust", () => {
       expect(body.accepted).toBe(true);
       expect(body.denied).toBeUndefined();
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const captured = await readTurn(body.eventId);
       expect(captured.ctx?.trustClass).toBe("trusted_contact");
     });
 
@@ -5200,8 +4829,7 @@ describe("inbound routing and trust", () => {
     });
 
     test("present unknown (stranger) verdict admitted under a strangers floor", async () => {
-      const captured: { ctx?: TrustContext } = {};
-      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const readTurn = prepareChannelTurn();
       const res = await handleChannelInbound(
         makeInboundRequest({
           trustVerdict: {
@@ -5215,7 +4843,7 @@ describe("inbound routing and trust", () => {
       expect(body.accepted).toBe(true);
       expect(body.denied).toBeUndefined();
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const captured = await readTurn(body.eventId);
       expect(captured.ctx?.trustClass).toBe("unknown");
     });
 
@@ -5236,8 +4864,7 @@ describe("inbound routing and trust", () => {
     });
 
     test("slack requester timezone is attached to the verdict-sourced trustCtx", async () => {
-      const captured: { ctx?: TrustContext } = {};
-      setAdapterProcessMessage(captureTrustContextProcessor(captured));
+      const readTurn = prepareChannelTurn();
       const res = await handleChannelInbound(
         makeInboundRequest(
           {
@@ -5261,7 +4888,7 @@ describe("inbound routing and trust", () => {
       const body = jsonObjectSchema.parse(await res.json());
       expect(body.accepted).toBe(true);
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const captured = await readTurn(body.eventId);
       expect(captured.ctx?.trustClass).toBe("trusted_contact");
       expect(captured.ctx?.requesterTimezone).toBe("America/New_York");
       expect(captured.ctx?.requesterTimezoneLabel).toBe("ET");
@@ -5350,11 +4977,7 @@ describe("inbound routing and trust", () => {
 
       test("unknown Slack user receives verification challenge via DM", async () => {
         const req = buildSlackInboundRequest();
-        const resp = await handleChannelInbound(
-          req,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp = await handleChannelInbound(req);
         const json = jsonObjectSchema.parse(await resp.json());
 
         expect(json.denied).toBe(true);
@@ -5383,11 +5006,7 @@ describe("inbound routing and trust", () => {
           status: "revoked",
         });
 
-        const resp = await handleChannelInbound(
-          buildSlackInboundRequest(),
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp = await handleChannelInbound(buildSlackInboundRequest());
         const json = jsonObjectSchema.parse(await resp.json());
 
         // Kept out at the door, with no re-engagement side effects.
@@ -5415,8 +5034,6 @@ describe("inbound routing and trust", () => {
           buildSlackInboundRequest({
             sourceMetadata: { admissionPolicy: "trusted_contacts" },
           }),
-          undefined,
-          TEST_BEARER_TOKEN,
         );
         const json = jsonObjectSchema.parse(await resp.json());
 
@@ -5430,7 +5047,7 @@ describe("inbound routing and trust", () => {
 
       test("verification session is identity-bound to the Slack user", async () => {
         const req = buildSlackInboundRequest();
-        await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+        await handleChannelInbound(req);
 
         // An active outbound session should exist for the slack channel
         const session = findActiveSession("slack");
@@ -5459,7 +5076,7 @@ describe("inbound routing and trust", () => {
         });
 
         const req = buildSlackInboundRequest();
-        await handleChannelInbound(req, undefined, TEST_BEARER_TOKEN);
+        await handleChannelInbound(req);
 
         // Guardian should have been notified
         expect(recordedSignals().length).toBe(1);
@@ -5472,11 +5089,7 @@ describe("inbound routing and trust", () => {
       test("duplicate challenge is not sent when session already exists", async () => {
         // First message creates the session
         const req1 = buildSlackInboundRequest();
-        const resp1 = await handleChannelInbound(
-          req1,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp1 = await handleChannelInbound(req1);
         const json1 = jsonObjectSchema.parse(await resp1.json());
         expect(json1.reason).toBe("verification_challenge_sent");
 
@@ -5485,11 +5098,7 @@ describe("inbound routing and trust", () => {
         const req2 = buildSlackInboundRequest({
           externalMessageId: `msg-${Date.now()}-second`,
         });
-        const resp2 = await handleChannelInbound(
-          req2,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp2 = await handleChannelInbound(req2);
         const json2 = jsonObjectSchema.parse(await resp2.json());
         expect(json2.denied).toBe(true);
         expect(json2.reason).toBe("not_a_member");
@@ -5503,11 +5112,7 @@ describe("inbound routing and trust", () => {
           actorExternalId: "U_USER_A",
           actorDisplayName: "User A",
         });
-        const resp1 = await handleChannelInbound(
-          req1,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp1 = await handleChannelInbound(req1);
         const json1 = jsonObjectSchema.parse(await resp1.json());
         expect(json1.reason).toBe("verification_challenge_sent");
 
@@ -5517,11 +5122,7 @@ describe("inbound routing and trust", () => {
           actorDisplayName: "User B",
           externalMessageId: `msg-${Date.now()}-user-b`,
         });
-        const resp2 = await handleChannelInbound(
-          req2,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp2 = await handleChannelInbound(req2);
         const json2 = jsonObjectSchema.parse(await resp2.json());
         expect(json2.reason).toBe("verification_challenge_sent");
         expect(json2.verificationSessionId).toBeDefined();
@@ -5535,11 +5136,7 @@ describe("inbound routing and trust", () => {
           interface: "telegram",
           replyCallbackUrl: "http://localhost:7830/deliver/telegram",
         });
-        const resp = await handleChannelInbound(
-          req,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp = await handleChannelInbound(req);
         const json = jsonObjectSchema.parse(await resp.json());
 
         // Standard deny path — no verification challenge
@@ -5751,24 +5348,15 @@ describe("Slack reactions", () => {
 
     test("reaction:thumbsup is persisted with slackMeta.eventKind=reaction", async () => {
       seedStoredMessage("1700000000.111111");
-      let agentDispatched = false;
-      const processMessage = async (): Promise<{ messageId: string }> => {
-        agentDispatched = true;
-        return { messageId: "should-not-be-called" };
-      };
 
       const req = buildReactionRequest("reaction:thumbsup");
-      const resp = await handleChannelInbound(
-        req,
-        processMessage,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.accepted).toBe(true);
       expect(json.duplicate).toBe(false);
 
-      expect(agentDispatched).toBe(false);
+      expect(dispatchedWakes).toHaveLength(0);
 
       const rows = readPersistedMessages().filter(
         (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
@@ -5818,11 +5406,7 @@ describe("Slack reactions", () => {
     test("reaction_removed:eyes records op === removed", async () => {
       seedStoredMessage("1700000000.111111");
       const req = buildReactionRequest("reaction_removed:eyes");
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       expect(resp.status).toBe(200);
 
       const rows = readPersistedMessages().filter(
@@ -5844,11 +5428,7 @@ describe("Slack reactions", () => {
       const req = buildReactionRequest("reaction:thumbsup", {
         sourceMetadata: { chatType: "channel" },
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       expect(resp.status).toBe(200);
       // The payload resolver requires a target message id, so the dispatch
       // drops the event before the intercept and it never reads as a message.
@@ -5864,11 +5444,7 @@ describe("Slack reactions", () => {
       // Storing the gateway's fabricated thread id here made the row look like
       // proof that a thread belongs to this conversation.
       seedStoredMessage("1700000000.111111");
-      await handleChannelInbound(
-        buildReactionRequest("reaction:thumbsup"),
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      await handleChannelInbound(buildReactionRequest("reaction:thumbsup"));
       const rows = readPersistedMessages().filter(
         (r) => resolveMessageContentBlocks(r.content)[0]?.type === "reaction",
       );
@@ -5888,11 +5464,7 @@ describe("Slack reactions", () => {
           chatType: "channel",
         },
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       expect(resp.status).toBe(200);
 
       const rows = readPersistedMessages().filter(
@@ -5912,24 +5484,13 @@ describe("Slack reactions", () => {
 
     test("agent loop is never dispatched for reaction events", async () => {
       seedStoredMessage("1700000000.111111");
-      let dispatchCount = 0;
-      const processMessage = async (): Promise<{ messageId: string }> => {
-        dispatchCount++;
-        return { messageId: "agent-msg" };
-      };
 
-      await handleChannelInbound(
-        buildReactionRequest("reaction:thumbsup"),
-        processMessage,
-        TEST_BEARER_TOKEN,
-      );
+      await handleChannelInbound(buildReactionRequest("reaction:thumbsup"));
       await handleChannelInbound(
         buildReactionRequest("reaction_removed:thumbsup"),
-        processMessage,
-        TEST_BEARER_TOKEN,
       );
 
-      expect(dispatchCount).toBe(0);
+      expect(dispatchedWakes).toHaveLength(0);
     });
 
     test("duplicate reaction events do not double-persist", async () => {
@@ -5940,19 +5501,11 @@ describe("Slack reactions", () => {
           externalMessageId: sharedExternalMessageId,
         });
 
-      const r1 = await handleChannelInbound(
-        makeReq(),
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const r1 = await handleChannelInbound(makeReq());
       const j1 = jsonObjectSchema.parse(await r1.json());
       expect(j1.duplicate).toBe(false);
 
-      const r2 = await handleChannelInbound(
-        makeReq(),
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const r2 = await handleChannelInbound(makeReq());
       const j2 = jsonObjectSchema.parse(await r2.json());
       expect(j2.duplicate).toBe(true);
 
@@ -5974,8 +5527,6 @@ describe("Slack reactions", () => {
 
       const resp = await handleChannelInbound(
         buildReactionRequest("reaction:thumbsup"),
-        undefined,
-        TEST_BEARER_TOKEN,
       );
       expect(resp.status).toBe(200);
       expect(markHistoryStale).toHaveBeenCalledTimes(1);
@@ -5996,8 +5547,8 @@ describe("Slack reactions", () => {
           externalMessageId: sharedExternalMessageId,
         });
 
-      await handleChannelInbound(makeReq(), undefined, TEST_BEARER_TOKEN);
-      await handleChannelInbound(makeReq(), undefined, TEST_BEARER_TOKEN);
+      await handleChannelInbound(makeReq());
+      await handleChannelInbound(makeReq());
       expect(markHistoryStale).toHaveBeenCalledTimes(1);
     });
 
@@ -6032,8 +5583,6 @@ describe("Slack reactions", () => {
           externalMessageId: `${SLACK_CHANNEL_ID}:${botTs}:reactor`,
           sourceMetadata: { messageId: botTs, chatType: "channel" },
         }),
-        undefined,
-        TEST_BEARER_TOKEN,
       );
       expect(resp.status).toBe(200);
       const body = jsonObjectSchema.parse(await resp.json());
@@ -6059,11 +5608,7 @@ describe("Slack reactions", () => {
       // the message resolve to the reaction instead.
       const reactedTs = "1700000000.111111";
       seedStoredMessage(reactedTs);
-      await handleChannelInbound(
-        buildReactionRequest("reaction:thumbsup"),
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      await handleChannelInbound(buildReactionRequest("reaction:thumbsup"));
 
       const db = getDb();
       const claimants = db.$client
@@ -6093,8 +5638,6 @@ describe("Slack reactions", () => {
 
       const resp = await handleChannelInbound(
         buildReactionRequest("reaction:thumbsup"),
-        undefined,
-        TEST_BEARER_TOKEN,
       );
       const json = jsonObjectSchema.parse(await resp.json());
 
@@ -6119,8 +5662,6 @@ describe("Slack reactions", () => {
 
       const resp = await handleChannelInbound(
         buildReactionRequest("reaction:thumbsup"),
-        undefined,
-        TEST_BEARER_TOKEN,
       );
       expect(resp.status).toBe(200);
 
@@ -6146,11 +5687,7 @@ describe("Slack reactions", () => {
     test("link to channel_inbound_events is created", async () => {
       seedStoredMessage("1700000000.111111");
       const req = buildReactionRequest("reaction:thumbsup");
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
       const eventId = capturedStringSchema.parse(json.eventId);
 
@@ -6228,22 +5765,12 @@ describe("Slack reactions", () => {
     });
 
     test("stranger's reaction is dropped — no challenge, session, conversation, or row", async () => {
-      let agentDispatched = false;
-      const processMessage = async (): Promise<{ messageId: string }> => {
-        agentDispatched = true;
-        return { messageId: "should-not-be-called" };
-      };
-
       const req = buildReactionRequest("reaction:thumbsup", {
         actorExternalId: STRANGER_USER_ID,
         actorDisplayName: "Outside Reactor",
         actorUsername: "outsider",
       });
-      const resp = await handleChannelInbound(
-        req,
-        processMessage,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       // Accepted as a passive signal — never denied or turned into a challenge.
@@ -6251,7 +5778,7 @@ describe("Slack reactions", () => {
       expect(json.denied).not.toBe(true);
       expect(json.reason).not.toBe("verification_challenge_sent");
       expect(json.verificationSessionId).toBeUndefined();
-      expect(agentDispatched).toBe(false);
+      expect(dispatchedWakes).toHaveLength(0);
 
       // No verification handshake, and no side effects: a dropped reaction leaves
       // no transcript row, no conversation, and no binding. (Sessions are
@@ -6280,11 +5807,7 @@ describe("Slack reactions", () => {
         actorDisplayName: "Pending Contact",
         actorUsername: "pending_contact",
       });
-      const resp = await handleChannelInbound(
-        req,
-        undefined,
-        TEST_BEARER_TOKEN,
-      );
+      const resp = await handleChannelInbound(req);
       const json = jsonObjectSchema.parse(await resp.json());
 
       expect(json.denied).not.toBe(true);
@@ -6416,11 +5939,7 @@ describe("Trusted contacts across channels", () => {
 
       test("non-member message is denied with rejection reply", async () => {
         const req = buildInboundRequest(config);
-        const resp = await handleChannelInbound(
-          req,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp = await handleChannelInbound(req);
         const json = jsonObjectSchema.parse(await resp.json());
 
         expect(json.denied).toBe(true);
@@ -6454,11 +5973,7 @@ describe("Trusted contacts across channels", () => {
         });
 
         const req = buildInboundRequest(config);
-        const resp = await handleChannelInbound(
-          req,
-          undefined,
-          TEST_BEARER_TOKEN,
-        );
+        const resp = await handleChannelInbound(req);
         const json = jsonObjectSchema.parse(await resp.json());
 
         expect(json.denied).toBe(true);

@@ -59,6 +59,20 @@ configuration out of reach from the assistant itself and forced to go through th
 This aligns Cadet with the growing industry trend of designing agents with the harness
 outside of the sandbox.
 
+## Move the conversations database into the gateway
+
+Keep conversations alongside the model loop in the gateway (the harness).
+Moving that state out of the assistant (the sandbox) leaves fewer internal
+files in `/workspace` that version history needs to ignore.
+
+## Explore lighter workspace history
+
+Once the model loop and conversations database have moved, explore keeping
+file history, diffs, and restore in the harness while moving Git into an
+optional plugin. Compare Git with a second, lightweight option that keeps
+recent edits within a disk budget, even when the assistant works with large
+media files. Backups would continue to cover full workspace recovery.
+
 ## Rebrand `assistant` to `sandbox`
 
 Now that the `assistant` container no longer has the agent loop, it can be rebranded as the 

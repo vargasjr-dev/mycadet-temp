@@ -17,8 +17,8 @@ import {
   servedAssistantFromLockfile,
   servedConfigFromLockfile,
   readLockfile,
-} from "@mycadet/local-mode";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 
 import {
   appOrigins,

@@ -1,6 +1,6 @@
 {
   "name": "@mycadet/evals",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "private": true,
   "description": "Local trials for the Cadet Personal Intelligence benchmark",
   "bin": {

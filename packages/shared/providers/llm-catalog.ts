@@ -283,6 +283,8 @@ export interface ProviderCatalogEntry {
   displayName: string;
   models: CatalogModel[];
   defaultModel: string;
+  /** The user's selected model serves every profile on a single-model endpoint. */
+  useConfiguredModel?: boolean;
   apiKeyUrl?: string;
   apiKeyPlaceholder?: string;
   subtitle?: string;
@@ -1146,6 +1148,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   },
   {
     id: "ollama",
+    useConfiguredModel: true,
     displayName: "Ollama",
     models: [
       {
@@ -2819,6 +2822,7 @@ const RAW_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   },
   {
     id: "openai-compatible",
+    useConfiguredModel: true,
     displayName: "OpenAI-compatible",
     subtitle:
       "Bring your own OpenAI-compatible endpoint (vLLM, LMStudio, Groq, Together, etc.).",
@@ -3149,6 +3153,20 @@ export function catalogModelSupportsText(
   )?.models.find((m) => m.id === modelId);
   return model?.supportsText !== false;
 }
+
+// ChatGPT routes subscriptions to OpenAI without its own catalog entry.
+function providerIds(entries: ProviderCatalogEntry[]): readonly string[] {
+  return [...entries.map(({ id }) => id), "chatgpt"];
+}
+
+export const KNOWN_LLM_PROVIDERS = providerIds(PROVIDER_CATALOG);
+
+/** Default profiles require a provider whose default model can respond in text. */
+export const DEFAULT_PROVIDER_IDS = providerIds(
+  PROVIDER_CATALOG.filter(({ id, defaultModel }) =>
+    catalogModelSupportsText(id, defaultModel),
+  ),
+);
 
 /** Check if a model ID is in the catalog for a given provider. */
 export function isModelInCatalog(provider: string, modelId: string): boolean {

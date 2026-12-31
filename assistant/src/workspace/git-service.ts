@@ -858,7 +858,7 @@ export class WorkspaceGitService {
     };
   }
 
-  private maxFileSizeBytes(): number {
+  maxFileSizeBytes(): number {
     return (
       getConfig().workspaceGit?.maxFileSizeBytes ?? DEFAULT_MAX_FILE_SIZE_BYTES
     );
@@ -2126,6 +2126,27 @@ export class WorkspaceGitService {
       throw new Error("Workspace is not a git repository");
     }
     return this.execGit(args);
+  }
+
+  /**
+   * Read a stored file's exact bytes. The other readers decode their output as
+   * text, which would damage an image.
+   */
+  async readBlob(blobId: string): Promise<Buffer> {
+    const { workspaceGit } = getConfig();
+    const { stdout } = await execFileAsync(
+      "git",
+      ["cat-file", "blob", blobId],
+      {
+        cwd: this.workspaceDir,
+        encoding: "buffer",
+        maxBuffer: this.maxFileSizeBytes(),
+        timeout: workspaceGit.interactiveGitTimeoutMs,
+        env: cleanGitEnv(this.workspaceDir),
+        windowsHide: true,
+      },
+    );
+    return stdout;
   }
 
   /**

@@ -3,8 +3,8 @@ import {
   consoleLifecycleReporter,
   findAssistant,
   restartAssistant,
-} from "@mycadet/local-mode";
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
 
 export const restart = Object.assign(
   async function restart(): Promise<void> {

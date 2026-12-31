@@ -1,8 +1,8 @@
+import { SEARCH_PROVIDER_IDS } from "@mycadet/shared/providers/search-provider-catalog";
 import { z } from "zod";
 
 import { DEFAULT_IMAGE_MODEL } from "../../media/image-models.js";
 import { FETCH_PROVIDER_IDS } from "../../providers/fetch-provider-catalog.js";
-import { SEARCH_PROVIDER_IDS } from "../../providers/search-provider-catalog.js";
 import { SttServiceSchema } from "./stt.js";
 import { TtsServiceSchema } from "./tts.js";
 

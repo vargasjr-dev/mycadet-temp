@@ -1,4 +1,4 @@
-import { type LockfileAssistant } from "@mycadet/local-mode/contract";
+import { type LockfileAssistant } from "@mycadet/operator/contract";
 import { resolveConversationKey } from "../lib/assistant-config";
 import {
   fetchOrganizationId,
@@ -9,10 +9,10 @@ import {
   loadFreshGuardianToken,
   readCloudToken,
   saveLockfileAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 import { normalizeRuntimeUrl } from "../lib/runtime-url";
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
 import {
   CLI_INTERFACE_ID,
   getClientRegistrationHeaders,

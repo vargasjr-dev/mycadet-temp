@@ -2092,7 +2092,7 @@ describe("setup flows over the media-stream transport", () => {
       ).toBe(false);
 
       enterDigits(session, "123456");
-      await sleep();
+      await waitFor(() => !!session.getController(), { timeoutMs: 3000 });
 
       expect(gateway.lastCall(verify)?.params).toMatchObject({
         channel: "phone",
@@ -2160,9 +2160,16 @@ describe("setup flows over the media-stream transport", () => {
 
       for (let i = 0; i < 3; i++) {
         enterDigits(session, "000000");
-        await sleep();
+        if (i < 2) {
+          await waitFor(
+            () =>
+              spoken.filter((text) => text.includes("Please try again"))
+                .length ===
+              i + 1,
+            { timeoutMs: 3000 },
+          );
+        }
       }
-      await sleep();
 
       await waitFor(() => spoken.includes("Verification failed. Goodbye."));
       expect(spoken).toContainEqual("Verification failed. Goodbye.");
@@ -2213,8 +2220,9 @@ describe("setup flows over the media-stream transport", () => {
       ).toBe(false);
 
       enterDigits(session, "654321");
-      await sleep();
-
+      await waitFor(
+        () => mockStartPostVerificationGreeting.mock.calls.length > 0,
+      );
       expect(gateway.lastCall(verify)?.params).toMatchObject({
         channel: "phone",
         secret: "654321",
@@ -2303,7 +2311,10 @@ describe("setup flows over the media-stream transport", () => {
       });
 
       enterDigits(session, "111222");
-      await sleep();
+      const trustReads = gateway.callCount("resolve_inbound_trust");
+      await waitFor(
+        () => gateway.callCount("resolve_inbound_trust") > trustReads,
+      );
       expect(gateway.lastCall("redeem_voice_invite")?.params).toMatchObject({
         code: "111222",
       });
@@ -2320,11 +2331,9 @@ describe("setup flows over the media-stream transport", () => {
       expect(mockHandleCallerUtterance).not.toHaveBeenCalled();
 
       releaseVerdict();
-      await sleep();
-
-      await waitFor(() =>
-        spoken.some((text) => text.includes("verified that you are Casey")),
-      );
+      await waitFor(() => mockHandleCallerUtterance.mock.calls.length > 0, {
+        timeoutMs: 3000,
+      });
       expect(spoken).toContainEqual(
         expect.stringContaining("verified that you are Casey"),
       );
@@ -2403,7 +2412,12 @@ describe("setup flows over the media-stream transport", () => {
       expect(session.getSetupFlow()?.getState()).toBe("capturing_name");
 
       deliverTranscript(session, "Casey Example");
-      await sleep();
+      await waitFor(
+        () =>
+          session.getSetupFlow()?.getState() === "awaiting_guardian_decision" &&
+          guardianRequests.requests.size > 0,
+        { timeoutMs: 3000 },
+      );
 
       expect(
         [...guardianRequests.requests.values()][0]?.questionText,
@@ -2456,7 +2470,12 @@ describe("setup flows over the media-stream transport", () => {
       await session.whenSetupSettled();
 
       deliverTranscript(session, "Casey Example");
-      await sleep();
+      await waitFor(
+        () =>
+          session.getSetupFlow()?.getState() === "awaiting_guardian_decision" &&
+          guardianRequests.requests.size > 0,
+        { timeoutMs: 3000 },
+      );
 
       decideAccessRequest("denied");
       await sleep(90);
@@ -2493,7 +2512,12 @@ describe("setup flows over the media-stream transport", () => {
       await session.whenSetupSettled();
 
       deliverTranscript(session, "Casey Example");
-      await sleep();
+      await waitFor(
+        () =>
+          session.getSetupFlow()?.getState() === "awaiting_guardian_decision" &&
+          guardianRequests.requests.size > 0,
+        { timeoutMs: 3000 },
+      );
 
       await sleep(1100);
 
@@ -2530,7 +2554,12 @@ describe("setup flows over the media-stream transport", () => {
       await session.whenSetupSettled();
 
       deliverTranscript(session, "Casey Example");
-      await sleep();
+      await waitFor(
+        () =>
+          session.getSetupFlow()?.getState() === "awaiting_guardian_decision" &&
+          guardianRequests.requests.size > 0,
+        { timeoutMs: 3000 },
+      );
       expect(session.getSetupFlow()?.getState()).toBe(
         "awaiting_guardian_decision",
       );
@@ -2629,7 +2658,9 @@ describe("setup flows over the media-stream transport", () => {
       const conversationGrant = seedGrant({
         conversationId: "conv-call-deny-hangup",
       });
-      await sleep();
+      await waitFor(() => spoken.includes("Not authorized."), {
+        timeoutMs: 3000,
+      });
 
       // The deny path sets terminal status before its goodbye finishes.
       expect(getCallSession("call-deny-hangup")).toMatchObject({
@@ -2672,7 +2703,12 @@ describe("setup flows over the media-stream transport", () => {
       const callGrant = seedGrant({ callSessionId: "call-guard-deny-hangup" });
 
       deliverTranscript(session, "Casey Example");
-      await sleep();
+      await waitFor(
+        () =>
+          session.getSetupFlow()?.getState() === "awaiting_guardian_decision" &&
+          guardianRequests.requests.size > 0,
+        { timeoutMs: 3000 },
+      );
 
       const releaseSpeech = gateNextSpeech();
       decideAccessRequest("denied");

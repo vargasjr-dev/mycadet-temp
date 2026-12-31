@@ -1,0 +1,35 @@
+{
+  "name": "@mycadet/operator",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cloud": "./src/cloud.ts",
+    "./hatch-contract": "./src/hatch-contract.ts",
+    "./contract": "./src/lockfile-contract.ts",
+    "./environment": "./src/environment.ts",
+    "./teleport-backup-policy": "./src/teleport-backup-policy.ts",
+    "./guardian-contract": "./src/guardian-contract.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 344",
+    "test": "bun scripts/run-tests.ts",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@mycadet/avatar-manifest": "workspace:*",
+    "@mycadet/ipc-server-utils": "workspace:*",
+    "@mycadet/service-contracts": "workspace:*",
+    "@mycadet/shared": "workspace:*",
+    "nanoid": "5.1.7",
+    "tar": "7.5.22",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.11",
+    "eslint": "10.2.0",
+    "typescript": "5.9.3"
+  }
+}

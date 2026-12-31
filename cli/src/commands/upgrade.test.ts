@@ -21,8 +21,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import cliPkg from "../../package.json";
-import type { LocalAssistant } from "@mycadet/local-mode/contract";
-import * as localModeModule from "@mycadet/local-mode";
+import type { LocalAssistant } from "@mycadet/operator/contract";
+import * as localModeModule from "@mycadet/operator";
 
 const realLocalMode = { ...localModeModule };
 
@@ -31,7 +31,7 @@ const upgradeAssistantMock = mock<typeof localModeModule.upgradeAssistant>(
   async () => ({ ok: true }),
 );
 
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   ...realLocalMode,
   findAssistant: findAssistantMock,
   upgradeAssistant: upgradeAssistantMock,
@@ -90,7 +90,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  mock.module("@mycadet/local-mode", () => realLocalMode);
+  mock.module("@mycadet/operator", () => realLocalMode);
 });
 
 function argvFor(...positional: string[]): string[] {

@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { readLockfile } from "@mycadet/local-mode";
+import { readLockfile } from "@mycadet/operator";
 import { app, nativeImage, type NativeImage } from "electron";
 import { z } from "zod";
 

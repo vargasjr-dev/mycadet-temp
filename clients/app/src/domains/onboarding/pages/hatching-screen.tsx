@@ -16,7 +16,7 @@ import { useTranslation } from "@app/i18n";
 import { routes } from "@app/utils/routes";
 import { Button } from "@mycadet/design-library/components/button";
 import { ProgressBar } from "@mycadet/design-library/components/progress-bar";
-import { RemoteSchema } from "@mycadet/local-mode/contract";
+import { RemoteSchema } from "@mycadet/operator/contract";
 import type { CharacterTraits } from "@app/types/avatar";
 import { BUNDLED_COMPONENTS } from "@app/utils/avatar-bundled-components";
 import { randomCharacterTraits } from "@app/utils/avatar-random";
@@ -199,8 +199,7 @@ export function HatchingScreen() {
         const pendingProvider = peekPendingProviderKey();
         const result = await hatchAssistant({
           remote,
-          provider: pendingProvider?.provider,
-          precollectedApiKey: pendingProvider?.key,
+          provider: pendingProvider,
         });
         if (cancelled) {
           return;

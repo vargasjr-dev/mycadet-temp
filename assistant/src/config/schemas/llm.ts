@@ -1,6 +1,6 @@
 import {
-  catalogModelSupportsText,
-  PROVIDER_CATALOG,
+  DEFAULT_PROVIDER_IDS,
+  KNOWN_LLM_PROVIDERS,
 } from "@mycadet/shared/providers/llm-catalog";
 import { z } from "zod";
 
@@ -8,12 +8,10 @@ import {
   getCloudUpstream,
   parseCadetModel,
 } from "../../providers/cadet-model-routing.js";
-import { PROVIDERS_REQUIRING_BASE_URL_AND_MODELS } from "../../providers/inference/auth.js";
 import { isCodexSubscriptionModel } from "../../providers/openai/codex-models.js";
 import { getObjectProperty, isPlainObject } from "../../util/object.js";
 import {
   DEFAULT_PROFILE_KEYS,
-  DEFAULT_PROFILE_PROVIDERS,
   FALLBACK_PROFILE_BY_KEY,
   isCloudOnlyProfileKey,
   isDefaultProfileKey,
@@ -45,32 +43,6 @@ import { InputModalitiesSchema } from "../input-modalities.js";
  * carries it. The generic config routes follow this open-string schema;
  * dedicated profile routes apply their own provider selection rules.
  */
-const KNOWN_LLM_PROVIDERS = [
-  "anthropic",
-  "openai",
-  "gemini",
-  "ollama",
-  "fireworks",
-  "openrouter",
-  "vercel-ai-gateway",
-  "openai-compatible",
-  "minimax",
-  "atlascloud",
-  "together",
-  "litellm",
-  "opencode",
-  "baseten",
-  "ionet",
-  "poolside",
-  "typesafe",
-  // Routing identities: "cadet" = the cloud route (upstream
-  // derived from the model at dispatch) and the catalog owner of
-  // Cadet-hosted GPU models; "chatgpt" = the subscription route to OpenAI.
-  // Dispatch substitutes a concrete upstream before adapter lookup.
-  "cadet",
-  "chatgpt",
-] as const;
-
 export const LLMProvider = z.string().min(1).meta({ id: "LLMProvider" });
 export type LLMProvider = z.infer<typeof LLMProvider>;
 
@@ -81,41 +53,16 @@ export type LLMProvider = z.infer<typeof LLMProvider>;
  * point share one rule.
  */
 export function unknownLlmProviderIssue(provider: string): string | null {
-  return KNOWN_LLM_PROVIDERS.some((candidate: string) => candidate === provider)
+  return KNOWN_LLM_PROVIDERS.includes(provider)
     ? null
     : `Invalid provider "${provider}". Valid providers: ${KNOWN_LLM_PROVIDERS.join(", ")}.`;
 }
 
-/**
- * Providers that can back `llm.default`: the named columns of the
- * default-profile matrix plus every API-key catalog provider whose personal
- * connection can serve the shared BYOK templates (fixed base URL, and a
- * non-empty catalog `defaultModel` for the intent fallback in
- * `resolveModelIntent`). Deliberately narrower than `LLMProvider`: keyless
- * (ollama) and user-endpoint (openai-compatible) providers have no
- * code-resolvable default profile implementation.
- */
-export const DEFAULT_PROVIDER_CHOICES: readonly LLMProvider[] = [
-  ...new Set<LLMProvider>([
-    ...DEFAULT_PROFILE_PROVIDERS,
-    ...PROVIDER_CATALOG.filter(
-      (entry) =>
-        entry.setupMode === "api-key" &&
-        !PROVIDERS_REQUIRING_BASE_URL_AND_MODELS.has(entry.id) &&
-        entry.defaultModel !== "" &&
-        catalogModelSupportsText(entry.id, entry.defaultModel),
-    )
-      .map((entry) => entry.id)
-      // A catalog provider outside the known provider set cannot be
-      // referenced by any profile, so it cannot back the defaults either.
-      .filter((id): id is LLMProvider =>
-        KNOWN_LLM_PROVIDERS.some((candidate: string) => candidate === id),
-      ),
-  ]),
-];
+/** Only providers capable of a chat response can back the default profiles. */
+export const DefaultProviderSchema = z.enum(DEFAULT_PROVIDER_IDS);
 
 export function isDefaultProviderChoice(value: string): value is LLMProvider {
-  return DEFAULT_PROVIDER_CHOICES.includes(value);
+  return DefaultProviderSchema.options.includes(value);
 }
 
 /**
@@ -572,8 +519,7 @@ export type LLMConfigFragment = z.infer<typeof LLMConfigFragment>;
  * (`LLMConfigBase` is the all-defaulted VIEW for resolution, never the
  * storage shape). `provider` stays the loose provider set and is clamped at
  * read time via `isDefaultProviderChoice`: a value with no matrix column
- * (keyless ollama, user-endpoint openai-compatible) resolves to the cloud
- * column rather than failing the whole blob.
+ * resolves to the cloud column rather than failing the whole blob.
  */
 export const LLMDefaultConfigSchema = LLMConfigFragment.extend({
   provider_connection: z.string().min(1).optional(),
@@ -731,8 +677,7 @@ export type DefaultProviderConfig = {
  * and the schema must reject it rather than preserve a selection the picker
  * cannot show.
  *
- * A missing blob or a `provider` with no matrix column (keyless ollama,
- * user-endpoint openai-compatible) clamps to the cloud column via
+ * A missing blob or an unknown provider clamps to the cloud column via
  * `isDefaultProviderChoice`, so backups resolve there too.
  */
 export function backupProfilesResolveUnderDefaultProvider(

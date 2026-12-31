@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "path";
 
-import { DEFAULT_PORTS } from "@mycadet/local-mode";
+import { DEFAULT_PORTS } from "@mycadet/operator";
 
 /**
  * The interactive CLI's shared state directory — `$XDG_STATE_HOME/cadet`.

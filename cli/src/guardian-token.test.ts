@@ -13,7 +13,7 @@ import {
   type PairDeviceIdentity,
   type PairOperationResult,
   type GuardianTokenData,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 // The lease's pair door is the package operation — mock it at the seam and
 // feed the gateway's real pair shapes through it. The exec transports that
@@ -26,7 +26,7 @@ const pairDeviceMock = mock<PairDeviceFn>(async () => ({
   ok: true,
   response: {},
 }));
-mock.module("../../packages/local-mode/src/operations/pair", () => ({
+mock.module("../../operator/src/operations/pair", () => ({
   pairDevice: pairDeviceMock,
 }));
 
@@ -250,7 +250,7 @@ describe("guardianTokenDueForRenewal", () => {
 // Drift guard between the guardian-token WRITE path (CLI: getGuardianTokenPath
 // → resolveConfigDir()) and the READ path used by every
 // host-seam reader (getGuardianAccessToken → resolveConfigDir(env) from
-// @mycadet/local-mode). A divergence here writes a freshly leased token where
+// @mycadet/operator). A divergence here writes a freshly leased token where
 // the connect can't read it, bricking local-assistant connect. saveGuardianToken
 // already resolves through the shared resolver; this asserts the two resolvers
 // stay in lockstep so a future change to either can't silently relocate tokens.
@@ -275,7 +275,7 @@ describe("guardian-token path resolver parity (CLI ↔ shared)", () => {
     rmSync(tempHome, { recursive: true, force: true });
   });
 
-  // The CLI's own resolver and the shared @mycadet/local-mode resolver must
+  // The CLI's own resolver and the shared @mycadet/operator resolver must
   // agree on the config dir for every environment source.
   const expectResolversAgree = () => {
     expect(resolveConfigDir()).toBe(resolveConfigDir());

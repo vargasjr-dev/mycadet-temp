@@ -4,8 +4,8 @@ import {
   loadAllAssistants,
   readCloudToken,
   removeLockfileAssistant,
-} from "@mycadet/local-mode";
-import { isCloudEntry } from "@mycadet/local-mode/contract";
+} from "@mycadet/operator";
+import { isCloudEntry } from "@mycadet/operator/contract";
 
 import { setActiveAssistant } from "../lib/assistant-config";
 import {
@@ -13,9 +13,9 @@ import {
   fetchCloudAssistants,
   saveCloudToken,
 } from "../lib/cloud-client";
-import { fetchCurrentUser } from "@mycadet/local-mode";
+import { fetchCurrentUser } from "@mycadet/operator";
 import { describeLoginError, deviceFlowLogin } from "../lib/cloud-login.js";
-import { registerLocalAssistantWithCloud } from "@mycadet/local-mode";
+import { registerLocalAssistantWithCloud } from "@mycadet/operator";
 import { syncCloudAssistants } from "../lib/sync-cloud-assistants";
 
 export const login = Object.assign(

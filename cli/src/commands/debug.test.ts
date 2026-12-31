@@ -16,8 +16,8 @@ import { join } from "node:path";
 const testDir = mkdtempSync(join(tmpdir(), "cli-debug-test-"));
 process.env.XDG_CONFIG_HOME = testDir;
 
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
-import * as localMode from "@mycadet/local-mode";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
+import * as localMode from "@mycadet/operator";
 import { withPreconnect } from "../__tests__/helpers/http.js";
 import { makeGuardianTokenData } from "../__tests__/helpers/guardian-token.js";
 

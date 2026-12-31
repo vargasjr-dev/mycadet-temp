@@ -276,13 +276,23 @@ describe("ProvidersSection - kebab actions", () => {
     });
   });
 
-  test("an ineligible provider offers no Set as default", async () => {
+  test("Ollama offers Set as default", async () => {
     renderSection();
     await waitFor(() => {
       expect(rows().length).toBe(3);
     });
-    const menu = await openKebab("Ollama");
-    const items = menuItems(menu);
+    expect(menuItems(await openKebab("Ollama"))).toContain("Set as default");
+  });
+
+  test("TypeSafe offers Edit and Delete but no Set as default", async () => {
+    connectionsState.push(
+      connection({ name: "typesafe", provider: "typesafe" }),
+    );
+    renderSection();
+    await waitFor(() => {
+      expect(rows().length).toBe(4);
+    });
+    const items = menuItems(await openKebab("TypeSafe"));
     expect(items).not.toContain("Set as default");
     expect(items).toContain("Edit");
     expect(items).toContain("Delete");

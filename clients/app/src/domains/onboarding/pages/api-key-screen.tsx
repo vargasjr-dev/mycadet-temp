@@ -1,3 +1,4 @@
+import { HatchProviderSchema } from "@mycadet/operator/hatch-contract";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
@@ -44,54 +45,40 @@ export function ApiKeyScreen() {
   const hosting = searchParams.get("hosting");
   const pendingProviderKey = peekPendingProviderKey();
 
+  const initialProvider =
+    onboardingProvider(pendingProviderKey?.name ?? "") ??
+    DEFAULT_ONBOARDING_PROVIDER;
   const [provider, setProvider] = useState<OnboardingProviderId>(
-    () => pendingProviderKey?.provider ?? DEFAULT_ONBOARDING_PROVIDER.id,
+    () => initialProvider.id,
   );
   const [apiKey, setApiKey] = useState(() => pendingProviderKey?.key ?? "");
   const [model, setModel] = useState(
     () =>
       pendingProviderKey?.model ??
-      defaultModelForOnboardingProvider(
-        pendingProviderKey?.provider ?? DEFAULT_ONBOARDING_PROVIDER.id,
-      ) ??
+      defaultModelForOnboardingProvider(initialProvider.id) ??
       "",
   );
   const [baseUrl, setBaseUrl] = useState(
     () => pendingProviderKey?.baseUrl ?? "",
   );
-  const [customModels, setCustomModels] = useState(
-    () => pendingProviderKey?.customModels ?? "",
-  );
-
   const entry = onboardingProvider(provider) ?? DEFAULT_ONBOARDING_PROVIDER;
   const models = entry.models ?? [];
   const requiresKey = entry.requiresKey;
   const requiresModel = models.length > 0;
   const isOpenAICompatible = provider === "openai-compatible";
   const keyRequired = requiresKey && !isOpenAICompatible;
+  const selection = HatchProviderSchema.safeParse({
+    name: provider,
+    key: apiKey.trim(),
+    ...(requiresModel || isOpenAICompatible ? { model: model.trim() } : {}),
+    ...(isOpenAICompatible ? { baseUrl: baseUrl.trim() } : {}),
+  });
   const canContinue =
-    (!keyRequired || apiKey.trim().length > 0) &&
-    (!requiresModel || model.trim().length > 0) &&
-    (!isOpenAICompatible ||
-      (baseUrl.trim().length > 0 && customModels.trim().length > 0));
+    (!keyRequired || apiKey.trim().length > 0) && selection.success;
 
   const onContinue = () => {
-    if (!canContinue) {
-      return;
-    }
-    const selectedModel =
-      model.trim() || defaultModelForOnboardingProvider(provider);
-    setPendingProviderKey({
-      provider,
-      key: apiKey.trim(),
-      ...(selectedModel ? { model: selectedModel } : {}),
-      ...(isOpenAICompatible
-        ? {
-            baseUrl: baseUrl.trim(),
-            customModels: customModels.trim(),
-          }
-        : {}),
-    });
+    if (!canContinue) return;
+    setPendingProviderKey(selection.data);
     // Reaching this screen at all means an assistant is being provisioned, so
     // the funnel continuation always carries the marker.
     const params = new URLSearchParams({ [NEW_ASSISTANT_PARAM]: "1" });
@@ -177,18 +164,14 @@ export function ApiKeyScreen() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-body-small-default text-[var(--content-tertiary)]">
-                  {t("apiKeyScreen.modelsLabel")}
+                  {t("apiKeyScreen.modelLabel")}
                 </label>
                 <Input
                   type="text"
-                  placeholder={t("apiKeyScreen.modelsPlaceholder")}
-                  value={customModels}
-                  onChange={(e) => setCustomModels(e.target.value)}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
                   fullWidth
                 />
-                <p className="text-body-small-lighter text-[var(--content-tertiary)]">
-                  {t("apiKeyScreen.modelsHelp")}
-                </p>
               </div>
             </>
           )}

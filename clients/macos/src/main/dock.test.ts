@@ -76,22 +76,25 @@ mock.module("@mycadet/electron-desktop/session-token-store", () => ({
   },
 }));
 
-// Mock @mycadet/local-mode so the dock's lockfile-based local-assistant
+// Mock @mycadet/operator so the dock's lockfile-based local-assistant
 // check works without a real filesystem. Controls whether the dock sees
 // active local assistants (gateway-only auth, no platform token).
 let mockLockfileAssistants: Array<Record<string, unknown>> = [];
-mock.module("@mycadet/local-mode", () => ({
+mock.module("@mycadet/operator", () => ({
   readLockfile: () => ({
     assistants: mockLockfileAssistants,
     activeAssistant: null,
   }),
   // Every other name the package's sources import at top level resolves
   // against this mock; the dock itself never reads any of them.
+  findAssistant: () => undefined,
   forwardOperatorRequest: () => undefined,
   getGatewayUrl: () => undefined,
   getGuardianAccessToken: () => undefined,
+  localRuntimeWebDist: () => undefined,
   resolveConfigDir: () => "/tmp/cadet-config",
   resolveLocalConfigFromEnv: () => undefined,
+  servedAssistantFromLockfile: () => undefined,
   servedConfigFromLockfile: () => undefined,
 }));
 

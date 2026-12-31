@@ -171,12 +171,16 @@ const copyTrackedFiles = (source: string, destination: string): void => {
 // and keeps bun's lazy imports lazy (the same tradeoff the mac app made when
 // it dropped bun compilation). Workspace imports (@mycadet/*) resolve via the
 // install below linking the copied workspace packages into node_modules.
-const runtimeWorkspaces = [
+const runtimeSourceDirs = [
   "assistant",
-  "assistant/src/api",
   "cli",
   "credential-executor",
   "gateway",
+  "operator",
+] as const;
+const runtimeWorkspaces = [
+  ...runtimeSourceDirs,
+  "assistant/src/api",
   "packages/*",
 ] as const;
 writeFileSync(
@@ -192,14 +196,7 @@ writeFileSync(
     2,
   )}\n`,
 );
-const runtimeSourceDirs = [
-  "assistant",
-  "cli",
-  "credential-executor",
-  "gateway",
-  "packages",
-] as const;
-for (const dir of runtimeSourceDirs) {
+for (const dir of [...runtimeSourceDirs, "packages"]) {
   copyTrackedFiles(dir, path.join(outputDir, dir));
 }
 if (existsSync(path.join(repoRoot, "bunfig.toml"))) {

@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 import { GATEWAY_PORT } from "../constants.js";
-import { type TunnelProcessRecord } from "@mycadet/local-mode/contract";
+import { type TunnelProcessRecord } from "@mycadet/operator/contract";
 import {
   clearRootProcess,
   readRootProcesses,
@@ -25,8 +25,8 @@ import {
   loopbackSafeFetch,
   resolveConfigDir,
   resolveDataDir,
-} from "@mycadet/local-mode";
-import { readProcessCommandLine } from "@mycadet/local-mode";
+} from "@mycadet/operator";
+import { readProcessCommandLine } from "@mycadet/operator";
 import { z } from "zod";
 import { stopOwnedTunnelAgent } from "./process-lifecycle.js";
 import type {

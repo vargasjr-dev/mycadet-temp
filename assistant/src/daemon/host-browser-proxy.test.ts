@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
   setBroadcastOverrideForTesting,
   setHubClientsForTesting,
   setHubPublishOverrideForTesting,
 } from "../runtime/assistant-event-hub.js";
+import * as pendingInteractions from "../runtime/pending-interactions.js";
+
+useWorkspaceDatabase();
 
 // ── Module mocks ─────────────────────────────────────────────────────
 
@@ -61,7 +65,6 @@ setHubPublishOverrideForTesting(async (event) => {
 
 // ── Real imports (after mocks) ───────────────────────────────────────
 
-const pendingInteractions = await import("../runtime/pending-interactions.js");
 const { HostBrowserProxy } = await import("./host-browser-proxy.js");
 
 /** Extract the AssistantEvent payloads from published events. */

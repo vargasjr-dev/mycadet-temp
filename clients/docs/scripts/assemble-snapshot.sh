@@ -6,10 +6,19 @@ set -euo pipefail
 
 SITE=docs-frontend-site
 mkdir -p "$SITE/_next"
-# Every prerendered page the cloud web twin serves from the bucket: a
-# glob, so a future page can't be forgotten. The /plugins/[name] detail
-# pages are dynamic — they stay on the docs-site service.
-cp clients/docs/.next/server/app/*.html "$SITE/"
+# Keep nested documentation alongside the top-level marketing pages.
+# Export only rendered HTML, never server code or route metadata.
+pages=clients/docs/.next/server/app
+cp "$pages"/*.html "$SITE/"
+(
+  cd "$pages"
+  find docs -type f -name '*.html' -print0
+) | while IFS= read -r -d '' page; do
+  mkdir -p "$SITE/${page%/*}"
+  cp "$pages/$page" "$SITE/$page"
+done
+test -s "$SITE/index.html"
+test -s "$SITE/docs.html"
 # The not-found page publishes under its fallback name (the mirror
 # serves it when a bucket path misses).
 if [ -f "$SITE/_not-found.html" ]; then

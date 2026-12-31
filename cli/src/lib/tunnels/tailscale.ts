@@ -1,5 +1,5 @@
 import { readRootProcesses, stampRootProcess } from "../assistant-config.js";
-import { readProcessCommandLine, stopProcess } from "@mycadet/local-mode";
+import { readProcessCommandLine, stopProcess } from "@mycadet/operator";
 import type {
   TunnelProvider,
   ProviderStopOptions,
@@ -13,7 +13,7 @@ import { win32 } from "node:path";
 import { z } from "zod";
 
 import { GATEWAY_PORT } from "../constants.js";
-import { cliCommand } from "@mycadet/local-mode";
+import { cliCommand } from "@mycadet/operator";
 import { ensureBinaryInstalled } from "../ensure-binary.js";
 // ── Tailscale CLI discovery + invocation ────────────────────────────────────
 

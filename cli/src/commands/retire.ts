@@ -1,5 +1,5 @@
-import { getGatewayUrl } from "@mycadet/local-mode/contract";
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import { getGatewayUrl } from "@mycadet/operator/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 
 import {
   cliCommand,
@@ -8,7 +8,7 @@ import {
   getActiveAssistant,
   getAssistantDisplayName,
   retireAssistant,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { parseAssistantTargetArg } from "../lib/assistant-target-args.js";
 import {
   canPromptForConfirmation,

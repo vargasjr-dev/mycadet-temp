@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { session, shell } from "electron";
 
-import { resolveLocalConfigFromEnv } from "@mycadet/local-mode";
+import { resolveLocalConfigFromEnv } from "@mycadet/operator";
 
 import { handle, handleSync } from "./ipc";
 import { clearNotificationIdentityMemory } from "./notification-identity-memory";

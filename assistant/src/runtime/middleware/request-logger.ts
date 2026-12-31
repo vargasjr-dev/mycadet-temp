@@ -6,7 +6,8 @@ const requestLog = getLogger("http-request");
 export const withRequestLogging: HttpMiddleware = (next) => {
   const loggedSuccesses = new Map<string, number>();
 
-  return async (match, req, url, server) => {
+  return async (context) => {
+    const { req, url, match } = context;
     const start = performance.now();
     const { method } = req;
     const path = url.pathname;
@@ -14,7 +15,7 @@ export const withRequestLogging: HttpMiddleware = (next) => {
 
     let response: Response | undefined;
     try {
-      response = await next(match, req, url, server);
+      response = await next(context);
     } catch (err) {
       const latencyMs = Math.round(performance.now() - start);
       requestLog.error(

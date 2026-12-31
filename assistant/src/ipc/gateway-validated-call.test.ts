@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 import { z } from "zod";
 
+import { withoutGateway } from "../__tests__/helpers/missing-gateway.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { ServiceUnavailableError } from "../runtime/routes/errors.js";
 
@@ -28,15 +29,8 @@ describe("ipcCallPersistentValidated", () => {
   });
 
   test("propagates ServiceUnavailableError from ipcCallPersistent", async () => {
-    gateway.on(
-      "ping",
-      new ServiceUnavailableError(
-        "Gateway is not reachable over IPC: connect ENOENT",
-      ),
-    );
-
     await expect(
-      ipcCallPersistentValidated("ping", {}, OkSchema),
+      withoutGateway(() => ipcCallPersistentValidated("ping", {}, OkSchema)),
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 

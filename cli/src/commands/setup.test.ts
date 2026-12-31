@@ -12,17 +12,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { LockfileAssistant } from "@mycadet/local-mode/contract";
+import type { LockfileAssistant } from "@mycadet/operator/contract";
 import {
   loadGuardianToken,
   saveGuardianToken,
   type GuardianTokenData,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 import { setup } from "./setup.js";
 import type {
   PairDeviceIdentity,
   PairOperationResult,
-} from "@mycadet/local-mode";
+} from "@mycadet/operator";
 
 // The lease's pair door is the package operation — mock it at the seam and
 // observe the (entry, device) wiring. Transport shapes are pinned in the
@@ -35,7 +35,7 @@ const pairDeviceMock = mock<PairDeviceFn>(async () => ({
   ok: true,
   response: {},
 }));
-mock.module("../../../packages/local-mode/src/operations/pair", () => ({
+mock.module("../../../operator/src/operations/pair", () => ({
   pairDevice: pairDeviceMock,
 }));
 
