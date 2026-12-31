@@ -59,10 +59,12 @@ jobs:
           permission-pull-requests: write
       - name: Approve only the verified commit as V2J2
         env:
+          APP_SLUG: ${{ steps.reviewer.outputs.app-slug }}
           GH_TOKEN: ${{ steps.reviewer.outputs.token }}
           NUMBER: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ steps.release.outputs.head }}
         run: |
+          test "$APP_SLUG" = "v2-j2"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/reviews" \
             -f event=APPROVE -f commit_id="$HEAD_SHA" \
             -f body="Verified the published release and reproduced its version bump." --silent

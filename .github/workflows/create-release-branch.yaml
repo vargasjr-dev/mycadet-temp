@@ -176,8 +176,10 @@ jobs:
           permission-contents: write
       - name: Create release branch once
         env:
+          APP_SLUG: ${{ steps.ops.outputs.app-slug }}
           GH_TOKEN: ${{ steps.ops.outputs.token }}
         run: |
+          test "$APP_SLUG" = "mycadet-ops"
           gh auth setup-git
           ref="refs/heads/release/v$VERSION"
           # An empty expected value rejects even fast-forwards of an existing branch.
