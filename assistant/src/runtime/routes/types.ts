@@ -182,16 +182,16 @@ export class RouteResponse {
   ) {}
 }
 
-export interface RouteOptions {
+export interface BaseRouteDefinition {
+  /** A leading slash reserves an exact root path. Other endpoints accept an optional /v1/ prefix. */
+  endpoint: string;
   operationId: string;
   logging?: RouteLoggingConfig;
   /** Omit to require a ready database. Only repair routes may run on failure alone. */
   migrationAccess?: MigrationAccess;
 }
 
-export interface RouteDefinition extends RouteOptions {
-  /** Shared IPC endpoint key. A leading slash reserves an exact root-only HTTP path. */
-  endpoint: string;
+export interface HttpRouteDefinition extends BaseRouteDefinition {
   method: HTTPMethod;
   policy: RoutePolicy | null;
   handler: (args: RouteHandlerArgs) => unknown | Promise<unknown>;
@@ -214,6 +214,8 @@ export interface RouteDefinition extends RouteOptions {
     { description: string; schema?: z.ZodType }
   >;
 }
+
+export type RouteDefinition = HttpRouteDefinition;
 
 export interface RouteLoggingConfig {
   disabled?: boolean;

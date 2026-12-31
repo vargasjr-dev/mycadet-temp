@@ -67,12 +67,12 @@ const GUARDIAN_ROUTES = ROUTES.filter(
 
 const { resolveScopeProfile } = await import("./auth/scopes.js");
 const { inProcessServer } = await import("./__tests__/runtime-request.js");
-import type { HttpMatch } from "./http-types.js";
+import type { RouteMatch } from "./http-types.js";
 const { dispatchMatchedRoute, dispatchRoute, matchRoute } =
   await import("./http-router.js");
 import type { AuthContext } from "./auth/types.js";
 
-async function dispatchHttp(match: HttpMatch, req: Request) {
+async function dispatchHttp(match: RouteMatch, req: Request) {
   const response = await dispatchMatchedRoute({
     match,
     req,
@@ -221,14 +221,13 @@ describe("route matching", () => {
 
   test("the optional /v1 prefix resolves to the same API route and captures", () => {
     for (const route of ROUTES) {
-      expect(route.path.startsWith("/")).toBe(true);
       // The root health check and the detailed health alias intentionally differ.
-      if (route.rootOnly || route.path === "/healthz") {
+      if (route.endpoint.startsWith("/") || route.endpoint === "healthz") {
         continue;
       }
       const path = "/" + concretePath(route);
       const direct = match(route.method, path);
-      expect(direct?.route.operationId).toBe(route.operationId);
+      expect(direct?.route).toBe(route);
       expect(match(route.method, "/v1" + path)).toEqual(direct);
     }
   });
@@ -241,7 +240,7 @@ describe("route matching", () => {
   ])("only upgrades an exact GET for %s", (endpoint) => {
     for (const prefix of ["/", "/v1/"]) {
       expect(match("GET", prefix + endpoint, true)).toMatchObject({
-        route: { path: "/" + endpoint },
+        route: { endpoint },
         upgrade: true,
       });
     }

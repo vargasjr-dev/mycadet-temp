@@ -13,7 +13,7 @@ import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
-import type { HttpContext, HttpMatch } from "./http-types.js";
+import type { HttpContext, RouteMatch } from "./http-types.js";
 import {
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
@@ -27,7 +27,12 @@ import { withRequestLogging } from "./middleware/request-logger.js";
 import { RouteError } from "./routes/errors.js";
 import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
 import { ROUTES } from "./routes/index.js";
-import { IDENTITY_HEADERS, RouteResponse } from "./routes/types.js";
+import {
+  type BaseRouteDefinition,
+  type HttpRouteDefinition,
+  IDENTITY_HEADERS,
+  RouteResponse,
+} from "./routes/types.js";
 import { ROUTES as WEBSOCKET_ROUTES } from "./routes/websocket-routes.js";
 import { resolveSharedPrincipalFresh } from "./shared-principal-lookup.js";
 
@@ -38,16 +43,15 @@ const UUID_PATTERN =
 
 // Only parameterized paths need a regex. Keep matching in declaration order
 // so a literal path and a wildcard retain their existing precedence.
-type HttpRoute = (typeof ROUTES)[number];
-const patterns = new WeakMap<HttpRoute, RegExp>();
+const patterns = new WeakMap<HttpRouteDefinition, RegExp>();
 
-function pathPattern(route: HttpRoute): RegExp {
+function pathPattern(route: HttpRouteDefinition): RegExp {
   const cached = patterns.get(route);
   if (cached) {
     return cached;
   }
 
-  const source = route.path
+  const source = route.endpoint
     .split("/")
     .map((segment) => {
       if (!segment.startsWith(":")) {
@@ -69,28 +73,33 @@ function pathPattern(route: HttpRoute): RegExp {
   return pattern;
 }
 
-export function matchRoute(req: Request): HttpMatch {
+export function matchRoute(req: Request): RouteMatch {
   const { method } = req;
   const { pathname } = new URL(req.url);
   // Strip at most one optional prefix. Root probes match only their exact path.
-  const path = pathname.replace(/^\/v1\//, "/");
+  const endpoint = pathname.replace(/^\/(?:v1\/)?/, "");
+  const targetFor = (route: BaseRouteDefinition, relative: string) =>
+    route.endpoint.startsWith("/") ? pathname : relative;
+
   if (
     method === "GET" &&
     req.headers.get("upgrade")?.toLowerCase() === "websocket"
   ) {
-    const route = WEBSOCKET_ROUTES.find((candidate) => candidate.path === path);
+    const route = WEBSOCKET_ROUTES.find(
+      (candidate) => candidate.endpoint === targetFor(candidate, endpoint),
+    );
     if (route) {
       return { route, upgrade: true };
     }
   }
-  const apiPath = path.replace(/\/$/, "");
+  const apiPath = endpoint.replace(/\/$/, "");
   for (const route of ROUTES) {
     if (route.method !== method) {
       continue;
     }
-    const target = route.rootOnly ? pathname : apiPath;
-    if (!route.path.includes(":")) {
-      if (route.path === target) {
+    const target = targetFor(route, apiPath);
+    if (!route.endpoint.includes(":")) {
+      if (route.endpoint === target) {
         return { route, captures: {} };
       }
       continue;
