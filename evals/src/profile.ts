@@ -1,6 +1,7 @@
-import { diagnostic, type Progress } from "./progress.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { diagnostic, trialCleanup, progress } from "./progress.js";
 
 const exec = promisify(execFile);
 
@@ -8,14 +9,14 @@ export interface CadetProfile {
   id: string;
   model: string;
   provider: "ollama" | "anthropic";
-  setup(cleanup: AsyncDisposableStack, progress: Progress): Promise<string[]>;
+  setup(): Promise<string[]>;
 }
 
 export const qwen: CadetProfile = {
   id: "ollama-qwen",
   model: "qwen3.5:4b",
   provider: "ollama",
-  async setup(cleanup, progress) {
+  async setup() {
     progress("Starting Ollama");
     const docker = async (...args: string[]) =>
       (await exec("docker", args, { timeout: 1_800_000 })).stdout.trim();
@@ -33,7 +34,7 @@ export const qwen: CadetProfile = {
       "cadet-evals-models:/root/.ollama/models",
       "ollama/ollama",
     );
-    cleanup.defer(async () => {
+    trialCleanup().defer(async () => {
       await docker("rm", "-f", container);
     });
     const port = (await docker("port", container, "7830/tcp"))

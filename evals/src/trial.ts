@@ -7,7 +7,13 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
-import { diagnostic, type Progress } from "./progress.js";
+import {
+  diagnostic,
+  currentStage,
+  progress,
+  trialCleanup,
+  withTrial,
+} from "./progress.js";
 import { gradeReply } from "./grading.js";
 import { qwen, type CadetProfile } from "./profile.js";
 import type { Scenario } from "./scenarios.js";
@@ -17,11 +23,7 @@ const cli = resolve(import.meta.dir, "../../cli/src/index.ts");
 
 export interface World {
   name: string;
-  run(
-    scenario: Scenario,
-    profile: CadetProfile,
-    progress: Progress,
-  ): Promise<Evidence>;
+  run(scenario: Scenario, profile: CadetProfile): Promise<Evidence>;
 }
 
 export async function runTrial(
@@ -29,63 +31,64 @@ export async function runTrial(
   world: World,
   directory: string,
   profile: CadetProfile = qwen,
-  progress: Progress = () => {},
 ) {
   let grade: ReturnType<typeof gradeReply> | undefined;
   let evidence: Evidence = { events: [] };
-  let stage = `Running ${world.name} world`;
-  const advance = (next: string) => {
-    stage = next;
-    progress(next);
-  };
-  const metadata = {
-    world: world.name,
-    scenario,
-    profile: { id: profile.id, model: profile.model },
-    startedAt: new Date(),
-  };
-  try {
-    evidence = await world.run(scenario, profile, advance);
-    if (evidence.error !== undefined) throw new Error(evidence.error);
-    advance("Verifying conversation history");
-    if (!evidence.receipt?.accepted || !evidence.events.length)
-      throw new Error("Missing trial evidence");
-    const reply = verifyHistory(
-      evidence.history,
-      evidence.conversationId,
-      evidence.reply,
-    );
-    if (rubric) {
-      advance("Grading reply");
-      grade = gradeReply(rubric, reply, evidence.events);
-    }
-    return { reply, grade };
-  } catch (error) {
-    evidence = {
-      ...evidence,
-      failedStage: evidence.failedStage ?? stage,
-      error: diagnostic(error instanceof Error ? error.message : String(error)),
+  return withTrial(async () => {
+    const metadata = {
+      world: world.name,
+      scenario,
+      profile: { id: profile.id, model: profile.model },
+      startedAt: new Date(),
     };
-    throw new Error(
-      `${scenario.id} — ${evidence.failedStage} failed: ${evidence.error}`,
-    );
-  } finally {
-    await writeFile(
-      join(directory, scenario.id + ".json"),
-      JSON.stringify(
-        {
-          ...metadata,
-          ...evidence,
-          grade,
-          status: evidence.error === undefined ? "completed" : "invalid",
-          finishedAt: new Date(),
-        },
-        null,
-        2,
-      ) + "\n",
-      { mode: 0o600 },
-    );
-  }
+    try {
+      evidence = await world.run(scenario, profile);
+      if (evidence.error !== undefined) throw new Error(evidence.error);
+      progress("Verifying conversation history");
+      if (!evidence.receipt?.accepted || !evidence.events.length)
+        throw new Error("Missing trial evidence");
+      const reply = verifyHistory(
+        evidence.history,
+        evidence.conversationId,
+        evidence.reply,
+      );
+      if (rubric) {
+        progress("Grading reply");
+        grade = gradeReply(rubric, reply, evidence.events);
+      }
+      return { reply, grade };
+    } catch (error) {
+      evidence = {
+        ...evidence,
+        failedStage:
+          evidence.failedStage ??
+          currentStage() ??
+          `Running ${world.name} world`,
+        error: diagnostic(
+          error instanceof Error ? error.message : String(error),
+        ),
+      };
+      throw new Error(
+        `${scenario.id} — ${evidence.failedStage} failed: ${evidence.error}`,
+      );
+    } finally {
+      await writeFile(
+        join(directory, scenario.id + ".json"),
+        JSON.stringify(
+          {
+            ...metadata,
+            ...evidence,
+            grade,
+            status: evidence.error === undefined ? "completed" : "invalid",
+            finishedAt: new Date(),
+          },
+          null,
+          2,
+        ) + "\n",
+        { mode: 0o600 },
+      );
+    }
+  });
 }
 
 const receiptSchema = z.object({
@@ -106,18 +109,13 @@ export type Evidence = z.infer<typeof evidenceSchema>;
 export async function execute(
   scenario: Scenario,
   profile: CadetProfile,
-  progress: Progress = () => {},
 ): Promise<Evidence> {
   const evidence: Evidence = { events: [] };
-  let currentStage: string | undefined;
   try {
-    await runCadet(scenario, profile, evidence, (stage) => {
-      currentStage = stage;
-      progress(stage);
-    });
+    await runCadet(scenario, profile, evidence);
   } catch (error) {
     // Return the partial trace even if the guest cannot finish the trial.
-    evidence.failedStage = currentStage;
+    evidence.failedStage = currentStage();
     evidence.error = diagnostic(
       error instanceof Error ? error.message : String(error),
     );
@@ -129,10 +127,9 @@ async function runCadet(
   scenario: Scenario,
   profile: CadetProfile,
   evidence: Evidence,
-  progress: Progress,
 ) {
-  await using cleanup = new AsyncDisposableStack();
-  const hatchArgs = await profile.setup(cleanup, progress);
+  await using _cleanup = trialCleanup();
+  const hatchArgs = await profile.setup();
   const name = `eval-${crypto.randomUUID()}`;
   const home = await mkdtemp(join(tmpdir(), "cadet-eval-"));
   // A fresh home isolates the CLI's active assistant, credentials and config.

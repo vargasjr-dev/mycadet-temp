@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { rubricSchema } from "./grading.js";
 import { opus } from "./profile.js";
+import { progress, trialCleanup } from "./progress.js";
+import { bare } from "./worlds/bare.js";
 import { readReply, verifyHistory, runTrial } from "./trial.js";
 
 async function* events(...messages: object[]) {
@@ -183,6 +185,35 @@ test("a world returns its evidence and the runner retains partial traces", async
     ).rejects.toThrow("disconnected");
     expect(await record()).toMatchObject({ status: "invalid", ...partial });
     expect(await record()).not.toHaveProperty("grade");
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+test("profile setup failures preserve the stage and release trial resources", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "records-"));
+  let cleaned = false;
+  try {
+    await expect(
+      runTrial({ id: "example", prompt: "Hello" }, bare, directory, {
+        ...opus,
+        async setup() {
+          progress("Starting test provider");
+          trialCleanup().defer(async () => {
+            cleaned = true;
+          });
+          throw new Error("provider unavailable");
+        },
+      }),
+    ).rejects.toThrow("Starting test provider failed: provider unavailable");
+    expect(cleaned).toBe(true);
+    expect(
+      JSON.parse(await readFile(join(directory, "example.json"), "utf8")),
+    ).toMatchObject({
+      status: "invalid",
+      failedStage: "Starting test provider",
+      error: "provider unavailable",
+    });
   } finally {
     await rm(directory, { recursive: true });
   }

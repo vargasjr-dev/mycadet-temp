@@ -1,9 +1,10 @@
+import { progress } from "../progress.js";
 import type { World } from "../trial.js";
 import { collect, encodeRequest } from "./guest.js";
 
 export const baseten: World = {
   name: "baseten",
-  async run(scenario, profile, progress) {
+  async run(scenario, profile) {
     progress("Running baseten guest");
     const name = "eval-" + crypto.randomUUID().slice(0, 12);
     const sandbox = async (action: string, ...args: string[]) => {
