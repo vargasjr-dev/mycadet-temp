@@ -233,7 +233,10 @@ function serveStandaloneSocket(opts: {
         server.close();
         log.warn({ err }, "CES connection ended with a transport error");
       })
-      .then(() => {
+      .finally(() => {
+        // The RPC streams wrap the socket. Closing them leaves the client
+        // connection open, which can keep the listener alive after SIGTERM.
+        socket.destroy();
         connectionCount = Math.max(0, connectionCount - 1);
         log.info({ connections: connectionCount }, "CES client disconnected");
       });

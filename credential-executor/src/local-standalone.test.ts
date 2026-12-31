@@ -210,14 +210,15 @@ describe("local CES standalone sibling (real entrypoint)", () => {
     const second = await connectToSocket(socketPath);
     const ack2 = await handshake(second, "sibling-2");
     expect(ack2.accepted).toBe(true);
-    second.destroy();
 
-    // SIGTERM shuts it down.
+    // Retirement can signal CES while a client still has its socket open.
     proc.kill("SIGTERM");
     const exited = await Promise.race([
       proc.exited.then(() => true),
       delay(5_000).then(() => false),
     ]);
+    second.destroy();
     expect(exited).toBe(true);
+    expect(proc.exitCode).toBe(0);
   }, 30_000);
 });
