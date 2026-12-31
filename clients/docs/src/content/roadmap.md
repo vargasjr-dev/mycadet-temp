@@ -50,20 +50,13 @@ agents based on the machines they run on, allowing the assistant to avoid storin
 Recurring tasks, wakes, and heartbeats move from the assistant container to
 the gateway container to have reliable cadence of invoked jobs.
 
+## Move conversations and the agent loop into the gateway
 
-## The Agent loop moves out of the sandbox
-
-The main agent loop and the model profiles that run it is moved into the gateway to ensure
-higher reliability and uptime. This makes all operations surrounding model profile
-configuration out of reach from the assistant itself and forced to go through the Guardian.
-This aligns Cadet with the growing industry trend of designing agents with the harness
-outside of the sandbox.
-
-## Move the conversations database into the gateway
-
-Keep conversations alongside the model loop in the gateway (the harness).
-Moving that state out of the assistant (the sandbox) leaves fewer internal
-files in `/workspace` that version history needs to ignore.
+Move the conversations database into the gateway (the harness) before or
+alongside the agent loop and its model profiles. This keeps conversations
+available when the assistant (the sandbox) restarts and leaves fewer internal
+files in `/workspace` for version history to ignore. Changes to model profiles
+will go through the Guardian.
 
 ## Explore lighter workspace history
 
