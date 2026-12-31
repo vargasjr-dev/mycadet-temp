@@ -623,12 +623,13 @@ environment variables:
 | `CADET_ANDROID_KEY_PASSWORD`      | Upload key password                                  |
 | `CADET_ANDROID_REQUIRE_SIGNING`   | Set to `true` to reject an unsigned bundle           |
 
-Android assigns version codes in GitHub publication order, separately for
-dev and production. Code 1 corresponds to `v0.14.2-dev.202612301457.cb0c676`
-for dev and `v0.14.2` for production. Each subsequent published release in
-that channel adds one. Keep published releases in place to preserve the count.
-Retrying the same tag reuses its code, so publish a new release if Play has
-already accepted that code.
+Android starts alongside iOS once the release version is known. Each channel
+uses its own GitHub Actions workflow run number. Production run 2 shipped
+`0.15.0` with code 2. Dev run 241 shipped code 3, so dev subtracts 238.
+Rerunning a workflow keeps the same code. A new run gets a new code even
+if the previous GitHub release failed after Play accepted its bundle.
+Dry runs and cancellations can leave gaps. If a workflow is replaced or
+renamed, verify the next code against Play before publishing.
 
 Local debug builds and CI do not need signing credentials. A release build is
 unsigned when no signing input is supplied. Supplying only part of the signing
@@ -642,31 +643,23 @@ annotations and methods are retained by `app/proguard-rules.pro`.
 
 `.github/workflows/release-android.yaml` is the reusable Android release
 workflow. It builds a signed AAB, retains it as an artifact, and publishes it
-through the Android Publisher API. Dev and staging releases use their matching
-app's internal track. Production releases use the production track with a
-completed rollout, which submits the release for Play review and publishing.
-The publisher uses Google's official Android Publisher client and
-repository-owned code, not an external Play publishing action.
+through the Android Publisher API. Dev publishes to internal
+testing. Production submits a completed rollout to the production track.
+Both can reach Play before GitHub publishes the release. Staging only builds
+the bundle.
 When Firebase configuration is available, the workflow validates that it
 matches the selected flavor before including it in the build.
 
-Configure these shared repository-level GitHub secrets once:
-
-| Secret                             | Format                              |
-| ---------------------------------- | ----------------------------------- |
-| `ANDROID_UPLOAD_KEYSTORE_B64`      | Base64-encoded Play upload keystore |
-| `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | Upload keystore password            |
-| `ANDROID_UPLOAD_KEY_ALIAS`         | Upload key alias                    |
-| `ANDROID_UPLOAD_KEY_PASSWORD`      | Upload key password                 |
+Configure `ANDROID_UPLOAD_KEYSTORE_B64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
+and `ANDROID_UPLOAD_KEY_PASSWORD` for the matching build environment. The
+upload key alias is `cadet-upload`.
 
 Configure the optional `ANDROID_FIREBASE_CONFIG_B64` secret independently on
 the `dev`, `staging`, and `production` GitHub environments. Each value must be
 the base64-encoded `google-services.json` for that environment's package.
 
-The publish job authenticates without a JSON key by using the existing
-environment-scoped `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`
-GitHub variables. `GCP_SERVICE_ACCOUNT` must match the environment's
-`assistant_deploy_service_account_email` Terraform output.
+The publish job uses GitHub OIDC and Google Workload Identity Federation.
+The `play-dev` and `play-production` environments use separate service accounts.
 
 Never commit Firebase configuration, the keystore, or decoded secret material.
 The workflow removes restored files even when a build fails.
@@ -676,46 +669,23 @@ do not depend on push setup. When it is absent, the workflow emits
 a warning and the resulting AAB has no native push support. When it is present,
 malformed base64, invalid JSON, or a package mismatch fails the build.
 
-After completing the prerequisites and GitHub configuration, enable Android
-distribution independently with these repository variables:
-
-| Variable                             | Release workflow                                 |
-| ------------------------------------ | ------------------------------------------------ |
-| `ANDROID_DEV_RELEASE_ENABLED`        | Dev releases                                     |
-| `ANDROID_STAGING_RELEASE_ENABLED`    | Staging releases                                 |
-| `ANDROID_PRODUCTION_RELEASE_ENABLED` | Production releases to the Play production track |
-
-Set only `ANDROID_DEV_RELEASE_ENABLED` to `true` to test the dev app on its Play
-internal track. Leave the staging and production variables unset or set to
-`false` until those apps are ready. A missing or non-`true` variable skips the
-matching Android distribution job. Manually dispatch the **Dev Release**
-workflow to publish a dev release. The hourly cron is disabled.
-
 ### Manual Play Prerequisites
 
-Complete the following setup before enabling Google Play publishing:
-
-1. Apply the cloud Terraform stacks that enable the Android Publisher API
-   in the dev, staging, and production GCP projects.
-2. Create Play Console apps for `ai.mycadet.android`,
-   `ai.mycadet.android.staging`, and
-   `ai.mycadet.android.dev`.
-3. Enable Play App Signing for each app and create one controlled upload key.
-4. Upload and roll out one signed AAB to each app's internal track manually.
-   Google Play requires this initial release before the Publisher API can
-   upload a completed release.
-5. In Play Console, grant each environment's `GCP_SERVICE_ACCOUNT` access only
-   to its matching app, with **View app information (read-only)** and
-   **Release apps to testing tracks**. For `ai.mycadet.android`, also grant the
-   production environment's service account **Release to production, exclude
-   devices, and use Play App Signing**.
-6. Configure the repository and environment secrets above.
-7. Complete each Play listing, privacy policy, Data Safety form, content rating,
-   and the declarations required for microphone and camera permissions.
-
-Before enabling `ANDROID_PRODUCTION_RELEASE_ENABLED`, test a signed production
-AAB on the production app's internal track using a physical device. Verify its
-identity, web origin, authentication, keyboard, and file sharing.
+1. Create separate Play Console apps for `ai.mycadet.android` (production)
+   and `ai.mycadet.android.dev` (dev). The first signed bundle establishes
+   the package name. Enable Play App Signing and use the matching upload key.
+2. In **Testing → Internal testing**, manually upload the signed AAB from
+   the matching release run and roll it out to testers. Verify the app on a
+   device. Promote that release to reuse the same bundle in production.
+   Play rejects another upload of the same version code.
+3. Under **Users and permissions**, grant each service account access to
+   its own app with **View app information (read-only)**. Grant
+   `cadet-play-dev@vargasjr.iam.gserviceaccount.com` **Release apps to testing
+   tracks** on dev and `cadet-play@vargasjr.iam.gserviceaccount.com`
+   **Release to production, exclude devices, and use Play App Signing** on
+   production.
+4. Complete the production store listing, privacy policy, Data safety,
+   content rating and any required declarations before submitting for review.
 
 ### Manual Firebase Prerequisites
 
