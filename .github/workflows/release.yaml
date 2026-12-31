@@ -5,6 +5,11 @@ on:
     branches:
       - "release/v*"
   workflow_dispatch:
+    inputs:
+      preflight:
+        description: Check production npm and iOS credentials only
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -19,8 +24,80 @@ permissions:
   contents: read
 
 jobs:
+  release-mode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      preflight: ${{ steps.mode.outputs.preflight }}
+    steps:
+      - id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          UPDATED: ${{ github.event_name == 'push' && !github.event.created }}
+          PREFLIGHT: ${{ inputs.preflight || false }}
+        run: |
+          # Editing the release workflow alone on an existing branch tests credentials.
+          # New release branches still publish, as does a normal manual dispatch.
+          if [[ "$UPDATED" == true ]]; then
+            PREFLIGHT=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+              --jq 'if (.files | length) == 0 then error("Missing release diff") else [.files[].filename] == [".github/workflows/release.yaml"] end')
+          fi
+          [[ "$PREFLIGHT" == true || "$PREFLIGHT" == false ]]
+          echo "preflight=$PREFLIGHT" >> "$GITHUB_OUTPUT"
+
+  preflight:
+    needs: release-mode
+    if: >-
+      needs.release-mode.outputs.preflight == 'true' && github.actor_id == '7143571' &&
+      startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      id-token: write
+    steps:
+      - name: Check npm trusted publishing for each package
+        shell: bash
+        run: |
+          # Match npm's OIDC exchange without writing an npmrc or uploading a package.
+          failed=0
+          for pkg in @mycadet/{assistant,cli,credential-executor,gateway,plugin-api,web,app} mycadet; do
+            jwt=$(curl -fsS --get --data-urlencode 'audience=npm:registry.npmjs.org' \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" |
+              jq -er '.value | select(length > 0)')
+            echo "::add-mask::$jwt"
+            endpoint="https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${pkg//\//%2f}"
+            response=$(curl -sS -X POST -H "Authorization: Bearer $jwt" -w '\n%{http_code}' "$endpoint")
+            status=${response##*$'\n'}
+            body=${response%$'\n'*}
+            if [[ $status == 2?? ]] && jq -e '.token | type == "string" and length > 0' <<< "$body" >/dev/null; then
+              echo "$pkg: exchange succeeded"
+            else
+              reason=$(jq -r '(.message // .error // "No token returned") | tostring | gsub("[\\r\\n]"; " ") | .[:200]' <<< "$body" || echo "Invalid registry response")
+              echo "::error::$pkg HTTP $status $reason"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Check iOS distribution certificate
+        if: ${{ !cancelled() }}
+        env:
+          CERT_P12: ${{ secrets.DIST_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.DIST_CERTIFICATE_PASSWORD }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          cert=$(printf '%s' "$CERT_P12" | base64 -d |
+            openssl pkcs12 -legacy -passin env:CERT_PASSWORD -clcerts -nokeys)
+          openssl x509 -noout -checkend 0 -subject -fingerprint -sha256 <<< "$cert"
+          subject=$(openssl x509 -noout -subject -nameopt RFC2253 <<< "$cert")
+          [[ -n "$TEAM" && "$subject" == *"CN=Apple Distribution:"* && "$subject" == *"($TEAM)"* ]]
+
   extract-version:
-    if: github.actor_id == '7143571' && startsWith(github.ref, 'refs/heads/release/v')
+    needs: release-mode
+    if: needs.release-mode.outputs.preflight == 'false' && github.actor_id == '7143571' && startsWith(github.ref, 'refs/heads/release/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1051,7 +1128,6 @@ jobs:
           bun pm pack --destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
           bun ../scripts/strip-bundled-field-from-tarball.mjs /tmp/npm-dist/package.tgz
-      # Verbose logging distinguishes an OIDC exchange failure from a rejected registry PUT.
       - name: Publish package
         id: publish-tarball
         if: ${{ steps.npm-release.outputs.published == 'false' }}
@@ -1072,7 +1148,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1142,7 +1218,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1218,7 +1294,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1294,7 +1370,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1379,7 +1455,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
 
   publish-app-prod:
     needs: [extract-version, ci-app]
@@ -1455,7 +1531,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          if ! npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose; then
+          if ! npm publish /tmp/npm-dist/package.tgz --access public; then
             echo "::error::Verify that @mycadet/app trusts vargasjr-dev/mycadet-temp, release.yaml, and the production environment for npm publish."
             exit 1
           fi
@@ -1560,7 +1636,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
+          npm publish /tmp/npm-dist/package.tgz --access public
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1649,7 +1725,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish --access public --loglevel=verbose
+          npm publish --access public
 
   # ── Electron macOS build (arm64 + x64) ────────────────────────────────
   # Builds the Electron-wrapped macOS app for each architecture, code-signs,
@@ -2112,6 +2188,7 @@ jobs:
       tolerate_failure: true
 
   ci-assistant-lint:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2139,6 +2216,7 @@ jobs:
         working-directory: assistant
 
   ci-assistant-types:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2166,6 +2244,7 @@ jobs:
         working-directory: assistant
 
   ci-assistant-tests:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -2201,6 +2280,7 @@ jobs:
           TEST_SHARD: "${{ matrix.shard }}/8"
 
   ci-gateway:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -2229,6 +2309,7 @@ jobs:
         working-directory: gateway
 
   ci-credential-executor:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -2253,6 +2334,7 @@ jobs:
         working-directory: credential-executor
 
   ci-operator:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -2277,6 +2359,7 @@ jobs:
         working-directory: operator
 
   ci-cli:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -2304,6 +2387,7 @@ jobs:
         working-directory: cli
 
   ci-web-lint:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2328,6 +2412,7 @@ jobs:
         working-directory: clients/web
 
   ci-web-types:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2354,6 +2439,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
 
   ci-web-tests:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -2386,6 +2472,7 @@ jobs:
   # Mirrors pr-app.yaml's combined checks: the app publish gates on the same
   # typecheck/build/verify/test pass a PR gets.
   ci-app:
+    needs: extract-version
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
