@@ -147,7 +147,7 @@ import { ROUTES as WORKFLOW_ROUTES } from "./workflow-routes.js";
 import { ROUTES as WORKSPACE_COMMIT_ROUTES } from "./workspace-commit-routes.js";
 import { ROUTES as WORKSPACE_ROUTES } from "./workspace-routes.js";
 
-export const ROUTES: RouteDefinition[] = [
+const definitions: RouteDefinition[] = [
   ...ATTACHMENT_ROUTES,
   ...ACP_ROUTES,
   ...ACP_CLAUDE_AUTH_ROUTES,
@@ -298,3 +298,14 @@ export const ROUTES: RouteDefinition[] = [
   // always take priority over the catch-all pattern.
   ...USER_ROUTES,
 ];
+
+// HTTP matches absolute paths. Keep the shared endpoint key intact for IPC.
+// Root-only probes must not shadow the detailed /v1/healthz API.
+export const ROUTES = definitions.map((route) => {
+  const rootOnly = route.endpoint.startsWith("/");
+  return {
+    ...route,
+    rootOnly,
+    path: rootOnly ? route.endpoint : `/${route.endpoint}`,
+  };
+});

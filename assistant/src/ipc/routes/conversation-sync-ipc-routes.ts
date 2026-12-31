@@ -18,9 +18,8 @@
  *
  * IPC-only: registered directly on the assistant IPC server (see
  * `assistant-server.ts`), never in the shared `ROUTES` array. DB-migration
- * readiness gating is applied uniformly by the IPC server (the method is not in
- * `DB_MIGRATION_READINESS_EXEMPT_OPERATIONS`), so it is unavailable until
- * migrations settle; the worker's call is best-effort and tolerates that.
+ * readiness gating applies by default. The worker tolerates the method being
+ * unavailable until migrations settle.
  */
 
 import { z } from "zod";

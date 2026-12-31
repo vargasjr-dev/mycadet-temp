@@ -115,12 +115,10 @@ async function callProxy(params: {
     throw new Error(`No proxy route registered for ${method}`);
   }
 
-  const url = new URL(req.url);
   const response = await dispatchMatchedRoute({
     server: inProcessServer,
     match: { route: httpRoute, captures: { provider: segment, path } },
     req,
-    url,
   });
   if (!response) {
     throw new Error("Expected a proxy response");

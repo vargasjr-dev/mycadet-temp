@@ -1,6 +1,7 @@
 import type { MediaStreamCallSession } from "../../calls/media-stream-server.js";
 import type { DesktopStreamBridge } from "../../desktop/desktop-stream-bridge.js";
 import type { SttStreamSession } from "../../stt/stt-stream-session.js";
+import type { RouteOptions } from "./types.js";
 
 interface MediaStreamWebSocketData {
   wsType: "media-stream";
@@ -33,15 +34,16 @@ export type AllWebSocketData =
   | LiveVoiceWebSocketData
   | DesktopStreamWebSocketData;
 
-export interface WebSocketRoute {
-  endpoint: string;
+export interface WebSocketRoute extends RouteOptions {
+  path: `/${string}`;
   label: string;
   parse: (query: URLSearchParams) => AllWebSocketData | Response;
 }
 
 export const ROUTES: WebSocketRoute[] = [
   {
-    endpoint: "calls/media-stream",
+    operationId: "calls_media_stream",
+    path: "/calls/media-stream",
     label: "media-stream",
     parse: (query) => {
       const callSessionId = query.get("callSessionId");
@@ -55,7 +57,8 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
-    endpoint: "stt/stream",
+    operationId: "stt_stream",
+    path: "/stt/stream",
     label: "STT stream",
     parse: (query) => {
       // provider is optional compatibility metadata; the runtime resolves
@@ -78,7 +81,8 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
-    endpoint: "live-voice",
+    operationId: "live_voice",
+    path: "/live-voice",
     label: "live voice",
     parse: (query) => {
       const guardianPrincipalId = query.get("guardianPrincipalId")?.trim();
@@ -89,7 +93,8 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
-    endpoint: "desktop/stream",
+    operationId: "desktop_stream",
+    path: "/desktop/stream",
     label: "desktop stream",
     parse: () => ({ wsType: "desktop-stream" }),
   },

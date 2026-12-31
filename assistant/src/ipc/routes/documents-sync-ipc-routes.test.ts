@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
-import { DB_MIGRATION_READINESS_EXEMPT_OPERATIONS } from "../../daemon/daemon-readiness.js";
 import { DOCUMENTS_CHANGED_COALESCE_MS } from "../../runtime/sync/resource-sync-events.js";
 import { NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD } from "../../runtime/sync/worker-daemon-notify.js";
 import {
@@ -54,13 +53,5 @@ describe("documents-sync IPC route", () => {
     expect(
       typeof DOCUMENTS_SYNC_IPC_METHODS[NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD],
     ).toBe("function");
-  });
-
-  test("is DB-migration readiness gated (absent from the exempt set)", () => {
-    expect(
-      DB_MIGRATION_READINESS_EXEMPT_OPERATIONS.has(
-        NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
-      ),
-    ).toBe(false);
   });
 });

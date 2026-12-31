@@ -72,11 +72,10 @@ const { dispatchMatchedRoute, dispatchRoute, matchRoute } =
   await import("./http-router.js");
 import type { AuthContext } from "./auth/types.js";
 
-async function dispatchHttp(match: HttpMatch, req: Request, url: URL) {
+async function dispatchHttp(match: HttpMatch, req: Request) {
   const response = await dispatchMatchedRoute({
     match,
     req,
-    url,
     server: inProcessServer,
   });
   if (!response) {
@@ -163,11 +162,10 @@ async function dispatch(
   authContext: AuthContext,
 ): Promise<Response> {
   const endpoint = typeof target === "string" ? target : target.endpoint;
-  const match =
-    typeof target === "string"
-      ? matchRoute(method, target)
-      : { route: target, captures: {} };
-  const url = new URL(`http://127.0.0.1/v1/${endpoint}`);
+  const url = new URL(
+    endpoint.startsWith("/") ? endpoint : "/v1/" + endpoint,
+    "http://127.0.0.1",
+  );
   const req = new Request(url, {
     method,
     headers: {
@@ -176,20 +174,33 @@ async function dispatch(
     },
     body: method === "GET" || method === "HEAD" ? undefined : "{}",
   });
-  if (!match) {
+  const match =
+    typeof target === "string"
+      ? matchRoute(req)
+      : { route: target, captures: {} };
+  if (!match || "upgrade" in match) {
     throw new Error(`no route matched ${method} ${endpoint}`);
   }
-  return dispatchHttp({ ...match, route: stub(match.route) }, req, url);
+  return dispatchHttp({ ...match, route: stub(match.route) }, req);
+}
+
+function match(method: string, path: string, websocket = false) {
+  return matchRoute(
+    new Request(new URL(path, "http://localhost/"), {
+      method,
+      headers: websocket ? { upgrade: "WebSocket" } : {},
+    }),
+  );
 }
 
 describe("route matching", () => {
   test("root probes are distinct from the versioned health API", () => {
-    expect(matchRoute("GET", "/healthz")?.route.operationId).toBe("liveness");
-    expect(matchRoute("GET", "/readyz")?.route.operationId).toBe("readiness");
-    expect(matchRoute("GET", "/v1/healthz")?.route.operationId).toBe("healthz");
-    expect(matchRoute("GET", "/v1/readyz")).toBeNull();
-    expect(matchRoute("POST", "/healthz")).toBeNull();
-    expect(matchRoute("POST", "/readyz")).toBeNull();
+    expect(match("GET", "/healthz")?.route.operationId).toBe("liveness");
+    expect(match("GET", "/readyz")?.route.operationId).toBe("readiness");
+    expect(match("GET", "/v1/healthz")?.route.operationId).toBe("healthz");
+    expect(match("GET", "/v1/readyz")).toBeNull();
+    expect(match("POST", "/healthz")).toBeNull();
+    expect(match("POST", "/readyz")).toBeNull();
   });
 
   test("only exact probe paths are public", async () => {
@@ -208,29 +219,45 @@ describe("route matching", () => {
     }
   });
 
+  test("the optional /v1 prefix resolves to the same API route and captures", () => {
+    for (const route of ROUTES) {
+      expect(route.path.startsWith("/")).toBe(true);
+      // The root health check and the detailed health alias intentionally differ.
+      if (route.rootOnly || route.path === "/healthz") {
+        continue;
+      }
+      const path = "/" + concretePath(route);
+      const direct = match(route.method, path);
+      expect(direct?.route.operationId).toBe(route.operationId);
+      expect(match(route.method, "/v1" + path)).toEqual(direct);
+    }
+  });
+
   test.each([
     "calls/media-stream",
     "stt/stream",
     "live-voice",
     "desktop/stream",
   ])("only upgrades an exact GET for %s", (endpoint) => {
-    expect(matchRoute("GET", endpoint, true)).toMatchObject({
-      upgrade: { endpoint },
-    });
-    expect(matchRoute("GET", endpoint)).not.toHaveProperty("upgrade");
-    expect(matchRoute("POST", endpoint, true)).not.toHaveProperty("upgrade");
-    expect(matchRoute("GET", endpoint + "/extra", true)).not.toHaveProperty(
+    for (const prefix of ["/", "/v1/"]) {
+      expect(match("GET", prefix + endpoint, true)).toMatchObject({
+        route: { path: "/" + endpoint },
+        upgrade: true,
+      });
+    }
+    expect(match("GET", endpoint)).not.toHaveProperty("upgrade");
+    expect(match("POST", endpoint, true)).not.toHaveProperty("upgrade");
+    expect(match("GET", endpoint + "/extra", true)).not.toHaveProperty(
       "upgrade",
     );
   });
 
   test("an unmatched request requires identity before returning 404", async () => {
     const url = new URL("http://localhost/v1/missing");
-    expect((await dispatchHttp(null, new Request(url), url)).status).toBe(401);
+    expect((await dispatchHttp(null, new Request(url))).status).toBe(401);
     const response = await dispatchHttp(
       null,
       new Request(url, { headers: identityHeaders(GUARDIAN) }),
-      url,
     );
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({
@@ -239,27 +266,29 @@ describe("route matching", () => {
   });
 
   test("matches UUIDs and literal siblings with an optional trailing slash", () => {
-    expect(
-      matchRoute("GET", "conversations/unread-count/")?.route.operationId,
-    ).toBe("getUnreadConversationCount");
-    expect(matchRoute("GET", `conversations/${UUID}`)?.captures).toEqual({
-      id: UUID,
-    });
-    expect(matchRoute("GET", "conversations/not-a-uuid")).toBeNull();
+    expect(match("GET", "conversations/unread-count/")?.route.operationId).toBe(
+      "getUnreadConversationCount",
+    );
+    for (const prefix of ["/", "/v1/"]) {
+      expect(match("GET", `${prefix}conversations/${UUID}`)).toMatchObject({
+        captures: { id: UUID },
+      });
+    }
+    expect(match("GET", "conversations/not-a-uuid")).toBeNull();
   });
 
   test("matches the method and retains the route logging policy", () => {
-    expect(matchRoute("GET", "health/")?.route.logging).toEqual({
+    expect(match("GET", "health/")?.route.logging).toEqual({
       silenceSuccessAfter: 5,
     });
-    expect(matchRoute("DELETE", "health")).toBeNull();
+    expect(match("DELETE", "health")).toBeNull();
   });
 
   test("a catch-all captures nested paths and decodes each parameter once", async () => {
     const endpoint = "apps/a%20b/asset/folder/100%2525";
     const url = new URL(`http://localhost/v1/${endpoint}`);
-    const match = matchRoute("GET", endpoint);
-    if (!match) {
+    const match = matchRoute(new Request(url));
+    if (!match || "upgrade" in match) {
       throw new Error("Missing app asset route");
     }
     const response = await dispatchHttp(
@@ -268,7 +297,6 @@ describe("route matching", () => {
         route: { ...match.route, handler: ({ pathParams }) => pathParams },
       },
       new Request(url, { headers: identityHeaders(GUARDIAN) }),
-      url,
     );
     expect(await response?.json()).toEqual({
       appId: "a b",
@@ -515,7 +543,6 @@ async function invokeEcho(params: {
   const response = await dispatchHttp(
     { route: echoRoute(params.rawRequestBody), captures: {} },
     req,
-    new URL(req.url),
   );
 
   return echoResultSchema.parse(await response.json());
@@ -600,7 +627,7 @@ describe("dispatchRoute subject header", () => {
       method: route.method,
       headers: { ...identityHeaders(LOCAL), "x-cadet-principal-type": "actor" },
     });
-    const response = await dispatchHttp({ route, captures: {} }, req, url);
+    const response = await dispatchHttp({ route, captures: {} }, req);
     expect(response.status).toBe(401);
   });
 
@@ -624,7 +651,7 @@ describe("dispatchRoute identity headers", () => {
       { ...PROBE, isPublic: true },
       { ...echoRoute(), isPublic: true, requireGuardian: true },
     ]) {
-      const response = await dispatchHttp({ route, captures: {} }, req, url);
+      const response = await dispatchHttp({ route, captures: {} }, req);
       expect(response.status).toBe(401);
     }
   });
@@ -640,7 +667,7 @@ describe("dispatchRoute identity headers", () => {
         "x-cadet-subject": "actor:self:spoofed",
       },
     });
-    const response = await dispatchHttp({ route, captures: {} }, req, url);
+    const response = await dispatchHttp({ route, captures: {} }, req);
     expect(await response.json()).toMatchObject({
       actorPrincipalId: null,
       principalType: null,
@@ -699,7 +726,6 @@ describe("dispatchRoute errors", () => {
         method: route.method,
         headers: identityHeaders(LOCAL),
       }),
-      url,
     );
   }
 
@@ -804,7 +830,7 @@ describe("dispatchRoute request logging", () => {
       responseStatus: String(status),
       handler: () => ({ ok: true }),
     };
-    return dispatchHttp({ route, captures: {} }, req, url);
+    return dispatchHttp({ route, captures: {} }, req);
   }
 
   test("probes stay public and quiet during migrations and report failures", async () => {
@@ -846,13 +872,28 @@ describe("dispatchRoute request logging", () => {
     ]);
   });
 
-  test("logs every success by default, for zero limits and outside /v1", async () => {
+  test("applies logging limits outside /v1 and logs every success for zero or missing limits", async () => {
     for (let i = 0; i < 3; i++) {
       await send("default");
       await send("disabled", 0);
       await send("unversioned", 1, 200, "/test");
     }
-    expect(logs).toHaveLength(9);
+    expect(logs).toHaveLength(7);
+  });
+
+  test("honors disabled logging for WebSocket routes", async () => {
+    const req = new Request("http://localhost/live-voice", {
+      headers: { upgrade: "websocket" },
+    });
+    const matched = matchRoute(req);
+    if (!matched || !("upgrade" in matched)) {
+      throw new Error("Missing WebSocket route");
+    }
+    await dispatchHttp(
+      { ...matched, route: { ...matched.route, logging: { disabled: true } } },
+      req,
+    );
+    expect(logs).toEqual([]);
   });
 
   test("limits successes by operation across paths and always logs failures", async () => {
@@ -877,7 +918,7 @@ describe("dispatchRoute request logging", () => {
 
   test("logs early authentication failures exactly once", async () => {
     const url = new URL("http://localhost/v1/missing");
-    await dispatchHttp(null, new Request(url), url);
+    await dispatchHttp(null, new Request(url));
     expect(logs).toMatchObject([{ level: "warn", data: { status: 401 } }]);
   });
 
@@ -892,7 +933,7 @@ describe("dispatchRoute request logging", () => {
         throw error;
       },
     });
-    await expect(dispatchHttp(match, req, url)).rejects.toThrow(error);
+    await expect(dispatchHttp(match, req)).rejects.toThrow(error);
     expect(logs).toMatchObject([{ level: "error", data: { err: error } }]);
   });
 });

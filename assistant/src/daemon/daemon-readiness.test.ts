@@ -7,7 +7,6 @@ import { APP_VERSION } from "../version.js";
 import {
   finishMigrations,
   getDbMigrationReadiness,
-  isDbMigrationGateBypassed,
   isStartupComplete,
   resetReadinessForTest,
   setDbMigrating,
@@ -41,7 +40,7 @@ describe("daemon-readiness", () => {
     expect(isStartupComplete()).toBe(false);
   });
 
-  test("a degraded startup preserves migration failure details and repair access", () => {
+  test("a degraded startup preserves migration failure details", () => {
     setDbMigrating();
     setDbMigrationFailed(new Error("schema mismatch"));
     finishMigrations();
@@ -52,7 +51,6 @@ describe("daemon-readiness", () => {
       state: "failed",
       error: "schema mismatch",
     });
-    expect(isDbMigrationGateBypassed("admin/rollback-migrations")).toBe(true);
   });
 
   test("setStartupComplete latches startup state", () => {
@@ -89,18 +87,6 @@ describe("daemon-readiness", () => {
       deferredMigrations: [{ name: "dependentStep", missing: ["flakyStep"] }],
       validationError: "schema mismatch",
     });
-  });
-
-  test("debug/database bypasses the migration gate in every unready state", () => {
-    setDbMigrating();
-    expect(isDbMigrationGateBypassed("debug/database")).toBe(true);
-    expect(isDbMigrationGateBypassed("debug_database")).toBe(true);
-    expect(isDbMigrationGateBypassed("conversations")).toBe(false);
-
-    setDbMigrationFailed(new Error("boom"));
-    expect(isDbMigrationGateBypassed("debug/database")).toBe(true);
-    expect(isDbMigrationGateBypassed("debug_database")).toBe(true);
-    expect(isDbMigrationGateBypassed("conversations")).toBe(false);
   });
 });
 
@@ -140,19 +126,36 @@ describe("DB migration readiness HTTP gate", () => {
     expect(body.reason).toBe("db_migrations_running");
   });
 
-  test("continues serving detailed health while migrations are running", async () => {
-    setDbMigrating();
+  test.each(["/health", "/v1/health", "/v1/healthz"])(
+    "continues serving %s while migrations are running",
+    async (path) => {
+      setDbMigrating();
 
-    const response = await requestRuntime("/v1/health", {
-      headers: actorIdentityHeaders,
-    });
-    expect(response.status).toBe(200);
+      const response = await requestRuntime(path, {
+        headers: actorIdentityHeaders,
+      });
+      expect(response.status).toBe(200);
 
-    const body = jsonObjectSchema.parse(await response.json());
-    expect(body.status).toBe("MIGRATING");
-    expect(body.reason).toBe("db_migrations_running");
-    expect(body.dbMigrations).toMatchObject({ state: "running", ready: false });
-  });
+      const body = jsonObjectSchema.parse(await response.json());
+      expect(body.status).toBe("MIGRATING");
+      expect(body.reason).toBe("db_migrations_running");
+      expect(body.dbMigrations).toMatchObject({
+        state: "running",
+        ready: false,
+      });
+    },
+  );
+
+  test.each(["/debug/database", "/v1/debug/database"])(
+    "keeps %s available while migrating and after failure",
+    async (path) => {
+      const get = () => requestRuntime(path, { headers: actorIdentityHeaders });
+      setDbMigrating();
+      expect((await get()).status).toBe(200);
+      setDbMigrationFailed();
+      expect((await get()).status).toBe(200);
+    },
+  );
 
   test("continues serving healthz while migrations are running", async () => {
     setDbMigrating();

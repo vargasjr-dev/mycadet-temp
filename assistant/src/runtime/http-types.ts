@@ -27,11 +27,13 @@ export type RouteMatch = {
   route: RouteDefinition;
   captures: Record<string, string>;
 };
-export type HttpMatch = RouteMatch | { upgrade: WebSocketRoute } | null;
+export type HttpMatch =
+  | RouteMatch
+  | { route: WebSocketRoute; upgrade: true }
+  | null;
 
 export interface HttpContext {
   req: Request;
-  url: URL;
   server: Pick<Server<AllWebSocketData>, "requestIP" | "upgrade">;
   match: HttpMatch;
 }

@@ -15,7 +15,7 @@ describe("HTTP middleware", () => {
       const response = await next({
         ...context,
         match:
-          match && "route" in match
+          match && "captures" in match
             ? { ...match, captures: { id: "updated" } }
             : match,
       });
@@ -34,11 +34,12 @@ describe("HTTP middleware", () => {
       };
     const dispatch = composeMiddleware([outer, inner], async ({ match }) => {
       trace.push("handler");
-      return new Response(match && "route" in match ? match.captures.id : null);
+      return new Response(
+        match && "captures" in match ? match.captures.id : null,
+      );
     });
     const response = await dispatch({
       req,
-      url,
       server,
       match: {
         route: {
@@ -68,8 +69,6 @@ describe("HTTP middleware", () => {
     const dispatch = composeMiddleware([deny], async () => {
       throw new Error("unexpected dispatch");
     });
-    expect((await dispatch({ match: null, req, url, server }))?.status).toBe(
-      403,
-    );
+    expect((await dispatch({ match: null, req, server }))?.status).toBe(403);
   });
 });

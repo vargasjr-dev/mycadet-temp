@@ -1,10 +1,10 @@
 The Assistant Runtime Server handles HTTP requests and WebSocket connections. The [Gateway](/docs/architecture/gateway) authenticates incoming requests and forwards them to the server over IPv4 loopback.
 
 - Server - Listens on `127.0.0.1` at the port set by `RUNTIME_HTTP_PORT` (default `7821`). It returns `503` for new requests during shutdown.
-- HTTP - Handles every HTTP request, including WebSocket upgrade requests. It matches the method and path against registered routes before running middleware.
+- HTTP - Handles every HTTP request, including WebSocket upgrade requests. It matches the method and path against registered routes before running middleware. The Assistant accepts API paths with or without the `/v1/` prefix.
 - WebSocket - Handles open, message and close events after a successful upgrade. It dispatches each event to the stream session for that connection.
-- Health Checks - `GET /healthz` reports whether the server is alive. `GET /readyz` reports whether the Assistant is ready to serve traffic. Both skip request logging and the database migration check.
-- Request Middleware - Logs other requests and blocks routes that need the database while migrations are in progress.
+- Health Checks - `GET /healthz` reports whether the server is alive. `GET /readyz` reports whether the Assistant is ready to serve traffic. Both use exact paths and skip request logging and the database migration check. `GET /v1/healthz` remains an authenticated alias for `GET /health` with detailed diagnostics.
+- Request Middleware - Uses the matched route’s logging settings. Routes require a ready database by default. Diagnostics can run during migrations, and rollback is available after a migration failure.
 - WebSocket Upgrades - Check the network peer, origin and forwarded Gateway identity before switching the connection to WebSocket.
 - Stream Sessions - Handle messages and connection cleanup for call audio, speech recognition, live voice and desktop sharing.
 - Twilio Webhooks - Reject direct voice and call status callbacks with `410 Gone`. The Gateway handles those callbacks.

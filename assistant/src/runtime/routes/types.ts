@@ -5,6 +5,7 @@
 import type { HTTPMethod } from "@mycadet/shared/fetch";
 import type { z } from "zod";
 
+import type { MigrationAccess } from "../../daemon/daemon-readiness.js";
 import type { RoutePolicy } from "../auth/route-policy.js";
 
 export interface RouteQueryParam {
@@ -181,9 +182,15 @@ export class RouteResponse {
   ) {}
 }
 
-export interface RouteDefinition {
+export interface RouteOptions {
   operationId: string;
-  /** A leading slash denotes an absolute path. Other endpoints are relative to /v1/. */
+  logging?: RouteLoggingConfig;
+  /** Omit to require a ready database. Only repair routes may run on failure alone. */
+  migrationAccess?: MigrationAccess;
+}
+
+export interface RouteDefinition extends RouteOptions {
+  /** Shared IPC endpoint key. A leading slash reserves an exact root-only HTTP path. */
   endpoint: string;
   method: HTTPMethod;
   policy: RoutePolicy | null;
@@ -206,7 +213,6 @@ export interface RouteDefinition {
     string,
     { description: string; schema?: z.ZodType }
   >;
-  logging?: RouteLoggingConfig;
 }
 
 export interface RouteLoggingConfig {

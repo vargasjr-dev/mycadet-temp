@@ -7,7 +7,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
-import { DB_MIGRATION_READINESS_EXEMPT_OPERATIONS } from "../../daemon/daemon-readiness.js";
 import { NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD } from "../../runtime/sync/worker-daemon-notify.js";
 import {
   ACTIVATION_SYNC_IPC_METHODS,
@@ -40,13 +39,5 @@ describe("activation-sync IPC route", () => {
         NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD
       ],
     ).toBe("function");
-  });
-
-  test("is DB-migration readiness gated (absent from the exempt set)", () => {
-    expect(
-      DB_MIGRATION_READINESS_EXEMPT_OPERATIONS.has(
-        NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
-      ),
-    ).toBe(false);
   });
 });

@@ -13,7 +13,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { captureSyncEvents } from "../../__tests__/helpers/capture-broadcasts.js";
 import { createEventHandlerState } from "../../daemon/conversation-agent-loop-handlers.js";
-import { DB_MIGRATION_READINESS_EXEMPT_OPERATIONS } from "../../daemon/daemon-readiness.js";
 import {
   registerInflightTurn,
   unregisterInflightTurn,
@@ -168,17 +167,6 @@ describe("conversation-sync IPC route", () => {
         NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD
       ],
     ).toBe("function");
-  });
-
-  test("is DB-migration readiness gated (absent from the exempt set)", () => {
-    // The IPC server gates every non-exempt method on migration readiness, so
-    // the handler's DB touch (`recordConversationPersistedSeq`) never runs
-    // against a partially-migrated schema.
-    expect(
-      DB_MIGRATION_READINESS_EXEMPT_OPERATIONS.has(
-        NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
-      ),
-    ).toBe(false);
   });
 });
 

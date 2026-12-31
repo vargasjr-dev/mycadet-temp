@@ -7,14 +7,13 @@ export const withRequestLogging: HttpMiddleware = (next) => {
   const loggedSuccesses = new Map<string, number>();
 
   return async (context) => {
-    const { req, url, match } = context;
-    if (match && "route" in match && match.route.logging?.disabled) {
+    const { req, match } = context;
+    if (match?.route.logging?.disabled) {
       return next(context);
     }
     const start = performance.now();
     const { method } = req;
-    const path = url.pathname;
-    const versioned = path.startsWith("/v1/");
+    const path = new URL(req.url).pathname;
 
     let response: Response | undefined;
     try {
@@ -29,6 +28,21 @@ export const withRequestLogging: HttpMiddleware = (next) => {
     }
 
     const latencyMs = Math.round(performance.now() - start);
+    const limit = match?.route.logging?.silenceSuccessAfter;
+    if (
+      match &&
+      (!response || response.status < 400) &&
+      limit !== undefined &&
+      limit > 0
+    ) {
+      const { operationId } = match.route;
+      const count = loggedSuccesses.get(operationId) ?? 0;
+      if (count >= limit) {
+        return response;
+      }
+      loggedSuccesses.set(operationId, count + 1);
+    }
+
     if (!response) {
       requestLog.info(
         { method, path, latencyMs },
@@ -38,18 +52,6 @@ export const withRequestLogging: HttpMiddleware = (next) => {
     }
 
     const { status } = response;
-    if (status < 400 && versioned && match && "route" in match) {
-      const { logging, operationId } = match.route;
-      const limit = logging?.silenceSuccessAfter;
-      if (limit !== undefined && limit > 0) {
-        const count = loggedSuccesses.get(operationId) ?? 0;
-        if (count >= limit) {
-          return response;
-        }
-        loggedSuccesses.set(operationId, count + 1);
-      }
-    }
-
     const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
     requestLog[level](
       {
