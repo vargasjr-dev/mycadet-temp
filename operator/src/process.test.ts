@@ -254,3 +254,43 @@ describe("startCes", () => {
     }
   });
 });
+
+test.skipIf(process.platform !== "linux" || !Bun.which("python3"))(
+  "a terminated service counts as stopped before its parent reaps it",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cadet-stop-"));
+    const pidFile = join(dir, "service.pid");
+    // Keep the child waitable until the assertions finish, even on CI hosts
+    // where init immediately reaps orphaned children.
+    const parent = Bun.spawn(
+      [
+        "python3",
+        "-c",
+        `import subprocess, sys
+with subprocess.Popen(["sleep", "10"]) as child:
+    print(child.pid, flush=True)
+    sys.stdin.read()
+    child.terminate()`,
+      ],
+      { stdin: "pipe", stdout: "pipe" },
+    );
+    try {
+      const { value } = await parent.stdout.getReader().read();
+      const pid = Number(new TextDecoder().decode(value));
+      writeFileSync(pidFile, String(pid));
+      expect(realProcess.isProcessAlive(pidFile)).toEqual({ alive: true, pid });
+      expect(
+        await realProcess.stopProcessGracefully(pid, "test service", 1000),
+      ).toBe(true);
+      expect(process.kill(pid, 0)).toBe(true);
+      expect(realProcess.isProcessAlive(pidFile)).toEqual({
+        alive: false,
+        pid: null,
+      });
+    } finally {
+      parent.stdin.end();
+      await parent.exited;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
