@@ -2089,9 +2089,7 @@ jobs:
       tolerate_failure: true
 
   release-android:
-    # The published GitHub release determines the Android version code.
-    needs: [extract-version, release]
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    needs: [extract-version]
     permissions:
       contents: read
       id-token: write

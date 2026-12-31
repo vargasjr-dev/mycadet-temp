@@ -51,24 +51,26 @@ jobs:
       - name: Resolve environment config
         id: config
         env:
-          GH_TOKEN: ${{ github.token }}
           ENVIRONMENT: ${{ inputs.environment }}
           VERSION: ${{ inputs.version }}
         run: |
           case "$ENVIRONMENT" in
             production)
-              first_tag=v0.14.2
+              # Release run 2 shipped v0.15.0 with code 2.
+              version_code=$GITHUB_RUN_NUMBER
               echo "flavor=Production" >> "$GITHUB_OUTPUT"
               echo "package_id=ai.mycadet.android" >> "$GITHUB_OUTPUT"
               echo "track=production" >> "$GITHUB_OUTPUT"
               ;;
             staging)
+              version_code=$(($(date +%s) / 10))
               echo "flavor=Staging" >> "$GITHUB_OUTPUT"
               echo "package_id=ai.mycadet.android.staging" >> "$GITHUB_OUTPUT"
               echo "track=internal" >> "$GITHUB_OUTPUT"
               ;;
             dev)
-              first_tag=v0.14.2-dev.202612301457.cb0c676
+              # Dev Release run 241 shipped code 3. Keep that offset on retries.
+              version_code=$((GITHUB_RUN_NUMBER - 238))
               echo "flavor=Dev" >> "$GITHUB_OUTPUT"
               echo "package_id=ai.mycadet.android.dev" >> "$GITHUB_OUTPUT"
               echo "track=internal" >> "$GITHUB_OUTPUT"
@@ -84,24 +86,9 @@ jobs:
             exit 1
           fi
           echo "version_name=$VERSION" >> "$GITHUB_OUTPUT"
-          if [[ "$ENVIRONMENT" == staging ]]; then
-            # Staging has no GitHub release stream.
-            version_code=$(($(date +%s) / 10))
-          else
-            # Count published releases inclusively from code 1 through this tag.
-            # Looking up both endpoints keeps retries stable after newer releases.
-            version_code=$(
-              gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-                jq -ser --arg first "$first_tag" --arg current "v$VERSION" --arg env "$ENVIRONMENT" '
-                  (if $env == "dev" then "^v[0-9]+[.][0-9]+[.][0-9]+-dev[.]"
-                   else "^v[0-9]+[.][0-9]+[.][0-9]+$" end) as $pattern |
-                  [.[][] | select(.published_at and (.draft | not) and (.tag_name | test($pattern)))]
-                  | sort_by(.published_at, .id) | map(.tag_name)
-                  | index($first) as $start | index($current) as $end
-                  | if $start == null or $end == null or $end < $start
-                    then error("Invalid Android release range: \($first) to \($current)")
-                    else $end - $start + 1 end'
-            )
+          if (( version_code < 1 || version_code > 2100000000 )); then
+            echo "::error::Invalid Android version code: $version_code"
+            exit 1
           fi
           echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
           echo "artifact_name=android-aab-${ENVIRONMENT}-${version_code}" >> "$GITHUB_OUTPUT"
