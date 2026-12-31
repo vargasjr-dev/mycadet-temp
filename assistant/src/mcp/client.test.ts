@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 // Mock secure-keys so McpOAuthProvider doesn't try to access the credential store
 import { useMemorySecureKeyMap } from "../__tests__/helpers/secure-keys.js";
@@ -164,6 +165,23 @@ describe("McpClient connection lifecycle", () => {
     expect(client.isConnected).toBe(false);
     expect(onUnexpectedClose).not.toHaveBeenCalled();
   });
+});
+
+test("a stateless HTTP 404 does not trigger a session retry", async () => {
+  const onClose = jest.fn();
+  const client = new McpClient("stateless", "workspace", onClose);
+  connectSpy = mockSdkConnect(async () => {});
+  await client.connect(httpTransport);
+  const error = new StreamableHTTPError(404, "Not found");
+  const call = spyOn(Client.prototype, "callTool").mockRejectedValue(error);
+  try {
+    await expect(client.callTool("echo", {})).rejects.toBe(error);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(client.isConnected).toBe(true);
+  } finally {
+    call.mockRestore();
+    await client.disconnect();
+  }
 });
 
 describe("McpClient.listTools annotations passthrough", () => {
