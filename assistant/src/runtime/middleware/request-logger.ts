@@ -8,6 +8,9 @@ export const withRequestLogging: HttpMiddleware = (next) => {
 
   return async (context) => {
     const { req, url, match } = context;
+    if (match && "route" in match && match.route.logging?.disabled) {
+      return next(context);
+    }
     const start = performance.now();
     const { method } = req;
     const path = url.pathname;

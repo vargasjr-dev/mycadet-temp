@@ -369,7 +369,49 @@ const detailedHealthSchema = z.object({
 // Route definitions
 // ---------------------------------------------------------------------------
 
+const readinessSchema = z.object({
+  status: z.string(),
+  ready: z.boolean(),
+  reason: z.string().optional(),
+  dbMigrations: dbMigrationReadinessSchema.optional(),
+  ces: cesHealthSchema.optional(),
+});
+
 export const ROUTES: RouteDefinition[] = [
+  {
+    operationId: "liveness",
+    endpoint: "/healthz",
+    method: "GET",
+    policy: null,
+    isPublic: true,
+    handler: handleHealth,
+    tags: ["system"],
+    logging: { disabled: true },
+    summary: "Liveness probe",
+    description:
+      "Returns the server version without checking database or credential service readiness.",
+    responseBody: z.object({ status: z.string(), version: z.string() }),
+  },
+  {
+    operationId: "readiness",
+    endpoint: "/readyz",
+    method: "GET",
+    policy: null,
+    isPublic: true,
+    handler: handleReadyz,
+    tags: ["system"],
+    logging: { disabled: true },
+    summary: "Readiness probe",
+    description:
+      "Returns 200 with ready=false while migrations run or the credential service connects. Returns 503 if migrations fail.",
+    responseBody: readinessSchema,
+    additionalResponses: {
+      "503": {
+        description: "Database migrations failed.",
+        schema: readinessSchema,
+      },
+    },
+  },
   {
     operationId: "health",
     endpoint: "health",
