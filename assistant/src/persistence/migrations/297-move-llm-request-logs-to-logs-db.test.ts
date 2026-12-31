@@ -16,6 +16,10 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { useTemporaryWorkspace } from "../../__tests__/helpers/temporary-workspace.js";
+
+useTemporaryWorkspace();
+
 const { getDb, getSqlite, getLogsSqlite } = await import("../db-connection.js");
 const { initializeDb } = await import("../db-init.js");
 const { migrateMoveLlmRequestLogsToLogsDb } =

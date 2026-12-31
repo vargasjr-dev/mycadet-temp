@@ -1,11 +1,8 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
-import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
-import { _resetDisplayOrderMigrationForTests } from "../conversation-display-order-migration.js";
-import { _resetGroupMigrationForTests } from "../conversation-group-migration.js";
 import { getSqliteFrom } from "../db-connection.js";
 import { schema } from "../schema/index.js";
 import { migrateAddConversationInferenceProfile } from "./227-add-conversation-inference-profile.js";
@@ -59,24 +56,7 @@ function bootstrapPreInferenceProfileConversations(raw: Database): void {
   `);
 }
 
-function resetMigrationTestDb(): void {
-  resetDbForTesting();
-  // Reset the in-process guards for the lazy `group_id` / `display_order` /
-  // `is_pinned` migrations so the freshly recreated DB gets those columns
-  // again. Otherwise downstream tests hit `no such column: group_id`.
-  _resetGroupMigrationForTests();
-  _resetDisplayOrderMigrationForTests();
-}
-
 describe("conversation inference profile migration", () => {
-  beforeEach(() => {
-    resetMigrationTestDb();
-  });
-
-  afterAll(() => {
-    resetMigrationTestDb();
-  });
-
   test("fresh DB initialization includes nullable inference_profile column", () => {
     const db = createTestDb();
     const raw = getSqliteFrom(db);

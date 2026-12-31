@@ -26,6 +26,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { PNG_1PX_BYTES } from "../../__tests__/heic-fixture.js";
+import { useTemporaryWorkspace } from "../../__tests__/helpers/temporary-workspace.js";
 import { isToolResultOnlyUserMessage } from "../../conversations/message-consolidation.js";
 import {
   attachInlineAttachmentToMessage,
@@ -63,9 +64,7 @@ import type { RouteHandlerArgs } from "./types.js";
 // realpathSync resolves the macOS /var → /private/var symlink so the paths
 // match what resolveAllowedFileBackedAttachmentPath returns (it canonicalizes
 // via realpathSync internally).
-// The preload's workspace is already realpath'd — matching what
-// resolveAllowedFileBackedAttachmentPath canonicalizes to.
-const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
+const testWorkspaceDir = useTemporaryWorkspace();
 const testHomeDir = realpathSync(
   mkdtempSync(join(tmpdir(), "attachment-routes-home-")),
 );
@@ -89,7 +88,6 @@ beforeAll(() => {
 
 afterAll(() => {
   process.env.HOME = originalHome;
-  rmSync(testWorkspaceDir, { recursive: true, force: true });
   rmSync(testHomeDir, { recursive: true, force: true });
   rmSync(outsideDir, { recursive: true, force: true });
 });

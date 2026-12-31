@@ -125,7 +125,6 @@ function baseOpts(
 
 beforeEach(() => {
   focusJob = false;
-  getSqlite().exec("DROP TRIGGER IF EXISTS fail_bootstrap");
   getDb()
     .delete(conversations)
     .where(eq(conversations.source, "test-source"))
@@ -624,7 +623,8 @@ describe("runBackgroundJob presence suppression", () => {
 
   test("a sandwich persistence failure alerts even when the conversation is focused", async () => {
     // The conversation exists and is focused, but nothing has run in it yet.
-    getSqlite().exec(
+    const db = getSqlite();
+    db.exec(
       "CREATE TEMP TRIGGER fail_sandwich BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'sandwich write failed'); END",
     );
 
@@ -646,15 +646,20 @@ describe("runBackgroundJob presence suppression", () => {
   });
 
   test("a bootstrap failure alerts even when a conversation is focused", async () => {
-    getSqlite().exec(
+    const db = getSqlite();
+    db.exec(
       "CREATE TEMP TRIGGER fail_bootstrap BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT,'bootstrap boom'); END",
     );
 
-    const result = await runBackgroundJob(baseOpts());
+    try {
+      const result = await runBackgroundJob(baseOpts());
 
-    expect(result.ok).toBe(false);
-    expect(result.conversationId).toBe("");
-    expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
-    expect(presence.reads).not.toContain("web");
+      expect(result.ok).toBe(false);
+      expect(result.conversationId).toBe("");
+      expect(emittedHint()).toMatchObject({ visibleInSourceNow: false });
+      expect(presence.reads).not.toContain("web");
+    } finally {
+      db.exec("DROP TRIGGER fail_bootstrap");
+    }
   });
 });

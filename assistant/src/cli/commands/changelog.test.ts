@@ -34,6 +34,7 @@ import { fetchMock } from "../../__tests__/helpers/fetch-mock.js";
 
 // The preload's workspace is where the changelog cache is written.
 const TMP_ROOT = process.env.CADET_WORKSPACE_DIR!;
+const cachePath = join(TMP_ROOT, "data", "changelog-cache.json");
 
 // ── Test fixtures ────────────────────────────────────────────────────
 
@@ -126,12 +127,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  // Wipe any cache that earlier tests wrote.
-  try {
-    rmSync(join(TMP_ROOT, "data"), { recursive: true, force: true });
-  } catch {
-    // Best effort.
-  }
+  rmSync(cachePath, { force: true });
 });
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -140,8 +136,6 @@ function jsonResponse(payload: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
-
-const cachePath = join(TMP_ROOT, "data", "changelog-cache.json");
 
 const cacheSchema = z.object({
   fetchedAt: z.string(),

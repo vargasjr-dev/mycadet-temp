@@ -1,9 +1,51 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
+import { useTestDatabases } from "../__tests__/helpers/test-database.js";
 import { ensureGroupMigration } from "./conversation-group-migration.js";
-import { initializeDb } from "./db-init.js";
 import { rawAll, rawExec, rawGet, rawRun } from "./raw-query.js";
-await initializeDb();
+import { wrapSqliteForSlowQueryLogging } from "./slow-query-log.js";
+
+const open = useTestDatabases();
+
+function openLegacyDatabase() {
+  const db = open("main");
+  wrapSqliteForSlowQueryLogging(db);
+  db.exec(`
+    CREATE TABLE conversations (
+      id TEXT PRIMARY KEY,
+      created_at INTEGER,
+      updated_at INTEGER,
+      source TEXT,
+      schedule_job_id TEXT,
+      conversation_type TEXT
+    )
+  `);
+  return db;
+}
+
+test("migrates and backfills each newly opened database", () => {
+  for (const id of ["first", "second"]) {
+    const db = openLegacyDatabase();
+    db.run("INSERT INTO conversations (id, source) VALUES (?, 'schedule')", [
+      id,
+    ]);
+
+    ensureGroupMigration();
+
+    expect(
+      db
+        .query(
+          "SELECT id, group_id, display_order, is_pinned FROM conversations",
+        )
+        .get(),
+    ).toEqual({
+      id,
+      group_id: "system:scheduled",
+      display_order: null,
+      is_pinned: 0,
+    });
+  }
+});
 
 // Simulate a legacy install that has the `system:reflections` system group
 // plus a conversation pointing at it. The migration must:
@@ -17,8 +59,9 @@ await initializeDb();
 // "legacy" row until they exist.
 describe("ensureGroupMigration — reflections cleanup", () => {
   beforeAll(() => {
+    openLegacyDatabase();
     rawExec(`
-      CREATE TABLE IF NOT EXISTS conversation_groups (
+      CREATE TABLE conversation_groups (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         sort_position REAL NOT NULL DEFAULT 0,
@@ -27,14 +70,11 @@ describe("ensureGroupMigration — reflections cleanup", () => {
         updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
       )
     `);
-    try {
-      rawRun(
-        "test:addGroupIdColumn",
-        "ALTER TABLE conversations ADD COLUMN group_id TEXT REFERENCES conversation_groups(id) ON DELETE SET NULL",
-      );
-    } catch {
-      // column already present — ok
-    }
+    rawRun(
+      "test:addGroupIdColumn",
+      "ALTER TABLE conversations ADD COLUMN group_id TEXT REFERENCES conversation_groups(id) ON DELETE SET NULL",
+    );
+
     rawRun(
       "test:seedReflectionsGroup",
       "INSERT OR IGNORE INTO conversation_groups (id, name, sort_position, is_system_group) VALUES ('system:reflections', 'Reflections', 100, TRUE)",

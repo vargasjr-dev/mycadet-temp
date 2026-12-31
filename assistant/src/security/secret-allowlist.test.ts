@@ -19,7 +19,7 @@ describe("secret-allowlist", () => {
 
   afterEach(() => {
     resetAllowlist();
-    rmSync(join(testDir, "data"), { recursive: true, force: true });
+    rmSync(join(testDir, "data", "secret-allowlist.json"), { force: true });
   });
 
   // -----------------------------------------------------------------------

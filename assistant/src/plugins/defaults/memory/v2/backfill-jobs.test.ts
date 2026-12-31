@@ -21,20 +21,13 @@ useEmbeddingRequests();
  * Tests use temp workspaces (mkdtemp) — never `~/.cadet/`. Sample content
  * uses generic placeholders (Alice, Bob, user@example.com).
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
+import { useTemporaryWorkspace } from "../../../../__tests__/helpers/temporary-workspace.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
 import type { MessageRole } from "../../../../persistence/conversation-crud.js";
 
@@ -92,26 +85,13 @@ useQdrantRequests(new QdrantResponses());
 // internal `getWorkspaceDir()` resolves to the tmpdir.
 // ---------------------------------------------------------------------------
 
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
+const tmpWorkspace = useTemporaryWorkspace();
 
 beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "memory-v2-backfill-test-"));
   mkdirSync(join(tmpWorkspace, "memory", "concepts"), { recursive: true });
   mkdirSync(join(tmpWorkspace, "memory", "archive"), { recursive: true });
   mkdirSync(join(tmpWorkspace, "memory", ".v2-state"), { recursive: true });
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
   setConfig("memory", SEEDED_MEMORY_CONFIG);
-});
-
-afterAll(() => {
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-  }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
 });
 
 const { getDb, getMemorySqlite } =

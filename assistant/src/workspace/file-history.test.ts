@@ -14,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
+import { useTemporaryWorkspace } from "../__tests__/helpers/temporary-workspace.js";
 import { ROUTES } from "../runtime/routes/workspace-routes.js";
 import { getFileHistory, getFileVersionDiff } from "./file-history.js";
 import {
@@ -21,17 +22,14 @@ import {
   getWorkspaceGitService,
 } from "./git-service.js";
 
-// Captured at module scope: the preload cleans up its env var between suites.
-const workspace = process.env.CADET_WORKSPACE_DIR!;
+const workspace = useTemporaryWorkspace();
 
-function resetWorkspace(): void {
+beforeEach(() => {
   _resetGitServiceRegistry();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
-}
-
-beforeEach(resetWorkspace);
-afterAll(resetWorkspace);
+});
+afterAll(() => _resetGitServiceRegistry());
 
 function write(path: string, contents: string | Buffer): void {
   const absolute = join(workspace, path);
