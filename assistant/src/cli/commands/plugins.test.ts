@@ -31,6 +31,7 @@ import { Readable, Writable } from "node:stream";
 import { afterAll, spyOn } from "bun:test";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useStdinTTY } from "../../__tests__/helpers/stdin.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
 import { invalidatePluginCatalogCache } from "../lib/plugin-catalog-cache.js";
@@ -45,7 +46,6 @@ const ipc = useCliRequests();
 // ---------------------------------------------------------------------------
 
 const confirmCalls: Array<{ question: string; stdout: unknown }> = [];
-const savedTTY = process.stdin.isTTY;
 let answer = "yes";
 const createInterface = readline.createInterface;
 const prompt = spyOn(readline, "createInterface").mockImplementation(
@@ -171,6 +171,7 @@ function runCommand(args: string[]): Promise<CliCommandRunResult> {
   return runCliCommand(registerPluginsCommand, args);
 }
 
+useStdinTTY(true);
 const savedIsPlatform = process.env.IS_CLOUD;
 
 beforeEach(() => {
@@ -179,7 +180,6 @@ beforeEach(() => {
     () => ipcResults.shift() ?? { ok: false, error: "daemon unreachable" },
   );
   confirmCalls.length = 0;
-  process.stdin.isTTY = true;
   answer = "yes";
   stageFixture = null;
   downloads.length = 0;
@@ -222,7 +222,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  process.stdin.isTTY = savedTTY;
   for (const dir of installTargetDirs) {
     rmSync(dir, { recursive: true, force: true });
   }
