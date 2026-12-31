@@ -37,9 +37,6 @@ let mockIpcResult: {
 let mockStdinContent: string | null = null;
 useStdin(() => mockStdinContent);
 
-/** Whether to simulate stdin as a TTY (no piped input). */
-let mockStdinIsTTY: boolean = false;
-
 const { registerCacheCommand } = await import("./cache.js");
 
 // ---------------------------------------------------------------------------
@@ -53,13 +50,6 @@ async function runCommand(
   const originalStderrWrite = process.stderr.write.bind(process.stderr);
   const stdoutChunks: string[] = [];
   const localStderrChunks: string[] = [];
-
-  // Save and mock isTTY
-  const originalIsTTY = process.stdin.isTTY;
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: mockStdinIsTTY ? true : undefined,
-    configurable: true,
-  });
 
   process.stdout.write = (chunk: unknown) => {
     stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
@@ -89,10 +79,6 @@ async function runCommand(
   } finally {
     process.stdout.write = originalStdoutWrite;
     process.stderr.write = originalStderrWrite;
-    Object.defineProperty(process.stdin, "isTTY", {
-      value: originalIsTTY,
-      configurable: true,
-    });
   }
 
   const exitCode = process.exitCode ?? 0;
@@ -113,7 +99,6 @@ beforeEach(() => {
   ipc.on(/^cache_(delete|get|set)$/, () => mockIpcResult);
   mockIpcResult = { ok: true, result: { key: "test-key" } };
   mockStdinContent = null;
-  mockStdinIsTTY = false;
   process.exitCode = 0;
 });
 
@@ -199,7 +184,7 @@ describe("cache set", () => {
   });
 
   test("errors on TTY stdin (no pipe)", async () => {
-    mockStdinIsTTY = true;
+    process.stdin.isTTY = true;
 
     const { exitCode } = await runCommand(["cache", "set"]);
 
@@ -319,7 +304,7 @@ describe("cache set --value", () => {
   });
 
   test("works in TTY mode (no stdin required)", async () => {
-    mockStdinIsTTY = true;
+    process.stdin.isTTY = true;
     mockIpcResult = { ok: true, result: { key: "tty-key" } };
 
     const { exitCode } = await runCommand([
@@ -363,7 +348,7 @@ describe("cache set --file", () => {
   });
 
   test("works in TTY mode (no stdin required)", async () => {
-    mockStdinIsTTY = true;
+    process.stdin.isTTY = true;
     mockIpcResult = { ok: true, result: { key: "file-tty-key" } };
     const pkgPath = fileURLToPath(
       new URL("../../../../package.json", import.meta.url),

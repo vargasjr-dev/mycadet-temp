@@ -51,9 +51,6 @@ let mockIpcResult: {
 let mockStdinContent: string | null = null;
 useStdin(() => mockStdinContent);
 
-/** Whether to simulate stdin as a TTY (no piped input). */
-let mockStdinIsTTY: boolean = false;
-
 const { registerUiCommand } = await import("./ui.js");
 
 // ---------------------------------------------------------------------------
@@ -67,12 +64,6 @@ async function runCommand(
   const originalStderrWrite = process.stderr.write.bind(process.stderr);
   const stdoutChunks: string[] = [];
   const localStderrChunks: string[] = [];
-
-  const originalIsTTY = process.stdin.isTTY;
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: mockStdinIsTTY ? true : undefined,
-    configurable: true,
-  });
 
   process.stdout.write = (chunk: unknown) => {
     stdoutChunks.push(typeof chunk === "string" ? chunk : String(chunk));
@@ -102,10 +93,6 @@ async function runCommand(
   } finally {
     process.stdout.write = originalStdoutWrite;
     process.stderr.write = originalStderrWrite;
-    Object.defineProperty(process.stdin, "isTTY", {
-      value: originalIsTTY,
-      configurable: true,
-    });
   }
 
   const exitCode = process.exitCode ?? 0;
@@ -138,7 +125,6 @@ beforeEach(() => {
     },
   };
   mockStdinContent = null;
-  mockStdinIsTTY = false;
   process.exitCode = 0;
 });
 
@@ -237,7 +223,7 @@ describe("ui request — payload parsing", () => {
     process.env.__SKILL_CONTEXT_JSON = JSON.stringify({
       conversationId: "conv-123",
     });
-    mockStdinIsTTY = true;
+    process.stdin.isTTY = true;
 
     const { exitCode } = await runCommand(["ui", "request"]);
 

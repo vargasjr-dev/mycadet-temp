@@ -2,8 +2,29 @@ import { afterEach, beforeEach, spyOn } from "bun:test";
 
 const fs = await import("node:fs");
 
+/** Piped stdin can inherit isTTY or omit it entirely. Restore the original property shape. */
+export function useStdinTTY(isTTY: boolean | undefined) {
+  let original: PropertyDescriptor | undefined;
+  beforeEach(() => {
+    original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", {
+      value: isTTY,
+      configurable: true,
+      writable: true,
+    });
+  });
+  afterEach(() => {
+    if (original) {
+      Object.defineProperty(process.stdin, "isTTY", original);
+    } else {
+      Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  });
+}
+
 /** Let the CLI read fd 0 through its normal stdin helper. */
 export function useStdin(read: () => string | null) {
+  useStdinTTY(undefined);
   let restore: () => void;
   beforeEach(() => {
     const original = fs.readFileSync;

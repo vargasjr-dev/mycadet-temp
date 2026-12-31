@@ -63,13 +63,6 @@ async function runCommand(
   const localStdout: string[] = [];
   const localStderr: string[] = [];
 
-  // Suppress isTTY so stdin fallback is reachable in test environments.
-  const originalIsTTY = process.stdin.isTTY;
-  Object.defineProperty(process.stdin, "isTTY", {
-    value: undefined,
-    configurable: true,
-  });
-
   process.stdout.write = (chunk: unknown) => {
     const s = typeof chunk === "string" ? chunk : String(chunk);
     localStdout.push(s);
@@ -93,10 +86,6 @@ async function runCommand(
   } finally {
     process.stdout.write = originalStdoutWrite;
     process.stderr.write = originalStderrWrite;
-    Object.defineProperty(process.stdin, "isTTY", {
-      value: originalIsTTY,
-      configurable: true,
-    });
   }
 
   const exitCode = process.exitCode ?? 0;

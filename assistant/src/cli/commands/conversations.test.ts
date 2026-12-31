@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { afterAll, spyOn } from "bun:test";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { useStdinTTY } from "../../__tests__/helpers/stdin.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import {
   createConversation,
@@ -103,7 +104,7 @@ async function runClear(args: string[]): Promise<number> {
 }
 
 describe("conversations clear", () => {
-  const savedIsTTY = process.stdin.isTTY;
+  useStdinTTY(true);
   const realStderrWrite = process.stderr.write.bind(process.stderr);
 
   beforeEach(() => {
@@ -118,12 +119,10 @@ describe("conversations clear", () => {
   });
 
   afterEach(() => {
-    process.stdin.isTTY = savedIsTTY;
     process.stderr.write = realStderrWrite;
   });
 
   test("interactive: Enter cancels without clearing", async () => {
-    process.stdin.isTTY = true;
     promptAnswer = "";
     expect(await runClear([])).toBe(0);
     expect(prompted).toBe(true);
@@ -132,7 +131,6 @@ describe("conversations clear", () => {
   });
 
   test("interactive: y clears with the destructive-confirmation header", async () => {
-    process.stdin.isTTY = true;
     promptAnswer = "y";
     expect(await runClear([])).toBe(0);
     expect(lastIpcCall()).toEqual({
@@ -152,7 +150,6 @@ describe("conversations clear", () => {
   });
 
   test("interactive: EOF cancels instead of hanging", async () => {
-    process.stdin.isTTY = true;
     promptAnswer = null;
     expect(await runClear([])).toBe(0);
     expect(lastIpcCall()).toBeNull();
