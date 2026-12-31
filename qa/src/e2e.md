@@ -1,17 +1,17 @@
 # Dev release hatch and chat QA
 
-Run these checks against one published dev release. Keep the results and screenshots in the release report. Use a fresh assistant and conversation for each check.
+Check hatch, provider routing, message delivery, persistence and retirement against one published dev release. Assess relevance, recall, instruction following and other response quality in `/evals`. Keep the results and screenshots in the release report. Use a fresh assistant and conversation for each check.
 
 ## Prepare
 
-- [ ] Record the release tag, commit, Linux architecture, model and provider. Use a disposable dev account and clean Linux profiles so an existing login, assistant or default model cannot mask a problem.
+- [ ] Record the release tag, commit, Linux architecture, model and provider. Use a disposable dev account for cloud checks and clean Linux profiles so an existing login, assistant or default model cannot mask a problem.
 - [ ] Set `VERSION` to the release tag without the leading `v`. With Bun and npm on PATH, run `npm install -g "mycadet@$VERSION"`. Check that `cadet-dev --version` matches. Avoid the moving `dev` tag when retesting a particular release.
 - [ ] Download `mycadet-linux-x64.AppImage` from the same release and run `chmod +x mycadet-linux-x64.AppImage`. Compare `sha256sum mycadet-linux-x64.AppImage` with the release digest. If FUSE is unavailable, run `./mycadet-linux-x64.AppImage --appimage-extract` and launch `./squashfs-root/AppRun`. Record which launch method you used.
-- [ ] Verify the QA model can answer a short prompt independently. Have its credentials or local endpoint and model ID ready. Keep credentials, login codes and pairing links out of evidence.
+- [ ] Prefer a deterministic test endpoint compatible with the selected provider. Verify independently that it accepts streaming requests with tool definitions and returns a distinct text marker for each test message. If using a real provider, check connectivity and streaming only. Keep credentials, login codes and pairing links out of evidence.
 
 ## CLI
 
-- [ ] **Local**. Run `cadet-dev hatch --remote local --name qa-local`. Choose a working provider when prompted or supply its API key through the environment before hatching. Check that startup reaches ready and `cadet-dev ps` lists the new local assistant. Run both messages below.
+- [ ] **Local**. Run `cadet-dev hatch --remote local --name qa-local`. Choose a working provider when prompted or supply its API key through the environment before hatching. Check that startup reaches ready and `cadet-dev ps` lists the new local assistant. Verify the selected provider and active profile with the commands below. Run both messages before changing any settings.
 - [ ] **Dev cloud**. In a clean profile, run `cadet-dev login`, approve the dev login, and verify the QA account with `cadet-dev whoami`. Run `cadet-dev hatch --remote cloud --name qa-dev`. Verify the new cloud assistant in `cadet-dev ps` and run both messages against it.
 
 ## Linux desktop
@@ -24,19 +24,23 @@ Run these checks against one published dev release. Keep the results and screens
 
 Use the same thread for both turns. On the CLI, replace `<name>` with the assistant from that hatch. In the desktop app, type the quoted prompts in the composer.
 
-On the CLI, `Message accepted` only confirms queueing. Run `cadet-dev exec <name> -- assistant conversations list` to find the thread, then `cadet-dev exec <name> -- assistant conversations export <conversation-id>` to read the reply. Wait for a complete response before sending the next prompt. Sending too early can interrupt the first turn.
+On the CLI, `Message accepted` only confirms queueing. Run `cadet-dev exec <name> -- assistant conversations list` to find the thread, then `cadet-dev exec <name> -- assistant conversations export <conversation-id>` to check each completed turn. An empty assistant placeholder can appear while a turn is running.
 
-1. [ ] `cadet-dev message <name> --conversation-key qa-first "Hi, I'm Alex. Our project is called Copper Kite. Suggest one short kickoff task."`
-2. [ ] Wait for the reply to finish. Check that it offers a relevant, concise task without requiring extra setup or claiming to have acted.
-3. [ ] `cadet-dev message <name> --conversation-key qa-first "What was the project called? Turn that task into a short checklist."`
-4. [ ] Check that the reply recalls Copper Kite and builds on the same task. Look for lost context, duplicate messages, raw tool output, errors and a stuck typing indicator.
+1. [ ] `cadet-dev message <name> --conversation-key qa-first "QA message one"`
+2. [ ] Wait for one complete, nonempty assistant reply before continuing. Verify that streaming ends, the typing indicator clears and the composer is usable again on desktop.
+3. [ ] `cadet-dev message <name> --conversation-key qa-first "QA message two"`
+4. [ ] Verify a second completed reply in the same thread. Check for errors, extra message rows, leaked protocol events or raw tool output.
+5. [ ] Reopen the desktop thread or export the same CLI conversation again. Verify that both user messages and both replies persist once each in order. With a test endpoint, match each reply to its marker. With a live provider, identical text alone does not establish duplicate delivery.
 
-## If the first message fails
+## Provider and failure checks
 
-- [ ] Capture the exact error and check which provider the assistant received with `cadet-dev exec <name> -- assistant inference providers list` and `cadet-dev exec <name> -- assistant inference profiles list`. Compare the active profile with the selection made during setup.
-- [ ] Reproduce in a fresh profile with a known working endpoint. If you change provider settings after hatch, retry both messages in a new thread and report that run separately.
+- [ ] Run `cadet-dev exec <name> -- assistant inference providers list` and `cadet-dev exec <name> -- assistant inference profiles list`. Compare the active profile with the provider and model selected during setup.
+- [ ] If a turn fails, capture the exact error and whether the provider received the request and completed the stream.
+- [ ] Reproduce failures in a fresh profile with a known working endpoint. If you change provider settings after hatch, retry both messages in a new thread and report that run separately.
 
 ## Wrap up
 
 - [ ] Record time to ready and each reply, plus the first failing step and any workaround. Report fresh setup and recovery separately.
-- [ ] Confirm the names and IDs of disposable assistants in `cadet-dev ps` before using `cadet-dev retire <name>` to clean them up. Close the app and stop any temporary model server.
+- [ ] Close the app. Confirm each disposable assistant’s name and ID with `cadet-dev ps` before running `cadet-dev retire <name>`. Check that retirement completes without forced termination and that the assistant disappears from `cadet-dev ps`.
+- [ ] If shutdown times out or reports SIGKILL, record the elapsed time and service PIDs. On Linux, capture `ps -o pid,ppid,stat,comm -p <pid>` during shutdown. A `Z` means the process exited and its parent has yet to collect the status.
+- [ ] Stop any temporary provider server.
