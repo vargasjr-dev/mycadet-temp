@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { applyEdit } from "./edit-engine.js";
+import { applyEdit, applyEdits } from "./edit-engine.js";
 
 describe("edit engine", () => {
   // -----------------------------------------------------------------------
@@ -205,5 +205,57 @@ describe("edit engine", () => {
 
     expect(preview.updatedContent).toBe(execution.updatedContent);
     expect(preview.matchCount).toBe(execution.matchCount);
+  });
+});
+
+describe("applyEdits", () => {
+  const edit = (oldString: string, newString: string, replaceAll = false) => ({
+    oldString,
+    newString,
+    replaceAll,
+  });
+
+  test("applies each edit to the result of the one before", () => {
+    const result = applyEdits("let a = 1;\nlet b = 2;\n", [
+      edit("let a", "const a"),
+      edit("let b", "const b"),
+      // Matches text the first edit wrote.
+      edit("const a = 1", "const a = 10"),
+    ]);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.updatedContent).toBe("const a = 10;\nconst b = 2;\n");
+      expect(result.applied).toHaveLength(3);
+    }
+  });
+
+  test("names the first edit that does not match and returns nothing to write", () => {
+    const result = applyEdits("one two three", [
+      edit("one", "1"),
+      edit("four", "4"),
+      edit("three", "3"),
+    ]);
+    expect(result).toEqual({
+      ok: false,
+      index: 1,
+      failure: { ok: false, reason: "not_found" },
+    });
+  });
+
+  test("an ambiguous edit fails unless it replaces all", () => {
+    expect(applyEdits("x x", [edit("x", "y")])).toMatchObject({
+      ok: false,
+      index: 0,
+      failure: { reason: "ambiguous", matchCount: 2 },
+    });
+    const all = applyEdits("x x", [edit("x", "y", true)]);
+    expect(all.ok && all.updatedContent).toBe("y y");
+  });
+
+  test("an empty old string never matches", () => {
+    expect(applyEdits("abc", [edit("", "z")])).toMatchObject({
+      ok: false,
+      index: 0,
+    });
   });
 });

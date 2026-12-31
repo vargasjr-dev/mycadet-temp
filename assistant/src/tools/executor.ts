@@ -32,14 +32,14 @@ import {
 } from "../workflows/capabilities.js";
 import { getWorkflowRunManager } from "../workflows/run-manager.js";
 import { executeWithTimeout, safeTimeoutMs } from "./execution-timeout.js";
-import { fileEditInputSchema } from "./filesystem/edit.js";
+import { fileEditInputSchema, resolveFileEdits } from "./filesystem/edit.js";
 import { fileWriteInputSchema } from "./filesystem/write.js";
 import { getHostShell } from "./host-shell.js";
 import { PermissionChecker } from "./permission-checker.js";
 import { getToolOwner } from "./registry.js";
 import { extractAndSanitize } from "./sensitive-output-placeholders.js";
 import { extractAbortReason } from "./shared/abort.js";
-import { applyEdit } from "./shared/filesystem/edit-engine.js";
+import { applyEdits } from "./shared/filesystem/edit-engine.js";
 import { sandboxPolicy } from "./shared/filesystem/path-policy.js";
 import { MAX_FILE_SIZE_BYTES } from "./shared/filesystem/size-guard.js";
 import { ToolApprovalHandler } from "./tool-approval-handler.js";
@@ -546,12 +546,11 @@ async function computePreviewDiff(
       if (!parsed.success) {
         return undefined;
       }
-      const {
-        path: rawPath,
-        old_string: oldString,
-        new_string: newString,
-      } = parsed.data;
-      const pathCheck = sandboxPolicy(rawPath, workingDir);
+      const resolved = resolveFileEdits(parsed.data);
+      if (!resolved.ok) {
+        return undefined;
+      }
+      const pathCheck = sandboxPolicy(parsed.data.path, workingDir);
       if (!pathCheck.ok) {
         return undefined;
       }
@@ -564,8 +563,7 @@ async function computePreviewDiff(
         return undefined;
       }
       const content = await readFile(filePath, "utf-8");
-      const replaceAll = parsed.data.replace_all === true;
-      const result = applyEdit(content, oldString, newString, replaceAll);
+      const result = applyEdits(content, resolved.edits);
       if (!result.ok) {
         return undefined;
       }

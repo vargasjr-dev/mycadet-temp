@@ -1276,3 +1276,68 @@ describe("FileSystemOps custom size limit", () => {
     expect(result.ok).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// editFileManySafe
+// ---------------------------------------------------------------------------
+
+describe("FileSystemOps.editFileManySafe", () => {
+  const edit = (oldString: string, newString: string) => ({
+    oldString,
+    newString,
+    replaceAll: false,
+  });
+
+  test("makes every edit in one write and reports each", async () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "a.ts"), "const a = 1;\nconst b = 2;\n");
+    const ops = new FileSystemOps(sandboxPolicyFor(dir));
+
+    const result = await ops.editFileManySafe({
+      path: "a.ts",
+      edits: [edit("a = 1", "a = 10"), edit("b = 2", "b = 20")],
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.oldContent).toBe("const a = 1;\nconst b = 2;\n");
+      expect(result.value.newContent).toBe("const a = 10;\nconst b = 20;\n");
+      expect(result.value.applied.map((e) => e.actualNew)).toEqual([
+        "a = 10",
+        "b = 20",
+      ]);
+    }
+    expect(readFileSync(join(dir, "a.ts"), "utf-8")).toBe(
+      "const a = 10;\nconst b = 20;\n",
+    );
+  });
+
+  test("leaves the file untouched when a later edit does not match", async () => {
+    const dir = makeTempDir();
+    writeFileSync(join(dir, "a.ts"), "const a = 1;\n");
+    const ops = new FileSystemOps(sandboxPolicyFor(dir));
+
+    const result = await ops.editFileManySafe({
+      path: "a.ts",
+      edits: [edit("a = 1", "a = 10"), edit("missing", "x"), edit("a", "b")],
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("MATCH_NOT_FOUND");
+      expect(result.error.message).toStartWith("Edit 2 of 3: ");
+      expect(result.error.message).toEndWith("No edits were made.");
+    }
+    expect(readFileSync(join(dir, "a.ts"), "utf-8")).toBe("const a = 1;\n");
+  });
+
+  test("reports a missing file like a single edit does", async () => {
+    const dir = makeTempDir();
+    const ops = new FileSystemOps(sandboxPolicyFor(dir));
+    const result = await ops.editFileManySafe({
+      path: "nope.ts",
+      edits: [edit("a", "b")],
+    });
+    expect(!result.ok && result.error.code).toBe("NOT_FOUND");
+  });
+});

@@ -85,3 +85,54 @@ export function applyEdit(
     actualNew: adjustedNewString,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Several edits to one file
+// ---------------------------------------------------------------------------
+
+export interface EditOperation {
+  oldString: string;
+  newString: string;
+  replaceAll: boolean;
+}
+
+export type AppliedEdit = Extract<EditEngineResult, { ok: true }>;
+
+export type EditsEngineResult =
+  | { ok: true; updatedContent: string; applied: AppliedEdit[] }
+  | {
+      ok: false;
+      /** 0-based position of the edit that could not be applied. */
+      index: number;
+      failure: Extract<EditEngineResult, { ok: false }>;
+    };
+
+/**
+ * Apply `edits` in order, each to the content the previous one left, so a
+ * later edit can match text an earlier one wrote. All or nothing: when any
+ * edit fails to match, no updated content is returned.
+ */
+export function applyEdits(
+  content: string,
+  edits: readonly EditOperation[],
+): EditsEngineResult {
+  let current = content;
+  const applied: AppliedEdit[] = [];
+  for (const [index, edit] of edits.entries()) {
+    if (edit.oldString.length === 0) {
+      return { ok: false, index, failure: { ok: false, reason: "not_found" } };
+    }
+    const result = applyEdit(
+      current,
+      edit.oldString,
+      edit.newString,
+      edit.replaceAll,
+    );
+    if (!result.ok) {
+      return { ok: false, index, failure: result };
+    }
+    applied.push(result);
+    current = result.updatedContent;
+  }
+  return { ok: true, updatedContent: current, applied };
+}

@@ -8,7 +8,7 @@ import { getErrorCode } from "../../../util/error-details.js";
 import { ensureDir } from "../../../util/fs.js";
 import { surrogateSafeWindow } from "../../../util/unicode.js";
 import { isAbortLikeError } from "../abort.js";
-import { applyEdit } from "./edit-engine.js";
+import { applyEdit, applyEdits } from "./edit-engine.js";
 import {
   type FsError,
   ioError,
@@ -27,6 +27,8 @@ import type {
   EditResult,
   ListInput,
   ListResult,
+  MultiEditInput,
+  MultiEditResult,
   ReadInput,
   ReadResult,
   WriteInput,
@@ -250,6 +252,95 @@ export class FileSystemOps {
   // -------------------------------------------------------------------------
 
   async editFileSafe(input: EditInput): Promise<EditResult> {
+    return this.rewriteFile(input, (content, filePath) => {
+      if (input.oldString.length === 0) {
+        return { ok: false, error: matchNotFound(filePath) };
+      }
+      const result = applyEdit(
+        content,
+        input.oldString,
+        input.newString,
+        input.replaceAll,
+      );
+      if (!result.ok) {
+        return {
+          ok: false,
+          error:
+            result.reason === "not_found"
+              ? matchNotFound(filePath)
+              : matchAmbiguous(filePath, result.matchCount),
+        };
+      }
+      return {
+        ok: true,
+        updatedContent: result.updatedContent,
+        value: {
+          matchCount: result.matchCount,
+          matchMethod: result.matchMethod,
+          similarity: result.similarity,
+          actualOld: result.actualOld,
+          actualNew: result.actualNew,
+        },
+      };
+    });
+  }
+
+  /**
+   * Several edits to one file in one write: each applies to the result of
+   * the one before, and when any of them fails to match the file is left
+   * untouched and the error names that edit.
+   */
+  async editFileManySafe(input: MultiEditInput): Promise<MultiEditResult> {
+    return this.rewriteFile(input, (content, filePath) => {
+      const result = applyEdits(content, input.edits);
+      if (!result.ok) {
+        const base =
+          result.failure.reason === "not_found"
+            ? matchNotFound(filePath)
+            : matchAmbiguous(filePath, result.failure.matchCount);
+        return {
+          ok: false,
+          error: {
+            ...base,
+            message: `Edit ${result.index + 1} of ${input.edits.length}: ${base.message} No edits were made.`,
+          },
+        };
+      }
+      return {
+        ok: true,
+        updatedContent: result.updatedContent,
+        value: {
+          applied: result.applied.map((edit) => ({
+            matchCount: edit.matchCount,
+            matchMethod: edit.matchMethod,
+            similarity: edit.similarity,
+            actualOld: edit.actualOld,
+            actualNew: edit.actualNew,
+          })),
+        },
+      };
+    });
+  }
+
+  /**
+   * Read a file, compute its new content, and write it back, all under the
+   * file's write lock so a parallel edit cannot interleave.
+   */
+  private async rewriteFile<T>(
+    input: { path: string; signal?: AbortSignal },
+    transform: (
+      content: string,
+      filePath: string,
+    ) =>
+      | { ok: true; updatedContent: string; value: T }
+      | { ok: false; error: FsError },
+  ): Promise<
+    | {
+        ok: true;
+        value: T & { filePath: string; oldContent: string; newContent: string };
+      }
+    | { ok: false; error: FsError }
+  > {
     const pathCheck = this.policy(input.path, { mustExist: true });
     if (!pathCheck.ok) {
       return {
@@ -259,7 +350,7 @@ export class FileSystemOps {
     }
     const filePath = pathCheck.resolved;
 
-    return withFileWriteLock(filePath, async (): Promise<EditResult> => {
+    return withFileWriteLock(filePath, async () => {
       // Size-check the file on disk (swallow ENOENT - the read below gives a
       // clearer error)
       try {
@@ -287,25 +378,9 @@ export class FileSystemOps {
         return { ok: false, error: ioError(filePath, msg) };
       }
 
-      if (input.oldString.length === 0) {
-        return { ok: false, error: matchNotFound(filePath) };
-      }
-
-      const result = applyEdit(
-        content,
-        input.oldString,
-        input.newString,
-        input.replaceAll,
-      );
-
+      const result = transform(content, filePath);
       if (!result.ok) {
-        if (result.reason === "not_found") {
-          return { ok: false, error: matchNotFound(filePath) };
-        }
-        return {
-          ok: false,
-          error: matchAmbiguous(filePath, result.matchCount),
-        };
+        return result;
       }
 
       input.signal?.throwIfAborted();
@@ -320,14 +395,10 @@ export class FileSystemOps {
       return {
         ok: true,
         value: {
+          ...result.value,
           filePath,
-          matchCount: result.matchCount,
           oldContent: content,
           newContent: result.updatedContent,
-          matchMethod: result.matchMethod,
-          similarity: result.similarity,
-          actualOld: result.actualOld,
-          actualNew: result.actualNew,
         },
       };
     });

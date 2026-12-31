@@ -107,3 +107,35 @@ export interface ListOutput {
 export type ListResult =
   | { ok: true; value: ListOutput }
   | { ok: false; error: FsError };
+
+// ---------------------------------------------------------------------------
+// Several edits to one file
+// ---------------------------------------------------------------------------
+
+export interface MultiEditInput {
+  path: string;
+  /** Applied in order, each to the result of the one before. */
+  edits: Array<{ oldString: string; newString: string; replaceAll: boolean }>;
+  /** Turn cancellation, checked immediately before the write. */
+  signal?: AbortSignal;
+}
+
+export interface MultiEditOutput {
+  /** Absolute path that was edited. */
+  filePath: string;
+  /** File content before the edits. */
+  oldContent: string;
+  /** File content after all of them. */
+  newContent: string;
+  /** What each edit matched and wrote, in order. */
+  applied: Array<
+    Pick<
+      EditOutput,
+      "matchCount" | "matchMethod" | "similarity" | "actualOld" | "actualNew"
+    >
+  >;
+}
+
+export type MultiEditResult =
+  | { ok: true; value: MultiEditOutput }
+  | { ok: false; error: FsError };
