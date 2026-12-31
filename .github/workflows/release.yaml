@@ -1051,6 +1051,7 @@ jobs:
           bun pm pack --destination /tmp/npm-dist
           mv /tmp/npm-dist/*.tgz /tmp/npm-dist/package.tgz
           bun ../scripts/strip-bundled-field-from-tarball.mjs /tmp/npm-dist/package.tgz
+      # Verbose logging distinguishes an OIDC exchange failure from a rejected registry PUT.
       - name: Publish package
         id: publish-tarball
         if: ${{ steps.npm-release.outputs.published == 'false' }}
@@ -1071,7 +1072,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1141,7 +1142,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1217,7 +1218,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1293,7 +1294,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1378,7 +1379,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
 
   publish-app-prod:
     needs: [extract-version, ci-app]
@@ -1454,7 +1455,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          if ! npm publish /tmp/npm-dist/package.tgz --access public; then
+          if ! npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose; then
             echo "::error::Verify that @mycadet/app trusts vargasjr-dev/mycadet-temp, release.yaml, and the production environment for npm publish."
             exit 1
           fi
@@ -1559,7 +1560,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish /tmp/npm-dist/package.tgz --access public
+          npm publish /tmp/npm-dist/package.tgz --access public --loglevel=verbose
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload tarball for the meta shrinkwrap
@@ -1648,7 +1649,7 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published; skipping (treating as retry)."
             exit 0
           fi
-          npm publish --access public
+          npm publish --access public --loglevel=verbose
 
   # ── Electron macOS build (arm64 + x64) ────────────────────────────────
   # Builds the Electron-wrapped macOS app for each architecture, code-signs,
