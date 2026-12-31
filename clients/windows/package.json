@@ -1,6 +1,6 @@
 {
   "name": "@mycadet/windows",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "private": true,
   "description": "Electron wrapper for the Cadet Windows app.",
   "main": "out/main/index.js",
