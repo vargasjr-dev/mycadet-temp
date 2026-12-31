@@ -341,10 +341,6 @@ jobs:
           DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
           username: mycadet
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          version: latest
 
       - name: Download digests
         if: ${{ needs.push-assistant-image.outputs.published == 'false' }}
@@ -478,10 +474,6 @@ jobs:
           DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
           username: mycadet
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          version: latest
 
       - name: Download digests
         if: ${{ needs.push-gateway-image.outputs.published == 'false' }}
@@ -615,10 +607,6 @@ jobs:
           DOCKERHUB_OIDC_CONNECTIONID: ${{ vars.DOCKERHUB_OIDC_CONNECTIONID }}
         with:
           username: mycadet
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          version: latest
 
       - name: Download digests
         if: ${{ needs.push-credential-executor-image.outputs.published == 'false' }}
@@ -2079,6 +2067,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/release-ios.yaml
+    secrets:
+      DIST_CERTIFICATE_P12: ${{ secrets.DIST_CERTIFICATE_P12 }}
+      DIST_CERTIFICATE_PASSWORD: ${{ secrets.DIST_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+      IOS_PROVISIONING_PROFILE_EXT: ${{ secrets.IOS_PROVISIONING_PROFILE_EXT }}
+      IOS_PROVISIONING_PROFILE_SHARE: ${{ secrets.IOS_PROVISIONING_PROFILE_SHARE }}
+      IOS_PROVISIONING_PROFILE_NSE: ${{ secrets.IOS_PROVISIONING_PROFILE_NSE }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     with:
       environment: production
       version: ${{ needs.extract-version.outputs.version }}
@@ -2092,6 +2088,10 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/release-android.yaml
+    secrets:
+      ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+      ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+      ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
     with:
       environment: production
       version: ${{ needs.extract-version.outputs.version }}
