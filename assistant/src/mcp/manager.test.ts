@@ -25,7 +25,7 @@ import type { ResolvedMcpConfig } from "../config/schemas/mcp.js";
 import { SYNC_TAGS } from "../daemon/message-types/sync.js";
 import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import * as secureKeysModule from "../security/secure-keys.js";
-import { McpClient } from "./client.js";
+import { McpClient, McpSessionExpiredError } from "./client.js";
 import { McpServerManager, type McpServerToolInfo } from "./manager.js";
 import * as headers from "./mcp-header-store.js";
 
@@ -56,12 +56,17 @@ const config = {
 };
 
 describe("MCP manager runtime state", () => {
+  let manager: McpServerManager;
+  afterEach(async () => {
+    await manager.stop();
+  });
   let closeTransport: () => void;
   let connectGate: Promise<void> | undefined;
   let connectError: Error | undefined;
   let discoveryGate: Promise<void> | undefined;
   let discoveryStarted: () => void;
   beforeEach(() => {
+    manager = new McpServerManager();
     connectGate = discoveryGate = connectError = undefined;
     spyOn(Client.prototype, "connect").mockImplementation(async function (
       this: Client,
@@ -86,7 +91,6 @@ describe("MCP manager runtime state", () => {
     connectGate = new Promise<void>((resolve) => {
       completeConnect = resolve;
     });
-    const manager = new McpServerManager();
     const starting = manager.start(config);
     expect(manager.getServerState("example", "workspace")).toBe("connecting");
     completeConnect!();
@@ -99,7 +103,6 @@ describe("MCP manager runtime state", () => {
 
   test("retains authentication failures without reporting a live client", async () => {
     connectError = new Error("401 unauthorized");
-    const manager = new McpServerManager();
     await manager.start(config);
     expect(manager.getServerState("example", "workspace")).toBe("needs-auth");
     expect(manager.getClient("example")).toBeUndefined();
@@ -107,7 +110,6 @@ describe("MCP manager runtime state", () => {
 
   test("keeps transport failure distinct from required authentication", async () => {
     connectError = new Error("Connection refused");
-    const manager = new McpServerManager();
     await manager.start(config);
     expect(manager.getServerState("example", "workspace")).toBe("error");
   });
@@ -115,7 +117,6 @@ describe("MCP manager runtime state", () => {
   test("records and reports an unexpected close", async () => {
     const broadcasts: AssistantEvent[] = [];
     setBroadcastOverrideForTesting((msg) => broadcasts.push(msg));
-    const manager = new McpServerManager();
     await manager.start(config);
 
     closeTransport();
@@ -139,7 +140,6 @@ describe("MCP manager runtime state", () => {
     const started = new Promise<void>((resolve) => {
       discoveryStarted = resolve;
     });
-    const manager = new McpServerManager();
     const starting = manager.start(config);
     await started;
 
@@ -315,6 +315,7 @@ describe("plugin-declared MCP servers", () => {
     await manager.start({
       servers: { abcdabcdabcd: pluginHttpServer() },
     });
+    await manager.stop();
 
     expect(getMcpHeaders).not.toHaveBeenCalled();
     expect(getSecureKeyAsync.mock.calls.length).toBeGreaterThan(0);
@@ -339,6 +340,7 @@ describe("plugin-declared MCP servers", () => {
     await manager.start({
       servers: { "from-workspace": workspaceHttpServer() },
     });
+    await manager.stop();
 
     expect(getMcpHeaders).toHaveBeenCalledWith("from-workspace");
     expect(getSecureKeyAsync).toHaveBeenCalledWith("mcp:from-workspace:tokens");
@@ -356,6 +358,7 @@ describe("plugin-declared MCP servers", () => {
         "from-workspace": workspaceHttpServer(),
       },
     });
+    await manager.stop();
 
     const lookedUpIds = getMcpHeaders.mock.calls.map(([id]) => id);
     expect(lookedUpIds).toEqual(["from-workspace"]);
@@ -488,16 +491,6 @@ class TestMcpServer {
   };
 }
 
-async function until(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 4_000;
-  while (!condition()) {
-    if (Date.now() > deadline) {
-      throw new Error("Timed out waiting for the condition");
-    }
-    await Bun.sleep(10);
-  }
-}
-
 describe("MCP server recovery", () => {
   let server: TestMcpServer;
   let manager: McpServerManager;
@@ -537,7 +530,7 @@ describe("MCP server recovery", () => {
     expect(state()).toBe("error");
 
     server.listen();
-    await until(() => changes.length > 0);
+    await waitFor(() => changes.length > 0, { timeoutMs: 4_000 });
 
     expect(state()).toBe("connected");
     expect(toolNames(changes[0])).toEqual(["echo"]);
@@ -551,6 +544,19 @@ describe("MCP server recovery", () => {
 
     expect(result).toEqual({ content: "ok", isError: false });
     expect(server.calls).toEqual(["echo"]);
+  });
+
+  test("does not replay a pending call across a config reload", async () => {
+    await start();
+    const client = manager.getClient("example")!;
+    const expired = new McpSessionExpiredError("example");
+    spyOn(client, "callTool").mockImplementationOnce(async () => {
+      await manager.stop();
+      await start();
+      throw expired;
+    });
+    await expect(manager.callTool("example", "echo", {})).rejects.toBe(expired);
+    expect(server.calls).toEqual([]);
   });
 
   test("calls made together after a restart share one new connection", async () => {
@@ -573,7 +579,7 @@ describe("MCP server recovery", () => {
     await server.close();
     await manager.getClient("example")?.disconnect();
 
-    expect(manager.callTool("example", "echo", {})).rejects.toThrow(
+    await expect(manager.callTool("example", "echo", {})).rejects.toThrow(
       "is down and could not be reconnected",
     );
   });
@@ -608,8 +614,7 @@ describe("MCP server recovery", () => {
     const before = await manager.callTool("example", "pid", {});
 
     // The crash itself is reported, not repeated: the tool may have run.
-    expect(manager.callTool("example", "crash", {})).rejects.toThrow();
-    await until(() => state() !== "connected");
+    await expect(manager.callTool("example", "crash", {})).rejects.toThrow();
     const after = await manager.callTool("example", "pid", {});
 
     expect(Number(after.content)).toBeGreaterThan(0);
@@ -638,7 +643,7 @@ describe("MCP server recovery", () => {
     await Bun.sleep(100);
     server.tools = ["new-one", "new-two", "new-three"];
     await server.announceToolChange();
-    await until(() => changes.length > 0);
+    await waitFor(() => changes.length > 0, { timeoutMs: 4_000 });
 
     expect(toolNames(changes[0])).toEqual(server.tools);
   });

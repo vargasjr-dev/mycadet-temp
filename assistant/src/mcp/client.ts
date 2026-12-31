@@ -264,20 +264,9 @@ export class McpClient {
       throw new Error(`MCP client "${this.serverId}" is not connected`);
     }
 
-    const result = await Promise.race([
-      this.listAllTools(),
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () =>
-            reject(
-              new Error(
-                `MCP server "${this.serverId}" listTools timed out after ${CONNECT_TIMEOUT_MS}ms`,
-              ),
-            ),
-          CONNECT_TIMEOUT_MS,
-        ),
-      ),
-    ]);
+    const result = await this.listAllTools(
+      AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+    );
     return result.map((tool) => ({
       name: tool.name,
       description: tool.description ?? "",
@@ -286,12 +275,15 @@ export class McpClient {
     }));
   }
 
-  private async listAllTools(): Promise<SdkTool[]> {
+  private async listAllTools(signal: AbortSignal): Promise<SdkTool[]> {
     const tools: SdkTool[] = [];
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await this.client.listTools(cursor ? { cursor } : undefined);
+      const page = await this.client.listTools(
+        cursor ? { cursor } : undefined,
+        { signal },
+      );
       tools.push(...page.tools);
       cursor = page.nextCursor;
       // A server that hands back a cursor it already gave would loop forever.
@@ -355,6 +347,11 @@ export class McpClient {
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ) {
+    // Only a request sent with a session ID can be refused as expired.
+    // A stateless endpoint may return 404 for other reasons.
+    const hasSession =
+      this.transport instanceof StreamableHTTPClientTransport &&
+      Boolean(this.transport.sessionId);
     this.callsInFlight += 1;
     try {
       return await this.client.callTool(
@@ -363,7 +360,11 @@ export class McpClient {
         signal ? { signal } : undefined,
       );
     } catch (err) {
-      if (!(err instanceof StreamableHTTPError && err.code === 404)) {
+      if (
+        !hasSession ||
+        !(err instanceof StreamableHTTPError) ||
+        err.code !== 404
+      ) {
         throw err;
       }
       if (this.connected) {

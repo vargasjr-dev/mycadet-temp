@@ -428,6 +428,7 @@ export class McpServerManager {
     if (!this.configs.has(serverId)) {
       throw new Error(`MCP server "${serverId}" not found`);
     }
+    const generation = this.generation;
     // Nothing has been sent yet, so reconnecting first cannot run a tool twice.
     const client =
       this.connectedClient(serverId) ??
@@ -435,7 +436,11 @@ export class McpServerManager {
     try {
       return await client.callTool(toolName, args, signal);
     } catch (err) {
-      if (!(err instanceof McpSessionExpiredError)) {
+      // A reload can reuse the same server ID for a different endpoint.
+      if (
+        generation !== this.generation ||
+        !(err instanceof McpSessionExpiredError)
+      ) {
         throw err;
       }
       const renewed = await this.clientAfterReconnect(serverId, signal);
@@ -454,7 +459,12 @@ export class McpServerManager {
   ): Promise<McpClient> {
     // Another caller may have brought it back already.
     if (!this.connectedClient(serverId)) {
+      signal?.throwIfAborted();
+      const generation = this.generation;
       await untilAborted(this.reconnect(serverId), signal);
+      if (generation !== this.generation) {
+        throw new Error(`MCP server "${serverId}" changed during reconnect`);
+      }
     }
     const client = this.connectedClient(serverId);
     if (!client) {
@@ -490,7 +500,6 @@ async function untilAborted(
   if (!signal) {
     return work;
   }
-  signal.throwIfAborted();
   const { promise, reject } = Promise.withResolvers<never>();
   const onAbort = () => reject(signal.reason);
   signal.addEventListener("abort", onAbort, { once: true });
