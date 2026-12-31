@@ -29,7 +29,7 @@ index 0000000..9999999
 
 describe("parseUnifiedDiff", () => {
   test("splits a combined diff into one entry per file", () => {
-    const parsed = parseUnifiedDiff(TWO_FILES, "triage");
+    const parsed = parseUnifiedDiff(TWO_FILES, "skills/triage/");
 
     expect(parsed.files.map((f) => f.path)).toEqual([
       "SKILL.md",
@@ -38,7 +38,7 @@ describe("parseUnifiedDiff", () => {
   });
 
   test("strips the skill directory prefix from file paths", () => {
-    const parsed = parseUnifiedDiff(TWO_FILES, "triage");
+    const parsed = parseUnifiedDiff(TWO_FILES, "skills/triage/");
 
     // The path a reader sees should match the revision's `files` list, which
     // the daemon reports relative to the skill directory.
@@ -47,7 +47,7 @@ describe("parseUnifiedDiff", () => {
   });
 
   test("tags each row and counts additions and removals", () => {
-    const parsed = parseUnifiedDiff(TWO_FILES, "triage");
+    const parsed = parseUnifiedDiff(TWO_FILES, "skills/triage/");
 
     expect(parsed.added).toBe(4);
     expect(parsed.removed).toBe(1);
@@ -63,7 +63,7 @@ describe("parseUnifiedDiff", () => {
   });
 
   test("numbers rows from the hunk header, advancing each side separately", () => {
-    const parsed = parseUnifiedDiff(TWO_FILES, "triage");
+    const parsed = parseUnifiedDiff(TWO_FILES, "skills/triage/");
     const rows = parsed.files[0]!.rows;
 
     // Context occupies line 18 on both sides; the deletion consumes only an
@@ -77,7 +77,7 @@ describe("parseUnifiedDiff", () => {
   });
 
   test("drops file metadata that the rendered header already conveys", () => {
-    const parsed = parseUnifiedDiff(TWO_FILES, "triage");
+    const parsed = parseUnifiedDiff(TWO_FILES, "skills/triage/");
     const text = parsed.files
       .flatMap((f) => f.rows.map((r) => r.text))
       .join("\n");
@@ -99,7 +99,7 @@ describe("parseUnifiedDiff", () => {
 +FORTIETH
 `;
 
-    const rows = parseUnifiedDiff(twoHunks, "triage").files[0]!.rows;
+    const rows = parseUnifiedDiff(twoHunks, "skills/triage/").files[0]!.rows;
 
     expect(rows.filter((r) => r.type === "meta")).toHaveLength(1);
     // The separator sits between the two hunks, never at the top.
@@ -116,7 +116,7 @@ describe("parseUnifiedDiff", () => {
 +b
 `;
 
-    expect(parseUnifiedDiff(odd, "triage").files[0]!.path).toBe(
+    expect(parseUnifiedDiff(odd, "skills/triage/").files[0]!.path).toBe(
       "elsewhere/notes.md",
     );
   });
@@ -138,7 +138,7 @@ index ccc3333..ddd4444 100644
  SELECT 2;
 `;
 
-    const parsed = parseUnifiedDiff(looksLikeHeaders, "triage");
+    const parsed = parseUnifiedDiff(looksLikeHeaders, "skills/triage/");
     const rows = parsed.files[0]!.rows;
 
     expect(parsed.added).toBe(1);
@@ -158,7 +158,7 @@ index ccc3333..ddd4444 100644
 +FIRST
 `;
 
-    const rows = parseUnifiedDiff(noNewline, "triage").files[0]!.rows;
+    const rows = parseUnifiedDiff(noNewline, "skills/triage/").files[0]!.rows;
 
     expect(rows.map((r) => r.type)).toEqual(["del", "add"]);
   });
@@ -176,7 +176,7 @@ index 7898192..6178079 100644
 +b
 `;
 
-    const parsed = parseUnifiedDiff(spaced, "triage");
+    const parsed = parseUnifiedDiff(spaced, "skills/triage/");
 
     expect(parsed.files[0]!.path).toBe("my file.md");
     expect(parsed.files[0]!.rows).toHaveLength(2);
@@ -192,7 +192,7 @@ index 7898192..0000000
 -a
 `;
 
-    const parsed = parseUnifiedDiff(deleted, "triage");
+    const parsed = parseUnifiedDiff(deleted, "skills/triage/");
 
     // `/dev/null` must never become the displayed name.
     expect(parsed.files[0]!.path).toBe("gone.md");
@@ -200,7 +200,7 @@ index 7898192..0000000
   });
 
   test("returns no files for an empty diff instead of throwing", () => {
-    expect(parseUnifiedDiff("", "triage")).toEqual({
+    expect(parseUnifiedDiff("", "skills/triage/")).toEqual({
       files: [],
       added: 0,
       removed: 0,

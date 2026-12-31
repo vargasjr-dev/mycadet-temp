@@ -15,11 +15,16 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 import { z } from "zod";
 
 import { getWorkspaceDir } from "../../util/layout.js";
+import {
+  getFileHistory,
+  getFileVersionDiff,
+  restoreFileVersion,
+} from "../../workspace/file-history.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { publishSoundsConfigUpdated } from "../sync/resource-sync-events.js";
 import {
@@ -513,6 +518,59 @@ function handleWorkspaceDelete({ body, headers }: RouteHandlerArgs) {
 }
 
 // ---------------------------------------------------------------------------
+// /v1/workspace/file/history, /version, /restore — past versions of a file
+// ---------------------------------------------------------------------------
+
+/**
+ * A request path in the form git names it: relative to the workspace, with
+ * any `./` and `../` resolved away.
+ */
+function requireHistoryPath(path: string | undefined): string {
+  if (!path) {
+    throw new BadRequestError("path is required");
+  }
+  const resolved = resolveWorkspacePath(path);
+  if (resolved === undefined || resolved === getWorkspaceDir()) {
+    throw new BadRequestError("Invalid path");
+  }
+  return normaliseWorkspacePathForSync(relative(getWorkspaceDir(), resolved));
+}
+
+async function handleWorkspaceFileHistory({ queryParams }: RouteHandlerArgs) {
+  return getFileHistory(requireHistoryPath(queryParams?.path));
+}
+
+async function handleWorkspaceFileVersion({ queryParams }: RouteHandlerArgs) {
+  const path = requireHistoryPath(queryParams?.path);
+  const version = versionIdSchema.safeParse(queryParams?.version);
+  if (!version.success) {
+    throw new BadRequestError("Invalid version");
+  }
+  return { diff: await getFileVersionDiff(path, version.data) };
+}
+
+async function handleWorkspaceFileRestore({ body, headers }: RouteHandlerArgs) {
+  const request = parseBody(workspaceFileRestoreRequestSchema, body);
+  const path = requireHistoryPath(request.path);
+  const refusal = await restoreFileVersion(path, request.version, (contents) =>
+    writeWorkspaceFile(path, contents),
+  );
+  if (refusal === "not-found") {
+    throw new NotFoundError("This version is no longer available");
+  }
+  if (refusal === "unsaved-current") {
+    throw new ConflictError(
+      "The current version could not be saved to history, so nothing was restored",
+    );
+  }
+  publishSoundsConfigUpdatedForPaths(
+    [path],
+    headers?.["x-cadet-client-id"]?.trim() || undefined,
+  );
+  return { path };
+}
+
+// ---------------------------------------------------------------------------
 // Transport-agnostic route definitions
 // ---------------------------------------------------------------------------
 
@@ -581,6 +639,51 @@ const workspaceRenameRequestSchema = z.object({
 
 const workspaceDeleteRequestSchema = z.object({
   path: z.string().describe("Relative path to delete"),
+});
+
+/** A full or abbreviated commit hash, so it can never be read as an option. */
+const versionIdSchema = z.string().regex(/^[0-9a-f]{7,64}$/);
+
+const workspaceFileHistoryResponseSchema = z.object({
+  versions: z
+    .array(
+      z.object({
+        id: z.string().describe("Opaque version identifier"),
+        changedAt: z.string().describe("ISO-8601 time of the change"),
+        added: z
+          .number()
+          .nullable()
+          .describe("Lines added, or null for a binary file"),
+        removed: z
+          .number()
+          .nullable()
+          .describe("Lines removed, or null for a binary file"),
+        deleted: z
+          .boolean()
+          .describe("The change deleted the file, so it cannot be restored"),
+        current: z.boolean().describe("The file has these contents now"),
+      }),
+    )
+    .describe("Newest first"),
+  truncated: z
+    .boolean()
+    .describe("Older versions exist or existed but are not listed"),
+});
+
+const workspaceFileVersionResponseSchema = z.object({
+  diff: z
+    .string()
+    .nullable()
+    .describe("Unified diff of the change, or null when there is none to show"),
+});
+
+const workspaceFileRestoreRequestSchema = z.object({
+  path: z.string().describe("Relative file path"),
+  version: versionIdSchema.describe("Version id from the file's history"),
+});
+
+const workspaceFileRestoreResponseSchema = z.object({
+  path: z.string(),
 });
 
 export const ROUTES: RouteDefinition[] = [
@@ -702,6 +805,61 @@ export const ROUTES: RouteDefinition[] = [
     requestBody: workspaceDeleteRequestSchema,
     responseBody: workspaceDeleteResponseSchema,
     handler: handleWorkspaceDelete,
+  },
+  {
+    operationId: "workspace_file_history",
+    endpoint: "workspace/file/history",
+    method: "GET",
+    policy: {
+      requiredScopes: ["settings.read"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "List a workspace file's past versions",
+    description:
+      "Return recent versions of a file, newest first, from the workspace git repository. Empty when the file has never been committed.",
+    tags: ["workspace"],
+    queryParams: [
+      { name: "path", description: "Relative file path (required)" },
+    ],
+    responseBody: workspaceFileHistoryResponseSchema,
+    handler: handleWorkspaceFileHistory,
+  },
+  {
+    operationId: "workspace_file_version",
+    endpoint: "workspace/file/version",
+    method: "GET",
+    policy: {
+      requiredScopes: ["settings.read"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "Show what one version changed in a workspace file",
+    description: "Return the unified diff a version made to the file.",
+    tags: ["workspace"],
+    queryParams: [
+      { name: "path", description: "Relative file path (required)" },
+      {
+        name: "version",
+        description: "Version id from the file's history (required)",
+      },
+    ],
+    responseBody: workspaceFileVersionResponseSchema,
+    handler: handleWorkspaceFileVersion,
+  },
+  {
+    operationId: "workspace_file_restore",
+    endpoint: "workspace/file/restore",
+    method: "POST",
+    policy: {
+      requiredScopes: ["settings.write"],
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
+    },
+    summary: "Restore a past version of a workspace file",
+    description:
+      "Replace a file's contents with those of a past version. The current contents are committed first, so the restore can be undone; if they cannot be, nothing changes.",
+    tags: ["workspace"],
+    requestBody: workspaceFileRestoreRequestSchema,
+    responseBody: workspaceFileRestoreResponseSchema,
+    handler: handleWorkspaceFileRestore,
   },
   {
     operationId: "workspace_file_content",
