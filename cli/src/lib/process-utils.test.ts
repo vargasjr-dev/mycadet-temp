@@ -62,6 +62,10 @@ test("recognizes only Cadet Bun-hosted process command lines", () => {
       "bun.exe C:\\Users\\Example User 用户\\.cadet\\runtime\\assistant\\src\\daemon\\main.ts",
     ),
   ).toBeTrue();
+  const source = "bun run /work/repo/assistant/src/main.ts";
+  expect(isCadetCommandLine(source)).toBeFalse();
+  expect(isCadetCommandLine(`${source} --cadet-assistant`)).toBeTrue();
+  expect(isCadetCommandLine("cadet-assistant")).toBeTrue();
   expect(
     isCadetCommandLine("bun.exe C:\\work\\unrelated\\server.ts"),
   ).toBeFalse();

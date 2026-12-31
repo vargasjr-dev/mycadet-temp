@@ -794,13 +794,17 @@ async function startDaemonFromSource(
     getLocalInstanceDir(entry),
     "assistant",
   );
-  const child = spawn(bunPath, ["run", resolve(daemonMainPath)], {
-    cwd: spawnStateRoot(),
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    windowsHide: true,
-    env: spawnEnv,
-  });
+  const child = spawn(
+    bunPath,
+    ["run", resolve(daemonMainPath), "--cadet-assistant"],
+    {
+      cwd: spawnStateRoot(),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      env: spawnEnv,
+    },
+  );
   pipeToLogFile(child, daemonLogFd, "daemon");
   child.unref();
 
@@ -860,7 +864,7 @@ async function startDaemonWatchFromSource(
   );
   const child = spawn(
     resolveBunExecutable(),
-    ["--watch", "run", resolve(mainPath)],
+    ["--watch", "run", resolve(mainPath), "--cadet-assistant"],
     {
       cwd: spawnStateRoot(),
       detached: true,

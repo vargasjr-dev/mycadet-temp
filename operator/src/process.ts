@@ -16,7 +16,9 @@ const CADET_COMMAND_PATTERN =
   /cadet-daemon|cadet-cli|cadet-gateway|credential-executor|@mycadet|[\\/]\.?cadet[\\/]|[\\/]daemon[\\/]main|[\\/]\.cadet[\\/].*qdrant[\\/]bin[\\/]qdrant/;
 
 export const isCadetCommandLine = (command: string): boolean =>
-  CADET_COMMAND_PATTERN.test(command);
+  CADET_COMMAND_PATTERN.test(command) ||
+  command === "cadet-assistant" ||
+  /[\\/]assistant[\\/]src[\\/]main\.ts --cadet-assistant$/.test(command);
 
 export interface TasklistProcess {
   imageName: string;
