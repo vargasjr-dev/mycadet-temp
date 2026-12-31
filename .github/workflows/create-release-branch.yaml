@@ -86,32 +86,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # Hotfix releases install + generate from the latest release tag's tree,
-      # not main HEAD. Check out that commit before installing so lockfiles and
-      # node_modules match. For patch/minor/major, base-ref is empty and this is
-      # a no-op (we stay on main HEAD).
-      - name: Check out hotfix base ref
-        if: ${{ needs.compute-version.outputs.base-ref != '' }}
-        run: git checkout "${{ needs.compute-version.outputs.base-ref }}"
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.3.11"
-
-      # Hotfix releases can check out a pre-workspace tag (no root bun.lock);
-      # those trees still install per package.
-      - name: Install dependencies
-        run: |
-          if [ -f bun.lock ]; then
-            bun install --frozen-lockfile --filter=@mycadet/assistant
-          else
-            for pkg in packages/*/ assistant; do
-              [ -f "$pkg/package.json" ] || continue
-              (cd "$pkg" && bun install --frozen-lockfile)
-            done
-          fi
-
       - name: Disable local git hooks
         run: git config --unset core.hooksPath || true
 
@@ -132,36 +106,9 @@ jobs:
             git checkout -b "$BRANCH"
           fi
 
-          # Bump all package.json files
-          # NOTE: Service + client versions stay in sync. The desktop shims
-          # carry the version too; their release jobs stamp the same value
-          # into the build at package time, so the committed manifests only
-          # need to follow the bump to keep `bun run pack` honest locally.
-          for pkg in assistant cli credential-executor gateway meta evals \
-            clients/windows clients/macos clients/linux clients/web \
-            clients/app clients/ios clients/android qa; do
-            jq --arg v "$VERSION" '.version = $v' $pkg/package.json > tmp && mv tmp $pkg/package.json
-          done
-
-          # Bump meta-package dependency versions
-          jq --arg v "$VERSION" '
-            .dependencies["@mycadet/assistant"] = $v |
-            .dependencies["@mycadet/cli"] = $v |
-            .dependencies["@mycadet/credential-executor"] = $v |
-            .dependencies["@mycadet/gateway"] = $v |
-            .dependencies["@mycadet/app"] = $v |
-            .dependencies["@mycadet/web"] = $v
-          ' meta/package.json > tmp && mv tmp meta/package.json
-
-          # Bump Chrome extension version (manifest.json + package.json)
-          jq --arg v "$VERSION" '.version = $v' clients/chrome-extension/manifest.json > tmp && mv tmp clients/chrome-extension/manifest.json
-          jq --arg v "$VERSION" '.version = $v' clients/chrome-extension/package.json > tmp && mv tmp clients/chrome-extension/package.json
-          # Refresh the workspace lockfile so the committed member versions
-          # match the bumped manifests. Pre-workspace hotfix tags have no
-          # root lockfile and skip this.
-          if [ -f bun.lock ]; then
-            bun install --lockfile-only --ignore-scripts
-          fi
+          # Run the reviewed script from main even for historical hotfix bases.
+          git show "$GITHUB_SHA:.github/scripts/bump-release.mjs" > "$RUNNER_TEMP/bump-release.mjs"
+          node "$RUNNER_TEMP/bump-release.mjs" "$VERSION" "${BASE_REF:+--hotfix}"
 
           # Hotfix commits carry [skip ci] so pushing the branch doesn't trigger
           # a production release run — the branch is cut quietly and only releases
@@ -172,13 +119,13 @@ jobs:
           fi
 
           BASE=$(git rev-parse HEAD)
-          git add -A
+          git add -u
           if ! git diff --cached --quiet; then
             git commit -m "$COMMIT_MSG"
           fi
           git bundle create "$RUNNER_TEMP/release.bundle" "refs/heads/$BRANCH" ^"$BASE"
           {
-            echo "Review the bundle from a clean local checkout with the base commit available."
+            echo "Manual fallback only if the release branch was not created. Review the bundle from a clean local checkout with the base commit available."
             echo '~~~sh'
             echo "gh run download $GITHUB_RUN_ID -n release-bundle"
             echo "git fetch ./release.bundle refs/heads/$BRANCH"
@@ -194,3 +141,44 @@ jobs:
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 3
+
+  publish-branch:
+    needs: [compute-version, create-release-branch]
+    if: >-
+      inputs.bump != 'hotfix' && vars.CADET_OPS_CLIENT_ID != '' &&
+      vars.CADET_OPS_BOT_ID != '' && vars.V2J2_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.compute-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: ${{ runner.temp }}
+      - name: Verify the exact bump from the dispatched commit
+        run: |
+          git fetch --no-tags "$RUNNER_TEMP/release.bundle" "refs/heads/release/v$VERSION"
+          head=$(git rev-parse FETCH_HEAD)
+          test "$(git rev-parse "$head^")" = "$GITHUB_SHA"
+          bash .github/scripts/verify-release-tree.sh "$head" "$VERSION" "$GITHUB_SHA"
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: ops
+        with:
+          client-id: ${{ vars.CADET_OPS_CLIENT_ID }}
+          permission-contents: write
+      - name: Create release branch once
+        env:
+          GH_TOKEN: ${{ steps.ops.outputs.token }}
+        run: |
+          gh auth setup-git
+          ref="refs/heads/release/v$VERSION"
+          # An empty expected value rejects even fast-forwards of an existing branch.
+          git push --force-with-lease="$ref:" origin "FETCH_HEAD:$ref"

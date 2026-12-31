@@ -1,0 +1,50 @@
+name: Merge release
+run-name: Merge release run ${{ github.event.workflow_run.id }}
+
+on:
+  workflow_run:
+    workflows: [Release]
+    branches: ["release/v*"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  open:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && vars.CADET_OPS_BOT_ID != '' &&
+      github.event.workflow_run.actor.id == vars.CADET_OPS_BOT_ID
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS_BOT: ${{ vars.CADET_OPS_BOT_ID }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash .github/scripts/verify-published-release.sh "$RUN_ID"
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: ops
+        with:
+          client-id: ${{ vars.CADET_OPS_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open a normal PR subject to main protections
+        env:
+          GH_TOKEN: ${{ steps.ops.outputs.token }}
+          BRANCH: ${{ steps.release.outputs.branch }}
+          HEAD_SHA: ${{ steps.release.outputs.head }}
+          RELEASE_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          url=$(gh pr create --base main --head "$BRANCH" --title "Merge $BRANCH into main" \
+            --body "Sync version files after [production release]($RELEASE_URL).")
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge "$url" --auto --merge --match-head-commit "$HEAD_SHA"

@@ -20,7 +20,11 @@ permissions:
 
 jobs:
   extract-version:
-    if: github.actor_id == '7143571' && startsWith(github.ref, 'refs/heads/release/v')
+    if: >-
+      startsWith(github.ref, 'refs/heads/release/v') &&
+      (github.actor_id == '7143571' ||
+       (github.event_name == 'push' && github.event.created &&
+        vars.CADET_OPS_BOT_ID != '' && github.actor_id == vars.CADET_OPS_BOT_ID))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

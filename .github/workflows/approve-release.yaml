@@ -1,0 +1,68 @@
+name: Approve release
+
+on:
+  workflow_run:
+    workflows: [Merge release]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  id-token: write
+
+jobs:
+  approve:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/merge-release.yaml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS_BOT: ${{ vars.CADET_OPS_BOT_ID }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          # The title is only a lookup key. Recheck the original release independently.
+          [[ $TITLE =~ ^Merge\ release\ run\ ([0-9]+)$ ]]
+          bash .github/scripts/verify-published-release.sh "${BASH_REMATCH[1]}"
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPS_BOT: ${{ vars.CADET_OPS_BOT_ID }}
+          BRANCH: ${{ steps.release.outputs.branch }}
+          HEAD_SHA: ${{ steps.release.outputs.head }}
+        run: |
+          number=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main \
+            -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq 'if length == 1 then .[0].number else empty end')
+          [[ $number =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$number" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg bot "$OPS_BOT" --arg branch "$BRANCH" --arg sha "$HEAD_SHA" '
+              .state == "open" and .draft == false and .mergeable == true and
+              .user.type == "Bot" and (.user.id | tostring) == $bot and
+              .head.repo.full_name == $repo and .head.ref == $branch and .head.sha == $sha and
+              .base.repo.full_name == $repo and .base.ref == "main" and .commits == 1
+            '
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: reviewer
+        with:
+          client-id: ${{ vars.V2J2_CLIENT_ID }}
+          permission-pull-requests: write
+      - name: Approve only the verified commit as V2J2
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.release.outputs.head }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/reviews" \
+            -f event=APPROVE -f commit_id="$HEAD_SHA" \
+            -f body="Verified the published release and reproduced its version bump." --silent
