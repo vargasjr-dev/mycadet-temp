@@ -10,7 +10,7 @@ const members = [
   "clients/app", "clients/ios", "clients/android", "clients/chrome-extension",
 ];
 
-function bump(path) {
+function bump(path: string) {
   const manifest = JSON.parse(readFileSync(path, "utf8"));
   manifest.version = version;
   if (path === "meta/package.json") {
@@ -35,6 +35,6 @@ for (const member of members) {
     "gm",
   );
   if (lock.match(pattern)?.length !== 1) throw new Error("Unexpected lock entry for " + member);
-  lock = lock.replace(pattern, (_, prefix) => prefix + version + '"');
+  lock = lock.replace(pattern, (_, prefix: string) => prefix + version + '"');
 }
 writeFileSync("bun.lock", lock);

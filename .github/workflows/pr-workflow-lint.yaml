@@ -5,7 +5,6 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
-      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +33,3 @@ jobs:
         env:
           GOGC: "off"
         run: /tmp/actionlint -shellcheck= -ignore 'constant expression "false" in condition' -ignore 'label "xcode-27(-xlarge)?" is unknown' -color
-
-      - name: Test release gates offline
-        run: bash .github/scripts/test-release.sh

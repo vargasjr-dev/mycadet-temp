@@ -10,9 +10,9 @@ parent=$(git show -s --format=%P "$head")
 git merge-base --is-ancestor "$parent" "$base"
 [[ $(git show -s --format=%B "$head") == "Release v$version" ]]
 
-script=$(realpath "$(dirname "$0")/bump-release.mjs")
+script=$(realpath "$(dirname "$0")/bump-release.ts")
 expected=$(mktemp -d)
 git worktree add --detach --quiet "$expected" "$parent"
 trap 'git worktree remove --force "$expected"' EXIT
-(cd "$expected" && node "$script" "$version" && git add -u)
+(cd "$expected" && bun "$script" "$version" && git add -u)
 git diff --exit-code --stat "$(git -C "$expected" write-tree)" "$head^{tree}"

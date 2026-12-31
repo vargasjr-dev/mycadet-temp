@@ -86,6 +86,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.11"
       - name: Disable local git hooks
         run: git config --unset core.hooksPath || true
 
@@ -107,8 +110,8 @@ jobs:
           fi
 
           # Run the reviewed script from main even for historical hotfix bases.
-          git show "$GITHUB_SHA:.github/scripts/bump-release.mjs" > "$RUNNER_TEMP/bump-release.mjs"
-          node "$RUNNER_TEMP/bump-release.mjs" "$VERSION" "${BASE_REF:+--hotfix}"
+          git show "$GITHUB_SHA:.github/scripts/bump-release.ts" > "$RUNNER_TEMP/bump-release.ts"
+          bun "$RUNNER_TEMP/bump-release.ts" "$VERSION" "${BASE_REF:+--hotfix}"
 
           # Hotfix commits carry [skip ci] so pushing the branch doesn't trigger
           # a production release run — the branch is cut quietly and only releases
@@ -163,6 +166,9 @@ jobs:
         with:
           name: release-bundle
           path: ${{ runner.temp }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.11"
       - name: Verify the exact bump from the dispatched commit
         run: |
           git fetch --no-tags "$RUNNER_TEMP/release.bundle" "refs/heads/release/v$VERSION"
@@ -174,13 +180,20 @@ jobs:
         with:
           client-id: ${{ vars.CADET_OPS_CLIENT_ID }}
           permission-contents: write
-      - name: Create release branch once
+          permission-pull-requests: write
+      - name: Create the release branch and queue its merge back to main
         env:
           APP_SLUG: ${{ steps.ops.outputs.app-slug }}
           GH_TOKEN: ${{ steps.ops.outputs.token }}
         run: |
           test "$APP_SLUG" = "mycadet-ops"
           gh auth setup-git
-          ref="refs/heads/release/v$VERSION"
+          branch="release/v$VERSION"
+          ref="refs/heads/$branch"
+          head=$(git rev-parse FETCH_HEAD)
           # An empty expected value rejects even fast-forwards of an existing branch.
-          git push --force-with-lease="$ref:" origin "FETCH_HEAD:$ref"
+          git push --force-with-lease="$ref:" origin "$head:$ref"
+          url=$(gh pr create --base main --head "$branch" --title "Merge $branch into main" \
+            --body "Wait for V2J2 to verify the published release before merging. Manual approval can merge this PR early.")
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge "$url" --auto --merge --match-head-commit "$head"
