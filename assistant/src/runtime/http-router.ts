@@ -25,11 +25,7 @@ import {
 } from "./middleware/compose.js";
 import { withRequestLogging } from "./middleware/request-logger.js";
 import { RouteError } from "./routes/errors.js";
-import {
-  dbMigrationUnavailableResponse,
-  handleHealth,
-  handleReadyz,
-} from "./routes/identity-routes.js";
+import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
 import { ROUTES } from "./routes/index.js";
 import {
   IDENTITY_HEADERS,
@@ -84,9 +80,10 @@ export function matchRoute(
 ): HttpMatch;
 export function matchRoute(
   method: string,
-  endpoint: string,
+  pathname: string,
   websocket = false,
 ): HttpMatch {
+  const endpoint = pathname.replace(/^\/(?:v1\/)?/, "");
   // Upgrade paths take precedence over GET patterns such as calls/:callSessionId.
   if (websocket && method === "GET") {
     const upgrade = WEBSOCKET_ROUTES.find(
@@ -101,13 +98,14 @@ export function matchRoute(
     if (route.method !== method) {
       continue;
     }
+    const target = route.endpoint.startsWith("/") ? pathname : path;
     if (!route.endpoint.includes(":")) {
-      if (route.endpoint === path) {
+      if (route.endpoint === target) {
         return { route, captures: {} };
       }
       continue;
     }
-    const match = pathPattern(route).exec(path);
+    const match = pathPattern(route).exec(target);
     if (match) {
       return { route, captures: match.groups ?? {} };
     }
@@ -120,10 +118,11 @@ const middleware: readonly HttpMiddleware[] = [withRequestLogging];
 const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
   const path = url.pathname;
   const versioned = path.startsWith("/v1/");
-  if (
-    !versioned ||
-    !isDbMigrationGateBypassed(path.slice("/v1/".length).replace(/\/$/, ""))
-  ) {
+  const rootRoute = match && "route" in match && match.route.endpoint === path;
+  const operation = versioned
+    ? path.slice("/v1/".length).replace(/\/$/, "")
+    : path;
+  if ((!versioned && !rootRoute) || !isDbMigrationGateBypassed(operation)) {
     const unavailable = dbMigrationUnavailableResponse();
     if (unavailable) {
       return unavailable;
@@ -153,8 +152,9 @@ const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
     return undefined;
   }
 
-  // Only the canonical versioned path can skip forwarded identity checks.
-  const isPublic = match?.route.isPublic && versioned && !path.endsWith("/");
+  // Only the canonical path can skip forwarded identity checks.
+  const isPublic =
+    match?.route.isPublic && (rootRoute || (versioned && !path.endsWith("/")));
   const auth = isPublic ? null : authenticateRequest(req);
   if (auth && !auth.ok) {
     return auth.response;
@@ -253,6 +253,10 @@ const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
       abortSignal: req.signal,
     });
 
+    if (result instanceof Response) {
+      return result;
+    }
+
     const responseHeaders =
       typeof route.responseHeaders === "function"
         ? route.responseHeaders(args)
@@ -324,17 +328,8 @@ export async function dispatchRoute(
   server: HttpContext["server"],
 ) {
   const url = new URL(req.url);
-  const path = url.pathname;
-  if (path === "/healthz" && req.method === "GET") {
-    return handleHealth();
-  }
-  if (path === "/readyz" && req.method === "GET") {
-    return handleReadyz();
-  }
-
-  const endpoint = path.replace(/^\/(?:v1\/)?/, "");
   const websocket = req.headers.get("upgrade")?.toLowerCase() === "websocket";
-  const match = matchRoute(req.method, endpoint, websocket);
+  const match = matchRoute(req.method, url.pathname, websocket);
   return dispatchMatchedRoute({ req, url, server, match });
 }
 

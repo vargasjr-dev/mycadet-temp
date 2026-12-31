@@ -15,6 +15,10 @@ import { z } from "zod";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
+import {
+  setDbMigrating,
+  setDbMigrationFailed,
+} from "../daemon/daemon-readiness.js";
 import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
 import { RouteError } from "./routes/errors.js";
 useCompletedMigrations();
@@ -64,7 +68,8 @@ const GUARDIAN_ROUTES = ROUTES.filter(
 const { resolveScopeProfile } = await import("./auth/scopes.js");
 const { inProcessServer } = await import("./__tests__/runtime-request.js");
 import type { HttpMatch } from "./http-types.js";
-const { dispatchMatchedRoute, matchRoute } = await import("./http-router.js");
+const { dispatchMatchedRoute, dispatchRoute, matchRoute } =
+  await import("./http-router.js");
 import type { AuthContext } from "./auth/types.js";
 
 async function dispatchHttp(match: HttpMatch, req: Request, url: URL) {
@@ -178,6 +183,31 @@ async function dispatch(
 }
 
 describe("route matching", () => {
+  test("root probes are distinct from the versioned health API", () => {
+    expect(matchRoute("GET", "/healthz")?.route.operationId).toBe("liveness");
+    expect(matchRoute("GET", "/readyz")?.route.operationId).toBe("readiness");
+    expect(matchRoute("GET", "/v1/healthz")?.route.operationId).toBe("healthz");
+    expect(matchRoute("GET", "/v1/readyz")).toBeNull();
+    expect(matchRoute("POST", "/healthz")).toBeNull();
+    expect(matchRoute("POST", "/readyz")).toBeNull();
+  });
+
+  test("only exact probe paths are public", async () => {
+    for (const path of [
+      "/healthz/",
+      "/readyz/",
+      "/v1/healthz",
+      "/v1/readyz",
+      "/v1//healthz",
+    ]) {
+      const response = await dispatchRoute(
+        new Request("http://localhost" + path),
+        inProcessServer,
+      );
+      expect(response?.status).toBe(401);
+    }
+  });
+
   test.each([
     "calls/media-stream",
     "stt/stream",
@@ -776,6 +806,27 @@ describe("dispatchRoute request logging", () => {
     };
     return dispatchHttp({ route, captures: {} }, req, url);
   }
+
+  test("probes stay public and quiet during migrations and report failures", async () => {
+    const get = (path: string) =>
+      dispatchRoute(new Request("http://localhost" + path), inProcessServer);
+    setDbMigrating();
+    const ready = await get("/readyz");
+    expect(ready?.status).toBe(200);
+    expect(await ready?.json()).toMatchObject({
+      status: "migrating",
+      ready: false,
+    });
+    setDbMigrationFailed();
+    expect((await get("/readyz"))?.status).toBe(503);
+    const live = await get("/healthz");
+    expect(live?.status).toBe(200);
+    expect(await live?.json()).toEqual({
+      status: "ok",
+      version: expect.any(String),
+    });
+    expect(logs).toEqual([]);
+  });
 
   test("records request fields without the query string", async () => {
     await send("fields", undefined, 200, "/v1/test?private=value");

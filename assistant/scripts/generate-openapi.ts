@@ -6,7 +6,7 @@
  * Pipeline:
  *   1. Import the assembled `ROUTES` table from src/runtime/routes/index.ts —
  *      the same single source of truth the HTTP and IPC servers serve.
- *   2. Combine with pre-auth / non-v1 routes.
+ *   2. Include the shared page route.
  *   3. Convert to OpenAPI path items.
  *   4. Write to openapi.yaml.
  *
@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { format } from "prettier";
 import { stringify } from "yaml";
 import { z } from "zod";
 import type {
@@ -112,8 +113,9 @@ const RouteAdditionalResponseSchema = z.object({
 });
 
 const RouteEntrySchema = z.object({
+  operationId: z.string(),
   method: z.string(),
-  /** Endpoint path relative to /v1/ (e.g. "conversations/:id"). */
+  /** Root path or endpoint relative to /v1/. */
   endpoint: z.string(),
   /** Short summary for OpenAPI operation. */
   summary: z.string().optional(),
@@ -224,91 +226,14 @@ function collectRoutes(): RouteEntry[] {
   return routes;
 }
 
-/**
- * Trivial liveness/startup probe response. `/healthz` is the k8s startup +
- * liveness target and stays intentionally minimal: a static `{ status, version }`
- * answered the instant the HTTP server is up, with zero DB/CES/lifecycle access.
- */
-const trivialHealthSchema = z.object({
-  status: z.string(),
-  version: z.string(),
-});
-
-/**
- * Readiness probe response. `/readyz` answers 200 while DB migrations are
- * running — body `{ status: "migrating", ready: false, dbMigrations }` — so
- * orchestrators keep the pod in service while the per-route gates shield the
- * DB, then a stable 200 `{ status: "ok", ready: true }` once migrations
- * complete. 503 only when migrations failed. CES is never consulted.
- */
-const readyzDbMigrationsSchema = z.object({
-  ready: z.boolean(),
-  state: z.enum(["not_started", "running", "failed", "ready"]),
-  reason: z.string().optional(),
-  error: z.string().optional(),
-});
-
-const readyzSchema = z.object({
-  status: z.string(),
-  ready: z.boolean(),
-  reason: z.string().optional(),
-  dbMigrations: readyzDbMigrationsSchema.optional(),
-});
-
-/**
- * Top-level routes outside the /v1/ namespace.
- * These are added to the spec separately.
- */
-const NON_V1_ROUTES: Array<{
-  method: string;
-  path: string;
-  summary?: string;
-  description?: string;
-  responseBody?: z.ZodType;
-  additionalResponses?: Record<
-    string,
-    { description: string; schema?: unknown }
-  >;
-}> = [
-  {
-    method: "GET",
-    path: "/healthz",
-    summary: "Liveness probe",
-    description:
-      "Trivial liveness/startup probe. Returns { status, version } the instant " +
-      "the HTTP server is up, with zero DB/CES/lifecycle access.",
-    responseBody: trivialHealthSchema,
-  },
-  {
-    method: "GET",
-    path: "/readyz",
-    summary: "Readiness probe",
-    description:
-      "Readiness probe. Returns 200 while DB migrations are running (body " +
-      "{ status: 'migrating', ready: false, dbMigrations }) so orchestrators " +
-      "keep the pod in service, then a stable 200 { status: 'ok', ready: true } " +
-      "once migrations complete. Returns 503 only when migrations failed. " +
-      "CES is informational and never gates readiness.",
-    responseBody: readyzSchema,
-    additionalResponses: {
-      "503": {
-        description: "DB migrations failed — daemon requires a restart.",
-        schema: readyzSchema,
-      },
-    },
-  },
-  { method: "GET", path: "/pages/{id}" },
-];
-
 // ---------------------------------------------------------------------------
 // OpenAPI helpers
 // ---------------------------------------------------------------------------
 
 /** Convert route endpoint `:param` / `:param*` syntax to OpenAPI `{param}`. */
 function toOpenApiPath(endpoint: string): string {
-  return (
-    "/v1/" + endpoint.replace(/:(\w+)\*/g, "{$1}").replace(/:(\w+)/g, "{$1}")
-  );
+  const path = endpoint.startsWith("/") ? endpoint : "/v1/" + endpoint;
+  return path.replace(/:(\w+)\*/g, "{$1}").replace(/:(\w+)/g, "{$1}");
 }
 
 /** Derive a unique operationId from the endpoint and HTTP method. */
@@ -379,31 +304,10 @@ function buildSpec(
     entry: RouteEntry;
   }> = [];
 
-  // Non-v1 routes first
-  for (const r of NON_V1_ROUTES) {
-    const key = `${r.method}:${r.path}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      uniqueRoutes.push({
-        path: r.path,
-        method: r.method,
-        endpoint: r.path,
-        entry: {
-          method: r.method,
-          endpoint: r.path,
-          ...(r.summary ? { summary: r.summary } : {}),
-          ...(r.description ? { description: r.description } : {}),
-          ...(r.responseBody ? { responseBody: r.responseBody } : {}),
-          ...(r.additionalResponses
-            ? { additionalResponses: r.additionalResponses }
-            : {}),
-        },
-      });
-    }
-  }
-
-  // v1 routes
-  for (const r of routes) {
+  for (const r of [
+    { method: "GET", endpoint: "/pages/{id}", operationId: "pages__id__get" },
+    ...routes,
+  ]) {
     const openApiPath = toOpenApiPath(r.endpoint);
     const key = `${r.method}:${openApiPath}`;
     if (!seen.has(key)) {
@@ -436,8 +340,7 @@ function buildSpec(
     const methodLower = httpMethodSchema.parse(route.method.toLowerCase());
     const operationId = route.path.startsWith("/v1/")
       ? toOperationId(route.endpoint, route.method)
-      : route.path.replace(/^\//, "").replace(/[/{}\-]/g, "_") +
-        `_${methodLower}`;
+      : route.entry.operationId;
 
     const { entry } = route;
 
@@ -575,20 +478,7 @@ async function main() {
     stringify(spec, { lineWidth: 120 });
 
   // Format with prettier so the output matches what the pre-commit hook produces.
-  const prettierProc = Bun.spawn(["bunx", "prettier", "--parser", "yaml"], {
-    stdin: new Blob([rawYaml]),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [yamlOutput, prettierExitCode] = await Promise.all([
-    new Response(prettierProc.stdout).text(),
-    prettierProc.exited,
-  ]);
-  if (prettierExitCode !== 0) {
-    const stderr = await new Response(prettierProc.stderr).text();
-    console.error(`prettier exited with code ${prettierExitCode}: ${stderr}`);
-    process.exit(1);
-  }
+  const yamlOutput = await format(rawYaml, { parser: "yaml" });
 
   if (isCheck) {
     let existing: string;

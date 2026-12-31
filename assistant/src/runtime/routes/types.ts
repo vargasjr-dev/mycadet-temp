@@ -183,6 +183,7 @@ export class RouteResponse {
 
 export interface RouteDefinition {
   operationId: string;
+  /** A leading slash denotes an absolute path. Other endpoints are relative to /v1/. */
   endpoint: string;
   method: HTTPMethod;
   policy: RoutePolicy | null;
@@ -201,10 +202,14 @@ export interface RouteDefinition {
   responseHeaders?:
     | Record<string, string>
     | ((args: ResponseHeaderArgs) => Record<string, string>);
-  additionalResponses?: Record<string, { description: string }>;
+  additionalResponses?: Record<
+    string,
+    { description: string; schema?: z.ZodType }
+  >;
   logging?: RouteLoggingConfig;
 }
 
 export interface RouteLoggingConfig {
+  disabled?: boolean;
   silenceSuccessAfter?: number;
 }

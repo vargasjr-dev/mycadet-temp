@@ -33,7 +33,7 @@ let dbMigrationReadiness: DbMigrationReadiness = { state: "not_started" };
  * health/liveness probes and in-memory diagnostics that never touch the ORM.
  *
  * Single source of truth for both transports' migration gates — the HTTP gate
- * (`runtime/http-server.ts`) uses it directly as its exempt endpoint set, and
+ * (`runtime/http-router.ts`) uses it directly as its exempt endpoint set, and
  * the IPC gate (`ipc/assistant-server.ts`) derives its exempt method set from
  * it (adding the DB-free `$cancel` control method). `health`/`healthz` must
  * remain exempt so the gateway can poll them to observe when migrations
@@ -43,7 +43,15 @@ let dbMigrationReadiness: DbMigrationReadiness = { state: "not_started" };
  * threw.
  */
 export const DB_MIGRATION_READINESS_EXEMPT_OPERATIONS: ReadonlySet<string> =
-  new Set(["health", "healthz", "ps", "debug/database", "debug_database"]);
+  new Set([
+    "/healthz",
+    "/readyz",
+    "health",
+    "healthz",
+    "ps",
+    "debug/database",
+    "debug_database",
+  ]);
 
 /**
  * The migration-repair surface: operations additionally allowed while DB
