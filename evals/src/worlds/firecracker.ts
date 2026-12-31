@@ -1,3 +1,4 @@
+import { progress } from "../progress.js";
 import { execFile } from "node:child_process";
 import {
   access,
@@ -18,6 +19,7 @@ const exec = promisify(execFile);
 export const firecracker: World = {
   name: "firecracker",
   async run(scenario, profile) {
+    progress("Running firecracker guest");
     const kernel =
       process.env.FIRECRACKER_KERNEL || join(import.meta.dir, "vmlinux");
     const rootfs =

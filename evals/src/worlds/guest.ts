@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { withTrial } from "../progress.js";
 import { profiles, type CadetProfile } from "../profile.js";
 import { scenarioSchema, type Scenario } from "../scenarios.js";
 import { evidenceSchema, execute, type Evidence } from "../trial.js";
@@ -45,6 +46,8 @@ if (import.meta.main) {
     if (!process.env.ANTHROPIC_API_KEY)
       throw new Error("Missing Anthropic key in guest");
   }
-  const evidence = await execute(request.scenario, profile);
+  const evidence = await withTrial(() => execute(request.scenario, profile), {
+    guest: true,
+  });
   console.log(JSON.stringify({ ...request, evidence }));
 }

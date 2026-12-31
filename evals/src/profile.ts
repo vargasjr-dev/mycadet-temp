@@ -1,20 +1,23 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { diagnostic, trialCleanup, progress } from "./progress.js";
+
 const exec = promisify(execFile);
 
 export interface CadetProfile {
   id: string;
   model: string;
   provider: "ollama" | "anthropic";
-  setup(cleanup: AsyncDisposableStack): Promise<string[]>;
+  setup(): Promise<string[]>;
 }
 
 export const qwen: CadetProfile = {
   id: "ollama-qwen",
   model: "qwen3.5:4b",
   provider: "ollama",
-  async setup(cleanup) {
+  async setup() {
+    progress("Starting Ollama");
     const docker = async (...args: string[]) =>
       (await exec("docker", args, { timeout: 1_800_000 })).stdout.trim();
 
@@ -31,7 +34,7 @@ export const qwen: CadetProfile = {
       "cadet-evals-models:/root/.ollama/models",
       "ollama/ollama",
     );
-    cleanup.defer(async () => {
+    trialCleanup().defer(async () => {
       await docker("rm", "-f", container);
     });
     const port = (await docker("port", container, "7830/tcp"))
@@ -51,14 +54,20 @@ export const qwen: CadetProfile = {
     try {
       await docker(...ollama, "show", this.model);
     } catch {
-      // Stream the initial multi-GB download's progress directly to the terminal.
+      progress(`Downloading ${this.model}`);
       const pull = Bun.spawn(["docker", ...ollama, "pull", this.model], {
-        stdout: "inherit",
-        stderr: "inherit",
+        stdout: "ignore",
+        stderr: "pipe",
         timeout: 1_800_000,
       });
+      let tail = "";
+      const decoder = new TextDecoder();
+      for await (const chunk of pull.stderr) {
+        process.stderr.write(chunk);
+        tail = (tail + decoder.decode(chunk, { stream: true })).slice(-4096);
+      }
       if ((await pull.exited) !== 0)
-        throw new Error(`Failed to pull ${this.model}`);
+        throw new Error(`Failed to pull ${this.model}\n${diagnostic(tail)}`);
     }
 
     return [
