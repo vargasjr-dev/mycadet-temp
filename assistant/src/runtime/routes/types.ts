@@ -191,7 +191,7 @@ export interface BaseRouteDefinition {
   migrationAccess?: MigrationAccess;
 }
 
-export interface HttpRouteDefinition extends BaseRouteDefinition {
+export interface RouteDefinition extends BaseRouteDefinition {
   method: HTTPMethod;
   policy: RoutePolicy | null;
   handler: (args: RouteHandlerArgs) => unknown | Promise<unknown>;
@@ -214,8 +214,6 @@ export interface HttpRouteDefinition extends BaseRouteDefinition {
     { description: string; schema?: z.ZodType }
   >;
 }
-
-export type RouteDefinition = HttpRouteDefinition;
 
 export interface RouteLoggingConfig {
   disabled?: boolean;

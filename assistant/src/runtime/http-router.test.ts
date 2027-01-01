@@ -798,7 +798,7 @@ describe("dispatchRoute errors", () => {
 describe("dispatchRoute request logging", () => {
   const logs: { level: string; data: unknown }[] = [];
   captureLogs((level, [data], moduleName) => {
-    if (moduleName === "http-request") {
+    if (moduleName === "http-request" || moduleName === "auth-middleware") {
       logs.push({ level, data });
     }
   });
@@ -915,10 +915,35 @@ describe("dispatchRoute request logging", () => {
     ]);
   });
 
-  test("logs early authentication failures exactly once", async () => {
-    const url = new URL("http://localhost/v1/missing");
-    await dispatchHttp(null, new Request(url));
-    expect(logs).toMatchObject([{ level: "warn", data: { status: 401 } }]);
+  test.each(["", "invalid"])(
+    "logs a rejected identity '%s' once without credentials",
+    async (subject) => {
+      const req = new Request(
+        "http://localhost/v1/missing?token=secret-query",
+        {
+          headers: {
+            "x-cadet-subject": subject,
+            authorization: "Bearer secret-token",
+          },
+        },
+      );
+      const response = await dispatchHttp(null, req);
+      expect(response?.status).toBe(401);
+      expect(logs).toMatchObject([
+        { level: "warn", data: { path: "/v1/missing", status: 401 } },
+      ]);
+      expect(JSON.stringify(logs)).not.toContain("secret-");
+    },
+  );
+
+  test("logs migration rejection before checking identity", async () => {
+    setDbMigrating();
+    const response = await dispatchRoute(
+      new Request("http://localhost/v1/conversations"),
+      inProcessServer,
+    );
+    expect(response?.status).toBe(503);
+    expect(logs).toMatchObject([{ data: { status: 503 } }]);
   });
 
   test("logs and propagates unexpected dispatch failures", async () => {

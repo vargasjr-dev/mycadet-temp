@@ -1,3 +1,42 @@
+import {
+  authenticateRequest,
+  buildAuthContextFromForwardedIdentity,
+} from "../auth/middleware.js";
+import { httpError } from "../http-errors.js";
+import type { HttpMiddleware } from "./compose.js";
+
+export const withAuthentication: HttpMiddleware = (next) => async (context) => {
+  const { match, req, server } = context;
+  if (match && "upgrade" in match) {
+    if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
+      return httpError(
+        "FORBIDDEN",
+        `Direct ${match.route.label} access disabled: only private network peers allowed`,
+        403,
+      );
+    }
+    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
+    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
+      return httpError("UNAUTHORIZED", "Unauthorized", 401);
+    }
+    return next({ ...context, authContext: forwarded.context });
+  }
+
+  if (match?.route.isPublic && !new URL(req.url).pathname.endsWith("/")) {
+    if (match.route.policy || match.route.requireGuardian) {
+      return httpError("UNAUTHORIZED", "Missing identity headers", 401);
+    }
+    return next({ ...context, authContext: undefined });
+  }
+
+  // Authenticate unknown paths before revealing a 404.
+  const auth = authenticateRequest(req);
+  if (!auth.ok) {
+    return auth.response;
+  }
+  return next({ ...context, authContext: auth.context });
+};
+
 /** Unwrap IPv4-mapped IPv6 (e.g. ::ffff:10.0.0.1) to its IPv4 part. */
 function unwrapV4Mapped(addr: string): string {
   const v4Mapped = addr.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);

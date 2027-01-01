@@ -3,13 +3,10 @@
  * The host-only runtime uses that identity for authorization.
  */
 
-import { getLogger } from "../../util/logger.js";
 import { buildAuthContext } from "./context.js";
 import { CURRENT_POLICY_EPOCH } from "./policy.js";
 import { parseSub } from "./subject.js";
 import type { AuthContext, TokenClaims } from "./types.js";
-
-const log = getLogger("auth-middleware");
 
 const SUBJECT_HEADER = "x-cadet-subject";
 const PRINCIPAL_TYPE_HEADER = "x-cadet-principal-type";
@@ -72,44 +69,19 @@ export function buildAuthContextFromForwardedIdentity(
  * The caller should return the error Response directly to the client.
  */
 export function authenticateRequest(req: Request): AuthenticateResult {
-  const path = new URL(req.url).pathname;
   const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
   if (forwarded.ok) {
     return forwarded;
   }
 
-  if (forwarded.reason !== "no_forwarded_identity") {
-    log.warn(
-      { reason: forwarded.reason, path },
-      "Auth denied: forwarded identity rejected",
-    );
-    return {
-      ok: false,
-      response: Response.json(
-        {
-          error: {
-            code: "UNAUTHORIZED",
-            message: `Invalid identity: ${forwarded.reason}`,
-          },
-        },
-        { status: 401 },
-      ),
-    };
-  }
-
-  log.warn(
-    { reason: "missing_identity", path },
-    "Auth denied: no forwarded identity headers",
-  );
+  const message =
+    forwarded.reason === "no_forwarded_identity"
+      ? "Missing identity headers"
+      : `Invalid identity: ${forwarded.reason}`;
   return {
     ok: false,
     response: Response.json(
-      {
-        error: {
-          code: "UNAUTHORIZED",
-          message: "Missing identity headers",
-        },
-      },
+      { error: { code: "UNAUTHORIZED", message } },
       { status: 401 },
     ),
   };

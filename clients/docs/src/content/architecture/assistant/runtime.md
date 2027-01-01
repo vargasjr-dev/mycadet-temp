@@ -1,16 +1,14 @@
 The Assistant Runtime Server handles HTTP requests and WebSocket connections. The [Gateway](/docs/architecture/gateway) authenticates incoming requests and forwards them to the server over IPv4 loopback.
 
 - Server - Listens on `127.0.0.1` at the port set by `RUNTIME_HTTP_PORT` (default `7821`). It returns `503` for new requests during shutdown.
-- HTTP - Handles every HTTP request, including WebSocket upgrade requests. It matches the method and path against registered routes before running middleware. The Assistant accepts API paths with or without the `/v1/` prefix.
-- WebSocket - Handles open, message and close events after a successful upgrade. It dispatches each event to the stream session for that connection.
-- Health Checks - `GET /healthz` reports whether the server is alive. `GET /readyz` reports whether the Assistant is ready to serve traffic. Both use exact paths and skip request logging and the database migration check. `GET /v1/healthz` remains an authenticated alias for `GET /health` with detailed diagnostics.
-- Request Middleware - Uses the matched route’s logging settings. Routes require a ready database by default. Diagnostics can run during migrations, and rollback is available after a migration failure.
-- WebSocket Upgrades - Check the network peer, origin and forwarded Gateway identity before switching the connection to WebSocket.
+- HTTP - Handles each request, including WebSocket upgrades, by matching a route and running middleware.
+- Matching - Looks up the method and path in the route registry. Most API paths accept an optional `/v1/` prefix. The public probes `/healthz` and `/readyz` match exact paths.
+- Middleware - Starts request logging, checks database readiness, then checks identity before passing the request to a handler. Route settings allow exceptions such as probes during migrations.
+- Logging - Records the outcome of a request, including a rejection by another middleware. The public probes skip logging.
+- Authentication - Validates the identity forwarded by the Gateway for protected requests. WebSocket upgrades also require an allowed peer and origin and the Gateway’s service identity.
+- Route Handlers - Run the matched operation after permission checks. An authenticated request with no matching route returns `404`.
+- WebSocket - Dispatches open, message and close events to the connection’s stream session after a successful upgrade.
 - Stream Sessions - Handle messages and connection cleanup for call audio, speech recognition, live voice and desktop sharing.
-- Twilio Webhooks - Reject direct voice and call status callbacks with `410 Gone`. The Gateway handles those callbacks.
-- Audio Downloads - Serve `GET /v1/audio/:audioId` directly, before the forwarded identity check.
-- Forwarded Identity - Reads the caller identity supplied by the Gateway. Missing or invalid identity headers result in `401 Unauthorized`.
-- HTTP Router - Checks the caller's permissions and invokes the matched handler. This includes the `/v1` API, user routes under `/x` and shared apps under `/pages`.
 
 ```mermaid
 %%{init: {"themeCSS": ".cluster-label text { fill: #14532d !important; }", "htmlLabels": false, "flowchart": {"htmlLabels": false, "nodeSpacing": 16, "rankSpacing": 32, "padding": 10}}}%%
@@ -23,29 +21,24 @@ flowchart TB
     Server["Server"]
     HTTP["HTTP"]
     WebSocket["WebSocket"]
-    Health["Health Checks"]
-    Middleware["Request Middleware"]
-    Upgrade["WebSocket Upgrades"]
+    Matching["Matching"]
+    Middleware["Middleware"]
+    Logging["Logging"]
+    Authentication["Authentication"]
+    Handlers["Route Handlers"]
     Sessions["Stream Sessions"]
-    Twilio["Twilio Webhooks"]
-    Audio["Audio Downloads"]
-    Identity["Forwarded Identity"]
-    Router["HTTP Router"]
   end
 
   Gateway -.-> Server
   Server -.-> HTTP
   Server -.-> WebSocket
-  Middleware -.-> Health
+  HTTP -.-> Matching
   HTTP -.-> Middleware
-  Middleware -.-> Upgrade
+  Middleware -.-> Logging
+  Middleware -.-> Authentication
+  Middleware -.-> Handlers
   WebSocket -.-> Sessions
-  Middleware -.-> Twilio
-  Middleware -.-> Audio
-  Middleware -.-> Identity
-  Identity -.-> Router
-  linkStyle 0,1,2,4,5,6,7,9,10 stroke:#f97316
-  linkStyle 3,8 stroke:#3b82f6
+  linkStyle default stroke:#f97316
 
   classDef linked text-decoration:underline
   class Gateway linked
